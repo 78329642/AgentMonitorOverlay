@@ -17,7 +17,7 @@ import { DIRECT_WORKTREE_PREFIX, recordedWorktrees, releaseDirectWorktree, remem
 import { SESSION_WORKTREE_SWITCH_PREFIX } from "../../store/kv-keys.js";import { resolveProjectWorktreeSettings } from "../worktrees/settings.js";
 import { planeManagedScope, planeSelfTestTask, planeSharedUnityWorker, usesPlaneLeadTree } from "../../store/plane-bot.js";
 import { keptInPlace, leadPolicyRoot, usesLeadTree } from "../../store/lead-tree.js";
-import { assertBotTaskEnabled, isBotHome, isBotTask, recordModelOverride, taskExecutor } from "../bots/data.js";
+import { assertBotTaskEnabled, homeModel, isBotHome, isBotTask, recordModelOverride, taskExecutor } from "../bots/data.js";
 import { hasLeadAppointment } from "../../core/bot-lead-access.js";
 import { dispatchPermissionId, supportsDispatchPermission } from "../../runtime/choices.js";
 import { taskExecutionNetworkAccess, taskExecutionPermission } from "../../store/task-execution-permission.js";
@@ -197,7 +197,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
    * canvas, became a 主控…), a short note of what changed goes last (composeRoleUpdate).
    */
   async sendMessage(sessionId: Id, text: string, attachments: readonly Id[] = [], annotations: readonly Id[] = [], options: SendOptions = {}): Promise<{ mode: SendMode }> {
-    const session = this.requireSession(sessionId);
+    const session = await this.syncHomeModel(sessionId);
     assertBotTaskEnabled(this.store, session.taskId);
     if (options.afterTurn && session.writer === "terminal-handoff") throw new HostError("read_only", "会话已交给终端，工作台暂时只读。");
     const referenced = annotations.length ? this.f.review.referencedAnnotations(sessionId, annotations) : null;
@@ -211,52 +211,8 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     const update = this.roleUpdate(sessionId);
     // In-place cross-runtime handoff (2026-12-07): lazily carry budgeted context into the new runtime on the next send.
     const pendingHandoff = session.runtime !== "remote" ? session.pendingHandoff ?? null : null;
-    let outboundText = composeRoleUpdate(text ?? "", update.lines);
-    let handoffItem: SessionItem | null = null;
-    if (pendingHandoff) {
-      const workspace = this.store.getWorkspace(session.workspaceId);
-      const toProfile = this.profiles.find((p) => p.id === session.profileId);
-      const toLabel = toProfile?.label ?? session.runtime;
-      const toModel = session.options.model ?? toProfile?.model ?? undefined;
-      const digest = buildHandoffDigest(this.store.listItems(sessionId), {
-        sessionId,
-        fromRuntime: pendingHandoff.fromRuntime,
-        fromLabel: pendingHandoff.fromLabel,
-        ...(pendingHandoff.fromModel ? { fromModel: pendingHandoff.fromModel } : {}),
-        toRuntime: session.runtime,
-        toLabel,
-        ...(toModel ? { toModel } : {}),
-        cwd: session.cwd ?? workspace?.path ?? "",
-        isolatedCwd: !!session.cwd,
-      });
-      if (digest.recentTurns > 0 || digest.editedFiles > 0 || digest.initialRequest) {
-        outboundText = composeHandoffContext(outboundText, digest.text);
-      }
-      await this.runtime.releaseSession?.(sessionId, pendingHandoff.fromRuntime).catch(() => undefined);
-      const cleared = this.store.updateSession(sessionId, { pendingHandoff: null });
-      this.publish({ type: "session.upserted", session: cleared });
-      handoffItem = this.store.appendItem({
-        id: newId("i"),
-        sessionId,
-        type: "handoff",
-        fromRuntime: pendingHandoff.fromRuntime,
-        fromProfileId: pendingHandoff.fromProfileId,
-        fromLabel: pendingHandoff.fromLabel,
-        ...(pendingHandoff.fromModel ? { fromModel: pendingHandoff.fromModel } : {}),
-        toRuntime: session.runtime,
-        toProfileId: session.profileId,
-        toLabel,
-        ...(toModel ? { toModel } : {}),
-        digestChars: digest.digestChars,
-        initialRequest: digest.initialRequest,
-        recentTurns: digest.recentTurns,
-        editedFiles: digest.editedFiles,
-        omittedTurns: digest.omittedTurns,
-        digestText: digest.text,
-        createdAt: new Date().toISOString(),
-      });
-      this.publish({ type: "item.appended", item: handoffItem });
-    }
+    const message = composeRoleUpdate(text ?? "", update.lines);
+    const outboundText = pendingHandoff ? await this.prepareHandoff(session, message) : message;
     // 2026-11-05: a message the person sent right after 停止 (a DSH session) never came back and left no trace; the
     // composer had already cleared it. One that fails, or is still on its way after SLOW_SEND_MS, is written to host.log.
     const started = Date.now();
@@ -330,13 +286,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
   /** 重新发送 a message its process never read, with the pictures it had (those still kept here). */
   async resend(sessionId: Id, itemId: Id): Promise<{ mode: SendMode }> {
     assertBotTaskEnabled(this.store, this.requireSession(sessionId).taskId);
-    const item = this.store.getItem(itemId);
-    if (item?.type !== "user" || item.sessionId !== sessionId) throw new HostError("not_found", `message ${itemId} not found`);
-    this.inbox.checkSource(item);
-    const images = this.retainedImages(item);
-    const rt = this.runtime;
-    if (!rt.resend) throw new HostError("bad_request", "this Host cannot send a message again");
-    return this.wrap(() => rt.resend!(sessionId, itemId, images));
+    return this.wrap(() => this.inbox.resend(sessionId, itemId));
   }
 
   /** The inbox and manual resend use the same retained attachments, including deferred purpose changes. */
@@ -485,12 +435,75 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     }));
   }
 
+  async prepareHandoff(session: Session, outboundText: string): Promise<string> {
+    const { id: sessionId, pendingHandoff } = session;
+    if (pendingHandoff) {
+      const workspace = this.store.getWorkspace(session.workspaceId);
+      const toProfile = this.profiles.find((p) => p.id === session.profileId);
+      const toLabel = toProfile?.label ?? session.runtime;
+      const toModel = session.options.model ?? toProfile?.model ?? undefined;
+      const digest = buildHandoffDigest(this.store.listItems(sessionId).filter(item => item.type !== "user" || item.delivery !== "held"), {
+        sessionId,
+        fromRuntime: pendingHandoff.fromRuntime,
+        fromLabel: pendingHandoff.fromLabel,
+        ...(pendingHandoff.fromModel ? { fromModel: pendingHandoff.fromModel } : {}),
+        toRuntime: session.runtime,
+        toLabel,
+        ...(toModel ? { toModel } : {}),
+        cwd: session.cwd ?? workspace?.path ?? "",
+        isolatedCwd: !!session.cwd,
+      });
+      if (digest.recentTurns > 0 || digest.editedFiles > 0 || digest.initialRequest) {
+        outboundText = composeHandoffContext(outboundText, digest.text);
+      }
+      await this.runtime.releaseSession?.(sessionId, pendingHandoff.fromRuntime).catch(() => undefined);
+      const cleared = this.store.updateSession(sessionId, { pendingHandoff: null });
+      this.publish({ type: "session.upserted", session: cleared });
+      const handoffItem = this.store.appendItem({
+        id: newId("i"),
+        sessionId,
+        type: "handoff",
+        fromRuntime: pendingHandoff.fromRuntime,
+        fromProfileId: pendingHandoff.fromProfileId,
+        fromLabel: pendingHandoff.fromLabel,
+        ...(pendingHandoff.fromModel ? { fromModel: pendingHandoff.fromModel } : {}),
+        toRuntime: session.runtime,
+        toProfileId: session.profileId,
+        toLabel,
+        ...(toModel ? { toModel } : {}),
+        digestChars: digest.digestChars,
+        initialRequest: digest.initialRequest,
+        recentTurns: digest.recentTurns,
+        editedFiles: digest.editedFiles,
+        omittedTurns: digest.omittedTurns,
+        digestText: digest.text,
+        createdAt: new Date().toISOString(),
+      });
+      this.publish({ type: "item.appended", item: handoffItem });
+    }
+    return outboundText;
+  }
+
+  async syncHomeModel(sessionId: Id): Promise<Session> {
+    const session = this.requireSession(sessionId);
+    const bot = homeModel(this.store, session);
+    if (!bot || busy(session) || this.runtime.hasPendingDispatch?.(sessionId)) return session;
+    const options = await this.f.tasks.withDefaults(bot.profileId, {
+      model: bot.model ?? undefined, effort: bot.effort ?? undefined, fast: bot.fast ?? undefined, permission: bot.permission ?? undefined,
+    });
+    const current = this.requireSession(sessionId);
+    if (!isBotHome(this.store, sessionId) || busy(current) || current.profileId !== session.profileId) return current;
+    if (bot.profileId !== current.profileId) return this.switchProfile(sessionId, { profileId: bot.profileId }, options);
+    if (current.options.model === options.model && current.options.effort === options.effort && current.options.fast === options.fast) return current;
+    return this.updateSessionOptions(sessionId, { model: options.model ?? null, effort: options.effort ?? null, fast: options.fast ?? null });
+  }
+
   /**
    * In-place cross-runtime handoff (2026-12-07): switches the session to another profile/runtime without splitting
    * into a second session. Context transfer is deferred until the next message is sent (or runs immediately when
    * `note` is provided). Switching back to the original profile before sending restores the original runtimeRef cleanly.
    */
-  async switchProfile(sessionId: Id, input: { profileId: Id; model?: string; note?: string }): Promise<Session> {
+  async switchProfile(sessionId: Id, input: { profileId: Id; model?: string; note?: string }, homeOptions?: SessionOptions): Promise<Session> {
     const s = this.requireSession(sessionId);
     if (this.store.getKv(SESSION_WORKTREE_SWITCH_PREFIX + sessionId)) throw new HostError("conflict", "请等工作树切换完成后再切换模型渠道。");
     assertBotTaskEnabled(this.store, s.taskId);
@@ -514,6 +527,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     if (s.pendingHandoff && target.id === s.pendingHandoff.fromProfileId) {
       const nextOptions: SessionOptions = {
         ...s.pendingHandoff.fromOptions,
+        ...homeOptions,
         ...(input.model ? { model: input.model } : {}),
       };
       const restored = this.store.updateSession(sessionId, {
@@ -552,9 +566,9 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
       ...(s.options.mcp ? { mcp: s.options.mcp } : {}),
       ...(input.model ? { model: input.model } : {}),
     };
-    const targetChoices = await this.f.config.choices(target.id).catch(() => null);
+    const targetChoices = homeOptions ? null : await this.f.config.choices(target.id).catch(() => null);
     const prefs = readModelPrefs(this.store)[target.id];
-    const filled = targetChoices ? fillDefaults(baseOptions, targetChoices, prefs) : baseOptions;
+    const filled = homeOptions ? { ...baseOptions, ...homeOptions } : targetChoices ? fillDefaults(baseOptions, targetChoices, prefs) : baseOptions;
     const granted = s.taskId && !this.store.getTask(s.taskId)?.lead ? taskExecutionPermission(this.store, s.taskId) : undefined;
     // Pin the effective permission on the session so the target runtime receives the exact mode the UI displays
     // (2026-12-07: leaving permission undefined made the UI show defaultPermission like 完全访问 while the runtime fell back to ask/default).

@@ -772,7 +772,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
                   {model && model.efforts.length > 0 && (
                     <EffortPicker key={draft.pick.profileId + "/" + model.id} efforts={model.efforts} value={draft.options.effort ?? null} fallback={model.defaultEffort}
                       fastControl={<FastToggle {...fastProps} iconOnly />}
-                      continuous={continuous ? { active: !!draft.goal, action: toggleGoal } : undefined}
+                      isGpt={runtime === "codex"} continuous={continuous ? { active: !!draft.goal, action: toggleGoal } : undefined}
                       modelLabel={pickLabel(profile, model.id, choices?.models).main} onChange={ultra.effort}
                       onOpen={() => setDrawer(false)} onModel={() => setDrawer(true)} />
                   )}

@@ -268,7 +268,7 @@ button.bot-settings-summary-row:hover { color: var(--primary); }
 .bot-settings-memory-card code { color: var(--primary); }
 .bot-settings-card .bot-preference { padding-block: 8px; gap: 10px; font-size: var(--fs-sm); }
 .bot-preference .bot-plane-concurrency { flex: none; width: 6em; font-variant-numeric: tabular-nums; }
-.bot-auto-intake-rules { display: grid; gap: 10px; padding: 4px 0 10px; }
+.bot-auto-intake-rules { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 4px 0 10px; overflow-wrap: anywhere; }
 .bot-auto-intake-projects { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; border: 0; min-width: 0; font-size: var(--fs-sm); }
 .bot-auto-intake-projects legend { width: 100%; padding: 0; margin-bottom: 4px; font-weight: 600; }
 .bot-auto-intake-projects legend small { display: block; font-weight: normal; }

@@ -54,6 +54,20 @@ describe("ChannelRegistry", () => {
     expect(claudeProviders[c.id]!.models![0]!.id).toBe("claude-opus-5-5");
   });
 
+  it("a third-party Antigravity channel runs through Claude Code with its Anthropic URL and key", () => {
+    const { r, claudeProviders, credentials, store } = registry();
+    const channel = r.create({ kind: "antigravity", label: "反重力中转", baseUrl: "https://agy.example/api/anthropic", key: "agy-key" });
+    const profile = r.profiles.find((item) => item.id === channel.id)!;
+    expect(channel).toMatchObject({ kind: "antigravity", keySaved: true });
+    expect(profile).toMatchObject({ runtime: "claude", provider: channel.id, model: null, custom: true });
+    expect(claudeProviders[channel.id]?.baseUrl).toBe("https://agy.example/api/anthropic");
+    const env = claudeEnv(profile, claudeProviders, credentials, { dir: "C:/tmp/home", login: "token" }, {});
+    expect(env).toMatchObject({ ANTHROPIC_BASE_URL: "https://agy.example/api/anthropic", ANTHROPIC_AUTH_TOKEN: "agy-key" });
+    const restored = new ChannelRegistry({ kv: store, credentials, builtins: BUILTINS, codexProviders: {}, claudeProviders: {} });
+    expect(restored.list()[0]).toMatchObject({ kind: "antigravity", baseUrl: "https://agy.example/api/anthropic", keySaved: true });
+    expect(restored.profiles.find((item) => item.id === channel.id)?.runtime).toBe("claude");
+  });
+
   it("stores a custom channel icon, exposes it to model pickers, and lets the user replace or remove it", () => {
     const { r, store } = registry();
     const firstIcon = PNG_ICON;

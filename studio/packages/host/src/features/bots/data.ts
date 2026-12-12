@@ -156,6 +156,15 @@ export function isReadOnlyTask(store: Store, taskId: Id | null, runtime: string,
   return (options.permission ?? defaultBotPermission(runtime)) === readOnlyBotPermission(runtime) && !!(isBotTask(store, taskId) || taskExecutor(store, taskId));
 }
 
+export function homeModel(store: Store, session: Session): BotInput | undefined {
+  if (!session.taskId || session.kind !== "main" || session.parentId || session.botLeadTerm || session.archivedAt || session.writer !== "workbench" || session.runtime === "remote") return;
+  const row = store.db.prepare("SELECT data FROM studio_bots WHERE home_session_id = ? AND task_id = ?").get(session.id, session.taskId) as { data: string } | undefined;
+  if (!row) return;
+  const bot = JSON.parse(row.data) as BotInput & { deletedAt?: string };
+  const task = store.getTask(session.taskId);
+  if (!bot.deletedAt && bot.enabled && botsEnabled(store) && task && !task.lead && !task.managerTaskId && !taskExecutionPermission(store, task.id) && !taskExecutor(store, task.id)) return bot;
+}
+
 export function isBotHome(store: Store, id: Id): boolean {
   return !!store.db.prepare("SELECT id FROM studio_bots WHERE home_session_id = ?").get(id);
 }

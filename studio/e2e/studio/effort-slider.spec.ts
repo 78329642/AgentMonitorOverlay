@@ -37,7 +37,7 @@ test("draft slider follows the model's available levels, remembers Ultra and res
     const input = page.getByLabel("第一句话");
     await input.fill("/goal");
     await input.press("Enter");
-    await expect(page.getByTestId("effort-label")).toHaveText("持续");
+    await expect(page.getByTestId("effort")).toHaveText("高∞");
     await expect(page.getByTestId("goal-tag")).toHaveCount(0);
     await page.getByTestId("effort").click();
     await expect(continuous).toHaveAttribute("aria-pressed", "true");
@@ -95,7 +95,16 @@ test("draft slider follows the model's available levels, remembers Ultra and res
     }
     await continuous.click();
     await expect(continuous).toHaveAttribute("aria-pressed", "true");
-    await expect(trigger).toContainText("持续");
+    await expect(trigger).toHaveText("Ultra∞");
+    await expect(panel.locator("strong")).toHaveAttribute("title", "使用额度消耗更快");
+    expect((await trigger.boundingBox())!.width).toBe(width);
+    await trigger.screenshot({ path: "screenshots/studio/effort-ultra-active.png" });
+    await slider.press("ArrowLeft");
+    await expect(trigger).toContainText("∞");
+    await expect(trigger).not.toContainText("Ultra");
+    await expect(slider).not.toHaveAttribute("title");
+    await slider.press("End");
+    await expect(trigger).toHaveText("Ultra∞");
     await expect(slider).toHaveAttribute("aria-valuetext", "Ultra");
     await panel.screenshot({ path: "screenshots/studio/effort-continuous.png" });
     await page.reload();
@@ -145,7 +154,7 @@ test("GPT /goal selects continuous mode and sends a native Goal without overridi
     const input = page.getByLabel("输入消息");
     await input.fill("/goal");
     await input.press("Enter");
-    await expect(trigger).toContainText("持续");
+    await expect(trigger).toHaveText("Ultra∞");
     await expect(page.getByTestId("goal-tag")).toHaveCount(0);
     await expect(page.getByTestId("goal-tray")).toHaveCount(0);
     await trigger.click();
@@ -159,7 +168,7 @@ test("GPT /goal selects continuous mode and sends a native Goal without overridi
     const before = mock!.requests.length;
     await input.press("Enter");
     await expect(page.getByTestId("goal-bar")).toContainText("检查当前进度");
-    await expect(trigger).toContainText("持续");
+    await expect(trigger).toHaveText("Ultra∞");
     await expect.poll(() => mock!.requests.length).toBeGreaterThan(before);
     const state = await studio.api<StateSnapshot>("GET", "/api/state");
     expect(state.sessions.find(s => s.id === id)?.options).toMatchObject({ effort: "ultra", permission: "ask" });
@@ -168,7 +177,7 @@ test("GPT /goal selects continuous mode and sends a native Goal without overridi
     expect(reasoning).toMatchObject({ effort: expect.stringMatching(/^(max|ultra)$/) });
     expect(mock!.requests.at(-1)?.body.reasoning).toEqual(reasoning);
     await page.getByRole("button", { name: "暂停目标", exact: true }).click();
-    await expect(trigger).toContainText("Ultra");
+    await expect(trigger).toHaveText("Ultra");
   } finally {
     if (id) {
       await studio.api("POST", `/api/sessions/${id}/interrupt`).catch(() => undefined);

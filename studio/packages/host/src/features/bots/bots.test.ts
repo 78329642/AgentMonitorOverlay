@@ -560,6 +560,42 @@ it("routes a request to the home once, ties the result to its own turn, and keep
   await vi.waitFor(() => expect(host.bots.requests(null).find((r) => r.id === "review-2")?.status).toBe("completed"));
 });
 
+it("updates the home model on the same thread and can cancel a channel handoff", async () => {
+  const { host, store, servers } = start();
+  const bot = host.bots.save({ ...input, model: "old", permission: "workspace-write" });
+  const home = await host.bots.home(bot.id);
+  const fork = await host.sessions.fork(home.id);
+  await host.bots.updateSettings({ changes: { model: "mock-model", effort: "low", fast: false } }, bot.id);
+  expect(store.getSession(home.id)?.options).toMatchObject({ model: "mock-model", effort: "low", fast: false });
+  expect(store.getSession(fork.id)?.options.model).toBe("old");
+  await host.sessions.sendMessage(home.id, "Continue");
+  expect(servers.fakes.get("mock")!.calls.filter(c => c.method === "turn/start").at(-1)?.params).toMatchObject({ threadId: home.runtimeRef, model: "mock-model", effort: "low" });
+  await vi.waitFor(() => expect(store.getSession(home.id)?.status).toBe("idle"));
+  await host.bots.updateSettings({ changes: { profileId: "dsh-memory-fixture" } }, bot.id);
+  expect(store.getSession(home.id)).toMatchObject({ runtime: "dsh", runtimeRef: null, options: { permission: "read-only" }, pendingHandoff: { fromProfileId: "mock" } });
+  host.bots.save({ changes: { profileId: "mock", model: "new" } }, bot.id);
+  expect(await host.bots.home(bot.id)).toMatchObject({ id: home.id, runtimeRef: home.runtimeRef, options: { model: "new", permission: "read-only" } });
+  expect(store.getSession(home.id)?.pendingHandoff).toBeFalsy();
+});
+
+it("restores a pending Bot handoff when queued delivery fails, then retries it", async () => {
+  const { host, store } = start();
+  const bot = host.bots.save(input);
+  const home = await host.bots.home(bot.id);
+  await host.sessions.sendMessage(home.id, "Previous turn");
+  await vi.waitFor(() => expect(store.getSession(home.id)?.status).toBe("idle"));
+  await host.bots.updateSettings({ changes: { profileId: "dsh-memory-fixture" } }, bot.id);
+  const send = vi.spyOn(host.runtime, "resend").mockRejectedValueOnce(new Error("target unavailable"))
+    .mockResolvedValueOnce({ mode: "start" });
+  await host.sessions.inbox.put(home.id, "Next turn", undefined, "bot-test-retry", { fromPerson: true });
+  expect(store.getSession(home.id)?.pendingHandoff?.fromProfileId).toBe("mock");
+  expect(store.getItem("bot-test-retry")).toMatchObject({ text: "Next turn", delivery: "unsent" });
+  await host.sessions.resend(home.id, "bot-test-retry");
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(store.getSession(home.id)?.pendingHandoff).toBeFalsy();
+  expect(store.getItem("bot-test-retry")).toMatchObject({ text: expect.stringContaining("Previous turn") });
+});
+
 it("keeps a running read-only Bot home intact and applies saved access to the next direct message", async () => {
   const { host, store, servers, root } = start();
   const bot = host.bots.save(input);

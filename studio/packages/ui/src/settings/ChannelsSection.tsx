@@ -9,7 +9,7 @@ import { ModelDefaultsSection } from "./ModelDefaultsSection.js";
 import { AutoCompactSection } from "./AutoCompactSection.js";
 
 // 设置 → 模型 → 渠道. S18 (2026-10-18): a list on the left, in two parts — 支持的渠道 (built in) and 第三方 (the person's
-// own Claude and Codex endpoints, added as one or the other) — and the chosen channel's page on the right: what it runs
+// own Claude, Codex and Antigravity-compatible endpoints, added as one or the other) — and the chosen channel's page on the right: what it runs
 // on, its key and balance, 「在模型选择里隐藏」, its sign-in or DSH clone (`extra`), the order and defaults of its models,
 // and its own 自动压缩点.
 
@@ -24,7 +24,7 @@ const BUILTIN_SUB: Record<string, string> = {
 };
 
 /** A third-party channel's scheme, as the list and the page call it. */
-export const SCHEME: Record<ChannelKind, string> = { codex: "Codex 方案", claude: "Claude 方案", dsh: "DSH 方案" };
+export const SCHEME: Record<ChannelKind, string> = { codex: "Codex 方案", claude: "Claude 方案", dsh: "DSH 方案", antigravity: "反重力方案 · Anthropic CLI" };
 
 function subOf(p: ModelProfile, c: ModelChannel | undefined): string {
   if (c) return `${CHANNEL_KIND_LABEL[c.kind]} · ${c.baseUrl.replace(/^https?:\/\//, "")}`;

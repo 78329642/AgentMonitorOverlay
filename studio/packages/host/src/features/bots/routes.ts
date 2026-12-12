@@ -26,7 +26,7 @@ export function botsRoutes(host: HostService): Route[] {
     route("GET /api/bots/sidebar", ({ query }) => host.bots.sidebar(query.get("botId") ?? undefined)),
     route("POST /api/bots/import-link", ({ body }) => importOrcaBot(obj(body).url)),
     route("POST /api/bots", ({ body }) => host.bots.save(obj(body))),
-    route("PUT /api/bots/:id", ({ params, body }) => host.bots.save(obj(body), params.id!)),
+    route("PUT /api/bots/:id", ({ params, body }) => host.bots.updateSettings(obj(body), params.id!)),
     route("PATCH /api/bots/:id", ({ params, body }) => host.bots.patch(params.id!, obj(body))),
     route("DELETE /api/bots/:id", ({ params }) => host.bots.remove(params.id!)),
     route("GET /api/bots/:id/chats", ({ params }) => host.bots.chats(params.id!)),

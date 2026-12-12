@@ -41,6 +41,25 @@ test("collapsed rail opens bot chats below the merged toolbar", async () => {
   await expect(page.getByTestId("bot-workspace")).toBeVisible();
 });
 
+test("Bot home shows the pending model handoff in the original conversation", async () => {
+  const own = studio = await launchStudio();
+  const bot = await own.api<StudioBot>("POST", "/api/bots", { name: "模型切换", purpose: "验证交接", memory: "", profileId: "codex-mock", workspaceId: null, enabled: true });
+  const home = await own.api<Session>("POST", `/api/bots/${bot.id}/home`, {});
+  await own.page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
+  await expect(own.page.getByTestId("bot-workspace")).toBeVisible();
+  const tabs = own.page.getByRole("navigation", { name: "Bot 页面" });
+  await tabs.getByRole("button", { name: "聊天", exact: true }).click();
+  const homeRow = own.page.getByRole("button", { name: /^主聊天/ });
+  await expect(homeRow).toBeVisible();
+  await homeRow.click();
+  await own.api("PUT", `/api/bots/${bot.id}`, { changes: { profileId: "claude-mock", model: "mock-claude-b" } });
+  const badge = own.page.getByTestId("pending-handoff-badge");
+  await expect(badge).toBeVisible();
+  await screenshot(own.app, "studio", "bot-home-model-handoff", own.page);
+  await submitMessage(own, home.id, "继续");
+  await expect(badge).toBeHidden();
+});
+
 test("Bot sidebar keeps a finished reply unread until its chat is opened", async () => {
   const own = studio = await launchStudio({ mockScript: () => ({ kind: "text", text: "这条回复已完成。", waitMs: 1800 }) });
   const bot = await own.api<StudioBot>("POST", "/api/bots", { name: "小企鹅", avatar: "mascot:A1", purpose: "验证聊天回复", memory: "", profileId: "codex-mock", workspaceId: null, enabled: true });

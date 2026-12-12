@@ -30,7 +30,7 @@ export function BotPreference({ label, hint, checked, disabled, onChange }: { la
   </label>;
 }
 
-export function BotReceptionSettings({ link, state, draft, enabled, disabled, supportsPlane = true, change }: { link: HostLink; state: StateSnapshot; draft: BotInput; enabled: boolean; disabled: boolean; supportsPlane?: boolean; change: ChangeBotDraft }) {
+export function BotReceptionSettings({ botId, link, state, draft, enabled, disabled, supportsPlane = true, change }: { botId: string; link: HostLink; state: StateSnapshot; draft: BotInput; enabled: boolean; disabled: boolean; supportsPlane?: boolean; change: ChangeBotDraft }) {
   const preferences = draft.preferences ?? DEFAULT_BOT_PREFERENCES;
   const acceptsPlane = preferences.allowPlaneIntake !== false;
   const limit = preferences.planeConcurrency ?? DEFAULT_PLANE_BOT_CONCURRENCY;
@@ -62,7 +62,7 @@ export function BotReceptionSettings({ link, state, draft, enabled, disabled, su
           aria-invalid={!valid} disabled={disabled} value={editedLimit ?? limit} onChange={(event) => setEditedLimit(event.currentTarget.value)}
           onBlur={saveLimit} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); saveLimit(); } }} />
       </label>
-      <BotAutoIntakeSettings link={link} draft={draft} state={state} disabled={disabled || !supportsPlane || !acceptsPlane || !draft.enabled}
+      <BotAutoIntakeSettings key={botId} botId={botId} link={link} draft={draft} state={state} disabled={disabled || !supportsPlane || !acceptsPlane || !draft.enabled}
         blocked={!supportsPlane || !acceptsPlane || !draft.enabled} change={change} />
     </section>
   </div>;
@@ -70,7 +70,7 @@ export function BotReceptionSettings({ link, state, draft, enabled, disabled, su
 
 const splitWords = (text: string) => [...new Set(text.split(/[,，、;；\n]+/u).map((word) => word.trim()).filter(Boolean))];
 
-function BotAutoIntakeSettings({ link, draft, state, disabled, blocked, change }: { link: HostLink; draft: BotInput; state: StateSnapshot; disabled: boolean; blocked: boolean; change: ChangeBotDraft }) {
+function BotAutoIntakeSettings({ botId, link, draft, state, disabled, blocked, change }: { botId: string; link: HostLink; draft: BotInput; state: StateSnapshot; disabled: boolean; blocked: boolean; change: ChangeBotDraft }) {
   const preferences = draft.preferences ?? DEFAULT_BOT_PREFERENCES;
   const rules: BotAutoIntake = preferences.autoIntake ?? { enabled: false, projectIds: [], keywords: [], requesters: [] };
   const [status, setStatus] = useState<GorillaRobotStatus>();
@@ -79,6 +79,33 @@ function BotAutoIntakeSettings({ link, draft, state, disabled, blocked, change }
   const workspace = state.workspaces.find((entry) => entry.id === draft.workspaceId && !entry.archivedAt);
   const hasProject = !!workspace && !isCommon(workspace);
   const off = disabled || !hasProject;
+  const [branches, setBranches] = useState<string[] | null>();
+  const [check, setCheck] = useState<string>();
+  const project = rules.enabled && hasProject ? workspace.id : undefined;
+  useEffect(() => {
+    setBranches(undefined);
+    if (!project) return;
+    let live = true;
+    void call(link, "GET /api/workspaces/:id/git-options", { id: project }).then(({ git }) => {
+      if (live) setBranches(git?.branches.filter((name) => !name.startsWith("amo/review/")) ?? null);
+    }, () => { if (live) setBranches(null); });
+    return () => { live = false; };
+  }, [link, project]);
+  useEffect(() => {
+    if (!project || blocked) return;
+    let live = true;
+    const refresh = async () => {
+      try {
+        const result = await call(link, "GET /api/team-board/bots/:id/auto-intake", { id: botId });
+        if (!live) return;
+        const event = result?.eventAt ? ` · ${new Date(result.eventAt).toLocaleTimeString()} ${result.message}` : "";
+        setCheck(result ? `最近检查 ${new Date(result.checkedAt).toLocaleTimeString()}${event}` : "等待首次检查");
+      } catch { if (live) setCheck("无法读取检查记录，请确认 Host 已更新。"); }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [link, project, blocked, botId]);
   // Only a usable switch needs the robot and its projects; a blocked one should not call Gorilla each time the tab opens.
   useEffect(() => {
     if (off) return;
@@ -118,6 +145,19 @@ function BotAutoIntakeSettings({ link, draft, state, disabled, blocked, change }
   return <div className="bot-auto-intake">
     <BotPreference label="自动接单" hint={hint} checked={rules.enabled && !off} disabled={off} onChange={(enabled) => save({ enabled })} />
     {rules.enabled && !off && <div className="bot-auto-intake-rules" aria-label="自动接单条件" role="group">
+      <small className="settings-hint" role="status">{check}</small>
+      <label className="bot-auto-intake-field">起始分支
+        <select className="field" aria-label="起始分支" value={rules.startBranch ?? ""} disabled={!branches}
+          onChange={(event) => save({ startBranch: event.currentTarget.value || undefined })}>
+          <option value="">跟随项目当前分支（HEAD）</option>
+          {rules.startBranch && !branches?.includes(rules.startBranch) && <option disabled value={rules.startBranch}>{rules.startBranch}{branches ? "（已不存在）" : ""}</option>}
+          {branches?.map((branch) => <option key={branch} value={branch}>{branch}</option>)}
+        </select>
+        {branches === null && <small className="form-error">无法读取本地分支，请检查默认项目。</small>}
+      </label>
+      <small className="settings-hint">从所选本地分支的提交创建独立工作树，不切换原项目。跟随当前分支时，原项目若在 AMO 验收中，使用验收前的开发分支。</small>
+      <BotPreference label="允许工单说明指定分支" checked={!!rules.allowCardBranch} disabled={off} onChange={(allowCardBranch) => save({ allowCardBranch })}
+        hint="开启后，猩球工单说明中单独一行「起始分支：release/1.0」优先于上方设置。未写则沿用设置；重复、留空或指定的本地分支不存在时不接单。" />
       <fieldset className="bot-auto-intake-projects">
         <legend>猩球项目<small className="settings-hint">都不选表示机器人能看到的全部项目。</small></legend>
         {!status ? <small className="settings-hint">正在读取项目…</small> : !projects.length && !missing.length

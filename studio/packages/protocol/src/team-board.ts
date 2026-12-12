@@ -254,6 +254,7 @@ export interface TeamBoardHostRoutes {
   "POST /api/team-board/gorilla/cards/:id/bot": { req: PlaneBotIntake; res: PlaneBotJob };
   "POST /api/team-board/gorilla/cards/:id/bot/approve": { req: PlaneBotApproval; res: PlaneBotJob };
   "POST /api/team-board/gorilla/cards/:id/bot/decline": { req: PlaneBotDecision; res: PlaneBotJob };
+  "GET /api/team-board/bots/:id/auto-intake": { req: void; res: { checkedAt: number; message?: string; eventAt?: number } | null };
   "GET /api/team-board/bots/:id/jobs": { req: void; res: PlaneBotJob[] };
   "GET /api/team-board/bots/:id/jobs/:jobId": { req: void; res: PlaneBotJob | null };
   "POST /api/team-board/bots/:id/jobs/:jobId/decision": { req: PlaneBotPlanChoice; res: PlaneBotJob };

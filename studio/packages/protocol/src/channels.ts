@@ -1,14 +1,15 @@
 import type { Id, ModelProfile, Timestamp } from "./entities.js";
 
 // 设置 → 模型 (2026-10-15): the person's own model channels on top of the built-in ones — a third-party Claude endpoint
-// (Anthropic-compatible, run by Claude Code) or a third-party Codex endpoint (Responses API, run by Codex), each with
+// (Anthropic-compatible, run by Claude Code), a third-party Antigravity-compatible Anthropic endpoint (also run by Claude Code),
+// or a third-party Codex endpoint (Responses API, run by Codex), each with
 // its address, key, and optionally how to ask the site for its balance (the templates CC Switch offers). Every
 // channel, built in or not, can be hidden from the model pickers.
 
 /** `dsh` (2026-10-19): a third-party DeepSeek endpoint run by DeepSeek Harness (its Anthropic-compatible address). */
-export type ChannelKind = "claude" | "codex" | "dsh";
+export type ChannelKind = "claude" | "codex" | "dsh" | "antigravity";
 
-export const CHANNEL_KIND_LABEL: Record<ChannelKind, string> = { claude: "第三方 Claude", codex: "第三方 Codex", dsh: "第三方 DeepSeek" };
+export const CHANNEL_KIND_LABEL: Record<ChannelKind, string> = { claude: "第三方 Claude", codex: "第三方 Codex", dsh: "第三方 DeepSeek", antigravity: "第三方反重力" };
 
 /**
  * How a balance is asked for (CC Switch's 用量查询 templates):

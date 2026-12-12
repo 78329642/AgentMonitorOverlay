@@ -60,7 +60,7 @@ export function TopBar({
     // Measure the actual title, branch, visible tabs and notification count, reserving draggable space.
     const fit = () => {
       el.dataset.fold = "";
-      for (const step of ["meta", "projects", "short", "search", "compact", "views", "minimal"]) {
+      for (const step of ["meta", "short", "search", "compact", "views", "minimal"]) {
         if (spacer.offsetWidth >= (el.clientWidth < 1200 ? 76 : 96)) break;
         el.dataset.fold += " " + step;
       }
@@ -82,6 +82,8 @@ export function TopBar({
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const hasTools = onMarks || duty?.total || remote?.shown || scratchpad || focus.available;
+  const viewBar = bar && <ViewBar {...bar} />;
+  const tabsFirst = !!scopeExtra && !bar?.taskBar;
   return (
     <header ref={header} className="topbar">
       <div className="brand">
@@ -101,12 +103,13 @@ export function TopBar({
             </button>
           </div>
         )}
+        {tabsFirst && viewBar}
         <div className="tb-context">
           {!scopeExtra && scopeName && <TopBarName key={scopeName} className="brand-scope" name={scopeName} />}
           {scopeExtra}
         </div>
       </div>
-      {bar && <ViewBar {...bar} />}
+      {!tabsFirst && viewBar}
       <div className="spacer" />
       {needs > 0 && (
         <button type="button" className="needs" onClick={() => onView({ kind: "board" })} data-testid="needs-you">

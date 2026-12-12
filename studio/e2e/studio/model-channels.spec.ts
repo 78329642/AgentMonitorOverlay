@@ -262,6 +262,37 @@ test("a third-party Claude channel runs Claude Code against its address; the las
   await expect(studio.api("PUT", `/api/profiles/${channel.id}/hidden`, { hidden: true })).rejects.toThrow(/至少要留一个/);
 });
 
+test("a third-party Antigravity scheme accepts an Anthropic URL and key, then runs through Claude Code", async () => {
+  studio = await launchStudio();
+  const { page, app } = studio;
+  const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("beta") });
+
+  await page.getByRole("button", { name: "设置" }).click();
+  const settings = page.getByRole("dialog", { name: "设置" });
+  await selectSettingsPage(settings, "模型与渠道");
+  await settings.getByTestId("channel-add-antigravity").click();
+  const form = page.getByTestId("channel-dialog");
+  await expect(form.getByTestId("channel-kind-antigravity")).toHaveAttribute("aria-checked", "true");
+  await form.getByTestId("channel-label").fill("反重力中转");
+  await form.getByTestId("channel-url").fill(studio.claudeMock!.baseUrl);
+  await form.getByTestId("channel-key").fill("agy-mock-key");
+  await form.getByTestId("channel-model").fill("mock-claude");
+  await form.getByTestId("channel-save").click();
+  await expect(form).toHaveCount(0);
+
+  const channel = (await studio.api<ModelChannel[]>("GET", "/api/channels")).find((item) => item.kind === "antigravity")!;
+  expect(channel).toMatchObject({ label: "反重力中转", baseUrl: studio.claudeMock!.baseUrl, model: "mock-claude", keySaved: true });
+  const state = await studio.api<StateSnapshot>("GET", "/api/state");
+  expect(state.profiles.find((item) => item.id === channel.id)?.runtime).toBe("claude");
+  await expect(settings.getByTestId("channel-page")).toContainText("反重力方案 · Anthropic CLI");
+  await screenshot(app, "studio", "third-party-antigravity-channel", page);
+
+  await studio.api("POST", "/api/tasks", { title: "走反重力中转", workspaceId: ws.id, firstSession: { profileId: channel.id, text: "hello antigravity relay" } });
+  await page.getByRole("button", { name: "关闭设置", exact: true }).click();
+  await page.getByTestId("task-card").filter({ hasText: "走反重力中转" }).click();
+  await expect(page.getByTestId("msg-agent").last()).toContainText("MOCK: hello antigravity relay", { timeout: 60_000 });
+});
+
 test("设置 → 额度: which accounts show at the bottom of the left column (Focus shows none since 2026-10-29)", async () => {
   studio = await launchStudio();
   const { page, app } = studio;

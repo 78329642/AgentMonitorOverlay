@@ -7,6 +7,7 @@ import type { SessionsFeature } from "./service.js";
 import { HostError, isRemoteCopy } from "../../core/shared.js";
 import { managesTask } from "../../core/role.js";
 import { BotLeadStore } from "../../store/bot-leads.js";
+import { isBotHome } from "../bots/data.js";
 
 // 会话收件箱 (2026-11-04, plans/done/message-delivery.md): messages from agents and from Studio itself — a 中转 reply, 值守
 // going on in a session, 传话 (task_message), a forwarded mail, session_send, session_start's report — go into the
@@ -144,16 +145,51 @@ export class SessionInbox extends Feature<"sharedContext"> {
     return { delivered: now?.type === "user" && (now.delivery === undefined || now.delivery === "waiting"), waiting: this.held(sessionId).length };
   }
 
+  private async dispatch(sessionId: Id, item: Extract<SessionItem, { type: "user" }>, options: { now?: boolean } = {}) {
+    const rt = this.runtime;
+    if (!rt.resend) throw new HostError("bad_request", "this Host cannot send a held message");
+    const originalText = item.text;
+    let handoff: Session["pendingHandoff"];
+    if (isBotHome(this.store, sessionId)) {
+      const home = await this.sessions.syncHomeModel(sessionId);
+      handoff = home.pendingHandoff;
+      if (handoff) {
+        const text = await this.sessions.prepareHandoff(home, item.text);
+        this.publish({ type: "item.updated", item: this.store.replaceItem({ ...item, text }) });
+      }
+    }
+    try { return await rt.resend(sessionId, item.id, this.sessions.retainedImages(item), options); }
+    catch (error) {
+      if (handoff && !this.store.getSession(sessionId)?.runtimeRef) {
+        const latest = this.store.getItem(item.id);
+        if (latest?.type === "user" && latest.text !== originalText) {
+          this.publish({ type: "item.updated", item: this.store.replaceItem({ ...latest, text: originalText }) });
+        }
+        const restored = this.store.updateSession(sessionId, { pendingHandoff: handoff });
+        this.publish({ type: "session.upserted", session: restored });
+      }
+      throw error;
+    }
+  }
+
   /** 立即发送 on a held row: it goes now — into the running turn as the person's would, which then gives way to it. */
   async sendNow(sessionId: Id, itemId: Id): Promise<void> {
     const item = this.store.getItem(itemId);
     if (item?.type !== "user" || item.sessionId !== sessionId || item.delivery !== "held") return;
     this.checkSource(item);
-    const rt = this.runtime;
-    if (!rt.resend) throw new HostError("bad_request", "this Host cannot send a held message");
     if (this.dispatchingItems.has(itemId)) throw new HostError("conflict", "这条消息正在发送，请稍后再试。");
     this.dispatchingItems.add(itemId);
-    try { await this.wrap(() => rt.resend!(sessionId, itemId, this.sessions.retainedImages(item), { now: true })); }
+    try { await this.wrap(() => this.dispatch(sessionId, item, { now: true })); }
+    finally { this.dispatchingItems.delete(itemId); }
+  }
+
+  async resend(sessionId: Id, itemId: Id) {
+    const item = this.store.getItem(itemId);
+    if (item?.type !== "user" || item.sessionId !== sessionId) throw new HostError("not_found", `message ${itemId} not found`);
+    this.checkSource(item);
+    if (this.dispatchingItems.has(itemId)) throw new HostError("conflict", "这条消息正在发送，请稍后再试。");
+    this.dispatchingItems.add(itemId);
+    try { return await this.dispatch(sessionId, item); }
     finally { this.dispatchingItems.delete(itemId); }
   }
 
@@ -301,7 +337,6 @@ export class SessionInbox extends Feature<"sharedContext"> {
     const joining = busy && this.joinsRunningTurn(s);
     const answering = busy && !joining && writable(s) && this.runtime.betweenTurns?.(s.id) === true;
     if (busy && !joining && !answering) return;
-    const rt = this.runtime;
     const goes = (row: SessionItem | undefined): row is Extract<SessionItem, { type: "user" }> => row?.type === "user" && row.delivery === "held" && (!joining || this.fromDirectManager(s, row)) && (!answering || personsMessage(row));
     // The first starts a turn; the others follow it at once (queued at the CLI, steered in, or DSH's next turn) — once
     // the turn is seen to run: Codex tells it (turn/started) only after its turn/start, and a second turn/start before
@@ -324,10 +359,9 @@ export class SessionInbox extends Feature<"sharedContext"> {
       before = current.seq;
       try {
         this.checkSource(current);
-        if (!rt.resend) throw new Error("this Host cannot send a held message");
         if (this.dispatchingItems.has(it.id)) continue;
         this.dispatchingItems.add(it.id);
-        try { await rt.resend(sessionId, it.id, this.sessions.retainedImages(current)); }
+        try { await this.dispatch(sessionId, current); }
         finally { this.dispatchingItems.delete(it.id); }
       } catch (err) {
         before = null; // No turn was started by a failed dispatch; do not delay the next independent message.

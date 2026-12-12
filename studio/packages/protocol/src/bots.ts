@@ -46,6 +46,8 @@ export const DEFAULT_PLANE_BOT_CONCURRENCY = 2;
  */
 export interface BotAutoIntake {
   enabled: boolean;
+  startBranch?: string;
+  allowCardBranch?: boolean;
   /** Gorilla project ids. Empty: every project the robot can see. */
   projectIds: string[];
   /** A card matches when its title contains any of these. */

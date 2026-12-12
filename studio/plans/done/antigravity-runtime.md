@@ -2,6 +2,8 @@
 
 > 状态：做完（2026-12-02）。用户已确认：渠道显示名 `Antigravity`、默认权限 `询问审批`、首版暂不做只读主控。本机已安装 `agy.exe` v1.5.22 并完成离线探针、Host/Protocol/UI 接入及自动化验证。
 
+2026-12-12 用户补充决定：在第三方渠道中增加独立的「反重力方案」，仅需填写 Anthropic 兼容网址和 Key，通过 Anthropic CLI（Claude Code）发送请求；这与本机 `agy acp` 登录渠道分开。实现为 `ChannelKind: antigravity`，运行时为 `claude`，不改变本机 Antigravity profile。
+
 2026-12-04 用户决定开放所有本机模型作为主控。Antigravity 的只读主控接入见[机器人主控方案](../bot-topic-leads.md)。以下保留首版的接入记录。
 
 ## 为什么选 `agy acp`
@@ -75,7 +77,7 @@ Antigravity ACP 支持细粒度审批回调、`--sandbox` 和 `--dangerously-ski
 | 图片附件、中断、重发、冷恢复 | 是 | 会话历史由 Studio 持久化 |
 | AMO MCP 与用户配置 MCP | 是 | 依赖 `--process-per-session` |
 | 只读主控 / 只读子会话 | 否（二期评估） | 需先验证权限拦截是否无绕过 |
-| 第三方自定义渠道（`ChannelKind`） | 否 | 反重力不是通用兼容协议，仅做内置渠道 |
+| 第三方反重力兼容渠道 | 是（2026-12-12 用户决定） | 仅接 Anthropic 兼容 API，由 Claude Code 运行；不是本机 `agy acp`，也不代表支持第三方 ACP 服务 |
 | 终端接管（handoff / reclaim） | 否 | 会话头上隐藏入口 |
 | 会话分支（fork） | 否 | 后续视 ACP 支持情况再看 |
 | Goal 自动续跑 | 否（二期评估） | 待确认 `/goal` 是否通过 ACP 暴露状态 |

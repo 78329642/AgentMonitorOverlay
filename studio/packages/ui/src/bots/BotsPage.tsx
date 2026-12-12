@@ -287,7 +287,7 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
         {section === "overview" && (workspace ? <BotWorkspaceSettingsOverview botId={id} link={link} draft={draft} state={state} shared={shared} disabled={busy}
           canDelete={!busy && !saving} memorySupported={memorySupported} open={openSection} onConnectors={workspace.onOpenConnectors} onShare={workspace.onShare} onDelete={deleteBot} change={change} />
           : <BotSettingsOverview bot={selected} draft={draft} state={state} shared={shared} chats={chats} open={openSection} />)}
-        {section === "reception" && <BotReceptionSettings link={link} state={state} draft={draft} enabled={enabled} disabled={busy} supportsPlane={supportsPlane} change={change} />}
+        {section === "reception" && <BotReceptionSettings botId={id} link={link} state={state} draft={draft} enabled={enabled} disabled={busy} supportsPlane={supportsPlane} change={change} />}
         <div className="bot-settings-details" hidden={section !== "runtime"}><div className="bot-editor-identity">
           <BotAvatarPicker draft={draft} busy={busy} change={change} run={perform} />
           <label className="bot-form-field">名称<input className="field" required maxLength={40} disabled={busy} {...textField("name")} /></label>
@@ -296,7 +296,7 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
           <h4 id="bot-editor-runtime-title">运行配置</h4>
           <div className="bot-editor-runtime">
             <BotModelField link={link} profiles={state.profiles} draft={draft} change={change} disabled={busy} />
-            {selected.homeSessionId && <small className="settings-hint">同一渠道的 Codex 主聊天下一轮会同步默认项目和权限。其他运行配置需「新建主聊天」生效。</small>}
+            {selected.homeSessionId && <small className="settings-hint">主聊天从下一轮起使用新模型。跨渠道切换时，下次发送会自动交接上下文。同渠道的 Codex 主聊天也会同步默认项目和权限。</small>}
             <BotLocalFields workspaces={state.workspaces} draft={draft} change={change} disabled={busy} routingConfig={liveSettings?.routingConfig} />
           </div>
         </section>

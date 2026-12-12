@@ -12,6 +12,7 @@ const PLACEHOLDER: Record<ChannelKind, string> = {
   claude: "https://example.com/api/anthropic（Claude Code 的 ANTHROPIC_BASE_URL）",
   codex: "https://example.com/v1（Codex 会在后面接 /responses）",
   dsh: "https://example.com/anthropic（Anthropic 兼容的地址，像 https://api.deepseek.com/anthropic）",
+  antigravity: "https://example.com/api/anthropic（Anthropic 兼容的 API 地址）",
 };
 
 type Draft = {
@@ -103,7 +104,7 @@ export function ChannelDialog({ link, channel, kind = "claude", onClose, onSaved
       model: d.kind === "dsh" ? null : d.model.trim() || null,
       ...(d.kind === "dsh" ? { models: modelLines(d.models) } : {}),
       balance: balanceOf(d),
-      ...(d.kind === "claude" ? { smallModel: d.smallModel.trim() || null, claudeAuth: d.claudeAuth } : {}),
+      ...(d.kind === "claude" || d.kind === "antigravity" ? { smallModel: d.smallModel.trim() || null, claudeAuth: d.claudeAuth } : {}),
       ...(d.key.trim() ? { key: d.key.trim() } : { keyFrom: d.keyFrom }),
       ...(d.accessToken.trim() ? { accessToken: d.accessToken.trim() } : {}),
     };
@@ -171,10 +172,10 @@ export function ChannelDialog({ link, channel, kind = "claude", onClose, onSaved
       </span>
       {!editing && (
         <div className="kind-choices" role="radiogroup" aria-label="渠道类型">
-          {(["claude", "codex", "dsh"] as const).map((k) => (
+          {(["claude", "codex", "dsh", "antigravity"] as const).map((k) => (
             <button key={k} type="button" role="radio" aria-checked={d.kind === k} className="kind-choice" onClick={() => set({ kind: k, keyFrom: null })} data-testid={`channel-kind-${k}`}>
               {CHANNEL_KIND_LABEL[k]}
-              <span className="kind-sub">{k === "claude" ? "用 Claude Code 跑" : k === "codex" ? "用 Codex 跑" : "用 DSH 跑"}</span>
+              <span className="kind-sub">{k === "claude" || k === "antigravity" ? "用 Anthropic CLI 跑" : k === "codex" ? "用 Codex 跑" : "用 DSH 跑"}</span>
             </button>
           ))}
         </div>
@@ -182,7 +183,7 @@ export function ChannelDialog({ link, channel, kind = "claude", onClose, onSaved
       <div className="channel-form">
         <label className="channel-field">
           <span>名字</span>
-          <input ref={first} className="field" value={d.label} maxLength={40} onChange={(e) => set({ label: e.target.value })} placeholder={d.kind === "claude" ? "例如 中转 Claude" : d.kind === "dsh" ? "例如 中转 DeepSeek" : "例如 GPT-Dxx"} aria-label="渠道名字" data-testid="channel-label" />
+          <input ref={first} className="field" value={d.label} maxLength={40} onChange={(e) => set({ label: e.target.value })} placeholder={d.kind === "antigravity" ? "例如 反重力中转" : d.kind === "claude" ? "例如 中转 Claude" : d.kind === "dsh" ? "例如 中转 DeepSeek" : "例如 GPT-Dxx"} aria-label="渠道名字" data-testid="channel-label" />
         </label>
         <label className="channel-field">
           <span>网址</span>
@@ -219,7 +220,7 @@ export function ChannelDialog({ link, channel, kind = "claude", onClose, onSaved
         {d.kind !== "dsh" && (
           <label className="channel-field">
             <span>模型</span>
-            <input className="field mono" value={d.model} spellCheck={false} onChange={(e) => set({ model: e.target.value })} placeholder={d.kind === "claude" ? "留空用 Claude Code 自己的；例如 claude-opus-5-5" : "留空用 Codex 默认的；例如 gpt-5.6-sol"} aria-label="模型" data-testid="channel-model" />
+            <input className="field mono" value={d.model} spellCheck={false} onChange={(e) => set({ model: e.target.value })} placeholder={d.kind === "claude" || d.kind === "antigravity" ? "留空用 Anthropic CLI 默认型号；也可填写服务商型号" : "留空用 Codex 默认的；例如 gpt-5.6-sol"} aria-label="模型" data-testid="channel-model" />
           </label>
         )}
         {d.kind === "dsh" && (
@@ -256,7 +257,7 @@ export function ChannelDialog({ link, channel, kind = "claude", onClose, onSaved
             </span>
           </>
         )}
-        {d.kind === "claude" && (
+        {(d.kind === "claude" || d.kind === "antigravity") && (
           <>
             <label className="channel-field">
               <span>快速模型</span>

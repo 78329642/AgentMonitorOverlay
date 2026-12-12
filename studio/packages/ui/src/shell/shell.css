@@ -10,7 +10,7 @@
 .tb-context { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .tb-context:empty { display: none; }
 .tb-context, .topbar .viewbar { flex: none; }
-.tb-topic { display: inline-flex; align-items: center; gap: 8px; background: transparent; border: none; color: inherit; font: inherit; cursor: pointer; height: 34px; border-radius: var(--r-btn); }
+.tb-topic { anchor-name: --topic-projects; display: inline-flex; align-items: center; gap: 8px; background: transparent; border: none; color: inherit; font: inherit; cursor: pointer; height: 34px; border-radius: var(--r-btn); }
 .tb-topic:hover { background: var(--chip); }
 .tb-topic-title { white-space: normal; overflow-wrap: anywhere; padding: 6px; border-bottom: 1px solid var(--border); }
 .tb-context:has(:popover-open) .topbar-name-tip { display: none; }
@@ -43,22 +43,9 @@
 .tb-tools .tb-btn { width: 100%; display: flex; justify-content: flex-start; gap: 10px; height: 36px; }
 .tb-tools .focus-state { margin-left: auto; }
 
-.topic-projects-chip {
-  display: inline-flex; align-items: center; gap: 5px; height: 27px; min-width: 0; max-width: 248px;
-  padding: 0 7px; border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--border-strong)); border-radius: var(--r-s);
-  background: var(--tint); color: var(--text); font: inherit; font-size: var(--fs-sm); white-space: nowrap;
-}
-button.topic-projects-chip { cursor: pointer; anchor-name: --topic-projects; }
-button.topic-projects-chip:is(:hover, :has(+ :popover-open)) { background: var(--tint-strong); border-color: var(--primary); }
-.topic-projects-label, .topic-projects-empty { color: var(--text-dim); }
-.topic-projects-name { --topbar-name-anchor: --topic-project-name; }
-.topic-projects-empty .topic-projects-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.topic-projects-chip:has(+ :popover-open) .topbar-name-tip { display: none; }
-.topic-projects-more { color: var(--primary-hover); font-variant-numeric: tabular-nums; }
-.topic-projects-chip svg, .topic-projects-popover svg { flex: none; }
-.topic-projects-chip svg:first-child, .topic-projects-popover svg { color: var(--primary); }
-.topic-projects-chip svg:last-child:not(:first-child) { color: var(--text-dim); }
+.topic-projects-popover svg { flex: none; color: var(--primary); }
 .topic-projects-popover {
+  white-space: normal;
   --topic-projects-width: min(270px, calc(100vw - 16px));
   position: fixed; inset: auto; left: clamp(8px, anchor(left), calc(100% - var(--topic-projects-width) - 8px));
   position-anchor: --topic-projects;
@@ -126,8 +113,6 @@ button.topic-projects-chip:is(:hover, :has(+ :popover-open)) { background: var(-
 .tb-info-menu strong { flex: 1; white-space: normal; overflow-wrap: anywhere; color: var(--text); font-weight: 500; }
 .topbar[data-fold~="meta"] :is(.viewbar-chip, .viewbar-id) { display: none; }
 .topbar[data-fold~="meta"] .tb-info { display: inline-flex; }
-.topbar[data-fold~="projects"] .topic-projects-chip { display: none; }
-.topbar[data-fold~="projects"] .tb-topic { anchor-name: --topic-projects; }
 .topbar[data-fold~="short"] { gap: 10px; }
 .topbar[data-fold~="short"] .search-box { width: 158px; }
 .topbar[data-fold~="short"] .search-kbd { display: none; }

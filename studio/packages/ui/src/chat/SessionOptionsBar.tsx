@@ -296,6 +296,9 @@ export function SessionOptionsBar({
       <div className="status-line" title={botChat ? undefined : optionsSummary(choices, { ...session.options, model: model?.id ?? session.options.model })}>
         <ComposerAddMenu key={session.id} attach={attach} fileInputId="attach-input" disabled={composerDisabled} remote={session.runtime === "remote"} onOpenTicket={onOpenTicket}
           goal={goal} />
+        {botChat && session.pendingHandoff && <span className="seg-btn seg-btn-handoff" title={`下次发送消息时将从 ${session.pendingHandoff.fromLabel} 自动交接上下文`}>
+          <Mark profile={profile} small /><span>{label.main}</span><span className="seg-handoff-pill" data-testid="pending-handoff-badge">待交接</span>
+        </span>}
         {!botChat && <>
         <button
           type="button"
@@ -320,7 +323,7 @@ export function SessionOptionsBar({
         {model && model.efforts.length > 0 && (
           <EffortPicker key={session.id + "/" + model.id} efforts={model.efforts} value={session.options.effort ?? null} fallback={model.defaultEffort}
             fastControl={<FastToggle {...fastProps} iconOnly />}
-            continuous={continuous}
+            isGpt={session.runtime === "codex"} continuous={continuous}
             modelLabel={label.main} onChange={ultra.effort} onOpen={() => setTray(null)} onModel={() => setTray("model")} disabled={disabled} saving={busy} />
         )}
         <button

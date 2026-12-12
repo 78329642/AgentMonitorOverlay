@@ -34,6 +34,20 @@
 .gorilla-profile-fields > label, .gorilla-profile-fields > .settings-hint { margin-top: 6px; }
 .gorilla-policy, .gorilla-policy .field { min-width: 0; }
 .gorilla-policy .field { width: 100%; }
+.gorilla-profile-fields .gorilla-bot-select.field, .gorilla-bot-select::picker(select) { appearance: base-select; }
+.gorilla-profile-fields .gorilla-bot-select.field { display: flex; align-items: center; gap: 8px; height: 44px; padding: 6px 12px 6px 8px; background-image: none; cursor: pointer; }
+.gorilla-bot-select > button, .gorilla-bot-select > option:not([hidden]) { display: flex; align-items: center; gap: 10px; min-width: 0; color: inherit; font: inherit; text-align: left; }
+.gorilla-bot-select > button { flex: 1; border: 0; background: transparent; padding: 0; }
+.gorilla-bot-select > button .gorilla-bot-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gorilla-bot-select:invalid > button, .gorilla-bot-select::picker-icon { color: var(--text-dim); }
+.gorilla-bot-select:is(:hover, :open) { border-color: var(--primary); }
+.gorilla-bot-select:open::picker-icon { rotate: 180deg; }
+.gorilla-bot-select::picker(select) { width: anchor-size(width); max-height: min(320px, 48vh); margin-block: 4px; padding: 4px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--panel-raised); color: var(--text); box-shadow: 0 6px 20px var(--shadow-soft); overflow: auto; }
+.gorilla-bot-select > option:not([hidden]) { min-height: 44px; padding: 6px 8px; border-radius: 5px; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+.gorilla-bot-select > option:checked { background: var(--tint); font-weight: 600; }
+.gorilla-bot-select > option::checkmark { order: 1; margin-inline-start: auto; color: var(--primary); }
+.gorilla-bot-select > option:hover { background: var(--settings-well); }
+.gorilla-bot-select:focus-visible, .gorilla-bot-select > option:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .gorilla-activity { gap: 20px; }
 .gorilla-activity .settings-card-extra select { max-width: min(180px, 40cqi); }
 .gorilla-chat-receipts { list-style: none; padding: 0 16px; margin: 0; }

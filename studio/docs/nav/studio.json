@@ -121,7 +121,7 @@
       "purpose": "专题把相关任务放在一张画布上，可容纳多个独立的管理根。本地主控使用新建任务时选择的模型在只读会话里拆分、派工和验收，团队工单接单可以任命负责机器人。总主控的最终交付由人确认。专题会话的执行提案由人确认后办理。逐层回报见 studio.managedWorkflow。",
       "steps": [
         "在新建任务或快速新建中选择专题后开启「主控任务」，或在团队工单接单时发起机器人带队。Bot 对话可以把请求交给已有主控。",
-        "专题顶栏的「关联项目」按编辑专题设置的常用项目、专题中未归档任务所属项目的顺序汇总，排除公共空间与已归档项目。",
+        "专题顶栏的看板和画布切换位于专题名前。点击专题名查看关联项目，按编辑专题设置的常用项目、专题中未归档任务所属项目的顺序汇总，排除公共空间与已归档项目。",
         "现任主控可用 task_plan_propose 的 lead: true 创建本地只读二级主控。需要指定机器人带队时再填 leadBotId。",
         "执行任务的根主会话调用 task_set_lead，原工作安定后自动升级原任务。Codex 验证原线程切为只读后接续同一对话。旧主控树可从原任务或画布批量绑定机器人。",
         "测试画布时核对管理虚线、依赖实线、待前置文字、同一验收编号和布局。首屏按根取摘要，展开一个分支时再取该分支的数据。"
@@ -312,7 +312,7 @@
       "label": "模型渠道、账号和额度",
       "aliases": ["渠道", "channel", "额度", "quota", "余额", "balance", "Claude 多账号", "ClaudeAccounts", "profile", "UsageFooter", "默认开启 Fast"],
       "category": "host",
-      "purpose": "会话能选的模型（profile）：内置的、用户加的第三方渠道（设置 → 模型与渠道）、Claude 多账号。点击渠道详情标题旁的图标可更换或恢复默认图标。每个渠道可排序、隐藏或恢复单个型号，并设定新会话默认型号。内置 GPT 和第三方 Codex 渠道可分别设置持续模式开关和新会话的 Fast 默认值。订阅额度和渠道余额显示在左下角和额度页。Claude 只用本机 Claude Code 登录。",
+      "purpose": "会话能选的模型（profile）：内置的、用户加的第三方渠道（设置 → 模型与渠道）、Claude 多账号。点击渠道详情标题旁的图标可更换或恢复默认图标。每个渠道可排序、隐藏或恢复单个型号，并设定新会话默认型号。内置 GPT 和第三方 Codex 渠道可分别设置持续模式开关和新会话的 Fast 默认值。订阅额度和渠道余额显示在左下角和额度页。Claude 订阅使用本机 Claude Code 登录；第三方 Claude 和反重力方案可分别配置 Anthropic 兼容 API。",
       "anchors": [
         { "label": "渠道注册表", "path": "studio/packages/host/src/runtime/channels.ts", "anchor": "export class ChannelRegistry" },
         { "label": "渠道详情与图标设置", "path": "studio/packages/ui/src/settings/ChannelsSection.tsx", "anchor": "export function ChannelPage" },

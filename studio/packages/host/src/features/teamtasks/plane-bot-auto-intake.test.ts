@@ -10,9 +10,17 @@ import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
 import { HostService } from "../../service.js";
 import { Store } from "../../store/store.js";
 import { GORILLA_BOARD_CREDENTIAL } from "../gorilla/board.js";
-import { AUTO_INTAKE_RECHECK_MS, autoIntakeMatches } from "./plane-bot-auto-intake.js";
+import { AUTO_INTAKE_RECHECK_MS, autoIntakeMatches, intakeBranch } from "./plane-bot-auto-intake.js";
 
 const rules = (change: Partial<BotAutoIntake>): BotAutoIntake => ({ enabled: true, projectIds: [], keywords: [], requesters: [], ...change });
+
+it("only accepts an explicit standalone card branch when allowed", () => {
+  const configured = rules({ startBranch: "develop", allowCardBranch: true });
+  expect(intakeBranch(rules({}), "起始分支：other")).toBeUndefined();
+  expect(intakeBranch(configured, "请看起始分支：test")).toBe("develop");
+  expect(intakeBranch(configured, "说明\r\n 起始分支: release/1.0 ")).toBe("release/1.0");
+  for (const text of ["起始分支：", "起始分支：amo/review/x", "起始分支：a\n起始分支：b", "起始分支：a b"]) expect(() => intakeBranch(configured, text)).toThrow();
+});
 
 it("matches a card only when every configured rule holds", () => {
   const card = { projectId: "pj_one", title: "修订 Release 说明", requester: "Zhang San" };
@@ -62,7 +70,7 @@ it("takes matching Gorilla cards once, in Bot creation order, and rereads a skip
     if (action === "claim") { card.role = "doing"; return Response.json({ id }); }
     return Response.json({
       project: { id: projectId, name: "自动接单看板" },
-      card: { id: card.id, projectId, key: card.key, title: card.title, description: card.title, role: card.role, assignee: robot, requester: { id: `us_${card.key}`, name: card.requester } },
+      card: { id: card.id, projectId, key: card.key, title: card.title, description: "起始分支：release/demo", role: card.role, assignee: robot, requester: { id: `us_${card.key}`, name: card.requester } },
       comments: [],
     });
   });
@@ -73,6 +81,7 @@ it("takes matching Gorilla cards once, in Bot creation order, and rereads a skip
     writeFileSync(join(repoDir, "README.md"), "fixture\n", "utf8");
     git("add", "README.md");
     git("commit", "-qm", "initial");
+    git("branch", "release/demo");
     servers.fakes.set("local", await startFakeAppServer({ script: (ctx) => ctx.agentMessage("已查看。") }));
     host.config.updateSettings({ teamTasksEnabled: true });
     await host.teamTasks.gorilla.connect("gbk_test_gorilla_auto_intake_0123456789");
@@ -95,8 +104,9 @@ it("takes matching Gorilla cards once, in Bot creation order, and rereads a skip
     expect(() => save("坏规则", rules({ projectIds: ["not-a-project"] }))).toThrow(/项目格式无效/);
     save("无项目", rules({}), null);
     const second = save("后建的 Bot", rules({ requesters: ["策划同学"] }));
-    const first = save("先建的 Bot", rules({ requesters: ["策划同学"] }));
-    expect(first.preferences?.autoIntake).toEqual(rules({ requesters: ["策划同学"] }));
+    const firstRules = rules({ requesters: ["策划同学"], allowCardBranch: true, startBranch: "missing" });
+    const first = save("先建的 Bot", firstRules);
+    expect(first.preferences?.autoIntake).toEqual(firstRules);
     // Creation order decides, not the name: the older Bot "后建的 Bot" now only takes release notes.
     host.bots.save({ changes: { preferences: { ...second.preferences!, autoIntake: rules({ keywords: [" 发布 ", "发布"] }) } }, expectedFiles: {} }, second.id);
     expect(host.bots.list().find((bot) => bot.id === second.id)?.preferences?.autoIntake?.keywords).toEqual(["发布"]);
@@ -113,6 +123,8 @@ it("takes matching Gorilla cards once, in Bot creation order, and rereads a skip
       ["cd_buttonfix", first.id, workspace.id],
     ]);
     // A card already in progress is never read; the unmatched one is read once.
+    expect(intake.mock.calls[1]?.[1].startBranch).toBe("release/demo");
+    expect(auto.status(first.id)?.message).toContain("已接单 #3");
     expect(calls.filter((call) => call.startsWith("GET tasks/cd_alreadydoing"))).toEqual([]);
     expect(calls.filter((call) => call === "GET tasks/cd_searchjump")).toHaveLength(1);
     // The project list is cached instead of being fetched every round.
@@ -128,6 +140,10 @@ it("takes matching Gorilla cards once, in Bot creation order, and rereads a skip
     await auto.check(now + AUTO_INTAKE_RECHECK_MS + 1000);
     expect(intake).toHaveBeenCalledTimes(2);
     expect(calls.filter((call) => /^GET tasks\/cd_/u.test(call))).toEqual(["GET tasks/cd_searchjump"]);
+    const missing = save("未找到分支", rules({ startBranch: "missing" }));
+    await auto.check(now + AUTO_INTAKE_RECHECK_MS + 2000);
+    expect(auto.status(missing.id)?.message).toMatch(/#2 未接单.*missing.*不存在/);
+    expect(calls).not.toContain("POST tasks/cd_searchjump/claim");
   } finally {
     host.teamTasks.planeBots.stopRecoveryRetries();
     await host.teamTasks.planeBots.stopWorktreeReclamation();

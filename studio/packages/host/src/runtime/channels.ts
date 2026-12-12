@@ -8,8 +8,8 @@ import type { DshProviderDef } from "./dsh/dsh-runtime.js";
 import { readDshSource } from "./dsh/install.js";
 
 // The model profiles as the Host runs them (设置 → 模型, 2026-10-15): the built-in ones, then the person's own channels
-// — a third-party Claude endpoint run by Claude Code, a third-party Codex endpoint (Responses API) run by Codex, or a
-// third-party DeepSeek endpoint (Anthropic Messages) run by DSH (2026-10-19) —
+// — third-party Claude and Antigravity-compatible Anthropic endpoints run by Claude Code, a third-party Codex endpoint
+// (Responses API) run by Codex, or a third-party DeepSeek endpoint (Anthropic Messages) run by DSH (2026-10-19) —
 // each with a flag that leaves it out of the pickers. `profiles` and the provider tables are the very objects every
 // runtime was given, changed in place, so a new channel is usable at once without restarting anything.
 //
@@ -55,6 +55,7 @@ const accessId = (id: string) => `channel-${id.slice(3)}-access`;
 const codexProviderId = (id: string) => `amo-${id}`;
 const isChannelId = (id: string) => /^ch-[0-9a-f]{8}$/.test(id);
 const builtinIconKey = (id: string) => `profileIcon:${id}`;
+const usesClaudeCode = (kind: ChannelKind) => kind === "claude" || kind === "antigravity";
 
 /** Keep user-selected channel art small and raster-only so it is safe to render directly in the UI. */
 function channelIcon(value: unknown): string | undefined {
@@ -202,7 +203,7 @@ export class ChannelRegistry {
 
   create(input: ChannelInput): ModelChannel {
     const kind = input.kind;
-    if (kind !== "claude" && kind !== "codex" && kind !== "dsh") throw new ChannelError("bad_request", "渠道类型只能是 claude、codex 或 dsh");
+    if (kind !== "claude" && kind !== "codex" && kind !== "dsh" && kind !== "antigravity") throw new ChannelError("bad_request", "渠道类型不受支持");
     let id: string;
     do id = `ch-${randomBytes(4).toString("hex")}`;
     while (this.profiles.some((p) => p.id === id));
@@ -217,7 +218,7 @@ export class ChannelRegistry {
       balance: balanceConfig(input.balance),
       createdAt: new Date().toISOString(),
     };
-    if (kind === "claude") {
+    if (usesClaudeCode(kind)) {
       channel.smallModel = modelId(input.smallModel, "快速模型");
       channel.claudeAuth = input.claudeAuth === "x-api-key" ? "x-api-key" : "bearer";
     }
@@ -240,7 +241,7 @@ export class ChannelRegistry {
     }
     if (input.baseUrl !== undefined) c.baseUrl = httpUrl(input.baseUrl, "网址");
     if (input.model !== undefined) c.model = modelId(input.model, "模型");
-    if (c.kind === "claude") {
+    if (usesClaudeCode(c.kind)) {
       if (input.smallModel !== undefined) c.smallModel = modelId(input.smallModel, "快速模型");
       if (input.claudeAuth !== undefined) c.claudeAuth = input.claudeAuth === "x-api-key" ? "x-api-key" : "bearer";
     }
@@ -318,7 +319,7 @@ export class ChannelRegistry {
     if (!raw) return [];
     try {
       const list = JSON.parse(raw) as unknown;
-      return Array.isArray(list) ? (list as StoredChannel[]).filter((c) => c && isChannelId(c.id) && (c.kind === "claude" || c.kind === "codex" || c.kind === "dsh")) : [];
+      return Array.isArray(list) ? (list as StoredChannel[]).filter((c) => c && isChannelId(c.id) && (c.kind === "claude" || c.kind === "codex" || c.kind === "dsh" || c.kind === "antigravity")) : [];
     } catch {
       return [];
     }
@@ -399,7 +400,7 @@ export class ChannelRegistry {
       ...(c.icon ? { icon: c.icon } : {}),
       baseUrl: c.baseUrl,
       model: c.model,
-      ...(c.kind === "claude" ? { smallModel: c.smallModel ?? null, claudeAuth: c.claudeAuth ?? "bearer" } : {}),
+      ...(usesClaudeCode(c.kind) ? { smallModel: c.smallModel ?? null, claudeAuth: c.claudeAuth ?? "bearer" } : {}),
       ...(c.kind === "dsh" ? { models: c.models ?? [] } : {}),
       keySaved: !!this.keyOf(c),
       keyFrom: c.keyFrom,
@@ -444,6 +445,7 @@ export class ChannelRegistry {
         const model = first ? dshRouteModel(first) : null;
         next.push({ id: c.id, label: c.label, runtime: "dsh", provider: c.id, model, credentialId, ...flags });
       } else {
+        // Third-party Antigravity endpoints use the Anthropic-compatible API through Claude Code, not local agy ACP.
         claudeProviders[c.id] = {
           baseUrl: c.baseUrl,
           ...(c.claudeAuth === "x-api-key" ? { keyEnv: "ANTHROPIC_API_KEY" as const } : {}),

@@ -21,7 +21,7 @@ test("猩球平台页集中显示团队任务开关、看板钥匙与聊天配�
     const local = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("chat-permissions-amo"), name: "AmoStudio" });
     const other = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("chat-permissions-other"), name: "JellybeanUnity" });
     const added = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("chat-permissions-added"), name: "新增项目" });
-    const bot = await studio.api<{ id: string }>("POST", "/api/bots", { name: "聊天演练助手", profileId: "codex-mock", purpose: "测试项目权限", memory: "", enabled: true, workspaceId: null });
+    const bot = await studio.api<{ id: string }>("POST", "/api/bots", { name: "聊天演练助手", avatar: "mascot:A1", profileId: "codex-mock", purpose: "测试项目权限", memory: "", enabled: true, workspaceId: null });
     const peer = await studio.api<{ id: string }>("POST", "/api/bots", { name: "方案评审助手", profileId: "codex-mock", purpose: "只读评审", memory: "", enabled: true, workspaceId: null });
     const projects = [
       { id: "pj_fixture_1", name: "叶汉、侯鹏飞" },
@@ -128,6 +128,17 @@ test("猩球平台页集中显示团队任务开关、看板钥匙与聊天配�
     await settings.getByRole("button", { name: "验证连接", exact: true }).click();
     await expect(settings.getByLabel("处理消息的 Studio Bot")).toBeVisible();
     await settings.getByLabel("处理消息的 Studio Bot").selectOption(bot.id);
+    const avatar = settings.locator(".gorilla-profile-fields :is(strong, button) > .bot-avatar img");
+    await expect(avatar).toBeVisible();
+    const picker = settings.getByLabel("处理消息的 Studio Bot");
+    await picker.click();
+    await expect(picker.locator("option:checked .bot-avatar img")).toBeVisible();
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+      await screenshot(app, "studio", `gorilla-bot-picker-${theme}`, page);
+    }
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveValue(bot.id);
     await settings.getByLabel("一句介绍").fill("测试多项目助手");
     await settings.getByLabel("能力标签").fill("任务答疑、专题协作");
     await settings.getByRole("button", { name: "重新配对" }).click();
@@ -222,13 +233,26 @@ test("猩球平台页集中显示团队任务开关、看板钥匙与聊天配�
     await settings.getByRole("button", { name: "保存权限", exact: true }).click();
     await expect(settings.getByRole("button", { name: "上线接收", exact: true })).toBeVisible();
     await screenshot(app, "studio", "gorilla-chat-overview", page);
-    await settings.getByRole("button", { name: "编辑资料" }).click();
+    await expect(avatar).toBeVisible();
+    await expect(picker).toBeVisible({ timeout: 1500 });
+    await picker.click();
+    await expect(picker.locator("option:checked .bot-avatar img")).toBeVisible();
+    await screenshot(app, "studio", "gorilla-chat-overview-picker", page);
+    await page.keyboard.press("Escape");
+    await expect(settings.getByRole("button", { name: "编辑资料" })).toBeVisible();
+    await picker.click();
+    await page.keyboard.press((await picker.locator("option").nth(1).getAttribute("value")) === peer.id ? "Home" : "End");
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveValue(peer.id);
+    await expect(picker.locator("button .bot-avatar-face")).toBeVisible();
     await settings.getByLabel("一句介绍").fill("未保存草稿");
     await openPermissions();
     await settings.getByRole("button", { name: "机器人概览" }).click();
     await expect(settings.getByLabel("一句介绍")).toHaveValue("未保存草稿");
     await settings.getByRole("button", { name: "取消", exact: true }).click();
     await expect(settings.getByText("测试多项目助手", { exact: true })).toBeVisible();
+    await expect(picker).toHaveValue(bot.id);
+    await expect(avatar).toBeVisible();
     await settings.getByRole("button", { name: /消息与审批/ }).click();
     await settings.getByLabel("筛选对话").selectOption("私聊");
     await settings.locator(".gorilla-chat-receipts summary").click();

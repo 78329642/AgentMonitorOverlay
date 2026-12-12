@@ -48,7 +48,8 @@ const particles = Array.from({ length: 20 }, (_, i) => ({
 }));
 
 /** The slider previews each detent while dragging. Only the released value is sent to the session. */
-export function EffortPicker({ efforts, value, fallback, modelLabel, fastControl, continuous, onChange, onOpen, onModel, disabled = false, saving = false }: {
+export function EffortPicker({ efforts, value, fallback, modelLabel, fastControl, continuous, isGpt, onChange, onOpen, onModel, disabled = false, saving = false }: {
+  isGpt?: boolean;
   continuous?: { active: boolean; action(): void; disabled?: boolean } | undefined;
   efforts: readonly string[]; value: string | null; fallback?: string | undefined; modelLabel: string;
   fastControl: ReactNode;
@@ -72,7 +73,8 @@ export function EffortPicker({ efforts, value, fallback, modelLabel, fastControl
   const level = preview === null ? current : efforts[index] ?? null;
   // Goal is orthogonal to the effort sent to the model, including while dragging the slider.
   const label = labelOf(level);
-  const triggerLabel = continuous?.active ? "持续" : label;
+  const triggerLabel = continuous?.active ? label + "，持续模式已开启" : label;
+  const ultraHint = isGpt && level === "ultra" ? "使用额度消耗更快" : undefined;
   const highest = index === max && (max > 0 || level === "ultra" || level === "max");
   const percent = max === min ? 1 : (index - min) / (max - min);
   const tint = { "--effort-mix": `${percent * 100}%` } as CSSProperties;
@@ -104,7 +106,7 @@ export function EffortPicker({ efforts, value, fallback, modelLabel, fastControl
   return <>
     <button ref={trigger} type="button" className="effort-trigger" popoverTarget={id} disabled={disabled || saving} style={tint} data-highest={highest}
       aria-haspopup="dialog" aria-expanded={open} aria-controls={id} aria-label={`选择推理强度，当前${triggerLabel}`} title={continuous?.active ? `持续模式 · 思考强度${label}` : fixed ? `推理强度固定为「${label}」` : "选择推理强度（滚轮微调）"} data-testid="effort">
-      <Bolt /><span data-testid="effort-label">{triggerLabel}</span><IconChevronDown />
+      <Bolt /><span data-testid="effort-label">{label}</span>{continuous?.active && <b className="effort-infinity" aria-hidden="true">∞</b>}<IconChevronDown />
     </button>
     <div ref={panel} id={id} popover="auto" role="dialog" aria-label="选择推理强度" className="effort-picker" data-highest={highest} style={tint}
       onKeyDown={e => {
@@ -117,7 +119,7 @@ export function EffortPicker({ efforts, value, fallback, modelLabel, fastControl
       }}>
       <div className="effort-picker-head">
         {fastControl}
-        <div className="effort-heading"><strong>{label}</strong>
+        <div className="effort-heading"><strong title={ultraHint}>{label}</strong>
           <button type="button" disabled={disabled || saving} title="选择模型" onClick={chooseModel}>{modelLabel}<IconChevronRight /></button>
         </div>
         <button type="button" className="effort-reset" disabled={disabled || saving || value === null} aria-label="恢复模型默认推理强度"
@@ -136,7 +138,7 @@ export function EffortPicker({ efforts, value, fallback, modelLabel, fastControl
           {Array.from({ length: max - min + 1 }, (_, i) => <i key={i} />)}
         </div></div>
         <input ref={slider} type="range" min={min} max={max} step={1} value={index} disabled={disabled}
-          aria-label="推理强度" aria-valuetext={label} aria-busy={saving}
+          aria-label="推理强度" aria-valuetext={label} aria-busy={saving} title={ultraHint}
           onPointerDown={e => { if (saving) e.preventDefault(); else if (e.button === 0) { dragging.current = true; e.currentTarget.setPointerCapture(e.pointerId); } }}
           onChange={e => { if (saving) return; const next = e.currentTarget.valueAsNumber; if (dragging.current) setPreview(next); else void commit(next); }}
           onPointerUp={e => { if (dragging.current) void commit(e.currentTarget.valueAsNumber); }}

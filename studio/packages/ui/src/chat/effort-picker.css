@@ -7,6 +7,8 @@
 }
 :is(.effort-trigger, .effort-picker)[data-highest="true"] { --level-color: light-dark(#6639b4, #c39aff); }
 .effort-trigger { position: relative; overflow: hidden; flex: 0 0 84px; width: 84px; height: 28px; padding: 0 6px; font-size: var(--fs-cap); font-weight: 600; color: var(--level-color); }
+.effort-trigger:has(+ .effort-picker .effort-continuous) { flex-basis: 104px; width: 104px; }
+.effort-infinity { font-size: 18px; line-height: 1; color: var(--primary); }
 .effort-trigger span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .effort-trigger svg, .effort-picker svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .effort-trigger svg:last-child, .effort-heading svg { width: 12px; height: 12px; }

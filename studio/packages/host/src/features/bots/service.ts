@@ -109,8 +109,13 @@ function autoIntakeRules(value: unknown): { autoIntake?: BotAutoIntake } {
     return cleaned;
   };
   if (typeof data !== "object" || typeof data.enabled !== "boolean") throw new HostError("bad_request", "请检查自动接单设置。");
+  if (data.startBranch !== undefined && (typeof data.startBranch !== "string" || !data.startBranch.trim() || data.startBranch.startsWith("amo/review/") || /\s/u.test(data.startBranch))) {
+    throw new HostError("bad_request", "自动接单的起始分支无效。");
+  }
   return { autoIntake: {
     enabled: data.enabled,
+    ...(data.startBranch ? { startBranch: data.startBranch } : {}),
+    ...(data.allowCardBranch === true ? { allowCardBranch: true } : {}),
     projectIds: words(data.projectIds, BOT_AUTO_INTAKE_LIMITS.projects, "项目", GORILLA_PROJECT_ID_PATTERN),
     keywords: words(data.keywords, BOT_AUTO_INTAKE_LIMITS.keywords, "关键词"),
     requesters: words(data.requesters, BOT_AUTO_INTAKE_LIMITS.requesters, "提单人"),
@@ -458,6 +463,14 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
         return { ok: true, summary: `已派给「${bot.name}」`, sessionId: request.sessionId, taskId: request.taskId };
       },
     };
+  }
+
+  updateSettings(input: Record<string, unknown>, id: Id): Promise<StudioBot> {
+    return this.serial(id, async () => {
+      const saved = this.save(input, id);
+      if (saved.homeSessionId && this.store.getSession(saved.homeSessionId)) await this.f.sessions.syncHomeModel(saved.homeSessionId);
+      return saved;
+    });
   }
 
   save(input: Record<string, unknown>, id?: Id): StudioBot {
@@ -1395,7 +1408,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     assertBotsEnabled(this.store);
     if (!bot.enabled) throw new HostError("conflict", "这个 Bot 已停用。");
     const before = bot.homeSessionId ? this.store.getSession(bot.homeSessionId) : undefined;
-    if (before && !before.archivedAt && !reset) return before;
+    if (before && !before.archivedAt && !reset) return this.f.sessions.syncHomeModel(before.id);
     if (before && (inTurn(before.status) || this.store.findItems(before.id, "user", { delivery: "held" }, { limit: 1 }).length)) {
       throw new HostError("conflict", "主聊天仍有待处理消息，完成后再新建主聊天。");
     }

@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { GORILLA_CHAT_WRITES, supportsIsolatedReply, type GorillaChatPolicy, type GorillaChatStatus, type GorillaProjectPermissions, type ModelProfile, type Session, type StudioBot, type Workspace } from "@amo-studio/protocol";
 import { call, type HostLink } from "../../host/client.js";
+import { BotAvatar } from "../../bots/BotAvatar.js";
 import { SettingCard, SettingField, SettingSwitch } from "../../settings/SettingField.js";
 import { teamBoardMessage } from "../../teamtasks/SharedTeamBoard.js";
 import { IconAgent, IconPlan, IconShield } from "../../chat/icons.js";
@@ -109,6 +110,8 @@ export function ChatSettings({ link, initialBotId, profiles, workspaces, current
   const pairing = status && (!status.robot || status.state === "expired" || replacing);
   const policy = status?.policy;
   const editingForm = !policy || editing;
+  const handler = editingForm ? candidates.find((bot) => bot.id === botId) : bots.find((bot) => bot.id === policy.botId);
+  const handlerAvatar = handler && <BotAvatar name={handler.name} avatar={handler.avatar} size={28} />;
   const conversations = [...new Set(status?.recent.map((item) => item.conversation))];
   const filter = conversations.includes(conversation) ? conversation : "";
   const recent = status?.recent.filter((item) => !filter || item.conversation === filter) ?? [];
@@ -124,6 +127,26 @@ export function ChatSettings({ link, initialBotId, profiles, workspaces, current
     setReadChatAttachments(!!policy.readChatAttachments);
     setEditing(true);
   }
+
+  const botPicker = <>
+    <label htmlFor={`${id}-bot`}>处理消息的 Studio Bot</label>
+    <select id={`${id}-bot`} name="botId" className="field gorilla-bot-select" value={handler?.id ?? ""} disabled={busy || (!editingForm && !candidates.length)} required onChange={(event) => {
+      beginEdit();
+      setBotId(event.target.value);
+      if (!editingForm) requestAnimationFrame(() => document.getElementById(`${id}-bot`)?.focus({ preventScroll: true }));
+    }}
+      onKeyDown={(event) => { if (event.key === "Escape" && event.currentTarget.matches(":open")) event.stopPropagation(); }}>
+      <button type="button" title={handler?.name}>
+        {handlerAvatar}<span className="gorilla-bot-name">{handler?.name ?? (candidates.length ? "选择 Studio Bot" : "暂无可用的 Bot")}</span>
+      </button>
+      <option value="" disabled hidden>选择 Studio Bot</option>
+      {candidates.map((bot) => <option key={bot.id} value={bot.id} title={bot.name}>
+        <BotAvatar name={bot.name} avatar={bot.avatar} size={28} />
+        <span className="gorilla-bot-name">{bot.name}</span>
+      </option>)}
+    </select>
+    {!candidates.length && <span className="settings-hint">请先启用一个 Codex 或 Claude Bot。</span>}
+  </>;
 
   const activity = status && <>
     {!!status?.requests.length && <SettingCard title="待确认的操作">
@@ -193,10 +216,7 @@ export function ChatSettings({ link, initialBotId, profiles, workspaces, current
                 <h3>机器人资料</h3>
                 {!policy && <button type="button" className="btn-ghost small" disabled={busy} onClick={() => { setReplacing(true); setCode(""); }}>重新配对</button>}
               </div>
-              <label htmlFor={`${id}-bot`}>处理消息的 Studio Bot</label>
-              <select id={`${id}-bot`} name="botId" className="field" value={botId} onChange={(event) => setBotId(event.target.value)} required>
-                <option value="">请选择已启用的 Codex 或 Claude Bot</option>{candidates.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
-              </select>
+              {botPicker}
               <label htmlFor={`${id}-description`}>一句介绍</label><input id={`${id}-description`} name="description" className="field" placeholder="例如：回答 AmoStudio 的使用问题" defaultValue={editingPolicy?.description} required maxLength={300} />
               <label htmlFor={`${id}-capabilities`}>能力标签</label><input id={`${id}-capabilities`} name="capabilities" className="field" placeholder="例如：使用答疑、查任务状态" defaultValue={editingPolicy?.capabilities.join("、")} required />
               <label htmlFor={`${id}-rules`}>额外禁止事项</label><textarea id={`${id}-rules`} name="rules" className="field" rows={2} defaultValue={editingPolicy?.rules} placeholder="例如：不向群里公开客户姓名" maxLength={4000} />
@@ -233,7 +253,7 @@ export function ChatSettings({ link, initialBotId, profiles, workspaces, current
       </form> : page === "messages" ? <div className="gorilla-activity">{activity}</div> : <div className="gorilla-columns">
         <div className="gorilla-profile-fields">
           <h3>机器人资料</h3>
-          <span className="settings-hint">处理消息的 Studio Bot</span><strong>{bots.find((bot) => bot.id === policy.botId)?.name ?? "不可用"}</strong>
+          {botPicker}
           <span className="settings-hint">一句介绍</span><span>{policy.description}</span>
           <span className="settings-hint">能力标签</span><span>{policy.capabilities.join("、")}</span>
           <span className="settings-hint">额外禁止事项</span><span>{policy.rules || "无"}</span>
