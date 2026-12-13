@@ -16,7 +16,7 @@ interface Bridge {
   view(): Promise<PlatformView>;
   call(method: string, args: unknown[]): Promise<unknown>;
   onView(cb: (view: PlatformView) => void): () => void;
-  onNotice(cb: (notice: PlatformNotice) => void): () => void;
+  onNotice(cb: (notice: PlatformNotice | { reason: "show-updates"; tool: string }) => void): () => void;
   windowAction(action: "minimize" | "close"): void;
 }
 

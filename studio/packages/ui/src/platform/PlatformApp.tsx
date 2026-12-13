@@ -10,7 +10,6 @@ import { useMenuDismiss } from "../lib/ContextMenu.js";
 // page (with 注册 for people without an account) until there is an account, then 工具 / 环境 / 目录 / 设置, and 账号 at the
 // foot of the pages (2026-10-28: the account out of 设置, with the profile editing that left the relay client). Everything it shows comes from the main process
 // (platform:view) and every button is a call back to it; the page keeps only which page is open.
-// The prototype's 更新 page (per-tool update modes, updates.json) is step 3 and not here yet.
 
 type Page = "tools" | "environment" | "dirs" | "settings" | "account";
 
@@ -24,6 +23,7 @@ const PAGES: Array<[Page, string]> = [
 export function PlatformApp() {
   const [view, setView] = useState<PlatformView | null>(null);
   const [page, setPage] = useState<Page>("tools");
+  const [target, setTarget] = useState<string | null>(null);
   /** Why the 目录 page was opened for them (Studio without its data dir). */
   const [dirNotice, setDirNotice] = useState<string | null>(null);
   /** 更新记录 open (2026-11-06): which tool's, and the page 返回 goes back to. */
@@ -32,14 +32,15 @@ export function PlatformApp() {
   useEffect(() => {
     const b = bridge();
     if (!b) return;
-    void b.view().then(setView);
     const offView = b.onView(setView);
     const offNotice = b.onNotice((n) => {
+      if (n.reason === "show-updates") setTarget(n.tool);
       if (n.reason === "need-studio-dir") {
         setPage("dirs");
         setDirNotice(n.message);
       }
     });
+    void b.view().then(setView);
     return () => {
       offView();
       offNotice();
@@ -54,6 +55,21 @@ export function PlatformApp() {
       setLog(null);
     }
   }, [loggedIn]);
+
+  // A request from Studio may precede login or the first channel response.
+  useEffect(() => {
+    if (!target || !view || (!view.account && !view.githubRepo)) return;
+    const next = target === "platform" ? "settings" : "tools";
+    if (log || page !== next) {
+      setLog(null);
+      setPage(next);
+      return;
+    }
+    const item = document.getElementById(`pf-update-${target}`);
+    if (!item && view.connection.state !== "online" && view.connection.state !== "offline") return;
+    item?.scrollIntoView({ block: "center" });
+    setTarget(null);
+  }, [target, view, page, log]);
 
   if (!bridge()) return <div className="pf-empty">这个页面要在 AMO 平台里打开。</div>;
   if (!view) return <div className="pf-empty">正在读取…</div>;
@@ -72,7 +88,7 @@ export function PlatformApp() {
   return (
     <div className="pf-root">
       <TitleBar view={view} onSelf={() => go("settings")} />
-      {view.account ? (
+      {view.account || view.githubRepo ? (
         <div className="pf-main">
           <nav className="pf-nav" aria-label="页面">
             {PAGES.map(([id, label]) => (
@@ -81,7 +97,8 @@ export function PlatformApp() {
               </button>
             ))}
             <span className="pf-spacer" />
-            <NavAccount view={view} current={page === "account"} onOpen={() => go("account")} />
+            {view.account ? <NavAccount view={view} current={page === "account"} onOpen={() => go("account")} />
+              : <button type="button" className="pf-nav-item" aria-current={page === "account" ? "page" : undefined} onClick={() => go("account")}>登录团队账号</button>}
             <div className="pf-nav-foot">
               平台 {view.version} · {view.channel === "test" ? "测试通道" : "稳定通道"}
             </div>
@@ -95,7 +112,7 @@ export function PlatformApp() {
                 {page === "environment" && <EnvironmentPage task={view.envTask} />}
                 {page === "dirs" && <DirsPage view={view} notice={dirNotice} onNoticeDone={() => setDirNotice(null)} />}
                 {page === "settings" && <SettingsPage view={view} onChangelog={openLog} />}
-                {page === "account" && <AccountPage view={view} />}
+                {page === "account" && (view.account ? <AccountPage view={view} /> : <LoginPage view={view} />)}
               </>
             )}
           </main>
@@ -119,8 +136,8 @@ function selfHint(view: PlatformView): string | null {
 
 function TitleBar({ view, onSelf }: { view: PlatformView; onSelf: () => void }) {
   const c = view.connection;
-  const hint = view.account ? selfHint(view) : null;
-  const server = view.account ? serverLabel(view.account.server) : null;
+  const hint = view.account || view.githubRepo ? selfHint(view) : null;
+  const server = view.githubRepo ? "GitHub" : view.account ? serverLabel(view.account.server) : null;
   const status =
     !server || c.state === "idle"
       ? null
@@ -255,7 +272,7 @@ function LoginPage({ view }: { view: PlatformView }) {
         <p className="pf-hint">
           {registerMode
             ? "账号建在团队服务器（AMO 中转）上，和中转里用的是同一个账号。注册好就直接登录平台。"
-            : "用团队服务器（AMO 中转）的账号登录。登录以后才能安装和更新工具；登录只存在这台电脑上，按你的 Windows 用户加密。"}
+            : view.githubRepo ? "中转等团队功能需要登录。通过 GitHub 安装和更新工具无需登录。" : "用团队服务器（AMO 中转）的账号登录。登录以后才能安装和更新工具；登录只存在这台电脑上，按你的 Windows 用户加密。"}
         </p>
         <label className="pf-label">
           服务器地址
@@ -377,7 +394,12 @@ function ToolsPage({ view, onNeedStudioDir, onChangelog }: { view: PlatformView;
     <div className="pf-page">
       <div>
         <h1 className="pf-h1">工具</h1>
-        <p className="pf-hint">团队服务器上{view.channel === "test" ? "测试通道" : "稳定通道"}里的工具，各自安装、各自更新。更新不会关掉正在用的工具，下次打开就是新版。</p>
+        {view.githubRepo && <div className="pf-row">
+          <span className="pf-hint">GitHub Releases · {view.githubRepo}</span>
+          <span className="pf-spacer" />
+          <button type="button" className="pf-link" onClick={() => void call("refresh")}>检查 GitHub 更新</button>
+        </div>}
+        <p className="pf-hint">{view.channel === "test" ? "测试通道包含预发布版" : "稳定通道只显示正式版"}。更新不会关掉正在用的工具，下次打开就是新版。</p>
       </div>
       <RootBanner view={view} />
       {offline && (
@@ -388,7 +410,7 @@ function ToolsPage({ view, onNeedStudioDir, onChangelog }: { view: PlatformView;
           </button>
         </div>
       )}
-      {view.tools.length === 0 && <p className="pf-hint">{view.connection.state === "checking" ? "正在读取服务器上的工具…" : "服务器上还没有发布工具。"}</p>}
+      {!offline && view.tools.length === 0 && <p className="pf-hint">{view.connection.state === "checking" ? "正在读取服务器上的工具…" : view.githubRepo ? "该仓库还没有可安装的 AMO 版本。" : "服务器上还没有发布工具。"}</p>}
       {view.tools.map((t) => (
         <ToolRow key={t.id} tool={t} connection={view.connection.state} writable={view.root.writable} onNeedStudioDir={onNeedStudioDir} onChangelog={() => onChangelog(t.id)} />
       ))}
@@ -567,7 +589,7 @@ function ToolRow({ tool: t, connection, writable, onNeedStudioDir, onChangelog }
   const showNotes = !!t.notes && (t.standing === "update" || t.standing === "not-installed");
 
   return (
-    <section className="pf-tool" aria-label={t.name} data-testid={`tool-${t.id}`}>
+    <section id={`pf-update-${t.id}`} className="pf-tool" aria-label={t.name} data-testid={`tool-${t.id}`}>
       <div className="pf-tool-head">
         <div className="pf-mark" aria-hidden="true">
           {t.id === "notes" ? "便" : t.name.replace(/^AMO\s*/, "").slice(0, 1).toUpperCase()}
@@ -839,7 +861,7 @@ function SelfSection({ view, onChangelog }: { view: PlatformView; onChangelog: (
   const online = view.connection.state === "online";
   const busy = s.task !== null || view.tools.some((t) => t.task !== null);
   return (
-    <section className="pf-section" aria-label="平台更新" data-testid="pf-self">
+    <section id="pf-update-platform" className="pf-section" aria-label="平台更新" data-testid="pf-self">
       <h2 className="pf-h2">平台更新</h2>
       <div className="pf-row">
         <span>当前版本 {view.version}</span>
@@ -892,7 +914,7 @@ function SelfSection({ view, onChangelog }: { view: PlatformView; onChangelog: (
         </div>
       )}
       {/* 2026-11-03, the user: when 更新平台 gets stuck, a way out from here — the whole package, another download. */}
-      {s.standing === "update" && !s.task && (
+      {!view.githubRepo && s.standing === "update" && !s.task && (
         <p className="pf-hint" data-testid="pf-self-full">
           {s.result?.tone === "error" ? "更新不了？可以" : "「更新平台」卡住时可以"}
           <button type="button" className="pf-link" disabled={busy || !online || !view.root.writable} onClick={() => void call("updateSelfFull")} data-testid="pf-self-full-button">

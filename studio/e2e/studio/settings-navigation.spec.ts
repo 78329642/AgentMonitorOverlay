@@ -110,6 +110,8 @@ test("settings reopens the last page and exposes every group's pages", async () 
   const foot = dialog.locator(".settings-sidebar-foot");
   await expect(foot.getByRole("button")).toHaveText(["平台接入", "环境与维护"]);
   const platform = foot.getByRole("button", { name: "平台接入" });
+  // Wait for the dialog's entry transform before comparing screen coordinates across frames.
+  await dialog.evaluate(async (el) => { await Promise.all(el.getAnimations().map((a) => a.finished)); });
   const top = await platform.evaluate(el => el.getBoundingClientRect().top);
   await dialog.locator(".settings-nav").evaluate(el => el.scrollTop = el.scrollHeight);
   expect(await platform.evaluate(el => el.getBoundingClientRect().top)).toBe(top);

@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 // Where the AMO tools keep what they share on this machine (plans/amo-lan-platform.md, 2026-10-28):
-//   %APPDATA%\AMO          account.json, platform.json, programs.json (later updates.json) — small, per Windows user
+//   %APPDATA%\AMO          account.json, platform.json, programs.json, updates.json — small, per Windows user
 //   %LOCALAPPDATA%\AMO     the platform's Chromium profile; the programs it installs live in the platform's own folder
 //                          (apps\<tool>\…, packages/platform/src/self-update.ts), here only for the development build
 // AMO_HOME and AMO_LOCAL_HOME move either one (tests point them at temp folders, so a test run never touches the real
@@ -31,3 +31,4 @@ export function amoFile(name: string, env: Env = process.env): string {
 export const accountFile = (env: Env = process.env) => amoFile("account.json", env);
 export const platformFile = (env: Env = process.env) => amoFile("platform.json", env);
 export const programsFile = (env: Env = process.env) => amoFile("programs.json", env);
+export const updatesFile = (env: Env = process.env) => amoFile("updates.json", env);

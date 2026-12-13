@@ -21,6 +21,7 @@ import { useChecklist } from "./collab/ChecklistPanel.js";
 import { usePendingProposals } from "./planning/ProposalsPanel.js";
 import { useTodos } from "./planning/TodoTab.js";
 import { SettingsDialog, type SettingsPage } from "./settings/SettingsDialog.js";
+import { ToolVersionContext, UpdateNotice, useToolVersions } from "./settings/ToolVersions.js";
 import { useSettings } from "./settings/useSettings.js";
 import { DevUiBar } from "./settings/DevUi.js";
 import { setModelPickerSettings } from "./lib/recents.js";
@@ -159,6 +160,7 @@ export function App() {
   }, []);
   // Open, and on which page when something asked for one; `at` remounts it there.
   const [settingsOpen, setSettingsOpen] = useState<false | { page?: SettingsPage; botId?: string; worktreeProject?: string; gorilla?: GorillaSettingsTarget; at: number }>(false);
+  const versions = useToolVersions(!!settingsOpen);
   // 设置 on a page asked for from deep inside (the composer's MCP tray: 管理 MCP…).
   useEffect(() => {
     const open = (e: Event) => setSettingsOpen({ page: (e as CustomEvent<SettingsPage>).detail, at: Date.now() });
@@ -476,6 +478,7 @@ export function App() {
             },
           }}
           onSettings={() => setSettingsOpen({ at: Date.now() })}
+          hasUpdate={!!versions.status?.pending.length}
           onOpenWorktrees={openWorktreesForProject}
           // 全景 (11-04): from the left column, not a tab; a task opened from it counts as in it.
           panorama={views.some((d) => d.kind === "panorama") ? { current: shown.kind === "panorama" || ("back" in shown && shown.back?.kind === "panorama"), open: () => setView({ kind: "panorama" }) } : undefined}
@@ -492,12 +495,14 @@ export function App() {
         </div>
       </div>
       <HostErrorToast />
+      {!settingsOpen && !team && <UpdateNotice versions={versions} open={() => setSettingsOpen({ page: "maintenance", at: Date.now() })} />}
       {leadTopicsBot && <BotLeadTopicsDialog bot={leadTopicsBot} sessions={state.sessions} canAppoint={live} onClose={() => setLeadTopicsBotId(undefined)} directory={{
         link, tasks: state.tasks, topics: state.topics, profiles: state.profiles, workspaces: state.workspaces, bots: availableBots, decisions: openDecisions,
         onTask: (taskId, sessionId) => { setLeadTopicsBotId(undefined); setView({ kind: "task", taskId, sessionId, back: shown, nav: Date.now() }); },
         onCanvas: (topicId, taskId, attention) => { setLeadTopicsBotId(undefined); setView(leadCanvasView(topicId, taskId, attention, shown)); },
       }} />}
       {settingsOpen && (
+        <ToolVersionContext.Provider value={versions}>
         <SettingsDialog
           key={settingsOpen.at}
           link={link}
@@ -530,6 +535,7 @@ export function App() {
             setRemoteOpen(true);
           }}
         />
+        </ToolVersionContext.Provider>
       )}
       {dutyOpen && (
         <DutyDialog

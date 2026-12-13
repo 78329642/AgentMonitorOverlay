@@ -55,7 +55,8 @@ function cleanEnv(): Record<string, string> {
 async function launch(args: string[] = [], machine?: (root: string) => Record<string, string>, again = false): Promise<{ app: ElectronApplication; page: Page }> {
   if (!again || !root) root = mkdtempSync(join(tmpdir(), "amo-platform-e2e-"));
   const launched = programLaunch("platform", MAIN);
-  app = await _electron.launch({ executablePath: launched.executablePath, args: [...launched.args, ...args], env: { ...cleanEnv(), ...machine?.(root) } });
+  const env = { ...cleanEnv(), ...machine?.(root) };
+  app = await _electron.launch({ executablePath: launched.executablePath, args: [...launched.args, ...args, ...(env.AMO_PLATFORM_TEST_RELEASES ? [] : ["--team-updates"])], env });
   const page = await app.firstWindow();
   await page.waitForLoadState("domcontentloaded");
   return { app, page };
@@ -69,6 +70,47 @@ const result = (page: Page, id: string) => page.getByTestId(`tool-${id}-result`)
 const more = (page: Page, id: string) => row(page, id).getByRole("button", { name: "更多操作" });
 const menu = (page: Page, id: string) => row(page, id).getByRole("menu");
 const refresh = (page: Page) => page.evaluate(() => (window as unknown as { amoPlatform: { call(m: string, a: unknown[]): Promise<unknown> } }).amoPlatform.call("refresh", []));
+
+test("GitHub Releases 免登录展示正式版，测试通道展示预发布版", async () => {
+  const release = (v: string, prerelease: boolean) => {
+    const tag = `amo-studio-v${v}`;
+    return { tag_name: tag, draft: false, prerelease, body: "支持 GitHub Releases 分发和版本更新。", assets: ["-win.zip", ".json"].map((suffix) => ({ name: tag + suffix, state: "uploaded", size: 40, digest: "sha256:" + "a".repeat(64) })) };
+  };
+  const { app, page } = await launch([], () => ({ AMO_PLATFORM_TEST_RELEASES: JSON.stringify([release("0.9.50", true), release("0.9.49", false)]) }));
+  await expect(status(page, "studio")).toContainText("0.9.49");
+  await expect(page.getByTestId("pf-connection")).toContainText("GitHub");
+  await expect(page.getByRole("form", { name: "登录" })).toHaveCount(0);
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("radio", { name: "测试", exact: true }).click();
+  await page.getByRole("button", { name: "工具", exact: true }).click();
+  await expect(status(page, "studio")).toContainText("0.9.50");
+  await screenshot(app, "platform", "github-releases", page);
+  expect(JSON.parse(readFileSync(join(root, "roaming", "updates.json"), "utf8"))).toMatchObject({ source: "github", state: "online", channel: "test" });
+});
+
+test("Studio 工具版本跳到平台更新，已打开的平台接收下一次跳转并刷新", async () => {
+  const { app, page } = await launch(["--show-updates=platform", "--channel", "test"]);
+  const form = page.getByRole("form", { name: "登录" });
+  await form.getByLabel("服务器地址").fill(server.url);
+  await form.getByLabel("名字").fill("小王");
+  await form.getByLabel("密码").fill("secret");
+  await form.getByRole("button", { name: "登录" }).click();
+  await expect(page.getByTestId("pf-self")).toBeVisible();
+  await expect(page.getByTestId("pf-connection")).toContainText("服务器在线");
+  server.publish("studio", "0.9.0", tool("studio", "0.9.0"), { name: "AMO Studio", exe: "run.cmd", channel: "test" });
+  await app.evaluate(({ app }) => { app.emit("second-instance", {} as Electron.Event, ["--show-updates=studio"], "", {}); });
+  await expect(status(page, "studio")).toContainText("0.9.0");
+  const snapshot = () => JSON.parse(readFileSync(join(root, "roaming", "updates.json"), "utf8"));
+  expect(snapshot()).toMatchObject({ state: "online", channel: "test" });
+  await row(page, "studio").getByRole("button", { name: "安装", exact: true }).click();
+  await expect(status(page, "studio")).toContainText("已是最新");
+  server.publish("studio", "0.9.1", tool("studio", "0.9.1"), { name: "AMO Studio", exe: "run.cmd", channel: "test" });
+  await refresh(page);
+  expect(snapshot().tools).toContainEqual(expect.objectContaining({ id: "studio", installed: "0.9.0", available: "0.9.1", standing: "update" }));
+  await row(page, "studio").getByRole("button", { name: "更新到 0.9.1" }).click();
+  await expect(status(page, "studio")).toContainText("已是最新");
+  expect(snapshot().tools).toContainEqual(expect.objectContaining({ id: "studio", installed: "0.9.1", standing: "latest" }));
+});
 
 test("log in → install → a new version → update → 回滚 → 卸载; Studio waits for its data dir", async () => {
   const realHome = join(process.env.APPDATA ?? "", "AMO");
@@ -461,7 +503,7 @@ test("平台更新: tools go into the unpacked folder's apps → 更新平台 �
     // 重启平台: apps\platform's real 0.9.2 folder would start, waiting for this one to go (recorded in tests).
     const pid = await app!.evaluate(() => process.pid);
     await section.getByRole("button", { name: "重启平台" }).click();
-    await expect.poll(restartSpec).toMatchObject({ file: join(v092(), "AMO Platform.exe"), args: [`--after=${pid}`], cwd: v092() });
+    await expect.poll(restartSpec).toMatchObject({ file: join(v092(), "AMO Platform.exe"), args: ["--team-updates", `--after=${pid}`], cwd: v092() });
     const env = (await restartSpec())!.env as Record<string, string>;
     expect(env).toMatchObject({ AMO_HOME: join(root, "roaming") });
     expect(Object.keys(env).filter((k) => k.startsWith("AMO_PLATFORM_"))).toEqual([]);
@@ -473,7 +515,7 @@ test("平台更新: tools go into the unpacked folder's apps → 更新平台 �
     // fallback 打开那个 a real entry only shows when it could not start the new one.
     ({ page } = await launch(["--channel", "stable"], (r) => asPlatform(r, join(r, "TOOLS", "AMO Platform", "AMO Platform.exe"), "0.9.1"), true));
     const entryPid = await app!.evaluate(() => process.pid);
-    expect(await forwardSpec()).toMatchObject({ file: join(v092(), "AMO Platform.exe"), args: ["--channel", "stable", `--after=${entryPid}`], cwd: v092() });
+    expect(await forwardSpec()).toMatchObject({ file: join(v092(), "AMO Platform.exe"), args: ["--channel", "stable", "--team-updates", `--after=${entryPid}`], cwd: v092() });
     await expect(page.getByTestId("pf-self-hint")).toHaveText("! 有更新的平台 0.9.2");
     await page.getByTestId("pf-self-hint").click();
     await expect(page.getByTestId("pf-self-status")).toHaveText("! 有更新的平台 0.9.2，打开那个");

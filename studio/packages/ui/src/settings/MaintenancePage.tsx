@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { MaintenanceCli, MaintenanceInfo } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink } from "../host/client.js";
 import { CliUpdates } from "./CliUpdates.js";
+import { ToolVersionsSection } from "./ToolVersions.js";
 
 // 设置 → 维护 (2026-10-20): whether this Studio runs from its git checkout, and a terminal in that repo running the
 // person's own Claude Code, to work on Studio itself (2026-10-21: as they would open it themselves, no model of Studio's).
@@ -40,6 +41,7 @@ export function MaintenancePage({ link }: { link: HostLink }) {
   const source = info?.source ?? null;
   return (
     <>
+      <ToolVersionsSection />
       <section className="settings-section" aria-label="运行方式">
         <span className="settings-heading">运行方式</span>
         {!info ? (

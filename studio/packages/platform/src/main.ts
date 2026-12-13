@@ -2,11 +2,13 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { amoLocalHome } from "@amo-studio/account";
+import { amoLocalHome, checkoutRepository, githubRepository, readJsonFile, GITHUB_REPO } from "@amo-studio/account";
 import { badgedImage, TrayMenu, type MenuEntry } from "@amo-studio/traymenu";
 import { RelayAttentionReader, trayLook, type RelayAttention, type TrayLook } from "./relay-attention.js";
 import { startDetached, startEnv, type LaunchSpec } from "./launch.js";
 import { Platform, type PlatformShell } from "./platform.js";
+import { isToolId } from "./manifest.js";
+import { GithubClient } from "./github.js";
 import { logTiming } from "./running.js";
 import { afterPid, forwardArgs, forwardTarget } from "./self-update.js";
 import type { OpenResult, PlatformCalls, PlatformView } from "./view.js";
@@ -58,6 +60,17 @@ const g = globalThis as TestGlobals;
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
+function updateTarget(argv: string[]) {
+  const id = argv.find((a) => a.startsWith("--show-updates="))?.slice("--show-updates=".length);
+  return id && isToolId(id) ? id : null;
+}
+let pendingTarget = updateTarget(process.argv);
+
+function sendUpdateTarget() {
+  if (!pendingTarget || !win || win.isDestroyed()) return;
+  win.webContents.send("platform:notice", { tool: pendingTarget, reason: "show-updates" });
+  pendingTarget = null;
+}
 
 const platformShell: PlatformShell = {
   async pickFolder(title, start) {
@@ -177,7 +190,13 @@ const packageFetch = (async (input: string | URL | Request, init?: RequestInit) 
   return packageSession.fetch(input instanceof URL ? input.href : input, init);
 }) as typeof fetch;
 
-const platform = new Platform({ env: process.env, argv: process.argv, version: VERSION, testMode, shell: platformShell, selfExe, restart, packageFetch, ...(claudeRun ? { claudeRun } : {}), ...(npmRun ? { npmRun } : {}) });
+// GitHub uses the system proxy. The LAN-only direct session above is for legacy downloads.
+const sourceRepo = app.isPackaged ? readJsonFile<{ amoBuild?: { githubRepo?: string } }>(join(app.getAppPath(), "package.json"))?.amoBuild?.githubRepo : checkoutRepository(here);
+const github = process.argv.includes("--team-updates") ? undefined : new GithubClient(async (input, init) => {
+  if (testMode) return Response.json(JSON.parse(process.env.AMO_PLATFORM_TEST_RELEASES ?? "[]"));
+  return session.defaultSession.fetch(input instanceof URL ? input.href : input, init);
+}, githubRepository(sourceRepo) ? sourceRepo : GITHUB_REPO);
+const platform = new Platform({ env: process.env, argv: process.argv, version: VERSION, github, testMode, shell: platformShell, selfExe, restart, packageFetch, ...(claudeRun ? { claudeRun } : {}), ...(npmRun ? { npmRun } : {}) });
 
 // ---- the window
 
@@ -423,7 +442,10 @@ function quit(): void {
 const CALLS = new Set<keyof PlatformCalls>(["login", "register", "serverInfo", "logout", "loadProfile", "saveProfile", "refresh", "install", "rollback", "uninstall", "open", "close", "setChannel", "setOpenAtLogin", "setTheme", "pickStudioDataDir", "openPath", "dismiss", "changelog", "environment", "updateEnvironment", "openDownload", "copyInstallCommand", "updateSelf", "updateSelfFull", "restartSelf", "dismissSelf", "restartStudio", "refreshStudio"]);
 
 function wire(): void {
-  ipcMain.handle("platform:view", () => platform.view());
+  ipcMain.handle("platform:view", () => {
+    sendUpdateTarget();
+    return platform.view();
+  });
   ipcMain.handle("platform:call", async (_event, method: unknown, args: unknown) => {
     if (typeof method !== "string" || !CALLS.has(method as keyof PlatformCalls)) throw new Error(`unknown call ${String(method)}`);
     const fn = platform[method as keyof PlatformCalls] as (...a: unknown[]) => Promise<unknown>;
@@ -464,6 +486,9 @@ async function start(): Promise<void> {
     });
   if (!startHidden) showWindow();
   await platform.init();
+  void platform.backgroundUpdate(process.argv, true);
+  // Tray-only operation must keep the snapshot current without querying Windows for running processes.
+  setInterval(() => void platform.refresh({ background: true }).catch(() => undefined), 5 * 60_000).unref();
 }
 
 /** A restart's new platform: until the old one (--after=<pid>) has exited, at most 15 s. */
@@ -524,6 +549,16 @@ void forwardToNewer().then(async (forwarded) => {
     return;
   }
   app.on("second-instance", (_event, argv) => {
+    if (argv.includes("--hidden")) {
+      void platform.backgroundUpdate(argv);
+      return;
+    }
+    const target = updateTarget(argv);
+    if (target) {
+      pendingTarget = target;
+      if (win && !win.isDestroyed() && !win.webContents.isLoading()) sendUpdateTarget();
+      void platform.refresh({ background: true }).catch(() => undefined);
+    }
     if (!argv.includes("--hidden")) showWindow();
   });
   // Every window closed is not the end: it lives in the tray.

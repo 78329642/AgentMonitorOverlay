@@ -30,16 +30,22 @@
 // mode built the folder ("amoBuild": { mode, runtime }), and publish refuses a portable folder: its exes differ per
 // tool, so nothing would be shared. The portable zips (the tools used without the platform) keep their own exe icons.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, relative, resolve, sep } from "node:path";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { TOOLS, studio, toolVersion } from "./amo-tools.mjs";
 import { checkPackage } from "./check-package.mjs";
+import { checkoutRepository } from "../packages/account/src/github-releases.ts";
 
 const args = process.argv.slice(2);
 const platformMode = args.includes("--platform");
-const outRoot = resolve(studio, args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--only") ?? (platformMode ? join("release", "platform") : "release"));
+const outRoot = resolve(studio, args.find((a, i) => !a.startsWith("--") && !["--only", "--portable-version"].includes(args[i - 1])) ?? (platformMode ? join("release", "platform") : "release"));
 const zip = args.includes("--zip");
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1].split(",") : null;
+// 设置 → 工具版本: stamp a one-off zip without changing the checkout's version or the platform release sequence.
+const stamp = args.includes("--portable-version") ? args[args.indexOf("--portable-version") + 1] ?? "" : null;
+if (stamp !== null && (platformMode || !zip || only?.length !== 1 || !/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(stamp) || stamp.split(".").some((n) => Number(n) > 65535))) {
+  throw new Error("--portable-version 只用于单个便携包，版本号格式为 X.Y.Z，每段不超过 65535");
+}
 if (platformMode && zip) throw new Error("--platform 打的是给平台发布的文件夹，不打 zip；portable zip 用 npm run package:portable");
 /** The Electron the folders are built from (the manifest's `runtime`). */
 const RUNTIME = JSON.parse(readFileSync(join(studio, "node_modules", "electron", "package.json"), "utf8")).version;
@@ -157,10 +163,10 @@ const BUILDS = {
     readme: [
       "AMO 平台",
       "",
-      "这个文件夹要放在能写入的地方（比如 D:\\TOOLS\\AMO Platform；不要放进 Program Files）。双击 AMO Platform.exe，用团队服务器的账号登录（和 AMO 中转同一个账号）。之后它待在托盘里：",
+      "这个文件夹要放在能写入的地方（比如 D:\\TOOLS\\AMO Platform）。双击 AMO Platform.exe 即可从 GitHub Releases 安装和更新工具。使用中转等团队功能时再登录团队账号。",
       "在「工具」里安装、打开、更新、回滚 AMO Studio、AMO Reviewer、AMO 便签；第一次打开 Studio 前先在「目录」里设好 Studio 数据目录。",
       "工具和平台自己的新版都装在这个文件夹的 apps 里（每个版本一个文件夹），AMO Platform.exe 会跟着换成新版，以后照旧双击它。要换位置，把整个文件夹移过去。设置和登录在 %APPDATA%\\AMO。",
-      "想先用测试版：设置里把更新通道换成「测试」，或者带参数 --channel test 启动。",
+      "想先用测试版：设置里把更新通道换成「测试」，或者带参数 --channel test 启动。旧版团队服务器用户可用 --team-updates 启动。",
     ],
   },
   // AMO 中转's desktop client (2026-10-26): a fixed shell; its content comes from the service. Platform mode (2026-10-28,
@@ -240,14 +246,14 @@ function removeEmptyDirs(dir) {
 /** Files under `p` (what the platform's manifest lists one by one). */
 const fileCount = (p) => readdirSync(p, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
 
-function build(id) {
+function build(id, buildRoot) {
   const spec = { ...TOOLS[id], ...BUILDS[id] };
-  const version = toolVersion(id);
+  const version = stamp ?? toolVersion(id);
   const started = Date.now();
-  const target = join(outRoot, spec.name);
+  const target = join(buildRoot, spec.name);
   const resources = join(target, "resources");
   const app = join(resources, "app");
-  rmSync(target, { recursive: true, force: true });
+  if (!stamp) rmSync(target, { recursive: true, force: true });
   mkdirSync(outRoot, { recursive: true });
 
   // 1. Electron runtime, renamed; its default app is dropped so resources/app is what runs.
@@ -272,6 +278,7 @@ function build(id) {
     const dest = byPath || !byName ? join(app, "packages", name) : join(app, "node_modules", "@amo-studio", name);
     cpSync(join(from, "dist"), join(dest, "dist"), { recursive: true, filter: (p) => shipped(p) && !/\.test\.js$/.test(p) && !(platformMode && spec.platformSkip?.test(p)) });
     if (name !== "ui") cpSync(join(from, "package.json"), join(dest, "package.json"));
+    if (stamp && name === spec.pkg) writeFileSync(join(dest, "package.json"), JSON.stringify({ ...readJson(join(from, "package.json")), version }, null, 2));
     // Window, tray and exe icons (each tool's own since 2026-10-28, scripts/make-icons.mjs); the Codex model catalogue (host).
     if (existsSync(join(from, "assets"))) cpSync(join(from, "assets"), join(dest, "assets"), { recursive: true });
     if (byPath && byName) forwardPackage(name, from, app);
@@ -293,7 +300,8 @@ function build(id) {
       "",
     ].join("\n"),
   );
-  const amoBuild = { mode: platformMode ? "platform" : "portable", runtime: RUNTIME };
+  const githubRepo = checkoutRepository(studio);
+  const amoBuild = { mode: platformMode ? "platform" : "portable", runtime: RUNTIME, ...(githubRepo ? { githubRepo } : {}) };
   writeFileSync(join(app, "package.json"), JSON.stringify({ name: spec.zip.toLowerCase(), productName: spec.name, version, type: "module", main: "launch.js", amoBuild }, null, 2));
 
   // 4. Portable: the exe's own icon and version info (Explorer, taskbar pin), with rcedit from devDependencies.
@@ -310,7 +318,7 @@ function build(id) {
       "--set-version-string", "OriginalFilename", `${spec.name}.exe`,
       "--set-file-version", version,
       "--set-product-version", version,
-    ]);
+    ], { windowsHide: true });
     if (icon.startsWith(target)) rmSync(icon);
   }
   writeFileSync(join(target, "使用说明.txt"), [...((platformMode && spec.platformReadme) || spec.readme), "", `版本 ${version}`, ""].join("\r\n"), "utf8");
@@ -354,11 +362,13 @@ function build(id) {
   if (zip) {
     // Windows' own bsdtar writes zip archives (-a picks the format from the extension); nothing to install.
     const archive = join(outRoot, `${spec.zip}-${version}-portable.zip`);
-    rmSync(archive, { force: true });
+    if (stamp && existsSync(archive)) throw new Error(`已有同名便携包：${archive}`);
+    if (!stamp) rmSync(archive, { force: true });
     const tar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
-    execFileSync(tar, ["-a", "-c", "-f", archive, "-C", outRoot, spec.name], { stdio: "inherit" });
+    execFileSync(tar, ["-a", "-c", "-f", archive, "-C", buildRoot, spec.name], { stdio: "inherit", windowsHide: true });
     result.archive = archive;
     result.zipSize = mb(statSync(archive).size);
+    if (stamp) delete result.target;
   }
   console.log(JSON.stringify(result, null, 2));
 }
@@ -367,4 +377,15 @@ function build(id) {
 // from scripts/relay-release.mjs --shell (it lands in the service's downloads/), not with the others.
 const ids = only ?? Object.keys(BUILDS).filter((p) => (platformMode ? TOOLS[p].platform : p !== "relay"));
 for (const id of ids) if (!TOOLS[id] || !BUILDS[id]) throw new Error(`unknown program ${id}: ${Object.keys(BUILDS).join(", ")}`);
-for (const id of ids) build(id);
+if (stamp) {
+  // The UI keeps every zip. Don't also leave a full copy of Electron for every build.
+  mkdirSync(outRoot, { recursive: true });
+  const staging = mkdtempSync(join(outRoot, ".building-"));
+  try {
+    build(ids[0], staging);
+  } finally {
+    if (dirname(resolve(staging)) === outRoot && basename(staging).startsWith(".building-")) rmSync(staging, { recursive: true, force: true, maxRetries: 3 });
+  }
+} else {
+  for (const id of ids) build(id, outRoot);
+}

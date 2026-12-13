@@ -28,6 +28,8 @@
 
 ## 还开着的事
 
+- Studio「设置 → 环境与维护」内的后台更新与源码版「一键发布」需重新打开新构建的桌面外壳。发布和转正绑定本仓库 origin。新版平台从公开 GitHub Releases 检查版本并写 `updates.json`，无需登录。首次对外分发需先发平台再发 Studio，真实 GitHub 发布待验收。见 `plans/release.md`。
+
 - 左栏「团队任务」内嵌猩球原页，右键卡片接入标准 Bot 工单向导。「设置 → 平台接入 → 猩球办公」集中管理团队任务开关、看板钥匙和聊天机器人。已用运行中的源码版验证真实猩球工单自动接入和双端验收。右键向导、聊天机器人配对与消息往返待单独验收。见 `plans/gorilla-board-team-tasks.md` 和 `plans/gorilla-chat-connector.md`。
 
 - 普通任务开启独立工作树时默认稀疏检出，可在「分支与工作树」选择完整检出。「设置 → 数据与维护 → 工作树管理」显示 AMO 工作树、占用与释放时间。强制删除由 Host 后台处理，列表显示状态和重试入口。工单执行树回收设置也在此页。已接入工单保留历史，恢复专题可重建已回收的执行树。源码版需在会话空闲时由人重启加载。方案见 `plans/done/worktree-settings.md`、`plans/plane-original-project-review.md`。

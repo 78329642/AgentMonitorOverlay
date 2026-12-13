@@ -1,4 +1,5 @@
 import type { GorillaCardSelection, HostErrorBody, HostRoute, RouteRequest, RouteResponse, StateSnapshot } from "@amo-studio/protocol";
+import type { ReleaseCatalog, ReleasePreview, ReleaseRequest, VersionStatus } from "../../../app/src/version-view.js";
 
 // Typed client for the Host API. The Electron preload provides the Host URL and token (window.amo.host()).
 
@@ -16,6 +17,14 @@ declare global {
   interface Window {
     amo?: {
       host(): Promise<{ url: string; token: string } | null>;
+      versions?: {
+        status(): Promise<VersionStatus>;
+        update(install?: { id: string; version: string }): Promise<string>;
+        catalog(): Promise<ReleaseCatalog>;
+        prepare(request: ReleaseRequest): Promise<ReleasePreview>;
+        cancel(token: string): Promise<void>;
+        start(token: string): Promise<void>;
+      };
       /** Native folder picker (Electron); absent in a plain browser. */
       /** Starts at `start` (设置 → 默认路径) when that folder exists. */
       pickDirectory?(start?: string | null): Promise<string | null>;

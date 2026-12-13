@@ -4,6 +4,8 @@
 //   资料 (the platform's 账号 page): fetchProfile(), updateProfile() (+ profileProblem()), with the account's key
 export * from "./paths.js";
 export * from "./json.js";
+export * from "./updates.js";
+export * from "./github-releases.js";
 export * from "./dpapi.js";
 export * from "./account.js";
 // This computer (device.json): readDevice(), ensureDevice(), setDeviceName(), for pairing devices (remote sessions)

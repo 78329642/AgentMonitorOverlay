@@ -5,6 +5,16 @@
 - 愿景与架构：[../docs/next-gen-vision-architecture-2026-10.md](../docs/next-gen-vision-architecture-2026-10.md)；实际实现：[design/architecture.md](design/architecture.md)
 - 已确认的交互：[design/interaction-notes.md](design/interaction-notes.md)
 
+## 工具版本、更新与分发
+
+在「设置 → 环境与维护」查看当前 Studio 和随附工具的版本。首次使用时从 [GitHub Releases](https://github.com/mrLeelin/AgentMonitorOverlay/releases?q=amo-platform) 下载平台的 `amo-platform-v版本号-win.zip`，解压并打开 AMO Platform.exe。安装与更新公开版本无需登录。新版平台在托盘运行时每 5 分钟检查一次 GitHub。工作台右下角出现提示时，点「查看更新」读改动说明，在原页点「更新至」即可由平台后台安装。等会话空闲后手动重启 Studio 生效。源码版、便携版与平台安装的版本各自独立。
+
+只有源码版提供「一键发布」。点开后在原页选择工具、版本号和分发方式。第一次核对发布仓库和版本，第二次核对公开内容并勾选确认，最后点「确认公开发布」。可以返回修改，不会弹出新窗口。
+
+- **本地 ZIP** 可指定版本号，打包当前工作区，包括未提交的源码改动。每次在 `studio/release/share/` 下生成独立的 ZIP，完成后可以复制文件路径。只给这次的包写入版本号。
+- **GitHub Releases · 测试版** 在发布机用 `gh auth login` 登录有写权限的 GitHub 账号。先把需要发布的改动提交并推到当前同名分支，填写版本号和公开说明，按页面提示确认。脚本从该提交单独构建和测试，上传 ZIP 和校验清单。**测试版也对所有人公开**。成功后可复制发布链接。
+- **GitHub Releases · 转为正式版** 填入验收通过的测试版版本号，确认后沿用原包。稳定通道按工具取最新正式版，测试通道也接收更新的预发布版。发布和转正式版只使用当前工程的 GitHub `origin`，拉取和推送目标须是同一个公开仓库。fork 使用自己的 `origin`，发布者需要对该仓库有写权限。旧团队服务器仍可用 `--team-updates` 启动平台。详见[发布方案](plans/release.md)。
+
 ## 安装与首次启动（Portable）
 
 发布时有三个下载，都是解压即用，不需要安装（开发者用 `npm run package:portable` 生成在 `studio/release/`，`npm run smoke:portable` 把三个都解压跑一遍）：

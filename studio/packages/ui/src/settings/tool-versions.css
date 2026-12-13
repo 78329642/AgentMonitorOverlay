@@ -1,0 +1,48 @@
+.version-dot { display: inline-block; flex: none; margin-left: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--primary); vertical-align: middle; }
+.nav-settings-folded { position: relative; }
+.nav-settings-folded .version-dot { position: absolute; top: 3px; right: 3px; }
+.version-notice {
+  position: fixed; z-index: 35; right: 20px; bottom: 20px; display: flex; align-items: flex-start; gap: 12px;
+  width: min(324px, calc(100vw - 40px)); padding: 16px; border: 1px solid var(--border-strong); border-radius: 13px;
+  background: var(--panel-float); color: var(--text); box-shadow: 0 8px 32px var(--shadow-soft); font-size: var(--fs-body); overflow-wrap: anywhere;
+}
+.version-symbol, .version-close { flex: none; display: grid; place-items: center; }
+.version-symbol { width: 32px; height: 32px; border-radius: 50%; background: var(--tint-strong); color: var(--primary); }
+.version-notice-detail { margin: 3px 0 9px; color: var(--text-dim); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.version-close, .version-link { border: 0; background: transparent; padding: 0; font: inherit; cursor: pointer; }
+.version-close { margin: -5px -5px 0 auto; width: 26px; height: 26px; border-radius: 6px; color: var(--text-dim); }
+.version-close:hover { background: var(--menu-hover); color: var(--text); }
+.version-link, .version-highlight { color: var(--primary); font-size: var(--fs-sm); font-weight: 600; }
+.version-link:hover { text-decoration: underline; }
+.version-flex { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+.version-controls, .version-step { margin-left: auto; }
+.version-build label.version-agree { display: flex; gap: 8px; max-width: none; cursor: pointer; }
+.version-agree input { margin: 0; accent-color: var(--primary); }
+.version-preview { white-space: pre-wrap; max-height: 30vh; overflow-y: auto; }
+.version-preview strong { display: block; margin-bottom: 6px; font-size: var(--fs-body); }
+.version-build > .version-flex:last-child { margin-bottom: 0; }
+.version-current strong { font-size: var(--fs-h2); }
+.version-current code { color: var(--primary); font: 600 var(--fs-title) var(--font-code); }
+.version-badge { padding: 2px 8px; background: var(--settings-well); color: var(--text-dim); font-size: var(--fs-cap); border-radius: 6px; overflow-wrap: anywhere; }
+.version-list > .version-flex .version-highlight { margin-left: auto; }
+.version-info { padding: 11px 13px; background: var(--settings-well); color: var(--text-dim); font-size: var(--fs-sm); line-height: 1.7; border-radius: 8px; overflow-wrap: anywhere; }
+.version-item { border-top: 1px solid var(--settings-divider); padding-top: 11px; display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; }
+.version-tool { flex: 1 1 180px; overflow-wrap: anywhere; }
+.version-tool strong { font-size: var(--fs-sm); font-weight: 600; }
+.version-tool .settings-hint { margin-top: 3px; font-variant-numeric: tabular-nums; }
+.version-item summary, .version-result summary { color: var(--text-dim); cursor: pointer; font-size: var(--fs-cap); width: fit-content; }
+.version-item summary:hover, .version-result summary:hover { color: var(--primary); }
+.version-notes { margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: var(--settings-well); max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.version-build label { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 12px; max-width: 470px; font-size: var(--fs-sm); }
+.version-build .field { min-width: 0; width: 100%; }
+.version-build textarea.field { height: auto; min-height: 70px; resize: vertical; padding: 7px 10px; }
+.version-build .version-info strong { color: var(--text); }
+.version-warning { color: var(--attention); font-size: var(--fs-sm); line-height: 1.6; overflow-wrap: anywhere; }
+.version-build .version-flex { margin-bottom: 8px; }
+.version-result code { font-size: var(--fs-cap); overflow-wrap: anywhere; }
+@container settings-page (max-width: 460px) {
+  .version-tool { flex-basis: 100%; }
+  .version-controls { margin-left: 0; }
+  .version-item button { margin-left: auto; }
+  .version-build label { grid-template-columns: 76px minmax(0, 1fr); gap: 8px; }
+}

@@ -144,6 +144,7 @@ export interface ProfileView {
 }
 
 export interface PlatformView {
+  githubRepo: string | null;
   /** The platform's own version. */
   version: string;
   self: SelfView;

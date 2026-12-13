@@ -144,7 +144,7 @@ export function restartArgs(argv: readonly string[], pid: number): string[] {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--channel" && argv[i + 1]) out.push(a, argv[++i]!);
-    else if (a.startsWith("--channel=")) out.push(a);
+    else if (a.startsWith("--channel=") || a === "--team-updates") out.push(a);
   }
   return [...out, `--after=${pid}`];
 }

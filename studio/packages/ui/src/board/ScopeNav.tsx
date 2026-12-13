@@ -57,6 +57,7 @@ interface ScopeNavProps {
   live: boolean;
   /** Opens the settings (the button under the Host status). */
   onSettings?: () => void;
+  hasUpdate?: boolean;
   /** Opens 设置 → 工作树管理 pre-filtered to a project. */
   onOpenWorktrees?: (workspaceId: string) => void;
   teamBoard?: { open: boolean; toggle(): void };
@@ -87,7 +88,7 @@ function readFolded(): Record<PinKind, boolean> {
  * pinned (they come first, here and wherever they are picked) and each section folds down to its pinned entries. The
  * lists scroll between the fixed top and the Host / usage footer.
  */
-export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profiles, scope, live, onScope, activeSession, onSettings, onOpenWorktrees, teamBoard, bots, shortcuts, railShortcuts, panorama }: ScopeNavProps) {
+export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profiles, scope, live, onScope, activeSession, onSettings, hasUpdate, onOpenWorktrees, teamBoard, bots, shortcuts, railShortcuts, panorama }: ScopeNavProps) {
   const [adding, setAdding] = useState(false);
   const [newTopic, setNewTopic] = useState(false);
   const [error, setError] = useState("");
@@ -102,7 +103,7 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
   const [editing, setEditing] = useState<string | null>(null);
   const [editingTopicId, setEditingTopic] = useState<string | null>(null);
   const [collapsed, setCollapsedState] = useState(readNavFolded);
-  const settingsTitle = "设置：界面主题、公共目录、模型、便签、功能、数据管理";
+  const settingsTitle = hasUpdate ? "设置 · 工具版本有更新" : "设置：界面主题、公共目录、模型、便签、功能、数据管理";
   // The column's width, dragged at its right edge (2026-10-15); it also lines up the brand in the title bar.
   const navW = useDragWidth("amo.navWidth", 224, 180, 420);
   useNavWidthVar(navW.width, !collapsed);
@@ -490,6 +491,7 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
           <UsageFooter link={link} live={live} sessions={sessions} rail />
           {onSettings && (
             <button type="button" className="nav-rail-btn nav-settings-folded" onClick={onSettings} aria-label="设置" title={settingsTitle}>
+              {hasUpdate && <span className="version-dot" aria-hidden="true" />}
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M6.9 1.5h2.2l.4 1.8 1.2.5 1.6-1 1.5 1.5-1 1.6.5 1.2 1.8.4v2.2l-1.8.4-.5 1.2 1 1.6-1.5 1.5-1.6-1-1.2.5-.4 1.8H6.9l-.4-1.8-1.2-.5-1.6 1-1.5-1.5 1-1.6-.5-1.2-1.8-.4V6.9l1.8-.4.5-1.2-1-1.6 1.5-1.5 1.6 1 1.2-.5Z" />
                 <circle cx="8" cy="8" r="2.2" />
@@ -646,7 +648,7 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
             <path d="M6.9 1.5h2.2l.4 1.8 1.2.5 1.6-1 1.5 1.5-1 1.6.5 1.2 1.8.4v2.2l-1.8.4-.5 1.2 1 1.6-1.5 1.5-1.6-1-1.2.5-.4 1.8H6.9l-.4-1.8-1.2-.5-1.6 1-1.5-1.5 1-1.6-.5-1.2-1.8-.4V6.9l1.8-.4.5-1.2-1-1.6 1.5-1.5 1.6 1 1.2-.5Z" />
             <circle cx="8" cy="8" r="2.2" />
           </svg>
-          设置
+          设置{hasUpdate && <span className="version-dot" aria-hidden="true" />}
         </button>
       )}
         <button type="button" className="fold-btn" aria-label="收起左栏" title="收起左栏" onClick={() => setCollapsed(true)} data-testid="nav-collapse">

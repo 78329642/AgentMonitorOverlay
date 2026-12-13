@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { amoHome, AccountError, clearAccount, fetchProfile, login, logout, platformFile, programsFile, readAccount, readJsonFile, register, serverInfo, updateProfile, type Account, type Env, type Protector } from "@amo-studio/account";
 import { PlatformClient } from "./client.js";
+import { updatesFile, writeJsonFile, type PlatformUpdates } from "@amo-studio/account";
+import { GithubClient } from "./github.js";
 import { entryOldFiles, entryVersion, refreshEntry, type EntryRefresh } from "./entry.js";
 import { Installer, type InstallProgress, type ProgramsFile } from "./installer.js";
 import { packageSource, unpackedRoot, unpackZip } from "./package-install.js";
@@ -50,6 +52,8 @@ export interface PlatformShell {
 }
 
 export interface PlatformOptions {
+  /** Public GitHub Releases for tool updates, independent of the optional team account. */
+  github?: GithubClient;
   env: Env;
   argv: readonly string[];
   version: string;
@@ -104,13 +108,16 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 export class Platform implements PlatformCalls {
   readonly installer: Installer;
   private account: Account | null = null;
-  private client: PlatformClient | null = null;
+  private client: PlatformClient | GithubClient | null = null;
   private channels: Channels | null = null;
   /** What is shown of each version offered: its summary, not the whole manifest (2026-11-03). */
   private readonly manifests = new Map<string, ManifestSummary>();
   private connection: PlatformView["connection"] = { state: "idle", message: null };
   /** When the server last answered the channels (0: not since the login or the start). */
   private lastServerCheck = 0;
+  private lastUpdateSnapshot = "";
+  private updateRequest: PlatformUpdates["request"];
+  private refreshSequence = 0;
   private running: Record<string, boolean> = {};
   private studio: StudioHealth = { hostUp: false, sessions: null, version: null };
   /** 重启 Studio is under way. */
@@ -158,7 +165,68 @@ export class Platform implements PlatformCalls {
 
   private changed(): void {
     const v = this.view();
+    this.shareUpdates(v);
     for (const cb of this.listeners) cb(v);
+  }
+
+  // Don't write for each download progress event or include the account, profile, local paths or errors.
+  private shareUpdates(v: PlatformView): void {
+    const { self, channel } = v;
+    const snapshot: PlatformUpdates = {
+      channel,
+      source: v.githubRepo ? "github" : "team",
+      repository: v.githubRepo ?? undefined,
+      request: this.updateRequest,
+      state: !v.githubRepo && !v.account ? "signed-out" : v.connection.state === "idle" ? "checking" : v.connection.state,
+      checkedAt: this.lastServerCheck,
+      tools: [
+        ...v.tools.map(({ id, name, installed, available, notes, standing }) => ({ id, name, installed, available, notes, standing })),
+        { id: SELF, name: "AMO 平台", installed: self.installed ?? v.version, available: self.available, notes: self.notes,
+          standing: self.standing === "newer-here" ? "restart" : self.standing },
+      ],
+    };
+    const key = JSON.stringify(snapshot);
+    if (key === this.lastUpdateSnapshot) return;
+    try {
+      writeJsonFile(updatesFile(this.options.env), snapshot);
+      this.lastUpdateSnapshot = key;
+    } catch {
+      // Shared settings unavailable: installation still works, retry on the next change.
+    }
+  }
+
+  /** Studio asks the tray process to refresh or install exactly the version the user saw. No window or restart. */
+  async backgroundUpdate(argv: readonly string[], fresh = false): Promise<void> {
+    if (!argv.includes("--hidden")) return;
+    const arg = (flag: string) => argv.find((a) => a.startsWith(flag))?.slice(flag.length);
+    const key = arg("--amo-check=");
+    if (!key || !/^[0-9a-f-]{36}$/.test(key) || this.updateRequest?.state === "running") return;
+    const install = arg("--amo-install=");
+    const status = (state: "running" | "done" | "failed", message: string) => {
+      this.updateRequest = { key, state, message };
+      this.changed();
+    };
+    status("running", "正在检查更新…");
+    try {
+      if (!fresh) await this.refresh({ background: true });
+      const view = this.view();
+      if (view.connection.state !== "online") return status("failed", "更新源暂时无法连接，请稍后重试。");
+      if (!install) return status("done", "已检查更新。");
+      const [id, version] = install.split("@");
+      const tool = id === SELF ? view.self : view.tools.find((t) => t.id === id);
+      if (!id || !version || !tool || tool.available !== version || tool.task ||
+        !["update", "not-installed"].includes(tool.standing) || arg("--amo-update-channel=") !== view.channel ||
+        arg("--amo-update-source=")?.toLowerCase() !== (view.githubRepo ?? "team").toLowerCase()) {
+        return status("failed", "平台的更新源、版本或安装状态已变化，请重新检查。");
+      }
+      status("running", `正在下载并安装 ${version}…`);
+      if (id === SELF) await this.updateSelf();
+      else await this.install(id);
+      if (this.installer.currentVersion(id) === version) status("done", `已安装 ${version}，下次启动生效。`);
+      else status("failed", "安装未完成，请检查网络和安装目录后重试。");
+    } catch {
+      status("failed", "更新失败，请稍后重试。");
+    }
   }
 
   channel(): Channel {
@@ -217,6 +285,7 @@ export class Platform implements PlatformCalls {
     });
     return {
       version: this.options.version,
+      githubRepo: this.options.github?.repository ?? null,
       self: this.selfView(channel),
       testMode: this.options.testMode,
       account: this.account ? { server: this.account.server, name: this.account.name } : null,
@@ -276,8 +345,8 @@ export class Platform implements PlatformCalls {
       }
     }
     this.account = await readAccount({ env: this.options.env, ...(this.options.protector ? { protector: this.options.protector } : {}) });
-    this.client = this.account ? new PlatformClient(this.account.server, this.account.key, this.options.fetch) : null;
-    if (this.account) {
+    this.client = this.options.github ?? (this.account ? new PlatformClient(this.account.server, this.account.key, this.options.fetch) : null);
+    if (this.client) {
       // Registered again on every start: it follows the folder (the entry, <root>\AMO Platform.exe), moved or not.
       const s = readSettings(this.options.env);
       if (s.openAtLogin) this.options.shell.setOpenAtLogin(true, this.loginExe());
@@ -330,8 +399,10 @@ export class Platform implements PlatformCalls {
     this.account = account;
     this.loginError = null;
     updateSettings({ lastName: account.name }, this.options.env);
+    if (this.options.github) return;
     this.client = new PlatformClient(account.server, account.key, this.options.fetch);
     this.channels = null;
+    this.lastServerCheck = 0;
     this.manifests.clear();
   }
 
@@ -389,10 +460,13 @@ export class Platform implements PlatformCalls {
   /** Back to the login page; `why` says what happened (a key the server no longer takes). */
   private forget(why: string | null): void {
     this.account = null;
-    this.client = null;
-    this.channels = null;
-    this.manifests.clear();
-    this.connection = { state: "idle", message: null };
+    if (!this.options.github) {
+      this.client = null;
+      this.channels = null;
+      this.lastServerCheck = 0;
+      this.manifests.clear();
+      this.connection = { state: "idle", message: null };
+    }
     this.profile = { state: "idle", data: null, message: null };
     this.loginError = why;
     this.changed();
@@ -481,7 +555,7 @@ export class Platform implements PlatformCalls {
    * the background — the page keeps the last answer, its buttons usable, until a new one comes or the server fails —
    * and `focus` (the window coming forward) asks the server only when the last answer is older than FOCUS_RECHECK_MS.
    */
-  async refresh(opts: { focus?: boolean } = {}): Promise<void> {
+  async refresh(opts: { focus?: boolean; background?: boolean } = {}): Promise<void> {
     const local = async () => {
       const ids = this.toolIds();
       const [running, studio] = await Promise.all([this.quickRunning(ids), studioHealth(readSettings(this.options.env).studioDataDir, this.options.fetch)]);
@@ -489,6 +563,7 @@ export class Platform implements PlatformCalls {
       this.studio = studio;
     };
     const client = this.client;
+    if (opts.background && (!client || this.connection.state === "checking")) return;
     if (!client) {
       await local();
       this.changed();
@@ -499,36 +574,42 @@ export class Platform implements PlatformCalls {
       this.changed();
       return;
     }
+    // Background, focus and manual checks can overlap. Only the newest answer can advertise an update.
+    const sequence = ++this.refreshSequence;
+    const superseded = () => this.client !== client || this.refreshSequence !== sequence;
     // 正在连接 only while there is nothing to show yet (the first time, after a login, or after it failed).
     if (!this.channels || this.connection.state !== "online") this.connection = { state: "checking", message: null };
     // The profile (账号, and the face at the foot of the pages) alongside; its failure does not stop the tools.
-    const profile = this.account ? this.readProfile(this.account) : null;
+    const profile = this.account && !this.options.github && !opts.background ? this.readProfile(this.account) : null;
     this.changed();
     try {
       const channels = await client.channels();
+      if (superseded()) return;
       const channel = this.channel();
       for (const id of new Set([...Object.keys(channels.stable), ...Object.keys(channels.test)])) {
         const v = channelVersion(channels, channel, id);
         // The platform's own manifest too: its notes are shown under 平台更新.
         if (!v || this.manifests.has(`${id}@${v}`)) continue;
         try {
-          this.manifests.set(`${id}@${v}`, await client.summary(id, v));
+          const summary = await client.summary(id, v);
+          if (superseded()) return;
+          this.manifests.set(`${id}@${v}`, summary);
         } catch (err) {
           if (err instanceof PlatformError && err.code === "unauthorized") throw err;
           // One broken manifest does not hide the other tools; installing that one says what is wrong.
         }
       }
-      if (this.client !== client) return;
+      if (superseded()) return;
       this.channels = channels;
       this.connection = { state: "online", message: null };
       this.lastServerCheck = Date.now();
     } catch (err) {
-      if (this.client !== client) return;
+      if (superseded()) return;
       const text = this.failed(err);
-      if (this.account) this.connection = { state: "offline", message: text };
+      if (this.client) this.connection = { state: "offline", message: text };
     }
     await profile;
-    await local();
+    if (!opts.background) await local();
     this.changed();
   }
 
@@ -553,6 +634,15 @@ export class Platform implements PlatformCalls {
   }
 
   /** Installs the channel's version, or updates to it (also back to it, when what is installed is newer). */
+  private installVersion(client: PlatformClient | GithubClient, tool: string, version: string, task: TaskView) {
+    const report = (p: Partial<TaskView>) => {
+      Object.assign(task, p);
+      this.changed();
+    };
+    return client instanceof GithubClient ? client.install(this.installer, tool, version, report, this.options.unpack)
+      : this.installer.install(tool, version, client, report);
+  }
+
   async install(tool: string): Promise<void> {
     const client = this.client;
     const readonly = this.readonlyText();
@@ -575,10 +665,7 @@ export class Platform implements PlatformCalls {
     await this.run(tool, task, async () => {
       // Asked alongside the download, not before it: it only decides how the result is worded.
       const runningCheck = this.checkRunning([tool]).catch(() => ({}) as Record<string, boolean>);
-      const r = await this.installer.install(tool, version, client, (p: InstallProgress) => {
-        Object.assign(task, p);
-        this.changed();
-      });
+      const r = await this.installVersion(client, tool, version, task);
       const wasRunning = (await runningCheck)[tool] === true;
       const name = this.toolName(tool);
       const what = kind === "install" ? `已装好 ${version}` : installed && compareVersions(version, installed) < 0 ? `已换回 ${version}` : `已更新到 ${version}`;
@@ -1000,10 +1087,7 @@ export class Platform implements PlatformCalls {
     this.selfResult = null;
     this.changed();
     try {
-      const r = await this.installer.install(SELF, version, client, (p: InstallProgress) => {
-        Object.assign(task, p);
-        this.changed();
-      });
+      const r = await this.installVersion(client, SELF, version, task);
       this.selfInstalledThisRun = true;
       const reused = r.reused ? `（${r.reused} 个文件本机已经有了，没有重新下载）` : "";
       this.selfResult = { tone: "ok", text: `已装好 ${version}${reused}` };
@@ -1023,6 +1107,7 @@ export class Platform implements PlatformCalls {
    * as after 更新平台. The zip and the unpacked folder are in apps\.downloads; the zip stays when it did not go through.
    */
   async updateSelfFull(): Promise<void> {
+    if (this.client instanceof GithubClient) return this.updateSelf();
     if (this.selfTask) return;
     const done = (tone: "ok" | "warn" | "error", text: string) => {
       this.selfResult = { tone, text };

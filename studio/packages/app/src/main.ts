@@ -20,6 +20,10 @@ import { installCanvasWindow } from "./canvas-window.js";
 import { ResizeTrace } from "./resize-trace.js";
 import { setupBotFlight } from "./bot-window.js";
 import { installFolderIpc } from "./folders.js";
+import { checkoutRepository, GITHUB_REPO, githubRepository, githubReleases, readJsonFile } from "@amo-studio/account";
+import { openPlatform, pendingUpdates, platformLaunch, readUpdates } from "./tool-versions.js";
+import { checkRelease, releaseCatalog, VersionJobs } from "./version-jobs.js";
+import type { ReleaseRequest, VersionView } from "./version-view.js";
 
 // Electron main process: single instance, connects to (or starts) the resident Host, and opens the workbench window.
 // Env:
@@ -342,6 +346,67 @@ function removeShellFile(): void {
  * own 完全退出 does (asking first); with none running there is nothing to quit.
  */
 const trayByPlatform = process.argv.includes("--amo-tray=platform");
+
+function installVersionIpc() {
+  const source = !app.isPackaged && !portableDir && existsSync(join(studioRoot, "..", ".git")) && existsSync(join(studioRoot, "scripts", "release.mjs")) && existsSync(join(studioRoot, "scripts", "amo-tools.mjs"));
+  const jobs = source ? new VersionJobs(studioRoot) : null;
+  const packageVersion = (name: string) => readJsonFile<{ version: string }>(join(studioRoot, "packages", name, "package.json"))?.version;
+  // When electron is launched with dist/main.js directly, getVersion() reports the Electron runtime.
+  const version = app.isPackaged ? app.getVersion() : packageVersion("app") ?? "dev";
+  const bundled = Object.entries({ reviewer: "Reviewer", notes: "便签" }).flatMap(([pkg, name]) => {
+    const version = packageVersion(pkg);
+    return version ? [{ name, version }] : [];
+  });
+  const build = app.isPackaged ? readJsonFile<{ amoBuild?: { mode: string; githubRepo?: string } }>(join(app.getAppPath(), "package.json")) : null;
+  const repository = source ? checkoutRepository(studioRoot) : build?.amoBuild?.githubRepo;
+  const updateRepo = githubRepository(repository) ? repository : GITHUB_REPO;
+  const platformPage = githubReleases(updateRepo) + "?q=amo-platform";
+  const mode = source ? "source" : build?.amoBuild?.mode === "platform" ? "platform" : "portable";
+  const launch = (install?: { id: string; version: string }) => platformLaunch(process.env, source ? studioRoot : null, install, updateRepo);
+  const workbench = (event: Electron.IpcMainInvokeEvent) => {
+    const win = mainWindow;
+    if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || !host ||
+      new URL(event.senderFrame.url).origin !== new URL(process.env.AMO_STUDIO_DEV_URL ?? host.url).origin) throw new Error("只允许在 Studio 主窗口操作工具版本");
+    return win;
+  };
+  ipcMain.handle("amo:versions", (event) => {
+    workbench(event);
+    const view: VersionView = { mode, version, bundled, platformFound: !!launch(), updates: readUpdates(process.env), job: jobs?.current ?? null };
+    const differentRepo = !!view.updates?.repository && updateRepo.toLowerCase() !== view.updates.repository.toLowerCase();
+    return { ...view, pending: differentRepo ? [] : pendingUpdates(view), platformPage, differentRepo };
+  });
+  ipcMain.handle("amo:versions-update", (event, install?: { id: string; version: string }) => {
+    workbench(event);
+    return openPlatform(launch(install), testMode);
+  });
+  // The packaged shell registers no publishing endpoints, including for direct IPC calls.
+  if (!jobs) return;
+  ipcMain.handle("amo:versions-catalog", (event) => {
+    workbench(event);
+    return releaseCatalog(studioRoot);
+  });
+  ipcMain.handle("amo:versions-prepare", async (event, request: ReleaseRequest) => {
+    workbench(event);
+    const catalog = await releaseCatalog(studioRoot);
+    if (!testMode) await checkRelease(studioRoot, catalog, request);
+    else if (request.action === "test" && process.env.AMO_STUDIO_TEST_RELEASE_ERROR) throw new Error(process.env.AMO_STUDIO_TEST_RELEASE_ERROR);
+    return jobs.prepare(catalog, request);
+  });
+  ipcMain.handle("amo:versions-cancel", (event, token: string) => {
+    workbench(event);
+    jobs.cancel(token);
+  });
+  ipcMain.handle("amo:versions-start", async (event, token: string) => {
+    workbench(event);
+    if (testMode) {
+      jobs.cancel(token);
+      (globalThis as { __amoReleaseConfirmed?: boolean }).__amoReleaseConfirmed = true;
+      return;
+    }
+    jobs.start(await releaseCatalog(studioRoot), token);
+  });
+}
+
 const quitAsked = (argv: readonly string[]) => argv.includes("--amo-quit");
 
 if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
@@ -354,6 +419,7 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
   });
 
   ipcMain.handle("amo:host", () => (host ? { url: host.url, token: host.token } : null));
+  installVersionIpc();
   installTeamGorillaView(() => mainWindow);
   ipcMain.handle("amo:save-team-task-attachment", async (event, ticketId: unknown, fileId: unknown, name: unknown, board?: unknown, taskId?: unknown) => {
     const win = BrowserWindow.fromWebContents(event.sender);

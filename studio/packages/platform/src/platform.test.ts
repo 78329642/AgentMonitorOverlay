@@ -47,6 +47,32 @@ function make(options: { argv?: string[]; running?: string[]; extra?: Partial<Pl
 }
 
 describe("Platform", () => {
+  it("publishes a private-data-free snapshot on background checks, channel switch, install and logout", async () => {
+    const { platform, env } = make();
+    const read = () => JSON.parse(readFileSync(join(env.AMO_HOME, "updates.json"), "utf8"));
+    await platform.init();
+    expect(read().state).toBe("signed-out");
+    await platform.login(server.url, "小王", "secret");
+    await platform.install("studio");
+    const old = read();
+    expect(old).toMatchObject({ state: "online", channel: "stable" });
+    expect(old.checkedAt).toBeGreaterThan(0);
+    expect(JSON.stringify(old)).not.toMatch(/小王|secret|127\.0\.0\.1|account|\.exe/);
+    server.publish("studio", "0.9.2", { "AMO Studio.exe": "studio v2" }, { exe: "AMO Studio.exe", notes: "更新提示", channel: "test" });
+    try {
+      await platform.setChannel("test");
+      await platform.refresh({ background: true });
+      expect(read().tools).toContainEqual(expect.objectContaining({ id: "studio", installed: "0.9.0", available: "0.9.2", notes: "更新提示", standing: "update" }));
+      await platform.install("studio");
+      expect(read().tools).toContainEqual(expect.objectContaining({ id: "studio", installed: "0.9.2", standing: "latest" }));
+      await platform.logout();
+      expect(read()).toMatchObject({ state: "signed-out", checkedAt: 0 });
+      expect(JSON.stringify(read())).not.toContain("更新提示");
+    } finally {
+      server.setChannel("test", "studio", "0.9.0");
+    }
+  });
+
   it("logs in, lists the channel's tools (not the platform itself), installs and opens; Studio only with its data dir", async () => {
     const { platform, launched, picks, env } = make();
     await platform.init();

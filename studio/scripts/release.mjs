@@ -1,4 +1,6 @@
-// One way to release (2026-10-31, plans/release.md): the platform's tools and AMO 中转's service, from master only.
+// GitHub Releases (Studio's 打包与分发): the current branch's already pushed commit. The original team-server lane below stays on master.
+//   npm run release -- github <tool> <version> <HEAD SHA> [--dry-run] [--notes-stdin]
+//   npm run release -- github-promote <tool> <version> [--dry-run]
 //   npm run release -- status                       per tool: version here, last release (tag), what changed since, 「下一版」
 //                                                   entries; then both platform channels (relay-mac platform-status)
 //   npm run release -- due [--wait <min>] [--max <min>]
@@ -78,7 +80,7 @@ const git = (...a) => execFileSync("git", a, { cwd: repo, encoding: "utf8" }).tr
 const gitOk = (...a) => spawnSync("git", a, { cwd: repo, encoding: "utf8" }).status === 0;
 function run(command, argv, opts = {}) {
   console.log(`\n> ${command} ${argv.join(" ")}`);
-  const res = spawnSync(command, argv, { cwd: studio, stdio: "inherit", shell: process.platform === "win32", ...opts });
+  const res = spawnSync(command, argv, { cwd: studio, stdio: "inherit", windowsHide: true, shell: process.platform === "win32", ...opts });
   if (res.status !== 0) throw new Error(`${command} ${argv.join(" ")}: exit ${res.status}`);
 }
 
@@ -265,7 +267,7 @@ function commit(w, files, message) {
 const testSteps = (targets) => (has("--skip-tests") ? [] : [...(targets.some((t) => !t.ios) ? ["类型检查", "单测"] : []), ...(targets.some((t) => t.ios) ? ["移动端测试"] : [])]);
 
 /** `at`: says which step begins (类型检查, 单测, 移动端测试) to 问题页. */
-async function tests(at = async () => undefined, targets = []) {
+async function tests(at = async () => undefined, targets = [], cwd = studio) {
   if (has("--skip-tests")) return console.log("跳过了测试（--skip-tests）");
   if (targets.some((t) => t.ios)) {
     await at("移动端测试");
@@ -275,7 +277,7 @@ async function tests(at = async () => undefined, targets = []) {
     if (targets.every((t) => t.ios)) return;
   }
   await at("类型检查");
-  run("npm", ["run", "typecheck"]);
+  run("npm", ["run", "typecheck"], { cwd });
   await at("单测");
   // One retry: a few tests are slow under below-normal priority with the desktop busy. Left out, by name: tests that
   // fail on the development machine for reasons of the machine, not of the change (run them on their own when touching
@@ -286,7 +288,7 @@ async function tests(at = async () => undefined, targets = []) {
   // 问题页's bar says which.
   const json = join(tmpdir(), `amo-release-vitest-${process.pid}.json`);
   try {
-    run("npx", ["vitest", "run", "--maxWorkers=6", "--retry=1", "--reporter=default", "--reporter=json", `--outputFile.json=${json}`, ...KNOWN_FLAKY.flatMap((k) => ["--exclude", k.file])]);
+    run("npx", ["vitest", "run", "--maxWorkers=6", "--retry=1", "--reporter=default", "--reporter=json", `--outputFile.json=${json}`, ...KNOWN_FLAKY.flatMap((k) => ["--exclude", k.file])], { cwd });
   } catch (err) {
     const failed = failedTests(json);
     if (failed.length) err.message += `\n失败的用例（${failed.length}）：\n${failed.slice(0, 8).join("\n")}${failed.length > 8 ? "\n……" : ""}`;
@@ -523,6 +525,15 @@ async function publishService(w, plan, t) {
 
 try {
   switch (cmd) {
+    case "github":
+    case "github-promote": {
+      if (has("--skip-tests")) throw new Error("GitHub 公开发布不能跳过测试。");
+      const { githubPublish } = await import("./github-release.mjs");
+      const [id, version, sha] = positional;
+      await githubPublish({ id, version, sha, promote: cmd === "github-promote", dryRun: has("--dry-run"),
+        expectedRepo: flag("--expected-repo"), notes: has("--notes-stdin") ? readFileSync(0, "utf8") : "", run, tests: (cwd) => tests(undefined, [], cwd) });
+      break;
+    }
     case "status":
       status();
       break;

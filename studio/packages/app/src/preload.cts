@@ -17,6 +17,14 @@ function onGorilla<T extends unknown[]>(channel: string, cb: (...args: T) => voi
 
 electron.contextBridge.exposeInMainWorld("amo", {
   host: (): Promise<{ url: string; token: string } | null> => electron.ipcRenderer.invoke("amo:host"),
+  versions: {
+    status: () => electron.ipcRenderer.invoke("amo:versions"),
+    update: (install?: unknown) => electron.ipcRenderer.invoke("amo:versions-update", install),
+    catalog: () => electron.ipcRenderer.invoke("amo:versions-catalog"),
+    prepare: (request: unknown) => electron.ipcRenderer.invoke("amo:versions-prepare", request),
+    cancel: (token: string) => electron.ipcRenderer.invoke("amo:versions-cancel", token),
+    start: (token: string) => electron.ipcRenderer.invoke("amo:versions-start", token),
+  },
   teamGorilla: {
     checkSession: (): Promise<"ready" | "login" | "unavailable"> => electron.ipcRenderer.invoke("amo:gorilla-check-session"),
     signIn: (): Promise<void> => electron.ipcRenderer.invoke("amo:gorilla-sign-in"),

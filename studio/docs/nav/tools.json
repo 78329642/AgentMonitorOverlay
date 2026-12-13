@@ -102,7 +102,7 @@
       "label": "AMO 平台（安装、更新、登录、环境）",
       "aliases": ["平台", "platform", "AMO Platform", "安装", "更新", "自更新", "updates.json", "programs.json", "环境页", "安装 Claude Code", "镜像"],
       "category": "tool",
-      "purpose": "托盘常驻：从团队服务器装、更新、设置各工具（按版本一个文件夹），登录（只有平台有登录界面），环境页装 Claude Code / Codex（团队服务器镜像或官方）。只通过工具已支持的方式和它们打交道（AGENTS.md 架构约束第 1、3、7 条）。",
+      "purpose": "托盘常驻，从公开 GitHub Releases 免登录安装、更新各工具（按版本一个文件夹），--team-updates 兼容团队服务器。团队账号登录只在平台，环境页装 Claude Code / Codex。通过 updates.json 分享更新状态。",
       "anchors": [
         { "label": "Platform", "path": "studio/packages/platform/src/platform.ts", "anchor": "export class Platform" },
         { "label": "安装", "path": "studio/packages/platform/src/installer.ts" },
@@ -114,7 +114,7 @@
         { "label": "界面", "path": "studio/packages/ui/src/platform/PlatformApp.tsx" },
         { "label": "改动说明", "path": "studio/packages/platform/CHANGELOG.md" }
       ],
-      "related": ["flow.platformChangelog", "infra.release", "tool.account", "tool.relayService"],
+      "related": ["flow.platformChangelog", "app.toolVersions", "infra.release", "tool.account", "tool.relayService"],
       "next": ["studio/plans/amo-lan-platform.md", "studio/plans/done/claude-code-mirror.md"]
     },
     {

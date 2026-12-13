@@ -16,6 +16,7 @@ import { QuotaPage } from "./QuotaPage.js";
 import { StatsPage } from "./StatsPage.js";
 import { useDialogSize } from "../lib/dialogSize.js";
 import { MaintenancePage } from "./MaintenancePage.js";
+import { VersionDot } from "./ToolVersions.js";
 import { DutyPage } from "./DutyPage.js";
 import { McpPage } from "./McpPage.js";
 import { AppearancePage, SkinQuickRow } from "./AppearancePage.js";
@@ -75,7 +76,7 @@ const PAGES = [
   { id: "data", group: "maintenance", layout: "wide", label: "数据管理", keywords: "归档 恢复 删除 清理 自动删除 保留天数" },
   { id: "worktrees", group: "maintenance", layout: "wide", label: "工作树管理", keywords: "Git worktree 工作树设置 位置 远程分支 子模块 分支命名 前缀 自动清理 释放时间 目录 占用 删除 工单 回收" },
   { id: "gorilla", group: null, layout: "split", label: "平台接入", keywords: "猩球办公 团队任务 看板 接单 聊天 机器人 配对码 钥匙" },
-  { id: "maintenance", group: "maintenance", layout: "form", label: "维护", keywords: "版本 运行方式 终端 CLI 更新 安装 Claude Codex Pi" },
+  { id: "maintenance", group: "maintenance", layout: "wide", label: "维护", keywords: "环境与维护 运行方式 终端 CLI 安装 Claude Codex Pi 工具版本 更新 检查更新 版本号 便携版 AMO Studio 平台 打包 分发 一键发布 ZIP 稳定 测试 通道 GitHub Releases" },
 ] as const;
 export type SettingsPage = (typeof PAGES)[number]["id"];
 
@@ -311,10 +312,11 @@ export function SettingsDialog({ link, state, settings, page: startPage, startBo
               <button
                 type="button"
                 className="settings-foot-btn"
+                aria-current={page === "maintenance" ? "page" : undefined}
                 onClick={() => open("maintenance", true)}
-                title="查看运行方式与 CLI 更新"
+                title="查看工具版本、运行环境和 CLI 更新"
               >
-                <span className="settings-foot-dot" aria-hidden="true" />
+                <VersionDot />
                 <span>环境与维护</span>
               </button>
             </div>
@@ -323,7 +325,7 @@ export function SettingsDialog({ link, state, settings, page: startPage, startBo
             <header className="settings-page-head">
               <div className="settings-page-titles">
                 {activeGroup && <span className="settings-page-crumb" aria-hidden="true">{activeGroup.label}</span>}
-                <h2 className="settings-page-title">{activeMeta ? activeMeta.label : "搜索设置"}</h2>
+                <h2 className="settings-page-title">{page === "maintenance" ? "环境与维护" : activeMeta ? activeMeta.label : "搜索设置"}</h2>
               </div>
               {page && <div className="settings-page-actions" ref={setActionsSlot} />}
               <button type="button" className="settings-close" onClick={onClose} aria-label="关闭设置" title="关闭设置"><IconX /></button>
