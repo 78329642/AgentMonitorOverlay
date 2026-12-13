@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { MaintenanceCli, MaintenanceInfo, MaintenanceTerminalResult, StudioSource } from "@amo-studio/protocol";
 import { HostError } from "../../core/shared.js";
-import { Feature } from "../../core/feature.js";
+import { Feature, type FeatureHost } from "../../core/feature.js";
 import { git } from "../gitreview/git.js";
 import { codexOnPath } from "@amo-studio/locate";
 import { installedClaudeExe } from "../../runtime/claude/transcripts.js";
@@ -31,9 +31,13 @@ const NOT_PASSED_ON = /^(ELECTRON_RUN_AS_NODE|AMO_STUDIO_.*|CLAUDE.*|ANTHROPIC_.
  */
 export class MaintenanceFeature extends Feature {
   readonly clis = new CliUpdates();
+  constructor(host: FeatureHost, private readonly studioRoot = STUDIO_ROOT) {
+    super(host);
+  }
+
   /** The repo above studio/; the portable build's app folder has none. */
   private repoRoot(): string | null {
-    const root = dirname(STUDIO_ROOT);
+    const root = dirname(this.studioRoot);
     return existsSync(join(root, ".git")) ? root : null;
   }
 
@@ -41,7 +45,7 @@ export class MaintenanceFeature extends Feature {
     const repoRoot = this.repoRoot();
     return {
       mode: repoRoot ? "source" : "packaged",
-      studioRoot: STUDIO_ROOT,
+      studioRoot: this.studioRoot,
       source: repoRoot ? await this.source(repoRoot) : null,
       claude: claudeExe(),
       codex: codexExe(),

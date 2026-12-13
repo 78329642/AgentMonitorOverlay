@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ModelProfile, SessionItem, Task, Workspace } from "@amo-studio/protocol";
 import { MOCK_CLAUDE_MODEL, removeTempDir, startMockAnthropic, type ClaudeMockServer, mockClaudeProvider } from "@amo-studio/testkit";
 import { Store } from "../../store/store.js";
@@ -72,7 +72,8 @@ process.stdin.on("data", (d) => {
 });
 `;
 
-beforeAll(async () => {
+// The test removes broken.flag and mutates the running server. Each Vitest retry needs a fresh failed server.
+beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), "amo-studio-test-claude-reconnect-"));
   claudeHome = join(root, "claude-home");
   mkdirSync(claudeHome, { recursive: true });
@@ -91,7 +92,7 @@ beforeAll(async () => {
   task = store.createTask({ title: "reconnect", workspaceId: workspace.id });
 });
 
-afterAll(async () => {
+afterEach(async () => {
   await runtime?.closeAll();
   store?.close();
   await mock?.close();
@@ -104,9 +105,20 @@ describe("reconnecting one MCP server", () => {
     await until(() => agentTexts(s.id).includes("MOCK: one") && store.getSession(s.id)!.status === "idle", "first reply");
     await until(async () => (await statusOf(s.id, "flaky")) === "failed", "flaky failed");
 
+    // The CLI may finish its startup writes after the first reply. Keep the server broken until the
+    // config has been quiet for a full observation window, then compare every file across the reconnect.
+    let before = configFiles(claudeHome);
+    let changedAt = Date.now();
+    await until(() => {
+      const current = configFiles(claudeHome);
+      if (JSON.stringify(current) !== JSON.stringify(before)) {
+        before = current;
+        changedAt = Date.now();
+      }
+      return Date.now() - changedAt >= 1_500;
+    }, "Claude config to settle", 10_000);
     rmSync(broken);
     expect(existsSync(broken)).toBe(false);
-    const before = configFiles(claudeHome);
     expect(await runtime.reconnectMcp(s.id, "flaky")).toBe(true);
     await until(async () => (await statusOf(s.id, "flaky")) === "connected", "flaky connected");
     await new Promise((r) => setTimeout(r, 1000));

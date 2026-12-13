@@ -76,7 +76,7 @@ const PAGES = [
   { id: "data", group: "maintenance", layout: "wide", label: "数据管理", keywords: "归档 恢复 删除 清理 自动删除 保留天数" },
   { id: "worktrees", group: "maintenance", layout: "wide", label: "工作树管理", keywords: "Git worktree 工作树设置 位置 远程分支 子模块 分支命名 前缀 自动清理 释放时间 目录 占用 删除 工单 回收" },
   { id: "gorilla", group: null, layout: "split", label: "平台接入", keywords: "猩球办公 团队任务 看板 接单 聊天 机器人 配对码 钥匙" },
-  { id: "maintenance", group: "maintenance", layout: "wide", label: "维护", keywords: "环境与维护 运行方式 终端 CLI 安装 Claude Codex Pi 工具版本 更新 检查更新 版本号 便携版 AMO Studio 平台 打包 分发 一键发布 ZIP 稳定 测试 通道 GitHub Releases" },
+  { id: "maintenance", group: "maintenance", layout: "wide", label: "维护", keywords: "环境与维护 运行环境 运行方式 终端 CLI 安装 Claude Codex Pi 工具版本 工具检查 更新 检查更新 版本号 便携版 AMO Studio 平台 打包 分发 一键发布 版本发布 发布记录 发布进度 发布日志 失败日志 ZIP 稳定 测试 通道 GitHub Releases" },
 ] as const;
 export type SettingsPage = (typeof PAGES)[number]["id"];
 

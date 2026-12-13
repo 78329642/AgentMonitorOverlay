@@ -42,10 +42,40 @@ export interface ReleaseRequest {
 }
 
 export interface ReleaseJob {
+  id: string;
+  action: ReleaseRequest["action"];
+  tool: string;
+  name: string;
+  version: string;
+  repository: string | null;
+  branch: string | null;
+  commit: string | null;
+  preflight?: boolean;
+  startedAt: number;
+  finishedAt?: number;
+  lastOutputAt: number;
+  steps: ReleaseStep[];
+  logBytes: number;
+  logPath?: string;
+  logError?: string;
   state: "running" | "done" | "failed";
   text: string;
-  output: string;
   archive?: string;
   releaseUrl?: string;
   prerelease?: { tool: string; version: string };
 }
+
+export interface ReleaseStep {
+  id: string;
+  label: string;
+  state: "pending" | "running" | "done" | "failed";
+  startedAt?: number;
+  finishedAt?: number;
+}
+
+export interface ReleaseLogPart {
+  bytes: Uint8Array;
+  total: number;
+}
+
+export type PlatformAction = { id: string; version: string } | { channel: "test" | "stable" };

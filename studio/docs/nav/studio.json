@@ -576,10 +576,14 @@
     {
       "id": "app.toolVersions",
       "label": "Studio 环境与维护、工具版本、一键发布和右下角更新提示",
-      "aliases": ["工具版本", "环境与维护", "一键发布", "版本与更新", "打包与分发", "GitHub Releases", "GitHub", "便携包", "更新提示", "查看更新", "版本号", "更新圆点", "versions"],
+      "aliases": ["工具版本", "环境与维护", "工具检查", "版本发布", "运行环境", "发布日志", "失败日志", "发布进度", "一键发布", "版本与更新", "打包与分发", "GitHub Releases", "GitHub", "便携包", "更新提示", "查看更新", "版本号", "更新圆点", "versions"],
       "category": "app",
       "purpose": "设置 → 环境与维护。平台后台检查 GitHub Releases 并安装，Studio 只读 updates.json，在当前页展示进度。只有源码版提供页内两次确认的一键发布。发布和转正式版绑定当前 GitHub origin，不回退到上游。也可仅生成本地 ZIP。",
       "anchors": [
+        { "label": "环境与维护页签", "path": "studio/packages/ui/src/settings/MaintenancePage.tsx", "anchor": "export function MaintenancePage" },
+        { "label": "发布进度和完整日志", "path": "studio/packages/ui/src/settings/ReleaseProgress.tsx", "anchor": "export function ReleaseProgress" },
+        { "label": "发布日志存储与增量读取", "path": "studio/packages/app/src/release-log.ts", "anchor": "export class ReleaseLogs" },
+        { "label": "失败测试报告", "path": "studio/scripts/release-test-report.mjs", "anchor": "export function failedAssertions" },
         { "label": "维护页内的版本和发布", "path": "studio/packages/ui/src/settings/ToolVersions.tsx", "anchor": "export function ToolVersionsSection" },
         { "label": "更新请求", "path": "studio/packages/platform/src/platform.ts", "anchor": "async backgroundUpdate" },
         { "label": "GitHub 仓库识别", "path": "studio/packages/account/src/github-releases.ts", "anchor": "export function originRepository" },

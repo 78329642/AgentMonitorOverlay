@@ -26,10 +26,14 @@ export function branchMismatch(branch, sha, remote, local = git) {
 }
 function github(args, input) {
   try {
-    return execFileSync("gh", args, { cwd: studio, windowsHide: true, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, GH_PROMPT_DISABLED: "1" } }).trim();
+    // Only API JSON needs parsing. Forward release output and all diagnostics directly to the shell's log.
+    const result = execFileSync("gh", args, { cwd: studio, windowsHide: true, encoding: "utf8", input,
+      stdio: ["pipe", args[0] === "api" ? "pipe" : "inherit", "inherit"], env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
+    return result?.trim() ?? "";
   } catch (err) {
     if (err.code === "ENOENT") throw new Error("未找到 GitHub CLI，请安装 gh 并运行 gh auth login。");
-    throw new Error(`GitHub 操作失败，请确认 gh 已登录并有仓库写入权限。\n${err.stderr?.trim() || err.message}`);
+    const diagnostics = [err.message, err.stdout, err.stderr].filter(Boolean).join("\n");
+    throw new Error(`GitHub 操作失败，请确认 gh 已登录并有仓库写入权限。\n${diagnostics}`);
   }
 }
 
@@ -49,7 +53,8 @@ export async function githubAssets(id, version, notes, dir, output, repository) 
   return [zip, json];
 }
 
-async function build({ id, version, sha, notes, output, run, tests, repository }) {
+async function build({ id, version, sha, notes, output, run, tests, repository, stage }) {
+  stage("install");
   const archive = join(output, "source.tar");
   git("archive", "--format=tar", "--output", archive, sha);
   const tar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
@@ -62,12 +67,14 @@ async function build({ id, version, sha, notes, output, run, tests, repository }
   run(process.execPath, ["node_modules/electron/install.js"], { cwd, shell: false });
   // The release version exists only in the archived build tree. The working checkout and lockfile stay untouched.
   writeFileSync(pkg, JSON.stringify({ ...packageJson, version }, null, 2));
-  await tests(cwd);
+  await tests(cwd, stage);
+  stage("package");
   run("npm", ["run", "package:platform", "--", "--only", id], { cwd });
   return githubAssets(id, version, notes, join(cwd, "release", "platform", TOOLS[id].name), output, repository);
 }
 
-export async function githubPublish({ id, version, sha, promote, notes = "", dryRun = false, run, tests, expectedRepo }, deps = {}) {
+export async function githubPublish({ id, version, sha, promote, notes = "", dryRun = false, run, tests, expectedRepo, stage = () => {} }, deps = {}) {
+  stage("verify");
   if (!Object.hasOwn(TOOLS, id) || !TOOLS[id].platform || !releaseVersion(version)) throw new Error("请指定 AMO 工具和 X.Y.Z 版本号。");
   if (notes.length > 4000) throw new Error("公开说明最多 4000 字。");
   const gh = deps.github ?? github;
@@ -92,9 +99,11 @@ export async function githubPublish({ id, version, sha, promote, notes = "", dry
   const tag = githubTag(id, version);
   const url = `${githubReleases(repository)}/tag/${tag}`;
   if (promote) {
+    stage("assets");
     const release = githubRelease(api(`releases/tags/${tag}`));
     if (!release?.prerelease || release.tag !== tag) throw new Error("找不到包含完整 ZIP 和清单的公开预发布版。");
     if (!dryRun) {
+      stage("promote");
       verifyTarget();
       gh(["release", "edit", tag, "--repo", repo, "--prerelease=false"]);
     }
@@ -112,12 +121,17 @@ export async function githubPublish({ id, version, sha, promote, notes = "", dry
       try {
         const title = `${TOOLS[id].description} ${version}`;
         const body = notes.trim() || title;
-        const assets = await (deps.build ?? build)({ id, version, sha, notes: body, output, run, tests, repository });
+        const assets = await (deps.build ?? build)({ id, version, sha, notes: body, output, run, tests, repository, stage });
+        stage("upload");
         verifyTarget();
         console.log(`正在上传到 GitHub · ${repository} · ${tag}`);
         gh(["release", "create", tag, ...assets, "--repo", repo, "--target", sha, "--title", title, "--prerelease", "--notes-file", "-"], body);
       } finally {
-        if (dirname(resolve(output)) === base && basename(output).startsWith("amo-github-release-")) rmSync(output, { recursive: true, force: true, maxRetries: 3 });
+        try {
+          if (dirname(resolve(output)) === base && basename(output).startsWith("amo-github-release-")) rmSync(output, { recursive: true, force: true, maxRetries: 3 });
+        } catch (err) {
+          console.warn("清理临时构建目录失败", err);
+        }
       }
     }
   }

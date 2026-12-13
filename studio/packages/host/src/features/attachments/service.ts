@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { ATTACHMENT_MIMES, MAX_ATTACHMENT_BYTES, type Attachment } from "@amo-studio/protocol";
@@ -60,8 +60,14 @@ export class AttachmentsFeature extends Feature {
     } catch {
       return;
     }
-    rmSync(a.path, { force: true });
-    rmSync(join(this.dir(), `${id}.json`), { force: true });
+    // Both paths are files. On Windows rmSync can abort the process on a non-ASCII attachment name.
+    for (const path of [a.path, join(this.dir(), `${id}.json`)]) {
+      try {
+        unlinkSync(path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
   }
 
   get(id: string): Attachment {

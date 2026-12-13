@@ -11,7 +11,6 @@ import { startHostServer, type HostServer } from "../../http/server.js";
 import { MCP_SESSION_HEADER, McpIdentities } from "../../mcp/identity.js";
 import { amoToolsFor } from "../../mcp/tools.js";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
-import { resolveCodexCommand } from "../../runtime/codex/command.js";
 import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
 import { RpcError } from "../../runtime/codex/rpc-client.js";
 import { CodexServerManager } from "../../runtime/codex/server-manager.js";
@@ -26,7 +25,7 @@ let root: string, store: Store, servers: FakeServers, runtime: CodexRuntime, hos
 
 async function boot(manager?: CodexServerManager, activeProfiles = profiles) {
   store = new Store(join(root, "studio.db"));
-  servers = new FakeServers(profiles, { mcp: () => http ? { url: `${http.url}/mcp`, token: "model" } : null });
+  servers = new FakeServers(activeProfiles, { mcp: () => http ? { url: `${http.url}/mcp`, token: "model" } : null });
   identities = new McpIdentities(store);
   runtime = new CodexRuntime({ store, servers: manager ?? servers, profiles: activeProfiles, identities });
   host = new HostService(store, runtime, activeProfiles, { commonDir: join(root, "common") });
@@ -653,7 +652,6 @@ it("cold-recovers a filed intent and explicitly retries a failed runtime start o
 });
 
 it("reports a real missing Codex executable on the original Bot request and retries the same term", async () => {
-  const native = resolveCodexCommand();
   const missing = join(root, "absent-codex.exe");
   const codexHome = join(root, "codex-home");
   mkdirSync(codexHome);
@@ -662,7 +660,7 @@ it("reports a real missing Codex executable on the original Bot request and retr
   const dataDir = join(root, "codex");
   const options = { dataDir, profiles: activeProfiles, credentials: new StaticCredentialReader({ mock: "mock-key" }), cwd: root,
     env: { CODEX_HOME: codexHome }, providers: { "amo-mock": mockCodexProvider(model.baseUrl) }, mcp: () => ({ url: `${http.url}/mcp`, token: "model" }) };
-  let manager = new CodexServerManager(options);
+  const manager = new CodexServerManager(options);
   const uncaught = vi.fn();
   process.on("uncaughtExceptionMonitor", uncaught);
   try {
@@ -695,8 +693,8 @@ it("reports a real missing Codex executable on the original Bot request and retr
     await close();
     await manager.stopAll();
     vi.unstubAllEnvs();
-    manager = new CodexServerManager({ ...options, codexCommand: { ...native, prefixArgs: [...native.prefixArgs, "-c", "features.plugins=false"] } });
-    await boot(manager, activeProfiles);
+    // Only the initial ENOENT needs an OS process. Retrying the same persisted term must work without a local Codex install.
+    await boot(undefined, activeProfiles);
     expect((await api("POST", `${view}/control`, { operationId: "retry-native-spawn", action: "retry-start", expectedTerm: { termId, generation: 1 } })).status).toBe(200);
     await vi.waitFor(async () => {
       const delivery = (await api<BotLeadOperationView>("GET", "/api/bot-leads/operations/native-spawn")).data.delivery;

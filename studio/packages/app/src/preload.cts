@@ -21,6 +21,8 @@ electron.contextBridge.exposeInMainWorld("amo", {
     status: () => electron.ipcRenderer.invoke("amo:versions"),
     update: (install?: unknown) => electron.ipcRenderer.invoke("amo:versions-update", install),
     catalog: () => electron.ipcRenderer.invoke("amo:versions-catalog"),
+    history: () => electron.ipcRenderer.invoke("amo:versions-history"),
+    log: (id: string, offset: number) => electron.ipcRenderer.invoke("amo:versions-log", id, offset),
     prepare: (request: unknown) => electron.ipcRenderer.invoke("amo:versions-prepare", request),
     cancel: (token: string) => electron.ipcRenderer.invoke("amo:versions-cancel", token),
     start: (token: string) => electron.ipcRenderer.invoke("amo:versions-start", token),

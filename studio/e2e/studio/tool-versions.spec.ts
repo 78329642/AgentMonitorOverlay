@@ -9,6 +9,138 @@ import { launchStudio, screenshot, studioRoot, type Studio } from "../support/st
 let studio: Studio | undefined;
 test.afterEach(async () => { await studio?.close(); studio = undefined; });
 
+test("工具版本：切换页签不中断发布，失败自动展开完整日志，重开设置后仍能查阅", async () => {
+  test.skip(!!packedApp, "打包仅在源码版提供");
+  studio = await launchStudio();
+  const { page, app, dataDir } = studio;
+  await app.evaluate(() => {
+    const g = globalThis as { __amoReleaseRun?: (root: string, args: string[], output: (text: string, type?: string) => void) => Promise<void>; __endTestRelease?: () => void };
+    g.__amoReleaseRun = async (_root, _args, output) => {
+      output("GitHub 权限、分支和提交已核对");
+      output("install", "stage");
+      output("已完成依赖安装");
+      output("types", "stage");
+      output("类型检查通过");
+      output("tests", "stage");
+      output("正在运行自动化测试 · Vitest");
+      await new Promise<void>((resolve) => { g.__endTestRelease = resolve; });
+      output("测试输出中间段落\n".repeat(13000), "stdout");
+      output(" FAIL  packages/app/src/tool-versions.test.ts > 更新提示", "stderr");
+      output("第一个断言错误：期望 5，实际为 4", "stderr");
+      output("    at mock-test.ts:12:4", "stderr");
+      output("    at test-runner.ts:27:15", "stderr");
+      output(" FAIL  packages/platform/src/platform.test.ts > 同步更新状态", "stderr");
+      output("最后一个断言错误：更新状态未写回", "stderr");
+      output("    at platform.test.ts:62:5\n".repeat(30), "stderr");
+      output("Caused by: Error: Worker exited unexpectedly", "stderr");
+      output("    at child_process:52:9\n".repeat(10), "stderr");
+      output("全部失败用例（2）", "stderr");
+      output("tool-versions.test.ts › 更新提示\n第一个断言错误：期望 5，实际为 4", "stderr");
+      output("platform.test.ts › 同步更新状态\n最后一个断言错误：更新状态未写回", "stderr");
+      output("Authorization: Bearer should-be-masked", "stderr");
+      output("发布停下了：自动化测试有 2 项失败，涉及 2 个文件。首个出错文件为 tool-versions.test.ts。", "stderr");
+      throw new Error("命令退出码 1");
+    };
+  });
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("button", { name: "环境与维护" }).click();
+  const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+  await tab("版本发布").click();
+  const build = page.getByRole("region", { name: "打包与分发" });
+  await build.getByRole("textbox", { name: "公开说明" }).fill("测试保留发布说明");
+  await build.getByRole("button", { name: "确认仓库与版本" }).click();
+  await build.getByRole("checkbox").check();
+  await build.getByRole("button", { name: "确认公开发布" }).click();
+  const result = page.getByRole("region", { name: "打包结果" });
+  await expect(result.getByRole("listitem", { name: "自动化测试，进行中" })).toBeVisible();
+  await expect(result.locator('[data-state="done"]')).toHaveCount(3);
+  await expect(result.getByLabel("完整发布日志")).toContainText("正在运行自动化测试");
+  await expect(result.locator(".release-timing time")).not.toHaveText("00:00");
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await screenshot(app, "studio", "maintenance-release-running", page);
+  await result.getByRole("button", { name: "发布日志" }).click();
+  await tab("工具检查").click();
+  await expect(tab("版本发布")).toContainText("3/6");
+  await app.evaluate(() => (globalThis as { __endTestRelease?: () => void }).__endTestRelease?.());
+  await expect(tab("版本发布")).toContainText("失败");
+  await tab("版本发布").click();
+  const log = result.getByLabel("完整发布日志");
+  await expect(log).toContainText("最后一个断言错误");
+  await expect(log).toContainText("GitHub 权限、分支和提交已核对");
+  await expect(log).not.toContainText("should-be-masked");
+  await expect(result.getByRole("listitem", { name: "上传发布，未执行" })).toBeVisible();
+  await expect(result.getByRole("alert")).toContainText("自动化测试有 2 项失败");
+  await expect(result.getByRole("alert")).toContainText("测试进程意外退出");
+  const mark = log.locator("mark");
+  await expect(mark).toContainText("tool-versions.test.ts");
+  const markerOffset = () => mark.evaluate((el) => Math.abs(el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top));
+  await expect.poll(markerOffset).toBeLessThan(20);
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+  await screenshot(app, "studio", "maintenance-release-failure", page);
+  await result.getByRole("button", { name: "失败用例（2）" }).click();
+  await expect(mark).toContainText("全部失败用例（2）");
+  await result.getByRole("button", { name: "进程异常" }).click();
+  await expect(mark).toContainText("Worker exited unexpectedly");
+  await expect.poll(markerOffset).toBeLessThan(20);
+  await result.getByRole("button", { name: "到开头" }).click();
+  await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBe(0);
+  await result.getByRole("button", { name: "定位错误" }).click();
+  await expect(mark).toContainText("tool-versions.test.ts");
+  await expect.poll(markerOffset).toBeLessThan(20);
+  await result.getByRole("button", { name: "到末尾" }).click();
+  await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
+  await result.getByRole("button", { name: "复制完整日志" }).click();
+  await result.getByRole("button", { name: "复制日志路径" }).click();
+  const copied = await app.evaluate(() => (globalThis as { __amoCopied?: string[] }).__amoCopied);
+  expect(copied?.[1]).toContain(join(dataDir, "logs", "releases"));
+  expect(copied?.[0] === readFileSync(copied![1]!, "utf8")).toBe(true);
+  expect(copied![0]!.length).toBeGreaterThan(90000);
+  await page.getByRole("button", { name: "返回修改" }).click();
+  await expect(build.getByRole("textbox", { name: "公开说明" })).toHaveValue("测试保留发布说明");
+  await page.getByRole("button", { name: "关闭设置" }).click();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await tab("版本发布").click();
+  await expect(result.getByLabel("完整发布日志")).toContainText("第一个断言错误");
+  const history = page.locator(".release-history");
+  await history.locator("summary").click();
+  await history.getByRole("button", { name: /测试版/ }).click();
+  await expect(history.getByLabel("完整发布日志")).toContainText("最后一个断言错误");
+});
+
+test("工具版本：测试版完成后六步全通过，转正只走三步，保留两次记录", async () => {
+  test.skip(!!packedApp, "打包仅在源码版提供");
+  studio = await launchStudio();
+  const { app, page } = studio;
+  await app.evaluate(() => {
+    const g = globalThis as { __amoReleaseRun?: (root: string, args: string[], output: (text: string, type?: string) => void) => Promise<void> };
+    g.__amoReleaseRun = async (_root, args, output) => {
+      for (const step of args.includes("github-promote") ? ["verify", "assets", "promote"] : ["verify", "install", "types", "tests", "package", "upload"]) {
+        output(step, "stage");
+        output("已完成 " + step);
+      }
+    };
+  });
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("button", { name: "环境与维护" }).click();
+  await page.getByRole("tab", { name: "版本发布" }).click();
+  const build = page.getByRole("region", { name: "打包与分发" });
+  const result = page.getByRole("region", { name: "打包结果" });
+  const confirm = async (label: string) => {
+    await build.getByRole("button", { name: "确认仓库与版本" }).click();
+    await build.getByRole("checkbox").check();
+    await build.getByRole("button", { name: label }).click();
+  };
+  await confirm("确认公开发布");
+  await expect(result.locator("li[data-state=done]")).toHaveCount(6);
+  await result.getByRole("button", { name: "逐项清单" }).click();
+  await expect(result.locator("ol.release-steps")).toHaveAttribute("data-vertical", "true");
+  await screenshot(app, "studio", "maintenance-release-done", page);
+  await result.getByRole("button", { name: "准备转为正式版" }).click();
+  await confirm("确认转为正式版");
+  await expect(result.locator("li[data-state=done]")).toHaveCount(3);
+  await expect(page.locator(".release-history summary")).toHaveText("发布记录 · 2");
+});
+
 test("工具版本：便携版缺少平台时提供下载页，隐藏打包操作", async () => {
   const root = mkdtempSync(join(tmpdir(), "amo-studio-e2e-versions-"));
   writeFileSync(join(root, "amo-studio.json"), JSON.stringify({ dataDir: "data" }));
@@ -18,7 +150,7 @@ test("工具版本：便携版缺少平台时提供下载页，隐藏打包操�
   const { page, app } = studio;
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByRole("button", { name: "环境与维护" }).click();
-  await expect(page.getByRole("button", { name: "一键发布" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "版本发布" })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "工具版本" })).toHaveCount(0);
   const attempts = await page.evaluate(async () => {
     const versions = (window as unknown as { amo: { versions: Record<string, (arg?: unknown) => Promise<unknown>> } }).amo.versions;
@@ -69,6 +201,7 @@ test("工具版本：右下角同一版只提示一次，更新后清除，下�
   await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
   await dialog.locator(".settings-page-content").evaluate((node) => { node.scrollTop = 0; });
   await screenshot(app, "studio", packedApp ? "versions-packaged-dark" : "versions-dark", page);
+  await item.getByRole("button", { name: "更新", exact: true }).click();
   await item.getByRole("button", { name: "更新至 0.9.48" }).click();
   await expect.poll(() => app.evaluate(() => (globalThis as { __amoPlatformArgs?: string[] }).__amoPlatformArgs)).toEqual(["--hidden", expect.stringMatching(/^--amo-check=/), "--amo-install=studio@0.9.48", "--amo-update-channel=test", "--amo-update-source=" + repository]);
   await publish("0.9.48", "0.9.48");
@@ -84,7 +217,7 @@ test("工具版本：分支尚未同步时停在第一步并保留发布说明",
   const { page, app } = studio;
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByRole("button", { name: "环境与维护" }).click();
-  await page.getByRole("button", { name: "一键发布" }).click();
+  await page.getByRole("tab", { name: "版本发布" }).click();
   const build = page.getByRole("region", { name: "打包与分发" });
   const notes = build.getByRole("textbox", { name: "公开说明" });
   await notes.fill("发布工具版本与更新提醒");
@@ -93,7 +226,8 @@ test("工具版本：分支尚未同步时停在第一步并保留发布说明",
   await expect(build.getByRole("button", { name: "确认公开发布" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "打包结果" })).toHaveCount(0);
   await screenshot(app, "studio", "versions-preflight", page);
-  await build.getByRole("button", { name: "刷新分支状态" }).click();
+  await expect(build.getByLabel("完整发布日志")).toContainText("还有 1 个本地提交未推送");
+  await page.getByRole("button", { name: "刷新分支状态" }).click();
   await expect(notes).toHaveValue("发布工具版本与更新提醒");
   await expect(build.getByRole("alert")).toHaveCount(0);
 });
@@ -112,9 +246,9 @@ test("工具版本：源码打包与分发、版本校验、窄窗口和旧平�
   await expect(dialog).toContainText("还没有版本信息");
   await expect(dialog.getByTestId("maintenance-mode")).toBeVisible();
   await expect(dialog.getByRole("tab", { name: "工具版本" })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "一键发布" }).click();
+  await dialog.getByRole("tab", { name: "版本发布" }).click();
   await expect(dialog.getByLabel("选择工具")).toHaveValue("studio");
-  await expect(dialog.getByLabel("分发方式")).toHaveValue("test");
+  await expect(dialog.getByRole("button", { name: "发布测试版" })).toHaveAttribute("aria-pressed", "true");
   await expect(dialog).toContainText("GitHub origin");
   const notes = dialog.getByRole("textbox", { name: "公开说明", exact: true });
   await notes.fill("新增右下角更新提醒，支持在设置中查看工具版本。");
@@ -137,11 +271,11 @@ test("工具版本：源码打包与分发、版本校验、窄窗口和旧平�
   await expect.poll(() => app.evaluate(() => (globalThis as { __amoReleaseConfirmed?: boolean }).__amoReleaseConfirmed)).toBe(true);
   expect(app.windows().length).toBe(windowCount);
   await expect(dialog.getByRole("region", { name: "打包结果" })).toHaveCount(0);
-  await dialog.getByLabel("分发方式").selectOption("zip");
+  await dialog.getByRole("button", { name: "本地 ZIP" }).click();
   await dialog.getByLabel("版本号", { exact: true }).fill("../1.0.0");
   await dialog.getByRole("button", { name: "核对便携包" }).click();
   await expect(build.getByRole("alert")).toContainText("版本号请填写");
-  await dialog.getByLabel("分发方式").selectOption("promote");
+  await dialog.getByRole("button", { name: "转为正式版" }).click();
   await expect(build.getByRole("button", { name: "确认仓库与版本" })).toBeDisabled();
   await dialog.getByRole("button", { name: "关闭设置" }).click();
   await page.evaluate(() => localStorage.setItem("amo.settings.size", JSON.stringify({ w: 640, h: 460 })));
@@ -149,7 +283,7 @@ test("工具版本：源码打包与分发、版本校验、窄窗口和旧平�
   await dialog.getByRole("button", { name: "环境与维护" }).click();
   await expect(dialog).toContainText("还没有版本信息");
   await screenshot(app, "studio", "versions-maintenance", page);
-  await dialog.getByRole("button", { name: "一键发布" }).click();
+  await dialog.getByRole("tab", { name: "版本发布" }).click();
   await dialog.getByRole("button", { name: "确认仓库与版本" }).scrollIntoViewIfNeeded();
   await screenshot(app, "studio", "versions-small", page);
   expect(await dialog.locator(".settings-page-content").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);

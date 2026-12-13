@@ -11,6 +11,7 @@ export interface ToolVersion {
 export interface PlatformUpdates {
   source?: "github" | "team";
   repository?: string;
+  channelLocked?: boolean;
   request?: { key: string; state: "running" | "done" | "failed"; message: string };
   channel: "test" | "stable";
   state: "signed-out" | "checking" | "online" | "offline";

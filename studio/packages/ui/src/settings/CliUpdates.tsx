@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { MaintenanceCliStatus } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
+import { IconTerminal } from "../chat/icons.js";
 
 const running = (item: MaintenanceCliStatus) => item.state === "checking" || item.state === "updating";
 
@@ -17,7 +18,7 @@ function statusText(item: MaintenanceCliStatus): string {
 }
 
 /** Only this page checks CLI releases; the Host keeps an in-progress update when the page is closed. */
-export function CliUpdates({ link }: { link: HostLink }) {
+export function useCliUpdates(link: HostLink) {
   const [items, setItems] = useState<MaintenanceCliStatus[] | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,29 +68,34 @@ export function CliUpdates({ link }: { link: HostLink }) {
     finally { setPending(false); }
   }
 
+  return { items, error, pending, active, check, update };
+}
+
+export function CliUpdates({ cli }: { cli: ReturnType<typeof useCliUpdates> }) {
+  const { items, error, pending, active, check, update } = cli;
   return (
     <section className="settings-section" aria-label="CLI 更新">
       <div className="settings-row">
-        <span className="settings-heading">CLI 更新</span>
+        <strong>命令行工具</strong>
         <span className="spacer" />
         <button type="button" className="btn-ghost small" onClick={() => void check()} disabled={pending || active || !items && !error}>检查更新</button>
       </div>
-      <span className="settings-hint">查看本机 CLI 的版本，点击对应按钮更新。更新完成后，重新打开 CLI 即可使用新版本。</span>
       {!items && !error && <span className="settings-hint" role="status">正在检查 CLI 版本…</span>}
-      {items && <div className="cli-update-list">
-        {items.map((item) => <div className="cli-update-item" key={item.cli} data-testid={`cli-update-${item.cli}`}>
-          <div className="cli-update-main">
-            <div className="settings-row">
-              <span className="cli-update-name">{item.name}</span>
+      {items && <div>
+        <div className="maint-grid maint-legend" aria-hidden="true"><span>工具</span><span>本机版本</span><span>可用版本</span><span>状态与操作</span></div>
+        {items.map((item) => <div className="maint-item" key={item.cli} data-testid={`cli-update-${item.cli}`}>
+          <div className="maint-grid">
+            <span className="maint-name" title={item.path ?? undefined}><IconTerminal />{item.name}</span>
+            <code className="maint-current">{item.currentVersion ?? "—"}</code>
+            <code className={`maint-available${item.updateAvailable ? " has-new" : ""}`}>{item.latestVersion ?? "—"}</code>
+            <div className="maint-actions">
               <span className={`cli-update-state${item.updateAvailable ? " available" : ""}${item.state === "error" ? " failed" : ""}`} role="status">{statusText(item)}</span>
+              <button type="button" className={item.updateAvailable && item.canUpdate ? "btn-primary small" : "btn-ghost small"} disabled={pending || active || !item.canUpdate || !item.updateAvailable} title={item.updateCommand ?? item.message ?? undefined} onClick={() => void update(item.cli)} data-testid={`cli-update-button-${item.cli}`}>
+                {item.state === "updating" ? "更新中…" : "更新"}
+              </button>
             </div>
-            <span className="settings-hint cli-update-versions">当前 <code>{item.currentVersion ?? "—"}</code><span>最新 <code>{item.latestVersion ?? "—"}</code></span></span>
-            {item.path && <code className="settings-hint maintenance-path" title={item.path}>{item.path}</code>}
-            {item.message && <span className={item.state === "error" ? "form-error cli-update-message" : "settings-hint cli-update-message"} role={item.state === "error" ? "alert" : undefined}>{item.message}</span>}
           </div>
-          <button type="button" className={item.updateAvailable && item.canUpdate ? "btn-primary small" : "btn-ghost small"} disabled={pending || active || !item.canUpdate || !item.updateAvailable} title={item.updateCommand ?? item.message ?? undefined} onClick={() => void update(item.cli)} data-testid={`cli-update-button-${item.cli}`}>
-            {item.state === "updating" ? "更新中…" : "更新"}
-          </button>
+          {item.message && <span className={item.state === "error" ? "form-error cli-update-message" : "settings-hint cli-update-message"} role={item.state === "error" ? "alert" : undefined}>{item.message}</span>}
         </div>)}
       </div>}
       {error && <span className="form-error" role="alert">{error}</span>}

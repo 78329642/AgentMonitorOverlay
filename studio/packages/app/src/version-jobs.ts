@@ -3,10 +3,12 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { constants, setPriority } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { githubReleases, githubTag, originRepository, releaseVersion } from "@amo-studio/account";
 import type { ReleaseCatalog, ReleaseJob, ReleasePreview, ReleaseRequest } from "./version-view.js";
+import { ReleaseLogs, cleanReleaseText } from "./release-log.js";
 
 // The scripts are deliberately absent in a packaged Studio. Read the very same tool list used by release.mjs.
 export async function releaseCatalog(root: string): Promise<ReleaseCatalog> {
@@ -42,39 +44,56 @@ export function releasePlan(catalog: ReleaseCatalog, request: ReleaseRequest) {
   throw new Error("不支持这项打包操作");
 }
 
-type Run = (root: string, args: string[], output: (text: string) => void, input?: string) => Promise<void>;
-const run: Run = (root, args, output, input) => new Promise((resolve, reject) => {
+type Output = (text: string, stream?: "stdout" | "stderr" | "stage") => void;
+export type Run = (root: string, args: string[], output: Output, input?: string) => Promise<void>;
+export const runReleaseCommand: Run = (root, args, output, input) => new Promise((resolve, reject) => {
   // Only the fixed npm build needs cmd on Windows. Tool ids and versions are always literal Node arguments.
   const build = args.length === 0;
   const child = spawn(build ? "npm" : "node", build ? ["run", "build"] : args, {
-    cwd: root, windowsHide: true, shell: build && process.platform === "win32", stdio: ["pipe", "pipe", "pipe"],
+    cwd: root, windowsHide: true, shell: build && process.platform === "win32",
+    stdio: ["pipe", "pipe", "pipe", args[0] === "scripts/release.mjs" ? "ipc" : "ignore"],
   });
-  child.stdin.on("error", () => { /* Early script exit: reported by close. */ });
-  child.stdin.end(input ?? "");
+  child.stdin!.on("error", () => { /* Early script exit: reported by close. */ });
+  child.stdin!.end(input ?? "");
   if (child.pid) {
     try { setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* Process may already have exited. */ }
   }
-  child.stdout.setEncoding("utf8").on("data", output);
-  child.stderr.setEncoding("utf8").on("data", output);
+  // Separate line decoders preserve split UTF-8 sequences, final unterminated lines and split credentials.
+  for (const stream of ["stdout", "stderr"] as const) {
+    createInterface({ input: child[stream]!, crlfDelay: Infinity }).on("line", (line) => output(line, stream));
+  }
+  child.on("message", (message: { type?: string; id?: string }) => {
+    if (message?.type === "release-stage" && typeof message.id === "string") output(message.id, "stage");
+  });
   child.once("error", reject);
-  child.once("close", (code) => code === 0 ? resolve() : reject(new Error(`命令退出码 ${code ?? "未知"}`)));
+  child.once("close", (code, signal) => code === 0 ? resolve() : reject(new Error(signal ? `进程收到 ${signal}` : `命令退出码 ${code ?? "未知"}`)));
 });
 
-function failureReason(output: string, err: unknown): string {
-  const marker = "发布停下了：";
-  const at = output.lastIndexOf(marker);
-  return at >= 0 ? output.slice(at + marker.length).trim().slice(0, 700) : err instanceof Error ? err.message : String(err);
+function failureReason(reason: string, err: unknown): string {
+  return cleanReleaseText(reason || (err instanceof Error ? err.message : String(err))).split(/\r?\n/)[0]!;
 }
 
 // Use the same checks as the actual upload. The cached tracking ref can lag a push from a different machine.
-export async function checkRelease(root: string, catalog: ReleaseCatalog, request: ReleaseRequest, execute: Run = run) {
+export async function checkRelease(root: string, catalog: ReleaseCatalog, request: ReleaseRequest, execute: Run = runReleaseCommand, logs?: ReleaseLogs) {
   const plan = releasePlan(catalog, request);
   if (!plan.args) return;
-  let output = "";
+  const output: Array<[string, string]> = [];
+  let reason = "";
   try {
-    await execute(root, ["scripts/release.mjs", ...plan.args, "--dry-run"], (text) => { output = (output + text).slice(-3000); });
+    await execute(root, ["scripts/release.mjs", ...plan.args, "--dry-run"], (text, stream = "stdout") => {
+      if (stream === "stage") return;
+      if (text.startsWith("发布停下了：")) reason = text.slice("发布停下了：".length);
+      output.push([text, stream]);
+    });
   } catch (err) {
-    throw new Error(failureReason(output, err));
+    const headline = failureReason(reason, err);
+    if (logs) {
+      const job = logs.start(catalog, request, "发布预检 · " + plan.title, true);
+      for (const [text, stream] of output) logs.append(job, text, stream);
+      logs.append(job, err instanceof Error ? err.stack ?? err.message : String(err), "stderr");
+      logs.finish(job, "failed", headline);
+    }
+    throw new Error(headline);
   }
 }
 
@@ -82,7 +101,10 @@ export async function checkRelease(root: string, catalog: ReleaseCatalog, reques
 export class VersionJobs {
   current: ReleaseJob | null = null;
   private pending?: { preview: ReleasePreview; request: ReleaseRequest; catalog: ReleaseCatalog; until: number };
-  constructor(private readonly root: string, private readonly execute: Run = run) {}
+  readonly logs: ReleaseLogs;
+  constructor(private readonly root: string, private readonly execute: Run = runReleaseCommand, logDir = join(root, ".data", "logs", "releases")) {
+    this.logs = new ReleaseLogs(logDir);
+  }
 
   prepare(catalog: ReleaseCatalog, request: ReleaseRequest): ReleasePreview {
     if (this.current?.state === "running") throw new Error("已有打包或发布任务在进行。");
@@ -107,9 +129,16 @@ export class VersionJobs {
     }
     const request = saved.request;
     const plan = releasePlan(catalog, request);
-    const job: ReleaseJob = { state: "running", text: plan.title, output: "" };
+    const job = this.logs.start(catalog, request, plan.title);
     this.current = job;
-    const output = (s: string) => { job.output = (job.output + s).slice(-6000); };
+    let reason = "";
+    let workerExited = false;
+    const output: Output = (s, stream = "stdout") => {
+      if (stream === "stage") return this.logs.step(job, s);
+      if (stream === "stderr" && s.includes("Worker exited unexpectedly")) workerExited = true;
+      if (s.startsWith("发布停下了：")) reason = s.slice("发布停下了：".length);
+      this.logs.append(job, s, stream);
+    };
     const work = async () => {
       if (plan.args) {
         await this.execute(this.root, ["scripts/release.mjs", ...plan.args, ...(request.action === "test" ? ["--notes-stdin"] : [])], output, request.action === "test" ? request.notes?.trim() : undefined);
@@ -119,22 +148,23 @@ export class VersionJobs {
         job.text = `正在构建 · ${plan.title}`;
         await this.execute(this.root, [], output);
         job.text = `正在打包 · ${plan.title}`;
+        this.logs.step(job, "archive");
         // Never replace a zip already shared, even if its version was chosen again.
         const parent = join(this.root, "release", "share");
         mkdirSync(parent, { recursive: true });
         const dir = mkdtempSync(join(parent, `${request.tool}-`));
         await this.execute(this.root, ["scripts/package-portable.mjs", dir, "--zip", "--only", request.tool, "--portable-version", request.version], output);
+        this.logs.step(job, "files");
         const zip = readdirSync(dir).find((name) => name.endsWith(`-${request.version}-portable.zip`));
         if (!zip || !existsSync(join(dir, zip))) throw new Error("打包结束，但没有找到生成的 ZIP。");
         job.archive = join(dir, zip);
       }
     };
     void work().then(() => {
-      job.state = "done";
-      job.text = `已完成 · ${plan.title}`;
+      this.logs.finish(job, "done", `已完成 · ${plan.title}`);
     }, (err) => {
-      job.state = "failed";
-      job.text = `${plan.title}失败 · ${failureReason(job.output, err)}`;
+      this.logs.append(job, err instanceof Error ? err.stack ?? err.message : String(err), "stderr");
+      this.logs.finish(job, "failed", `${plan.title}失败 · ${failureReason(reason, err)}${workerExited ? " 测试进程意外退出。" : ""}`);
     });
   }
 }

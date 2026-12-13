@@ -175,6 +175,7 @@ export class Platform implements PlatformCalls {
     const snapshot: PlatformUpdates = {
       channel,
       source: v.githubRepo ? "github" : "team",
+      channelLocked: v.channelFromArgs,
       repository: v.githubRepo ?? undefined,
       request: this.updateRequest,
       state: !v.githubRepo && !v.account ? "signed-out" : v.connection.state === "idle" ? "checking" : v.connection.state,
@@ -202,13 +203,18 @@ export class Platform implements PlatformCalls {
     const key = arg("--amo-check=");
     if (!key || !/^[0-9a-f-]{36}$/.test(key) || this.updateRequest?.state === "running") return;
     const install = arg("--amo-install=");
+    const channel = arg("--amo-select-channel=");
     const status = (state: "running" | "done" | "failed", message: string) => {
       this.updateRequest = { key, state, message };
       this.changed();
     };
     status("running", "正在检查更新…");
     try {
-      if (!fresh) await this.refresh({ background: true });
+      if (channel !== undefined) {
+        if (install || this.argChannel || !this.options.github || this.options.github.repository.toLowerCase() !== arg("--amo-update-source=")?.toLowerCase()
+          || (channel !== "test" && channel !== "stable")) return status("failed", "无法切换通道，请核对平台的启动参数及更新源。");
+        await this.setChannel(channel);
+      } else if (!fresh) await this.refresh({ background: true });
       const view = this.view();
       if (view.connection.state !== "online") return status("failed", "更新源暂时无法连接，请稍后重试。");
       if (!install) return status("done", "已检查更新。");

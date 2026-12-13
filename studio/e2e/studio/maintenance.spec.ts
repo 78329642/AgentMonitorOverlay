@@ -20,7 +20,8 @@ test("维护 shows the source checkout and opens Claude Code or Codex at the rep
   await page.getByRole("button", { name: "设置" }).click();
   const dialog = page.getByRole("dialog", { name: "设置" });
   await selectSettingsPage(dialog, "维护");
-  await expect(dialog.getByTestId("maintenance-mode")).toContainText("源码 · git 工程");
+  await dialog.getByRole("tab", { name: "运行环境" }).click();
+  await expect(dialog.getByTestId("maintenance-runtime")).toContainText("源码 · git 工程");
   await expect(dialog.getByTestId("maintenance-claude")).toContainText(/claude\.(exe|cmd)/);
   await screenshot(app, "studio", "settings-maintenance", page);
   await dialog.getByTestId("maintenance-open-claude").click();
@@ -44,6 +45,7 @@ test("维护 says plainly when there is no codex on PATH, and its button stays o
   await page.getByRole("button", { name: "设置" }).click();
   const dialog = page.getByRole("dialog", { name: "设置" });
   await selectSettingsPage(dialog, "维护");
+  await dialog.getByRole("tab", { name: "运行环境" }).click();
   await expect(dialog.getByTestId("maintenance-codex")).toHaveText("没有找到");
   await expect(dialog.getByTestId("maintenance-codex-missing")).toContainText("PATH 上没有 codex");
   await expect(dialog.getByTestId("maintenance-open-codex")).toBeDisabled();

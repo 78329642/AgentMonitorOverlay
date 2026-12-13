@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { compareVersions, githubRepository, platformFile, programsFile, readJsonFile, updatesFile, type Env, type PlatformUpdates, type ToolVersion } from "@amo-studio/account";
-import type { VersionView } from "./version-view.js";
+import type { PlatformAction, VersionView } from "./version-view.js";
 
 const validId = /^[a-z][a-z0-9-]{0,31}$/;
 const versionOrNull = (v: unknown) => v === null || typeof v === "string" && /^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/.test(v);
@@ -32,12 +32,17 @@ export function pendingUpdates(view: VersionView): ToolVersion[] {
 }
 
 /** The unpacked platform's entry also works before its first self-update (no programs.json entry yet). */
-export function platformLaunch(env: Env, sourceRoot: string | null, install?: { id: string; version: string }, repository?: string) {
+export function platformLaunch(env: Env, sourceRoot: string | null, install?: PlatformAction, repository?: string) {
   const root = readJsonFile<{ root?: string }>(platformFile(env))?.root;
   const installed = readJsonFile<{ tools?: { platform?: { dir?: string; exe?: string } } }>(programsFile(env))?.tools?.platform;
   const key = randomUUID();
   const args = ["--hidden", `--amo-check=${key}`];
-  if (install) {
+  if (install && typeof install === "object" && "channel" in install) {
+    const snapshot = readUpdates(env);
+    if (!snapshot?.repository || snapshot.source !== "github" || snapshot.channelLocked || repository?.toLowerCase() !== snapshot.repository.toLowerCase() ||
+      (install.channel !== "test" && install.channel !== "stable")) throw new Error("当前平台无法切换通道。");
+    args.push(`--amo-select-channel=${install.channel}`, `--amo-update-source=${snapshot.repository}`);
+  } else if (install) {
     const snapshot = readUpdates(env);
     const tool = snapshot?.tools.find((t) => t.id === install.id);
     if (!snapshot || snapshot.state !== "online" || !tool?.available || tool.available !== install.version || !["update", "not-installed"].includes(tool.standing)) throw new Error("版本状态已变化，请重新检查。");

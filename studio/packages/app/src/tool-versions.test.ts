@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import { originRepository } from "@amo-studio/account";
 import { removeTempDir } from "@amo-studio/testkit";
 import { pendingUpdates, platformLaunch, readUpdates } from "./tool-versions.js";
 import { checkRelease, releasePlan, VersionJobs } from "./version-jobs.js";
+import { ReleaseLogs } from "./release-log.js";
 import type { ReleaseCatalog, VersionView } from "./version-view.js";
 
 let root = "";
@@ -53,6 +54,80 @@ const catalog: ReleaseCatalog = { branch: "Lin/BaseBranch", commit: "a".repeat(4
 const zip = { tool: "studio", action: "zip", version: "0.9.47" } as const;
 
 describe("打包与分发", () => {
+  it("keeps the entire preflight log across shells with no token, even when it exceeds the old tail limit", async () => {
+    const dir = temp();
+    const logs = new ReleaseLogs(dir);
+    const run = vi.fn(async (_root: string, _args: string[], output: (s: string) => void) => {
+      output("first line");
+      output("Authorization: Bearer demo-secret-value");
+      output("中间完整输出".repeat(3000));
+      output("发布停下了：没有写入权限");
+      throw new Error("退出码 1");
+    });
+    await expect(checkRelease(dir, catalog, { ...zip, action: "test" }, run, logs)).rejects.toThrow("没有写入权限");
+    const [job] = new ReleaseLogs(dir).history();
+    expect(job).toMatchObject({ state: "failed", preflight: true });
+    const data = readFileSync(job!.logPath!, "utf8");
+    expect(data).toContain("first line");
+    expect(data).toContain("中间完整输出".repeat(3000));
+    expect(data).not.toContain("demo-secret-value");
+    expect(data).toContain("没有写入权限");
+  });
+
+  it("receives real stage IPC, drains stdout and stderr, and reads an entire multi-part UTF-8 log after retry", async () => {
+    const dir = temp();
+    const logs = join(dir, "history");
+    mkdirSync(join(dir, "scripts"));
+    writeFileSync(join(dir, "scripts", "release.mjs"), [
+      'process.stdout.write("首行：编译诊断\\n");',
+      'process.send({type:"release-stage",id:"install"});',
+      'process.stdout.write("Authorization: Bearer demo-");',
+      'process.stderr.write("错误流首行\\n");',
+      'await new Promise(resolve=>setTimeout(resolve, 25));',
+      'process.stdout.write("private-value\\n");',
+      'process.send({type:"release-stage",id:"types"});',
+      'process.send({type:"release-stage",id:"tests"});',
+      'process.stdout.write("完整".repeat(60000)+"\\n");',
+      'process.stderr.write("发布停下了：测试未通过\\n错误流末行");',
+      'process.exitCode = 1;',
+    ].join("\n"));
+    const jobs = new VersionJobs(dir, undefined, logs);
+    jobs.start(catalog, jobs.prepare(catalog, { ...zip, action: "test" }).token);
+    await vi.waitFor(() => expect(jobs.current?.state).toBe("failed"), { timeout: 10000 });
+    const job = jobs.current!;
+    expect(job.steps.map((s) => s.state)).toEqual(["done", "done", "done", "failed", "pending", "pending"]);
+    expect(job.text).toContain("测试未通过");
+    expect(JSON.stringify(job).length).toBeLessThan(4000);
+    const retry = new VersionJobs(dir, async (_root, _args, output) => {
+      output("assets", "stage");
+      output("promote", "stage");
+      output("新的发布已完成");
+    }, logs);
+    retry.start(catalog, retry.prepare(catalog, { ...zip, action: "promote" }).token);
+    await vi.waitFor(() => expect(retry.current?.state).toBe("done"));
+    expect(retry.current?.steps.every((step) => step.state === "done")).toBe(true);
+    const persisted = new ReleaseLogs(logs);
+    expect(persisted.history().map((j) => j.state)).toEqual(["done", "failed"]);
+    const parts: Uint8Array[] = [];
+    for (let offset = 0; offset < job.logBytes;) {
+      const part = await persisted.read(job.id, offset);
+      expect(part.total).toBe(job.logBytes);
+      expect(part.bytes.length).toBeGreaterThan(0);
+      parts.push(part.bytes);
+      offset += part.bytes.length;
+    }
+    expect(parts.length).toBeGreaterThan(1);
+    const all = Buffer.concat(parts).toString("utf8");
+    expect(all).toContain("[stdout] 首行：编译诊断");
+    expect(all).toContain("[stderr] 错误流首行");
+    expect(all).toContain("完整".repeat(60000));
+    expect(all).toContain("错误流末行");
+    expect(all).toContain("命令退出码 1");
+    expect(all).not.toContain("demo-private-value");
+    expect(all).not.toContain("新的发布已完成");
+    await expect(persisted.read("../outside", 0)).rejects.toThrow("无效");
+  }, 15000);
+
   it("runs a read-only preflight before confirming and surfaces the branch mismatch instead of exit code 1", async () => {
     const execute = vi.fn(async (_root: string, _args: string[], output: (text: string) => void) => {
       output("发布停下了：还有 1 个本地提交未推送。");

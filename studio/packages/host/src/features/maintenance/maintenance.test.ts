@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -11,6 +12,7 @@ import { RecordingTerminalLauncher } from "../../terminal/launcher.js";
 import { HostService } from "../../service.js";
 import { Store } from "../../store/store.js";
 import { startHostServer, type HostServer } from "../../http/server.js";
+import { MaintenanceFeature } from "./service.js";
 
 // 设置 → 维护 (2026-10-20): how Studio was started, and the person's own claude in a terminal at the repo. Launches are
 // recorded.
@@ -36,6 +38,16 @@ beforeEach(async () => {
   servers = new FakeServers(PROFILES);
   launcher = new RecordingTerminalLauncher();
   service = new HostService(store, new CodexRuntime({ store, servers, profiles: PROFILES }), PROFILES, { launcher });
+  // A release archive has no .git. Exercise the real source and packaged checks in isolated directories.
+  const repo = join(root, "repo");
+  const studio = join(repo, "studio");
+  mkdirSync(studio, { recursive: true });
+  writeFileSync(join(studio, "package.json"), "{}");
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "core.hooksPath=/dev/null", "commit", "--no-gpg-sign", "--allow-empty", "-qm", "fixture"], { cwd: repo });
+  writeFileSync(join(root, "claude.cmd"), "");
+  vi.stubEnv("PATH", [root, process.env.PATH ?? ""].join(delimiter));
+  Object.assign(service, { maintenance: new MaintenanceFeature(service, studio) });
   http = await startHostServer({ service, token: TOKEN, allowedOrigins: [] });
 });
 
@@ -73,6 +85,15 @@ describe("maintenance", () => {
     for (const body of [{}, { cli: "npm" }, { cli: "codex; calc.exe" }, { cli: "C:/other/tool.exe" }]) {
       expect((await api("POST", "/api/maintenance/clis/update", body)).status).toBe(400);
     }
+    expect(launcher.launches).toHaveLength(0);
+  });
+
+  it("does not expose a maintenance terminal without a Git checkout", async () => {
+    const packaged = join(root, "portable", "app");
+    mkdirSync(packaged, { recursive: true });
+    Object.assign(service, { maintenance: new MaintenanceFeature(service, packaged) });
+    expect((await api<MaintenanceInfo>("GET", "/api/maintenance")).data).toMatchObject({ mode: "packaged", source: null, studioRoot: packaged });
+    expect((await api("POST", "/api/maintenance/terminal")).status).toBe(400);
     expect(launcher.launches).toHaveLength(0);
   });
 

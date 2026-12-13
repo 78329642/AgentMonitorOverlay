@@ -8,6 +8,7 @@ import { removeTempDir } from "@amo-studio/testkit";
 import { GithubClient } from "../packages/platform/src/github.ts";
 import { Platform } from "../packages/platform/src/platform.ts";
 import { branchMismatch, githubAssets, githubPublish } from "./github-release.mjs";
+import { failedAssertions, testFailureSummary } from "./release-test-report.mjs";
 
 const sha = "a".repeat(40);
 const request = { id: "studio", version: "1.0.12", sha, notes: "更新提示\n第二行" };
@@ -21,6 +22,20 @@ const release = (v, prerelease, tool = "studio") => {
 };
 
 describe("GitHub 公开发布", () => {
+  it("keeps more than eight failures, multiple messages, stacks and suite-level errors", () => {
+    const assertionResults = Array.from({ length: 13 }, (_, n) => ({
+      status: "failed", fullName: `test ${n}`, failureMessages: [`failure ${n}\n    at ${"a".repeat(250)}`, "second assertion"],
+    }));
+    const result = failedAssertions({ testResults: [
+      { name: join(tmpdir(), "many.test.ts"), assertionResults, status: "failed" },
+      { name: join(tmpdir(), "broken.test.ts"), status: "failed", message: "module error\n    at module" },
+    ] }, tmpdir());
+    expect(result).toHaveLength(14);
+    expect(testFailureSummary(result)).toContain("14 项失败，涉及 2 个文件。首个出错文件为 many.test.ts");
+    expect(testFailureSummary([])).toContain("测试进程");
+    expect(result[12]).toEqual({ label: "many.test.ts › test 12", message: assertionResults[12].failureMessages.join("\n") });
+    expect(result[13]).toEqual({ label: "broken.test.ts", message: "module error\n    at module" });
+  });
   it("explains ahead, behind, diverged and unknown remote histories without mutating refs", () => {
     const remote = "b".repeat(40);
     const mismatch = (counts) => branchMismatch("Lin/BaseBranch", sha, remote, (...args) => {
@@ -92,9 +107,12 @@ describe("GitHub 公开发布", () => {
   it("promotes only a complete prerelease, without replacing assets or rebuilding", async () => {
     const github = mockGh(vi.fn().mockReturnValueOnce(JSON.stringify(release("1.0.12", false))).mockReturnValueOnce(JSON.stringify(release("1.0.12", true))));
     const build = vi.fn();
-    const input = { ...request, promote: true };
+    const phases = [];
+    const input = { ...request, promote: true, stage: (id) => phases.push(id) };
     await expect(githubPublish(input, { git, github, build })).rejects.toThrow("预发布版");
+    expect(phases.splice(0)).toEqual(["verify", "assets"]);
     await githubPublish(input, { git, github, build });
+    expect(phases).toEqual(["verify", "assets", "promote"]);
     expect(build).not.toHaveBeenCalled();
     expect(github).toHaveBeenLastCalledWith(["release", "edit", "amo-studio-v1.0.12", "--repo", `github.com/${GITHUB_REPO}`, "--prerelease=false"]);
   });
@@ -151,7 +169,10 @@ describe("GitHub 版本检查与安装", () => {
     expect(row()).toMatchObject({ installed: "1.0.9", standing: "latest" });
     expect(JSON.parse(readFileSync(join(env.AMO_LOCAL_HOME, "apps", "studio", "current", "resources", "app", "package.json"), "utf8")).amoBuild.githubRepo).toBe(fork);
     await add("1.0.12", true);
-    await platform.setChannel("test");
+    await platform.backgroundUpdate(["--hidden", "--amo-check=00000000-0000-0000-0000-000000000000", "--amo-select-channel=test", "--amo-update-source=somebody/other"]);
+    expect(platform.channel()).toBe("stable");
+    await platform.backgroundUpdate(["--hidden", "--amo-check=00000000-0000-0000-0000-000000000000", "--amo-select-channel=test", "--amo-update-source=" + fork]);
+    expect(platform.channel()).toBe("test");
     expect(row()).toMatchObject({ available: "1.0.12", standing: "update" });
     const status = JSON.parse(readFileSync(join(env.AMO_HOME, "updates.json"), "utf8"));
     expect(status).toMatchObject({ source: "github", repository: fork, state: "online" });

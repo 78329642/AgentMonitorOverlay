@@ -200,6 +200,8 @@ it.skipIf(process.platform !== "win32")("cleans only the registered shared Unity
   Object.assign(jobs.unityReviews, { startProcess: launched });
   const started = value(await call({ action: "start", method, commit }));
   expect(started).toMatchObject({ commit, runId: expect.any(String) });
+  // Preparing the checkout runs real Git commands. Avoid competing with them by querying status on every poll.
+  await vi.waitFor(() => expect(launched).toHaveBeenCalledTimes(1), { timeout: 25_000 });
   await vi.waitFor(async () => expect(value(await call({ action: "status" })).outcome).toMatchObject({ id: started.runId, commit, state: "recording" }), waitOptions);
   expect(value(await call({ action: "start", method, commit })).runId).toBe(started.runId);
   expect(await otherTool.run({ action: "log", runId: started.runId })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("找不到") }] });
@@ -219,7 +221,7 @@ it.skipIf(process.platform !== "win32")("cleans only the registered shared Unity
   const mismatched = session(task.id, root);
   expect(await verification(mismatched.id).run({ action: "start", method, commit })).toMatchObject({ isError: true });
   expect(boardCall).not.toHaveBeenCalled();
-}, 45_000);
+}, 90_000);
 
 async function proposeAsLead(
   host: HostService,
@@ -395,6 +397,10 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
   expect(JSON.parse(readFileSync(join(launches[0]!, "launch.json"), "utf8")).buildTarget).toBe("android");
   const residue = join(active.project!, "Assets", "editor-residue.txt");
   writeFileSync(residue, "left by the first isolated runner");
+  // Ordinary residue is removed before each candidate. A nonempty Editor lock must still block cleanup and launch.
+  const editorLock = join(active.project!, "Temp", "UnityLockfile");
+  mkdirSync(join(active.project!, "Temp"), { recursive: true });
+  writeFileSync(editorLock, "fixture editor still owns this project");
   writeFileSync(join(launches[0]!, "editor.log"), 'AMO_UNITY_CHECK {"index":1,"passed":false,"observed":"实际游戏中没有显示目标内容"}\nAMO_UNITY_RUN_COMPLETE\n');
   phase(launches[0]!, { state: "failed", message: "场景断言失败，未生成回放" });
   await vi.waitFor(async () => expect(await jobs.verifyUnityByBot(b.leadId, { action: "status" })).toMatchObject({ outcome: {
@@ -404,7 +410,8 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
   await expect(jobs.verifyUnityByBot(b.leadId, { action: "report", runId: bQueued.runId, passed: false, verdict: "环境受阻" })).rejects.toThrow("已保留候选");
   expect(host.orchestration.results(b.rootTaskId).at(-1)).toMatchObject({ id: b.resultId, state: "submitted" });
   expect(store.listTopicDocs(b.topicId)).toEqual([]);
-  rmSync(residue);
+  expect(existsSync(residue)).toBe(true);
+  rmSync(editorLock);
   const bRun = await jobs.verifyUnityByBot(b.leadId, { ...startCheck, method: "UnityTests.PlayMode.Fixture.Tests.Play" }) as { runId: string };
   expect(bRun.runId).not.toBe(bQueued.runId);
   await vi.waitFor(() => expect(launches).toHaveLength(2), later);
@@ -414,6 +421,7 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
   expect(current.commit).toBe(b.commit);
   expect(current.method).toBe("UnityTests.PlayMode.Fixture.Tests.Play");
   expect(current.expectedChecks).toBe(1);
+  expect(existsSync(residue)).toBe(false);
   expect(readFileSync(join(current.cwd, "Assets", "Second.bytes"), "utf8")).toBe("Second");
   expect(readFileSync(join(current.cwd, "Assets", "Second-second.bytes"), "utf8")).toBe("Second");
   writeFileSync(join(launches[1]!, "runtime.mp4"), "second isolated video fixture");
@@ -2386,7 +2394,11 @@ it("shows the latest delivery without requesting a check, then checks in the ori
   } });
   expect(check.result?.trim()).toBeTruthy();
   expect(store.getSession(check.sessionId!)?.options.permission).toBe("read-only");
-  expect(amoToolsFor(host, { sessionId: check.sessionId! }).map(({ name }) => name)).toEqual(["bot_group_ask"]);
+  // Review reuses the non-home Bot chat. Its own conversation tools remain available, but no task execution,
+  // home-only queries or delivery/acceptance tools.
+  expect(amoToolsFor(host, { sessionId: check.sessionId! }).map(({ name }) => name).sort()).toEqual([
+    "bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_topic_propose",
+  ]);
   await expect(host.bots.worker(check.id)).rejects.toMatchObject({ code: "conflict" });
   expect(store.getTask(taskId)?.column).toBe("review");
   expect(host.orchestration.results(taskId)).toEqual([delivery]);

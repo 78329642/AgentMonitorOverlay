@@ -45,6 +45,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { constants, setPriority, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { TOOLS, studio } from "./amo-tools.mjs";
+import { failedAssertions, testFailureSummary } from "./release-test-report.mjs";
 import { marketingVersion, releaseIos, withMarketingVersion } from "./ios-release.mjs";
 
 const repo = resolve(studio, "..");
@@ -81,7 +82,8 @@ const gitOk = (...a) => spawnSync("git", a, { cwd: repo, encoding: "utf8" }).sta
 function run(command, argv, opts = {}) {
   console.log(`\n> ${command} ${argv.join(" ")}`);
   const res = spawnSync(command, argv, { cwd: studio, stdio: "inherit", windowsHide: true, shell: process.platform === "win32", ...opts });
-  if (res.status !== 0) throw new Error(`${command} ${argv.join(" ")}: exit ${res.status}`);
+  if (res.error) throw res.error;
+  if (res.status !== 0) throw new Error(`${command} ${argv.join(" ")}: ${res.signal ?? "exit " + res.status}`);
 }
 
 // The service's version lives in RELAY_VERSION, not in packages/relay/package.json: the workspace's packages depend on
@@ -290,31 +292,27 @@ async function tests(at = async () => undefined, targets = [], cwd = studio) {
   try {
     run("npx", ["vitest", "run", "--maxWorkers=6", "--retry=1", "--reporter=default", "--reporter=json", `--outputFile.json=${json}`, ...KNOWN_FLAKY.flatMap((k) => ["--exclude", k.file])], { cwd });
   } catch (err) {
-    const failed = failedTests(json);
-    if (failed.length) err.message += `\n失败的用例（${failed.length}）：\n${failed.slice(0, 8).join("\n")}${failed.length > 8 ? "\n……" : ""}`;
+    if (cmd === "github") {
+      console.error(err.message);
+      err.message = testFailureSummary([]);
+    }
+    try {
+      const failed = failedAssertions(JSON.parse(readFileSync(json, "utf8")), cwd);
+      if (failed.length) {
+        console.error(`全部失败用例（${failed.length}）`);
+        for (const { label, message } of failed) console.error(`${label}\n${message}`);
+        // The legacy shared issues page gets only its short summary, never the full local build transcript.
+        if (cmd === "github") err.message = testFailureSummary(failed);
+        else {
+          const summary = failed.slice(0, 8).map(({ label, message }) => `${label} — ${message.trim().split(/\r?\n/)[0].slice(0, 160)}`);
+          err.message += `\n失败的用例（${failed.length}）：\n${summary.join("\n")}${failed.length > summary.length ? "\n……" : ""}`;
+        }
+      }
+    } catch (reportError) { console.warn("未能读取测试报告", reportError); }
     throw err;
   } finally {
-    rmSync(json, { force: true });
+    try { rmSync(json, { force: true }); } catch (e) { console.warn("未能清理测试报告", e); }
   }
-}
-
-/** The failed tests in vitest's JSON report: `file › test — first line of the error`; a file that did not load, its message. */
-function failedTests(file) {
-  let report;
-  try {
-    report = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return [];
-  }
-  const firstLine = (s) => String(s ?? "").split("\n").map((l) => l.trim()).find(Boolean)?.slice(0, 160) ?? "";
-  const out = [];
-  for (const f of report.testResults ?? []) {
-    const name = relative(studio, f.name ?? "").replaceAll("\\", "/");
-    const bad = (f.assertionResults ?? []).filter((a) => a.status === "failed");
-    for (const a of bad) out.push(`${name} › ${a.fullName ?? a.title} — ${firstLine(a.failureMessages?.[0])}`);
-    if (!bad.length && f.status === "failed") out.push(`${name} — ${firstLine(f.message)}`);
-  }
-  return out;
 }
 
 const KNOWN_FLAKY = [
@@ -530,8 +528,10 @@ try {
       if (has("--skip-tests")) throw new Error("GitHub 公开发布不能跳过测试。");
       const { githubPublish } = await import("./github-release.mjs");
       const [id, version, sha] = positional;
+      const stage = (id) => process.send?.({ type: "release-stage", id });
       await githubPublish({ id, version, sha, promote: cmd === "github-promote", dryRun: has("--dry-run"),
-        expectedRepo: flag("--expected-repo"), notes: has("--notes-stdin") ? readFileSync(0, "utf8") : "", run, tests: (cwd) => tests(undefined, [], cwd) });
+        expectedRepo: flag("--expected-repo"), notes: has("--notes-stdin") ? readFileSync(0, "utf8") : "", run, stage,
+        tests: (cwd, report) => tests((step) => report(step === "类型检查" ? "types" : "tests"), [], cwd) });
       break;
     }
     case "status":
@@ -615,5 +615,6 @@ try {
 } catch (err) {
   // What stopped it, as a sentence (the runs before it printed their own output).
   console.error(`\n发布停下了：${err.message}`);
+  if ((cmd === "github" || cmd === "github-promote") && err.stack) console.error(err.stack);
   process.exitCode = 1;
 }
