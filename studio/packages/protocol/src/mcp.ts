@@ -22,7 +22,7 @@ export const MCP_SECRET_MASK = "••••••";
 /** Studio's own name for its MCP: never one of the person's. */
 export const AMO_MCP_SERVER_NAME = "amo";
 
-/** Names of the person's servers that are off unless turned on (the user, 2026-11-04: amo-relay duplicates team_ask). */
+/** Names of the person's servers that are off unless turned on. */
 export const MCP_OFF_BY_DEFAULT: Record<string, string> = {
   "amo-relay": "旧版团队接入已下线，默认不启用",
 };

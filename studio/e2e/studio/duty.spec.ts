@@ -2,7 +2,7 @@ import { selectSettingsPage } from "../support/settings.js";
 import { expect, test } from "@playwright/test";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
-// 设置 → 值守 (2026-10-31, plans/issues.md): a new item runs a command or starts a session at its times; 立即运行 runs
+// 设置 → 值守: a new item runs a command or starts a session at its times; 立即运行 runs
 // it now and the card says how it went; it can be turned off, edited and removed.
 
 let studio: Studio | undefined;
@@ -47,10 +47,8 @@ test("值守: make a command item and a session item, run them now, edit and rem
   await permission.selectOption({ index: 1 });
   const chosen = await permission.inputValue();
   expect(chosen).not.toBe("");
-  // Checks first (2026-10-31): Studio's 问题页 check is offered; a check command is what this item uses (it prints
-  // nothing, so no session starts), then it is changed to no check.
-  await form.getByRole("radio", { name: "Studio 自带检查" }).click();
-  await expect(form.getByLabel("Studio 自带检查")).toHaveValue("issues.pending");
+  // The retired team-service check is no longer selectable. Local command checks still run.
+  await expect(form.getByRole("radio", { name: "Studio 自带检查" })).toHaveCount(0);
   await form.getByRole("radio", { name: "跑检查命令" }).click();
   await form.getByLabel("检查命令", { exact: true }).fill(`node -e ""`);
   await expect(form).toContainText("AMO_DUTY_DONE");

@@ -5,9 +5,9 @@ import { defaultModel, effortLabel, useProfileChoices } from "../lib/choices.js"
 import { dutyTree, setDuty, useDuty } from "../duty/duty.js";
 import { useBots } from "../bots/roster.js";
 
-// 设置 → 值守 (2026-10-31, plans/issues.md): items that run at set times — start a session with a set prompt, run a
+// 设置 → 值守: items that run at set times — start a session with a set prompt, run a
 // command, or one of Studio's own jobs. The list says when each runs next and how its last run went; 立即运行 runs one
-// now. Studio's own items (问题页's) can be turned on and timed, not removed.
+// now. Built-in items can be turned on and timed, not removed.
 
 const UNITS = [
   ["秒", 1],
@@ -206,7 +206,7 @@ function DutyForm({ link, ctx, items, item, onDone }: { link: HostLink; ctx: Dut
     <div className="duty-form" data-testid="duty-form">
       <label className="stack-field">
         名字
-        <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例如 问题页：修新问题" aria-label="值守项名字" />
+        <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例如 每天检查构建结果" aria-label="值守项名字" />
       </label>
       {parents.length > 0 && (
         <div className="settings-row">
@@ -407,6 +407,7 @@ function DutyForm({ link, ctx, items, item, onDone }: { link: HostLink; ctx: Dut
               {checkKind === "builtin" && (
                 <div className="settings-row">
                   <select className="field" value={checkName} onChange={(e) => setCheckName(e.target.value)} aria-label="Studio 自带检查">
+                    {!ctx.checks.some(c => c.name === checkName) && <option value={checkName} disabled>原检查已下线，请重新选择检查方式</option>}
                     {ctx.checks.map((c) => (
                       <option key={c.name} value={c.name}>
                         {c.label}
@@ -427,7 +428,7 @@ function DutyForm({ link, ctx, items, item, onDone }: { link: HostLink; ctx: Dut
             <>
               <label className="stack-field">
                 命令
-                <input className="field mono" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="例如 npm run relay:mac -- status" aria-label="命令" />
+                <input className="field mono" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="例如 npm run typecheck" aria-label="命令" />
               </label>
               <div className="settings-row">
                 <span className="settings-label">在哪个项目里跑</span>

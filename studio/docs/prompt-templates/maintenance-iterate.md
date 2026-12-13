@@ -16,5 +16,5 @@
    - `npm run typecheck`、相关的单测；
    - 改了界面就跑相关的 e2e 并截图，自己看一遍截图。
 5. 验证通过：在改动的工具包的 `CHANGELOG.md`「下一版」一节写一条（给用户看的，具体、直白；工具和包见 `studio/scripts/amo-tools.mjs`），然后自己提交到 master，提交信息照最近几条的风格写。不用等人审。
-6. 不要打包、不要发布：值守会在改动等够 30 分钟后自己发测试版。也不要 promote，不要部署中转服务，不要重启 Studio。改了中转服务（`packages/relay`、`packages/relay-ui`）的，在回复里提醒人要部署：`npm run release -- relay-service`。
+6. 不要打包、发布、转正式版或重启 Studio。发布由人在「环境与维护」里确认。
 7. 最后告诉人：改了什么、怎么验证的、提交号；有截图给路径。人接着说下一个问题时，从第 1 步再来。

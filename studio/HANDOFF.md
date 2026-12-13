@@ -27,6 +27,8 @@
 
 ## 还开着的事
 
+- 画布审阅的「就这条展开聊」有一个原有问题。总主控的讨论会话以专题为归属（`taskId: null`），但 `CanvasPage.tsx` 的 `discuss` 只打开有任务号的会话。需要补齐只读专题会话的展示与继续讨论，保留主控权限边界。`e2e/studio/review-canvas.spec.ts` 还沿用旧的来源卡和讨论归属断言。见 `packages/host/src/features/canvasreview/service.ts`。
+
 - 0.9.47 旧格式测试版已完成发布与升级验收。新的独立包有单独的资产名，首次发布后需用实际 GitHub 资产做免登录端到端验收。
 
 - 左栏「团队任务」内嵌猩球原页，右键卡片接入标准 Bot 工单向导。「设置 → 平台接入 → 猩球办公」集中管理团队任务开关、看板钥匙和聊天机器人。已用运行中的源码版验证真实猩球工单自动接入和双端验收。右键向导、聊天机器人配对与消息往返待单独验收。见 `plans/gorilla-board-team-tasks.md` 和 `plans/gorilla-chat-connector.md`。
