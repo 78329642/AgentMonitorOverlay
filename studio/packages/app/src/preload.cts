@@ -9,7 +9,7 @@ type TeamBoardRegion = { x: number; y: number; width: number; height: number };
 type TeamBoardTheme = "light" | "dark";
 type GorillaTarget = { projectId?: string; itemId?: string };
 
-function onGorilla<T extends unknown[]>(channel: string, cb: (...args: T) => void): () => void {
+function onDesktopEvent<T extends unknown[]>(channel: string, cb: (...args: T) => void): () => void {
   const listener = (_event: unknown, ...args: T) => cb(...args);
   electron.ipcRenderer.on(channel, listener);
   return () => electron.ipcRenderer.removeListener(channel, listener);
@@ -19,7 +19,8 @@ electron.contextBridge.exposeInMainWorld("amo", {
   host: (): Promise<{ url: string; token: string } | null> => electron.ipcRenderer.invoke("amo:host"),
   versions: {
     status: () => electron.ipcRenderer.invoke("amo:versions"),
-    update: (install?: unknown) => electron.ipcRenderer.invoke("amo:versions-update", install),
+    update: (action: unknown) => electron.ipcRenderer.invoke("amo:versions-update", action),
+    onChange: (cb: () => void) => onDesktopEvent("amo:versions-changed", cb),
     catalog: () => electron.ipcRenderer.invoke("amo:versions-catalog"),
     history: () => electron.ipcRenderer.invoke("amo:versions-history"),
     log: (id: string, offset: number) => electron.ipcRenderer.invoke("amo:versions-log", id, offset),
@@ -35,14 +36,13 @@ electron.contextBridge.exposeInMainWorld("amo", {
     reload: (id: string): void => electron.ipcRenderer.send("amo:gorilla-reload", id),
     hide: (id: string): void => electron.ipcRenderer.send("amo:gorilla-hide", id),
     clearCard: (id: string): void => electron.ipcRenderer.send("amo:gorilla-clear-card", id),
-    onSignInClosed: (cb: () => void): (() => void) => onGorilla("amo:gorilla-sign-in-closed", cb),
-    onViewError: (cb: (id: string) => void): (() => void) => onGorilla("amo:gorilla-view-error", cb),
-    onHelp: (cb: () => void): (() => void) => onGorilla("amo:gorilla-help", cb),
-    onCardDispatch: (cb: (id: string, card: GorillaCardSelection) => void): (() => void) => onGorilla("amo:gorilla-card-dispatch", cb),
-    onCardError: (cb: (id: string, error: string) => void): (() => void) => onGorilla("amo:gorilla-card-error", cb),
+    onSignInClosed: (cb: () => void): (() => void) => onDesktopEvent("amo:gorilla-sign-in-closed", cb),
+    onViewError: (cb: (id: string) => void): (() => void) => onDesktopEvent("amo:gorilla-view-error", cb),
+    onHelp: (cb: () => void): (() => void) => onDesktopEvent("amo:gorilla-help", cb),
+    onCardDispatch: (cb: (id: string, card: GorillaCardSelection) => void): (() => void) => onDesktopEvent("amo:gorilla-card-dispatch", cb),
+    onCardError: (cb: (id: string, error: string) => void): (() => void) => onDesktopEvent("amo:gorilla-card-error", cb),
     assignCard: (itemId: string, robotId: string): Promise<void> => electron.ipcRenderer.invoke("amo:gorilla-assign-card", itemId, robotId),
   },
-  saveTeamTaskAttachment: (ticketId: string, fileId: string, name: string, board?: boolean, taskId?: string): Promise<boolean> => electron.ipcRenderer.invoke("amo:save-team-task-attachment", ticketId, fileId, name, board, taskId),
   setTaskbarBadge: (count: number, image: string | null): void => electron.ipcRenderer.send("amo:taskbar-badge", count, image),
   pickDirectory: (start?: string | null): Promise<string | null> => electron.ipcRenderer.invoke("amo:pick-directory", start ?? undefined),
   pickGitEditor: (): Promise<string | null> => electron.ipcRenderer.invoke("amo:pick-git-editor"),
@@ -159,13 +159,10 @@ electron.contextBridge.exposeInMainWorld("amo", {
   /** 画布小窗 (2026-10-27): a topic's canvas in the small window on top; and, there, whether it stays on top. */
   openCanvasMini: (target: { topicId?: string }): Promise<void> => electron.ipcRenderer.invoke("amo:open-canvas-mini", target),
   canvasMiniTop: (on?: boolean): Promise<boolean> => electron.ipcRenderer.invoke("amo:canvas-mini-top", on),
-  openInWorkbench: (target: { taskId?: string; sessionId?: string; show?: boolean; passage?: Passage; topicId?: string; calloutId?: string; settings?: "remote" }): Promise<void> =>
+  openInWorkbench: (target: { taskId?: string; sessionId?: string; show?: boolean; passage?: Passage; topicId?: string; calloutId?: string }): Promise<void> =>
     electron.ipcRenderer.invoke("amo:open-in-workbench", target),
-  /** 在中转里打开 (2026-11-05): whether this computer has an AMO 中转 client Studio can find; and showing a thread in it. */
-  relayAvailable: (): Promise<boolean> => electron.ipcRenderer.invoke("amo:relay-available"),
-  openInRelay: (threadId: string): Promise<boolean> => electron.ipcRenderer.invoke("amo:relay-open", threadId),
-  onNavigate: (cb: (target: { taskId: string; sessionId?: string; passage?: Passage; topicId?: string; calloutId?: string; settings?: "remote" }) => void): (() => void) => {
-    const listener = (_event: unknown, target: { taskId: string; sessionId?: string; passage?: Passage; topicId?: string; calloutId?: string; settings?: "remote" }) => cb(target);
+  onNavigate: (cb: (target: { taskId: string; sessionId?: string; passage?: Passage; topicId?: string; calloutId?: string }) => void): (() => void) => {
+    const listener = (_event: unknown, target: { taskId: string; sessionId?: string; passage?: Passage; topicId?: string; calloutId?: string }) => cb(target);
     electron.ipcRenderer.on("amo:navigate", listener);
     return () => electron.ipcRenderer.removeListener("amo:navigate", listener);
   },

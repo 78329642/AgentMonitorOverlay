@@ -6,7 +6,6 @@ import { ConfirmDialog } from "../lib/ConfirmDialog.js";
 import { BotCreation, type BotCreationEntry } from "./BotCreation.js";
 import { BotAvatar } from "./BotAvatar.js";
 import { BotAvatarPicker, BotLocalFields, BotModelField, readBotMarkdown, type BotMarkdownField } from "./BotProfileFields.js";
-import { BotWebhooks } from "./BotWebhooks.js";
 import { BotSharedSkills, BotSkillsSection } from "./BotSkills.js";
 import { botChatName, useBots } from "./roster.js";
 import { OPEN_SETTINGS_EVENT } from "../mcp/shared.js";
@@ -108,7 +107,7 @@ export function BotsPage({ link, state, settings, startBotId, onOpenChat }: { li
         onDelete={() => edit(undefined)} onManage={() => { sharedFromBot.current = editing.id; focusShared.current = true; edit(undefined); }} />
     </div> : <section className="bot-preferences" aria-labelledby="bot-preferences-title">
       <h3 id="bot-preferences-title">通用设置</h3>
-      <BotPreference label="启用 Bots" hint="在本机显示 Bots，接收新消息并运行值守和 Webhook。" checked={enabled} disabled={!!saving || !settings} onChange={(value) => void savePreference({ botsEnabled: value })} />
+      <BotPreference label="启用 Bots" hint="在本机显示 Bots，接收新消息并运行值守。" checked={enabled} disabled={!!saving || !settings} onChange={(value) => void savePreference({ botsEnabled: value })} />
       <BotPreference label="开始新的主聊天前询问" hint="新建主聊天会切换默认对话，旧聊天仍可在历史中打开。" checked={confirmReset} disabled={!!saving || !settings} onChange={(value) => void savePreference({ confirmBotHomeReset: value })} />
       {settingError && <p className="form-error" role="alert">{settingError}</p>}
       <BotSharedSkills link={link} shared={shared} error={sharedError} retry={() => reloadShared((n) => n + 1)} onSave={setShared} heading={sharedHeading} />
@@ -337,7 +336,6 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
           })}>{chat.archivedAt ? "恢复" : "归档"}</button>}
         </div>)}
       </section>}
-      {section === "access" && <BotWebhooks link={link} id={id} />}
     </div>
     {((acceptsMessages && !workspace) || hasFeedback) && <footer className="bot-editor-actions">
       {!askReset && feedback}

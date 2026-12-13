@@ -282,7 +282,10 @@ test("creates a task from the blank task page and streams the first reply", asyn
 
   await expect(page.getByTestId("task-title")).toHaveText("列出目录结构 [[slow]]");
   await expect(page.getByTestId("msg-user")).toHaveText(/列出目录结构/);
-  // Just made, the task opens with its session list hidden (one session: nothing to choose between); 会话 shows it.
+  // The task hub now starts expanded. Check both the single session and the collapse control.
+  await expect(page.getByTestId("sessions-toggle")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("session-row")).toHaveCount(1);
+  await page.getByTestId("sessions-toggle").click();
   await expect(page.getByTestId("sessions-toggle")).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("complementary", { name: "会话" })).toHaveCount(0);
   await expect(page.getByTestId("session-row")).toHaveCount(0);
@@ -340,7 +343,7 @@ test("a task without a project runs in the common folder", async () => {
   expect(state.tasks[0]!.workspaceId).toBe(commonWorkspace.id);
   expect(state.sessions[0]!.workspaceId).toBe(commonWorkspace.id);
   // The page names no project for it.
-  await expect(page.locator(".page-head")).toContainText("未指定项目");
+  await expect(page.getByTestId("task-project")).toHaveText("未指定项目");
 });
 
 test("the topic comes first and picks its one preferred project; Ctrl N opens the quick bar with the same draft (2026-10-29)", async () => {

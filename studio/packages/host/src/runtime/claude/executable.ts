@@ -55,8 +55,7 @@ function versionNow(path: string): string | null {
 const starts = (path: string) => versionNow(path) !== null;
 
 /**
- * The person's install: the first of @amo-studio/locate's candidates (`claude` on PATH, else where its installers put
- * it; AMO 平台's 环境 page tries the same ones) that starts.
+ * Use the first working installation from the local CLI search order.
  */
 function installed(env: NodeJS.ProcessEnv, works: (path: string) => boolean): string | null {
   return claudeCodeCandidates(env).find((exe) => works(exe)) ?? null;

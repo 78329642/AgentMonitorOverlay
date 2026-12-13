@@ -32,14 +32,6 @@ export interface ThereTemplates {
   only?: boolean;
 }
 
-/** A remote task's own computer (2026-10-31): its templates for the task, after this computer's. */
-export const remoteTaskTemplates = (link: HostLink, taskId: string, name: string): ThereTemplates => ({
-  name,
-  key: taskId,
-  load: () => call(link, "GET /api/remote/tasks/:id/prompt-templates", { id: taskId }),
-  projectLabel: "这个任务的项目",
-});
-
 interface TemplateProps {
   link: HostLink;
   workspaceId: string | null;

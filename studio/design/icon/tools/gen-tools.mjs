@@ -8,11 +8,9 @@ const V = { ink: 56, halo: 96, arm: 124, tile: 100, rx: 72, k: 0.95, sw: 44, ...
 mkdirSync(out, { recursive: true });
 const INK = "#22201c", PAPER = "#fbfaf7";
 const TOOLS = {
-  platform: { name: "AMO 平台", fill: "#c96442", glyph: PAPER },
   studio:   { name: "AMO Studio", fill: "#2f5a92", glyph: PAPER },
   reviewer: { name: "AMO Reviewer", fill: "#2e7d5b", glyph: PAPER },
   notes:    { name: "AMO 便签", fill: "#e3a82b", glyph: INK },
-  relay:    { name: "AMO 中转", fill: "#6a58a8", glyph: PAPER },
 };
 
 // Glyphs around (0,0) in a 240-unit box; sw = stroke width in those units. `small` drops what 16 px cannot show.
@@ -28,10 +26,6 @@ function glyph(tool, c, sw, small) {
       return `<circle cx="-22" cy="-22" r="${small ? 66 : 70}" ${s}/><path d="M30 30 L92 92" ${st(sw * 1.25)}/>`;
     case "notes": // a sheet with a folded corner (the lines only when there is room)
       return `<path d="M-74 -96 H74 Q96 -96 96 -74 V36 L36 96 H-74 Q-96 96 -96 74 V-74 Q-96 -96 -74 -96 Z" ${s}/><path d="M96 36 H52 Q36 36 36 52 V96" ${s}/>` + (small ? `<path d="M-44 -30 H44" ${s}/>` : `<path d="M-50 -38 H50 M-50 10 H14" ${st(sw * 0.8)}/>`);
-    case "platform": // a shelf of tools with one free slot
-      return `<rect x="-104" y="-104" width="90" height="90" rx="22" fill="${c}"/><rect x="-104" y="14" width="90" height="90" rx="22" fill="${c}"/><rect x="14" y="14" width="90" height="90" rx="22" fill="${c}"/><path d="M59 -100 V-18 M18 -59 H100" ${s}/>`;
-    case "relay": // hand over and back
-      return `<path d="M-92 -44 H82 M46 -82 L86 -44 L46 -6" ${s}/><path d="M92 50 H-82 M-46 12 L-86 50 L-46 88" ${s}/>`;
   }
 }
 

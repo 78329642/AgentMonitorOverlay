@@ -4,11 +4,11 @@ import { HostApiError, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
 import { useHostState } from "../host/useHostState.js";
 import { pageFromKey } from "../scratchpad/logic.js";
-import { openPlatform, todoChange, todoOpenBound, todoSyncNow, todoUnbind, todoView } from "./api.js";
+import { todoChange, todoOpenBound, todoUnbind, todoView } from "./api.js";
 
 // The 待办 window (#todo, 2026-11-01, plans/done/todo.md): a window of the 便签 program beside the 便签 one, in its look. The
 // lists are on the team server; the program keeps the copy and sends the changes (packages/notes/src/todo.ts), this
-// shows them: 本机 / 共通 / 其他 ▾ in the title bar (Alt+1…), a line to type a new one, the open ones, 已完成 folded.
+// shows them: 本机 / 收藏 / 其他 ▾ in the title bar (Alt+1…), a line to type a new one, the open ones, 已完成 folded.
 // Deleting waits a few seconds before it is sent, so 撤销 can take it back (the server keeps deleted ones deleted).
 
 const message = (err: unknown) => (err instanceof HostApiError ? err.message : String(err));
@@ -67,12 +67,6 @@ function useTodoView(link: HostLink) {
     },
     [link],
   );
-  useEffect(() => {
-    // Shown again: fetch what the other devices did meanwhile.
-    const onFocus = () => void todoSyncNow(link).catch(() => undefined);
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [link]);
   const change = useCallback(
     (ops: TodoOp[]) => {
       if (!ops.length) return;
@@ -95,18 +89,16 @@ interface Toast {
 
 function TodoWindow({ link }: { link: HostLink }) {
   const { view, error, change } = useTodoView(link);
-  /** "here", "shared", or another device's id. */
+  /** Local lists, including the legacy shared list. */
   const [which, setWhich] = useState("here");
   const [openDone, setOpenDone] = useState(false);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [menu, setMenu] = useState<{ id: string; top: number } | null>(null);
-  const [picker, setPicker] = useState<{ left: number } | null>(null);
   const [lingering, setLingering] = useState<ReadonlySet<string>>(new Set());
   /** Deleted here, not sent yet (撤销 still possible). */
   const [deleting, setDeleting] = useState<{ ids: string[]; timer: ReturnType<typeof setTimeout> } | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
-  const [platformMissing, setPlatformMissing] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const addRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -116,12 +108,9 @@ function TodoWindow({ link }: { link: HostLink }) {
   const opening = useRef<string | null>(null);
 
   const me = view?.device.id ?? "";
-  const others = useMemo(() => (view?.devices ?? []).filter((d) => d.device !== me), [view, me]);
-  // A device that is not in the list any more (another account now): back to 本机.
-  const current = which === "here" || which === "shared" || others.some((d) => d.device === which) ? which : "here";
-  const listId = current === "here" ? todoDeviceList(me) : current === "shared" ? TODO_SHARED_LIST : todoDeviceList(current);
-  const otherName = others.find((d) => d.device === current)?.name ?? null;
-  const tabs = useMemo(() => ["here", "shared", ...others.map((d) => d.device)], [others]);
+  const current = which === "here" || which === "shared" ? which : "here";
+  const listId = current === "here" ? todoDeviceList(me) : TODO_SHARED_LIST;
+  const tabs = useMemo(() => ["here", "shared"], []);
 
   const hidden = new Set(deleting?.ids ?? []);
   const inList = (view?.items ?? []).filter((i) => i.list === listId && !hidden.has(i.id));
@@ -243,17 +232,16 @@ function TodoWindow({ link }: { link: HostLink }) {
   }
 
   // Esc closes what is open first, then hides the window; Alt+1… picks a list.
-  const state = useRef({ menu, picker, editing, tabs });
-  state.current = { menu, picker, editing, tabs };
+  const state = useRef({ menu, editing, tabs });
+  state.current = { menu, editing, tabs };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing) return;
       if (e.key === "Escape") {
         e.preventDefault();
         const s = state.current;
-        if (s.menu || s.picker) {
+        if (s.menu) {
           setMenu(null);
-          setPicker(null);
           return;
         }
         if (s.editing) return setEditing(null);
@@ -265,7 +253,6 @@ function TodoWindow({ link }: { link: HostLink }) {
         e.preventDefault();
         setWhich(state.current.tabs[index]!);
         setMenu(null);
-        setPicker(null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -334,13 +321,11 @@ function TodoWindow({ link }: { link: HostLink }) {
     );
   }
 
-  const signedOut = view.status === "signed-out" && !view.account;
   const off = view.status === "off";
   const menuItem = menu ? view.items.find((i) => i.id === menu.id) : undefined;
   const targets = [
     { list: todoDeviceList(me), name: "本机" },
-    { list: TODO_SHARED_LIST, name: "共通" },
-    ...others.map((d) => ({ list: todoDeviceList(d.device), name: d.name })),
+    { list: TODO_SHARED_LIST, name: "收藏" },
   ].filter((t) => t.list !== menuItem?.list);
 
   const row = (item: TodoEntry, index: number) => (
@@ -409,7 +394,6 @@ function TodoWindow({ link }: { link: HostLink }) {
         tabIndex={-1}
         onClick={(e) => {
           e.stopPropagation();
-          setPicker(null);
           const root = rootRef.current!.getBoundingClientRect();
           const r = e.currentTarget.getBoundingClientRect();
           setMenu(menu?.id === item.id ? null : { id: item.id, top: Math.min(r.bottom - root.top + 2, root.height - 230) });
@@ -420,7 +404,7 @@ function TodoWindow({ link }: { link: HostLink }) {
     </div>
   );
 
-  const status = statusLine(view);
+  const status = { text: off ? "待办已关闭" : "已保存到本机", bad: false };
   const openTotal = countOpen(listId);
 
   return (
@@ -430,36 +414,20 @@ function TodoWindow({ link }: { link: HostLink }) {
       onMouseDown={(e) => {
         if (!(e.target as HTMLElement).closest(".todo-menu, .todo-more, .todo-pick")) {
           setMenu(null);
-          setPicker(null);
         }
       }}
     >
       <header className="pad-head">
         <TodoName />
-        {!signedOut && !off && (
+        {!off && (
           <>
             <nav className="todo-tabs" aria-label="表">
               <button type="button" className="todo-tab" aria-pressed={current === "here"} title={`${view.device.name} 的待办（Alt+1）`} onClick={() => setWhich("here")}>
                 本机
               </button>
-              <button type="button" className="todo-tab" aria-pressed={current === "shared"} title="同账号的设备共用（Alt+2）" onClick={() => setWhich("shared")}>
-                共通
+              <button type="button" className="todo-tab" aria-pressed={current === "shared"} title="第二张本机清单（Alt+2）" onClick={() => setWhich("shared")}>
+                收藏
                 {countOpen(TODO_SHARED_LIST) > 0 && <span className="todo-n">{countOpen(TODO_SHARED_LIST)}</span>}
-              </button>
-              <button
-                type="button"
-                className="todo-tab todo-pick"
-                aria-pressed={!!otherName}
-                aria-haspopup="menu"
-                aria-expanded={!!picker}
-                title="同账号的其他设备"
-                onClick={(e) => {
-                  setMenu(null);
-                  const root = rootRef.current!.getBoundingClientRect();
-                  setPicker(picker ? null : { left: e.currentTarget.getBoundingClientRect().left - root.left });
-                }}
-              >
-                {otherName ?? "其他"} ▾
               </button>
             </nav>
             <span className="pad-hint">Alt 1–{tabs.length}</span>
@@ -472,41 +440,19 @@ function TodoWindow({ link }: { link: HostLink }) {
       </header>
       <div className="pad-rule" aria-hidden="true" />
 
-      {signedOut || off ? (
+      {off ? (
         <div className="todo-body">
-          <div className="todo-empty" data-testid="todo-signed-out">
-            {off ? (
+          <div className="todo-empty" data-testid="todo-off">
               <>
                 <p>待办已关闭。</p>
                 <button type="button" className="btn-ghost small pad-copy" onClick={() => void window.amo?.notes?.openSettings()}>
                   打开便签设置
                 </button>
               </>
-            ) : (
-              <>
-                <p>
-                  待办用团队账号，数据存在服务器上，
-                  <br />
-                  本机、共通和其他设备的表都能看到。
-                </p>
-                <button type="button" className="btn-ghost small pad-copy" onClick={() => void openPlatform(link).then((ok) => setPlatformMissing(!ok))}>
-                  在 AMO 平台里登录
-                </button>
-                <small>{platformMissing ? "这台电脑上没找到 AMO 平台：先从团队服务器下载安装平台。" : (view.message ?? "便签不受影响，照常能用。")}</small>
-              </>
-            )}
           </div>
         </div>
       ) : (
         <div className="todo-body" role="list" aria-label="待办">
-          {otherName && (
-            <div className="pad-notice todo-notice" role="status">
-              <span>这是「{otherName}」的待办，加的会出现在那台设备上。</span>
-              <button type="button" className="btn-ghost small" onClick={() => setWhich("here")}>
-                回到本机
-              </button>
-            </div>
-          )}
           <div className="todo-add">
             <span aria-hidden="true">＋</span>
             <input
@@ -529,7 +475,7 @@ function TodoWindow({ link }: { link: HostLink }) {
             />
           </div>
           {open.map((item, i) => row(item, i))}
-          {!open.length && !done.length && <div className="todo-none">{view.loaded ? "这张表还是空的。在上面写一条，回车。" : "正在读取…"}</div>}
+          {!open.length && !done.length && <div className="todo-none">{"这张表还是空的。在上面写一条，回车。"}</div>}
           {done.length > 0 && (
             <button type="button" className="todo-sec" aria-expanded={openDone} onClick={() => setOpenDone(!openDone)} data-testid="todo-done-toggle">
               <span className="todo-chev">▸</span>已完成 {done.length}
@@ -539,21 +485,6 @@ function TodoWindow({ link }: { link: HostLink }) {
         </div>
       )}
 
-      {picker && (
-        <div className="todo-menu" role="menu" style={{ left: picker.left, top: 34 }} data-testid="todo-devices">
-          <div className="todo-menu-label">同账号的其他设备</div>
-          {others.length ? (
-            others.map((d) => (
-              <button key={d.device} type="button" role="menuitem" onClick={() => (setWhich(d.device), setPicker(null))}>
-                <span>{d.name}</span>
-                <span className="pad-hint">{countOpen(todoDeviceList(d.device))} 项</span>
-              </button>
-            ))
-          ) : (
-            <div className="todo-menu-note">还没有别的设备用过待办。在另一台电脑上用同一个账号打开待办，它就会出现在这里。</div>
-          )}
-        </div>
-      )}
       {menu && menuItem && (
         <div className="todo-menu" role="menu" style={{ right: 12, top: Math.max(40, menu.top) }} data-testid="todo-menu">
           <div className="todo-menu-label">移到</div>
@@ -613,10 +544,10 @@ function TodoWindow({ link }: { link: HostLink }) {
       <div className="pad-rule" aria-hidden="true" />
       <footer className="pad-foot">
         <span className={`pad-status todo-status${status.bad ? " bad" : ""}`} data-testid="todo-status" title={status.text}>
-          {signedOut || off ? status.text : `${openTotal} 项未完成 · ${status.text}`}
+          {off ? status.text : `${openTotal} 项未完成 · ${status.text}`}
         </span>
         <span className="spacer" />
-        {!signedOut && !off && (
+        {!off && (
           <button type="button" className="btn-ghost small" disabled={!done.length} onClick={() => remove(done, `已清除 ${done.length} 条已完成`)}>
             清除已完成
           </button>
@@ -658,21 +589,3 @@ function BoundTag({ bound, studio, onOpen }: { bound: TodoLink; studio: boolean;
 }
 
 const clip = (s: string) => (s.length > 12 ? `${s.slice(0, 12)}…` : s);
-
-/** The foot's status: ✓ / ◐ / ! with words (never colour alone). */
-function statusLine(v: TodoView): { text: string; bad: boolean } {
-  switch (v.status) {
-    case "off":
-      return { text: "待办已关闭", bad: false };
-    case "signed-out":
-      return { text: v.account ? `! ${v.message ?? "登录已失效"}` : "未登录", bad: !!v.account };
-    case "syncing":
-      return { text: "◐ 同步中", bad: false };
-    case "offline":
-      return { text: `! 连不上服务器${v.pending ? ` · ${v.pending} 条改动待提交` : ""}`, bad: true };
-    case "error":
-      return { text: `! ${v.message ?? "服务器出错"}${v.pending ? ` · ${v.pending} 条改动待提交` : ""}`, bad: true };
-    case "synced":
-      return v.message ? { text: `! ${v.message}`, bad: true } : { text: "✓ 已同步", bad: false };
-  }
-}

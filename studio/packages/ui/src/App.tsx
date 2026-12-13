@@ -49,8 +49,6 @@ import { DutyDialog } from "./duty/DutyDialog.js";
 import { HostErrorToast, PaneBoundary } from "./lib/ErrorBoundary.js";
 import { useMascotIcon } from "./focus/mascot.js";
 import { useSessionSeen, withGrants } from "./lib/sessionSeen.js";
-import { remoteButton, useRemote } from "./remote/remote.js";
-import { RemoteDialog } from "./remote/RemoteDialog.js";
 import { useTaskbarBadge } from "./focus/useTaskbarBadge.js";
 import { useLeadWorkStatus } from "./focus/leadAttention.js";
 import { showToast } from "./lib/toast.js";
@@ -148,8 +146,6 @@ export function App() {
   const checklist = useChecklist(host.kind === "ready" ? host.link : NO_LINK);
   const proposals = usePendingProposals(host.kind === "ready" ? host.link : NO_LINK);
   const { todos } = useTodos(host.kind === "ready" ? host.link : NO_LINK);
-  // 远程 (2026-10-29): the top bar's button — 「远程 · N 在线」, a dot while something waits.
-  const remoteState = useRemote(host.kind === "ready" ? host.link : null);
   // 值守 (2026-10-31): kept live for the top bar, its dialog and the marks on tasks and sessions.
   useDutyWatch(host.kind === "ready" ? host.link : null);
   const duty = useDuty();
@@ -169,8 +165,6 @@ export function App() {
     window.addEventListener(OPEN_GORILLA_SETTINGS, openGorilla);
     return () => { window.removeEventListener(OPEN_SETTINGS_EVENT, open); window.removeEventListener(OPEN_GORILLA_SETTINGS, openGorilla); };
   }, []);
-  // 远程 (2026-10-29 evening, the user): a dialog over whatever is in front, opened from the top bar or by Focus.
-  const [remoteOpen, setRemoteOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
 
   // Ctrl N: the quick bar from anywhere; Ctrl Shift N: the draft task page.
@@ -218,8 +212,6 @@ export function App() {
       }),
     [],
   );
-  // 在 Studio 里打开 (2026-11-05, plans/done/relay-round-2026-11-05.md J1): AMO 中转 asked the Host to show the session that sent
-  // one of its threads; the workbench goes there and comes forward, as Focus's 在工作台打开 does.
   useEffect(
     () =>
       onHostEvent((e) => {
@@ -246,14 +238,7 @@ export function App() {
     () =>
       // From Focus: a task (and session), or the board when no task is named (scheduler proposals).
       // From the bookmarks window too: a passage to scroll to and flash.
-      window.amo?.onNavigate?.(({ taskId, sessionId, passage, topicId, calloutId, settings: settingsPage }) => {
-        // 远程 (2026-10-29): Focus's 「去处理」 on a pairing or task request → the 远程 dialog (设置 → 远程 before it was its
-        // own; the shell still asks with `settings: "remote"`).
-        if (settingsPage === "remote") {
-          setSettingsOpen(false);
-          setRemoteOpen(true);
-          return;
-        }
+      window.amo?.onNavigate?.(({ taskId, sessionId, passage, topicId, calloutId }) => {
         const was = viewNow.current;
         const modal = document.querySelector<HTMLElement>("[aria-modal='true'], .modal-backdrop");
         window.amo?.trace?.({
@@ -429,7 +414,6 @@ export function App() {
         focus={focus}
         onMarks={() => openMarks(marksTarget())}
         nav={{ ...nav, go }}
-        remote={{ ...remoteButton(remoteState), current: remoteOpen, open: () => setRemoteOpen(true) }}
         duty={{ on: duty?.items.filter((i) => i.enabled).length ?? 0, total: duty?.items.length ?? 0, running: (duty?.running.length ?? 0) > 0, open: () => setDutyOpen(true) }}
       />
       <DevUiBar link={link} dir={settings?.devUiDir ?? null} />
@@ -530,10 +514,6 @@ export function App() {
             setView({ kind: "task", taskId: session.taskId, sessionId: session.id, back: botsEnabled ? { kind: "bots", botId: owner } : { kind: "board" },
               ...(botsEnabled && owner ? { botWorkspace: owner } : {}), nav: Date.now() });
           }}
-          onOpenRemote={() => {
-            setSettingsOpen(false);
-            setRemoteOpen(true);
-          }}
         />
         </ToolVersionContext.Provider>
       )}
@@ -549,25 +529,6 @@ export function App() {
           onSettings={() => {
             setDutyOpen(false);
             setSettingsOpen({ page: "duty", at: Date.now() });
-          }}
-        />
-      )}
-      {remoteOpen && (
-        <RemoteDialog
-          link={link}
-          tasks={state.tasks}
-          profiles={state.profiles}
-          workspaces={state.workspaces}
-          topics={state.topics}
-          onClose={() => setRemoteOpen(false)}
-          onOpenTask={(taskId) => {
-            setRemoteOpen(false);
-            setView({ kind: "task", taskId, nav: Date.now() });
-          }}
-          // 远程创建 (2026-10-29): the new-task page in 「在别的设备上」.
-          onNewTaskOn={(peer) => {
-            setRemoteOpen(false);
-            setView({ kind: "new", remote: peer });
           }}
         />
       )}

@@ -20,7 +20,6 @@ import { BotItemList, useBotItems } from "./BotItems.js";
 import { BotLessonSection } from "./BotLessons.js";
 import { BotRequestList } from "./BotRequests.js";
 import { BotSuggestionSection } from "./BotSuggestions.js";
-import { BotWebhooks } from "./BotWebhooks.js";
 import { BotWorkspaceFiles } from "./BotWorkspaceFiles.js";
 import { BotWorkspaceSettings } from "./BotsPage.js";
 import type { LeadCanvasOpen } from "./LeadAppointment.js";
@@ -166,7 +165,6 @@ export function BotWorkspace({ bot, context, selectedSession, onCanvas, children
         {tab === "tickets" && teamTasksEnabled && <div className="bot-workspace-tickets"><PlaneBotJobs link={link} botId={bot.id} onOpen={openTask} showEmpty /></div>}
         {tab === "connectors" && <div className="bot-workspace-connectors">
           <button type="button" className="btn-ghost small" onClick={() => openGorillaSettings({ section: "chat", botId: bot.id })}>猩球办公设置</button>
-          <BotWebhooks link={link} id={bot.id} />
         </div>}
         {tab === "chats" && <BotWorkspaceChats bot={bot} chats={chats} previews={sidebar.chatPreviews} requests={requests} workers={workers} selected={selectedSession}
           link={link} actionsDisabled={online === false || tasks.some((task) => task.id === bot.taskId && !!task.archivedAt)}

@@ -47,6 +47,7 @@ test("light theme from the settings dialog, remembered and shared with Focus", a
   await screenshot(app, "settings", "canvas-light", page);
 
   // Focus opens in the same theme; a change in the workbench reaches it.
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await app.waitForEvent("window");
   await expect(focus.locator("html")).toHaveAttribute("data-theme", "light");
@@ -70,6 +71,7 @@ test("界面大小 zooms every window, Focus too (its window grows with it), and
   studio = await launchStudio();
   const { page, app } = studio;
   const dpr = (p: import("@playwright/test").Page) => p.evaluate(() => window.devicePixelRatio);
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await app.waitForEvent("window");
   const focusSize = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith("#focus"))?.getSize());

@@ -77,8 +77,8 @@ ul{margin:0;padding-left:20px} .ok{color:var(--ok)} .bad{color:var(--bad)} #erro
 <div class="wc" role="group" aria-label="窗口"><button id="wmin" aria-label="最小化" title="最小化"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0.5 5.5 H9.5"/></svg></button><button id="wclose" class="close" aria-label="关闭" title="关闭（不保存，Studio 不会启动）"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0.5 0.5 L9.5 9.5 M9.5 0.5 L0.5 9.5"/></svg></button></div>
 </header><div class="scroll"><main>
 <h1>欢迎使用 AMO Studio</h1>
-<div class="dim">这是 Portable 版：程序和数据都可以放在同一个文件夹里，拷走即可带走。</div>
-<section><b>数据放在哪里</b><div class="dim">任务、会话记录、设置都存在这里。默认是程序旁边的 data 文件夹。</div>
+<div class="dim">选择本机的工作数据目录，之后打开 Studio 会继续使用它。</div>
+<section><b>数据放在哪里</b><div class="dim">任务、会话记录和设置都存在这里。已有数据时，可选择原来的目录。</div>
 <div class="row"><input id="dir" aria-label="数据目录"><button id="pick">选择…</button></div></section>
 <section><b>环境检查</b><ul id="checks"><li class="dim">检查中…</li></ul>
 <div class="dim">缺少的项目不影响打开 Studio，对应的模型暂时不能用。</div></section>
@@ -140,14 +140,14 @@ export function runSetup(options: { portableDir: string; configPath: string; def
     };
     ipcMain.handle("amo:setup-info", async () => ({ defaultDir: options.defaultDir, checks: await setupChecks(options.testMode) }));
     ipcMain.handle("amo:setup-pick", async () => {
-      const r = await dialog.showOpenDialog(win, { title: "选择数据目录", defaultPath: options.portableDir, properties: ["openDirectory", "createDirectory"] });
+      const r = await dialog.showOpenDialog(win, { title: "选择数据目录", defaultPath: options.defaultDir, properties: ["openDirectory", "createDirectory"] });
       return r.canceled ? null : (r.filePaths[0] ?? null);
     });
     ipcMain.handle("amo:setup-done", (_event, choice: unknown) => {
       if (typeof choice !== "string" || !choice.trim()) return { error: "请填写数据目录" };
       try {
         const { dataDir, saved } = acceptDataDir(choice, options.portableDir);
-        writePortableConfig(options.configPath, { dataDir: saved });
+        writePortableConfig(options.configPath, { dataDir: options.configPath.endsWith("amo-studio.json") ? saved : dataDir });
         finish(dataDir);
         win.destroy();
         return { ok: true };

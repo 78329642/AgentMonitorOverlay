@@ -246,7 +246,6 @@ export class HolderSwitches extends Feature<"sessions" | "tasks" | "taskPlans"> 
       const item = this.store.getItem(messageId);
       if (item?.type !== "user" || item.delivery === "unsent" || item.delivery === "expired") throw new HostError("conflict", "交接消息未送达，请在新会话中核对后重新发送。");
       if (item.delivery) return;
-      this.host.reportTaskExecutionStarted(task.id);
     } finally { this.starting.delete(record.taskId); }
     this.finish(holderSwitch(this.store, record.taskId) ?? record);
   }

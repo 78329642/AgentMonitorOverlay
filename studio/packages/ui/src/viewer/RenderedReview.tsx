@@ -7,7 +7,6 @@ import { Markdown, MarkdownFileLinks, MarkdownImages, type MarkdownFileLinkProps
 import { rawFileUrl, revealInExplorer } from "../lib/openin.js";
 import { ImageZoom, type ZoomedImage } from "./ImageZoom.js";
 import { goBack, readScrollWith, takeScroll } from "./history.js";
-import { viewRemoteFile } from "../files/FileLinks.js";
 import { highlightsSupported } from "../review/highlights.js";
 import { FloatBox } from "../review/FloatBox.js";
 import { CommentDraft } from "../gitreview/DiffView.js";
@@ -80,20 +79,7 @@ function useHtmlSource(link: HostLink, ws: Workspace | null, rel: string | null,
   return source;
 }
 
-/** 远程 step 3: the file is a remote task's, fetched from the computer it runs on (`rel`: its place in the task's folder). */
-export interface RemoteFileContext {
-  taskId: string;
-  rel: string;
-  /** Serves the task's images: /api/remote/files/<key>/<rel>. */
-  key: string;
-  /** This Host, when `link` is a remote Reviewer's (远程 Reviewer, 2026-11-02): the images are served by the Host itself. */
-  host?: HostLink;
-}
-
-/** `/api/remote/files/<key>/<a/b>` for a place in a remote task's folder, each part escaped. */
-export const remoteFileUrl = (link: HostLink, key: string, rel: string) => `${link.url}/api/remote/files/${key}/${rel.split("/").map(encodeURIComponent).join("/")}`;
-
-export function RenderedReview({ link, workspace, file, kind, line, active, remote, sessionId }: { link: HostLink; workspace: Workspace | null; file: TextFile; kind: "markdown" | "html"; line?: number | undefined; active: boolean; remote?: RemoteFileContext; /** A remote task's: where 发到对话 sends the comments. */ sessionId?: string | null }) {
+export function RenderedReview({ link, workspace, file, kind, line, active, sessionId }: { link: HostLink; workspace: Workspace | null; file: TextFile; kind: "markdown" | "html"; line?: number | undefined; active: boolean; sessionId?: string | null }) {
   const text = file.text ?? "";
   const rel = workspace ? relativeIn(file.path, workspace.path) : null;
   const ws = rel !== null ? workspace : null;
@@ -222,9 +208,9 @@ export function RenderedReview({ link, workspace, file, kind, line, active, remo
   // 页面旁边的文件 (2026-11-06; the user: DSH's pages keep their CSS beside them): a page of this computer loads its
   // stylesheets, scripts, pictures and fonts through this Host too, under a key for its project (or its folder). The
   // frame waits for it (undefined), so the page is not drawn twice; without one (an error) it is drawn as before.
-  const [localBase, setLocalBase] = useState<string | null | undefined>(remote || kind !== "html" ? null : undefined);
+  const [localBase, setLocalBase] = useState<string | null | undefined>(kind !== "html" ? null : undefined);
   useEffect(() => {
-    if (remote || kind !== "html") return;
+    if (kind !== "html") return;
     let live = true;
     call(link, "POST /api/fs/page", {}, { path: file.path }).then(
       (b) => live && setLocalBase(`${link.url}/api/fs/page/${b.key}/${b.dir.split("/").map(encodeURIComponent).join("/")}`),
@@ -233,8 +219,8 @@ export function RenderedReview({ link, workspace, file, kind, line, active, remo
     return () => {
       live = false;
     };
-  }, [link, file.path, kind, !!remote]); // eslint-disable-line react-hooks/exhaustive-deps
-  const base = remote ? remoteFileUrl(remote.host ?? link, remote.key, `${remote.rel.includes("/") ? remote.rel.slice(0, remote.rel.lastIndexOf("/") + 1) : ""}`) : (localBase ?? null);
+  }, [link, file.path, kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const base = localBase ?? null;
   const srcDoc = useMemo(() => (kind === "html" ? frameDoc(text, base) : ""), [kind, text, base]);
   const toFrame = useCallback((m: ToFrame) => frame.current?.contentWindow?.postMessage({ amoPassage: m }, "*"), []);
   const searchFrame = useCallback((query: string, caseSensitive: boolean) => toFrame({ type: "find", query, caseSensitive }), [toFrame]);
@@ -260,12 +246,6 @@ export function RenderedReview({ link, workspace, file, kind, line, active, remo
     if (to.kind === "web") return void window.amo?.openExternal?.(to.url);
     // A picture: enlarged over the page, not in its place (2026-11-06).
     if (to.kind === "file" && remoteFileKind(to.path) === "image") return zoomOn(href, null, "");
-    if (to.kind === "file" && remote) {
-      // A remote file's links are files of the task's folder over there: fetched as this one was.
-      const there = remoteLinkPath(remote.rel, href, resolveLink);
-      if (!there) return showToast({ text: `这个链接在查看器里打不开：${href}`, error: true });
-      return viewRemoteFile({ file: { path: there.path }, ...(there.line ? { line: there.line } : {}) }, remote.taskId, sessionId ?? null);
-    }
     if (to.kind === "file") return openViewer({ path: to.path, ...(to.line ? { line: to.line } : {}) });
     const root = doc.current;
     // Written by hand, a link may have one dash where the heading's anchor has two.
@@ -294,18 +274,6 @@ export function RenderedReview({ link, workspace, file, kind, line, active, remo
     // A file first (its buttons), then what the page loaded (a picture beside a page now loads through the Host too).
     if (!href || web) return loaded || web ? asIs() : undefined;
     const cannot = () => (loaded ? asIs() : showToast({ text: `这张图在查看器里打不开：${href}`, error: true }));
-    if (remote) {
-      const there = remoteLinkPath(remote.rel, href, resolveLink);
-      if (!there || remoteFileKind(there.path) !== "image" || !there.path.startsWith(`${REMOTE_TASK_FOLDER}/`)) return cannot();
-      return setZoom({
-        url: remoteFileUrl(remote.host ?? link, remote.key, there.path.slice(REMOTE_TASK_FOLDER.length + 1)),
-        name: nameOf(there.path),
-        open: () => {
-          setZoom(null);
-          viewRemoteFile({ file: { path: there.path } }, remote.taskId, sessionId ?? null);
-        },
-      });
-    }
     const to = resolveLink(file.path, href);
     if (to?.kind !== "file" || remoteFileKind(to.path) !== "image") return cannot();
     setZoom({
@@ -326,15 +294,10 @@ export function RenderedReview({ link, workspace, file, kind, line, active, remo
   const imageUrl = useCallback(
     (src: string): string | null => {
       if (/^[a-z][a-z0-9+.-]*:/i.test(src) && !/^file:/i.test(src) && !/^[a-z]:[\\/]/i.test(src)) return null;
-      if (remote) {
-        const there = remoteLinkPath(remote.rel, src, resolveLink);
-        if (!there || remoteFileKind(there.path) !== "image" || !there.path.startsWith(`${REMOTE_TASK_FOLDER}/`)) return null;
-        return remoteFileUrl(remote.host ?? link, remote.key, there.path.slice(REMOTE_TASK_FOLDER.length + 1));
-      }
       const to = resolveLink(file.path, src);
       return to?.kind === "file" && remoteFileKind(to.path) === "image" ? rawFileUrl(link, { path: to.path }) : null;
     },
-    [remote?.rel, remote?.key, file.path, link], // eslint-disable-line react-hooks/exhaustive-deps
+    [file.path, link], // eslint-disable-line react-hooks/exhaustive-deps
   );
   useEffect(() => {
     if (kind !== "html") return;
@@ -565,7 +528,7 @@ export function RenderedReview({ link, workspace, file, kind, line, active, remo
             )}
           </div>
           <div className="vw-notes-list" ref={list}>
-            {!ws && <p className="vw-notes-empty">{remote ? "这个文件不在任务文件夹里（对话里的附件），不能批注。" : "这个文件不在任何项目里，不能批注。"}</p>}
+            {!ws && <p className="vw-notes-empty">这个文件不在任何项目里，不能批注。</p>}
             {mine.map((c) => (
               <NoteCard key={c.id} comment={c} n={placeNo.get(c.id)} busy={busy} hot={hot === c.id} lost={!!c.passage && found !== null && !found.has(c.id)} onGo={() => c.passage && goTo(c.id, true)} onEdit={edit} onDelete={remove} />
             ))}

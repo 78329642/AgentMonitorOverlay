@@ -173,8 +173,6 @@ export function accountPatchYaml(file: string, model: string): string {
 
 // ---- the desktop app --------------------------------------------------------------------------------------------
 
-// Where the app installs, its exe and its own command line: in @amo-studio/locate since 2026-10-28 (AMO 平台's 环境 page
-// looks for the app the same way).
 export { dshDesktopDir as desktopDir };
 const DESKTOP_ARGS = DSH_DESKTOP_ARGS;
 

@@ -1,7 +1,4 @@
-// 渲染批注 (2026-10-28): finding a passage of a rendered document again by its words and their context (the way the
-// AMO 中转's notes do, relay-ui/src/anchors.ts). The document's text is read from the DOM as shown, whitespace runs as
-// one space, so a passage still matches after the file is regenerated and re-wrapped; several matches: the one whose
-// context fits best.
+// Match passages by the surrounding text with normalized whitespace.
 //
 // One self-contained function, used twice: called here for rendered Markdown, and its source put into an HTML file's
 // frame (frameDoc), which runs the page's scripts and is cut off from this window — so it may refer to nothing outside

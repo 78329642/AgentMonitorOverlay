@@ -6,14 +6,14 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { githubReleases, githubTag, originRepository, releaseVersion } from "@amo-studio/account";
+import { githubReleases, githubTag, originRepository, releaseVersion } from "@amo-studio/updates";
 import type { ReleaseCatalog, ReleaseJob, ReleasePreview, ReleaseRequest } from "./version-view.js";
 import { ReleaseLogs, cleanReleaseText } from "./release-log.js";
 
 // The scripts are deliberately absent in a packaged Studio. Read the very same tool list used by release.mjs.
 export async function releaseCatalog(root: string): Promise<ReleaseCatalog> {
   const { TOOLS, toolVersion } = await import(pathToFileURL(join(root, "scripts", "amo-tools.mjs")).href) as {
-    TOOLS: Record<string, { platform: boolean; description: string }>;
+    TOOLS: Record<string, { description: string }>;
     toolVersion(id: string): string;
   };
   const git = (...args: string[]) => promisify(execFile)("git", args, { cwd: root, windowsHide: true }).then((r) => r.stdout.trim() || null, () => null);
@@ -22,7 +22,7 @@ export async function releaseCatalog(root: string): Promise<ReleaseCatalog> {
     branch ? git("rev-list", "--count", `refs/remotes/origin/${branch}..HEAD`) : null,
     git("status", "--porcelain=v1", "--no-renames", "--untracked-files=all", "--", "."),
   ]);
-  const tools = Object.entries(TOOLS).filter(([, t]) => t.platform).map(([id, t]) => ({ id, name: t.description, version: toolVersion(id), portable: id !== "relay" }));
+  const tools = Object.entries(TOOLS).map(([id, t]) => ({ id, name: t.description, version: toolVersion(id), portable: true }));
   return { tools, branch, commit, ahead: Number(ahead) || 0, changes: changed?.split(/\r?\n/).length ?? 0, repository: originRepository(fetch ?? "", push ?? "") };
 }
 

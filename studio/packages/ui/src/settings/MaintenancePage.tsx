@@ -66,7 +66,7 @@ export function MaintenancePage({ link }: { link: HostLink }) {
   return (
     <>
       <SettingsPageActions>
-        {status && <span className="version-badge" data-testid="maintenance-mode">{info?.mode === "packaged" && status.mode !== "platform" ? "便携版" : canPublish ? "源码版" : status.mode === "platform" ? "平台安装版" : "便携版"}</span>}
+        {status && <span className="version-badge" data-testid="maintenance-mode">{canPublish ? "源码版" : status.mode === "standalone" ? "独立版" : "便携版"}</span>}
       </SettingsPageActions>
       <div className="maint-tabs" ref={tabs} role="tablist" aria-label="环境与维护" onKeyDown={(event) => {
         const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
@@ -122,7 +122,7 @@ export function MaintenancePage({ link }: { link: HostLink }) {
         ) : (
           <div className="settings-row" data-testid="maintenance-runtime">
             <span className="settings-label">启动自</span>
-            <span className="settings-tag">{status?.mode === "platform" ? "平台安装版" : "便携版"}</span>
+            <span className="settings-tag">{status?.mode === "standalone" ? "独立版" : "便携版"}</span>
             <span className="settings-hint">{info.studioRoot}</span>
           </div>
         )}

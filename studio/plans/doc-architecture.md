@@ -55,7 +55,7 @@
 | `related` | 是 | 相关主题的 id |
 | `next` | 是 | 下一步读的文档或代码路径（从仓库根目录起） |
 
-文件分三份：`studio.json`（Host、runtime、外壳、界面）、`tools.json`（Reviewer、便签、中转、平台、账号、手机）、`workflows.json`（常见改动、跨模块流程、发布、测试、文档）。
+文件分三份：`studio.json`（Host、runtime、外壳、界面）、`tools.json`（Reviewer、便签、独立更新、手机协议参考）、`workflows.json`（常见改动、跨模块流程、发布、测试、文档）。
 
 ## 这次做了什么
 
@@ -69,7 +69,6 @@
 
 | 留在 `plans/` | 状态 |
 |---|---|
-| `amo-lan-platform.md` | 进行中（长期有效的平台方案）。没做：工具读 `updates.json` 在设置旁亮点和「更新」页（AGENTS.md 第 3 条写的，代码里还没有）；中转改用已装的 Reviewer |
 | `release.md`、`maintenance.md` | 进行中（长期有效的发布规则；遗留小问题的记录） |
 | `host-structure.md` | 进行中：剩一组 feature 环、8b 留下的 19 处请求体 `as never`、8d 没开工 |
 | `ios.md` | 进行中：等 App Store Connect API Key |
@@ -90,11 +89,7 @@
    - B 要列表或任务时 `again()`，`SOON_MS`（1 秒）后补发；
    - B：`RemoteFeature` 收到 push 交给 `RemoteUsageCopies.receive`，远程状态的 `usage` 带给界面，任务页 `ui/src/task/RemoteBanner.tsx`；
    - 改频率：`POLL_MS` / `RemoteFeature` 的 `usagePollMs` 选项、`SOON_MS`；额度本身的刷新不在这里。
-2. **平台的「更新记录」数据从哪来、发布时怎么生成？**
-   - 来源是各包 `CHANGELOG.md`（「下一版」发布时改成版本标题）；
-   - `relay-mac.mjs` publish → `amo-tools.mjs` 的 `changelogHistory` / `releasedSections` → `platform-publish.mjs` 的 `historyFor` → `buildManifest` 写进清单的 `history`；
-   - 中转服务的 summary（`relay/src/platform.ts` `manifestServed`）原样带出，服务不用改；
-   - 平台 `manifest.ts` `checkHistory`、`platform.ts` `changelog()` 合并通道和本机版本，旧清单退回 notes（partial）；界面 `ChangelogPage.tsx`。
+2. **独立工具如何更新？** 见 `tool.updates`、`app.toolVersions` 和 `infra.release`。
 3. **新加一个 Host 路由要改哪几处？**
    - protocol 里主题自己的 `XxxRoutes`（或 `api.ts` 的 `HostRoutes`）声明键和 `{req, res}`；
    - feature 的 `routes.ts` 里 `route("METHOD /path", handler)`（`http/route.ts`），请求体自己检查；

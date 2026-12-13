@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { removeTempDir } from "@amo-studio/testkit";
-import { acceptDataDir, platformDataDir, readPortableConfig, removeStudioRunning, resolveDataDir, studioRunningFile, writePortableConfig, writeStudioRunning } from "./paths.js";
+import { acceptDataDir, readPortableConfig, resolveDataDir, writePortableConfig } from "./paths.js";
 
 let root: string | undefined;
 afterEach(() => {
@@ -23,22 +23,27 @@ describe("resolveDataDir", () => {
     expect(resolveDataDir({ env: {}, portableDir: dir, studioRoot: "x" })).toEqual({ dataDir: join(dir, "data"), source: "portable-default", configPath: join(dir, "amo-studio.json"), firstRun: true });
   });
 
-  it("installed by AMO 平台: the data dir set there, read only by a platform-mode build, after the env var", () => {
-    const dir = portable();
-    const app = join(dir, "resources", "app");
-    const home = join(dir, "amo-home");
-    mkdirSync(app, { recursive: true });
-    mkdirSync(home, { recursive: true });
-    const env = { AMO_HOME: home };
-    writeFileSync(join(home, "platform.json"), JSON.stringify({ studioDataDir: "D:\\AMO\\studio-data" }));
-    writeFileSync(join(app, "package.json"), JSON.stringify({ amoBuild: { mode: "portable" } }));
-    expect(platformDataDir(app, env)).toBeNull();
-    writeFileSync(join(app, "package.json"), JSON.stringify({ amoBuild: { mode: "platform", runtime: "44.7.0" } }));
-    expect(platformDataDir(app, env)).toBe("D:\\AMO\\studio-data");
-    expect(resolveDataDir({ env, portableDir: dir, studioRoot: "x", platformDataDir: platformDataDir(app, env) })).toEqual({ dataDir: "D:\\AMO\\studio-data", source: "platform", configPath: join(dir, "amo-studio.json"), firstRun: false });
-    expect(resolveDataDir({ env: { ...env, AMO_STUDIO_DATA_DIR: "D:\\given" }, portableDir: dir, studioRoot: "x", platformDataDir: "D:\\AMO\\studio-data" }).source).toBe("env");
-    writeFileSync(join(home, "platform.json"), JSON.stringify({ studioDataDir: null }));
-    expect(platformDataDir(app, env)).toBeNull();
+  it("reuses existing data without moving the old installation or opening a login", () => {
+    const home = portable(), data = join(home, "existing");
+    mkdirSync(data);
+    const env = { AMO_HOME: home, AMO_LOCAL_HOME: home };
+    const input = { env, portableDir: join(home, "zip"), studioRoot: "unused", standalone: true };
+    const old = join(home, "platform.json");
+    const original = JSON.stringify({ studioDataDir: data, root: "do-not-use" });
+    writeFileSync(old, original);
+    writeFileSync(join(home, "account.json"), "must not be opened");
+    expect(resolveDataDir(input)).toMatchObject({ source: "previous", dataDir: data, firstRun: false });
+    expect(readFileSync(old, "utf8")).toBe(original);
+    expect(existsSync(join(home, "studio.json"))).toBe(false);
+    writePortableConfig(join(home, "studio.json"), { dataDir: join(home, "my-choice") });
+    expect(resolveDataDir(input).dataDir).toBe(join(home, "my-choice"));
+    expect(resolveDataDir({ ...input, env: { ...env, AMO_STUDIO_DATA_DIR: data } }).source).toBe("env");
+  });
+
+  it("keeps new data outside the executable folder even when no old installation exists", () => {
+    const home = portable();
+    const input = { env: { AMO_HOME: home, AMO_LOCAL_HOME: home }, portableDir: join(home, "app"), studioRoot: "x", standalone: true };
+    expect(resolveDataDir(input)).toEqual({ source: "standalone", configPath: join(home, "studio.json"), dataDir: join(home, "StudioData"), firstRun: true });
   });
 
   it("uses the saved choice, relative paths against the exe's folder", () => {
@@ -70,22 +75,5 @@ describe("acceptDataDir", () => {
     } finally {
       removeTempDir(outside);
     }
-  });
-});
-
-describe("studio running pointer (2026-11-05, 中转's 在 Studio 里打开)", () => {
-  it("writes where the data dir is, removes only its own, and never from a test Studio without AMO_STUDIO_HOME", () => {
-    const home = join(portable(), "studio-home");
-    const env = { AMO_STUDIO_HOME: home, AMO_STUDIO_TEST: "1" };
-    writeStudioRunning(env, { pid: 11, exe: "AMO Studio.exe", dataDir: "D:/studio-data" });
-    const file = join(home, "running.json");
-    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ pid: 11, exe: "AMO Studio.exe", dataDir: "D:/studio-data" });
-    removeStudioRunning(env, 12);
-    expect(existsSync(file)).toBe(true);
-    removeStudioRunning(env, 11);
-    expect(existsSync(file)).toBe(false);
-    const appData = join(tmpdir(), "Roaming");
-    expect(studioRunningFile({ AMO_STUDIO_TEST: "1", APPDATA: appData })).toBeNull();
-    expect(studioRunningFile({ APPDATA: appData })).toBe(join(appData, "AMO Studio", "running.json"));
   });
 });

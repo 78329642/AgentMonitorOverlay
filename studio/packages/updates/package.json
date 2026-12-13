@@ -1,0 +1,13 @@
+{
+  "name": "@amo-studio/updates",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./electron": { "types": "./dist/electron.d.ts", "default": "./dist/electron.js" }
+  },
+  "devDependencies": { "electron": "44.7.0" }
+}

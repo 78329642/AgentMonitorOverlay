@@ -4,8 +4,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { removeTempDir, TINY_PNG_BASE64 } from "@amo-studio/testkit";
 import { DEFAULT_BOT_PREFERENCES, type HostEvent, type ModelProfile } from "@amo-studio/protocol";
-import { saveAccount, type Protector } from "@amo-studio/account";
-import { RelayStore, startRelayServer } from "@amo-studio/relay";
 import { afterEach, expect, it, vi } from "vitest";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
 import { botContextBlock } from "../../runtime/runtime.js";
@@ -32,7 +30,7 @@ function start(seed?: (store: Store) => void) {
   const servers = new FakeServers(profiles);
   const runtime = new CodexRuntime({ store, servers, profiles });
   const host = new HostService(store, runtime, profiles, { commonDir: join(root, "common") });
-  cleanup.push(async () => { host.duty.stop(); host.bots.webhooks.stop(); host.teamLink.stop(); await servers.close(); store.close(); await removeTempDir(root); });
+  cleanup.push(async () => { host.duty.stop(); await servers.close(); store.close(); await removeTempDir(root); });
   return { host, store, root, servers, runtime };
 }
 
@@ -833,7 +831,7 @@ it("recovers a completed review if the Host stopped before the reply reached the
   const recoveredStore = new Store(join(root, "studio.db"));
   const servers = new FakeServers(profiles);
   const recovered = new HostService(recoveredStore, new CodexRuntime({ store: recoveredStore, servers, profiles }), profiles, { commonDir: join(root, "common") });
-  cleanup.push(async () => { recovered.duty.stop(); recovered.bots.webhooks.stop(); recovered.teamLink.stop(); await servers.close(); recoveredStore.close(); });
+  cleanup.push(async () => { recovered.duty.stop(); await servers.close(); recoveredStore.close(); });
   await vi.waitFor(() => expect(recovered.bots.requests(source)[0]?.reported).toBe(true));
   expect(recoveredStore.getItem(`bot-reply:${request.id}`)).toMatchObject({ sessionId: source });
   expect(recoveredStore.findItems(source, "user")).toHaveLength(2);
@@ -1072,40 +1070,6 @@ it("preserves ordinary group messages, update fields independently and retain hi
   expect(store.findItems(reply!.sessionId!, "turn")).toHaveLength(1);
 });
 
-it("accepts a scoped webhook event over Relay, deduplicates delivery, and keeps results private by default", async () => {
-  const { host, root, store } = start();
-  const relayStore = new RelayStore(":memory:");
-  const relay = await startRelayServer({ store: relayStore, host: "127.0.0.1", port: 0 });
-  cleanup.push(async () => { await relay.close(); relayStore.close(); });
-  const account = relayStore.register("bot-user", "mock-password");
-  const other = relayStore.register("another-user", "mock-password");
-  const env = { AMO_HOME: join(root, "platform"), COMPUTERNAME: "DEV-PC" };
-  const protector: Protector = { protect: async (value) => Buffer.from(value).toString("base64"), unprotect: async (value) => Buffer.from(value, "base64").toString() };
-  await saveAccount({ server: relay.url, name: account.name, key: account.key }, { env, protector });
-  host.teamLink.start({ env, protector });
-  await vi.waitFor(() => expect(host.teamLink.login()?.account.name).toBe(account.name));
-  const bot = host.bots.save(input);
-  const hook = await host.bots.addWebhook(bot.id, false);
-  expect(await host.bots.listWebhooks(bot.id)).toEqual([{ id: hook.id, botId: bot.id, url: hook.url, allowResult: false }]);
-  const post = (token: string, text: string) => fetch(hook.url, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ eventId: "push-123", text }) });
-  expect((await post("wrong", "check release notes")).status).toBe(401);
-  expect((await post(hook.token, "check release notes")).status).toBe(202);
-  expect((await post(hook.token, "check release notes")).status).toBe(202);
-  expect((await post(hook.token, "replace previous content")).status).toBe(409);
-  const device = host.teamLink.login()!.deviceId;
-  const limited = await fetch(`${relay.url}/api/bot-hook-inbox?device=${encodeURIComponent(device)}`, { headers: { Authorization: `Bearer ${other.key}` } });
-  expect(await limited.json()).toEqual([]);
-  await vi.waitFor(async () => {
-    await host.bots.webhooks.sync();
-    const response = await fetch(`${hook.url}/events/push-123`, { headers: { Authorization: `Bearer ${hook.token}` } });
-    expect(await response.json()).toEqual({ eventId: "push-123", status: "completed" });
-  });
-  const [request] = host.bots.requests(null);
-  expect(request).toMatchObject({ status: "completed", result: expect.any(String) });
-  expect(store.findItems(request!.sessionId!, "user")).toHaveLength(1);
-  await host.bots.removeWebhook(bot.id, hook.id);
-  expect((await post(hook.token, "reset")).status).toBe(401);
-});
 
 it("keeps a Bot's items to its own chats and sends the person's answer to the item's chat before recording it", async () => {
   const { host, store } = start();

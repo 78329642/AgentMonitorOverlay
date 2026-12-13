@@ -72,6 +72,4 @@ export function bundledClaudeExe(): string {
   return join(dirname(require.resolve("@anthropic-ai/claude-agent-sdk-win32-x64/package.json")), "claude.exe");
 }
 
-// The person's own `claude` on PATH, and the PATH lookup: in @amo-studio/locate since 2026-10-28 (AMO 平台's 环境 page
-// looks in the same places), under the names the Host has always used.
 export { claudeOnPath as installedClaudeExe, firstOnPath } from "@amo-studio/locate";

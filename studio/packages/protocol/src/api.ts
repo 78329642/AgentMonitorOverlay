@@ -22,7 +22,6 @@ import type { OpenInRoutes } from "./openin.js";
 import type { PromptTemplateRoutes } from "./prompt-templates.js";
 import type { QuestionRoutes } from "./questions.js";
 import type { RemoteRoutes } from "./remote.js";
-import type { TeamTaskRoutes } from "./team-tasks.js";
 import type { TeamBoardHostRoutes } from "./team-board.js";
 import type { GorillaRoutes } from "./gorilla.js";
 import type { ViewPackRoutes } from "./viewpacks.js";
@@ -320,11 +319,6 @@ export interface StudioSettings {
    * restarting Studio (the Host) goes back to the installed UI.
    */
   devUiDir: string | null;
-  /**
-   * 设置 → 功能 → 中转 (2026-10-30, the user: 开启后不用审批自动发送): what a session asks someone on the team through
-   * 中转 (team_ask, team_followup) goes at once instead of waiting for the person's 发送. Off by default.
-   */
-  teamAutoSend: boolean;
   /**
    * 设置 → 功能 → 命令行适配 (2026-11-06, the user: Studio does it for everyone, with a switch to turn it off): agents get
    * PYTHONUTF8 / PYTHONIOENCODING and a few lines on Windows command lines in their instructions (sessions started from
@@ -668,7 +662,6 @@ export interface HostRoutes
     PromptTemplateRoutes,
     QuestionRoutes,
     RemoteRoutes,
-    TeamTaskRoutes,
     TeamBoardHostRoutes,
     GorillaRoutes,
     TaskWorkflowRoutes,
@@ -766,7 +759,7 @@ export interface HostRoutes
   /** The file itself; also accepts `?token=` so an <img> can load it. */
   "GET /api/attachments/:id": { req: void; res: Blob };
   /** `commonDir`: moves the common space to this folder (created if missing; it must not be a registered project). */
-  "PUT /api/settings": { req: { network?: NetworkSettings; commonDir?: string; devUiDir?: string | null; presets?: SessionPreset[]; disabledFeatures?: OptionalFeature[]; experimentalFeatures?: ExperimentalFeature[]; teamTasksEnabled?: boolean; planeWorktreeRetentionDays?: PlaneWorktreeRetentionDays | null; worktrees?: WorktreeSettings; botsEnabled?: boolean; confirmBotHomeReset?: boolean; teamAutoSend?: boolean; shellHelp?: boolean; scratchpadShortcut?: string; modelPrefs?: Record<string, ModelPrefs | null>; scratchpadSafeNewlines?: boolean; quotaDisplay?: Record<string, QuotaDisplay | null>; quickModels?: QuickModel[]; autoCompactTokens?: number | null; autoCompactProfiles?: Record<string, AutoCompactChoice | null>; projectGroups?: Array<Omit<ProjectGroup, "id"> & { id?: Id }>; topicGroups?: Array<Omit<TopicGroup, "id"> & { id?: Id }>; subsessionNotes?: SubsessionNote[]; routingConfig?: RoutingConfig }; res: StudioSettings };
+  "PUT /api/settings": { req: { network?: NetworkSettings; commonDir?: string; devUiDir?: string | null; presets?: SessionPreset[]; disabledFeatures?: OptionalFeature[]; experimentalFeatures?: ExperimentalFeature[]; teamTasksEnabled?: boolean; planeWorktreeRetentionDays?: PlaneWorktreeRetentionDays | null; worktrees?: WorktreeSettings; botsEnabled?: boolean; confirmBotHomeReset?: boolean; shellHelp?: boolean; scratchpadShortcut?: string; modelPrefs?: Record<string, ModelPrefs | null>; scratchpadSafeNewlines?: boolean; quotaDisplay?: Record<string, QuotaDisplay | null>; quickModels?: QuickModel[]; autoCompactTokens?: number | null; autoCompactProfiles?: Record<string, AutoCompactChoice | null>; projectGroups?: Array<Omit<ProjectGroup, "id"> & { id?: Id }>; topicGroups?: Array<Omit<TopicGroup, "id"> & { id?: Id }>; subsessionNotes?: SubsessionNote[]; routingConfig?: RoutingConfig }; res: StudioSettings };
   /** AI-assisted generation of a lead routing group from a natural-language description (2026-12-05). */
   "POST /api/routing/generate": { req: RoutingGenerateInput; res: RoutingGenerateResult };
   /** Models (with reasoning efforts) and permission settings of a profile, asked from its CLI. */
@@ -938,18 +931,6 @@ export interface HostRoutes
   /** Approves (optionally with an edited prompt or model): the todo becomes a task and its first session starts. */
   "POST /api/proposals/:id/approve": { req: { prompt?: string; profileId?: Id }; res: { proposal: ScheduleProposal; task: Task; session: Session } };
   "POST /api/proposals/:id/reject": { req: void; res: ScheduleProposal };
-  /** 会话里用中转 (2026-10-30): what sessions asked to send through 中转 — pending ones, and those decided in the last day. */
-  "GET /api/teamrelay/sends": { req: void; res: import("./entities.js").TeamSend[] };
-  /** The person says send it: it goes to 中转 as them (AI 代发). */
-  "POST /api/teamrelay/sends/:id/send": { req: void; res: import("./entities.js").TeamSend };
-  /** Not sent; the session hears so. */
-  "POST /api/teamrelay/sends/:id/dismiss": { req: void; res: import("./entities.js").TeamSend };
-  /** The 中转 sessions this computer's sessions sent, as last seen. */
-  "GET /api/teamrelay/threads": { req: void; res: import("./entities.js").TeamThread[] };
-  /**
-   * 在 Studio 里打开 (2026-11-05): show this session in the workbench (a `ui.open` event the main window acts on). AMO 中转
-   * asks it for a session one of this computer's sessions sent; 404 when there is no such session.
-   */
   "POST /api/ui/open": { req: { sessionId: Id }; res: { taskId: Id; sessionId: Id } };
 }
 
@@ -992,9 +973,6 @@ export type HostEvent = { seq: number } & (
   | { type: "topicdoc.removed"; topicId: Id; docId: Id }
   | { type: "taskplan.upserted"; plan: TaskPlan }
   | { type: "relay.upserted"; relay: Relay }
-  | { type: "teamsend.upserted"; send: import("./entities.js").TeamSend }
-  /** The 中转 sessions this computer's sessions sent, all of them, when one changed. */
-  | { type: "teamthreads.changed"; threads: import("./entities.js").TeamThread[] }
   | { type: "session.upserted"; session: Session }
   | { type: "session.goal"; sessionId: Id; goal: SessionGoal | null }
   | { type: "item.appended"; item: SessionItem }
@@ -1031,10 +1009,6 @@ export type HostEvent = { seq: number } & (
   | { type: "mcp.changed"; workspaceId?: Id; sessionId?: Id }
   /** Something failed inside the Host outside any one request; it logged the details and keeps running. */
   | { type: "host.error"; message: string }
-  /**
-   * 在 Studio 里打开 (2026-11-05, plans/done/relay-round-2026-11-05.md J1): another program on this computer (AMO 中转) asked to
-   * show a session; the workbench goes to it and comes forward (events older than a minute are stale).
-   */
   | { type: "ui.open"; taskId: Id; sessionId: Id; at: Timestamp }
   /** 外部打开 Review (2026-10-18): the main window opens a review window on this (events older than a minute are stale). */
   | {

@@ -3,10 +3,10 @@
   "topics": [
     {
       "id": "studio.bots",
-      "label": "Bots（主聊天、群组、值守与 Webhook）",
-      "aliases": ["Bot", "机器人", "机器人主控", "Bot 接单", "主控任命", "审核员", "主聊天", "Webhook", "Bot 模板", "Bot 分享链接", "Bot 技能", "共有技能", "专用技能", "Bot 设置", "主聊天切换模型", "Bot 资料目录", "Bot 记忆", "巡视", "主动协作", "Bot 工单转交", "巡视建议", "主动发现待办", "bot_suggest", "Bot 事项", "事项", "bot_item_add", "bot_item_set", "等你决定"],
+      "label": "Bots（主聊天、群组、值守）",
+      "aliases": ["Bot", "机器人", "机器人主控", "Bot 接单", "主控任命", "审核员", "主聊天", "Bot 模板", "Bot 分享链接", "Bot 技能", "共有技能", "专用技能", "Bot 设置", "主聊天切换模型", "Bot 资料目录", "Bot 记忆", "巡视", "主动协作", "Bot 工单转交", "巡视建议", "主动发现待办", "bot_suggest", "Bot 事项", "事项", "bot_item_add", "bot_item_set", "等你决定"],
       "category": "host",
-      "purpose": "本机 Bot 可选全部可用的本机模型渠道、型号和推理强度，职责、记忆和主聊天独立保存。所有本机渠道均可担任只读主控和从 Plane 接单带队。侧栏独立 Bots 区可折叠、搜索、排序、创建和管理 Bot 与群组。群聊可指定默认回复成员、提及成员或 @everyone，并逐条查看、停止每位成员的回复。工作台汇总历史、待办和自动运行。从任务 @ Bot 后可选主聊天、已有聊天或新会话，结论回到原会话。Webhook 经中转投递到账号绑定的设备。",
+      "purpose": "本机 Bot 可选全部可用的本机模型渠道、型号和推理强度，职责、记忆和主聊天独立保存。所有本机渠道均可担任只读主控和从 Plane 接单带队。侧栏独立 Bots 区可折叠、搜索、排序、创建和管理 Bot 与群组。群聊可指定默认回复成员、提及成员或 @everyone，并逐条查看、停止每位成员的回复。工作台汇总历史、待办和自动运行。从任务 @ Bot 后可选主聊天、已有聊天或新会话，结论回到原会话。",
       "steps": [
         "调整导航和设置时，验证侧栏「Bot 选项 → 打开 Bots 工作台」、Bot 名称直达主聊天、右栏标签、折叠、筛选、普通新聊天、归档与恢复、主聊天重置。",
         "调整群聊路由时，验证普通消息、单人和 @everyone、同群历史以及 Bot 转问，核对排队消息与运行回合的停止范围。",
@@ -14,10 +14,9 @@
         "调整路由或历史时，确保请求 ID、收件箱消息和模型回合保持一一对应，重试不重复运行。",
         "调整接收与接单设置时，核对右上角状态和设置页的自动保存、新 Plane 工单的候选列表及 Host 校验、已接工单可继续处理。",
         "从团队工单接单发起新带队目标。调整接单时，核对旧执行入口的同源回执、专题和正式卡的事务、任期绑定会话与启动恢复。普通任务可交给已有主控追加工作。",
-      "本地 Bot 单聊开工单沿用当前机器人。入口在输入框的加号和斜杠菜单、草稿转单与消息操作；确认前保留原草稿，提交时沿用行内资源与所选分支。",
-      "调整 Bot 权限时，验证新聊天使用 Bot 保存的权限，追问、恢复和分支保留原会话权限，旧 Bot 默认只读。",
+        "本地 Bot 单聊开工单沿用当前机器人。入口在输入框的加号和斜杠菜单、草稿转单与消息操作；确认前保留原草稿，提交时沿用行内资源与所选分支。",
+        "调整 Bot 权限时，验证新聊天使用 Bot 保存的权限，追问、恢复和分支保留原会话权限，旧 Bot 默认只读。",
         "调整 Bot 资料或技能时，核对共有技能和专用技能合并去重、插件可用性、会话实际工作目录和续聊时的资料刷新。",
-        "修改 Webhook 时，核对 Relay 凭据隔离、账号与设备范围及结果默认仅对本机可见。",
         "修改资料目录时，核对旧记忆迁移、外部编辑冲突、两个 Bot 的文件隔离及工作目录选择。",
         "调整自动化和通知时，核对值守记录、记忆整理输出、同群转问开关和 Bot 自己的提醒开关。调整巡视建议时，核对巡视消息里的线索、bot_suggest 的同标题去重和处理后两周不再出现，以及首页采纳预填新聊天、忽略后消失。调整 Bot 事项时，核对状态规则（等外部要写在等什么、只有等你决定能带问题、结束要先重开、用户取消的 Bot 不能重开）、版本号冲突、首页回答先送进事项的聊天再记下，以及巡视线索里列出没结束的事项。"
       ],
@@ -42,10 +41,9 @@
         { "label": "Bot 首页的建议区", "path": "studio/packages/ui/src/bots/BotSuggestions.tsx", "anchor": "export function BotSuggestionSection" },
         { "label": "Bot 事项的保存与状态规则", "path": "studio/packages/host/src/features/bots/items.ts", "anchor": "export class BotItems" },
         { "label": "用户回答事项并送回聊天", "path": "studio/packages/host/src/features/bots/service.ts", "anchor": "async answerItem" },
-        { "label": "Bot 首页的事项区", "path": "studio/packages/ui/src/bots/BotItems.tsx", "anchor": "export function BotItemList" },
-        { "label": "Webhook 入口和事件", "path": "studio/packages/relay/src/bot-webhooks.ts", "anchor": "export class BotWebhooks" }
+        { "label": "Bot 首页的事项区", "path": "studio/packages/ui/src/bots/BotItems.tsx", "anchor": "export function BotItemList" }
       ],
-      "related": ["studio.sessions", "studio.duty", "studio.remote", "studio.skills"],
+      "related": ["studio.sessions", "studio.duty", "studio.archivedCopies", "studio.skills"],
       "next": ["studio/plans/studio-bots.md", "studio/e2e/studio/bots.spec.ts"]
     }
   ]

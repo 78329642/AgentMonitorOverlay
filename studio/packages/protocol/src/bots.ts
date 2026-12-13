@@ -193,21 +193,7 @@ export interface BotGroupPost {
   dispatchComplete?: boolean;
 }
 
-export interface BotWebhook {
-  id: Id;
-  botId: Id;
-  url: string;
-  allowResult: boolean;
-}
 
-export interface BotWebhookEvent {
-  hookId: Id;
-  eventId: Id;
-  botId: Id;
-  text: string;
-  status: BotRequest["status"];
-  result?: string;
-}
 
 /**
  * 主动发现待办 (2026-12-10): what a Bot found worth the person's attention, usually on a 巡视, filed with bot_suggest and
@@ -434,8 +420,5 @@ export interface BotRoutes {
   "GET /api/bot-groups/:id/posts": { req: void; res: BotGroupPost[] };
   "POST /api/bot-groups/:id/posts": { req: Pick<BotGroupPost, "id" | "text" | "targetIds">; res: BotGroupPost };
   "POST /api/bot-groups/:id/posts/:postId/replies/:botId/stop": { req: void; res: { ok: true } };
-  "GET /api/bots/:id/webhooks": { req: void; res: BotWebhook[] };
-  "POST /api/bots/:id/webhooks": { req: { allowResult?: boolean }; res: BotWebhook & { token: string } };
-  "DELETE /api/bots/:id/webhooks/:hookId": { req: void; res: { ok: true } };
   "POST /api/bot-requests/:id/worker": { req: void | { operationId: Id }; res: { task: Task; session: Session | null; receipt?: Extract<BotLeadOperationReceipt, { action: "worker" }> } };
 }

@@ -97,10 +97,15 @@ test("started with a folder it reviews its changes; comments are copied; amo-rev
   writeFileSync(join(repo, "drop.lua"), "local rate = 0.25\nreturn rate\n");
 
   const launched = programLaunch("reviewer", MAIN);
-  app = await _electron.launch({ executablePath: launched.executablePath, args: [...launched.args, repo], env: cleanEnv(home) });
+  app = await _electron.launch({ executablePath: launched.executablePath, args: [...launched.args, repo], env: { ...cleanEnv(home), AMO_LOCAL_HOME: join(root, "local") } });
   const review = await windowAt(app, "reviewer.html#review");
   await expect(review.getByTestId("review-file")).toHaveCount(1);
   await expect(review.getByTestId("review-file-head")).toContainText("drop.lua");
+  await review.getByRole("button", { name: "版本更新", exact: true }).click();
+  const updater = review.getByRole("dialog", { name: "Reviewer 版本更新" });
+  await expect(updater.getByTestId("version-reviewer")).toBeVisible();
+  await screenshot(app, "reviewer", "standalone-update", review, "review");
+  await updater.getByRole("button", { name: "关闭", exact: true }).click();
   // Bookmarks are Studio's: none here.
   await expect(review.getByRole("button", { name: /书签/ })).toHaveCount(0);
 

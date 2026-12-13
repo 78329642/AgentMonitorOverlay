@@ -1,3 +1,4 @@
+import { auxiliaryUpdates } from "@amo-studio/updates/electron";
 import { app, BrowserWindow, clipboard, ClipboardItem, ipcMain, Menu, nativeTheme, shell } from "electron";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -112,6 +113,8 @@ async function start(): Promise<void> {
   host = await startHost({ dataDir, port: 0, uiDir, profiles: [] });
   // The Host opens Review only for a listening window; here the program itself listens (onHostEvent).
   host.service.liveWindows = 1;
+  auxiliaryUpdates({ id: "reviewer", version: app.getVersion(), test: testMode }, () =>
+    BrowserWindow.getAllWindows().filter(win => !!host && win.webContents.getURL().startsWith(host.info.url + "/reviewer.html")));
   host.service.on("event", onHostEvent);
 
   ipcMain.handle("amo:host", () => (host ? { url: host.info.url, token: host.token } : null));
@@ -154,17 +157,13 @@ async function start(): Promise<void> {
   await openFromArgs(process.argv);
 }
 
-/**
- * running.json in its home (2026-11-04, the user: AMO 平台 was slow to tell what runs): this one's pid and exe, so the
- * platform knows it runs without asking Windows for every process; it goes when this one quits.
- */
 const runningFile = join(home, "running.json");
 function writeRunning(): void {
   try {
     mkdirSync(home, { recursive: true });
     writeFileSync(runningFile, JSON.stringify({ pid: process.pid, exe: process.execPath, startedAt: new Date().toISOString() }, null, 2));
   } catch {
-    // the platform then asks Windows, as before
+    // Best-effort runtime record.
   }
 }
 function removeRunning(): void {

@@ -150,7 +150,6 @@ export function FileItemView({ link, state, pack, workspace, item, nonce, active
             kind={html ? "html" : "markdown"}
             active={active}
             sessionId={pack.sessionId}
-            {...(remote?.key ? { remote: { taskId: remote.taskId, rel: item.path, key: remote.key, host: remote.host } } : {})}
           />
         ) : (
           <div className="vw-content">

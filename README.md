@@ -74,19 +74,11 @@ agent 改完代码，可以把要你看的东西放进一个窗口：未提交�
 - **agent 之间协作**：受管会话自带 AMO 的 MCP 工具，可以读看板、任务和画布，写自己任务的进度和交接，给别的会话留言，向你提问。它们不能移动看板列，也不能自己开会话。
 - **数据在本机**：一个本机后台服务（Host）管理会话和数据，关掉窗口会话也不会断。密钥放在 Windows 凭据管理器里。
 
-## 下载
+## 下载和更新
 
-从本仓库的 **Releases** 下载 Portable 版，解压就能用，不需要安装。有三个包：
+在 [本仓库的 Releases](https://github.com/mrLeelin/AgentMonitorOverlay/releases) 查找以 `-standalone-win.zip` 结尾的 Windows 独立版。下载后解压，打开里面的 exe。可选择 AMO Studio（带 Reviewer 和便签）、AMO Reviewer 或 AMO 便签。旧格式 ZIP 不支持新版的独立更新。
 
-| 文件 | 内容 |
-|---|---|
-| `AMO-Studio-<版本>-portable.zip` | 完整的工作台，包含 AMO Reviewer 和 AMO 便签 |
-| `AMO-Reviewer-<版本>-portable.zip` | 只有 AMO Reviewer |
-| `AMO-Notes-<版本>-portable.zip` | 只有 AMO 便签 |
-
-解压后双击里面的 exe。Studio 第一次打开时会让你选数据目录，默认是 exe 旁边的 `data` 文件夹，整个文件夹拷走，数据就跟着走。详细说明见 [studio/README.md](studio/README.md)。
-
-目前只支持 Windows。
+Studio 的「设置 → 环境与维护」可直接检查更新、查看进度和回退。本机数据、模型配置与猩球授权继续沿用。详见 [使用说明](studio/README.md)。
 
 ## 支持的模型
 

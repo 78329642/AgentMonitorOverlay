@@ -9,7 +9,6 @@ import { rememberDirectWorktree } from "../worktrees/registry.js";
 import { resolveProjectWorktreeSettings } from "../worktrees/settings.js";
 import { planeBotWorkerSession } from "../../store/plane-bot.js";
 import { BotLeadStore, botRequestSourceKey, botWorkerOperationId, leadFingerprint } from "../../store/bot-leads.js";
-import { BotWebhookBridge } from "./webhooks.js";
 import { assertBotsEnabled, botsEnabled, botInstructions, botPermission, isBotTask, taskExecutor, withProjectNote } from "./data.js";
 import { botMascotId, supportsBotMemory, supportsBotRuntime, supportsReadOnlyBotRuntime } from "@amo-studio/protocol";
 import { botSkillPrompt, botSkillRefs, configuredBotSkills, readBotSkills, saveSharedBotSkills, sharedBotSkills } from "./skills.js";
@@ -137,16 +136,12 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
   private readonly memoryRuns = new Set<Id>();
   private readonly operations = new Map<Id, Promise<unknown>>();
   private readonly notified = new Set<Id>();
-  private hookBridge?: BotWebhookBridge;
   private suggestionStore?: BotSuggestions;
   private itemStore?: BotItems;
   private lessonStore?: BotLessons;
   private statStore?: BotDeliveryStats;
   private proposalStore?: BotTopicProposals;
   onRequestSettled: (id: Id) => void = () => {};
-  get webhooks(): BotWebhookBridge {
-    return this.hookBridge ??= new BotWebhookBridge(this.teamLink, this.store, (botId, id, text) => this.request(botId, { id, text, destination: "new" }));
-  }
   get suggestions(): BotSuggestions {
     return this.suggestionStore ??= new BotSuggestions(this.store, () => this.publish({ type: "bots.changed" }));
   }
@@ -415,9 +410,6 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     this.publish({ type: "bots.changed" });
   }
 
-  listWebhooks(id: Id) { this.bot(id); return this.webhooks.list(id); }
-  addWebhook(id: Id, allowResult: boolean) { this.bot(id); return this.webhooks.add(id, allowResult); }
-  removeWebhook(id: Id, hookId: Id) { this.bot(id); return this.webhooks.remove(id, hookId); }
 
   dutyJob(): NonNullable<DutyFeature["botJob"]> {
     return {

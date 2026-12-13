@@ -35,9 +35,6 @@ import type { ResourceInputHandle } from "../attach/ResourceInput.js";
 import { resourceMessage, resourceTitle } from "../attach/inlineResources.js";
 import { ComposerAddMenu } from "../attach/ComposerAddMenu.js";
 import { IconBranch, IconCheck, IconChevronDown, IconFolder, IconHash, IconPlus, IconRead, IconRotateCcw, IconShield, IconWorktree, IconX } from "../chat/icons.js";
-import { useRemote } from "../remote/remote.js";
-import { RemoteDraft } from "./RemoteDraft.js";
-import { remoteModeShown } from "./remoteTargets.js";
 import { ResumePicker, SOURCE_LABEL } from "./ResumePicker.js";
 import { relativeTime } from "../lib/status.js";
 import type { OutsideSession } from "@amo-studio/protocol";
@@ -68,25 +65,17 @@ interface NewTaskPageProps {
   /** `session` null: the task was only filed (放进待办). */
   onCreated(task: Task, session: Session | null): void;
   dialog?: { label: string; note: ReactNode; initial: Partial<TaskDraft>; create: CreateTaskFromDraft };
-  /** 远程创建 (2026-10-29): opened in 「在别的设备上」 with this device picked (the remote page's 「在它上面新建任务」). */
-  remoteDevice?: { account: string; device: string };
   /** A task created on another device: its copy here, once it has come. */
-  onOpenRemote?(taskId: string, sessionId: string | null): void;
 }
 
 /**
  * 草稿任务页 (design/ui-directions/new-task.html): no dialog, the main area becomes an empty task. Projects and topics are
  * rows of chips (both may stay unpicked: no project runs in the common folder). The draft follows the shared composer shortcuts.
  */
-export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], profiles, scope, backLabel = "看板", onBack, onCreated, dialog, remoteDevice, onOpenRemote }: NewTaskPageProps) {
+export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], profiles, scope, backLabel = "看板", onBack, onCreated, dialog }: NewTaskPageProps) {
   const { draft, update, reset } = useTaskDraft(profiles, dialog?.initial);
   const taskEnter = useTaskEnter(draft.text);
   const { todoShortcut } = taskEnter;
-  // 「在这台电脑上 | 在别的设备上」 (4.1): shown with remote on, logged in, and a device that allowed this computer.
-  const remote = useRemote(link);
-  const [side, setSide] = useState<"here" | "remote">(remoteDevice ? "remote" : "here");
-  const remoteShown = !dialog && remoteModeShown(remote);
-  const remoteMode = remoteShown && side === "remote" && !!remote && !draft.executor;
   const rows = useDraftChoices({ draft, update, workspaces, topics, tasks });
   const projects = rows.projects;
   const [drawer, setDrawer] = useState(false);
@@ -137,15 +126,15 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   const botPermissionLabel = choices?.permissions.find((p) => p.id === botPermission)?.label ?? (supportsReadOnlyBotRuntime(runtime ?? "") && botPermission === defaultPermission ? "只读" : botPermission);
   const botEffort = executorBot?.effort ?? model?.defaultEffort;
   const permission = draft.options.permission ?? choices?.defaultPermission;
-  const ultra = useUltraGuard(runtime === "codex" && !localLead && !executor && !remoteMode ? draft.pick.profileId + "/" + model?.id : null,
+  const ultra = useUltraGuard(runtime === "codex" && !localLead && !executor ? draft.pick.profileId + "/" + model?.id : null,
     draft.options.effort ?? model?.defaultEffort, permission, model?.defaultEffort,
     effort => update({ options: withEffort(draft.options, effort) }), id => update({ options: { ...draft.options, permission: id } }));
   const fastProps = { fast: model?.fast, value: draft.options.fast ?? choices?.defaultFast, onChange: (fast: boolean) => update({ options: { ...draft.options, fast } }), disabled: busy };
   // 接续已有会话 (2026-11-05): the outside session picked; not kept in the draft (it may be taken on elsewhere meanwhile).
   const [resume, setResume] = useState<OutsideSession | null>(null);
   const [pickingResume, setPickingResume] = useState(false);
-  const goalDisabled = busy || !!resume || !!executor || remoteMode || !supportsGoal(runtime);
-  const continuous = runtime === "codex" && settings?.modelPrefs?.[profileId]?.continuousMode === true && !!model?.efforts.length && !resume && !executor && !remoteMode;
+  const goalDisabled = busy || !!resume || !!executor || !supportsGoal(runtime);
+  const continuous = runtime === "codex" && settings?.modelPrefs?.[profileId]?.continuousMode === true && !!model?.efforts.length && !resume && !executor;
   const toggleGoal = () => {
     update({ goal: draft.goal ? undefined : { tokenBudget: "", roundBudget: "" } });
     setError("");
@@ -154,9 +143,9 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   const [worktreeSelection, setWorktreeSelection] = useState<{ workspaceId: string; choice: WorktreeChoice }>();
   const [worktreeDialog, setWorktreeDialog] = useState<string>();
   const [leadWorktreeDialog, setLeadWorktreeDialog] = useState(false);
-  const worktreeWorkspace = !remoteMode && !resume && !localLead ? projects.find((p) => p.id === draft.projectId)?.id : undefined;
+  const worktreeWorkspace = !resume && !localLead ? projects.find((p) => p.id === draft.projectId)?.id : undefined;
   const worktree = worktreeWorkspace && worktreeSelection?.workspaceId === worktreeWorkspace ? worktreeSelection.choice : undefined;
-  const leadWorktreeAvailable = !dialog && !remoteMode && !resume && localLead && !!settings?.leadTrees;
+  const leadWorktreeAvailable = !dialog && !resume && localLead && !!settings?.leadTrees;
   const leadWorktreeOn = leadWorktreeAvailable && draft.leadWorktree !== false;
   const leadBranchWorkspace = leadWorktreeAvailable && settings?.leadBranches ? projects.find((p) => p.id === draft.projectId)?.id : undefined;
   const leadBranch = leadBranchWorkspace ? draft.leadBranch : undefined;
@@ -206,7 +195,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
 
   // 找文件 from the @ list: the picked project's files.
   const [finding, setFinding] = useState<{ query: string } | null>(null);
-  const canChooseExecutor = botsEnabled && !remoteMode && !resume && !draft.goal && !localLead;
+  const canChooseExecutor = botsEnabled && !resume && !draft.goal && !localLead;
   const canMentionExecutor = canChooseExecutor && executorBots.length > 0;
 
   // @ refers to a project, a task or one of its sessions, or (once a project is picked) a file, as in a session's
@@ -241,7 +230,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     onComplete: (caret) => requestAnimationFrame(() => input.current?.setSelectionRange(caret, caret)) });
 
   const selectedProject = projects.find((w) => w.id === draft.projectId);
-  const localProjectId = remoteMode ? undefined : selectedProject?.id;
+  const localProjectId = selectedProject?.id;
   const [projectCheckout, setProjectCheckout] = useState<{ projectId: string; label: string }>();
   useEffect(() => {
     if (!localProjectId) return;
@@ -385,7 +374,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Not in 「在别的设备上」: its models are the other computer's.
-      if (!e.altKey || e.ctrlKey || remoteMode || draft.executor || ultra.dialog) return;
+      if (!e.altKey || e.ctrlKey || draft.executor || ultra.dialog) return;
       if (/^[1-6]$/.test(e.key)) {
         const t = tilePicks(profiles, draft.pick)[Number(e.key) - 1];
         if (t) {
@@ -400,7 +389,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [profiles, draft, model, update, remoteMode, ultra]);
+  }, [profiles, draft, model, update, ultra]);
 
   const wrap = (panel: ReactNode) => dialog
     ? <Modal portal label={dialog.label} className="draft-task-modal" busy={busy} closeOnBackdrop={false} onClose={onBack}>{panel}</Modal>
@@ -444,17 +433,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
             <div className="draft-ask-row">
               <h1 className="draft-ask">要推进什么？</h1>
               <div className="draft-head-actions">
-                {remoteShown && (
-                  <span className="perm draft-side" role="group" aria-label="在哪台电脑上" data-testid="draft-side">
-                    <button type="button" aria-pressed={!remoteMode} onClick={() => setSide("here")}>
-                      在这台电脑上
-                    </button>
-                    <button type="button" aria-pressed={remoteMode} disabled={!!executor} title={executor ? "移除执行机器人后可切换设备" : undefined} onClick={() => { setSide("remote"); update({ goal: undefined, localLead: undefined }); }} data-testid="draft-side-remote">
-                      在别的设备上
-                    </button>
-                  </span>
-                )}
-                {!remoteMode && subscription && (
+                {subscription && (
                   <button type="button" className="btn-ghost small draft-resume-btn" disabled={!!executor} onClick={() => setPickingResume(true)} title={executor ? "移除执行机器人后可接续已有会话" : "把终端或 Claude 桌面版里开的 Claude 会话接过来，在这里接着做"} data-testid="draft-resume-open">
                     <IconRotateCcw />
                     <span>接续已有会话…</span>
@@ -463,24 +442,11 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               </div>
             </div>
             <p className="draft-lede">
-              {remoteMode ? "任务建在你的另一台电脑上，会话在那边跑、用那边的模型账号；能选什么、要不要那边点同意，由它的「远程设置」定。" : "写下第一句话就能开始。项目、专题和模型都在下面，点一下就换。"}
+              写下第一句话就能开始。项目、专题和模型都在下面，点一下就换。
             </p>
           </div>
           {dialog && <div className="draft-source">{dialog.note}</div>}
 
-          {remoteMode ? (
-            <RemoteDraft
-              link={link}
-              remote={remote}
-              {...(remoteDevice ? { initialDevice: remoteDevice } : {})}
-              tasks={tasks}
-              draft={draft}
-              update={update}
-              onDone={() => reset({ projectId: draft.projectId, topicId: draft.topicId })}
-              onOpenTask={(taskId, sessionId) => onOpenRemote?.(taskId, sessionId)}
-            />
-          ) : (
-          <>
           {/* V1 layout: compact single-row context pills (项目 / 专题 / 自定义名称), reusing ChoicePicker for search & grouping. */}
           <div className="draft-where">
             <div className="draft-context-bar">
@@ -815,8 +781,6 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
             <span className="form-error" role="alert">
               {error}
             </span>
-          )}
-          </>
           )}
         </div>
       </div>

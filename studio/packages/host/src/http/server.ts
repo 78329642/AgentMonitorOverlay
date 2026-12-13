@@ -304,7 +304,11 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
         req.method === "GET" || req.method === "DELETE" ? undefined : matched?.route.rawBody ? await readRaw(req, matched.route.rawBody) : await readBody(req);
       if (matched) {
         // A copy of a paired device's task (远程, step 2) takes only some of the API.
-        service.remote.guardRoute(matched.route, matched.params);
+        const id = matched.params.id;
+        if (id && matched.route.method !== "GET") {
+          const taskId = matched.route.path.startsWith("/api/tasks/:id") ? id : matched.route.path.startsWith("/api/sessions/:id") ? service.store.getSession(id)?.taskId : null;
+          if (taskId && service.store.getTask(taskId)?.remote) throw new HostError("read_only", "旧远程任务仅保留本地历史，不能再发送或修改。");
+        }
         const out = await matched.route.handle({ method: req.method!, path: url.pathname, params: matched.params, query: url.searchParams, body });
         return out instanceof FileReply ? sendFile(req, res, out) : out instanceof JsonReply ? send(res, out.status, out.body) : send(res, 200, out);
       }

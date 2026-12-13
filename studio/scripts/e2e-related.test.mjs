@@ -22,9 +22,9 @@ describe("相关 E2E 计划", () => {
   it("向上合并被删的 spec，未知与共享文件回退全量", () => {
     expect(planFor(["e2e/notes/deleted.spec.ts", "e2e/notes/notes-app.spec.ts"]).targets)
       .toEqual([{ name: "notes", specs: [] }]);
-    for (const file of ["packages/protocol/src/index.ts", "packages/relay/src/index.ts", "e2e/support/studio.ts", "../unknown.md"]) {
+    for (const file of ["packages/protocol/src/index.ts", "packages/updates/src/index.ts", "e2e/support/studio.ts", "../unknown.md"]) {
       const plan = planFor([file]);
-      expect(plan.targets).toHaveLength(5);
+      expect(plan.targets).toHaveLength(3);
       expect(plan.reasons[0]).toContain("共享或未归类");
       expect(planArgs(plan)).toEqual([[]]);
     }
@@ -34,15 +34,15 @@ describe("相关 E2E 计划", () => {
   it("读取 NUL 分隔状态中的空格、暂存、未暂存、重命名和未跟踪路径", () => {
     const files = statusPaths([
       "R  studio/e2e/notes/new name.spec.ts", "studio/e2e/studio/old name.spec.ts",
-      "M  studio/packages/platform/staged.ts", " M studio/packages/app/unstaged.ts",
-      "?? studio/packages/relay-app/untracked file.ts", "",
+      "M  studio/packages/reviewer/staged.ts", " M studio/packages/app/unstaged.ts",
+      "?? studio/packages/notes/untracked file.ts", "",
     ].join("\0"));
     expect(files).toEqual([
       "studio/e2e/notes/new name.spec.ts", "studio/e2e/studio/old name.spec.ts",
-      "studio/packages/platform/staged.ts", "studio/packages/app/unstaged.ts",
-      "studio/packages/relay-app/untracked file.ts",
+      "studio/packages/reviewer/staged.ts", "studio/packages/app/unstaged.ts",
+      "studio/packages/notes/untracked file.ts",
     ]);
-    expect(planFor(files).targets.map((target) => target.name)).toEqual(["studio", "notes", "relay", "platform"]);
+    expect(planFor(files).targets.map((target) => target.name)).toEqual(["studio", "notes", "reviewer"]);
     expect(() => statusPaths("?? missing terminator")).toThrow("NUL");
   });
 });

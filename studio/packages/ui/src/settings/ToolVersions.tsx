@@ -1,15 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { PlatformAction, ReleaseCatalog, ReleaseJob, ReleasePreview, ReleaseRequest, VersionStatus } from "../../../app/src/version-view.js";
+import type { ReleaseCatalog, ReleaseJob, ReleasePreview, ReleaseRequest, VersionStatus } from "../../../app/src/version-view.js";
 import { IconArrowUp, IconBranch, IconCheck, IconEnvironment, IconRotateCcw, IconX } from "../chat/icons.js";
 import { readStored, writeStored } from "../lib/stored.js";
 import { CliUpdates, type useCliUpdates } from "./CliUpdates.js";
 import { copyVersionText, ReleaseHistory, ReleaseLog, ReleaseProgress } from "./ReleaseProgress.js";
+import { ToolUpdateCard } from "./ToolUpdate.js";
 import "./tool-versions.css";
 
 const seenKey = (channel: string, id: string) => `amo.updates.seen.${channel}.${id}`;
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
-const modeLabel = { source: "源码版", portable: "便携版", platform: "平台安装版" };
-const standingLabel = { update: "有更新", latest: "已是最新", ahead: "高于通道版本", "not-installed": "未安装", "not-in-channel": "通道暂无版本", restart: "待重启", dev: "源码版" };
 
 export function useToolVersions(settingsOpen: boolean) {
   const [status, setStatus] = useState<VersionStatus | null>(null);
@@ -33,22 +32,24 @@ export function useToolVersions(settingsOpen: boolean) {
   useEffect(() => {
     if (!window.amo?.versions) return;
     void refresh();
+    const unsubscribe = window.amo.versions.onChange?.(() => void refresh());
     const timer = window.setInterval(refresh, interval);
     window.addEventListener("focus", refresh);
-    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+    return () => { unsubscribe?.(); clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [interval, refresh]);
 
-  const channel = `${status?.updates?.repository ?? status?.updates?.source ?? "team"}.${status?.updates?.channel ?? "stable"}`;
+  const channel = `${status?.updates?.repository ?? "offline"}.${status?.updates?.channel ?? "stable"}`;
   const unseen = status?.pending.filter((tool) => {
     const key = seenKey(channel, tool.id);
-    return (seen[key] ?? readStored(key)) !== tool.available;
+    return status?.updates?.dismissed !== tool.available && (seen[key] ?? readStored(key)) !== tool.available;
   }) ?? [];
   function acknowledge() {
     const next = { ...seen };
     for (const tool of unseen) {
       const key = seenKey(channel, tool.id);
       writeStored(key, tool.available);
-      next[key] = tool.available!;
+      next[key] = tool.available;
+      if (status?.updates) void window.amo?.versions?.update({ action: "dismiss", channel: status.updates.channel, version: tool.available }).catch(() => undefined);
     }
     setSeen(next);
   }
@@ -83,120 +84,9 @@ export function ToolVersionsSection({ cli, active }: { cli: ReturnType<typeof us
   useEffect(() => { if (active && versions?.unseen.length) versions.acknowledge(); }, [active, versions]);
   return <>
     {versions?.error && <div className="form-error" role="alert">{versions.error}</div>}
-    {status ? <VersionList status={status} cli={cli} />
+    {status ? <ToolUpdateCard status={status} bundled={status.bundled} invoke={action => window.amo!.versions!.update(action)} onCheck={() => void cli.check()} />
       : <span className="settings-hint">{window.amo?.versions ? "正在读取工具版本…" : "请在新版 Studio 桌面窗口查看工具版本。"}</span>}
     <CliUpdates cli={cli} />
-  </>;
-}
-
-function VersionList({ status, cli }: { status: VersionStatus; cli: ReturnType<typeof useCliUpdates> }) {
-  const { updates, mode, pending, version, platformFound, bundled } = status;
-  const [key, setKey] = useState("");
-  const [starting, setStarting] = useState(false);
-  const [error, setError] = useState("");
-  const result = updates?.request?.key === key ? updates.request : undefined;
-  const waiting = !!key && !result;
-  const busy = starting || waiting || updates?.request?.state === "running";
-  const online = platformFound && !status.differentRepo && updates?.state === "online";
-  const rows = platformFound && !status.differentRepo ? updates?.tools ?? [] : [];
-  const channel = updates?.channel === "test" ? "测试通道" : "稳定通道";
-  const [confirm, setConfirm] = useState("");
-  const count = pending.length + (cli.items?.filter((i) => i.updateAvailable && i.canUpdate).length ?? 0);
-  const checking = busy || cli.active || cli.pending || !cli.items && !cli.error;
-  const lastCheck = updates?.checkedAt ? new Date(updates.checkedAt).toLocaleString("zh-CN", { hour12: false }) : null;
-  const hint = !platformFound ? "未找到 AMO 平台。请从 GitHub Releases 下载平台的 win.zip，解压后启动。"
-    : status.differentRepo ? `当前平台使用 ${updates?.repository}，与 Studio 的仓库不同。请使用相同仓库发布的平台。`
-    : !updates ? "还没有版本信息。点击「检查全部工具」即可在后台查询。"
-    : updates.state === "signed-out" ? "请在 AMO 平台登录团队账号，登录后可查看可用版本。"
-    : updates.state === "offline" ? `平台暂时连不上${updates.source === "github" ? " GitHub" : "团队服务器"}，以下为上次保存的版本信息。`
-    : updates.source === "github" && online && !updates.tools.some((t) => t.available) ? "当前通道暂无 GitHub 发布版。"
-    : !online ? "平台正在检查更新…" : null;
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setTimeout(() => {
-      setKey("");
-      setError("平台暂未响应，请检查 AMO 平台是否为新版。");
-    }, 45000);
-    return () => clearTimeout(timer);
-  }, [key, waiting]);
-  async function update(install?: PlatformAction) {
-    setConfirm("");
-    setError("");
-    setStarting(true);
-    try { setKey(await window.amo!.versions!.update(install)); }
-    catch (err) { setError(message(err)); }
-    finally { setStarting(false); }
-  }
-  const studio = rows.find((row) => row.id === "studio");
-  const unavailable = !online || !updates;
-  const platformVersion = mode === "platform" ? studio?.installed ?? version : studio?.installed;
-  const ownStudio = mode !== "platform" && !!platformVersion;
-  const extraTools = rows.filter((row) => row.id !== "studio");
-  return <>
-    <div className="version-flex maint-check-summary">
-      <div>
-        <strong>{checking ? "正在检查或更新工具…" : count ? `${count} 项可更新` : unavailable || cli.error || cli.items?.some((i) => i.state === "error") ? "部分工具未能检查" : "暂无可用更新"}</strong>
-        <div className="settings-hint">{modeLabel[mode]} · Studio {version}{lastCheck && `　平台上次检查 ${lastCheck}`}</div>
-      </div>
-      <span className="spacer" />
-      <button type="button" className="btn-primary small" disabled={checking} onClick={() => {
-        void cli.check();
-        if (platformFound) void update();
-      }}><IconRotateCcw />检查全部工具</button>
-    </div>
-    <section className="settings-section version-list" aria-label="当前版本">
-      <div className="version-flex">
-        <strong>AMO 工具</strong><span className="spacer" />
-        {updates?.source === "github" && <span className="settings-hint">GitHub</span>}
-        {updates?.source === "github" && updates.repository && !updates.channelLocked && !status.differentRepo && platformFound ?
-          <label className="maint-channel">更新通道<select className="field" value={updates.channel} disabled={busy}
-            onChange={(e) => void update({ channel: e.target.value === "test" ? "test" : "stable" })}>
-            <option value="stable">稳定版</option><option value="test">测试版</option>
-          </select></label> : updates && <span className="version-badge">{channel}</span>}
-      </div>
-      {hint && !busy && <span className="settings-hint">{hint}</span>}
-      {(!platformFound || status.differentRepo) && <div><button type="button" className="version-link" onClick={() => void copyVersionText(status.platformPage, "平台下载地址")}>复制平台下载地址</button></div>}
-      {error && <div className="form-error" role="alert">{error}</div>}
-      {(busy || result) && <span className={result?.state === "failed" ? "form-error" : "settings-hint"} role="status">{result?.message ?? (waiting ? "正在联系 AMO 平台…" : updates?.request?.message ?? "正在检查更新…")}</span>}
-      <div>
-        <div className="maint-grid maint-legend" aria-hidden="true"><span>工具</span><span>本机版本</span><span>可用版本</span><span>状态与操作</span></div>
-        {(!studio || ownStudio) && <div className="maint-item maint-grid">
-          <span className="maint-name"><IconEnvironment />AMO Studio</span>
-          <code className="maint-current">{version}</code><code className="maint-available">—</code>
-          <span className="maint-actions settings-hint">{modeLabel[mode]}</span>
-        </div>}
-        {[...(studio ? [studio] : []), ...extraTools].map((t) => {
-          const restart = t.id === "studio" && mode === "platform" && t.installed && t.installed !== version;
-          const canInstall = online && t.available && (t.standing === "update" || t.standing === "not-installed");
-          const selection = [updates?.channel, t.id, t.available].join("/");
-          const open = confirm === selection;
-          const name = t.id === "studio" && ownStudio ? "AMO Studio（平台）" : t.name;
-          return <div key={t.id} className="maint-item" data-testid={`version-${t.id}`}>
-            <div className="maint-grid">
-              <span className="maint-name"><IconEnvironment />{name}</span>
-              <code className="maint-current">{t.installed ?? (t.id === "studio" ? version : "未安装")}</code>
-              <code className={`maint-available${canInstall ? " has-new" : ""}`}>{t.available ?? "—"}</code>
-              <div className="maint-actions">
-                {canInstall ? <button type="button" className="btn-ghost small" disabled={busy} aria-expanded={open} onClick={() => setConfirm(open ? "" : selection)}>{open ? "取消" : t.installed ? "更新" : "安装"}</button> :
-                  <span className="settings-hint">{!online ? "暂不可用" : restart ? "待重启" : standingLabel[t.standing]}</span>}
-              </div>
-            </div>
-            {restart && <span className="settings-hint">请在会话空闲后手动重启 Studio。</span>}
-            {t.notes && <details><summary>{t.available} 改动说明</summary><div className="version-notes">{t.notes}</div></details>}
-            {canInstall && open && <div className="version-info version-flex">
-              <span>{name} {t.installed ? `${t.installed} → ` : ""}{t.available}{t.id === "studio" && mode !== "platform" ? " · 平台独立安装，当前工作区保持不变。" : " · 下次启动生效。"}</span>
-              <button type="button" className="btn-primary small" disabled={busy} onClick={() => void update({ id: t.id, version: t.available! })}>{t.installed ? "更新至" : "安装"} {t.available}</button>
-            </div>}
-          </div>;
-        })}
-        {bundled.map((t) => <div key={t.name} className="maint-grid maint-item">
-          <span className="maint-name"><IconEnvironment />{t.name}</span>
-          <code className="maint-current">{t.version}</code><code className="maint-available">—</code>
-          <span className="maint-actions settings-hint">随 Studio 更新</span>
-        </div>)}
-      </div>
-      {online && <span className="settings-hint">AMO 平台在后台安装，不会自动重启。</span>}
-    </section>
   </>;
 }
 

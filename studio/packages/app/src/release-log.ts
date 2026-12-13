@@ -3,7 +3,7 @@ import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, statSync }
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { readJsonFile, writeJsonFile } from "@amo-studio/account";
+import { readJsonFile, writeJsonFile } from "@amo-studio/updates";
 import type { ReleaseCatalog, ReleaseJob, ReleaseLogPart, ReleaseRequest, ReleaseStep } from "./version-view.js";
 
 const phases = {

@@ -28,7 +28,7 @@ import { appointmentRequired, assertDistinctLeadChain, assertHolderOffChain, isL
 import { workspaceBotRefusal } from "../../store/workspace-bots.js";
 
 /** Tasks: creating, renaming, moving, archiving, their sessions; bringing older data into structure v2. */
-export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "remote" | "sessions"> {
+export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessions"> {
   pendingProfileId?: (taskId: Id) => Id | undefined;
   latestDelivery: (taskId: Id) => TaskResult | undefined = () => undefined;
   readonly leadPromotion = new TaskLeadPromotion(this.host);
@@ -430,7 +430,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "remot
     if (current.remote && onlyTitle) {
       const title = String(patch.title).trim();
       if (!title) throw new HostError("bad_request", "title must not be empty");
-      return this.f.remote.renameCopy(current, title.slice(0, 200));
+      throw new HostError("read_only", "旧远程任务仅供查看。");
     }
     return this.updateTask(id, patch);
   }
@@ -501,7 +501,6 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "remot
         const planeWorkspace = planeBotWorkspaceId(this.store, id);
         if (planeWorkspace && workspaceId !== planeWorkspace) throw new HostError("conflict", "Plane Bot 执行任务须保留接单时的 Git 项目。");
         if (current.leadMode === "local" && this.store.listSessions({ taskId: id }).some((session) => session.kind === "main")) throw new HostError("conflict", "已有主控会话使用当前项目，请在新项目新建主控任务。");
-        if (this.f.remote.grants.of(id).length) throw new HostError("conflict", "请先收回这个任务的远程授权，再切换工作区。");
         if (this.hasStartingSession(id)) throw new HostError("conflict", "任务有会话正在创建，等待创建结束后再切换工作区。");
         // 总主控的共享执行树 (2026-12-02): a top lead's sessions read in its own project's tree; one that ran stays with it.
         if (usesLeadTree(this.store, id) && !current.managerTaskId && this.store.listSessions({ taskId: id }).some((session) => !session.archivedAt)) {
@@ -562,10 +561,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "remot
     if (task.archivedAt && !task.completionArchived && (!ticketChat || ticketChat.archivedAt)) return task;
     this.checkArchive(id);
     // A copy of a remote task (远程 step 2): it goes from this computer, the task stays where it runs.
-    if (task.remote) {
-      this.f.remote.dropCopy(task);
-      return { ...task, archivedAt: new Date().toISOString() };
-    }
+    if (task.remote) throw new HostError("read_only", "旧远程任务仅供查看。");
     if (!task.archivedAt) this.host.transaction(() => {
       const terms = new BotLeadStore(this.store);
       const term = terms.currentTerm(id);
@@ -726,7 +722,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "remot
     const switching = holderSwitch(this.store, taskId)?.pending;
     if (switching && switching.state !== "failed") throw new HostError("conflict", "这张卡正在换持卡人，换好后再开新会话，或先取消这次切换。");
     // A copy of a remote task (远程 step 2): the session starts where the task runs, on a model allowed there.
-    if (task.remote) return this.f.remote.startCopySession(task, input);
+    if (task.remote) throw new HostError("read_only", "旧远程任务不能再开启会话。");
     if (input.workspaceId && input.workspaceId !== task.workspaceId) throw new HostError("bad_request", "a task's sessions run in the task's own workspace");
     this.requireProfile(input.profileId);
     this.firstImages(input);
@@ -1011,7 +1007,6 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "remot
     // The owner's updatedAt moves with its sessions so the board can sort by activity.
     if (session.taskId) this.publish({ type: "task.upserted", task: this.store.updateTask(session.taskId, {}) });
     else if (owner.topicId) this.publish({ type: "topic.upserted", topic: this.store.updateTopic(owner.topicId, {}) });
-    if (session.taskId && purpose !== "inquiry" && (input.text?.trim() || images.length)) this.host.reportTaskExecutionStarted(session.taskId);
     return session;
   }
 

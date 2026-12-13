@@ -24,7 +24,7 @@ export const AMO_MCP_SERVER_NAME = "amo";
 
 /** Names of the person's servers that are off unless turned on (the user, 2026-11-04: amo-relay duplicates team_ask). */
 export const MCP_OFF_BY_DEFAULT: Record<string, string> = {
-  "amo-relay": "和 Studio 自带的中转（team_ask）重复，默认不启用",
+  "amo-relay": "旧版团队接入已下线，默认不启用",
 };
 
 export const MCP_LIMITS = { servers: 50, name: 64 } as const;

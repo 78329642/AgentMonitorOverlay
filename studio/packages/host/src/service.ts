@@ -32,10 +32,8 @@ import { TopicDocsFeature } from "./features/topicdocs/service.js";
 import { CanvasReviewFeature } from "./features/canvasreview/service.js";
 import { TaskPlansFeature } from "./features/taskplans/service.js";
 import { RelaysFeature } from "./features/relays/service.js";
-import { TeamRelayFeature } from "./features/teamrelay/service.js";
 import { TeamTasksFeature } from "./features/teamtasks/service.js";
 import { GorillaFeature } from "./features/gorilla/service.js";
-import { IssuesFeature } from "./features/issues/service.js";
 import { DutyFeature } from "./features/duty/service.js";
 import { BotsFeature } from "./features/bots/service.js";
 import { BotLeadsFeature } from "./features/botleads/service.js";
@@ -51,11 +49,9 @@ import { SESSION_WORKTREE_SWITCH_PREFIX } from "./store/kv-keys.js";
 import { StatsFeature } from "./features/stats/service.js";
 import { ChannelsFeature } from "./features/channels/service.js";
 import { MaintenanceFeature } from "./features/maintenance/service.js";
-import { RemoteFeature } from "./features/remote/service.js";
-import { RemoteRuntime } from "./features/remote/runtime.js";
+import { ArchivedRuntime } from "./runtime/archived.js";
 import { RuntimeRouter } from "./runtime/runtime.js";
 import { DispatchTiming } from "./core/dispatch-timing.js";
-import { TeamLink } from "./core/teamlink.js";
 import type { Feature, FeatureName } from "./core/feature.js";
 import { HostError, TEAM_TASKS_ENABLED_KEY, type HostServiceEvents } from "./core/shared.js";
 
@@ -104,28 +100,14 @@ export class HostService extends EventEmitter<HostServiceEvents> {
   readonly channels: ChannelsFeature = new ChannelsFeature(this);
   readonly dsh: DshFeature = new DshFeature(this);
   readonly maintenance: MaintenanceFeature = new MaintenanceFeature(this);
-  /**
-   * The AMO platform's login and this computer's device (2026-11-05, plans/host-structure.md 8a): 远程, 会话里用中转 and
-   * the 问题页 speak to the team server through it. Started by host-process.ts (or by remote.start, in tests).
-   */
-  readonly teamLink = new TeamLink();
-  readonly remote: RemoteFeature = new RemoteFeature(this);
-  /** 会话里用中转 (2026-10-30): sessions ask people on the team through AMO 中转; replies come back into them. */
-  readonly teamRelay: TeamRelayFeature = new TeamRelayFeature(this);
   readonly gorilla: GorillaFeature = new GorillaFeature(this);
   readonly teamTasks: TeamTasksFeature = new TeamTasksFeature(this);
-  readonly issues: IssuesFeature = new IssuesFeature(this);
   /** 值守 (2026-10-31): items that start a session, run a command or one of Studio's jobs at set times. */
   readonly duty: DutyFeature = new DutyFeature(this);
   readonly bots: BotsFeature = new BotsFeature(this);
   readonly botLeads: BotLeadsFeature = new BotLeadsFeature(this);
   /** The runtimes of this computer, plus "remote" for copies of tasks paired devices granted it (远程 step 2). */
   readonly runtime: SessionRuntimeApi;
-
-  /** Keep legacy Relay team tickets in sync with actual execution, without making tasks and sessions depend on the board. */
-  reportTaskExecutionStarted(taskId: Id): void {
-    this.teamTasks.sessionStarted(taskId);
-  }
 
   teamTasksEnabled(): boolean {
     const choice = this.store.getKv(TEAM_TASKS_ENABLED_KEY)?.value;
@@ -168,10 +150,9 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     super();
     // Feature watchers are permanent observers of this one Host (now more than EventEmitter's default ten).
     this.setMaxListeners(20);
-    // "remote" (copies of tasks paired devices granted this computer) is one more runtime of the router; a single runtime
-    // (tests) gets a router around it first.
+    // Old session records remain readable but cannot start work on another machine.
     const router = runtime instanceof RuntimeRouter ? runtime : RuntimeRouter.around(store, runtime);
-    router.register("remote", new RemoteRuntime(() => this.remote.copies));
+    router.register("remote", new ArchivedRuntime());
     this.runtime = router;
     this.wireTaskWorkflow(router);
     router.checkLeadStart = (input) => this.botLeads.assertStart(input);
@@ -212,11 +193,6 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     router.on("event", (e) => this.emit("event", e));
     router.on("log", (line) => this.log(line));
     this.config.watchClaudeAccounts();
-    this.teamLink.on("account", (account, previous) => {
-      if (account?.server !== previous?.server || account?.name !== previous?.name) {
-        this.publish({ type: "settings.updated", settings: this.config.settings() });
-      }
-    });
     this.tasks.latestDelivery = (id) => this.orchestration.results(id).at(-1);
     this.tasks.ensureStructure();
     if (!options.deferWorkflows) this.startWorkflows();
@@ -257,7 +233,6 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     this.teamTasks.planeAutoIntake.watch();
     this.taskPlans.watch();
     this.relays.watch();
-    this.duty.registerCheck(this.issues.dutyCheck());
     this.tasks.recoverColumns();
   }
 
@@ -339,7 +314,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
 
   /** Every profile the windows know: this computer's, and (hidden) the models of copies of remote tasks, for their names. */
   allProfiles(): ModelProfile[] {
-    return [...this.profiles, ...this.remote.copyProfiles()];
+    return [...this.profiles];
   }
 
   optionalWorkspace(value: unknown): Id | null {

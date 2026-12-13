@@ -6,17 +6,13 @@ import { parseArgs } from "node:util";
 
 const studioRoot = fileURLToPath(new URL("../", import.meta.url));
 const repoRoot = path.resolve(studioRoot, "..");
-const projects = ["studio", "notes", "reviewer", "relay", "platform"];
-// Shared packages such as relay, protocol and ui fall through to full coverage.
+const projects = ["studio", "notes", "reviewer"];
+// Shared packages such as updates, protocol and ui fall through to full coverage.
 const packageProjects = {
   app: ["studio"],
   notes: ["studio", "notes"],
   reviewer: ["studio", "reviewer"],
   host: ["studio", "reviewer"],
-  platform: ["platform"],
-  "relay-app": ["relay"],
-  "relay-ui": ["relay"],
-  "team-board-server": ["studio"],
 };
 
 const usage = `在 studio/ 下运行

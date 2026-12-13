@@ -5,7 +5,7 @@ import { showToast } from "../lib/toast.js";
 import { Modal } from "../lib/Modal.js";
 
 // 绑定到待办 (2026-11-02, 问题 #10, the user: bound from the task's or the session's ⋯ here, not in 便签). A dialog lists
-// the open items of the 便签 program's 待办 (本机, 共通, the other devices); a click binds that item to this task (or
+// the open items of the 便签 program's 待办 (本机, 收藏); a click binds that item to this task (or
 // session). In 便签 the item then has a tag that opens it here. The binding stays on this computer (the program's copy).
 
 export interface TodoBindTarget {
@@ -27,8 +27,7 @@ export async function loadTodoForBind(): Promise<TodoView | null> {
   try {
     const view = await bridge.todo();
     if (view.status === "off") return void showToast({ text: "便签的待办已关闭：在便签设置里打开「使用待办」", error: true }), null;
-    if (view.status === "signed-out" && !view.account) return void showToast({ text: "待办要先登录：在 AMO 平台里登录", error: true }), null;
-    if (!view.items.some((i) => !i.done)) return void showToast({ text: view.loaded ? "待办里还没有没做完的条目：先在便签的待办里写一条" : "待办还没读到，过一会儿再试", testId: "todo-bind-empty" }), null;
+    if (!view.items.some((i) => !i.done)) return void showToast({ text: "请先在便签的待办里添加一条未完成的事项。", testId: "todo-bind-empty" }), null;
     return view;
   } catch (err) {
     showToast({ text: `读不到便签的待办：${message(err)}`, error: true });
@@ -45,14 +44,13 @@ export function TodoBindDialog({ view: first, target, onClose }: { view: TodoVie
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 本机 first, then 共通, then the other devices (as the 待办 window's tabs); only what is not done.
+  // 本机 first, then 收藏 (as the 待办 window's tabs); only what is not done.
   const groups = useMemo(() => {
     const me = view.device.id;
     const q = query.trim().toLowerCase();
     const lists = [
       { list: todoDeviceList(me), name: `本机（${view.device.name}）` },
-      { list: TODO_SHARED_LIST, name: "共通" },
-      ...view.devices.filter((d) => d.device !== me).map((d) => ({ list: todoDeviceList(d.device), name: d.name })),
+      { list: TODO_SHARED_LIST, name: "收藏" },
     ];
     return lists
       .map((l) => ({ ...l, items: sortTodo(view.items.filter((i) => i.list === l.list && (!q || i.text.toLowerCase().includes(q)))).open }))

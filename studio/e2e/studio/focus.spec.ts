@@ -19,6 +19,7 @@ test("Focus follows a drag without entering Windows' native window move", async 
   studio = await launchStudio();
   const { app, page, dataDir } = studio;
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   const fold = focus.getByTestId("focus-compact");
@@ -105,6 +106,7 @@ test("Focus shows the Bot chat during a mention and the originating task while i
   } });
   const { page, app, api } = studio;
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   const panel = focus.getByTestId("focus-panel");
@@ -150,6 +152,7 @@ test("Focus: the sun switches light and dark themes; settings stay on right-clic
   studio = await launchStudio();
   const { page, app } = studio;
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理");
@@ -215,9 +218,10 @@ test("Focus lists what needs me, approves in place and opens the workbench", asy
   });
 
   // Tests start with Focus off; turn it on from the top bar.
-  const toggle = page.getByRole("button", { name: /^Focus/ });
+  const toggle = page.getByTestId("focus-toggle");
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await toggle.click();
   const focus = await opened;
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -265,6 +269,7 @@ test("Focus lists what needs me, approves in place and opens the workbench", asy
 
   // Turning it off closes the window.
   const closed = focus.waitForEvent("close");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await toggle.click();
   await closed;
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
@@ -276,6 +281,7 @@ test("Focus shows a Codex async question at once, while the model is still worki
   const { page, app } = studio;
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理", { timeout: 30_000 });
@@ -301,8 +307,9 @@ test("Focus: the robot dances until looked at; 「Focus 设置」 moves, locks, 
   studio = await launchStudio();
   const { page, app } = studio;
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
-  const toggle = page.getByRole("button", { name: /^Focus/ });
+  const toggle = page.getByTestId("focus-toggle");
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await toggle.click();
   const focus = await opened;
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理", { timeout: 30_000 });
@@ -431,6 +438,7 @@ test("Focus: a click Chromium dropped (it came with WM_MOUSEACTIVATE, the page n
   const { page, app } = studio;
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   const created = await studio.api<{ task: Task; session: Session }>("POST", "/api/tasks", {
@@ -460,6 +468,7 @@ test("Focus: 「机器人动作测试」 plays the robot's moods; the angry one 
   studio = await launchStudio();
   const { page, app } = studio;
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理", { timeout: 30_000 });
@@ -491,6 +500,7 @@ test("Focus 桌宠: the robot by default; 「看书的 Claude 娘」 picked in �
   studio = await launchStudio();
   const { page, app } = studio;
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理", { timeout: 30_000 });
@@ -539,6 +549,7 @@ test("Focus 桌宠 「AMO 娘」: her faces on Focus, and the top-left and windo
   const { page, app } = studio;
   const appIcon = () => app.evaluate(() => (globalThis as { __amoAppIcon?: string }).__amoAppIcon ?? "");
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理", { timeout: 30_000 });
@@ -581,6 +592,7 @@ test("Focus: 「我知道了」 counts a 完成待审核 entry as reviewed witho
   const { page, app } = studio;
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   await studio.api<{ task: Task; session: Session }>("POST", "/api/tasks", { title: "看一眼就行", workspaceId: ws.id, firstSession: { profileId: "codex-mock", text: "hello review" } });
@@ -611,6 +623,7 @@ test("Focus: renaming an ended session or restoring its archived task does not l
   const { page, app } = studio;
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   const { task, session } = await studio.api<{ task: Task; session: Session }>("POST", "/api/tasks", { title: "做完归档了", workspaceId: ws.id, firstSession: { profileId: "codex-mock", text: "hello done" } });

@@ -2,7 +2,6 @@ import type { Id, ModelProfile, Session, Task, Topic, Workspace } from "@amo-stu
 import type { HostEventInput, Store } from "../store/store.js";
 import type { SessionRuntimeApi } from "../runtime/runtime.js";
 import type { HostService } from "../service.js";
-import type { TeamLink } from "./teamlink.js";
 import type { HostErrorCode } from "@amo-studio/protocol";
 
 /**
@@ -43,11 +42,8 @@ export type FeatureName =
   | "channels"
   | "dsh"
   | "maintenance"
-  | "remote"
-  | "teamRelay"
   | "teamTasks"
   | "gorilla"
-  | "issues"
   | "duty"
   | "bots"
   | "botLeads";
@@ -81,10 +77,6 @@ export abstract class Feature<D extends FeatureName = never> {
   }
   protected get options(): HostService["options"] {
     return this.host.options;
-  }
-  /** The AMO platform's login and this computer's device, to speak to the team server (core/teamlink.ts). */
-  protected get teamLink(): TeamLink {
-    return this.host.teamLink;
   }
   /** The other features this one declared (`D`). */
   protected get f(): Pick<HostService, D> {

@@ -35,7 +35,7 @@ type WorktreeSwitch = Pick<Session, "workspaceId" | "profileId" | "runtimeRef" |
 };
 
 /** Sessions: conversation, approvals, branches, archive, names and options, terminals. */
-export class SessionsFeature extends Feature<"attachments" | "collab" | "config" | "remote" | "review" | "tasks" | "sharedContext"> {
+export class SessionsFeature extends Feature<"attachments" | "collab" | "config" | "review" | "tasks" | "sharedContext"> {
   /** Messages from agents and from Studio: held until the session is free (inbox.ts). */
   readonly inbox = new SessionInbox(this.host, this);
 
@@ -240,7 +240,6 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
       this.inbox.resume(sessionId);
       if (session.taskId && result.mode !== "queue") {
         if (firstWork) this.f.tasks.startFiledTask(session.taskId);
-        this.host.reportTaskExecutionStarted(session.taskId);
       }
     }
     return result;
@@ -777,16 +776,11 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     if (forPerson && input.report === true) throw new HostError("bad_request", "forPerson 的会话是给人自己推进的，结果不回到你这里：去掉 report");
     const report = input.report === true;
     const workspace = input.workspace === undefined || input.workspace === null || input.workspace === "" ? this.requireLiveWorkspace(task.workspaceId) : this.workspaceByRef(input.workspace);
-    // 远程 (step 2, 「授权范围」): a task granted to a paired device keeps its sessions in its own project and on the
-    // models allowed for remote use (another one is swapped for the default allowed one, and the new session told).
-    const remote = this.f.remote.grants.limitDelegation(task.id, { profileId: picked.profileId, elsewhere: workspace.id !== task.workspaceId });
-    if (remote?.note) picked = { profileId: remote.profileId };
     const profileId = picked.profileId;
     // 设置 → 子会话's defaults for this model (2026-11-05, the user's choice): used for what the agent leaves out.
-    const defaults = remote?.note ? null : this.noteDefaults(profileId, picked.model ?? null);
+    const defaults = this.noteDefaults(profileId, picked.model ?? null);
     let options: SessionOptions | undefined = picked.model ? { model: picked.model } : undefined;
-    if (remote?.permission) options = { ...options, permission: remote.permission };
-    else {
+    {
       const asked = setup?.permission ?? (input.permission === undefined || input.permission === null || input.permission === "" ? undefined : input.permission);
       const want = asked ?? defaults?.permission;
       let level: PermissionLevel | null = null;
@@ -799,7 +793,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
       const permission = await this.peerPermission(from, profileId, level, personChose);
       if (permission) options = { ...options, permission };
     }
-    if (!remote?.note) {
+    {
       const effort = setup?.effort ?? (typeof input.effort === "string" && input.effort.trim() ? input.effort.trim() : undefined);
       if (effort) options = { ...options, effort: await this.effortFor(profileId, picked.model, effort) };
       else if (defaults?.effort) {
@@ -819,7 +813,6 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     const message = [
       forPerson ? `【本任务的会话「${from.title || "未命名会话"}」应人的要求开启：人会在这里和你一起推进】` : `【由本任务的会话「${from.title || "未命名会话"}」开启】`,
       ...(elsewhere ? [`（你在项目「${isCommon(workspace) ? "公共目录" : workspace.name}」的文件夹 ${workspace.path} 里工作，和任务本身的项目不同。）`] : []),
-      ...(remote?.note ? [remote.note] : []),
       text,
       ...(setup?.extra ? ["", `【人对这个子会话补充的话（@${setup.name}）】`, setup.extra] : []),
       "",
@@ -891,7 +884,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     const refusal = this.ownCheckoutRefusal(taskId);
     if (refusal) throw new HostError("conflict", refusal);
     if (planeManagedScope(this.store, taskId) || planeSelfTestTask(this.store, taskId)) throw new HostError("conflict", "此工单的会话须使用工单已分配的执行目录。");
-    if (from.runtime === "remote" || task.remote || this.f.remote.grants.list().some((grant) => grant.taskId === taskId)) {
+    if (from.runtime === "remote" || task.remote) {
       throw new HostError("conflict", "远程任务或已授权远程使用的任务须使用原先分配的执行目录。");
     }
     if (from.runtime !== "codex" || from.kind === "sub" || from.writer !== "workbench" || !from.runtimeRef || from.pendingHandoff) {

@@ -1,18 +1,16 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, screen, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, shell, Tray } from "electron";
 import { installTeamGorillaView } from "./platforms/gorilla/board-view.js";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connectHost, HostStartError, keepHostAlive, putHostJson, readHostJson, requestShutdown, stopHost, waitForExit, type HostConnection, type HostLinkOptions } from "./host-link.js";
-import { remoteInUse, remoteQuitNote, type RemoteState } from "@amo-studio/protocol";
 import { createFocusWindow, displays, mainBounds, pagePressed, recoverLostClicks, refitFocusWindow, rescaleFocusWindow, ShellPrefs, trackFocusDrag, UI_SCALES, uiScaleOk } from "./focus-window.js";
 import { centreIn, displayFor } from "./placement.js";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { platformDataDir, removeStudioRunning, resolveDataDir, writeStudioRunning } from "./paths.js";
+import { resolveDataDir, writePortableConfig } from "./paths.js";
 import { runSetup, SETUP_TEMP_PROFILE } from "./setup.js";
 import { installNotesLink } from "./notes-link.js";
-import { findRelayExe, openInRelay } from "./relay-link.js";
 import { installWindowControls, sendMaximized, setupReviewWindows, setupViewerWindows } from "@amo-studio/reviewer";
 import { TrayMenu, type MenuEntry } from "@amo-studio/traymenu";
 import { installMarksWindow } from "./marks-window.js";
@@ -20,10 +18,11 @@ import { installCanvasWindow } from "./canvas-window.js";
 import { ResizeTrace } from "./resize-trace.js";
 import { setupBotFlight } from "./bot-window.js";
 import { installFolderIpc } from "./folders.js";
-import { checkoutRepository, GITHUB_REPO, githubRepository, githubReleases, readJsonFile } from "@amo-studio/account";
-import { openPlatform, pendingUpdates, platformLaunch, readUpdates } from "./tool-versions.js";
+import { readJsonFile } from "@amo-studio/updates";
+import { desktopUpdates } from "@amo-studio/updates/electron";
+import { pendingUpdates } from "./tool-versions.js";
 import { checkRelease, releaseCatalog, VersionJobs, type Run } from "./version-jobs.js";
-import type { PlatformAction, ReleaseRequest, VersionView } from "./version-view.js";
+import type { UpdateAction, ReleaseRequest, VersionView } from "./version-view.js";
 
 // Electron main process: single instance, connects to (or starts) the resident Host, and opens the workbench window.
 // Env:
@@ -36,18 +35,19 @@ import type { PlatformAction, ReleaseRequest, VersionView } from "./version-view
 //   AMO_STUDIO_PORT       Host port (tests use 0)
 // The tray (2026-10-29, the user): × on the workbench only hides it; Studio and the Host stay, sessions go on. The tray
 // icon (or starting Studio again) brings the window back; its 完全退出 stops the Host too (POST /api/shutdown, asking
-// first when sessions are at work), and so does the AMO platform's 重启 Studio — either way this shell quits with it.
+// first when sessions are at work).
 
 const here = dirname(fileURLToPath(import.meta.url));
 const studioRoot = resolve(here, "..", "..", "..");
 const testMode = process.env.AMO_STUDIO_TEST === "1";
 /** Window and taskbar icon (the exe's own icon is set when packaging). */
 const APP_ICON = join(here, "..", "assets", "icon.png");
-/** Studio's version, handed to the Host it starts (its /api/health says it, for the AMO platform); "dev" from the sources. */
+/** Studio's version, handed to the Host it starts; "dev" from the sources. */
 const STUDIO_VERSION = app.isPackaged ? app.getVersion() : "dev";
 // The portable build is Electron itself with Studio in resources/app; the exe's folder is the portable root.
 const portableDir = process.env.AMO_STUDIO_PORTABLE_DIR ?? (app.isPackaged ? dirname(process.execPath) : null);
-const dataChoice = resolveDataDir({ env: process.env, portableDir, studioRoot, platformDataDir: app.isPackaged ? platformDataDir(app.getAppPath(), process.env) : null });
+const standalone = app.isPackaged && readJsonFile<{ amoBuild?: { mode: string } }>(join(app.getAppPath(), "package.json"))?.amoBuild?.mode === "standalone";
+const dataChoice = resolveDataDir({ env: process.env, portableDir, studioRoot, standalone });
 const dataDir = dataChoice.dataDir;
 
 // Experiments for the resize flicker (2026-10-15; off unless set when starting the app): use the GPU even when
@@ -190,21 +190,7 @@ async function quitCompletely(): Promise<void> {
   }
   quittingCompletely = true;
   try {
-    // Tasks used from another device (远程, 2026-10-29): asked once, even with no session at work here — that device
-    // pauses until Studio runs here again. Sessions at work are named in the same question.
-    const note = remoteQuitNote(remoteInUse(await readHostJson<RemoteState>(conn, "/api/remote")));
-    let interrupt = false;
-    if (note) {
-      const running = (await readHostJson<{ running?: number }>(conn, "/api/health"))?.running ?? 0;
-      const yes = await ask({
-        message: running > 0 ? `${note}另外有 ${running} 个会话正在进行，完全退出会中断${running === 1 ? "它" : "它们"}。` : note,
-        detail: "完全退出会连 Studio 的后台（Host）一起关掉：那边的远程任务发不了消息、等不到回复，这台电脑再打开 Studio 后自动接上。\n只想关掉窗口的话，点窗口右上角的 ×：任务和会话会在后台继续，那边照常能用。",
-        yes: running > 0 ? "中断会话并退出" : "仍然退出",
-      });
-      if (!yes) return;
-      interrupt = running > 0;
-    }
-    let answer = await requestShutdown(conn, interrupt);
+    let answer = await requestShutdown(conn, false);
     if (!answer.ok && answer.reason === "running") {
       const n = answer.running;
       const yes = await ask({
@@ -236,33 +222,6 @@ async function quitCompletely(): Promise<void> {
   } finally {
     quittingCompletely = false;
   }
-}
-
-/** powerSaveBlocker's id while this computer is kept awake for a device using its tasks; null otherwise. */
-let sleepBlocker: number | null = null;
-
-/**
- * 被远程使用时不睡眠 (plans/done/remote-session.md, 2026-10-29): while a task is granted to a device that is online, the
- * system does not sleep (prevent-app-suspension: the screen still turns off); released when none is. Read from the Host
- * every 20 s (AMO_STUDIO_REMOTE_WATCH_MS in tests). Tests record it in __amoSleepBlocked instead of asking Windows.
- */
-function watchRemoteUse(): void {
-  const set = (on: boolean) => {
-    if (testMode) (globalThis as { __amoSleepBlocked?: boolean }).__amoSleepBlocked = on;
-    else if (on && sleepBlocker === null) sleepBlocker = powerSaveBlocker.start("prevent-app-suspension");
-    else if (!on && sleepBlocker !== null) {
-      powerSaveBlocker.stop(sleepBlocker);
-      sleepBlocker = null;
-    }
-  };
-  const look = async () => {
-    const conn = host;
-    const state = conn ? await readHostJson<RemoteState>(conn, "/api/remote") : null;
-    // The Host not answering: nobody can use this computer from elsewhere right now either.
-    set(remoteInUse(state).length > 0);
-  };
-  void look();
-  setInterval(() => void look(), Number(process.env.AMO_STUDIO_REMOTE_WATCH_MS) || 20_000).unref();
 }
 
 function trayItems(devUi = false): Array<{ label: string; click: () => void } | { type: "separator" }> {
@@ -315,23 +274,16 @@ function createTray(): void {
   tray.on("right-click", () => void openTrayMenu());
 }
 
-/**
- * shell.json in the data dir (2026-10-29): this shell's pid, so the AMO platform's 重启 Studio can wait for it to end
- * before starting the new version (otherwise the new one would only find this one by the single-instance lock). Its exe
- * since 2026-11-04: the platform then knows the installed Studio runs (and which version) without asking Windows.
- */
+/** The running Studio for this data directory. */
 const shellFile = join(dataDir, "shell.json");
 function writeShellFile(): void {
   try {
     writeFileSync(shellFile, JSON.stringify({ pid: process.pid, exe: process.execPath, version: STUDIO_VERSION, startedAt: new Date().toISOString() }, null, 2));
   } catch {
-    // the platform then only waits for the Host
+    // Diagnostic only.
   }
-  // Where this Studio's data dir is, for 中转's 在 Studio 里打开 (2026-11-05; paths.ts studioRunningFile).
-  writeStudioRunning(process.env, { pid: process.pid, exe: process.execPath, dataDir });
 }
 function removeShellFile(): void {
-  removeStudioRunning(process.env, process.pid);
   try {
     const was = JSON.parse(readFileSync(shellFile, "utf8")) as { pid?: unknown };
     if (was.pid === process.pid) rmSync(shellFile, { force: true });
@@ -340,12 +292,17 @@ function removeShellFile(): void {
   }
 }
 
-/**
- * Started by AMO 平台 (2026-10-29, the user: too many tray icons): the platform's tray menu has Studio's items, so this
- * one makes none. `--amo-quit` (the platform's 关闭 / 完全退出 Studio): handed to the running Studio, which quits as its
- * own 完全退出 does (asking first); with none running there is nothing to quit.
- */
-const trayByPlatform = process.argv.includes("--amo-tray=platform");
+/** A version change is always user initiated. The Host also checks for a racing new session. */
+async function prepareUpdateRestart() {
+  if (!host || quittingCompletely) throw new Error("正在启动或退出，请稍后重试。");
+  const conn = host;
+  const health = await readHostJson<{ running?: number }>(conn, "/api/health");
+  if (!health || health.running !== 0) throw new Error("请等会话全部结束后再重启 Studio。");
+  const reply = await requestShutdown(conn, false);
+  if (!reply.ok) throw new Error(reply.reason === "running" ? "还有会话正在运行，暂不重启。" : "后台没有正常退出，请稍后重试。");
+  stopKeepAlive?.();
+  if (conn.pid && !(await waitForExit(conn.pid, 30_000))) throw new Error("后台还没有退出，未打开新版本。");
+}
 
 function installVersionIpc() {
   const source = !app.isPackaged && !portableDir && existsSync(join(studioRoot, "..", ".git")) && existsSync(join(studioRoot, "scripts", "release.mjs")) && existsSync(join(studioRoot, "scripts", "amo-tools.mjs"));
@@ -367,12 +324,14 @@ function installVersionIpc() {
     const version = packageVersion(pkg);
     return version ? [{ name, version }] : [];
   });
-  const build = app.isPackaged ? readJsonFile<{ amoBuild?: { mode: string; githubRepo?: string } }>(join(app.getAppPath(), "package.json")) : null;
-  const repository = source ? checkoutRepository(studioRoot) : build?.amoBuild?.githubRepo;
-  const updateRepo = githubRepository(repository) ? repository : GITHUB_REPO;
-  const platformPage = githubReleases(updateRepo) + "?q=amo-platform";
-  const mode = source ? "source" : build?.amoBuild?.mode === "platform" ? "platform" : "portable";
-  const launch = (install?: PlatformAction) => platformLaunch(process.env, source ? studioRoot : null, install, updateRepo);
+  const { updater, mode } = desktopUpdates({ id: "studio", version, test: testMode, sourceRoot: source ? studioRoot : undefined,
+    beforeRestart: async () => {
+      if (jobs?.current?.state === "running") throw new Error("请等打包完成后再重启。");
+      await prepareUpdateRestart();
+    } });
+  updater?.subscribe(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("amo:versions-changed");
+  });
   const workbench = (event: Electron.IpcMainInvokeEvent) => {
     const win = mainWindow;
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || !host ||
@@ -381,13 +340,13 @@ function installVersionIpc() {
   };
   ipcMain.handle("amo:versions", (event) => {
     workbench(event);
-    const view: VersionView = { mode, version, bundled, platformFound: !!launch(), updates: readUpdates(process.env), job: jobs?.current ?? null };
-    const differentRepo = !!view.updates?.repository && updateRepo.toLowerCase() !== view.updates.repository.toLowerCase();
-    return { ...view, pending: differentRepo ? [] : pendingUpdates(view), platformPage, differentRepo };
+    const view: VersionView = { mode, version, bundled, updates: updater?.view() ?? null, job: jobs?.current ?? null };
+    return { ...view, pending: pendingUpdates(view) };
   });
-  ipcMain.handle("amo:versions-update", (event, install?: PlatformAction) => {
+  ipcMain.handle("amo:versions-update", (event, action: UpdateAction) => {
     workbench(event);
-    return openPlatform(launch(install), testMode);
+    if (!updater) throw new Error("缺少可信的 GitHub 更新来源。");
+    return updater.run(action);
   });
   // The packaged shell registers no publishing endpoints, including for direct IPC calls.
   if (!jobs) return;
@@ -438,21 +397,6 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
   ipcMain.handle("amo:host", () => (host ? { url: host.url, token: host.token } : null));
   installVersionIpc();
   installTeamGorillaView(() => mainWindow);
-  ipcMain.handle("amo:save-team-task-attachment", async (event, ticketId: unknown, fileId: unknown, name: unknown, board?: unknown, taskId?: unknown) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
-    const connection = host;
-    if (!win || !connection || typeof ticketId !== "string" || typeof fileId !== "string" || typeof name !== "string") throw new Error("无法保存团队任务附件");
-    const selection = await dialog.showSaveDialog(win, { title: "保存团队任务附件", defaultPath: basename(name) });
-    if (selection.canceled || !selection.filePath) return false;
-    const path = board === true && typeof taskId === "string"
-      ? `team-board/local/${encodeURIComponent(taskId)}`
-      : `${board === true ? "team-board" : "team-tasks"}/${encodeURIComponent(ticketId)}`;
-    const response = await fetch(`${connection.url}/api/${path}/file/${encodeURIComponent(fileId)}`, { headers: { authorization: `Bearer ${connection.token}` }, signal: AbortSignal.timeout(35_000) });
-    const data = await response.json() as { base64?: string; error?: { message?: string } };
-    if (!response.ok || typeof data.base64 !== "string") throw new Error(data.error?.message ?? "附件下载失败，请刷新原单后重试");
-    await writeFile(selection.filePath, Buffer.from(data.base64, "base64"));
-    return true;
-  });
   // The pages draw the title bar and its window buttons (minimise, maximise / restore, close), each for its own window
   // (2026-10-29: 书签, the 画布小窗, Git Review, the viewer and the setup too). The workbench's × only hides it: its
   // close handler (createMainWindow) does that.
@@ -598,18 +542,13 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
     const y = point?.y;
     focusDrag?.handle(step, typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null);
   });
-  // 在中转里打开 (2026-11-05, relay-link.ts): the AMO 中转 client shows a thread a session sent. Tests only record it.
-  ipcMain.handle("amo:relay-available", () => testMode || findRelayExe() !== null);
-  ipcMain.handle("amo:relay-open", (_event, threadId: unknown) => typeof threadId === "string" && openInRelay(threadId, { testMode }));
   // "在工作台打开" from Focus: the workbench shows that task and session (and comes forward, except in tests).
   ipcMain.handle("amo:open-in-workbench", (_event, target: unknown) => {
     const t = target as { taskId?: unknown; sessionId?: unknown; show?: unknown; passage?: unknown; topicId?: unknown; calloutId?: unknown; settings?: unknown } | null;
     // No (or an empty) taskId opens the board: scheduler proposals, and topic sessions from Focus. `show`: only bring
     // the window forward, where it is (Focus's icon, 2026-10-15).
     if (!mainWindow) return;
-    // 远程 (2026-10-29): a pairing or task request from Focus → the workbench opens its 远程 page (the field still says settings: "remote").
-    if (t?.settings === "remote") mainWindow.webContents.send("amo:navigate", { taskId: "", settings: "remote" });
-    else if (t?.show !== true) {
+    if (t?.show !== true) {
       const taskId = typeof t?.taskId === "string" ? t.taskId : "";
       const passage = taskId && typeof t?.sessionId === "string" ? passageOf(t.passage) : null;
       // 画布审阅 (2026-10-27): a topic's canvas, with a question there to open.
@@ -699,6 +638,7 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
         version: STUDIO_VERSION,
       };
       host = await connectHost(link);
+      if (dataChoice.source === "previous" && dataChoice.configPath) writePortableConfig(dataChoice.configPath, { dataDir });
       writeShellFile();
       // The Host crashed or was killed: start it again; the windows reconnect and say what happened.
       stopKeepAlive = keepHostAlive({
@@ -714,14 +654,13 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
           trace?.note("host", line);
         },
         ...(process.env.AMO_STUDIO_KEEPALIVE_MS ? { intervalMs: Number(process.env.AMO_STUDIO_KEEPALIVE_MS) } : {}),
-        // Asked to stop (完全退出 from another place, the platform's 重启 Studio): this shell goes with it (2026-10-29).
+        // Asked to stop (完全退出 from another window): this shell goes with it (2026-10-29).
         onStopped: () => {
           trace?.mark("host", "the Host was asked to stop; quitting with it");
           appQuitting = true;
           app.quit();
         },
       });
-      watchRemoteUse();
       mainWindow = createMainWindow(host);
       mainWindow.on("closed", () => {
         mainWindow = null;
@@ -733,7 +672,7 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
       });
       if (prefs.focus(!testMode)) setFocusVisible(true);
       // The tray (2026-10-29). Tests make no icon: they reach its menu through these.
-      if (!testMode && !trayByPlatform) createTray();
+      if (!testMode) createTray();
       else
         Object.assign(globalThis, {
           __studioTray: () => trayItems().map((i) => ("label" in i ? i.label : "—")),
@@ -809,7 +748,7 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
     app.quit();
   });
 
-  // Each step of quitting, written at once (2026-11-05): Studio 0.9.36 once hung after the platform's 重启 — windows
+  // Each step of quitting, written at once (2026-11-05): Studio 0.9.36 once hung after 重启 — windows
   // and helper processes gone, the process left — with nothing in the log after "quitting with it".
   app.on("quit", (_event, code) => trace?.mark("quit", `quit (exit code ${code})`));
   process.once("exit", (code) => trace?.mark("quit", `process exit ${code}`));
@@ -905,7 +844,7 @@ function createMainWindow(conn: HostConnection): BrowserWindow {
       trace?.note("main", `min-refused ${next.width}×${next.height}`);
     });
   // × (the page's, Alt+F4) only hides the window (2026-10-29, the user): Studio and the Host stay, in the tray, and the
-  // sessions go on. Quitting (完全退出, the platform's restart, Windows shutting down) closes it for real.
+  // sessions go on. Quitting (完全退出, Windows shutting down) closes it for real.
   win.on("close", (event) => {
     if (appQuitting) return;
     event.preventDefault();

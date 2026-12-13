@@ -44,7 +44,6 @@ import "./viewer/viewer.css";
 import "./viewpacks/viewpacks.css";
 import "./taskplans/taskplans.css";
 import "./relays/relays.css";
-import "./teamrelay/teamrelay.css";
 import "./styles/workbench.css";
 import "./styles/motion.css";
 import { applyTheme, followThemeChanges } from "./lib/theme.js";

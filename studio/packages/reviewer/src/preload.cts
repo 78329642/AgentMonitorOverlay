@@ -2,6 +2,16 @@
 // review pages, without Studio's own (bookmarks, sessions, Focus). `app: "reviewer"` tells the pages where they are.
 import electron = require("electron");
 
+electron.contextBridge.exposeInMainWorld("amoTool", {
+  status: () => electron.ipcRenderer.invoke("amo:tool-status"),
+  update: (action: unknown) => electron.ipcRenderer.invoke("amo:tool-update", action),
+  onChange: (callback: () => void) => {
+    const listener = () => callback();
+    electron.ipcRenderer.on("amo:tool-changed", listener);
+    return () => electron.ipcRenderer.removeListener("amo:tool-changed", listener);
+  },
+});
+
 electron.contextBridge.exposeInMainWorld("amo", {
   app: "reviewer",
   host: (): Promise<{ url: string; token: string } | null> => electron.ipcRenderer.invoke("amo:host"),

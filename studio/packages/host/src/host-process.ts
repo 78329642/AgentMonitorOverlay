@@ -29,8 +29,6 @@ import { WindowsCredentialReader, type CredentialReader } from "./runtime/creden
 import { BUILTIN_BALANCES, BUILTIN_PROFILES, CODEX_PROVIDERS, type CodexProviderDef } from "./runtime/profiles.js";
 import { ChannelRegistry } from "./runtime/channels.js";
 import { HostService } from "./service.js";
-import type { RemoteOptions } from "./features/remote/service.js";
-import type { TeamLinkOptions } from "./core/teamlink.js";
 import { Store } from "./store/store.js";
 import { WindowsTerminalLauncher, type TerminalLauncher } from "./terminal/launcher.js";
 
@@ -86,16 +84,6 @@ export interface StartHostOptions {
   /** Tests: how long 停止 waits on a runtime before Studio stops waiting (default STOP_GRACE_MS; Codex and DSH). */
   stopGraceMs?: number;
   dshAutoStallMs?: number;
-  /**
-   * 远程 (2026-10-29): connect to the team server as this computer's device with the AMO platform's login. Studio's
-   * Host (bin.ts) turns it on; the Reviewer and tests that start a Host leave it off, so they never reach a server.
-   */
-  remote?: RemoteOptions;
-  /**
-   * The AMO platform's login and this computer's device (core/teamlink.ts, 2026-11-05): read for 远程, 会话里用中转 and
-   * the 问题页. Studio's Host (bin.ts) turns it on, and with it 中转's watch for replies — no longer only with 远程.
-   */
-  teamLink?: TeamLinkOptions;
   /** Studio's version, for /api/health (bin.ts: AMO_STUDIO_VERSION from the shell, else "dev"). */
   version?: string;
   /**
@@ -389,14 +377,8 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     // Recovering a queued Plane job may start the profile's app-server immediately. Its MCP URL is fixed at launch.
     service.startWorkflows();
     void codex.reconnectPlaneWorktreeSessions();
-    if (options.teamLink) {
-      service.teamLink.start(options.teamLink);
-      service.teamRelay.start();
-    }
-    if (options.remote) service.remote.start(options.remote);
     // 值守 (2026-10-31): its clock runs in every Host; without items it does nothing.
     service.duty.start();
-    service.bots.webhooks.start();
     service.gorilla.start();
     const info: HostInfo = { url: http.url, port: http.port, pid: process.pid, startedAt: new Date().toISOString() };
     writeFileSync(paths.info, JSON.stringify(info, null, 2));
@@ -439,16 +421,12 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
         clearInterval(pruning);
         service.data.stop();
         service.duty.stop();
-        service.bots.webhooks.stop();
         service.gorilla.stop();
         service.taskPlans.stop();
         service.teamTasks.planeBots.stopRecoveryRetries();
         // Before the first await: a round still polling while the Host shuts down could post a comment (2026-12-09 review).
         service.teamTasks.poller.stop();
         await service.teamTasks.planeBots.stopWorktreeReclamation();
-        service.teamRelay.stop();
-        service.remote.stop();
-        service.teamLink.stop();
         await finalHttp.close();
         await finalClaude.closeAll();
         await finalDsh.closeAll();

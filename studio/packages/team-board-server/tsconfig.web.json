@@ -1,4 +1,0 @@
-{
-  "extends": "../ui/tsconfig.json",
-  "include": ["web/**/*.tsx"]
-}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { remoteHeldTasks, type Session, type StateSnapshot, type Task } from "@amo-studio/protocol";
+import { type Session, type StateSnapshot, type Task } from "@amo-studio/protocol";
 import { BotAvatar } from "../bots/BotAvatar.js";
 import { botChatName, unreadBotHomes, useBots } from "../bots/roster.js";
 import { useHostState } from "../host/useHostState.js";
@@ -13,7 +13,6 @@ import { planeBotArchiveReason, planeBotNeedsAttention, planeBotTaskIds, usePlan
 import { usePendingProposals } from "../planning/ProposalsPanel.js";
 import { useTaskPlans } from "../taskplans/TaskPlans.js";
 import { RelayCard, useRelays } from "../relays/Relays.js";
-import { TeamSendCard, useTeamSends } from "../teamrelay/TeamRelay.js";
 import { useWaitingQuestionList } from "../canvas/useCallouts.js";
 import { workflowRoots } from "../canvas/useTaskFlow.js";
 import { useSettings } from "../settings/useSettings.js";
@@ -30,9 +29,6 @@ import { historyRows, readHistory, updateHistory, writeHistory, type Attention, 
 import { relativeTime, SESSION_LOOK } from "../lib/status.js";
 import { FocusSettings, ICON, type SettingItem } from "./FocusSettings.js";
 import { useWindowShape } from "./windowShape.js";
-import { useRemote } from "../remote/remote.js";
-import { FocusPairRequest } from "./FocusPairRequest.js";
-import { FocusTaskRequest } from "./FocusTaskRequest.js";
 import { decisionNeedsPerson, replyNeedsPerson } from "./managedAttention.js";
 import { focusCanvasTarget } from "../bots/lead-navigation.js";
 import { useLeadAttention } from "./leadAttention.js";
@@ -88,28 +84,8 @@ export function FocusApp() {
   const plans = useTaskPlans(host.kind === "ready" ? host.link : NO_LINK).filter((p) => p.state === "open");
   // 传话 (stage 16): answered here in place, like an approval.
   const relays = useRelays(host.kind === "ready" ? host.link : NO_LINK).filter((r) => r.state === "pending");
-  // 会话里用中转 (2026-10-30): a session wants to ask someone on the team; it waits for the person.
-  const teamSends = useTeamSends(host.kind === "ready" ? host.link : null).filter((s) => s.state === "pending");
   // 画布审阅 (2026-10-27): topics whose canvas has questions waiting for the person, oldest question first.
   const questionsByTopic = useWaitingQuestionList(host.kind === "ready" ? host.link : null);
-  // 远程 (2026-10-29): someone asks to pair with this computer — answered here, like an approval.
-  const remote = useRemote(host.kind === "ready" ? host.link : null);
-  const pairAsks = remote?.incoming ?? [];
-  // 远程 step 4: another computer asks this one to run a task.
-  const taskAsks = remote?.taskRequests ?? [];
-  // 远程 step 2 (用户 10-28: 提醒只给 B): a task granted to a device that is online (or went less than 5 minutes ago)
-  // reminds there, not here. Re-read by the clock too, so 刚失联 turns back into this computer's after 5 minutes.
-  const [clock, setClock] = useState(() => Date.now());
-  useEffect(() => {
-    if (!remote?.grants.length) return;
-    const t = setInterval(() => setClock(Date.now()), 30_000);
-    return () => clearInterval(t);
-  }, [remote?.grants.length]);
-  const held = remoteHeldTasks(remote, clock);
-  // 2026-11-02 (问题 #8): 进行中 and the 运行中 count follow this too — the device that sent the work is the one watching
-  // it; 「我也关心」 on the task page (ALSO_MINE_KEY) keeps a task listed here as usual.
-  const alsoMine = useStoredIds(ALSO_MINE_KEY);
-  const mine = (s: Pick<Session, "taskId">) => !s.taskId || !held.has(s.taskId) || alsoMine.has(s.taskId);
   const canvasAsks = Object.entries(questionsByTopic)
     .filter(([topicId]) => host.kind !== "ready" || host.state.topics.some((t) => t.id === topicId && !t.archivedAt))
     .map(([topicId, w]) => ({ topicId, ...w }))
@@ -175,7 +151,7 @@ export function FocusApp() {
 
   const seenHere = useSessionSeen();
   const live = host.kind === "ready" ? host.state : null;
-  const leadReviews = useLeadAttention(host.kind === "ready" ? host.link : NO_LINK, live).filter((item) => !planeWorkers.has(item.task.id) && mine({ taskId: item.task.id }));
+  const leadReviews = useLeadAttention(host.kind === "ready" ? host.link : NO_LINK, live).filter((item) => !planeWorkers.has(item.task.id));
   // A granted task's sessions: what they had before the grant is not to review here (lib/sessionSeen.ts withGrants).
   const seenData = live ? withGrants(seenHere, live.tasks, live.sessions) : seenHere;
   // 置顶 and which sessions show their subagents (2026-10-21); forgotten once their task or session is gone.
@@ -186,12 +162,11 @@ export function FocusApp() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the ids by content
   useEffect(() => void (liveTasksId !== null && pins.keepOnly(new Set(liveTasksId.split("|")))), [liveTasksId]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the ids by content
-  useEffect(() => void (liveTasksId !== null && alsoMine.keepOnly(new Set(liveTasksId.split("|")))), [liveTasksId]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the ids by content
   useEffect(() => void (liveSessionsId !== null && subsOpen.keepOnly(new Set(liveSessionsId.split("|")))), [liveSessionsId]);
   const subs = live ? subsByParent(live.sessions) : new Map<string, Session[]>();
-  const waiting = live ? needsMe(live).filter((s) => mine(s) && !planeWorkers.has(s.taskId ?? "")) : [];
-  const unseen = live ? unseenSessions(live.sessions, seenData).filter((s) => mine(s) && !planeWorkers.has(s.taskId ?? "")) : [];
+  const waiting = live ? needsMe(live).filter((s) => !planeWorkers.has(s.taskId ?? "")) : [];
+  const unseen = live ? unseenSessions(live.sessions, seenData).filter((s) => !planeWorkers.has(s.taskId ?? "")) : [];
   const finished = live ? unseen.filter((s) => !waiting.includes(s) && replyNeedsPerson(s, live.tasks, live.sessions)) : [];
   // Seen means reviewed (我知道了, 在工作台打开, or looked at in the workbench) and it leaves at once, open or not
   // (2026-10-26: an entry kept while open looked unreviewed for half an hour after 在工作台打开, then vanished when its
@@ -200,7 +175,7 @@ export function FocusApp() {
   const asks = live ? decisions.filter((d) => !planeWorkers.has(d.taskId ?? "") && decisionNeedsPerson(d, live.tasks) && live.sessions.some((s) => s.id === d.sessionId && !s.archivedAt)) : [];
   const leadKeys = leadReviews.map((item) => `result:${item.resultId}`);
   const planeReviews = planeNeeds.filter((job) => job.state === "review" || !!planeBotArchiveReason(job));
-  const keys = attentionKeys([...waiting, ...finished], asks.map((d) => d.id), [...proposals.map((p) => p.id), ...plans.map((p) => p.id), ...relays.map((r) => r.id), ...teamSends.map((s) => s.id), ...canvasAsks.map((q) => q.first.id), ...pairAsks.map((r) => r.id), ...taskAsks.map((r) => r.id), ...planeNeeds.map((job) => `plane:${job.id}:${job.state}`), ...leadKeys]);
+  const keys = attentionKeys([...waiting, ...finished], asks.map((d) => d.id), [...proposals.map((p) => p.id), ...plans.map((p) => p.id), ...relays.map((r) => r.id), ...canvasAsks.map((q) => q.first.id), ...planeNeeds.map((job) => `plane:${job.id}:${job.state}`), ...leadKeys]);
   const keysId = keys.join("|");
   // Forget what was handled, so it alerts again if it comes back.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the keys by content
@@ -233,7 +208,7 @@ export function FocusApp() {
   const reviewKeys = new Set(attentionKeys(toReview, [], [...leadKeys, ...planeReviews.map((job) => `plane:${job.id}:${job.state}`)]));
   // Green when everything new is finished work to look at.
   const calm = alerting && keys.every((k) => seen.has(k) || reviewKeys.has(k));
-  const needs = waiting.length + finished.length + asks.length + proposals.length + plans.length + relays.length + teamSends.length + canvasAsks.length + pairAsks.length + taskAsks.length + planeNeeds.length + leadReviews.length;
+  const needs = waiting.length + finished.length + asks.length + proposals.length + plans.length + relays.length + canvasAsks.length + planeNeeds.length + leadReviews.length;
   const reviewCount = toReview.length + leadReviews.length + planeReviews.length;
   const things = needs - reviewCount;
 
@@ -319,7 +294,7 @@ export function FocusApp() {
     return task?.botId ?? task?.holderBot?.id ?? leadTerm(root)?.botId ?? (job && planeBotId(job));
   };
   const localSessions = state.sessions.filter((s) => {
-    if (s.archivedAt || !mine(s)) return false;
+    if (s.archivedAt) return false;
     const task = taskOf(s);
     // The originating task can be running while it handles a Bot reply. replyNeedsPerson still skips the completed relay.
     return !task?.botId || (botsEnabled && !task.archivedAt);
@@ -327,11 +302,11 @@ export function FocusApp() {
   const workingRoots = new Map<string, Task>();
   for (const session of localSessions) {
     const root = botRoot(session.taskId);
-    if (root && mine({ taskId: root.id }) && session.status === "running") workingRoots.set(root.id, root);
+    if (root && session.status === "running") workingRoots.set(root.id, root);
   }
   for (const [rootId, job] of planeByRoot) {
     const root = botRoot(rootId);
-    if (root && mine({ taskId: rootId }) && (job.state === "planning" || job.state === "starting" || job.state === "executing" || job.state === "sending")) workingRoots.set(rootId, root);
+    if (root && (job.state === "planning" || job.state === "starting" || job.state === "executing" || job.state === "sending")) workingRoots.set(rootId, root);
   }
   const progressSessions = localSessions.filter((s) => !botRoot(s.taskId));
   const workingSubs = subsByParent(state.sessions.filter((s) => !botRoot(s.taskId)));
@@ -448,7 +423,7 @@ export function FocusApp() {
   const workingTasks = groupWorkingTasks(localWorking, tasks, pinnedTaskIds, (task) => {
     // Explicit management only, and no lead card for a task another device or the Bot section is watching.
     const manager = task.managerTaskId && roots.get(task.id) ? tasks.get(task.managerTaskId) : undefined;
-    if (manager && mine({ taskId: manager.id }) && !botIdForTask(manager.id)) return manager;
+    if (manager && !botIdForTask(manager.id)) return manager;
   });
   const leadRole = (task: Task) => task.managerTaskId ? "主控" : "总主控";
   const renderLead = (task: Task, branch?: WorkingLead, header?: (toggle: ReactNode) => ReactNode, tone: Tone = "run") => {
@@ -541,7 +516,6 @@ export function FocusApp() {
     else if (d) goToDecision(d);
     else if (leadReviews[0]) goToLead(leadReviews[0]);
     else if (planeNeeds[0]) goToBot(planeNeeds[0]);
-    else if (pairAsks.length || taskAsks.length) void window.amo?.openInWorkbench?.({ settings: "remote" });
     else void window.amo?.openInWorkbench?.({ taskId: "" });
   };
   caught.current = () => (demo ? setDemo(null) : openFirst());
@@ -707,25 +681,11 @@ export function FocusApp() {
                 </button>
               </div>
             ))}
-            {pairAsks.map((r) => (
-              <FocusPairRequest key={r.id} link={link} request={r} />
-            ))}
-            {taskAsks.map((r) => (
-              <FocusTaskRequest key={r.id} link={link} request={r} />
-            ))}
             {relays.map((r) => (
               <div key={r.id} className="focus-entry open" data-tone="att" data-testid="focus-relay">
                 <RelayCard link={link} relay={r} tasks={state.tasks} className="focus-detail focus-relay" />
               </div>
             ))}
-            {teamSends.map((s) => {
-              const taskId = state.sessions.find((x) => x.id === s.sessionId)?.taskId;
-              return (
-                <div key={s.id} className="focus-entry open" data-tone="att" data-testid="focus-teamsend">
-                  <TeamSendCard link={link} send={s} from={state.tasks.find((t) => t.id === taskId)?.title || undefined} className="focus-detail focus-teamsend teamsend-card" />
-                </div>
-              );
-            })}
             {plans.map((p) => (
               // Read and changed on the 主控's task page (or its topic's canvas): here only that it waits.
               <div key={p.id} className="focus-entry" data-tone="att" data-testid="focus-plan">

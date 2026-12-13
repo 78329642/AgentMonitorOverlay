@@ -1,3 +1,4 @@
+import { IndependentToolUpdate } from "../settings/ToolUpdate.js";
 import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
 import { DEFAULT_SCRATCHPAD_SHORTCUT, SCRATCHPAD_MAX_PAGES, TODO_KEEP_CHOICES, type TodoView } from "@amo-studio/protocol";
 import { HostApiError, type HostLink, type NotesAbout } from "../host/client.js";
@@ -6,7 +7,7 @@ import { useHostState } from "../host/useHostState.js";
 import { ScratchpadIcon } from "../scratchpad/ScratchpadApp.js";
 import { shortcutFromKey, shortcutLabel } from "../scratchpad/logic.js";
 import { useScratchpad } from "../scratchpad/useScratchpad.js";
-import { openPlatform, todoView } from "../todo/api.js";
+import { importLocalTodos, todoView } from "../todo/api.js";
 import { formatBytes } from "../lib/bytes.js";
 import { notesCall, type NotesInfo } from "./api.js";
 
@@ -111,6 +112,7 @@ function Settings({ link }: { link: HostLink }) {
       <ShortcutSection info={info} busy={busy} onSave={(shortcut) => void patch({ shortcut })} />
       <TodoSection link={link} info={info} busy={busy} onPatch={(body) => void patch(body)} />
       <PagesSection link={link} />
+      <IndependentToolUpdate />
 
       <section className="ns-section" aria-label="界面大小">
         <h2 className="ns-heading">界面大小</h2>
@@ -322,7 +324,7 @@ const KEEP_LABEL = (days: number) => (days ? `${days} 天` : "一直留着");
 function TodoSection({ link, info, busy, onPatch }: { link: HostLink; info: NotesInfo; busy: boolean; onPatch(body: Record<string, unknown>): void }) {
   const s = info.settings;
   const [todo, setTodo] = useState<TodoView | null>(null);
-  const [platformMissing, setPlatformMissing] = useState(false);
+  const [importError, setImportError] = useState("");
   useEffect(() => {
     void todoView(link)
       .then(setTodo)
@@ -332,7 +334,6 @@ function TodoSection({ link, info, busy, onPatch }: { link: HostLink; info: Note
       if (ev.type === "todo.updated" && ev.todo) setTodo(ev.todo);
     });
   }, [link]);
-  const account = todo?.account;
   return (
     <section className="ns-section" aria-label="待办">
       <h2 className="ns-heading">待办</h2>
@@ -340,27 +341,14 @@ function TodoSection({ link, info, busy, onPatch }: { link: HostLink; info: Note
         <input type="checkbox" checked={s.useTodo} disabled={busy} onChange={(e) => onPatch({ useTodo: e.target.checked })} data-testid="ns-use-todo" />
         使用待办
       </label>
-      <p className="ns-hint">{s.useTodo ? "托盘菜单里有「显示待办」。每台设备一张表，另有一张同账号设备共通的表，都存在团队服务器上。" : "关着：托盘里没有「显示待办」，也不连服务器。服务器上的待办不删，再打开时会同步回来。"}</p>
+      <p className="ns-hint">待办和任务绑定只保存在这台电脑上。关闭后已保存的内容仍会保留。</p>
       {s.useTodo && (
         <>
-          <div className="ns-row">
-            <span className="ns-label">账号</span>
-            {account ? (
-              <span className="ns-hint" data-testid="ns-todo-account">
-                {account.name} · {account.server.replace(/^https?:\/\//, "")}（换账号去 AMO 平台）
-              </span>
-            ) : (
-              <>
-                <span className="ns-hint" data-testid="ns-todo-account">
-                  未登录
-                </span>
-                <button type="button" className="link-btn primary" onClick={() => void openPlatform(link).then((ok) => setPlatformMissing(!ok))}>
-                  在 AMO 平台里登录
-                </button>
-              </>
-            )}
-          </div>
-          {platformMissing && <p className="ns-hint">这台电脑上没找到 AMO 平台：先从团队服务器下载安装平台。</p>}
+          {todo?.imports?.map(item => <div key={item.id} className="ns-row">
+            <span className="ns-label">旧待办 · {item.name}</span>
+            <button type="button" className="btn-ghost small" onClick={() => void importLocalTodos(link, item.id).then(next => { setTodo(next); setImportError(""); }, err => setImportError(String(err)))}>导入本机副本</button>
+          </div>)}
+          {importError && <div role="alert" className="form-error">{importError}</div>}
           <div className="ns-row">
             <span className="ns-label">已完成保留</span>
             <div role="radiogroup" aria-label="已完成保留" className="ns-seg">
@@ -371,7 +359,7 @@ function TodoSection({ link, info, busy, onPatch }: { link: HostLink; info: Note
               ))}
             </div>
           </div>
-          <p className="ns-hint">做完超过这么久的自动删掉（所有设备一起）；也可以随时在待办里点「清除已完成」。</p>
+          <p className="ns-hint">本机保留所选期限内的已完成事项。也可以在待办里点「清除已完成」。</p>
         </>
       )}
     </section>

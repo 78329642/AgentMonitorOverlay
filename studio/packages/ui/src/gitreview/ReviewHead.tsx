@@ -1,3 +1,5 @@
+import { IndependentToolUpdate } from "../settings/ToolUpdate.js";
+import { createPortal as renderUpdateDialog } from "react-dom";
 import { GIT_RANGES, type GitChangedFile, type GitCommitChanges, type GitRange, type GitStatus } from "@amo-studio/protocol";
 import type { HostLink } from "../host/client.js";
 import { formatWhen } from "../attach/refs.js";
@@ -29,6 +31,19 @@ const NEXT_THEME: Record<ThemePref, ThemePref> = { light: "dark", dark: "system"
  * 主题 of the AMO Reviewer program alone (2026-10-29, the user: every tool both; it has no settings page): one button
  * going 浅色 → 深色 → 跟随系统; the program sets it for all its windows. In Studio the windows follow Studio's 设置.
  */
+function ReviewerUpdates() {
+  const [open, setOpen] = useState(false);
+  if (inAmo() || !window.amoTool) return null;
+  return <>
+    <button type="button" className="btn-ghost small" onClick={() => setOpen(true)}>版本更新</button>
+    {open && renderUpdateDialog(<dialog className="tool-update-dialog" aria-label="Reviewer 版本更新" onClose={() => setOpen(false)}
+      ref={el => { if (el && !el.open) el.showModal(); }}>
+      <IndependentToolUpdate />
+      <div className="version-flex"><span className="spacer" /><button className="btn-ghost small" onClick={() => setOpen(false)}>关闭</button></div>
+    </dialog>, document.body)}
+  </>;
+}
+
 function ThemeButton() {
   const [theme, setTheme] = useState<ThemePref | null>(null);
   useEffect(() => {
@@ -178,6 +193,7 @@ export function ReviewHead({
           <kbd className="gr-key">R</kbd>
         </button>
       )}
+      <ReviewerUpdates />
       <ThemeButton />
       {titleBar && <WindowControls pin />}
     </header>

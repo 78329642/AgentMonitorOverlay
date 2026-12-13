@@ -1,5 +1,4 @@
-/* 批注小窗 (FloatBox, 2026-10-31 问题 #2): the conversation's bubble and Reviewer's comment boxes; since 2026-11-05 also
-   AMO 中转's note box. Imported by FloatBox.tsx, so whatever uses the box has them (moved out of review.css). */
+/* Saved and in-progress annotations. */
 .float-note { position: absolute; z-index: 16; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; min-width: 240px; padding: 10px; border: 1px solid var(--border-strong); border-radius: calc(var(--r-l) + 2px); background: var(--panel); box-shadow: 0 12px 32px var(--shadow); font-family: var(--font-ui); font-size: var(--fs-sm); line-height: var(--lh); color: var(--text); animation: toast-in 0.12s ease-out; }
 .float-note-head { flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; margin: -4px -4px 0; padding: 2px 4px; border-radius: var(--r-m); cursor: move; user-select: none; touch-action: none; font-size: var(--fs-cap); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .float-note-head:hover { background: var(--chip); }

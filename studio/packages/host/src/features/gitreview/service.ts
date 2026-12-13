@@ -42,7 +42,7 @@ const LINE_TEXT_MAX = 2_000;
  * Git Review (stage 11, S11-D): a project's changes as git sees them (status, changed files of a range, one file's
  * diff), comments on their lines, and sending the comments to a session as one message grouped by file.
  */
-export class GitReviewFeature extends Feature<"projects" | "remote" | "sessions"> {
+export class GitReviewFeature extends Feature<"projects" | "sessions"> {
   private worktree(workspaceId: Id, sessionId?: string | null): string | undefined {
     if (sessionId == null) return undefined;
     const session = this.store.getSession(sessionId);
@@ -165,7 +165,7 @@ export class GitReviewFeature extends Feature<"projects" | "remote" | "sessions"
   async openReview(input: Partial<ReviewOpenRequest>, { background = false } = {}): Promise<ReviewOpenResult> {
     // 远程 Reviewer (2026-11-02): a turn a paired device started shows there — no window here is needed then.
     const asked = typeof input.sessionId === "string" && input.sessionId ? input.sessionId : null;
-    if (!this.host.liveWindows && !this.f.remote.grants.showsElsewhere(asked)) throw new HostError("conflict", "AMO Studio 的窗口没有打开：先启动 AMO Studio，再打开 Review");
+    if (!this.host.liveWindows) throw new HostError("conflict", "AMO Studio 的窗口没有打开：先启动 AMO Studio，再打开 Review");
     const text = (v: unknown, name: string): string | undefined => {
       if (v === undefined || v === null || v === "") return undefined;
       if (typeof v !== "string" || !v.trim() || v.length > 1000 || /[\0\r\n]/.test(v)) throw new HostError("bad_request", `${name} must be a non-empty string without control characters`);
@@ -238,14 +238,10 @@ export class GitReviewFeature extends Feature<"projects" | "remote" | "sessions"
     // A refused request must not leave a newly registered project behind.
     workspace ??= this.store.findWorkspaceByPath(dir);
     if (workspace?.archivedAt) throw new HostError("conflict", "这个项目已归档，请先恢复它");
-    // Where it shows: here, and/or on the paired device whose message started the turn (only the task's own project).
-    const route = this.f.remote.grants.openRoute(sessionId ?? null, workspace?.id ?? null);
-    if (!this.host.liveWindows && !route.to) throw new HostError("conflict", "AMO Studio 的窗口没有打开：先启动 AMO Studio，再打开 Review");
     const workspaceAdded = !workspace;
     workspace ??= this.f.projects.addWorkspace({ path: dir });
     const target: ReviewOpenTarget = { workspaceId: workspace.id, ...resolved, ...(background ? { background } : {}) };
-    this.publish({ type: "review.open", target, at: new Date().toISOString(), ...(route.here === "alsoMine" && route.taskId ? { onlyIfAlsoMine: route.taskId } : {}) });
-    if (sessionId) this.f.remote.grants.pushOpen(route, sessionId, { review: target }, background);
+    this.publish({ type: "review.open", target, at: new Date().toISOString() });
     return { target, workspaceAdded };
   }
 

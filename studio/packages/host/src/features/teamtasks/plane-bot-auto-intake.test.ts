@@ -118,7 +118,8 @@ it("takes matching Gorilla cards once, in Bot creation order, and rereads a skip
     // One card per round, so the shared poller's other passes do not wait behind several Bot starts.
     expect(intake.mock.calls.map(([itemId, input]) => [itemId, input.botId, input.workspaceId])).toEqual([["cd_releasenote", second.id, workspace.id]]);
     await auto.check(now + 500);
-    expect(intake.mock.calls.map(([itemId, input]) => [itemId, input.botId, input.workspaceId])).toEqual([
+    expect(intake.mock.calls.map(([itemId, input]) => [itemId, input.botId, input.workspaceId]),
+      JSON.stringify({ first: auto.status(first.id), second: auto.status(second.id), calls })).toEqual([
       ["cd_releasenote", second.id, workspace.id],
       ["cd_buttonfix", first.id, workspace.id],
     ]);

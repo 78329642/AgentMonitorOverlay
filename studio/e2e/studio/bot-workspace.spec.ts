@@ -269,7 +269,7 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await expect.poll(async () => (await bots())[0]?.preferences?.inactiveDays).toBe(7);
 
     await tabs.getByRole("button", { name: "连接器" }).click();
-    await expect(panel.getByText("Webhook 接单")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "猩球办公设置" })).toBeVisible();
     await tabs.getByRole("button", { name: "文件" }).click();
     const files = panel.getByRole("region", { name: "Bot 文件" });
     await files.getByRole("button", { name: "SOUL.md", exact: true }).click();

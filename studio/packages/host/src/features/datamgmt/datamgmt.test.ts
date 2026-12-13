@@ -197,7 +197,7 @@ describe("archived projects", () => {
     expect(projectWorkspaces(store.listWorkspaces()).map((w) => w.name)).toEqual(["beta"]);
     await expect(host.tasks.createTask({ title: "新", workspaceId: x.alpha.id })).rejects.toMatchObject({ code: "read_only" });
     expect(() => host.projects.addWorkspace({ path: join(root, "alpha") })).toThrow(/已归档的项目/);
-    expect(() => host.projects.archiveWorkspace(host.commonWorkspace().id)).rejects.toMatchObject({ code: "conflict" });
+    await expect(host.projects.archiveWorkspace(host.commonWorkspace().id)).rejects.toMatchObject({ code: "conflict" });
 
     // The topic itself is not archived, so its session comes back; the task archived before stays archived.
     await host.projects.unarchiveWorkspace(x.alpha.id);

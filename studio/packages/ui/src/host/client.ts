@@ -1,5 +1,5 @@
 import type { GorillaCardSelection, HostErrorBody, HostRoute, RouteRequest, RouteResponse, StateSnapshot } from "@amo-studio/protocol";
-import type { PlatformAction, ReleaseCatalog, ReleaseJob, ReleaseLogPart, ReleasePreview, ReleaseRequest, VersionStatus } from "../../../app/src/version-view.js";
+import type { UpdateAction, ReleaseCatalog, ReleaseJob, ReleaseLogPart, ReleasePreview, ReleaseRequest, VersionStatus } from "../../../app/src/version-view.js";
 
 // Typed client for the Host API. The Electron preload provides the Host URL and token (window.amo.host()).
 
@@ -19,7 +19,8 @@ declare global {
       host(): Promise<{ url: string; token: string } | null>;
       versions?: {
         status(): Promise<VersionStatus>;
-        update(install?: PlatformAction): Promise<string>;
+        update(action: UpdateAction): Promise<void>;
+        onChange?(cb: () => void): () => void;
         catalog(): Promise<ReleaseCatalog>;
         history(): Promise<ReleaseJob[]>;
         log(id: string, offset: number): Promise<ReleaseLogPart>;
@@ -55,7 +56,6 @@ declare global {
         onCardError(cb: (id: string, error: string) => void): () => void;
         assignCard(itemId: string, robotId: string): Promise<void>;
       };
-      saveTeamTaskAttachment?(ticketId: string, fileId: string, name: string, board?: boolean, taskId?: string): Promise<boolean>;
       /** The workbench window's icon (taskbar): one of 「AMO 娘」's faces by file name (focus/mascot.ts), or null for the app's. */
       setAppIcon?(face: string | null): void;
       /** Pending items, independent of whether the Focus window is open. */
@@ -104,10 +104,7 @@ declare global {
       /** From Focus: show a task (and session) in the workbench. */
       /** A task (and session); without a task (a topic session) the workbench shows the board; `topicId`: that topic's
        * canvas (画布审阅, 2026-10-27), opening the question `calloutId`. */
-      openInWorkbench?(target: { taskId?: string; sessionId?: string; show?: boolean; passage?: Passage; topicId?: string; calloutId?: string; /** 设置 on this page (远程, 2026-10-29). */ settings?: "remote" }): Promise<void>;
-      /** 在中转里打开 (2026-11-05): an AMO 中转 client Studio can find; showing a thread in it (false: none found). */
-      relayAvailable?(): Promise<boolean>;
-      openInRelay?(threadId: string): Promise<boolean>;
+      openInWorkbench?(target: { taskId?: string; sessionId?: string; show?: boolean; passage?: Passage; topicId?: string; calloutId?: string }): Promise<void>;
       /** 画布小窗 (2026-10-27): a topic's canvas in the small window on top. */
       openCanvasMini?(target: { topicId?: string }): Promise<void>;
       /** In the 画布小窗: keep it on top of other windows (or not); without a value, whether it is. */
@@ -124,7 +121,7 @@ declare global {
         onTop?(on?: boolean): Promise<boolean>;
       };
       /** Workbench: Focus asked to show a task. */
-      onNavigate?(cb: (target: { taskId: string; sessionId?: string; passage?: Passage; topicId?: string; calloutId?: string; settings?: "remote" }) => void): () => void;
+      onNavigate?(cb: (target: { taskId: string; sessionId?: string; passage?: Passage; topicId?: string; calloutId?: string }) => void): () => void;
       onHostRestarted?(cb: () => void): () => void;
       /** The 便签 program's windows (packages/notes, 2026-10-23); absent inside Studio. */
       notes?: {

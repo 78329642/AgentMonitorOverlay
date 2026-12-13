@@ -3,9 +3,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { githubRelease, githubReleases, githubTag, originRepository, releaseVersion } from "../packages/account/src/github-releases.ts";
+import { githubRelease, githubReleases, githubTag, originRepository, releaseVersion } from "../packages/updates/src/github-releases.ts";
 import { TOOLS, studio } from "./amo-tools.mjs";
-import { buildManifest, builtFor, builtVersion } from "./platform-publish.mjs";
+import { buildManifest, builtFor, builtVersion } from "./release-manifest.mjs";
 
 const git = (...args) => execFileSync("git", args, { cwd: dirname(studio), encoding: "utf8", windowsHide: true,
   ...(args[0] === "rev-list" ? { env: { ...process.env, GIT_NO_LAZY_FETCH: "1" }, stdio: "pipe" } : {}) }).trim();
@@ -38,17 +38,19 @@ function github(args, input) {
 }
 
 export async function githubAssets(id, version, notes, dir, output, repository) {
-  if (builtFor(dir)?.mode !== "platform" || builtVersion(dir) !== version) throw new Error("平台包的构建模式或版本号与发布目标不符。");
-  // A fork's installed platform must keep reading its own releases. Stamp before hashing and zipping.
+  if (builtFor(dir)?.mode !== "standalone" || builtVersion(dir) !== version) throw new Error("独立包的构建模式或版本号与发布目标不符。");
+  // A fork's installed tool must keep reading its own releases. Stamp before hashing and zipping.
   const file = join(dir, "resources", "app", "package.json");
   const pkg = JSON.parse(readFileSync(file, "utf8"));
   pkg.amoBuild.githubRepo = repository;
+  pkg.amoBuild.tool = id;
   writeFileSync(file, JSON.stringify(pkg, null, 2));
   const tag = githubTag(id, version);
   const { manifest } = await buildManifest(id, dir, { version, notes });
-  const json = join(output, `${tag}.json`);
-  const zip = join(output, `${tag}-win.zip`);
+  const json = join(output, `${tag}-standalone.json`);
+  const zip = join(output, `${tag}-standalone-win.zip`);
   writeFileSync(json, JSON.stringify(manifest));
+  writeFileSync(join(dir, "amo-version.json"), JSON.stringify(manifest));
   execFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-a", "-cf", zip, "-C", dirname(dir), basename(dir)], { windowsHide: true });
   return [zip, json];
 }
@@ -69,13 +71,13 @@ async function build({ id, version, sha, notes, output, run, tests, repository, 
   writeFileSync(pkg, JSON.stringify({ ...packageJson, version }, null, 2));
   await tests(cwd, stage);
   stage("package");
-  run("npm", ["run", "package:platform", "--", "--only", id], { cwd });
-  return githubAssets(id, version, notes, join(cwd, "release", "platform", TOOLS[id].name), output, repository);
+  run("npm", ["run", "package:standalone", "--", "--only", id], { cwd });
+  return githubAssets(id, version, notes, join(cwd, "release", "standalone", TOOLS[id].name), output, repository);
 }
 
 export async function githubPublish({ id, version, sha, promote, notes = "", dryRun = false, run, tests, expectedRepo, stage = () => {} }, deps = {}) {
   stage("verify");
-  if (!Object.hasOwn(TOOLS, id) || !TOOLS[id].platform || !releaseVersion(version)) throw new Error("请指定 AMO 工具和 X.Y.Z 版本号。");
+  if (!Object.hasOwn(TOOLS, id) || !releaseVersion(version)) throw new Error("请指定 AMO 工具和 X.Y.Z 版本号。");
   if (notes.length > 4000) throw new Error("公开说明最多 4000 字。");
   const gh = deps.github ?? github;
   const local = deps.git ?? git;

@@ -1,6 +1,6 @@
 # iOS 版 AMO Studio：方案
 
-> 状态：进行中。第 0–2c 步做完；2d 在打包机的模拟器里能启动（只看了登录页）；签名和导出 ipa 11-03 在普通 SSH 下跑通。**等 App Store Connect API Key**（打包机 `~/.amo-ios/config` 两个 ID 空着、没有 .p8），之后 validate、问过用户再第一次上传 TestFlight，再在真机上走一遍、外网实测。打包机上 LaunchAgent 的残留还等用户点头删。还没发过版（`Version.xcconfig` 是 0.0.0，没有 `ios-v*` tag）。逐步的验证记录 2026-11-06 删掉了，原文见 git 历史（提交 f46907f2 之前的版本）。
+> 状态　已下线，仅记录当时的技术选择。旧账号和设备服务已退出当前工程。未来接入见 [独立手机端](later/mobile-client.md)。
 
 目标：AMO Studio 手机端的 iOS 版，用 TestFlight 内部测试装到我们自己的设备上，**不上架 App Store**。功能范围跟 Android 版一样（`plans/done/android-studio.md`、`plans/done/android-mobile-redesign.md`、`mobile/README.md`）：登录，通过中转的 devices 协议和 Host 的 `rt.*` 命令连上电脑，查看和操作任务与会话（对话、审批、提问、停止、文件）。没有通知，也不在后台常驻。以后要一直更新，所以打包上传要有一套**从头到尾不用 AI 介入**的脚本流程（见「发布流程」）。
 

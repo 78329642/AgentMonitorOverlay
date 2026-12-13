@@ -26,7 +26,7 @@ const GRAPH: Record<string, string[]> = {
   duty: ["sessions", "tasks"],
   bots: ["duty", "sessions", "tasks"],
   botleads: ["bots", "canvas", "sessions", "taskplans", "tasks", "topics"],
-  gitreview: ["projects", "remote", "sessions"],
+  gitreview: ["projects", "sessions"],
   gorilla: ["botleads", "bots", "datamgmt", "tasks", "topics"],
   guide: ["botleads", "config", "teamtasks"],
   marks: ["openin"],
@@ -34,16 +34,13 @@ const GRAPH: Record<string, string[]> = {
   planning: ["canvas", "tasks"],
   projects: ["tasks"],
   relays: ["collab", "sessions", "sharedcontext", "taskplans", "tasks"],
-  remote: ["attachments", "channels", "chatfiles", "gitreview", "openin", "prompttemplates", "sessions", "tasks", "viewpacks"],
   review: ["sessions"],
   scratchpad: ["attachments"],
-  sessions: ["attachments", "collab", "config", "remote", "review", "sharedcontext", "tasks"],
+  sessions: ["attachments", "collab", "config", "review", "sharedcontext", "tasks"],
   taskplans: ["canvas", "collab", "orchestration", "sessions", "sharedcontext", "tasks", "topics"],
-  tasks: ["canvas", "config", "mcp", "remote", "sessions"],
-  teamrelay: ["config", "sessions"],
+  tasks: ["canvas", "config", "mcp", "sessions"],
   teamtasks: ["attachments", "botleads", "bots", "gorilla", "orchestration", "sessions", "tasks", "topicdocs", "topics"],
   topics: ["tasks"],
-  viewpacks: ["remote"],
   worktrees: ["taskplans", "tasks", "teamtasks"],
 };
 
@@ -51,11 +48,8 @@ const GRAPH: Record<string, string[]> = {
  * Known cycles, to be untangled (已知、待拆): each group is features that reach each other. The pairs in it, 2026-11-06:
  * tasks ⇄ sessions (a task starts sessions; a session starts tasks' sessions and reads their setups), sessions ⇄ collab
  * (mail goes into the inbox; reports go out as mail), sessions ⇄ review (sent annotations; quoted ones in a message),
- * sessions ⇄ remote, tasks ⇄ remote (copies' sessions and renames go to A; A starts sessions of granted tasks),
- * gitreview ⇄ remote and viewpacks ⇄ remote (opened on the paired device; A reads them for B); and through them
- * projects (archiving a project archives its tasks; opening a Review of a folder adds it as a project).
  */
-const KNOWN_CYCLES: string[][] = [["collab", "gitreview", "projects", "remote", "review", "sessions", "tasks", "viewpacks"]];
+const KNOWN_CYCLES: string[][] = [["collab", "review", "sessions", "tasks"]];
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -205,7 +199,7 @@ describe("feature dependencies", () => {
     const gone = Object.entries(GRAPH).flatMap(([from, tos]) => tos.filter((to) => !plain.get(from)?.has(to)).map((to) => `${from} → ${to}`));
     expect(
       added,
-      `有新的 feature 依赖。确认该有，就把它加进 GRAPH；如果它让两个 feature 互相用到（下一条测试会说），先想办法不要它：把公共的判断挪进 core/（像 core/role.ts、core/shared.ts 的 sessionMoving），或者在 src/service.ts 里用回调接起来（像 duty.registerCheck(issues.dutyCheck())）${HOW}`,
+      `有新的 feature 依赖。确认该有，就把它加进 GRAPH；如果它让两个 feature 互相用到（下一条测试会说），先想办法不要它：把公共的判断挪进 core/（像 core/role.ts、core/shared.ts 的 sessionMoving），或者在 src/service.ts 里用回调接起来（像 this.tasks.latestDelivery）${HOW}`,
     ).toEqual([]);
     expect(gone, `这些依赖已经没了，把它们从 GRAPH 里删掉${HOW}`).toEqual([]);
   });

@@ -1,6 +1,5 @@
 // The icons the programs ship. Uses the installed Edge through Playwright; run after changing a source:
 //   node scripts/make-icons.mjs          every program's icon, and 「AMO 娘」's
-//   node scripts/make-icons.mjs --relay  only AMO 中转's (its shell is released on its own)
 // - Each tool's own icon (2026-10-28, the user's pick 方向一「取景框」): design/icon/tools/<tool>.svg is the full drawing,
 //   used from 32 px up; <tool>-small.svg is the 16–24 px cut (heavier corners at the edge, a bigger tile). Per tool:
 //   - Studio: the UI's icon.svg (ui/public: favicon, Focus, the running mark in the conversation), the window icon
@@ -8,9 +7,6 @@
 //     design/icon/viewfinder-512.png (an e2e test picture).
 //   - Reviewer: reviewer/assets/icon.png (its windows when it runs on its own) and icon.ico (its exe).
 //   - 便签: notes/assets/icon.png and icon-16…64.png (window, tray, and package-portable.mjs builds its exe icon from them).
-//   - 平台: platform/assets/icon.png, icon-16…32.png (tray) and icon.ico.
-//   - 中转: relay-app/assets (window PNG, tray icon-16…32.png, exe ICO, the loader's SVG) and relay-ui/src/icon.svg;
-//     its tray PNGs also as platform/assets/relay-16…32.png (the platform's tray shows 中转's icon while something waits).
 //   ICO files carry 16–256 px, the small cut up to 24 px.
 // - 「AMO 娘」 (2026-10-26, used while she is the 桌宠): the blue mascot's ready-made icon (design/icon/mascot-blue/icon)
 //   and her six faces (design/icon/mascot-blue/0N-*.png) cropped square to what is drawn, for the UI (ui/public/mascot)
@@ -21,7 +17,6 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const studio = join(dirname(fileURLToPath(import.meta.url)), "..");
-const relayOnly = process.argv.includes("--relay");
 const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 const SMALL_UP_TO = 24;
 const TRAY_SIZES = [16, 20, 24, 32];
@@ -76,21 +71,6 @@ async function trayPngs(t, dir) {
   for (const size of TRAY_SIZES) writeFileSync(join(dir, `icon-${size}.png`), await t.png(size));
 }
 
-// AMO 中转.
-const relay = tool("relay");
-const relayAssets = assets("relay-app");
-writeFileSync(join(relayAssets, "icon.png"), await relay.png(256));
-writeFileSync(join(relayAssets, "icon.ico"), await ico(relay));
-await trayPngs(relay, relayAssets);
-// The platform's tray turns into 中转's icon while something waits there (2026-10-29, relay-attention.ts): its own copy.
-for (const size of TRAY_SIZES) copyFileSync(join(relayAssets, `icon-${size}.png`), join(assets("platform"), `relay-${size}.png`));
-copyFileSync(relay.svgPath, join(studio, "packages", "relay-ui", "src", "icon.svg"));
-copyFileSync(relay.svgPath, join(relayAssets, "icon.svg"));
-if (relayOnly) {
-  await browser.close();
-  console.log(`AMO 中转 icons written: ${ICO_SIZES.join(", ")} px`);
-  process.exit(0);
-}
 
 // AMO Studio.
 const studioIcon = tool("studio");
@@ -112,11 +92,6 @@ const notes = tool("notes");
 writeFileSync(join(assets("notes"), "icon.png"), await notes.png(256));
 for (const size of [16, 20, 24, 32, 48, 64]) writeFileSync(join(assets("notes"), `icon-${size}.png`), await notes.png(size));
 
-// AMO 平台.
-const platform = tool("platform");
-writeFileSync(join(assets("platform"), "icon.png"), await platform.png(256));
-writeFileSync(join(assets("platform"), "icon.ico"), await ico(platform));
-await trayPngs(platform, assets("platform"));
 
 // 「AMO 娘」.
 const mascot = join(studio, "design", "icon", "mascot-blue");
@@ -178,4 +153,4 @@ for (const file of faces) {
   for (const dir of [uiMascot, appMascot]) writeFileSync(join(dir, file), face);
 }
 await browser.close();
-console.log(`icons written for Studio, Reviewer, 便签, 平台, 中转 (${ICO_SIZES.join(", ")} px; 16–24 px from the small cut); 「AMO 娘」 icon and ${faces.length} faces`);
+console.log(`icons written for Studio, Reviewer, 便签 (${ICO_SIZES.join(", ")} px; 16–24 px from the small cut); 「AMO 娘」 icon and ${faces.length} faces`);

@@ -31,6 +31,7 @@ test("Focus lists a canvas question and opens it in the workbench; the 画布小
 
   // Focus: the question, under its topic.
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   const ask = focus.getByTestId("focus-canvas-ask");

@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { originRepository } from "@amo-studio/account";
+import { originRepository } from "@amo-studio/updates";
 import { removeTempDir } from "@amo-studio/testkit";
-import { pendingUpdates, platformLaunch, readUpdates } from "./tool-versions.js";
+import { pendingUpdates } from "./tool-versions.js";
 import { checkRelease, releasePlan, VersionJobs } from "./version-jobs.js";
 import { ReleaseLogs } from "./release-log.js";
 import type { ReleaseCatalog, VersionView } from "./version-view.js";
@@ -14,34 +14,15 @@ afterEach(() => { if (root) removeTempDir(root); root = ""; });
 const temp = () => root = mkdtempSync(join(tmpdir(), "amo-studio-test-versions-"));
 
 describe("工具版本", () => {
-  it("ignores missing or bad snapshots and finds the platform before and after self-update", () => {
-    const env = { AMO_HOME: temp() };
-    expect(readUpdates(env)).toBeNull();
-    writeFileSync(join(root, "updates.json"), JSON.stringify({ state: "online", channel: "stable", checkedAt: 1, tools: [null] }));
-    expect(readUpdates(env)).toBeNull();
-    expect(platformLaunch(env, null)).toBeNull();
-    const file = join(root, "AMO Platform.exe");
-    writeFileSync(file, "");
-    writeFileSync(join(root, "platform.json"), JSON.stringify({ root }));
-    expect(platformLaunch(env, null)).toMatchObject({ file, args: ["--hidden", expect.stringMatching(/^--amo-check=/)] });
-    writeFileSync(join(root, "platform.json"), "{}");
-    writeFileSync(join(root, "programs.json"), JSON.stringify({ tools: { platform: { dir: root, exe: "AMO Platform.exe" } } }));
-    expect(platformLaunch(env, null)?.file).toBe(file);
-    expect(() => platformLaunch(env, null, { id: "--hidden", version: "0.9.47" })).toThrow();
-  });
-
-  it("only offers newer versions for installed tools and a standalone Studio, and suppresses offline notices", () => {
-    const view: VersionView = { mode: "portable", version: "0.9.9", bundled: [], platformFound: true, job: null, updates: {
-      state: "online", checkedAt: 23, channel: "stable", tools: [
-        { id: "studio", name: "Studio", installed: null, available: "0.9.10", standing: "not-installed", notes: null },
-        { id: "notes", name: "Notes", installed: null, available: "0.9.10", standing: "not-installed", notes: null },
-        { id: "platform", name: "Platform", installed: "1.1.0", available: "1.1.0", standing: "restart", notes: null },
-        { id: "reviewer", name: "Reviewer", installed: "1.0.0", available: "1.0.1", standing: "update", notes: null },
-      ],
+  it("shows one notice for a newer Studio and clears it after installation or on failure", () => {
+    const view: VersionView = { mode: "standalone", version: "0.9.9", bundled: [], job: null, updates: {
+      id: "studio", repository: "test/repo", channel: "test", state: "online", checkedAt: 1, installed: "0.9.9", available: "0.9.10",
+      notes: "", error: null, progress: null, rollback: null, restart: false,
     } };
-    expect(pendingUpdates(view).map((t) => t.id)).toEqual(["studio", "reviewer"]);
-    view.version = "0.9.11";
-    expect(pendingUpdates(view).map((t) => t.id)).toEqual(["reviewer"]);
+    expect(pendingUpdates(view)).toEqual([{ id: "studio", name: "AMO Studio", installed: "0.9.9", available: "0.9.10" }]);
+    view.updates!.restart = true;
+    expect(pendingUpdates(view)).toEqual([]);
+    view.updates!.restart = false;
     view.updates!.state = "offline";
     expect(pendingUpdates(view)).toEqual([]);
   });
@@ -49,7 +30,6 @@ describe("工具版本", () => {
 
 const catalog: ReleaseCatalog = { branch: "Lin/BaseBranch", commit: "a".repeat(40), ahead: 0, changes: 0, repository: "mrLeelin/AgentMonitorOverlay", tools: [
   { id: "studio", name: "Studio", version: "0.9.46", portable: true },
-  { id: "relay", name: "中转", version: "0.9.1", portable: false },
 ] };
 const zip = { tool: "studio", action: "zip", version: "0.9.47" } as const;
 

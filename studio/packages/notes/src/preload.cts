@@ -2,6 +2,16 @@
 // what the scratchpad window needs (host, copyText, scratchpad), so that window runs unchanged; `notes` is its own.
 import electron = require("electron");
 
+electron.contextBridge.exposeInMainWorld("amoTool", {
+  status: () => electron.ipcRenderer.invoke("amo:tool-status"),
+  update: (action: unknown) => electron.ipcRenderer.invoke("amo:tool-update", action),
+  onChange: (callback: () => void) => {
+    const listener = () => callback();
+    electron.ipcRenderer.on("amo:tool-changed", listener);
+    return () => electron.ipcRenderer.removeListener("amo:tool-changed", listener);
+  },
+});
+
 electron.contextBridge.exposeInMainWorld("amo", {
   host: (): Promise<{ url: string; token: string } | null> => electron.ipcRenderer.invoke("amo:host"),
   copyText: (text: string): Promise<void> => electron.ipcRenderer.invoke("amo:copy", text),

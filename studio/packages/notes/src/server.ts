@@ -23,11 +23,9 @@ export interface NotesShell {
   applyLook(): void;
   openPath(path: string): Promise<void>;
   /** 待办 (2026-11-01): its copy and sync (todo.ts), its window, and 使用待办 turned on or off. */
-  todo: { view(): TodoView; change(ops: TodoOp[]): TodoView; sync(): Promise<void>; link(id: string, link: TodoLink | null): TodoView; notify(): void };
+  todo: { view(): TodoView; change(ops: TodoOp[]): TodoView; importCopy(id: string): TodoView; link(id: string, link: TodoLink | null): TodoView; notify(): void };
   showTodo(): void;
   applyTodo(): void;
-  /** 在 AMO 平台里登录: opens the platform (programs.json); false when it is not installed. */
-  openPlatform(): boolean;
 }
 
 export interface NotesServer {
@@ -217,18 +215,17 @@ export function startNotesServer(o: { store: NotesStore; shell: NotesShell; uiDi
       shell.openSettings();
       return send(res, 200, {});
     }
-    // 待办 (2026-11-01): the copy with what is not sent yet, a change, a sync now, its window, the platform to log in.
     if (m === "GET" && p === "/api/todo") return send(res, 200, shell.todo.view());
     if (m === "POST" && p === "/api/todo/ops") {
       const body = await json(req);
       if (!Array.isArray(body.ops) || !body.ops.length) throw new NotesError("bad_request", "ops must be a list of changes");
       if (!store.settings().useTodo) throw new NotesError("conflict", "待办已关闭");
-      if (!shell.todo.view().account) throw new NotesError("conflict", "没有登录，待办用不了");
       return send(res, 200, shell.todo.change(body.ops as TodoOp[]));
     }
-    if (m === "POST" && p === "/api/todo/sync") {
-      void shell.todo.sync();
-      return send(res, 200, shell.todo.view());
+    if (m === "POST" && p === "/api/todo/import") {
+      const body = await json(req);
+      if (typeof body.id !== "string") throw new NotesError("bad_request", "缺少待办来源。");
+      return send(res, 200, shell.todo.importCopy(body.id));
     }
     // Bound to a Studio task (问题 #10): Studio binds and unbinds (and marks it gone, renamed); the tag asks Studio to open it.
     if (m === "POST" && p === "/api/todo/link") {
@@ -255,7 +252,6 @@ export function startNotesServer(o: { store: NotesStore; shell: NotesShell; uiDi
       shell.showTodo();
       return send(res, 200, {});
     }
-    if (m === "POST" && p === "/api/notes/open-platform") return send(res, 200, { opened: shell.openPlatform() });
     if (m === "POST" && p === "/api/notes/import") {
       const body = await json(req);
       const result = store.importFromStudio(body as never);

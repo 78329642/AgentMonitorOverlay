@@ -21,7 +21,7 @@ function start() {
   const store = new Store(join(root, "studio.db"));
   const servers = new FakeServers(profiles);
   const host = new HostService(store, new CodexRuntime({ store, servers, profiles }), profiles, { commonDir: join(root, "common") });
-  cleanup.push(async () => { host.duty.stop(); host.bots.webhooks.stop(); host.teamLink.stop(); await servers.close(); store.close(); await removeTempDir(root); });
+  cleanup.push(async () => { host.duty.stop(); await servers.close(); store.close(); await removeTempDir(root); });
   const project = (name: string) => {
     const path = join(root, name);
     mkdirSync(path, { recursive: true });

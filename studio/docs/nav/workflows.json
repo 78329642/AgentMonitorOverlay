@@ -10,7 +10,6 @@
       "steps": [
         "在 protocol 里这个主题自己的文件声明：`\"POST /api/xxx/:id\": { req: …; res: … }` 加进它的 XxxRoutes（如 duty.ts 的 DutyRoutes）；没有主题文件的公共路由加进 api.ts 的 HostRoutes。新的主题文件要在 api.ts 里让 HostRoutes extends 它。不要在 api.ts 末尾再追加 `interface HostRoutes {…}`。",
         "在 feature 的 routes.ts 里 `route(\"POST /api/xxx/:id\", (ctx) => …)`：ctx.params 按路径有类型，返回值要合声明的 res（文件用 FileReply，带状态码用 JsonReply）；请求体是 unknown，自己用 obj / str 检查。业务逻辑写在 service.ts。",
-        "是 /api/tasks/:id… 或 /api/sessions/:id… 的写操作、远程副本也要能用：第三个参数写 remoteCopy: \"forward\"（转给任务所在的电脑）或 \"local\"；不写的副本会被 RemoteFeature.guardRoute 拒绝。remote-tasks.test.ts 里有一条列出所有带 remoteCopy 的路由，要跟着改。",
         "新 feature 才需要在 features/index.ts 的 FEATURES 加一行（见 host.structure）。",
         "界面里 `call(link, \"POST /api/xxx/:id\", …)` 直接按键有类型。给 agent 用的是 MCP 工具，不是路由（见 workflow.newMcpTool）。"
       ],
@@ -19,12 +18,10 @@
         { "label": "主题自己的路由声明（例）", "path": "studio/packages/protocol/src/duty.ts", "anchor": "DutyRoutes" },
         { "label": "route()", "path": "studio/packages/host/src/http/route.ts", "anchor": "export function route" },
         { "label": "注册（例）", "path": "studio/packages/host/src/features/duty/routes.ts", "anchor": "export function dutyRoutes" },
-        { "label": "远程副本的守卫", "path": "studio/packages/host/src/features/remote/service.ts", "anchor": "guardRoute(" },
-        { "label": "remoteCopy 清单测试", "path": "studio/packages/host/src/features/remote/remote-tasks.test.ts", "anchor": "what a remote copy takes of this computer's API" },
         { "label": "服务器收集路由", "path": "studio/packages/host/src/http/server.ts", "anchor": "FEATURES" },
         { "label": "界面调用", "path": "studio/packages/ui/src/host/client.ts" }
       ],
-      "related": ["host.structure", "studio.remote", "ui.shell"],
+      "related": ["host.structure", "studio.archivedCopies", "ui.shell"],
       "next": ["studio/plans/host-structure.md"]
     },
     {
@@ -36,8 +33,7 @@
       "steps": [
         "在 feature 的 mcp.ts 里加一项（写法看 tool-kit.ts 的 AmoTool、json / answer / fail / write）。",
         "feature 还没有 tools 的，在 features/index.ts 的 FEATURES 那一行加 tools。",
-        "工具说明是给模型读的：写清什么时候用、参数、谁要批准；必要时同步 amo_guide 的说明（features/guide/guide.ts）。",
-        "远程副本上不能用的工具要挡住（mcp/tools.ts 的 remoteCopyNamed 一带）。"
+        "工具说明是给模型读的：写清什么时候用、参数、谁要批准；必要时同步 amo_guide 的说明（features/guide/guide.ts）。"
       ],
       "anchors": [
         { "label": "工具写法", "path": "studio/packages/host/src/mcp/tool-kit.ts", "anchor": "export interface AmoTool" },
@@ -49,81 +45,29 @@
       "next": ["studio/packages/host/src/mcp/amo-mcp.test.ts"]
     },
     {
-      "id": "flow.remoteUsage",
-      "label": "被控端额度从 A 推到 B",
-      "aliases": ["远程额度", "被控端额度", "RemoteUsageSender", "RemoteUsageCopies", "usagePollMs", "usage-share", "让它看我的模型额度"],
-      "category": "flow",
-      "purpose": "远程任务页上显示被控端（A）的模型额度：A 只读本机已缓存的额度，定时比较、变了才经设备通道推给 B；B 收下存在内存里，远程状态带出给界面。",
-      "steps": [
-        "A：RemoteUsageSender 定时（POLL_MS）tick，按 sharesUsage 决定哪些设备能看（别的账号要在远程对话框勾选，kv remote.usageShare），读 runtime.cachedUsage / channels.cachedBalance，变了才经 DeviceLink 发一条 push（type usage）。",
-        "B 要列表或任务时 RemoteFeature 调 again()，SOON_MS 后补发一次。",
-        "B：RemoteFeature 把 push 交给 RemoteUsageCopies.receive（存在内存），远程状态的 usage 带给界面，任务页的 RemoteBanner 显示。",
-        "改推送频率：usage.ts 的 POLL_MS（RemoteFeature 的 usagePollMs 选项可覆盖）和 SOON_MS。额度本身多久刷新看 studio.channels，不在这里。"
-      ],
-      "anchors": [
-        { "label": "发送和接收", "path": "studio/packages/host/src/features/remote/usage.ts", "anchor": "const POLL_MS" },
-        { "label": "A 侧", "path": "studio/packages/host/src/features/remote/usage.ts", "anchor": "export class RemoteUsageSender" },
-        { "label": "B 侧", "path": "studio/packages/host/src/features/remote/usage.ts", "anchor": "export class RemoteUsageCopies" },
-        { "label": "接线", "path": "studio/packages/host/src/features/remote/service.ts", "anchor": "usagePollMs" },
-        { "label": "协议", "path": "studio/packages/protocol/src/remote.ts", "anchor": "usage-share" },
-        { "label": "任务页远程那一行", "path": "studio/packages/ui/src/task/RemoteBanner.tsx", "anchor": "export function remoteQuota" }
-      ],
-      "related": ["studio.remote", "studio.channels"],
-      "next": ["studio/packages/host/src/features/remote/remote-usage.test.ts", "studio/plans/done/remote-session.md"]
-    },
-    {
-      "id": "flow.platformChangelog",
-      "label": "平台的「更新记录」从哪来",
-      "aliases": ["更新记录", "changelog", "history", "ChangelogPage", "historyFor", "changelogHistory"],
-      "category": "flow",
-      "purpose": "平台卡片和「设置 → 平台更新」里的更新记录：发布时把这个工具 CHANGELOG.md 里到这一版为止已发布的各节写进这一版清单的 history，平台从通道清单和本机装过的版本记录里合并出来显示。没有另放 changelog 文件，中转服务不用改。",
-      "steps": [
-        "写：改动说明进各包 CHANGELOG.md 的「## 下一版」；`npm run release` 发布时把它改成 `## <版本>（日期）`。",
-        "生成：relay-mac.mjs publish → amo-tools.mjs 的 changelogHistory（releasedSections 切节）→ platform-publish.mjs 的 historyFor → buildManifest 写进这一版清单的 history。",
-        "服务：中转服务给的 summary（relay platform.ts manifestServed）原样带出 history。",
-        "读：平台 manifest.ts 的 checkHistory，Platform.changelog(tool) 合并通道版本和本机装过的版本记录，旧清单退回各版本的 notes；界面 ChangelogPage。"
-      ],
-      "anchors": [
-        { "label": "切 CHANGELOG", "path": "studio/scripts/amo-tools.mjs", "anchor": "export function releasedSections" },
-        { "label": "读一个工具的历史", "path": "studio/scripts/amo-tools.mjs", "anchor": "export function changelogHistory" },
-        { "label": "发布时带上", "path": "studio/scripts/relay-mac.mjs", "anchor": "history: changelogHistory(id)" },
-        { "label": "截到这一版", "path": "studio/scripts/platform-publish.mjs", "anchor": "export function historyFor" },
-        { "label": "写进清单", "path": "studio/scripts/platform-publish.mjs", "anchor": "export async function buildManifest" },
-        { "label": "服务器给的 summary", "path": "studio/packages/relay/src/platform.ts", "anchor": "manifestServed" },
-        { "label": "平台读", "path": "studio/packages/platform/src/manifest.ts", "anchor": "export function checkHistory" },
-        { "label": "平台合并", "path": "studio/packages/platform/src/platform.ts", "anchor": "async changelog(tool: string)" },
-        { "label": "界面", "path": "studio/packages/ui/src/platform/ChangelogPage.tsx", "anchor": "export function ChangelogPage" }
-      ],
-      "related": ["infra.release", "tool.platform"],
-      "next": ["studio/scripts/platform-publish.test.mjs", "studio/plans/release.md"]
-    },
-    {
       "id": "infra.release",
-      "label": "发布：npm run release",
-      "aliases": ["发布", "release", "测试通道", "正式通道", "promote", "自动打包", "land", "下一版", "CHANGELOG", "tag", "relay-mac", "platform-prune"],
+      "label": "从已推送的提交公开发布 GitHub 版本",
+      "aliases": ["打版本", "GitHub 发布", "测试版", "正式版", "npm run release"],
       "category": "infra",
-      "purpose": "发布统一走 npm run release。Studio 默认用 github / github-promote 从当前分支已推送的提交发布到公开 GitHub Releases。原团队服务器流程仅从 master 发版，status / due / <工具…> / auto / relay-service / ios / promote 用法见 release.mjs。工具 id 和包的对应在 amo-tools.mjs。",
+      "purpose": "源码版页内两次确认，在隔离目录校验和打包已推送提交，测试版验收后可转正式版。",
       "steps": [
-        "GitHub 的公开说明在发布表单填写。旧团队流程将改动说明写进各包 CHANGELOG.md「## 下一版」，没写的不发。",
-        "主工作区有没提交的改动时到值守目录发。中转服务只用 `release -- relay-service` 部署（先问用户）。",
-        "旧团队服务器发布后自动删旧版本（留最新 3 个和两个通道指着的）。GitHub 保留旧版。"
+        "核对 GitHub origin、分支、提交和账号权限。",
+        "测试和构建后上传独立 ZIP 与清单。"
       ],
       "anchors": [
-        { "label": "入口和用法", "path": "studio/scripts/release.mjs", "anchor": "case \"auto\"" },
-        { "label": "工具清单", "path": "studio/scripts/amo-tools.mjs", "anchor": "export const TOOLS" },
-        { "label": "上传和通道", "path": "studio/scripts/relay-mac.mjs" },
-        { "label": "发布到平台", "path": "studio/scripts/platform-publish.mjs", "anchor": "export async function publish" },
-        { "label": "中转服务打包", "path": "studio/scripts/relay-release.mjs" }
+        { "label": "发布入口", "path": "studio/scripts/release.mjs", "anchor": "async function tests" },
+        { "label": "打包与分发", "path": "studio/scripts/github-release.mjs", "anchor": "export async function githubPublish" },
+        { "label": "文件清单", "path": "studio/scripts/release-manifest.mjs", "anchor": "export async function buildManifest" }
       ],
-      "related": ["flow.platformChangelog", "app.toolVersions", "infra.packaging", "studio.duty", "tool.issues"],
-      "next": ["studio/plans/release.md", "studio/packages/relay/README.md"]
+      "related": ["infra.packaging", "app.toolVersions", "tool.updates"],
+      "next": ["studio/plans/release.md"]
     },
     {
       "id": "infra.packaging",
-      "label": "打包：portable 包和平台包",
+      "label": "独立版和便携 ZIP 打包",
       "aliases": ["打包", "package-portable", "portable", "瘦身", "check-package", "smoke"],
       "category": "infra",
-      "purpose": "把工具打成程序文件夹（Studio 里带便签和 Reviewer 的窗口）：package-portable.mjs；check-package 查包里缺的依赖，smoke-portable 解压后冒烟。数据不放在程序文件夹里（AGENTS.md 架构约束第 2 条）。",
+      "purpose": "构建 Studio、Reviewer、便签。独立包包含应用自身的更新模块，数据和程序分开存放。",
       "anchors": [
         { "label": "打包", "path": "studio/scripts/package-portable.mjs" },
         { "label": "查缺的依赖", "path": "studio/scripts/check-package.mjs", "anchor": "export function checkPackage" },
@@ -138,7 +82,7 @@
       "label": "测试：e2e、假服务器和 mock 模型",
       "aliases": ["e2e", "Playwright", "testkit", "mock", "假服务器", "launchStudio", "截图", "vitest", "e2e:related", "e2e:timings"],
       "category": "infra",
-      "purpose": "单测用 vitest（packages/*/src/**/*.test.ts 和 scripts/**/*.test.mjs）；e2e 用 Playwright，按程序分 project（studio、notes、reviewer、relay、platform）；testkit 有假的 Codex app-server、Anthropic、ACP agent、团队服务器。都用 BelowNormal 和 --maxWorkers=6 跑，截图放 screenshots/<程序>/。",
+      "purpose": "Vitest 和 Playwright 验证 Studio、便签和 Reviewer。用 BelowNormal 和最多 6 个 worker，截图放在 screenshots 下。",
       "anchors": [
         { "label": "e2e 配置", "path": "studio/e2e/playwright.config.ts", "anchor": "projects" },
         { "label": "按改动选测与耗时统计", "path": "studio/scripts/e2e-related.mjs", "anchor": "function planFor" },
@@ -147,8 +91,7 @@
         { "label": "vitest 配置", "path": "studio/vitest.config.ts", "anchor": "include" },
         { "label": "mock 模型", "path": "studio/packages/testkit/src/mock-model.ts" },
         { "label": "假 Codex", "path": "studio/packages/testkit/src/fake-app-server.ts", "anchor": "export async function startFakeAppServer" },
-        { "label": "假 Anthropic", "path": "studio/packages/testkit/src/mock-anthropic.ts", "anchor": "export async function startMockAnthropic" },
-        { "label": "假团队服务器", "path": "studio/packages/testkit/src/fake-platform-server.ts", "anchor": "export async function startFakePlatformServer" }
+        { "label": "假 Anthropic", "path": "studio/packages/testkit/src/mock-anthropic.ts", "anchor": "export async function startMockAnthropic" }
       ],
       "related": ["infra.release"],
       "next": ["studio/HANDOFF.md"]

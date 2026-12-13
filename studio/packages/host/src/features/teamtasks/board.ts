@@ -1,4 +1,4 @@
-import { ATTACHMENT_MIMES, GORILLA_SOURCE_PREFIX, gorillaProjectFromSource, TASK_DESCRIPTION_MAX, TEAM_BOARD_PORT, TeamBoardClient, TeamBoardError, type DecisionRequest, type LinkedTeamBoardTicket, type PlaneBotOriginalArchiveReason, type PlaneContextQuery, type PlaneTaskReference, type PlaneWorkItemDetail, type Task, type TeamBoardChange, type TeamBoardSnapshot, type TeamBoardTicket } from "@amo-studio/protocol";
+import { ATTACHMENT_MIMES, GORILLA_SOURCE_PREFIX, gorillaProjectFromSource, type DecisionRequest, type PlaneBotOriginalArchiveReason, type PlaneContextQuery, type PlaneTaskReference, type PlaneWorkItemDetail } from "@amo-studio/protocol";
 import type { FeatureHost } from "../../core/feature.js";
 import { HostError, textPage } from "../../core/shared.js";
 import { planeManagedMemberVersion, planeManagedScope } from "../../store/plane-bot.js";
@@ -7,8 +7,6 @@ import { gorillaCardUrl, gorillaQuestionComment, gorillaQuestionConfirming, gori
 type Link = { task_id: string; server: string; account: string; ticket_id: string; plane_context: string | null };
 type PlaneContext = Pick<PlaneWorkItemDetail, "number" | "title" | "creator" | "creatorAvatarUrl">;
 export type GorillaQuestionProgress = Pick<NonNullable<DecisionRequest["planeDelivery"]>, "reviewerId" | "reviewerName" | "confirmed" | "sentAt" | "reposted">;
-type Import = { task: Task; ticket: TeamBoardTicket; existing: boolean };
-const empty: TeamBoardSnapshot = { name: null, tickets: [], notices: [] };
 
 export function approvedPlanReference(planHash: string): string {
   return `批准计划见 team_task_get({section:"approved-plan",planHash:"${planHash}"})。`;
@@ -21,75 +19,14 @@ function requireGorillaProject(source: string): string {
 }
 
 export class TeamBoardHost {
-  private readonly imports = new Map<string, Promise<unknown>>();
-
   constructor(private readonly host: FeatureHost<"tasks" | "attachments">, private readonly gorilla: GorillaTeamBoard) {}
 
   configured(): boolean {
-    return !!this.gorilla.cachedIdentity() || !!process.env.AMO_TEAM_BOARD_URL;
-  }
-
-  private legacy(): TeamBoardClient | null {
-    const account = this.host.teamLink.account;
-    if (!account) return null;
-    try {
-      const override = process.env.AMO_TEAM_BOARD_URL;
-      const url = new URL(override ?? account.server);
-      if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) throw new Error();
-      if (!override) { url.port = String(TEAM_BOARD_PORT); url.pathname = "/"; }
-      return new TeamBoardClient(url.origin, account.key);
-    } catch { throw new HostError("bad_request", "团队看板地址格式无效"); }
-  }
-
-  private active(): Promise<TeamBoardClient | null> {
-    return Promise.resolve(process.env.AMO_TEAM_BOARD_URL ? this.legacy() : null);
-  }
-
-  private async selected(expected?: string): Promise<TeamBoardClient> {
-    const client = await this.active();
-    if (!client) throw new HostError("bad_request", "请先连接团队看板");
-    if (expected && client.source !== expected) throw new HostError("conflict", "团队看板已切换，请刷新后重试");
-    return client;
-  }
-
-  private linked(link: Link): TeamBoardClient | null {
-    const client = this.legacy();
-    return client?.source === link.server ? client : null;
+    return !!this.gorilla.cachedIdentity();
   }
 
   private link(taskId: string): Link | undefined {
     return this.host.store.db.prepare("SELECT * FROM local_team_board_links WHERE task_id = ?").get(taskId) as Link | undefined;
-  }
-
-  private async request<T>(operation: () => Promise<T>): Promise<T> {
-    try { return await operation(); }
-    catch (error) {
-      if (error instanceof HostError) throw error;
-      if (error instanceof TeamBoardError) {
-        const code = error.status === 404 ? "not_found" : error.status === 409 ? "conflict" : error.status < 500 ? "bad_request" : "runtime_error";
-        throw new HostError(code, error.message);
-      }
-      throw new HostError("runtime_error", "团队看板连接失败，请确认服务地址后重试");
-    }
-  }
-
-  async snapshot(): Promise<TeamBoardSnapshot> {
-    const client = await this.active();
-    if (!client) return empty;
-    const snapshot = await this.request(() => client.snapshot());
-    const active = await this.active();
-    if (!snapshot.name || active?.key !== client.key || active?.source !== client.source) throw new HostError("conflict", "团队账号或看板已切换，请刷新");
-    const records = this.host.store.db.prepare("SELECT * FROM local_team_board_links WHERE account = ?").all(snapshot.viewerId ?? snapshot.name) as Link[];
-    const linked = new Map(records.filter((record) => record.server === client.source).map((record) => [record.ticket_id, record.task_id]));
-    const tickets = snapshot.tickets.flatMap((ticket) => {
-      const localTaskId = linked.get(ticket.id);
-      if (snapshot.intake === "todo" && snapshot.viewerId && ticket.assigneeId === snapshot.viewerId && localTaskId) {
-        const local = this.host.store.getTask(localTaskId);
-        if (local && !local.archivedAt) return [];
-      }
-      return [{ ...ticket, localTaskId }];
-    });
-    return { ...snapshot, source: client.source, tickets };
   }
 
   async planeBotItem(source: string, id: string, viewerId: string, resumingQueue = false): Promise<PlaneWorkItemDetail> {
@@ -181,12 +118,6 @@ export class TeamBoardHost {
     return receipt;
   }
 
-  private findLocal(source: string, account: string, itemId: string): Task | undefined {
-    const record = this.host.store.db.prepare("SELECT l.task_id FROM local_team_board_links l JOIN tasks t ON t.id = l.task_id WHERE l.server = ? AND l.account = ? AND l.ticket_id = ? ORDER BY t.archived_at IS NOT NULL, t.created_at DESC LIMIT 1")
-      .get(source, account, itemId) as Pick<Link, "task_id"> | undefined;
-    return record && this.host.store.getTask(record.task_id);
-  }
-
   reference(taskId: string): PlaneTaskReference | null {
     const link = this.link(taskId);
     const project = link && gorillaProjectFromSource(link.server);
@@ -264,86 +195,10 @@ export class TeamBoardHost {
     return { ...file, path: attachment.path };
   }
 
-  detail(id: string, source?: string): Promise<TeamBoardTicket> { return this.request(async () => (await this.selected(source)).detail(id)); }
-  change(id: string, change: TeamBoardChange): Promise<TeamBoardTicket> { return this.request(async () => (await this.selected(change.source)).change(id, change)); }
-  read(id: string, source?: string): Promise<{ ok: true }> { return this.request(async () => (await this.selected(source)).readNotice(id)); }
-
-  async file(id: string, fileId: string): Promise<{ base64: string }> {
-    const bytes = await this.request(async () => (await this.selected()).file(id, fileId));
-    return { base64: Buffer.from(bytes).toString("base64") };
-  }
-
-  private async localClient(taskId: string): Promise<{ client: TeamBoardClient; link: Link; snapshot: TeamBoardSnapshot } | null> {
-    const link = this.link(taskId);
-    if (!link || URL.parse(link.server)?.pathname !== "/" || this.reference(taskId)) return null;
-    const client = this.linked(link);
-    if (!client) throw new HostError("bad_request", "请连接这张原单所属的团队服务器");
-    const snapshot = await this.request(() => client.snapshot());
-    if ((snapshot.viewerId ?? snapshot.name) !== link.account) throw new HostError("bad_request", "请使用接入这张原单的账号");
-    return { client, link, snapshot };
-  }
-
-  async local(taskId: string): Promise<LinkedTeamBoardTicket | null> {
-    const context = await this.localClient(taskId);
-    if (!context) return null;
-    const { client, link, snapshot } = context;
-    const ticket = await this.request(() => client.detail(link.ticket_id));
-    return { ticket, name: snapshot.name!, viewerId: snapshot.viewerId, writable: snapshot.writable };
-  }
-
-  async changeLocal(taskId: string, change: TeamBoardChange): Promise<TeamBoardTicket> {
-    const task = this.host.store.getTask(taskId);
-    if (!task || task.archivedAt) throw new HostError("read_only", "请先恢复已归档的本地任务");
-    const context = await this.localClient(taskId);
-    if (!context) throw new HostError("not_found", "本地任务没有关联团队原单");
-    const ticket = await this.request(() => context.client.change(context.link.ticket_id, change));
-    if (change.action === "withdraw" && !this.host.store.getTask(taskId)?.archivedAt) this.host.tasks.updateTask(taskId, { column: "doing" });
-    return ticket;
-  }
-
   detach(taskId: string): { ok: true } {
     if (planeManagedScope(this.host.store, taskId)) throw new HostError("conflict", "带队任务的原单关联随专属根保留。");
     if (this.reference(taskId)) this.host.store.db.prepare("DELETE FROM local_team_board_links WHERE task_id = ?").run(taskId);
     return { ok: true };
   }
 
-  async fileLocal(taskId: string, fileId: string): Promise<{ base64: string }> {
-    const context = await this.localClient(taskId);
-    if (!context) throw new HostError("not_found", "本地任务没有关联团队原单");
-    const bytes = await this.request(() => context.client.file(context.link.ticket_id, fileId));
-    return { base64: Buffer.from(bytes).toString("base64") };
-  }
-
-  async import(id: string, workspaceId: string, revision: number, topicId?: string, source?: string): Promise<Import> {
-    const client = await this.selected(source);
-    const key = `${client.source}:${id}`;
-    const active = this.imports.get(key);
-    if (active) { await active; return this.import(id, workspaceId, revision, topicId, client.source); }
-    const result = this.performImport(client, id, workspaceId, revision, topicId).finally(() => this.imports.delete(key));
-    this.imports.set(key, result);
-    return result;
-  }
-
-  private async performImport(client: TeamBoardClient, id: string, workspaceId: string, revision: number, topicId?: string): Promise<Import> {
-    const workspace = this.host.store.getWorkspace(workspaceId);
-    if (!workspace || workspace.archivedAt || workspace.builtin) throw new HostError("bad_request", "请选择一个本地项目来接收任务");
-    const claimed = await this.request(() => client.claim(id, revision));
-    const ticket = claimed.ticket;
-    const account = ticket.assigneeId ?? ticket.assignee;
-    try {
-      const current = await this.active();
-      if (!account || client.key !== current?.key || client.source !== current?.source) throw new HostError("conflict", "团队账号或看板已切换，请刷新后再接单");
-      const existing = this.findLocal(client.source, account, id);
-      if (existing) return { task: existing, ticket, existing: true };
-      const files = ticket.events.flatMap((event) => event.files.map((file) => file.name)).slice(0, 12);
-      const firstMessage = `处理这张团队任务：${ticket.title}\n\n提出人：${ticket.creator}\n\n原单说明：\n${ticket.description}${files.length ? `\n\n原单附件（在任务页下载）：${files.join("、")}` : ""}`;
-      const task = this.host.tasks.createTaskRecord({ title: ticket.title, workspaceId, topicId, column: "todo", description: ticket.description.slice(0, TASK_DESCRIPTION_MAX), firstMessage }, (created) => {
-        this.host.store.db.prepare("INSERT INTO local_team_board_links (task_id, server, account, ticket_id) VALUES (?, ?, ?, ?)").run(created.id, client.source, account, id);
-      });
-      return { task, ticket, existing: false };
-    } catch (error) {
-      if (claimed.claimId) await client.release(id, claimed.claimId).catch(() => { this.host.log("Team board claim rollback could not reach the server"); });
-      throw error;
-    }
-  }
 }

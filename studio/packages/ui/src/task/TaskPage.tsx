@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useContentFade } from "../shell/motion.js";
 import { planeTicketChatJobId } from "@amo-studio/protocol";
-import { isManagedBy, projectWorkspaces, remoteHeldTasks, selectLeadRoutingGroup, supportsLeadRuntime, type Annotation, type BotTopicProposal, type ApprovalDecision, type ChecklistItem, type GorillaBoardReference, type ModelProfile, type Session, type SessionOptions, type SubsessionSetup, type Task, type TaskColumn, type TodoView, type Topic, type Workspace } from "@amo-studio/protocol";
+import { isManagedBy, projectWorkspaces, selectLeadRoutingGroup, supportsLeadRuntime, type Annotation, type BotTopicProposal, type ApprovalDecision, type ChecklistItem, type GorillaBoardReference, type ModelProfile, type Session, type SessionOptions, type SubsessionSetup, type Task, type TaskColumn, type TodoView, type Topic, type Workspace } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink, type Passage } from "../host/client.js";
 import { useSessionItems } from "../host/useSessionItems.js";
 import { useLiveResource } from "../host/live.js";
@@ -52,13 +52,10 @@ import { DescriptionDialog } from "./DescriptionDialog.js";
 import { canBindTodo, loadTodoForBind, TodoBindDialog, type TodoBindTarget } from "./TodoBindDialog.js";
 import { PlanBanner, useTaskPlans } from "../taskplans/TaskPlans.js";
 import { RelayBanner, useRelays } from "../relays/Relays.js";
-import { TeamRelayBanner, useTeamSends, useTeamThreads } from "../teamrelay/TeamRelay.js";
 import type { ReadPlace } from "./readPlace.js";
-import { copyStatus, grantsOf, useRemote } from "../remote/remote.js";
-import { GrantDialog } from "./GrantDialog.js";
-import { RemoteBanner } from "./RemoteBanner.js";
+import { copyStatus } from "../remote/remote.js";
 import { useStoredIds } from "../lib/storedIds.js";
-import { ALSO_MINE_KEY, PINNED_KEY } from "../focus/pins.js";
+import { PINNED_KEY } from "../focus/pins.js";
 import { readStored, writeStored } from "../lib/stored.js";
 import { readSessionDraft, writeSessionDraft } from "./sessionDraft.js";
 import { restoreMessageDraft } from "../attach/useAttachments.js";
@@ -69,7 +66,6 @@ import { usePrerequisites, waitingTitles, WAITING_HINT } from "./prerequisites.j
 import { ConfirmDialog } from "../lib/ConfirmDialog.js";
 import { decisionNeedsPerson } from "../focus/managedAttention.js";
 import { useMarkReviewSeen } from "../board/reviewSeen.js";
-import { LocalTeamTask } from "../teamtasks/StudioTeamTasks.js";
 import { LocalTeamBoardTask } from "../teamtasks/StudioTeamBoard.js";
 import { LocalGorillaTask } from "../teamtasks/LocalGorillaTask.js";
 import { PlaneBotTaskAction, usePlaneBotJob } from "../teamtasks/PlaneBot.js";
@@ -194,26 +190,17 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const { choices: sessionChoices } = useProfileChoices(link, session?.profileId);
   const modelText = session ? sessionModelName(sessionChoices, session.options) : null;
   const profile = (id: string) => profiles.find((p) => p.id === id);
-  // 远程 (step 2, 2026-10-29): a copy of a task another computer granted this one (it runs there: no Git Review,
-  // terminal, files or changes to the task here), or a task of this computer granted to other devices.
-  const remote = useRemote(link);
-  const copy = copyStatus(task, remote);
+  const copy = copyStatus(task);
   const [planeBotJob, setPlaneBotJob] = usePlaneBotJob(link, teamTasksEnabled && !copy ? task.id : null);
   const localSessionId = copy ? null : session?.id ?? null;
   const hasSessionChanges = useMemo(() => {
     // The previous session's items can still be present on the first render after switching.
     return !!localSessionId && items[0]?.sessionId === localSessionId && items.some((item) => recordedEdits(item).length > 0);
   }, [items, localSessionId]);
-  const granted = grantsOf(remote, task.id);
-  const remoteHeld = remoteHeldTasks(remote).has(task.id);
   const prerequisites = usePrerequisites(link);
   const waitingOn = !copy && task.column === "todo" ? waitingTitles(prerequisites, task.id, tasks) : [];
-  // 「我也关心」 (2026-11-02, 问题 #8): this computer's Focus keeps listing the granted task as usual (focus/pins.ts), and
-  // what agents open in the device's turns (查看包, Review) pops up here too (远程 Reviewer, the user 2026-11-02).
-  const alsoMine = useStoredIds(ALSO_MINE_KEY);
   // 追踪 on the session bar (2026-11-03, 问题 #15): Focus's own 置顶 list, followed across windows.
   const focusPins = useStoredIds(PINNED_KEY);
-  const [granting, setGranting] = useState(false);
   const taskWorkspace = workspaces.find((w) => w.id === task.workspaceId);
   const taskTopic = topics.find((t) => t.id === task.topicId);
   const sessionWorkspaceId = session?.workspaceId ?? task.workspaceId;
@@ -271,9 +258,6 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const plans = useTaskPlans(link).filter((p) => p.fromTaskId === task.id);
   // 传话 to this task, or from it (a 主控), waiting for the person.
   const relays = useRelays(link).filter((r) => r.toTaskId === task.id || r.fromTaskId === task.id);
-  // 会话里用中转 (2026-10-30): what its sessions ask to send through 中转, and whom they wait on there.
-  const teamSends = useTeamSends(link);
-  const teamThreads = useTeamThreads(link);
   // 2026-11-18（用户定）：侧栏顶上有了「环境与上下文」，没手动开关过侧栏的人默认打开；开关过的照旧。
   const [sidebar, setSidebarState] = useState(() => !inBotWorkspace && (readStored(SIDEBAR_KEY) === null || readFlag(SIDEBAR_KEY)));
   const setSidebar = (on: boolean) => {
@@ -635,37 +619,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
       )}
       {taskMenu && (
         <PopMenu at={taskMenu} label="任务" onClose={() => setTaskMenu(null)} testId="task-menu">
-          {copy && <span className="menu-note">远程任务：名字、状态、说明在 {copy.name} 上改</span>}
-          {!task.archivedAt && !copy && (
-            <button
-              type="button"
-              role="menuitem"
-              title="让你的另一台电脑远程使用这个任务：会话还在这台电脑上跑"
-              onClick={() => {
-                setTaskMenu(null);
-                setGranting(true);
-              }}
-              data-testid="task-grant"
-            >
-              授权给…
-            </button>
-          )}
-          {granted.map((g) => (
-            <button
-              key={`${g.account}\n${g.device}`}
-              type="button"
-              role="menuitem"
-              disabled={busy}
-              title="那边保留已经同步的记录（只读），不能再操作这个任务"
-              onClick={() => {
-                setTaskMenu(null);
-                void run(() => call(link, "POST /api/remote/grants/revoke", {}, { taskId: task.id, account: g.account, device: g.device }), () => setToast({ text: `已收回 ${g.name} 的授权` }));
-              }}
-              data-testid="task-revoke"
-            >
-              收回 {g.name} 的授权
-            </button>
-          ))}
+          {copy && <span className="menu-note">历史副本仅供查看</span>}
           {!task.archivedAt && !copy && (
             <button
               type="button"
@@ -714,31 +668,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
           {task.archivedAt && <span className="menu-note">任务已归档</span>}
         </PopMenu>
       )}
-      {granting && <GrantDialog link={link} task={task} remote={remote} onClose={() => setGranting(false)} onDone={(text) => {
-        setGranting(false);
-        setToast({ text });
-      }} />}
-
-      {copy && <RemoteBanner task={task} copy={copy} sessions={own} profiles={profiles} usage={remote?.usage?.find((u) => u.account === task.remote?.account && u.device === task.remote?.device)} />}
-      {granted.length > 0 && (
-        <div className="remote-banner granted" role="status" data-testid="granted-banner">
-          <span className="remote-badge">已授权</span>
-          <span className="remote-banner-text">
-            <span>
-              {granted.map((g) => g.name).join("、")} 可以远程使用这个任务（会话还在这台电脑上跑）。{remoteHeld ? (alsoMine.has(task.id) ? "它在线，这台电脑的 Focus 也照常显示这个任务。" : "它在线，这个任务的提醒和进行中只在它那边的 Focus 出现。") : ""}
-            </span>
-          </span>
-          <label className="granted-also-mine" title="勾上后，对方在线时这台电脑的 Focus 也照常显示这个任务的提醒、完成待审核和进行中；对方发消息引出的那一轮里，agent 打开的查看包和 Review 也在这台电脑上弹（只记在这台电脑上）" data-testid="granted-also-mine">
-            <input type="checkbox" checked={alsoMine.has(task.id)} onChange={() => alsoMine.toggle(task.id)} />
-            我也关心
-          </label>
-          {granted.map((g) => (
-            <button key={`${g.account}\n${g.device}`} type="button" className="btn-ghost small" disabled={busy} onClick={() => void run(() => call(link, "POST /api/remote/grants/revoke", {}, { taskId: task.id, account: g.account, device: g.device }), () => setToast({ text: `已收回 ${g.name} 的授权` }))} data-testid="granted-revoke">
-              收回{granted.length > 1 ? ` ${g.name}` : ""}
-            </button>
-          ))}
-        </div>
-      )}
+      {copy && <div className="remote-banner" role="status">历史副本 · {copy.name}　{copy.blocked}</div>}
 
       {describing && <DescriptionDialog link={link} task={task} onClose={() => setDescribing(false)} />}
       {managedDescription && <DescriptionDialog link={link} task={managedDescription} onClose={() => setManagedDescription(null)} />}
@@ -746,7 +676,6 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
       {todoBind && <TodoBindDialog view={todoBind.view} target={todoBind.target} onClose={() => setTodoBind(null)} />}
       <PlanBanner link={link} plans={plans} tasks={tasks} workspaces={workspaces} profiles={profiles} />
       <RelayBanner link={link} relays={relays} tasks={tasks} />
-      <TeamRelayBanner link={link} sends={teamSends} threads={teamThreads} sessions={own} />
 
       {task.archivedAt && (
         <div className="archived-banner task" role="status" data-testid="task-archived-banner">
@@ -994,7 +923,6 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                       hideStatus
                       hideId
                       disabled={!!task.archivedAt || busy || !!copy}
-                      {...(granted.length ? { workspaceDisabledReason: "请先收回这个任务的远程授权，再切换工作区" } : {})}
                       onStatus={setStatusAt}
                       onWorkspace={() => setPicking("workspace")}
                       onTopic={() => setPicking("topic")}
@@ -1155,12 +1083,11 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
             </div>
             {/* Keep views mounted so switching preserves edits and the environment's refresh state. */}
             <div id="task-sidebar-environment" className="task-sidebar-body" hidden={activeSidebarView !== "environment"}>
-              <EnvPanel link={link} session={session} items={items} workspace={sessionWorkspace} branch={sessionBranch} machine={remote?.device?.name ?? null} />
+              <EnvPanel link={link} session={session} items={items} workspace={sessionWorkspace} branch={sessionBranch} machine={null} />
             </div>
             <div id="task-sidebar-activity" className="task-sidebar-body" hidden={activeSidebarView !== "activity"}>
               {teamTasksEnabled && !copy && <>
                 {!planeBotJob && <LocalGorillaTask link={link} taskId={task.id} onOpen={onOpenGorillaOriginal} />}
-                <LocalTeamTask link={link} taskId={task.id} archived={!!task.archivedAt} />
                 <LocalTeamBoardTask key={task.id} link={link} taskId={task.id} archived={!!task.archivedAt} onOpenGorillaOriginal={onOpenGorillaOriginal}
                   onDescribe={planeBotJob && task.description && !task.archivedAt ? () => setDescribing(true) : undefined}
                   actions={planeBotJob ? (openOriginal) => <PlaneBotTaskAction key={task.id} link={link} task={task} tasks={tasks} job={planeBotJob} setJob={setPlaneBotJob}

@@ -5,7 +5,7 @@ import type { Scope } from "../board/Board.js";
 import { scratchpadBridge } from "../scratchpad/bridge.js";
 import { showToast } from "../lib/toast.js";
 import type { AnyViewDef, View } from "./views.js";
-import { BackButton, RemoteIcon } from "./BackButton.js";
+import { BackButton } from "./BackButton.js";
 import { WindowControls } from "./WindowControls.js";
 import { TopBarName } from "./TopBarName.js";
 import { CopyId, shortId } from "../lib/CopyId.js";
@@ -32,14 +32,11 @@ export function TopBar({
   scopeExtra,
   focus,
   mark = "./icon.svg",
-  remote,
   duty,
 }: {
   bar?: ViewBarProps | undefined;
   /** 值守 (2026-10-31): shown once there are items — how many are on, ◐ while one runs; opens the 值守 dialog. */
   duty?: { on: number; total: number; running: boolean; open(): void };
-  /** 远程 (2026-10-29): the button that opens the remote page (remote/remote.ts remoteButton says what it shows). */
-  remote?: { shown: boolean; label: string; waiting: boolean; sync?: { done: number; total: number }; current: boolean; open(): void };
   /** The top-left icon: 「AMO 娘」's while she is the 桌宠 (focus/mascot.ts), else the app's viewfinder. */
   mark?: string | undefined;
   /** 后退 / 前进 (2026-10-19). */
@@ -81,7 +78,7 @@ export function TopBar({
   const scratchpad = scratchpadBridge();
   const menuId = useId();
   const [open, setOpen] = useState(false);
-  const hasTools = onMarks || duty?.total || remote?.shown || scratchpad || focus.available;
+  const hasTools = onMarks || duty?.total || scratchpad || focus.available;
   const viewBar = bar && <ViewBar {...bar} />;
   const tabsFirst = !!scopeExtra && !bar?.taskBar;
   return (
@@ -120,9 +117,8 @@ export function TopBar({
       {bar?.search}
       {!!hasTools && <>
         <button type="button" className="tb-btn tb-more" aria-label="更多工具" title="更多工具" popoverTarget={menuId} aria-expanded={open}
-          data-active={focus.on || duty?.running || remote?.sync || undefined}>
+          data-active={focus.on || duty?.running || undefined}>
           <span aria-hidden="true">•••</span>
-          {remote?.waiting && <span className="settings-dot" aria-label="有请求或回复等你看" data-testid="topbar-remote-dot" />}
         </button>
         <div id={menuId} className="tb-tools" popover="auto" role="group" aria-label="更多工具" onToggle={e => setOpen(e.newState === "open")}
           onClick={e => { if ((e.target as Element).closest("button")) e.currentTarget.hidePopover(); }}>
@@ -148,26 +144,6 @@ export function TopBar({
                 <path d="M8 5.5v3l2 1.5M6.5 1.5h3" />
               </svg>
               值守{duty.running ? " ◐" : ""} {duty.on > 0 ? `${duty.on} 项开着` : "都关着"}
-            </button>
-          )}
-          {remote?.shown && (
-            <button
-              type="button"
-              className="tb-btn remote-toggle"
-              aria-current={remote.current ? "page" : undefined}
-              title={remote.sync ? "远程：正在补同步离开这段时间别的电脑上的进展，补完一次显示" : remote.waiting ? "远程：有配对请求、任务请求或对方的回复等你看" : "远程：你的其他设备、授权给它们的任务、在别的设备上跑的任务"}
-              onClick={remote.open}
-              data-testid="topbar-remote"
-              data-syncing={remote.sync ? "" : undefined}
-            >
-              <RemoteIcon />
-              {remote.label}
-              {remote.sync && (
-                <span className="remote-sync-bar" aria-hidden="true" data-testid="topbar-remote-sync">
-                  <span style={{ width: `${Math.round((remote.sync.done / Math.max(1, remote.sync.total)) * 100)}%` }} />
-                </span>
-              )}
-              {remote.waiting && <span className="settings-dot" aria-label="有请求或回复等你看" />}
             </button>
           )}
           {scratchpad && (

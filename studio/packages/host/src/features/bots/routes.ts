@@ -46,8 +46,5 @@ export function botsRoutes(host: HostService): Route[] {
     route("GET /api/bot-groups/:id/posts", ({ params }) => host.bots.posts(params.id!)),
     route("POST /api/bot-groups/:id/posts", ({ params, body }) => host.bots.post(params.id!, obj(body))),
     route("POST /api/bot-groups/:id/posts/:postId/replies/:botId/stop", ({ params }) => host.bots.stopGroupReply(params.id!, params.postId!, params.botId!)),
-    route("GET /api/bots/:id/webhooks", ({ params }) => host.bots.listWebhooks(params.id!)),
-    route("POST /api/bots/:id/webhooks", ({ params, body }) => host.bots.addWebhook(params.id!, obj(body).allowResult === true)),
-    route("DELETE /api/bots/:id/webhooks/:hookId", ({ params }) => host.bots.removeWebhook(params.id!, params.hookId!)),
   ];
 }

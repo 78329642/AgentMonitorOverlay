@@ -1,63 +1,34 @@
-// Portable builds (2026-10-24): three downloads, each Electron's own runtime with the program in resources/app, no
-// installer, no asar.
-//   AMO Studio    the whole tool: Studio, with AMO 便签 and Git Review / the viewer (AMO Reviewer's windows) in it
-//   AMO Reviewer  Git Review and the viewer on their own, for any tool or model
-//   AMO Notes     the 便签 on its own
-//   npm run build && node scripts/package-portable.mjs [outDir] [--zip] [--only studio,reviewer,notes]   (npm run package:portable)
-//   npm run package:portable -- --only notes      one tool only
-//   npm run package:platform [-- --only studio]   the platform's folders (below), release/platform/<Name>/ — all the
-//                                                 tools with `platform: true`, AMO 中转's client too (--only relay)
-// Each tool has its own version (2026-10-28): its package's package.json (scripts/amo-tools.mjs says which package), in
-// the zip's name, the exe's version info, resources/app/package.json and 使用说明.txt. Studio's download still carries
-// the 便签 and the Reviewer, at whatever they are in this checkout.
-// Layout (the dev layout is kept inside resources/app, so the programs' relative paths still hold):
-//   <out>/<Name>/<Name>.exe                          Electron, renamed, with the program's icon and version info
-//   <out>/<Name>/resources/app/package.json          main: launch.js
-//   <out>/<Name>/resources/app/launch.js             runs the program, or the one --amo-app=<id> names (Studio starts
-//                                                    its 便签 as `AMO Studio.exe --amo-app=notes`)
-//   <out>/<Name>/resources/app/packages/<pkg>/       package.json + dist (+ assets): the packages reached by path (BY_PATH)
-//   <out>/<Name>/resources/app/node_modules/         production dependencies, copied from studio/node_modules, without
-//                                                    types, maps, docs and tests (shipped); @amo-studio/<pkg>: the
-//                                                    workspace packages imported by name, or files forwarding to packages/
-//   <out>/<Name>/使用说明.txt
-// No network: Electron comes from node_modules/electron/dist and dependencies from the installed tree.
-//
-// Platform mode (2026-10-29, plans/amo-lan-platform.md 「共用 Electron」): `--platform` (npm run package:platform) builds
-// the folders the platform installs, into release/platform/<Name>/ by default (platform-publish reads them from there).
-// The exe is only renamed, never edited (no rcedit), so every tool's Electron files — the exe included — are byte for
-// byte the same and the platform keeps one copy of them on a machine, hard-linked into each tool's folder (the cost:
-// Explorer shows Electron's icon on these exes; windows and trays set their own). resources/app/package.json says which
-// mode built the folder ("amoBuild": { mode, runtime }), and publish refuses a portable folder: its exes differ per
-// tool, so nothing would be shared. The portable zips (the tools used without the platform) keep their own exe icons.
+// Build a portable ZIP or a self-updating standalone directory for GitHub Releases.
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { TOOLS, studio, toolVersion } from "./amo-tools.mjs";
 import { checkPackage } from "./check-package.mjs";
-import { checkoutRepository } from "../packages/account/src/github-releases.ts";
+import { buildManifest } from "./release-manifest.mjs";
+import { checkoutRepository } from "../packages/updates/src/github-releases.ts";
 
 const args = process.argv.slice(2);
-const platformMode = args.includes("--platform");
-const outRoot = resolve(studio, args.find((a, i) => !a.startsWith("--") && !["--only", "--portable-version"].includes(args[i - 1])) ?? (platformMode ? join("release", "platform") : "release"));
+const standalone = args.includes("--standalone");
+const outRoot = resolve(studio, args.find((a, i) => !a.startsWith("--") && !["--only", "--portable-version"].includes(args[i - 1])) ?? (standalone ? join("release", "standalone") : "release"));
 const zip = args.includes("--zip");
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1].split(",") : null;
-// 设置 → 工具版本: stamp a one-off zip without changing the checkout's version or the platform release sequence.
+// 设置 → 工具版本: stamp a one-off zip without changing the checkout's version or the release sequence.
 const stamp = args.includes("--portable-version") ? args[args.indexOf("--portable-version") + 1] ?? "" : null;
-if (stamp !== null && (platformMode || !zip || only?.length !== 1 || !/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(stamp) || stamp.split(".").some((n) => Number(n) > 65535))) {
+if (stamp !== null && (standalone || !zip || only?.length !== 1 || !/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(stamp) || stamp.split(".").some((n) => Number(n) > 65535))) {
   throw new Error("--portable-version 只用于单个便携包，版本号格式为 X.Y.Z，每段不超过 65535");
 }
-if (platformMode && zip) throw new Error("--platform 打的是给平台发布的文件夹，不打 zip；portable zip 用 npm run package:portable");
+if (standalone && zip) throw new Error("独立版发布时会自动生成 ZIP。");
 /** The Electron the folders are built from (the manifest's `runtime`). */
 const RUNTIME = JSON.parse(readFileSync(join(studio, "node_modules", "electron", "package.json"), "utf8")).version;
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 
 /** The program each package runs as (launch.js), when it is one. */
-const MAINS = { studio: "packages/app/dist/main.js", reviewer: "packages/reviewer/dist/main.js", notes: "packages/notes/dist/main.js", platform: "packages/platform/dist/main.js", relay: "packages/relay-app/dist/main.js", "team-tasks": "packages/team-tasks-app/dist/main.js" };
+const MAINS = { studio: "packages/app/dist/main.js", reviewer: "packages/reviewer/dist/main.js", notes: "packages/notes/dist/main.js" };
 /**
  * Workspace packages reached by their path in resources/app/packages: the programs (MAINS), the Host process Studio starts
  * (packages/host/dist/bin.js, which finds its assets and the app folder from there) and the UI folder.
  */
-const BY_PATH = new Set(["app", "host", "reviewer", "notes", "platform", "relay-app", "team-tasks-app", "ui"]);
+const BY_PATH = new Set(["app", "host", "reviewer", "notes", "ui"]);
 
 // What a packed program carries (2026-11-03, plans/done/package-slim.md; the user settled the scope, only what is safe):
 // no type declarations and no source maps; in third-party packages also none of their docs, tests, examples and tool
@@ -111,7 +82,7 @@ const BUILDS = {
     readme: [
       "AMO Studio（完整版：工作台 + AMO 便签 + Git Review / 查看器）",
       "",
-      "双击 AMO Studio.exe。第一次打开会让你选数据目录，默认是这个文件夹里的 data（整个文件夹拷走，数据就带走了）。",
+      "双击 AMO Studio.exe。首次启动可选择数据目录。独立版自动沿用旧版数据目录，程序与数据分开保存。",
       "AMO 便签会随 Studio 启动，在托盘里；全局快捷键默认 Ctrl+Shift+F12。便签的设置和页面在 %APPDATA%\\AMO Notes，",
       "和独立版 AMO Notes 共用同一份。Git Review 和查看器在 Studio 里打开（任务页的 Review、文件链接）。",
       "",
@@ -155,52 +126,6 @@ const BUILDS = {
       "设置和页面在 %APPDATA%\\AMO Notes（工作文件夹可以在设置里换）；和 AMO Studio 带的便签共用同一份。",
     ],
   },
-  // AMO 平台 (2026-10-28, plans/amo-lan-platform.md): the tray app that installs and updates the others from the team server.
-  platform: {
-    packages: TOOLS.platform.packages,
-    programs: ["platform"],
-    icon: () => join(studio, "packages", "platform", "assets", "icon.ico"),
-    readme: [
-      "AMO 平台",
-      "",
-      "这个文件夹要放在能写入的地方（比如 D:\\TOOLS\\AMO Platform）。双击 AMO Platform.exe 即可从 GitHub Releases 安装和更新工具。使用中转等团队功能时再登录团队账号。",
-      "在「工具」里安装、打开、更新、回滚 AMO Studio、AMO Reviewer、AMO 便签；第一次打开 Studio 前先在「目录」里设好 Studio 数据目录。",
-      "工具和平台自己的新版都装在这个文件夹的 apps 里（每个版本一个文件夹），AMO Platform.exe 会跟着换成新版，以后照旧双击它。要换位置，把整个文件夹移过去。设置和登录在 %APPDATA%\\AMO。",
-      "想先用测试版：设置里把更新通道换成「测试」，或者带参数 --channel test 启动。旧版团队服务器用户可用 --team-updates 启动。",
-    ],
-  },
-  // AMO 中转's desktop client (2026-10-26): a fixed shell; its content comes from the service. Platform mode (2026-10-28,
-  // the user: it installs and updates through the platform like the others) is what the platform installs; the portable
-  // zip is scripts/relay-release.mjs --shell's, for clients unpacked by hand (they still update themselves from it).
-  relay: {
-    packages: TOOLS.relay.packages,
-    programs: ["relay"],
-    icon: () => join(studio, "packages", "relay-app", "assets", "icon.ico"),
-    readme: [
-      "AMO 中转（桌面客户端）",
-      "",
-      "双击 AMO Relay.exe。第一次打开填服务器地址（同事发给你的下载页上有），然后注册一个名字和密码。",
-      "关掉窗口会留在托盘里，新消息会弹提醒；托盘右键可以退出。",
-      "客户端界面由服务器下发：有新版本时，登录页会提示「立即更新」，点一下就换好，不用重新下载。",
-      "账号和密码（系统加密）、本机 AI 的接入信息都在 %APPDATA%\\AMO Relay。",
-    ],
-    platformReadme: [
-      "AMO 中转（桌面客户端，AMO 平台装的）",
-      "",
-      "从 AMO 平台的「工具」里打开。第一次打开时服务器地址已经填好（平台登录的那个），在中转里登录或注册。",
-      "关掉窗口会留在托盘里，新消息会弹提醒；托盘右键可以退出。",
-      "客户端界面由服务器下发，自己更新；桌面程序（这个文件夹）由 AMO 平台更新，不要改这里的文件。",
-      "账号和密码（系统加密）、本机 AI 的接入信息都在 %APPDATA%\\AMO Relay。",
-    ],
-    // relay-release --shell's build stamp: only the portable zip's 更新桌面程序 compares it with the service's zip.
-    platformSkip: /[\\/]relay-app[\\/]dist[\\/]build\.json$/,
-  },
-  "team-tasks": {
-    packages: TOOLS["team-tasks"].packages,
-    programs: ["team-tasks"],
-    icon: () => join(studio, "packages", "app", "assets", "icon.ico"),
-    readme: ["AMO 团队任务", "", "在 AMO 平台登录团队账号后，双击 AMO Team Tasks.exe。团队任务和附件保存在账号所属的团队服务器。"],
-  },
 };
 
 /** An .ico of PNG images (Windows Vista and later read PNG entries). */
@@ -243,10 +168,10 @@ function removeEmptyDirs(dir) {
   }
   return empty;
 }
-/** Files under `p` (what the platform's manifest lists one by one). */
+/** Files under `p` (included in the manifest). */
 const fileCount = (p) => readdirSync(p, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
 
-function build(id, buildRoot) {
+async function build(id, buildRoot) {
   const spec = { ...TOOLS[id], ...BUILDS[id] };
   const version = stamp ?? toolVersion(id);
   const started = Date.now();
@@ -276,7 +201,15 @@ function build(id, buildRoot) {
     const byPath = BY_PATH.has(name);
     const byName = spec.packages.some((other) => other !== name && ownDeps(other).includes(`@amo-studio/${name}`));
     const dest = byPath || !byName ? join(app, "packages", name) : join(app, "node_modules", "@amo-studio", name);
-    cpSync(join(from, "dist"), join(dest, "dist"), { recursive: true, filter: (p) => shipped(p) && !/\.test\.js$/.test(p) && !(platformMode && spec.platformSkip?.test(p)) });
+    cpSync(join(from, "dist"), join(dest, "dist"), { recursive: true, filter: (p) => {
+      if (!shipped(p) || /\.(test|test-support)\.js$/.test(p)) return false;
+      // A local incremental build may still contain JS for a source module that was removed.
+      if (name !== "ui" && /\.[cm]?js$/.test(p)) {
+        const src = join(from, "src", relative(join(from, "dist"), p)).replace(/\.([cm]?)js$/, ".$1ts");
+        return existsSync(src) || existsSync(src + "x");
+      }
+      return true;
+    } });
     if (name !== "ui") cpSync(join(from, "package.json"), join(dest, "package.json"));
     if (stamp && name === spec.pkg) writeFileSync(join(dest, "package.json"), JSON.stringify({ ...readJson(join(from, "package.json")), version }, null, 2));
     // Window, tray and exe icons (each tool's own since 2026-10-28, scripts/make-icons.mjs); the Codex model catalogue (host).
@@ -296,18 +229,17 @@ function build(id, buildRoot) {
       "// Written by scripts/package-portable.mjs: which program this exe runs — its own, or the one --amo-app=<id> names.",
       `const MAINS = ${JSON.stringify(mains)};`,
       'const asked = process.argv.find((a) => a.startsWith("--amo-app="))?.slice("--amo-app=".length);',
-      `await import(\`./\${MAINS[asked] ?? MAINS[${JSON.stringify(id)}]}\`);`,
+      ...(standalone ? ['const { forwardEntry } = await import("@amo-studio/updates/electron");', 'const forwarded = await forwardEntry();'] : ['const forwarded = false;']),
+      `if (!forwarded) await import(\`./\${MAINS[asked] ?? MAINS[${JSON.stringify(id)}]}\`);`,
       "",
     ].join("\n"),
   );
   const githubRepo = checkoutRepository(studio);
-  const amoBuild = { mode: platformMode ? "platform" : "portable", runtime: RUNTIME, ...(githubRepo ? { githubRepo } : {}) };
+  const amoBuild = { tool: id, mode: standalone ? "standalone" : "portable", runtime: RUNTIME, ...(githubRepo ? { githubRepo } : {}) };
   writeFileSync(join(app, "package.json"), JSON.stringify({ name: spec.zip.toLowerCase(), productName: spec.name, version, type: "module", main: "launch.js", amoBuild }, null, 2));
 
-  // 4. Portable: the exe's own icon and version info (Explorer, taskbar pin), with rcedit from devDependencies.
-  //    Platform: the exe stays Electron's own, the same file in every tool. Windows and trays set their own icons; the
-  //    platform makes no shortcuts (the user, 2026-10-29: tools it installed start from it), so no .ico goes along.
-  if (!platformMode) {
+  // Every independent program has a distinct icon and Windows file version.
+  {
     const icon = spec.icon(target);
     execFileSync(join(studio, "node_modules", "rcedit", "bin", "rcedit-x64.exe"), [
       join(target, `${spec.name}.exe`),
@@ -321,7 +253,7 @@ function build(id, buildRoot) {
     ], { windowsHide: true });
     if (icon.startsWith(target)) rmSync(icon);
   }
-  writeFileSync(join(target, "使用说明.txt"), [...((platformMode && spec.platformReadme) || spec.readme), "", `版本 ${version}`, ""].join("\r\n"), "utf8");
+  writeFileSync(join(target, "使用说明.txt"), [...spec.readme, "", `版本 ${version}`, ""].join("\r\n"), "utf8");
 
   // 5. Production dependencies of the packages, with their dependency closure, copied from the installed tree. A package
   //    is copied with any nested node_modules npm put inside it, less what does not run (shipped, 2026-11-03).
@@ -345,6 +277,10 @@ function build(id, buildRoot) {
   }
   removeEmptyDirs(app);
 
+  if (standalone) {
+    const { manifest } = await buildManifest(id, target, { version, notes: "" });
+    writeFileSync(join(target, "amo-version.json"), JSON.stringify(manifest));
+  }
   const result = {
     program: spec.name,
     target,
@@ -373,19 +309,17 @@ function build(id, buildRoot) {
   console.log(JSON.stringify(result, null, 2));
 }
 
-// Platform mode: every tool the platform installs, AMO 中转 included (2026-10-28). Portable: the relay client's zip comes
-// from scripts/relay-release.mjs --shell (it lands in the service's downloads/), not with the others.
-const ids = only ?? Object.keys(BUILDS).filter((p) => (platformMode ? TOOLS[p].platform : p !== "relay"));
+const ids = only ?? Object.keys(BUILDS);
 for (const id of ids) if (!TOOLS[id] || !BUILDS[id]) throw new Error(`unknown program ${id}: ${Object.keys(BUILDS).join(", ")}`);
 if (stamp) {
   // The UI keeps every zip. Don't also leave a full copy of Electron for every build.
   mkdirSync(outRoot, { recursive: true });
   const staging = mkdtempSync(join(outRoot, ".building-"));
   try {
-    build(ids[0], staging);
+    await build(ids[0], staging);
   } finally {
     if (dirname(resolve(staging)) === outRoot && basename(staging).startsWith(".building-")) rmSync(staging, { recursive: true, force: true, maxRetries: 3 });
   }
 } else {
-  for (const id of ids) build(id, outRoot);
+  for (const id of ids) await build(id, outRoot);
 }

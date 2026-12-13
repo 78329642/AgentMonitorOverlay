@@ -1,8 +1,10 @@
+import { createHash, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { checkoutRepository, GITHUB_REPO } from "@amo-studio/account";
+import { checkoutRepository, GITHUB_REPO } from "@amo-studio/updates";
 import { packedApp } from "../support/packed.js";
 import { launchStudio, screenshot, studioRoot, type Studio } from "../support/studio.js";
 
@@ -29,14 +31,14 @@ test("工具版本：切换页签不中断发布，失败自动展开完整日�
       output("第一个断言错误：期望 5，实际为 4", "stderr");
       output("    at mock-test.ts:12:4", "stderr");
       output("    at test-runner.ts:27:15", "stderr");
-      output(" FAIL  packages/platform/src/platform.test.ts > 同步更新状态", "stderr");
+      output(" FAIL  packages/updates/src/installer.test.ts > 同步更新状态", "stderr");
       output("最后一个断言错误：更新状态未写回", "stderr");
-      output("    at platform.test.ts:62:5\n".repeat(30), "stderr");
+      output("    at installer.test.ts:62:5\n".repeat(30), "stderr");
       output("Caused by: Error: Worker exited unexpectedly", "stderr");
       output("    at child_process:52:9\n".repeat(10), "stderr");
       output("全部失败用例（2）", "stderr");
       output("tool-versions.test.ts › 更新提示\n第一个断言错误：期望 5，实际为 4", "stderr");
-      output("platform.test.ts › 同步更新状态\n最后一个断言错误：更新状态未写回", "stderr");
+      output("installer.test.ts › 同步更新状态\n最后一个断言错误：更新状态未写回", "stderr");
       output("Authorization: Bearer should-be-masked", "stderr");
       output("发布停下了：自动化测试有 2 项失败，涉及 2 个文件。首个出错文件为 tool-versions.test.ts。", "stderr");
       throw new Error("命令退出码 1");
@@ -141,11 +143,10 @@ test("工具版本：测试版完成后六步全通过，转正只走三步，�
   await expect(page.locator(".release-history summary")).toHaveText("发布记录 · 2");
 });
 
-test("工具版本：便携版缺少平台时提供下载页，隐藏打包操作", async () => {
+test("工具版本：便携版直接检查 GitHub，隐藏打包操作", async () => {
   const root = mkdtempSync(join(tmpdir(), "amo-studio-e2e-versions-"));
   writeFileSync(join(root, "amo-studio.json"), JSON.stringify({ dataDir: "data" }));
   mkdirSync(join(root, "amo-home"));
-  writeFileSync(join(root, "amo-home", "platform.json"), JSON.stringify({ server: "127.0.0.1:47942" }));
   studio = await launchStudio({ root, portable: { dir: root, dataDir: join(root, "data") } });
   const { page, app } = studio;
   await page.getByRole("button", { name: "设置", exact: true }).click();
@@ -158,57 +159,48 @@ test("工具版本：便携版缺少平台时提供下载页，隐藏打包操�
     return results.map((r) => r.status);
   });
   expect(attempts).toEqual(["rejected", "rejected", "rejected"]);
-  await expect(page.getByRole("button", { name: "复制平台下载地址" })).toBeVisible();
+  await expect(page.getByLabel("更新通道")).toBeVisible();
   await screenshot(app, "studio", "versions-portable", page);
 });
 
-test("工具版本：右下角同一版只提示一次，更新后清除，下一版再提醒", async () => {
+test("工具版本：右下角提醒和关闭、更新进度、异常及重试", async () => {
   studio = await launchStudio();
-  const { page, root, app } = studio;
-  const home = join(root, "amo-home");
-  mkdirSync(home, { recursive: true });
-  writeFileSync(join(home, "platform.json"), JSON.stringify({ root: home }));
-  writeFileSync(join(home, "AMO Platform.exe"), "never launched");
-  const repository = checkoutRepository(studioRoot) ?? GITHUB_REPO;
-  const publish = async (available: string, installed = "0.9.46") => {
-    writeFileSync(join(home, "updates.json"), JSON.stringify({
-      source: "github", repository, state: "online", channel: "test", checkedAt: Date.now(), tools: [
-        { id: "studio", name: "AMO Studio", installed, available, standing: installed === available ? "latest" : "update", notes: "- 工具版本可查看改动说明。\n- 新版本支持右下角提醒。" },
-        { id: "notes", name: "AMO 便签（独立版）", installed: null, available: "0.9.7", standing: "not-installed", notes: null },
-        { id: "platform", name: "AMO 平台", installed: "0.9.26", available: "0.9.26", standing: "latest", notes: null },
-      ],
-    }));
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const { page, app } = studio;
+  const publish = async (v: string) => {
+    await app.evaluate((_electron, value) => {
+      const test = globalThis as { __amoUpdateFetch?: typeof fetch; __resume?: () => void };
+      test.__amoUpdateFetch = async input => {
+        const url = String(input), tag = "amo-studio-v" + value;
+        const asset = (name: string, size: number, digest: string) => ({ name, state: "uploaded", size, digest: "sha256:" + digest });
+        if (url.startsWith("https://api.github.com/")) return Response.json([{
+          tag_name: tag, draft: false, prerelease: false, body: "进度可查看，下载完成后可手动重启。",
+          assets: [asset(tag + "-standalone-win.zip", 167418506, "a".repeat(64)), asset(tag + "-standalone.json", 1, "b".repeat(64))],
+        }]);
+        return new Response("x");
+      };
+    }, v);
+    await page.evaluate(() => (window as unknown as { amo: { versions: { update(action: { action: string }): Promise<void> } } }).amo.versions.update({ action: "check" }));
   };
+  await page.getByRole("button", { name: "设置", exact: true }).waitFor();
+  await publish("0.9.97");
   const notice = page.getByTestId("version-notice");
-  await expect(page.getByRole("button", { name: "设置", exact: true })).toBeVisible();
-  await publish("0.9.47");
-  await expect(notice).toContainText("0.9.46 → 0.9.47");
+  await expect(notice).toContainText("0.9.97");
   await screenshot(app, "studio", "versions-notice", page);
   await notice.getByRole("button", { name: "关闭更新提示" }).click();
   await page.reload();
-  const dot = page.locator(".nav-settings .version-dot");
-  await expect(dot).toBeVisible();
+  await expect(page.locator(".nav-settings .version-dot")).toBeVisible();
   await expect(notice).toHaveCount(0);
-  await publish("0.9.48");
+  await publish("0.9.98");
   await notice.getByRole("button", { name: "查看更新" }).click();
-  const dialog = page.getByRole("dialog", { name: "设置", exact: true });
-  await expect(dialog.getByRole("heading", { name: "环境与维护" })).toBeVisible();
-  await expect(dialog.getByRole("region", { name: "当前版本" })).toContainText("Reviewer");
-  const item = dialog.getByTestId("version-studio");
+  const area = page.getByRole("region", { name: "当前版本" });
+  const item = area.getByTestId("version-studio");
   await item.locator("summary").click();
-  await expect(item).toContainText("新版本支持右下角提醒");
-  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
-  await dialog.locator(".settings-page-content").evaluate((node) => { node.scrollTop = 0; });
-  await screenshot(app, "studio", packedApp ? "versions-packaged-dark" : "versions-dark", page);
-  await item.getByRole("button", { name: "更新", exact: true }).click();
-  await item.getByRole("button", { name: "更新至 0.9.48" }).click();
-  await expect.poll(() => app.evaluate(() => (globalThis as { __amoPlatformArgs?: string[] }).__amoPlatformArgs)).toEqual(["--hidden", expect.stringMatching(/^--amo-check=/), "--amo-install=studio@0.9.48", "--amo-update-channel=test", "--amo-update-source=" + repository]);
-  await publish("0.9.48", "0.9.48");
-  await expect(item).toContainText("已是最新");
-  await dialog.getByRole("button", { name: "关闭设置" }).click();
-  await expect(dot).toHaveCount(0);
-  await expect(notice).toHaveCount(0);
+  await expect(item).toContainText("进度可查看");
+  await item.getByRole("button", { name: /^(安装独立版|更新)$/ }).click();
+  await item.getByRole("button", { name: /^(安装|更新至) 0.9.98$/ }).click();
+  // Standalone copies also verify and retain the original full program before their first switch.
+  await expect(area.getByRole("alert")).toContainText("SHA-256", { timeout: 60000 });
+  await expect(area.getByRole("button", { name: /^(安装独立版|更新)$/ })).toBeEnabled();
 });
 
 test("工具版本：分支尚未同步时停在第一步并保留发布说明", async () => {
@@ -232,7 +224,7 @@ test("工具版本：分支尚未同步时停在第一步并保留发布说明",
   await expect(build.getByRole("alert")).toHaveCount(0);
 });
 
-test("工具版本：源码打包与分发、版本校验、窄窗口和旧平台缺少状态", async () => {
+test("工具版本：源码打包与分发、版本校验、窄窗口和独立更新", async () => {
   test.skip(!!packedApp, "打包仅在源码版提供");
   studio = await launchStudio();
   const { page, app } = studio;
@@ -243,7 +235,7 @@ test("工具版本：源码打包与分发、版本校验、窄窗口和旧平�
   await expect(dialog.getByRole("heading", { name: "环境与维护" })).toBeVisible();
   const version = JSON.parse(readFileSync(join(studioRoot, "packages", "app", "package.json"), "utf8")).version;
   await expect(dialog.getByRole("region", { name: "当前版本" })).toContainText(version);
-  await expect(dialog).toContainText("还没有版本信息");
+  await expect(dialog).toContainText("暂无发布");
   await expect(dialog.getByTestId("maintenance-mode")).toBeVisible();
   await expect(dialog.getByRole("tab", { name: "工具版本" })).toHaveCount(0);
   await dialog.getByRole("tab", { name: "版本发布" }).click();
@@ -281,10 +273,75 @@ test("工具版本：源码打包与分发、版本校验、窄窗口和旧平�
   await page.evaluate(() => localStorage.setItem("amo.settings.size", JSON.stringify({ w: 640, h: 460 })));
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await dialog.getByRole("button", { name: "环境与维护" }).click();
-  await expect(dialog).toContainText("还没有版本信息");
+  await expect(dialog).toContainText("暂无发布");
   await screenshot(app, "studio", "versions-maintenance", page);
   await dialog.getByRole("tab", { name: "版本发布" }).click();
   await dialog.getByRole("button", { name: "确认仓库与版本" }).scrollIntoViewIfNeeded();
   await screenshot(app, "studio", "versions-small", page);
   expect(await dialog.locator(".settings-page-content").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("工具版本：分块下载显示真实进度，重新打开设置后继续，安装完成后不会自动重启", async () => {
+  test.setTimeout(100_000);
+  test.skip(process.platform !== "win32", "Windows ZIP");
+  studio = await launchStudio();
+  const { page, app, root } = studio;
+  const tag = "amo-studio-v0.9.98", version = "0.9.98";
+  const repo = checkoutRepository(studioRoot) ?? GITHUB_REPO;
+  const pack = join(root, "fixture", "AMO Studio");
+  const files = [
+    { path: "AMO Studio.exe", data: randomBytes(256 * 1024) },
+    { path: "resources/app/package.json", data: Buffer.from(JSON.stringify({ version, amoBuild: { mode: "standalone", tool: "studio", githubRepo: repo } })) },
+  ];
+  const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+  for (const f of files) {
+    const file = join(pack, f.path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, f.data);
+  }
+  const zipFile = join(root, "fixture.zip");
+  execFileSync(join(process.env.SystemRoot!, "System32", "tar.exe"), ["-a", "-cf", zipFile, "-C", dirname(pack), "AMO Studio"], { windowsHide: true });
+  const zip = readFileSync(zipFile);
+  const manifest = Buffer.from(JSON.stringify({ tool: "studio", version, exe: files[0]!.path, files: files.map(f => ({ path: f.path, size: f.data.length, sha256: digest(f.data) })) }));
+  const assets = [[tag + "-standalone-win.zip", zip], [tag + "-standalone.json", manifest]] as const;
+  await app.evaluate((_electron, input) => {
+    const g = globalThis as { __amoUpdateFetch?: typeof fetch; __qaContinue?: () => void };
+    g.__amoUpdateFetch = async (url) => {
+      if (String(url).startsWith("https://api.github.com/")) return Response.json([input.row]);
+      if (String(url).endsWith(".json")) return new Response(Buffer.from(input.manifest, "base64"));
+      const bytes = Buffer.from(input.zip, "base64");
+      return new Response(new ReadableStream({
+        start(controller) {
+          const at = Math.ceil(bytes.length * 0.4);
+          controller.enqueue(bytes.subarray(0, at));
+          g.__qaContinue = () => { controller.enqueue(bytes.subarray(at)); controller.close(); };
+        },
+      }));
+    };
+  }, { zip: zip.toString("base64"), manifest: manifest.toString("base64"), row: { tag_name: tag, draft: false, prerelease: false,
+    body: "独立更新与进度演示", assets: assets.map(([name, bytes]) => ({ name, size: bytes.length, digest: "sha256:" + digest(bytes), state: "uploaded" })) } });
+  const open = async () => {
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    await page.getByRole("button", { name: "环境与维护", exact: true }).click();
+  };
+  await open();
+  await page.evaluate(() => (window as unknown as { amo: { versions: { update(action: { action: string }): Promise<void> } } }).amo.versions.update({ action: "check" }));
+  const item = page.getByTestId("version-studio");
+  await item.getByRole("button", { name: /^(更新|安装独立版)$/ }).click();
+  await item.getByRole("button", { name: /^(安装|更新至) 0.9.98$/ }).click();
+  const bar = item.getByRole("progressbar", { name: "下载更新包" });
+  await expect(bar).toHaveAttribute("max", String(zip.length), { timeout: 60000 });
+  await expect(bar).toHaveAttribute("value", String(Math.ceil(zip.length * 0.4)));
+  await expect(item).toContainText("40%");
+  await page.getByRole("button", { name: "关闭设置" }).click();
+  await open();
+  await expect(bar).toBeVisible();
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await screenshot(app, "studio", "standalone-download", page);
+  await app.evaluate(() => (globalThis as { __qaContinue?: () => void }).__qaContinue!());
+  await expect(bar).toHaveCount(0);
+  await expect(item.locator(".maint-current")).toHaveText(version, { timeout: 20000 });
+  await expect(item.getByRole("button", { name: packedApp ? /重启并使用/ : "打开独立版" })).toBeVisible();
+  expect(await app.evaluate(() => (globalThis as { __amoUpdateLaunch?: string }).__amoUpdateLaunch)).toBeUndefined();
+  await screenshot(app, "studio", "standalone-ready", page);
 });

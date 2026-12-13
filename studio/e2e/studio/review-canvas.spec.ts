@@ -24,7 +24,7 @@ test("an agent's review on the canvas: items, a question answered in its window,
   const post = {
     group: "本周提交",
     items: [
-      { title: "协议加了 seq 字段", body: "客户端和服务端要一起升级，旧客户端会丢消息。", refs: ["packages/relay/src/protocol.ts"] },
+      { title: "协议加了 seq 字段", body: "客户端和服务端要一起升级，旧客户端会丢消息。", refs: ["packages/protocol/src/api.ts"] },
       { title: "断线重连改成指数退避", body: "最长 30 秒。" },
       { title: "日志去掉了密码字段", status: "confirmed" },
     ],
@@ -107,7 +107,7 @@ test("an agent's review on the canvas: items, a question answered in its window,
 
   // 详情 of #1, then 就这条展开聊: a new session in the task, opened, listed on the item.
   await first.click();
-  await expect(page.getByRole("group", { name: "审阅条目" })).toContainText("packages/relay/src/protocol.ts");
+  await expect(page.getByRole("group", { name: "审阅条目" })).toContainText("packages/protocol/src/api.ts");
   await screenshot(s.app, "review-canvas", "RC-4-detail", page);
   const initial = await canvas();
   await s.api("PUT", `/api/topics/${topic.id}/canvas`, { ...initial, links: [{ id: "context-link", from: items(initial)[2]!.id, to: items(initial)[0]!.id, fromSide: "right", toSide: "left", label: "相关审阅" }] });

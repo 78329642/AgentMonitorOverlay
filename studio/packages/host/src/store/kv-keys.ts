@@ -57,7 +57,6 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "settings:plane-worktree-retention-days", scope: "global", owner: "store/plane-bot.ts", what: "已接入的 猩球工单专题归档后，保留执行工作树的天数" },
   { key: "settings:worktrees", scope: "global", owner: "features/worktrees/settings.ts", what: "工作树创建、分支命名与自动清理设置（含按项目覆盖）" },
   { key: "settings:archived-task-retention-days", scope: "global", owner: "features/datamgmt/service.ts", what: "已归档任务的自动清理期限" },
-  { key: "settings:team-auto-send", scope: "global", owner: "core/shared.ts", what: "中转：会话发的问题不等「发送」直接发" },
   { key: "settings:agent-shell-help", scope: "global", owner: "runtime/agent-env.ts", what: "设置 → 功能 → 命令行适配：关掉时为 0（默认开）" },
   { key: "settings:quota-display", scope: "global", owner: "core/shared.ts", what: "设置 → 额度：各账号的额度显示在哪" },
   { key: "settings:quick-models", scope: "global", owner: "core/shared.ts", what: "设置 → 模型 → 快速选择" },
@@ -99,7 +98,6 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "duty.runs", scope: "global", owner: "features/duty/service.ts", what: "值守的运行记录" },
   { key: "duty.found", scope: "global", owner: "features/duty/service.ts", what: "值守检查上次找到的" },
   { key: "duty.sessions", scope: "global", owner: "features/duty/service.ts", what: "值守开的会话 → 值守项（留最近 300 个）" },
-  { key: "bots.webhooks-device", scope: "global", owner: "features/bots/webhooks.ts", what: "启用了 Bot Webhook 的中转账号和设备" },
   { key: "bots.enabled", scope: "global", owner: "features/bots/data.ts", what: "是否启用本机 Bots" },
   { key: "bots.confirmHomeReset", scope: "global", owner: "features/bots/data.ts", what: "新建主聊天之前是否询问" },
   { key: "bots.sharedSkills", scope: "global", owner: "features/bots/skills.ts", what: "本机 Bot 共有技能" },
@@ -113,13 +111,10 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "bots.deliveredContext:", scope: "session", owner: "runtime/runtime.ts", what: "Bot 当前资料的送达指纹，供后续回合判断是否刷新" },
   { key: "bots.taskExecutor:", scope: "task", owner: "features/bots/data.ts", what: "持卡记录：Bot 身份、来源、代次和运行设置" },
   { key: "bots.holderSwitch:", scope: "task", owner: "store/holder-switch.ts", what: "换持卡人：待切换的内容、切换代次、被换下的会话（不能恢复）" },
-  { key: "issues.sessions", scope: "global", owner: "features/issues/service.ts", what: "问题页：每个问题最后写它的会话（留最近 300 个）" },
   { key: "sessions.inbox", scope: "global", owner: "features/sessions/inbox.ts", what: "收件箱里有待送消息的会话" },
   { key: "sessions.inbox.paused", scope: "global", owner: "features/sessions/inbox.ts", what: "用户停止会话后暂停自动投递，重启仍保持" },
   { key: SESSION_WORKTREE_SWITCH_PREFIX, scope: "session", owner: "features/sessions/service.ts", what: "原会话待执行的工作树切换，阻止下一轮消息提前投递" },
   { key: "sessions.peer-queue", scope: "global", owner: "features/sessions/inbox.ts", what: "收件箱以前 session_send 的队列（启动时迁进收件箱，过一两个版本删）" },
-  { key: "teamrelay.sends", scope: "global", owner: "features/teamrelay/service.ts", what: "中转：会话要发的（等人确认、已发出）" },
-  { key: "teamrelay.threads", scope: "global", owner: "features/teamrelay/service.ts", what: "中转：会话发出的中转会话" },
   { key: "plane-bot.intake-retries", scope: "global", owner: "features/teamtasks/plane-bot-jobs.ts", what: "未创建执行根的 Plane 接单恢复次数，按原请求隔离" },
   { key: "plane-bot.ticket-chat-archive-repaired", scope: "global", owner: "features/teamtasks/plane-bot-jobs.ts", what: "历史猩球工单聊天已完成补归档" },
   { key: "plane-bot.writeback-retry:", scope: "task", owner: "features/teamtasks/plane-bot-jobs.ts", what: "当前人工验收版本的回写恢复次数，重启后保留" },
@@ -132,19 +127,6 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "gorilla.chat.config", scope: "global", owner: "features/gorilla/service.ts", what: "猩球聊天机器人身份、权限与启动配置，连接凭据另存" },
   { key: "gorilla.chat.receipt:", scope: "global", owner: "features/gorilla/service.ts", what: "猩球聊天消息与回复记录，用于去重和恢复发送" },
   // 远程
-  { key: "remote.enabled", scope: "global", owner: "features/remote/service.ts", what: "远程为哪个账号打开（默认关闭）" },
-  { key: "remote.pairs", scope: "global", owner: "features/remote/service.ts", what: "配对的设备" },
-  { key: "remote.unpairs", scope: "global", owner: "features/remote/service.ts", what: "服务器还不知道的解除配对" },
-  { key: "remote.grants", scope: "global", owner: "features/remote/grants.ts", what: "授权给别的设备的任务" },
-  { key: "remote.allowed", scope: "global", owner: "features/remote/grants.ts", what: "授权：允许的设备" },
-  { key: "remote.allowedProjects", scope: "global", owner: "features/remote/create.ts", what: "别的设备可以在哪些项目里开任务" },
-  { key: "remote.security", scope: "global", owner: "features/remote/create.ts", what: "远程的安全设置" },
-  { key: "remote.usageShare", scope: "global", owner: "features/remote/usage.ts", what: "能看这台电脑模型额度的别的账号的设备（远程额度）" },
-  { key: "remote.taskRequests", scope: "global", owner: "features/remote/requests.ts", what: "别的设备要开的任务" },
-  { key: "remote.asks", scope: "global", owner: "features/remote/requests.ts", what: "别的设备的开任务请求（本机这边）" },
-  { key: "remote.asks.hidden", scope: "global", owner: "features/remote/requests.ts", what: "藏起来的开任务请求" },
-  { key: "remote.dismissed", scope: "global", owner: "features/remote/copies.ts", what: "不再显示的远程任务副本" },
-  { key: "remote.images", scope: "global", owner: "features/remote/copy-images.ts", what: "远程会话里的图片 → 本机的附件" },
   // Per session, task, project: deleted with it (Store.purge)
   { key: "role-stamp:", scope: "session", owner: "core/role.ts", what: "会话上次看到的角色卡" },
   { key: "message-purpose:", scope: "session", owner: "runtime/message-purpose.ts", what: "结构化消息用途、实际回合用途和 Bot 对话标记" },
@@ -165,14 +147,18 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "claude-adopted:", scope: "outside", owner: "runtime/claude/outside.ts", what: "接续已有会话：已经接过的原会话 → 接着做的 Studio 会话" },
   { key: "mcp-identity:session:", scope: "session", owner: "mcp/identity.ts", what: "会话的 MCP token" },
   { key: "mcp-identity:token:", scope: "token", owner: "mcp/identity.ts", what: "MCP token → 会话（跟着会话删）" },
-  { key: "remote.review-comments:", scope: "task", owner: "features/remote/comments.ts", what: "远程任务的 Review 批注" },
   { key: "mcp:project:", scope: "workspace", owner: "features/mcp/service.ts", what: "项目的 MCP 开关" },
   { key: "projects.allowedBots:", scope: "workspace", owner: "store/workspace-bots.ts", what: "项目的可接卡 Bot 名单，留空表示所有 Bot 都能接" },
   { key: "dsh-folder:", scope: "folder", owner: "runtime/dsh/dsh-runtime.ts", what: "DSH 改过权限的文件夹（按路径，不随会话删）" },
 ];
 
-/** The prefixes Store.purge deletes `prefix + id` of, by what is deleted. */
-export const kvPrefixes = (scope: "session" | "task" | "workspace"): string[] => KV_KEYS.filter((k) => k.scope === scope).map((k) => k.key);
+/** Old databases still have these task records even though no new writes are made.
+ * Only purge them when the user removes the corresponding archived task. */
+export function kvPrefixes(scope: "session" | "task" | "workspace"): string[] {
+  const prefixes = KV_KEYS.filter(k => k.scope === scope).map(k => k.key);
+  if (scope === "task") prefixes.push("remote.review-comments:");
+  return prefixes;
+}
 
 /** The session's key that holds its MCP token; the token's own key is `MCP_TOKEN_PREFIX + token`. */
 export const MCP_SESSION_PREFIX = "mcp-identity:session:";

@@ -1,6 +1,4 @@
-// 待办 (2026-11-01, plans/done/todo.md): what the 便签 program's 待办 window and its main process share. The lists live on the
-// team server (packages/relay/src/todo-protocol.ts, the same shapes); the program keeps a copy and the changes not sent
-// yet, and shows the copy with those changes on top.
+// 本机待办。为旧缓存导入保留原有清单和操作格式。
 
 export const TODO_SHARED_LIST = "shared";
 export const todoDeviceList = (deviceId: string) => `device:${deviceId}`;
@@ -31,17 +29,10 @@ export interface TodoDevice {
   seenAt: number;
 }
 
-/** One change, as the server takes it: a put names only what it changes (a new item: list, text and order). */
+/** One change, a put names only what it changes (a new item: list, text and order). */
 export type TodoOp = { op: "put"; id: string; list?: string; text?: string; done?: boolean; order?: number } | { op: "delete"; id: string };
 
-/**
- * - off: 使用待办 is turned off in the settings
- * - signed-out: no login here (or it ran out): 在 AMO 平台里登录
- * - syncing / synced: talking to the server / all sent and fetched
- * - offline: the server cannot be reached; changes wait in the queue
- * - error: the server answered with something else (message says what)
- */
-export type TodoStatus = "off" | "signed-out" | "syncing" | "synced" | "offline" | "error";
+export type TodoStatus = "off" | "local";
 
 /**
  * An item bound to a Studio task (and maybe one of its sessions), 2026-11-02 (问题 #10): bound from the task's or the
@@ -61,20 +52,11 @@ export interface TodoLink {
 /** What the 待办 window shows (GET /api/todo of the 便签 program). */
 export interface TodoView {
   status: TodoStatus;
-  /** Why it is signed out, offline or failed; a change the server would not take. */
-  message: string | null;
-  /** The account the lists belong to (null when signed out). */
-  account: { server: string; name: string } | null;
+  imports: { id: string; name: string }[];
   /** This computer. */
   device: { id: string; name: string };
-  /** The items (not deleted) with the changes not sent yet on top. */
+  /** The items. */
   items: TodoEntry[];
-  /** The account's devices that used 待办, this one included. */
-  devices: TodoDevice[];
-  /** Changes waiting to be sent. */
-  pending: number;
-  /** A copy for this account has been fetched at least once (before that, an empty list means nothing yet). */
-  loaded: boolean;
   /** 已完成保留 (days; 0 = 一直留着). */
   keepDays: number;
   /** Items bound to a Studio task, by item id (only items still there). */
@@ -84,8 +66,8 @@ export interface TodoView {
 }
 
 /**
- * Applies changes to a copy, as the server would: field by field, deleted stays deleted, a put for an item not there
- * makes it (when it says list and text). `by` and `now` stand for the server's stamps until the real ones come back.
+ * Applies changes to a copy, locally: field by field, deleted stays deleted, a put for an item not there
+ * makes it (when it says list and text). `by` and `now` stand for the editor and modification time.
  */
 export function applyTodoOps(items: ReadonlyMap<string, TodoEntry>, ops: readonly TodoOp[], by: { device: string; name: string }, now: number): Map<string, TodoEntry> {
   const out = new Map(items);

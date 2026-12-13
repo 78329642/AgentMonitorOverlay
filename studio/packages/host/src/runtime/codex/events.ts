@@ -90,7 +90,7 @@ export class CodexEvents {
     this.core.log(`failed to handle ${method}: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
     // 2026-11-04: this is where a failed message ends, so it must not throw itself — it runs in the RPC client's event
     // handler, and a throw there is an uncaught exception. Seen: a message arriving while the Host shuts down (the store
-    // closed: "database is not open"), which made the full unit run exit 1 and stopped 自动打包 (AMO 中转 0.9.7).
+    // closed: "database is not open").
     try {
       const s = threadId ? this.core.findByThread(threadId) : undefined;
       if (s) this.notice(s.id, "warning", `Studio 处理 Codex 的一条消息（${method}）时出错，这条可能没显示出来：${firstLineOf(err instanceof Error ? err.message : String(err))}。详情在 host.log。`, `handler-error:${method}`);

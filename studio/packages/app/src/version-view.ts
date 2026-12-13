@@ -1,15 +1,14 @@
-import type { PlatformUpdates, ToolVersion } from "@amo-studio/account";
+import type { BuildMode, UpdateView } from "@amo-studio/updates";
+export type { UpdateAction } from "@amo-studio/updates";
 
 export interface VersionView {
   version: string;
   bundled: { name: string; version: string }[];
-  mode: "source" | "portable" | "platform";
-  platformFound: boolean;
-  updates: PlatformUpdates | null;
+  mode: BuildMode;
+  updates: UpdateView | null;
   job: ReleaseJob | null;
 }
-
-export type VersionStatus = VersionView & { pending: ToolVersion[]; platformPage: string; differentRepo: boolean };
+export type VersionStatus = VersionView & { pending: { id: string; name: string; installed: string; available: string }[] };
 
 export interface ReleaseTool {
   id: string;
@@ -77,5 +76,3 @@ export interface ReleaseLogPart {
   bytes: Uint8Array;
   total: number;
 }
-
-export type PlatformAction = { id: string; version: string } | { channel: "test" | "stable" };

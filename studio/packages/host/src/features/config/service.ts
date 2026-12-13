@@ -11,7 +11,7 @@ import { DSH_CHECK_KEY, DSH_KEY_CREDENTIAL } from "../../runtime/dsh/install.js"
 import { applyModelPrefs, readModelPrefs, writeModelPrefs } from "../../core/model-prefs.js";
 import { newId } from "../../store/store.js";
 import type { CredentialStore } from "../../runtime/credentials.js";
-import { HostError, sessionOptions, boundedText, PRESETS_KEY, MAX_PRESETS, WRITABLE_CREDENTIALS, DISABLED_FEATURES_KEY, EXPERIMENTAL_FEATURES_KEY, TEAM_TASKS_ENABLED_KEY, TEAM_AUTO_SEND_KEY, QUOTA_DISPLAY_KEY, QUICK_MODELS_KEY, PROJECT_GROUPS_KEY, TOPIC_GROUPS_KEY, SUBSESSION_NOTES_KEY } from "../../core/shared.js";
+import { HostError, sessionOptions, boundedText, PRESETS_KEY, MAX_PRESETS, WRITABLE_CREDENTIALS, DISABLED_FEATURES_KEY, EXPERIMENTAL_FEATURES_KEY, TEAM_TASKS_ENABLED_KEY, QUOTA_DISPLAY_KEY, QUICK_MODELS_KEY, PROJECT_GROUPS_KEY, TOPIC_GROUPS_KEY, SUBSESSION_NOTES_KEY } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
 import { checkNetwork, readNetwork, NETWORK_KEY } from "../../runtime/network.js";
 import { inTurn } from "@amo-studio/protocol";
@@ -54,7 +54,6 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad"> {
       leadBranches: true,
       planeIntakeBranches: true,
       devUiDir: this.devUiDir(),
-      teamAutoSend: this.teamAutoSend(),
       shellHelp: this.shellHelp(),
       network: readNetwork(this.store),
       scratchpadShortcut: this.f.scratchpad.shortcut(),
@@ -251,11 +250,6 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad"> {
     }
   }
 
-  /** 中转: sessions' asks go without waiting for the person (设置 → 功能). */
-  teamAutoSend(): boolean {
-    return this.store.getKv(TEAM_AUTO_SEND_KEY)?.value === "1";
-  }
-
   /** 命令行适配 (设置 → 功能, agent-env.ts): on unless turned off. */
   shellHelp(): boolean {
     return readShellHelp(this.store);
@@ -281,7 +275,7 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad"> {
    * Moves the common space to another folder, replaces the 常用预设 list, turns optional features on or off, sets the
    * scratchpad shortcut (便签) and/or how the Claude subscription signs in (sessions started from then on).
    */
-  updateSettings(input: { network?: unknown; commonDir?: unknown; devUiDir?: unknown; presets?: unknown; disabledFeatures?: unknown; experimentalFeatures?: unknown; teamTasksEnabled?: unknown; planeWorktreeRetentionDays?: unknown; worktrees?: unknown; botsEnabled?: unknown; confirmBotHomeReset?: unknown; teamAutoSend?: unknown; shellHelp?: unknown; scratchpadShortcut?: unknown; modelPrefs?: unknown; scratchpadSafeNewlines?: unknown; quotaDisplay?: unknown; quickModels?: unknown; autoCompactTokens?: unknown; autoCompactProfiles?: unknown; projectGroups?: unknown; topicGroups?: unknown; subsessionNotes?: unknown; routingConfig?: unknown }): StudioSettings {
+  updateSettings(input: { network?: unknown; commonDir?: unknown; devUiDir?: unknown; presets?: unknown; disabledFeatures?: unknown; experimentalFeatures?: unknown; teamTasksEnabled?: unknown; planeWorktreeRetentionDays?: unknown; worktrees?: unknown; botsEnabled?: unknown; confirmBotHomeReset?: unknown; shellHelp?: unknown; scratchpadShortcut?: unknown; modelPrefs?: unknown; scratchpadSafeNewlines?: unknown; quotaDisplay?: unknown; quickModels?: unknown; autoCompactTokens?: unknown; autoCompactProfiles?: unknown; projectGroups?: unknown; topicGroups?: unknown; subsessionNotes?: unknown; routingConfig?: unknown }): StudioSettings {
     for (const [field, key] of [["botsEnabled", BOTS_ENABLED_KEY], ["confirmBotHomeReset", CONFIRM_BOT_HOME_RESET_KEY]] as const) {
       const value = input[field];
       if (value === undefined) continue;
@@ -349,10 +343,6 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad"> {
     if (input.teamTasksEnabled !== undefined) {
       if (typeof input.teamTasksEnabled !== "boolean") throw new HostError("bad_request", "teamTasksEnabled must be true or false");
       this.store.setKv(TEAM_TASKS_ENABLED_KEY, input.teamTasksEnabled ? "1" : "0");
-    }
-    if (input.teamAutoSend !== undefined) {
-      if (typeof input.teamAutoSend !== "boolean") throw new HostError("bad_request", "teamAutoSend must be true or false");
-      this.store.setKv(TEAM_AUTO_SEND_KEY, input.teamAutoSend ? "1" : "0");
     }
     if ("network" in input) {
       try { this.store.setKv(NETWORK_KEY, JSON.stringify(checkNetwork(input.network))); }

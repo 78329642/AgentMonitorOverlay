@@ -3,11 +3,11 @@ import { app, BrowserWindow, clipboard, ClipboardItem, dialog, globalShortcut, i
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { accountFile, ensureDevice, programsFile, readAccount, readAccountInfo, readDevice, readJsonFile } from "@amo-studio/account";
+import { auxiliaryUpdates } from "@amo-studio/updates/electron";
 import { centreAt, PAD_MIN, placePad, TODO_SIZE, type Rect } from "./placement.js";
 import { startNotesServer, type NotesServer, type NotesShell } from "./server.js";
 import { NotesStore } from "./store.js";
-import { TodoSync, type TodoAccount } from "./todo.js";
+import { LocalTodos } from "./todo.js";
 
 // AMO 便签 (2026-10-23): the scratchpad as a program of its own, so restarting Studio never closes it. One instance
 // (a second start shows the running one), a tray icon (显示便签 / 设置… / 退出便签), the global shortcut, and a small
@@ -16,9 +16,7 @@ import { TodoSync, type TodoAccount } from "./todo.js";
 //   AMO_NOTES_HOME     its home (default %APPDATA%\AMO Notes): settings.json, running.json, the default work folder
 //   AMO_NOTES_UI_DIR   the UI build (default packages/ui/dist)
 //   AMO_NOTES_TEST=1   test mode: windows off-screen and never focused, no tray, no real global shortcut
-//   AMO_HOME           where the AMO platform keeps account.json, device.json, programs.json (default %APPDATA%\AMO)
 // Args: --hidden  start in the tray only (how Windows starts it at login)
-//       --amo-todo, --amo-settings  (to the running one) show the 待办 window / the settings (AMO 平台's tray)
 
 const here = dirname(fileURLToPath(import.meta.url));
 const testMode = process.env.AMO_NOTES_TEST === "1";
@@ -75,7 +73,7 @@ let quitting = false;
 /** 待办 (2026-11-01, plans/done/todo.md): a window of its own beside the 便签 one, and the sync of its copy. */
 let todoWin: BrowserWindow | null = null;
 let todoReady = false;
-let todo: TodoSync;
+let todo: LocalTodos;
 let status: ShortcutStatus = { wanted: "", active: "", error: null };
 const preload = join(here, "preload.cjs");
 const windowFile = () => join(home, "window.json");
@@ -294,8 +292,6 @@ function createTodo(): BrowserWindow {
   // Windows' own menu on the frameless title bar is not wanted here either.
   w.on("system-context-menu", (event) => event.preventDefault());
   // Synced often while it is shown, now and then while not.
-  w.on("show", () => todo.setActive(true));
-  w.on("hide", () => todo.setActive(false));
   w.once("ready-to-show", () => (todoReady = true));
   w.on("closed", () => {
     todoWin = null;
@@ -305,7 +301,6 @@ function createTodo(): BrowserWindow {
   return w;
 }
 
-/** 显示待办 (the tray menu, AMO 平台's tray): shows it in front. Turned off in the settings: the settings instead. */
 function showTodo(): void {
   if (!store.settings().useTodo) return openSettings();
   todoWin ??= createTodo();
@@ -322,57 +317,9 @@ function showTodo(): void {
   else w.once("ready-to-show", reveal);
 }
 
-/** 使用待办 turned on or off: the sync starts or stops, the window goes. */
 function applyTodo(): void {
-  if (store.settings().useTodo) todo.start();
-  else {
-    todo.stop();
-    todoWin?.hide();
-  }
-  void todo.sync();
-}
-
-/** The account's key, decrypted once per account.json (decrypting starts a PowerShell). */
-let keyCache: { raw: string; account: TodoAccount | null } | null = null;
-async function accountWithKey(): Promise<TodoAccount | null> {
-  let raw: string;
-  try {
-    raw = readFileSync(accountFile(), "utf8");
-  } catch {
-    return null;
-  }
-  if (keyCache?.raw === raw) return keyCache.account;
-  const account = await readAccount();
-  keyCache = { raw, account };
-  return account;
-}
-
-/** This computer as the account's devices know it (device.json, made by whichever AMO tool needs it first). */
-let deviceCache: { at: number; device: { id: string; name: string } } | null = null;
-function thisDevice(): { id: string; name: string } {
-  if (deviceCache && Date.now() - deviceCache.at < 5000) return deviceCache.device;
-  let device: { id: string; name: string };
-  try {
-    device = readDevice() ?? ensureDevice();
-  } catch {
-    device = deviceCache?.device ?? { id: "d_unknown000000", name: "这台电脑" };
-  }
-  deviceCache = { at: Date.now(), device };
-  return device;
-}
-
-/** 在 AMO 平台里登录: the platform's window (its exe from programs.json; a second start shows the running one). */
-function openPlatform(): boolean {
-  const entry = readJsonFile<{ tools?: Record<string, { dir?: string; exe?: string }> }>(programsFile())?.tools?.platform;
-  if (!entry?.dir || !entry.exe) return false;
-  const exe = join(entry.dir, entry.exe);
-  if (!existsSync(exe)) return false;
-  if (testMode) {
-    (globalThis as { __notesOpenedPlatform?: string }).__notesOpenedPlatform = exe;
-    return true;
-  }
-  spawn(exe, [], { detached: true, stdio: "ignore", cwd: entry.dir }).unref();
-  return true;
+  if (!store.settings().useTodo) todoWin?.hide();
+  todo.notify();
 }
 
 function openSettings(): void {
@@ -450,9 +397,6 @@ function quit(): void {
   app.quit();
 }
 
-/** Started by AMO 平台, or by a Studio it started (2026-10-29, the user: too many tray icons): the platform's tray menu
- *  has 便签's items, so this one makes no icon. Started on its own it keeps its tray (constraint 1). */
-const trayByPlatform = process.argv.includes("--amo-tray=platform");
 
 /** The tray icon at each scale Windows may ask for. */
 function trayImage(): Electron.NativeImage {
@@ -545,7 +489,6 @@ async function start(): Promise<void> {
     },
     showTodo,
     applyTodo,
-    openPlatform,
     openPath: async (p) => {
       mkdirSync(p, { recursive: true });
       if (testMode) {
@@ -555,16 +498,14 @@ async function start(): Promise<void> {
       await shell.openPath(p);
     },
   };
-  todo = new TodoSync(home, {
-    accountInfo: () => readAccountInfo(),
-    account: accountWithKey,
-    device: thisDevice,
+  todo = new LocalTodos(home, {
+    device: () => ({ id: "local", name: "这台电脑" }),
     settings: () => ({ useTodo: store.settings().useTodo, keepDays: store.settings().todoKeepDays }),
     changed: (view) => server?.announceTodo(view),
     studio: () => server?.studioLinked() ?? false,
   });
+  auxiliaryUpdates({ id: "notes", version: app.getVersion(), test: testMode }, () => settingsWin ? [settingsWin] : []);
   server = await startNotesServer({ store, shell: notesShell, uiDir });
-  // exe (2026-11-04): AMO 平台 knows from it that its 便签 runs, without asking Windows for every process.
   writeFileSync(runningFile(), JSON.stringify({ url: server.url, token: server.token, pid: process.pid, exe: process.execPath, startedAt: new Date().toISOString() }, null, 2));
 
   ipcMain.handle("amo:host", () => ({ url: server!.url, token: server!.token }));
@@ -629,14 +570,13 @@ async function start(): Promise<void> {
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
 
-  if (!testMode && !trayByPlatform) {
+  if (!testMode) {
     createTray();
     // Made now, out of sight, so the first right-click shows it at once.
     trayMenu = createTrayMenu();
   }
   applyShortcut();
   if (store.settings().openAtLogin) setOpenAtLogin(true);
-  if (store.settings().useTodo) todo.start();
   if (testMode) Object.assign(globalThis, { __notesToggle: togglePad, __notesOpenSettings: openSettings, __notesTrayMenu: openTrayMenu, __notesShowTodo: showTodo });
   if (!startHidden) showPad();
   // Started in the tray (with Windows, or by Studio): the window is made now, out of sight, so the first time it is
@@ -649,7 +589,6 @@ if (!app.requestSingleInstanceLock() || process.argv.includes("--amo-quit")) {
   app.quit();
 } else {
   app.on("second-instance", (_event, argv) => {
-    // From AMO 平台's tray (2026-10-29): 退出便签, 显示 / 隐藏便签.
     if (argv.includes("--amo-quit")) return quit();
     if (argv.includes("--amo-toggle")) return togglePad(true);
     if (argv.includes("--amo-todo")) return showTodo();
@@ -663,7 +602,6 @@ if (!app.requestSingleInstanceLock() || process.argv.includes("--amo-quit")) {
   });
   app.on("will-quit", () => {
     if (status.active) shortcuts.unregister(status.active);
-    todo?.stop();
     try {
       const running = JSON.parse(readFileSync(runningFile(), "utf8")) as { pid?: number };
       if (running.pid === process.pid) rmSync(runningFile(), { force: true });

@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { selectSettingsPage } from "../support/settings.js";
 import { expect, test } from "@playwright/test";
 import type { MaintenanceCliStatus } from "@amo-studio/protocol";
@@ -122,7 +125,9 @@ test("CLI checks recover from network errors and show missing, current and faile
 });
 
 test("packaged Studio also lists CLI updates and explains installations it cannot update", async () => {
-  studio = await launchStudio();
+  const root = mkdtempSync(join(tmpdir(), "amo-cli-portable-"));
+  writeFileSync(join(root, "amo-studio.json"), JSON.stringify({ dataDir: "data" }));
+  studio = await launchStudio({ root, portable: { dir: root, dataDir: join(root, "data") } });
   const { page } = studio;
   await page.route("**/api/maintenance", (route) => route.fulfill({ json: { mode: "packaged", studioRoot: "C:\\AMO Studio", source: null, claude: null, codex: null } }));
   await page.route("**/api/maintenance/clis**", (route) => route.fulfill({ json: { items: [

@@ -111,7 +111,6 @@ export function botsTools({ service, caller, model }: ToolContext): AmoTool[] {
         throw new HostError("read_only", "请在机器人的当前主聊天查看本机 AMO 任务。");
       }
       assertBotTaskEnabled(service.store, chat.taskId);
-      if (service.remote.grants.of(chat.taskId).length) throw new HostError("read_only", "请在未授权给其他设备的机器人主聊天查看本机 AMO 任务。");
       // Match the person's delivered message, since forwarded requests also enter the transcript as user items.
       const taskId = String(args.taskId);
       const request = personRequest(service.store, chat.id);

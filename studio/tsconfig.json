@@ -3,17 +3,12 @@
   "references": [
     { "path": "packages/protocol" },
     { "path": "packages/testkit" },
-    { "path": "packages/account" },
+    { "path": "packages/updates" },
     { "path": "packages/locate" },
     { "path": "packages/traymenu" },
     { "path": "packages/host" },
     { "path": "packages/reviewer" },
     { "path": "packages/app" },
-    { "path": "packages/notes" },
-    { "path": "packages/relay" },
-    { "path": "packages/relay-app" },
-    { "path": "packages/team-tasks-app" },
-    { "path": "packages/team-board-server" },
-    { "path": "packages/platform" }
+    { "path": "packages/notes" }
   ]
 }

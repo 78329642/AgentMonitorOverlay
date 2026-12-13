@@ -65,7 +65,7 @@
       "label": "会话：发消息、收件箱、子会话",
       "aliases": ["session", "SessionsFeature", "会话收件箱", "SessionInbox", "排队", "插话", "立即发送", "子会话", "子会话进度", "session_start", "session_send", "消息投递", "@子会话", "subsession"],
       "category": "host",
-      "purpose": "会话的生命周期和消息：新建、发送、排队（一轮在跑时）、立即发送、停止；agent 和 Studio 自己往会话里送的东西（中转回复、值守、传话）统一走会话收件箱；session_start 开的子会话和 @ 子会话的设定（setup）。普通本地 Codex 任务可用 session_switch_worktree 按用户指定的本地分支和检出类型（稀疏或全量）新建工作树，待本轮结束后在原线程切换目录。具体怎么跑交给 runtime。",
+      "purpose": "会话的生命周期和消息：新建、发送、排队（一轮在跑时）、立即发送、停止；agent 和 Studio 自己往会话里送的东西（值守、传话）统一走会话收件箱；session_start 开的子会话和 @ 子会话的设定（setup）。普通本地 Codex 任务可用 session_switch_worktree 按用户指定的本地分支和检出类型（稀疏或全量）新建工作树，待本轮结束后在原线程切换目录。具体怎么跑交给 runtime。",
       "steps": [
         "新的「往会话里送一句话」的来源：走 SessionInbox，不要直接调 runtime 发送（人停下的会话要先压着，见 message-delivery 方案）。",
         "用户选择等本轮结束时，发消息传 afterTurn。RuntimeRouter 把忙碌会话的消息交给 SessionInbox 持久排队，每一条单独开一轮；立即发送可以提前送某一条。",
@@ -81,7 +81,7 @@
         { "label": "子会话进度汇总", "path": "studio/packages/ui/src/chat/DelegatedSessions.tsx", "anchor": "export function DelegationDock" },
         { "label": "子会话设置页", "path": "studio/packages/ui/src/settings/SubsessionPage.tsx" }
       ],
-      "related": ["runtime.common", "ui.chat", "studio.relays", "studio.teamRelay"],
+      "related": ["runtime.common", "ui.chat", "studio.relays"],
       "next": ["studio/plans/done/message-delivery.md", "studio/plans/done/send-now.md", "studio/plans/done/subsession-mention-2026-11-05.md", "studio/plans/done/subsession-settings-layout.md", "studio/plans/done/chat-delegated-sessions.md"]
     },
     {
@@ -148,14 +148,14 @@
       "label": "传话（主控给别的任务的会话说话）",
       "aliases": ["传话", "RelaysFeature", "task_message", "relayAuto"],
       "category": "host",
-        "purpose": "主控向其管理任务传话会自动送入持久收件箱，专题会话仍需人确认（或任务 relayAuto）。复用任务最新主会话，等待在途创建且不同传话共用首创建；成功回执只留邮件，失败、拒绝和实际答复仍通知主控。旧成功回执在收件箱恢复前过期。不是 AMO 中转（studio.teamRelay）。",
+      "purpose": "主控向其管理任务传话会自动送入持久收件箱，专题会话仍需人确认（或任务 relayAuto）。复用任务最新主会话，等待在途创建且不同传话共用首创建；成功回执只留邮件，失败、拒绝和实际答复仍通知主控。旧成功回执在收件箱恢复前过期。",
       "anchors": [
-          { "label": "RelaysFeature", "path": "studio/packages/host/src/features/relays/service.ts", "anchor": "export class RelaysFeature" },
-          { "label": "等待并复用主会话", "path": "studio/packages/host/src/features/tasks/service.ts", "anchor": "ensureMainSession(taskId:" },
+        { "label": "RelaysFeature", "path": "studio/packages/host/src/features/relays/service.ts", "anchor": "export class RelaysFeature" },
+        { "label": "等待并复用主会话", "path": "studio/packages/host/src/features/tasks/service.ts", "anchor": "ensureMainSession(taskId:" },
         { "label": "界面", "path": "studio/packages/ui/src/relays/Relays.tsx" }
       ],
       "related": ["studio.topics", "studio.collab", "studio.sessions"],
-        "next": ["studio/plans/done/stage-16.md", "studio/plans/done/session-start-contract.md"]
+      "next": ["studio/plans/done/stage-16.md", "studio/plans/done/session-start-contract.md"]
     },
     {
       "id": "studio.collab",
@@ -194,54 +194,30 @@
         "next": ["studio/plans/done/review-canvas.md", "studio/plans/done/canvas-discussion-context.md", "studio/plans/done/canvas-review-changes.md", "studio/plans/done/canvas-review-returns.md", "studio/plans/later/canvas-workflow.md"]
     },
     {
-      "id": "studio.remote",
-      "label": "远程会话（在另一台设备上用本机的任务）",
-      "aliases": ["remote", "远程", "RemoteFeature", "被控端", "授权", "grant", "配对", "DeviceLink", "远程额度", "远程副本", "remoteCopy"],
+      "id": "studio.archivedCopies",
+      "label": "历史远程副本",
+      "aliases": ["旧会话", "远程副本", "历史记录"],
       "category": "host",
-      "purpose": "A 把任务授权给 B，B 通过团队服务器的设备通道（中转的 devices 协议）看和操作 A 的任务与会话，模型调用都在 A。B 上是远程副本（remote runtime），写操作按路由的 remoteCopy 转给 A 或在本机做。被控端额度：A 定时把缓存里的额度推给 B。",
-      "steps": [
-        "加一条远程副本能用的写路由：在路由上写 remoteCopy（见 workflow.newRoute）。",
-        "改被控端额度：A 侧 RemoteUsageSender（usage.ts），B 侧 RemoteUsageCopies，见 flow.remoteUsage。"
-      ],
+      "purpose": "旧数据库中的远程会话只读，不通过旧设备通道发送，也不交给本机模型执行。",
       "anchors": [
-        { "label": "RemoteFeature", "path": "studio/packages/host/src/features/remote/service.ts", "anchor": "export class RemoteFeature" },
-        { "label": "授权", "path": "studio/packages/host/src/features/remote/grants.ts", "anchor": "export class RemoteGrants" },
-        { "label": "设备通道", "path": "studio/packages/host/src/features/remote/link.ts", "anchor": "export class DeviceLink" },
-        { "label": "B 上的远程副本 runtime", "path": "studio/packages/host/src/features/remote/runtime.ts", "anchor": "export class RemoteRuntime" },
-        { "label": "团队登录", "path": "studio/packages/host/src/core/teamlink.ts", "anchor": "export class TeamLink" },
-        { "label": "协议", "path": "studio/packages/protocol/src/remote.ts", "anchor": "RemoteRoutes" },
-        { "label": "远程对话框", "path": "studio/packages/ui/src/remote/RemoteDialog.tsx" },
-        { "label": "服务器上的设备中转", "path": "studio/packages/relay/src/devices.ts", "anchor": "export class DeviceHub" }
+        { "label": "只读运行时", "path": "studio/packages/host/src/runtime/archived.ts", "anchor": "export class ArchivedRuntime" },
+        { "label": "界面状态", "path": "studio/packages/ui/src/remote/remote.ts", "anchor": "export function copyStatus" }
       ],
-      "related": ["flow.remoteUsage", "tool.account", "tool.relayService", "tool.mobile"],
-      "next": ["studio/plans/done/remote-session.md", "studio/plans/done/remote-page-and-new-task.md", "studio/plans/done/remote-reviewer.md"]
-    },
-    {
-      "id": "studio.teamRelay",
-      "label": "会话里用 AMO 中转（team_ask）",
-      "aliases": ["teamrelay", "team_ask", "中转进会话", "TeamRelayFeature", "team_followup"],
-      "category": "host",
-      "purpose": "会话里的 agent 以用户的名义、标成 AI 代发，用中转问团队里的人；人在 Studio 里确认才发，回复自动回到发起的会话（经会话收件箱）。",
-      "anchors": [
-        { "label": "TeamRelayFeature", "path": "studio/packages/host/src/features/teamrelay/service.ts", "anchor": "export class TeamRelayFeature" },
-        { "label": "给 agent 的工具", "path": "studio/packages/host/src/features/teamrelay/mcp.ts", "anchor": "team_ask" },
-        { "label": "界面", "path": "studio/packages/ui/src/teamrelay/TeamRelay.tsx" }
-      ],
-      "related": ["tool.relayService", "studio.sessions", "tool.account"],
-      "next": ["studio/plans/done/relay-in-sessions.md"]
+      "related": ["tool.mobile"],
+      "next": ["studio/plans/later/mobile-client.md"]
     },
     {
       "id": "studio.duty",
       "label": "值守（定时命令和定时会话）",
       "aliases": ["duty", "值守", "DutyFeature", "duty_save", "自动打包", "日常值守", "检查", "builtin check"],
       "category": "host",
-      "purpose": "设置 → 值守：按时间跑命令，或先跑检查、有发现才开会话；可以挂在另一项下面。维护节奏（日常值守、自动打包）就建在它上面。",
+      "purpose": "设置 → 值守：按时间跑命令，或先跑检查、有发现才开会话；可以挂在另一项下面。",
       "anchors": [
         { "label": "DutyFeature", "path": "studio/packages/host/src/features/duty/service.ts", "anchor": "export class DutyFeature" },
         { "label": "协议和路由", "path": "studio/packages/protocol/src/duty.ts", "anchor": "DutyRoutes" },
         { "label": "设置页", "path": "studio/packages/ui/src/settings/DutyPage.tsx" }
       ],
-      "related": ["tool.issues", "infra.release"],
+      "related": ["infra.release"],
       "next": ["studio/plans/release.md", "studio/plans/maintenance.md"]
     },
     {
@@ -325,7 +301,7 @@
         { "label": "内置 profile", "path": "studio/packages/host/src/runtime/profiles.ts", "anchor": "BUILTIN" },
         { "label": "额度栏", "path": "studio/packages/ui/src/board/UsageFooter.tsx" }
       ],
-      "related": ["runtime.claude", "runtime.codex", "runtime.dsh", "runtime.pi", "runtime.antigravity", "flow.remoteUsage", "studio.config"],
+      "related": ["runtime.claude", "runtime.codex", "runtime.dsh", "runtime.pi", "runtime.antigravity", "studio.config"],
       "next": ["studio/plans/done/stage-14.md"]
     },
     {
@@ -578,43 +554,39 @@
       "label": "Studio 环境与维护、工具版本、一键发布和右下角更新提示",
       "aliases": ["工具版本", "环境与维护", "工具检查", "版本发布", "运行环境", "发布日志", "失败日志", "发布进度", "一键发布", "版本与更新", "打包与分发", "GitHub Releases", "GitHub", "便携包", "更新提示", "查看更新", "版本号", "更新圆点", "versions"],
       "category": "app",
-      "purpose": "设置 → 环境与维护。平台后台检查 GitHub Releases 并安装，Studio 只读 updates.json，在当前页展示进度。只有源码版提供页内两次确认的一键发布。发布和转正式版绑定当前 GitHub origin，不回退到上游。也可仅生成本地 ZIP。",
+      "purpose": "设置 → 环境与维护。Studio 直接检查 GitHub Releases，显示真实下载进度、校验、回退与重启。仅源码版显示发布入口。",
       "anchors": [
         { "label": "环境与维护页签", "path": "studio/packages/ui/src/settings/MaintenancePage.tsx", "anchor": "export function MaintenancePage" },
         { "label": "发布进度和完整日志", "path": "studio/packages/ui/src/settings/ReleaseProgress.tsx", "anchor": "export function ReleaseProgress" },
         { "label": "发布日志存储与增量读取", "path": "studio/packages/app/src/release-log.ts", "anchor": "export class ReleaseLogs" },
         { "label": "失败测试报告", "path": "studio/scripts/release-test-report.mjs", "anchor": "export function failedAssertions" },
         { "label": "维护页内的版本和发布", "path": "studio/packages/ui/src/settings/ToolVersions.tsx", "anchor": "export function ToolVersionsSection" },
-        { "label": "更新请求", "path": "studio/packages/platform/src/platform.ts", "anchor": "async backgroundUpdate" },
-        { "label": "GitHub 仓库识别", "path": "studio/packages/account/src/github-releases.ts", "anchor": "export function originRepository" },
+        { "label": "GitHub 仓库识别", "path": "studio/packages/updates/src/github-releases.ts", "anchor": "export function originRepository" },
         { "label": "主窗口接口与发布确认", "path": "studio/packages/app/src/main.ts", "anchor": "function installVersionIpc" },
-        { "label": "读取更新、打开平台", "path": "studio/packages/app/src/tool-versions.ts", "anchor": "export function platformLaunch" },
         { "label": "打包和分发", "path": "studio/packages/app/src/version-jobs.ts", "anchor": "export class VersionJobs" },
         { "label": "GitHub 公开发布", "path": "studio/scripts/github-release.mjs", "anchor": "export async function githubPublish" },
-        { "label": "平台读取和安装 GitHub 版本", "path": "studio/packages/platform/src/github.ts", "anchor": "export class GithubClient" },
-        { "label": "平台写更新信息", "path": "studio/packages/platform/src/platform.ts", "anchor": "private shareUpdates" },
+        { "label": "GitHub 更新", "path": "studio/packages/updates/src/github.ts", "anchor": "export class GithubClient" },
         { "label": "便携版版本号", "path": "studio/scripts/package-portable.mjs", "anchor": "--portable-version" },
         { "label": "界面回归", "path": "studio/e2e/studio/tool-versions.spec.ts" }
       ],
-      "related": ["studio.config", "app.shell", "tool.platform", "infra.release", "infra.packaging"],
-      "next": ["studio/README.md", "studio/plans/amo-lan-platform.md", "studio/plans/release.md"]
+      "related": ["studio.config", "app.shell", "tool.updates", "infra.release", "infra.packaging"],
+      "next": ["studio/README.md", "studio/plans/release.md", "studio/plans/done/standalone-tools.md"]
     },
     {
       "id": "app.shell",
       "label": "Studio 外壳（Electron 主进程）",
       "aliases": ["app", "Electron", "main.ts", "托盘", "tray", "窗口", "host-link", "数据目录", "running.json", "完全退出"],
       "category": "app",
-      "purpose": "Studio 的 Electron 主进程：连上或拉起 Host、建各窗口（主窗口、Focus、画布、书签、机器人）、托盘（× 只关窗口，完全退出连 Host 一起关）、数据目录、拉起便签和中转、写 running.json 给平台看。Studio 的 CHANGELOG 在这个包。",
+      "purpose": "Studio 的 Electron 主进程负责启动 Host、工作台、便签和 Reviewer，管理数据目录、托盘与用户手动重启。",
       "anchors": [
         { "label": "主进程", "path": "studio/packages/app/src/main.ts" },
         { "label": "连 Host", "path": "studio/packages/app/src/host-link.ts", "anchor": "export async function connectHost" },
-        { "label": "数据目录和 running.json", "path": "studio/packages/app/src/paths.ts", "anchor": "studioRunningFile" },
+        { "label": "数据目录", "path": "studio/packages/app/src/paths.ts", "anchor": "export function resolveDataDir" },
         { "label": "拉起便签", "path": "studio/packages/app/src/notes-link.ts", "anchor": "installNotesLink" },
-        { "label": "打开中转", "path": "studio/packages/app/src/relay-link.ts", "anchor": "openInRelay" },
         { "label": "改动说明", "path": "studio/packages/app/CHANGELOG.md" }
       ],
-      "related": ["ui.focus", "tool.platform", "tool.notes"],
-      "next": ["studio/plans/done/remote-session.md"]
+      "related": ["ui.focus", "tool.updates", "tool.notes"],
+      "next": ["studio/plans/done/standalone-tools.md"]
     },
     {
       "id": "ui.motion",
@@ -710,10 +682,14 @@
     {
       "id": "ui.newTask",
       "label": "新建任务页",
-      "aliases": ["新建任务", "新任务", "创建个人任务", "放进待办", "NewTaskPage", "接续已有会话", "ResumePicker", "远程新建", "分支与工作树", "worktree", "稀疏树", "稀疏检出", "sparse checkout", "执行机器人", "@Bot"],
+      "aliases": ["新建任务", "新任务", "创建个人任务", "放进待办", "NewTaskPage", "接续已有会话", "ResumePicker", "分支与工作树", "worktree", "稀疏树", "稀疏检出", "sparse checkout", "执行机器人", "@Bot"],
       "category": "ui",
-        "purpose": "新建任务：选项目、模型、强度，第一句话；本机新开会话时，附件按钮旁可为 Codex、Claude、DSH 或 Pi 设置启动分支和独立工作树；新建主控可选择本地起始分支，用来创建共享工作树，或在启动时切换项目原目录；输入 /goal 或从「+」菜单开启 Goal，以第一句话作为原生目标启动 Codex、Claude、DSH，按模型显示预算，失败或刷新后使用已建会话重试，暂不支持同时带图片、接续或存为待办；底部操作行可直接打开提示词模板，右下角放进待办可保留第一句话里的图片和文件引用，之后新建会话时恢复到输入框；接续终端或 Claude 桌面版里已有的会话；给远程电脑新建任务。",
-      "steps": ["专题任务首次开始时自动放上画布；从新建页、快速新建或画布入口选择「放进待办」只保存任务，开工后再放卡。", "核对新建任务和快速新建只在已选专题时显示「主控任务」，取消选择专题后按普通任务提交。", "调整新建任务的 @Bot 时，核对输入框能选择执行机器人，任务首会话采用保存的机器人配置，并使用任务选定的项目或工作树。"],
+      "purpose": "新建任务：选项目、模型、强度，第一句话；本机新开会话时，附件按钮旁可为 Codex、Claude、DSH 或 Pi 设置启动分支和独立工作树；新建主控可选择本地起始分支，用来创建共享工作树，或在启动时切换项目原目录；输入 /goal 或从「+」菜单开启 Goal，以第一句话作为原生目标启动 Codex、Claude、DSH，按模型显示预算，失败或刷新后使用已建会话重试，暂不支持同时带图片、接续或存为待办；底部操作行可直接打开提示词模板，右下角放进待办可保留第一句话里的图片和文件引用，之后新建会话时恢复到输入框；接续终端或 Claude 桌面版里已有的会话。",
+      "steps": [
+        "专题任务首次开始时自动放上画布；从新建页、快速新建或画布入口选择「放进待办」只保存任务，开工后再放卡。",
+        "核对新建任务和快速新建只在已选专题时显示「主控任务」，取消选择专题后按普通任务提交。",
+        "调整新建任务的 @Bot 时，核对输入框能选择执行机器人，任务首会话采用保存的机器人配置，并使用任务选定的项目或工作树。"
+      ],
       "anchors": [
         { "label": "新建任务与外部会话导入", "path": "studio/packages/host/src/features/tasks/service.ts", "anchor": "async createTask(input: NewTaskInput" },
         { "label": "新建任务页", "path": "studio/packages/ui/src/newtask/NewTaskPage.tsx", "anchor": "export function NewTaskPage" },
@@ -721,12 +697,11 @@
         { "label": "分支和工作树设置", "path": "studio/packages/ui/src/newtask/WorktreeDialog.tsx", "anchor": "export function WorktreeDialog" },
         { "label": "Git 工作树创建", "path": "studio/packages/host/src/features/sessions/fork-worktree.ts", "anchor": "export async function createForkWorktree" },
         { "label": "普通任务启动前创建独立工作树，默认稀疏检出", "path": "studio/packages/host/src/features/tasks/service.ts", "anchor": "worktree = await createForkWorktree" },
-          { "label": "新建 Goal 校验与恢复", "path": "studio/packages/ui/src/newtask/goalStart.ts", "anchor": "export function draftGoalInput" },
-        { "label": "接续已有会话", "path": "studio/packages/ui/src/newtask/ResumePicker.tsx" },
-        { "label": "远程新建", "path": "studio/packages/ui/src/newtask/RemoteDraft.tsx" }
+        { "label": "新建 Goal 校验与恢复", "path": "studio/packages/ui/src/newtask/goalStart.ts", "anchor": "export function draftGoalInput" },
+        { "label": "接续已有会话", "path": "studio/packages/ui/src/newtask/ResumePicker.tsx" }
       ],
-        "related": ["runtime.goals", "runtime.claude", "studio.remote", "studio.tasks", "studio.bots"],
-        "next": ["studio/e2e/studio/newtask-goal.spec.ts", "studio/plans/done/resume-cli-sessions.md", "studio/plans/done/remote-page-and-new-task.md"]
+      "related": ["runtime.goals", "runtime.claude", "studio.archivedCopies", "studio.tasks", "studio.bots"],
+      "next": ["studio/e2e/studio/newtask-goal.spec.ts", "studio/plans/done/resume-cli-sessions.md"]
     },
     {
       "id": "ui.panorama",

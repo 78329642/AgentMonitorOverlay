@@ -1,8 +1,7 @@
 import { useEffect, useState, type DragEvent, type MouseEvent } from "react";
-import { TASK_COLUMNS, taskProject, type ModelProfile, type ProfileChoices, type RemoteState, type Session, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
+import { TASK_COLUMNS, taskProject, type ModelProfile, type ProfileChoices, type Session, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
 import { HostApiError, type HostLink } from "../host/client.js";
-import { copyStatus, grantsOf, useRemote, type CopyStatus } from "../remote/remote.js";
-import { takenText, teamTaken, teamWaits, useTeamThreads } from "../teamrelay/TeamRelay.js";
+import { copyStatus, type CopyStatus } from "../remote/remote.js";
 import { COLUMN_NAMES, relativeTime, SESSION_LOOK, taskSessions, taskStatus } from "../lib/status.js";
 import { ArchiveIcon } from "../task/Archived.js";
 import { ArchivedTasks } from "./ArchivedTasks.js";
@@ -68,7 +67,6 @@ interface BoardProps {
   checklist?: ReadonlyMap<string, { done: number; total: number }>;
   /** 归档已完成: 归档 at the right of the 完成 column's head archives its cards, the one on a topic group's head that group's (2026-10-28; a right-click menu before). */
   onArchive?(tasks: readonly Task[]): void;
-  /** 远程 (step 2): where copies of remote tasks run and whether they can be reached; what this computer granted. */
   link: HostLink;
 }
 
@@ -78,8 +76,6 @@ const topicGroupKey = (column: TaskColumn, topicId?: string | null) => `${column
 
 /** Four columns; the person moves cards (drag a card onto another column), agents never do. Cards carry no buttons. */
 export function Board({ tasks, sessions, workspaces, topics, profiles, scope, onOpen, onOpenCanvas, onNew, onMove, mail, decisions, checklist, onArchive, link }: BoardProps) {
-  const remote = useRemote(link ?? null);
-  const teamThreads = useTeamThreads(link ?? null);
   const prerequisites = usePrerequisites(link);
   const [moves, setMoves] = useState<ReadonlyMap<string, CardMove>>(new Map());
   // The PATCH response and the live task update travel separately. Keep the saved position until the board catches up.
@@ -150,7 +146,6 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
       sessions={taskSessions(task, sessions)}
       profiles={profiles}
       choices={task.remote ? new Map() : choices}
-      teamWaiting={[...teamWaits(teamThreads, taskSessions(task, sessions)), ...teamTaken(teamThreads, taskSessions(task, sessions)).map(takenText)]}
       waitingOn={task.column === "todo" ? waitingTitles(prerequisites, task.id, tasks) : []}
       scope={scope}
       grouped={grouped}
@@ -166,7 +161,6 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
           selection.setSelected(next);
         } else onOpen(t);
       }}
-      remote={remote}
       // A copy of a remote task has the column its own computer gives it.
       draggable={canMove(task)}
       onDragStart={(event) => {
@@ -312,11 +306,8 @@ function TaskCard({
   mail = 0,
   decisions = 0,
   checklist,
-  remote = null,
-  teamWaiting = [],
   waitingOn = [],
 }: {
-  remote?: RemoteState | null;
   task: Task;
   sessions: Session[];
   profiles: readonly ModelProfile[];
@@ -334,8 +325,6 @@ function TaskCard({
   mail?: number;
   decisions?: number;
   checklist?: { done: number; total: number };
-  /** 会话里用中转 (2026-10-30): 「等 X 回复（中转）· 已等 …」, one per person its sessions wait on. */
-  teamWaiting?: string[];
   /** Not started, its prerequisites not finished (2026-11-17, plans/done/task-dependencies.md): their titles. */
   waitingOn?: string[];
 }) {
@@ -344,11 +333,8 @@ function TaskCard({
   const look = status ? SESSION_LOOK[status] : null;
   // 值守 (2026-10-31): items on that open sessions in this task.
   const duty = dutyOfTask(useDuty(), task.id);
-  // 远程 (step 2): a copy says where it runs and whether that computer can be reached; a task of this computer says
-  // which devices it is granted to.
-  const copy: CopyStatus | null = copyStatus(task, remote);
+  const copy: CopyStatus | null = copyStatus(task);
   const off = !!copy && (copy.state === "offline" || copy.state === "revoked");
-  const granted = grantsOf(remote, task.id);
   const live = sessions.filter((s) => !s.archivedAt);
   const mains = live.filter((s) => s.kind === "main");
   const branches = live.length - mains.length;
@@ -488,19 +474,9 @@ function TaskCard({
           {asks}
         </span>
       )}
-      {teamWaiting.map((w) => (
-        <span key={w} className="card-asks card-team" data-testid="card-team-wait">
-          {w}
-        </span>
-      ))}
       {waitingOn.length > 0 && (
         <span className="card-waiting" data-testid="card-waiting" title={WAITING_HINT}>
           等待前置：{waitingOn.join("、")}
-        </span>
-      )}
-      {granted.length > 0 && (
-        <span className="card-granted" data-testid="card-granted" title="这个任务授权给了你的其他设备远程使用（任务页的 ⋯ 或顶栏的「远程」里可以收回）">
-          已授权给 {granted.map((g) => g.name).join("、")}
         </span>
       )}
     </button>

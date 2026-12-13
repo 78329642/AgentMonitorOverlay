@@ -4,7 +4,7 @@
   const T = globalThis.AMO_TUTORIAL;
   const P = (T.parts = {});
 
-  T.uses("AMO Studio", "书签", "远程", "便签", "Focus", "置顶", "需要你", "看板", "画布", "搜索任务或会话", "+ 新任务", "全部任务", "专题", "项目", "Host 运行中", "设置", "+ 新专题", "+ 添加项目");
+  T.uses("AMO Studio", "书签", "便签", "Focus", "置顶", "需要你", "看板", "画布", "搜索任务或会话", "+ 新任务", "全部任务", "专题", "项目", "Host 运行中", "设置", "+ 新专题", "+ 添加项目");
   /** Studio 主窗口。nav / main 是里面的内容；needs: 顶栏的「需要你」先显示出来。 */
   P.studio = ({ nav, main, needs = false, scope = "", withNav = false }) => `
     <div class="s-app${withNav ? " with-nav" : ""}" data-k="app">
@@ -13,7 +13,6 @@
         <span class="s-sp"></span>
         <span class="s-needs" data-k="needs"${needs ? "" : " data-off"}>● 需要你 1</span>
         <span class="s-tb" data-k="tbMarks">书签</span>
-        <span class="s-tb" data-k="tbRemote">远程</span>
         <span class="s-tb" data-k="tbNotes">便签</span>
         <span class="s-tb" data-k="tbFocus">Focus<i></i></span>
         <span class="s-tb s-wide" data-k="tbPin">置顶<i></i></span>
@@ -82,26 +81,4 @@
     <div class="s-input"><div class="s-text" data-k="${k}" data-ph="继续推进这个会话，Enter 发送，Shift+Enter 换行，输入 / 看命令"></div>
       <div class="s-cbar"><span class="s-faint">⌀</span><span class="s-tile"><i></i>Claude</span><span class="s-perm"><span class="sel">每次询问</span></span><span class="s-sp"></span><span class="s-btn ghost" data-k="${k}Send">↑</span></div></div>`;
 
-  T.uses("AMO 平台", "工具", "环境", "目录", "账号");
-  /** 平台窗口。page 是右边的内容；cur: 左边亮哪一页。 */
-  P.platform = ({ page, cur = "tools", online = true }) => `
-    <div class="s-win">
-      <div class="s-titlebar"><span class="s-logo"></span><span class="s-title">AMO 平台</span>
-        <span class="s-ok s-wide" data-k="conn"${online ? "" : " data-off"}>● 服务器在线 · 172.16.8.85:47120</span>
-        <span class="s-sp"></span><span class="s-wbtn">─ ✕</span></div>
-      <div class="p-body">
-        <div class="p-nav">
-          ${[
-            ["tools", "工具"],
-            ["environment", "环境"],
-            ["dirs", "目录"],
-            ["settings", "设置"],
-          ]
-            .map(([id, name]) => `<span data-k="nav-${id}"${id === cur ? ' class="cur"' : ""}>${name}</span>`)
-            .join("")}
-          <span class="p-me"><span class="p-face">小</span><span>小王<br><span class="s-faint">账号</span></span></span>
-        </div>
-        <div class="p-page">${page}</div>
-      </div>
-    </div>`;
 })();

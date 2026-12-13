@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GITHUB_RELEASES, GITHUB_REPO } from "@amo-studio/account";
+import { GITHUB_RELEASES, GITHUB_REPO } from "@amo-studio/updates";
 import { removeTempDir } from "@amo-studio/testkit";
-import { GithubClient } from "../packages/platform/src/github.ts";
-import { Platform } from "../packages/platform/src/platform.ts";
+import { GithubClient } from "../packages/updates/src/github.ts";
+import { ToolUpdater, currentProgram, updateHome } from "../packages/updates/src/updater.ts";
 import { branchMismatch, githubAssets, githubPublish } from "./github-release.mjs";
 import { failedAssertions, testFailureSummary } from "./release-test-report.mjs";
 
@@ -18,7 +18,7 @@ const access = (repository) => ({ full_name: repository, visibility: "public", p
 const mockGh = (reply, repository = GITHUB_REPO) => vi.fn((args) => args[3] === `repos/${repository}` ? JSON.stringify(access(repository)) : reply(args));
 const release = (v, prerelease, tool = "studio") => {
   const tag = `amo-${tool}-v${v}`;
-  return { tag_name: tag, prerelease, draft: false, body: "更新提示", assets: ["-win.zip", ".json"].map((suffix) => ({ name: tag + suffix, size: 1, state: "uploaded", digest: "sha256:" + sha + "a".repeat(24) })) };
+  return { tag_name: tag, prerelease, draft: false, body: "更新提示", assets: ["-standalone-win.zip", "-standalone.json"].map((suffix) => ({ name: tag + suffix, size: 1, state: "uploaded", digest: "sha256:" + sha + "a".repeat(24) })) };
 };
 
 describe("GitHub 公开发布", () => {
@@ -128,9 +128,9 @@ describe("GitHub 版本检查与安装", () => {
       expect(new Headers(init.headers).has("authorization")).toBe(false);
       if (url.endsWith("page=1")) return Response.json([release("1.0.9", true), { ...release("2.0.0", false), draft: true }, { ...release("3.0.0", false), assets: [] }, { tag_name: "something-else" }], { headers: { link: '<https://example.invalid/>; rel="next"' } });
       expect(url).toBe(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=100&page=2`);
-      return Response.json([release("1.0.12", true), release("1.0.10", false), release("0.9.1", false, "team-tasks")]);
+      return Response.json([release("1.0.12", true), release("1.0.10", false), release("0.9.1", false, "notes")]);
     });
-    expect(await new GithubClient(get).channels()).toEqual({ test: { studio: "1.0.12" }, stable: { studio: "1.0.10", "team-tasks": "0.9.1" } });
+    expect(await new GithubClient(get).channels()).toEqual({ test: { studio: "1.0.12" }, stable: { studio: "1.0.10", "notes": "0.9.1" } });
   });
 
   it("installs actual release zips without login, rejects changed bytes, and keeps rollback available", async () => {
@@ -141,7 +141,7 @@ describe("GitHub 版本检查与安装", () => {
     const add = async (version, prerelease) => {
       const dir = join(root, "AMO Studio");
       mkdirSync(join(dir, "resources", "app"), { recursive: true });
-      writeFileSync(join(dir, "resources", "app", "package.json"), JSON.stringify({ version, amoBuild: { mode: "platform" } }));
+      writeFileSync(join(dir, "resources", "app", "package.json"), JSON.stringify({ version, amoBuild: { mode: "standalone" } }));
       writeFileSync(join(dir, "AMO Studio.exe"), "mock exe " + version);
       const files = await githubAssets("studio", version, "更新提示", dir, root, fork);
       const row = release(version, prerelease);
@@ -154,40 +154,63 @@ describe("GitHub 版本检查与安装", () => {
     };
     await add("1.0.9", false);
     let corrupt = false;
-    const github = new GithubClient(async (url) => {
+    const request = async (url) => {
       if (url.startsWith(`https://api.github.com/repos/${fork}/releases?`)) return Response.json(releases);
       const bytes = assets.get(url);
       if (!bytes) throw new Error("unexpected asset " + url);
       return new Response(corrupt && url.endsWith(".zip") ? Buffer.alloc(bytes.length) : bytes);
-    }, fork);
-    const env = { AMO_HOME: join(root, "home"), AMO_LOCAL_HOME: join(root, "platform") };
-    const platform = new Platform({ github, env, argv: [], version: "0.9.0", testMode: true, shell: {}, runningPaths: async () => [], rootDrive: async () => "local" });
-    await platform.init();
-    const row = () => platform.view().tools[0];
-    expect(platform.view().account).toBeNull();
-    await platform.install("studio");
-    expect(row()).toMatchObject({ installed: "1.0.9", standing: "latest" });
-    expect(JSON.parse(readFileSync(join(env.AMO_LOCAL_HOME, "apps", "studio", "current", "resources", "app", "package.json"), "utf8")).amoBuild.githubRepo).toBe(fork);
+    };
+    const env = { AMO_HOME: join(root, "empty"), AMO_LOCAL_HOME: join(root, "local") };
+    const launched = vi.fn();
+    const options = { id: "studio", mode: "source", repository: fork, version: "1.0.8", env, request, launch: launched };
+    const source = new ToolUpdater(options);
+    await source.run({ action: "check" });
+    expect(source.view()).toMatchObject({ state: "online", channel: "stable", available: "1.0.9" });
+    await source.run({ action: "install", version: "1.0.9" });
+    expect(source.view()).toMatchObject({ installed: "1.0.9", restart: false });
+    const programs = join(updateHome("studio", fork, env), "versions", "studio");
+    const path = currentProgram("studio", "1.0.9", fork, env);
+    expect(path).toBe(join(programs, "1.0.9", "AMO Studio.exe"));
+    expect(currentProgram("studio", "1.0.9", GITHUB_REPO, env)).toBeNull();
+    await source.run({ action: "open", version: "1.0.9" });
+    expect(launched).toHaveBeenCalledWith(path, false);
     await add("1.0.12", true);
-    await platform.backgroundUpdate(["--hidden", "--amo-check=00000000-0000-0000-0000-000000000000", "--amo-select-channel=test", "--amo-update-source=somebody/other"]);
-    expect(platform.channel()).toBe("stable");
-    await platform.backgroundUpdate(["--hidden", "--amo-check=00000000-0000-0000-0000-000000000000", "--amo-select-channel=test", "--amo-update-source=" + fork]);
-    expect(platform.channel()).toBe("test");
-    expect(row()).toMatchObject({ available: "1.0.12", standing: "update" });
-    const status = JSON.parse(readFileSync(join(env.AMO_HOME, "updates.json"), "utf8"));
-    expect(status).toMatchObject({ source: "github", repository: fork, state: "online" });
+    const current = new ToolUpdater({ ...options, mode: "standalone", version: "1.0.9", programDir: join(programs, "1.0.9") });
+    const phases = [];
+    current.subscribe(() => { const p = current.view().progress; if (p) phases.push(p); });
+    await current.run({ action: "check" });
+    expect(current.view().available).toBe("1.0.9");
+    await expect(current.run({ action: "install", version: "1.0.12" })).rejects.toThrow("版本已变化");
+    await current.run({ action: "channel", channel: "test" });
+    await current.run({ action: "dismiss", channel: "test", version: "1.0.12" });
+    const reopened = new ToolUpdater({ ...options, mode: "standalone", version: "1.0.9" });
+    expect(reopened.view().dismissed).toBe("1.0.12");
+    await reopened.run({ action: "channel", channel: "stable" });
+    expect(reopened.view().dismissed).toBeUndefined();
+    await current.run({ action: "channel", channel: "test" });
     corrupt = true;
-    await platform.install("studio");
-    expect(row()).toMatchObject({ installed: "1.0.9", result: { tone: "error", text: expect.stringContaining("SHA-256") } });
+    await expect(current.run({ action: "install", version: "1.0.12" })).rejects.toThrow("SHA-256");
+    expect(current.view()).toMatchObject({ installed: "1.0.9", progress: null, restart: false });
     corrupt = false;
-    const args = ["--hidden", "--amo-check=00000000-0000-0000-0000-000000000001", "--amo-install=studio@1.0.12", "--amo-update-channel=test"];
-    await platform.backgroundUpdate([...args, "--amo-update-source=someone/fork"]);
-    expect(row().installed).toBe("1.0.9");
-    await platform.backgroundUpdate([...args, "--amo-update-source=" + fork]);
-    expect(JSON.parse(readFileSync(join(env.AMO_HOME, "updates.json"), "utf8")).request.state).toBe("done");
-    expect(row()).toMatchObject({ installed: "1.0.12", standing: "latest", rollbackTo: "1.0.9" });
-    await platform.rollback("studio");
-    expect(row().installed).toBe("1.0.9");
-    expect(readdirSync(join(env.AMO_LOCAL_HOME, "apps", ".downloads"))).toEqual([]);
+    await current.run({ action: "install", version: "1.0.12" });
+    expect(current.view()).toMatchObject({ installed: "1.0.12", progress: null, restart: true, rollback: "1.0.9" });
+    expect(new Set(phases.map(p => p.phase))).toEqual(new Set(["manifest", "package", "unpacking", "verifying", "switching"]));
+    expect(phases.some(p => p.phase === "package" && p.done > 0 && p.total === p.done)).toBe(true);
+    expect(phases.some(p => p.phase === "verifying" && p.total > 0 && p.total === p.done)).toBe(true);
+    expect(readdirSync(join(programs, "..", ".downloads"))).toEqual([]);
+    expect(launched).toHaveBeenCalledTimes(1);
+    await current.run({ action: "restart", version: "1.0.12" });
+    expect(launched).toHaveBeenLastCalledWith(join(programs, "1.0.12", "AMO Studio.exe"), true);
+    await current.run({ action: "rollback", version: "1.0.9" });
+    expect(current.view()).toMatchObject({ installed: "1.0.9", restart: false });
+    expect(currentProgram("studio", "1.0.12", fork, env)).toBe(path);
+  });
+
+  it("reports quota reset times and does not retry until the reset", async () => {
+    const get = vi.fn(async () => new Response("", { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(Date.now()/1000) + 60) } }));
+    const client = new GithubClient(get);
+    await expect(client.channels()).rejects.toThrow(/GitHub.*限制.*重试/);
+    await expect(client.channels()).rejects.toThrow(/限制/);
+    expect(get).toHaveBeenCalledTimes(1);
   });
 });

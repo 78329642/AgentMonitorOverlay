@@ -154,3 +154,21 @@
   .release-methods button { padding-inline: 7px; }
   .release-fields { grid-template-columns: minmax(0,1fr); }
 }
+
+.tool-progress { display: grid; gap: 7px; padding: 9px 0 3px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.tool-progress strong { min-width: 3.5em; text-align: right; color: var(--primary); }
+.tool-amount { font: 12px/1.5 var(--font-code); color: var(--text-dim); }
+.tool-progress progress { appearance: none; width: 100%; height: 7px; border: 0; border-radius: 6px; overflow: hidden; background: var(--settings-well); accent-color: var(--primary); }
+.tool-progress progress::-webkit-progress-bar { background: var(--settings-well); }
+.tool-progress progress::-webkit-progress-value { border-radius: 6px; background: var(--primary); }
+.tool-progress progress:indeterminate::-webkit-progress-bar { background: linear-gradient(90deg, var(--settings-well) 25%, var(--primary) 50%, var(--settings-well) 75%) 0 0 / 200% 100%; animation: tool-busy 1.8s linear infinite; }
+@keyframes tool-busy { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .tool-progress progress:indeterminate::-webkit-progress-bar { animation: none; background-position: 50% 0; } }
+.tool-update-links { justify-content: space-between; align-items: start; }
+.tool-update-links details { flex: 1; min-width: 0; }
+.independent-tool { --settings-card: var(--bg); --settings-well: var(--tint); --settings-border: var(--line); --settings-divider: var(--line); }
+.independent-tool .maint-grid { grid-template-columns: minmax(110px, 1fr) minmax(70px, .7fr) minmax(70px, .7fr) auto; }
+.independent-tool .maint-actions { max-width: 190px; }
+.tool-update-dialog { width: min(600px, 90vw); padding: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+.tool-update-dialog::backdrop { background: rgb(0 0 0 / 40%); }
+.tool-update-dialog > .version-flex { margin-top: 12px; }

@@ -55,7 +55,7 @@ type SettingsLayout = "form" | "wide" | "split" | "stats" | "editor";
 
 /** Stable page ids keep links from the rest of Studio opening the right group. */
 const PAGES = [
-  { id: "ui", group: "general", layout: "form", label: "界面", keywords: "主题 深色 浅色 外观 大小 缩放 Focus 皮肤 桌宠 对话 工作步骤 工作状态 小人 动画 发送 跳到最新 建议 远程 输入 Enter 回车 换行 快捷键 排队 插话 后续消息 放进待办" },
+  { id: "ui", group: "general", layout: "form", label: "界面", keywords: "主题 深色 浅色 外观 大小 缩放 Focus 皮肤 桌宠 对话 工作步骤 工作状态 小人 动画 发送 跳到最新 建议 输入 Enter 回车 换行 快捷键 排队 插话 后续消息 放进待办" },
   { id: "appearance", group: "general", layout: "editor", label: "外观皮肤", keywords: "皮肤 主题 外观 配色 颜色 主色 底色 侧栏 画布 状态色 壁纸 背景 光晕 点阵 毛玻璃 投影 边框 字体 字号 行距 对比度 链接 气泡 代码块 圆角 密度 动效 CSS 导入 导出" },
   { id: "common", group: "general", layout: "form", label: "项目与目录", keywords: "默认 公共 工作 文件夹 访问 权限 沙箱" },
   { id: "scratchpad", group: "general", layout: "form", label: "便签", keywords: "随手记 快捷键" },
@@ -67,11 +67,11 @@ const PAGES = [
   { id: "stats", group: "models", layout: "stats", label: "用量统计", keywords: "用量 token 费用 花费 消耗 图表" },
   { id: "mcp", group: "tools", layout: "wide", label: "MCP", keywords: "服务 工具 stdio HTTP 本机配置" },
   { id: "skills", group: "tools", layout: "wide", label: "技能展览", keywords: "技能 Skills Agent 全局 项目 发现 来源 目录 Codex Claude ClawHub skills.sh" },
-  { id: "bots", group: "tools", layout: "split", label: "Bots", keywords: "Bot 机器人 审核员 主聊天 记忆 技能 共有技能 专用技能 插件 启用 群组 模板 链接 Webhook" },
+  { id: "bots", group: "tools", layout: "split", label: "Bots", keywords: "Bot 机器人 审核员 主聊天 记忆 技能 共有技能 专用技能 插件 启用 群组 模板 链接" },
   { id: "git-editor", group: "tools", layout: "form", label: "Git 编辑器", keywords: "程序 路径 自动 检测 打开方式 Fork Sourcetree" },
   { id: "duty", group: "tools", layout: "wide", label: "值守", keywords: "调度 定时 任务 自动" },
   { id: "network", group: "advanced", layout: "form", label: "网络", keywords: "连接 代理 proxy HTTP SOCKS 连通性" },
-  { id: "features", group: "advanced", layout: "form", label: "功能开关", keywords: "开关 命令行 Windows 适配 中转 确认 自动发送" },
+  { id: "features", group: "advanced", layout: "form", label: "功能开关", keywords: "开关 命令行 Windows 适配 确认 自动发送" },
   { id: "experimental", group: "advanced", layout: "form", label: "测试功能", keywords: "实验 开关 开发 界面 dev UI" },
   { id: "data", group: "maintenance", layout: "wide", label: "数据管理", keywords: "归档 恢复 删除 清理 自动删除 保留天数" },
   { id: "worktrees", group: "maintenance", layout: "wide", label: "工作树管理", keywords: "Git worktree 工作树设置 位置 远程分支 子模块 分支命名 前缀 自动清理 释放时间 目录 占用 删除 工单 回收" },
@@ -112,7 +112,7 @@ function matchedKeyword(page: (typeof PAGES)[number], terms: readonly string[]):
 }
 
 /** Settings defaults to all groups open for fast scanning while allowing independent collapse; search temporarily previews matches. */
-export function SettingsDialog({ link, state, settings, page: startPage, startBotId, startWorktreeProject, gorillaTarget, gorillaSessionId, onGorillaConnected, onClose, onOpenRemote, onOpenBotChat, onOpenTask }: { link: HostLink; /** The window's live snapshot (值守's forms offer its tasks, projects and models). */ state: StateSnapshot; settings: StudioSettings | null; /** Opens on this page. */ page?: SettingsPage; startBotId?: string; startWorktreeProject?: string; gorillaTarget?: GorillaSettingsTarget; gorillaSessionId?: string; onGorillaConnected?: GorillaSettingsTarget["onConnected"]; onClose(): void; /** 远程 left 设置 for a page of its own (2026-10-29): the line on 界面 opens it. */ onOpenRemote?: () => void; onOpenBotChat?: (session: Session) => void; onOpenTask?: (taskId: string, sessionId?: string) => void }) {
+export function SettingsDialog({ link, state, settings, page: startPage, startBotId, startWorktreeProject, gorillaTarget, gorillaSessionId, onGorillaConnected, onClose, onOpenBotChat, onOpenTask }: { link: HostLink; /** The window's live snapshot (值守's forms offer its tasks, projects and models). */ state: StateSnapshot; settings: StudioSettings | null; /** Opens on this page. */ page?: SettingsPage; startBotId?: string; startWorktreeProject?: string; gorillaTarget?: GorillaSettingsTarget; gorillaSessionId?: string; onGorillaConnected?: GorillaSettingsTarget["onConnected"]; onClose(): void; onOpenBotChat?: (session: Session) => void; onOpenTask?: (taskId: string, sessionId?: string) => void }) {
   const [selectedPage, setPage] = useState<SettingsPage>(startPage ?? lastPage);
   const [expanded, setExpanded] = useState<Set<SettingsGroup>>(() => {
     const next = new Set(lastExpanded);
@@ -342,7 +342,7 @@ export function SettingsDialog({ link, state, settings, page: startPage, startBo
                   )}
                   {page === "network" && <NetworkPage link={link} value={settings?.network} />}
                   {page === "bots" && <BotsPage link={link} state={state} settings={settings} startBotId={startBotId} onOpenChat={onOpenBotChat} />}
-                  {page === "ui" && <UiPage link={link} onOpenRemote={onOpenRemote} onOpenSkins={() => open("appearance")} />}
+                  {page === "ui" && <UiPage link={link} onOpenSkins={() => open("appearance")} />}
                   {page === "appearance" && <AppearancePage />}
 
                   {page === "models" && <ModelsPage link={link} settings={settings} />}
@@ -382,7 +382,7 @@ export function SettingsDialog({ link, state, settings, page: startPage, startBo
                     </SettingCard>
                   )}
                   {page === "common" && <FolderAccessSection link={link} />}
-                  {page === "features" && <FeaturesSection link={link} disabled={settings?.disabledFeatures ?? []} teamAutoSend={settings?.teamAutoSend ?? false} shellHelp={settings?.shellHelp ?? true} />}
+                  {page === "features" && <FeaturesSection link={link} disabled={settings?.disabledFeatures ?? []} shellHelp={settings?.shellHelp ?? true} />}
                   {page === "gorilla" && <GorillaPlatformSettings link={link} teamTasksEnabled={settings?.teamTasksEnabled} target={gorillaTarget} onConnected={onGorillaConnected} profiles={state.profiles} workspaces={state.workspaces} currentSession={state.sessions.find((session) => session.id === gorillaSessionId)} />}
                   {page === "experimental" && (
                     <>
@@ -458,7 +458,7 @@ function ThemePreview({ pref }: { pref: ThemePref }) {
  * 设置 → 界面: grouped into 外观 / 对话 / 输入 cards. Everything here is kept on this machine except 建议的下一句
  * (the Host's chat settings).
  */
-function UiPage({ link, onOpenRemote, onOpenSkins }: { link: HostLink; onOpenRemote?: () => void; onOpenSkins: () => void }) {
+function UiPage({ link, onOpenSkins }: { link: HostLink; onOpenSkins: () => void }) {
   const theme = useThemePref();
   const view = useTranscriptView();
   const runnerMotion = useRunnerMotion();
@@ -632,15 +632,6 @@ function UiPage({ link, onOpenRemote, onOpenSkins }: { link: HostLink; onOpenRem
         <InputSettings />
       </SettingCard>
 
-      {/* 2026-10-29: 远程 was a page of 设置 until it got its own; this bar is for whoever looks for it here. */}
-      <p className="settings-footnote" data-testid="settings-remote-moved">
-        <span>远程功能在顶栏的「远程」里。</span>
-        {onOpenRemote && (
-          <button type="button" className="btn-ghost small" onClick={onOpenRemote} data-testid="settings-open-remote">
-            打开
-          </button>
-        )}
-      </p>
     </>
   );
 }

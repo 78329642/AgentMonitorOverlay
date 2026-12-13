@@ -53,12 +53,6 @@ describe("Pi sub-session permissions", () => {
       await expect(service.sessions.optionsFor(caller.id, { model: "Pi" })).resolves.toMatchObject({ profileId: "pi", options: { permission: "full-access" } });
       spy.mockRestore();
 
-      for (const permission of ["read-only", "write"] as const) {
-        service.remote.setAllowed({ profiles: ["pi"], defaultProfile: "pi", permission });
-        expect(() => service.remote.grants.permissionFor("pi")).toThrow(/Pi 不支持远程设置要求/);
-      }
-      service.remote.setAllowed({ profiles: ["pi"], defaultProfile: "pi", permission: "full" });
-      expect(service.remote.grants.permissionFor("pi")).toBe("full-access");
     } finally {
       await servers.close();
       store.close();

@@ -3,10 +3,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
-// @amo-studio/locate: where AMO looks for the programs it runs on — Claude Code, the DeepSeek Harness desktop app, Codex,
-// git. File checks, nothing started (but for the registry lookup of the DSH app, dshRegisteredDirs). Moved out of the Host (2026-10-28) so AMO 平台's 环境 page looks in exactly the
-// places Studio does without pulling in the Host and its SDKs; the Host imports these and behaves as before. Starting the
-// programs (for `--version`) stays with each side: the Host asks synchronously, the platform asynchronously with a timeout.
+// @amo-studio/locate: where AMO looks for the programs it runs on — Claude Code, the DeepSeek Harness desktop app, Codex and Git.
 
 type Env = Record<string, string | undefined>;
 

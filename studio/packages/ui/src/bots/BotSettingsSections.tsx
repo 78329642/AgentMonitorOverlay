@@ -216,7 +216,7 @@ export function BotSettingsOverview({ bot, draft, state, shared, chats, open }: 
     <section className="bot-settings-card"><h4>访问与技能</h4>
       <OverviewRow label="谁可以提问" value={preferences.allowPeerCollaboration ? "允许协作的本机 Bot" : preferences.allowGroupAsk ? "你及同群 Bot" : "自己"} open={() => open("access")} />
       <OverviewRow label="技能" value={`${shared?.length ?? 0} 项共有 · ${draft.skills?.length ?? 0} 项专用`} open={() => open("access")} />
-      <OverviewRow label="连接器" value="Webhook" open={() => open("access")} />
+      <OverviewRow label="连接器" value="猩球办公" open={() => open("reception")} />
     </section>
     <section className="bot-settings-card bot-settings-summary-wide"><h4>通知</h4>
       <OverviewRow label="需要授权、完成与失败" value={`${Object.values(preferences.notifications).filter(Boolean).length} 项已开启`} open={() => open("notifications")} />
@@ -316,7 +316,7 @@ export function BotWorkspaceSettingsOverview({ botId, link, draft, state, shared
     <section>
       <h4>访问权限</h4>
       <div className="bot-workspace-settings-group">
-        <WorkspaceSettingsRow label="连接器" icon={<IconGlobe />} value="Webhook" onOpen={onConnectors ?? access} />
+        <WorkspaceSettingsRow label="连接器" icon={<IconGlobe />} value="猩球办公" onOpen={onConnectors ?? (() => open("reception"))} />
         <WorkspaceSettingsRow label="谁可以提问" icon={<IconPeople />} value={preferences.allowPeerCollaboration ? "允许协作的本机 Bot" : preferences.allowGroupAsk ? "你及同群 Bot" : "自己"} onOpen={access} />
         <WorkspaceSettingsRow label="技能" icon={<IconRead />} value={`${shared?.length ?? 0} 项共有 · ${draft.skills?.length ?? 0} 项专用`} onOpen={access} />
       </div>

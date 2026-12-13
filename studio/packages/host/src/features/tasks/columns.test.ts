@@ -57,10 +57,6 @@ it("changes the workspace for future sessions without interrupting an existing s
   expect(() => service.tasks.updateTask(task.id, { workspaceId: beta.id })).toThrow(/会话正在创建/);
   await starting;
 
-  const grants = vi.spyOn(service.remote.grants, "of").mockReturnValue([{ taskId: task.id, account: "test", device: "peer", name: "Test peer", grantedAt: task.createdAt }]);
-  expect(() => service.tasks.updateTask(task.id, { workspaceId: beta.id })).toThrow(/收回.*远程授权/);
-  grants.mockRestore();
-
   expect(service.tasks.updateTask(task.id, { workspaceId: beta.id })).toMatchObject({ workspaceId: beta.id, column: "doing" });
   const next = await service.tasks.addSession(task.id, { profileId: "p-ds" });
 

@@ -77,8 +77,7 @@ export function installNotesLink(o: NotesLinkOptions): void {
     env.AMO_NOTES_UI_DIR = join(o.studioRoot, "packages", "ui", "dist");
     if (o.testMode) env.AMO_NOTES_TEST = "1";
     // The portable exe runs the program it is asked for (its launcher); in development Electron runs packages/notes.
-    // Studio started by AMO 平台: its 便签 leaves the tray to the platform's menu too (2026-10-29).
-    const args = [app.isPackaged ? "--amo-app=notes" : appDir, ...(hidden ? ["--hidden"] : []), ...(process.argv.includes("--amo-tray=platform") ? ["--amo-tray=platform"] : [])];
+    const args = [app.isPackaged ? "--amo-app=notes" : appDir, ...(hidden ? ["--hidden"] : [])];
     if (o.testMode) {
       child = spawn(process.execPath, args, { env, stdio: "ignore", windowsHide: true });
     } else {
@@ -209,16 +208,7 @@ export function installNotesLink(o: NotesLinkOptions): void {
     const link = await ensure(true);
     if (!link) throw new Error("便签没有启动起来");
     connect(link);
-    // Just started (or never fetched for this account): a few seconds for the first sync, so the dialog has the items.
-    let view = await request<{ loaded: boolean; status: string }>(link, "GET", "/api/todo");
-    if (!view.loaded && view.status !== "off" && view.status !== "signed-out") {
-      await request(link, "POST", "/api/todo/sync");
-      for (let i = 0; i < 20 && !view.loaded && (view.status === "syncing" || view.status === "synced"); i++) {
-        await new Promise((r) => setTimeout(r, 250));
-        view = await request<{ loaded: boolean; status: string }>(link, "GET", "/api/todo");
-      }
-    }
-    return view;
+    return request(link, "GET", "/api/todo");
   }
 
   async function bindTodo(input: unknown): Promise<unknown> {

@@ -144,7 +144,7 @@ describe("画布审阅", () => {
   });
 
   it("就这条展开聊: a lead's review opens a read-only topic session seeded with the item", async () => {
-    await run("canvas_items_post", { group: "审阅", items: [{ title: "协议改了", body: "客户端要一起升", refs: ["packages/relay/src/protocol.ts"] }] });
+    await run("canvas_items_post", { group: "审阅", items: [{ title: "协议改了", body: "客户端要一起升", refs: ["packages/protocol/src/api.ts"] }] });
     const item = items()[0]!;
     await run("canvas_items_post", { items: [{ title: "兼容约束", body: "至少保留一个版本", status: "confirmed" }] });
     await run("canvas_item_update", { item: "#2", conclusion: "保留旧协议" });
@@ -158,7 +158,7 @@ describe("画布审阅", () => {
     const first = userTexts(session.id)[0]!;
     expect(first).toContain("【就这条展开聊】");
     expect(first).toContain("客户端要一起升");
-    expect(first).toContain("packages/relay/src/protocol.ts");
+    expect(first).toContain("packages/protocol/src/api.ts");
     expect(first).toContain(`canvas_item_update（item: "#1"）`);
     expect(first).toContain("Studio 会自动将确认结果回传来源会话");
     expect(first).toContain("结论：保留旧协议");

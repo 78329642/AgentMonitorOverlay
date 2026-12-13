@@ -22,7 +22,7 @@ export interface HostLinkOptions {
   port?: number;
   /** Tests: keep the Host attached so it can be stopped with the app. */
   attached?: boolean;
-  /** Studio's version, handed to a Host this shell starts (its /api/health says it, for the AMO platform). */
+  /** Studio's version, handed to a Host this shell starts. */
   version?: string;
   timeoutMs?: number;
 }
@@ -148,7 +148,7 @@ export interface KeepAliveOptions {
   maxRestarts?: number;
   windowMs?: number;
   /**
-   * The Host went quiet because it was asked to stop (POST /api/shutdown: the tray's 完全退出, or the platform's 重启
+   * The Host went quiet because it was asked to stop (POST /api/shutdown: the tray's 完全退出, or 重启
    * Studio, 2026-10-29): not started again; this is called instead, and the keepalive ends. Default check: host-exit.json
    * names the Host's pid (stoppedOnPurpose).
    */

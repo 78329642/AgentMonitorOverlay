@@ -79,7 +79,7 @@ describe("MCP 设置", () => {
     const state = service.mcp.state();
     expect(state.loadLocal).toBe(true);
     expect(names(state.entries)).toEqual({ figma: true, "amo-relay": false });
-    expect(state.entries.find((e) => e.name === "amo-relay")?.note).toContain("team_ask");
+    expect(state.entries.find((e) => e.name === "amo-relay")?.note).toContain("旧版");
   });
 
   it("keeps Studio's servers with their secrets in the credential store, masked when shown", () => {

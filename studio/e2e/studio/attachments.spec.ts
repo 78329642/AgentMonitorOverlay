@@ -398,7 +398,7 @@ test("/ 开子会话…: the model's own options, its usage and this round's wor
   const menu = page.getByTestId("slash-menu");
   await composer(page).pressSequentially("接下来开子会话就用 /");
   await expect(menu.getByText("AMO 扩展功能")).toBeVisible();
-  await expect(menu.getByRole("option")).toHaveText([/开子会话…/, /快速提交/, /提示词模板…/]);
+  await expect(menu.getByRole("option")).toHaveText([/开子会话…/, /快速提交/, /提示词模板…/, /goal/]);
   await menu.getByRole("option", { name: /开子会话…/ }).click();
   const dialog = page.getByTestId("subsession-dialog");
   await expect(dialog).toBeVisible();
@@ -449,7 +449,7 @@ test("快速提交: from / or Ctrl+Shift+P, a choice of pushing too; the message
   const { session } = await openTask(studio, studio.workspace("alpha"));
   const dialog = page.getByTestId("quickcommit-dialog");
   await composer(page).pressSequentially("改完了 /");
-  await expect(page.getByTestId("slash-menu").getByRole("option")).toHaveCount(3);
+  await expect(page.getByTestId("slash-menu").getByRole("option")).toHaveText([/开子会话…/, /快速提交/, /提示词模板…/, /goal/]);
   await composer(page).press("ArrowDown");
   await composer(page).press("Tab");
   await expect(dialog).toBeVisible();

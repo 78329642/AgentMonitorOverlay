@@ -1,17 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { GORILLA_BOARD_ORIGIN, GORILLA_ITEM_ID_PATTERN, GORILLA_PROJECT_ID_PATTERN, type GorillaBoardReference, type LinkedTeamBoardTicket, type PlaneTaskReference, type TeamBoardAction, type TeamBoardTicket, type TeamTaskFile } from "@amo-studio/protocol";
+import { GORILLA_BOARD_ORIGIN, GORILLA_ITEM_ID_PATTERN, GORILLA_PROJECT_ID_PATTERN, type GorillaBoardReference, type PlaneTaskReference } from "@amo-studio/protocol";
 import type { ViewDef } from "../shell/views.js";
-import { call, HostApiError, type HostLink } from "../host/client.js";
+import { call, type HostLink } from "../host/client.js";
 import { showToast } from "../lib/toast.js";
-import { BoardStatus, TeamBoardDetail, teamBoardMessage } from "./SharedTeamBoard.js";
+import { teamBoardMessage } from "./SharedTeamBoard.js";
 import { NativeGorillaBoard } from "./NativeGorillaBoard.js";
 import { below, PopMenu, type Anchor } from "../task/TaskHead.js";
 import "./teamtasks.css";
-
-async function save(ticket: TeamBoardTicket, file: TeamTaskFile, taskId?: string) {
-  if (!window.amo?.saveTeamTaskAttachment) throw new Error("请在 Studio 桌面客户端保存附件");
-  await window.amo.saveTeamTaskAttachment(ticket.id, file.id, file.name, true, taskId);
-}
 
 function openOriginal(url: string | undefined, fail: (message: string) => void): (() => void) | undefined {
   if (!url || !window.amo?.openExternal) return undefined;
@@ -48,9 +43,6 @@ export const teamBoardView: ViewDef<"team"> = {
 export function LocalTeamBoardTask({ link, taskId, archived, onOpenGorillaOriginal, actions, onDescribe }: {
   link: HostLink; taskId: string; archived: boolean; onOpenGorillaOriginal?(reference: GorillaBoardReference): void; actions?(openOriginal: ReactNode): ReactNode; onDescribe?(): void;
 }) {
-  const [data, setData] = useState<LinkedTeamBoardTicket | null>(null);
-  const [open, setOpen] = useState(false);
-  const [action, setAction] = useState<TeamBoardAction | null>(null);
   const [error, setError] = useState("");
   const [reference, setReference] = useState<PlaneTaskReference | null>();
   const [options, setOptions] = useState<Anchor | null>(null);
@@ -60,15 +52,9 @@ export function LocalTeamBoardTask({ link, taskId, archived, onOpenGorillaOrigin
       (value) => { if (live) setReference(value); },
       () => { if (live) setReference(null); },
     );
-    const load = () => call(link, "GET /api/team-board/local/:id", { id: taskId }).then(
-      (value) => { if (live) setData(value); },
-      (err) => { if (live && !(err instanceof HostApiError && err.status === 404)) setError(teamBoardMessage(err)); },
-    );
-    void load();
-    const timer = open ? setInterval(() => void load(), 5000) : undefined;
-    return () => { live = false; clearInterval(timer); };
-  }, [link, taskId, open]);
-  if (!reference && !data && !error && !actions) return null;
+    return () => { live = false; };
+  }, [link, taskId]);
+  if (!reference && !error && !actions) return null;
   const gorillaRef = parseGorillaReference(reference);
   const openLinkedOriginal = gorillaRef && onOpenGorillaOriginal
     ? () => onOpenGorillaOriginal(gorillaRef)
@@ -110,15 +96,7 @@ export function LocalTeamBoardTask({ link, taskId, archived, onOpenGorillaOrigin
           onClick={openLinkedOriginal}>{gorillaRef ? "查看猩球原单" : "打开原单"}</button>
         {!archived && <button type="button" className="tb-button tb-quiet" onClick={unlink}>移除链接</button>}
       </>}
-      {data && <><button type="button" className="tb-button" aria-expanded={open} onClick={() => setOpen(!open)}>团队原单</button><BoardStatus status={data.ticket.status} /></>}
     </div>
     {error && <p className="tb-error" role="alert">{error}</p>}
-    {open && data && <TeamBoardDetail ticket={data.ticket} onOpenOriginal={openOriginal(data.ticket.webUrl, setError)} name={archived ? null : data.name} viewerId={data.viewerId} writable={data.writable} action={action} setAction={setAction} allowWithdraw={!!data.viewerId}
-      onFile={(file) => void save(data.ticket, file, taskId).catch((err) => setError(teamBoardMessage(err)))} onChange={async (next) => {
-      const ticket = await call(link, "POST /api/team-board/local/:id/change", { id: taskId }, next);
-      setData({ ...data, ticket }); setAction(null);
-      if (next.action === "deliver") showToast(`已通知提出人 ${ticket.creator} 验收`);
-      if (next.action === "withdraw") showToast("已撤回交付，原单回到进行中。");
-    }} />}
   </section>;
 }
