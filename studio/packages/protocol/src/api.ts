@@ -967,6 +967,8 @@ export type HostErrorDetails =
 export type HostEvent = { seq: number } & (
   | { type: "bots.changed" }
   | { type: "bot-lead.changed"; taskId: Id; topicId: Id | null; state: BotLeadTaskState | null }
+  | { type: "gorilla.intake.changed" }
+  | { type: "gorilla.chat.changed" }
   | { type: "plane.bot.changed"; itemId: Id; taskId: Id | null; rootTaskId?: Id | null }
   | { type: "bot-files.changed"; botId: Id }
   | { type: "bot.notification"; botId: Id; botName: string; notice: "approval" | "completed" | "failed" }

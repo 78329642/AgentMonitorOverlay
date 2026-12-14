@@ -55,6 +55,8 @@ export type PlaneOriginalReview = {
   resultId: string; branch: string; target: string | null; commit?: string;
   state: "pending" | "blocked" | "ready" | "testing" | "stale" | "integrating" | "integrated";
   message?: string; canReturn?: boolean; needsCheckoutConfirmation?: boolean; localEdits?: string[]; evidence?: PlaneReviewEvidence;
+  /** Local business commit. The full candidate remains the identity of the Unity recording and report. */
+  integrationCommit?: string;
   evidenceSource?: "manual" | "automatic" | "unity";
   unity?: PlaneUnityReview;
   selfTest?: PlaneReviewSelfTest;
@@ -74,6 +76,8 @@ export type PlaneBotJob = {
   jobId?: string; botId: string; workspaceId: string; itemId: string; botTaskId: string | null; botSessionId: string | null;
   state: "planning" | "awaiting-approval" | "queued" | "starting" | "declined" | "executing" | "awaiting-user" | "paused" | "review" | "sending" | "sent" | "failed" | "archived";
   item: { number: string; title: string }; check?: PlaneBotCheck;
+  /** Absent for a manual stop and for older Hosts that did not track the cause. */
+  systemPauseReason?: string;
   plan?: string; planHash?: string; baseCommit?: string; behind?: number;
   project?: { name: string; path: string };
   originalReview?: PlaneOriginalReview;
@@ -85,6 +89,7 @@ export type PlaneBotJob = {
   requesterReview?: "waiting" | "confirmed";
   /** True when the only open blocker on an awaiting-user job is already posted to Plane for the external requester. */
   awaitingRequester?: boolean;
+  unityEnvironment?: { runId: string; message: string };
   unityFailure?: { runId: string; message: string };
   archiveReason?: PlaneBotArchiveReason;
   /** Native prompts from these managed tasks are answered in the receiving Bot's work item. */
@@ -110,7 +115,7 @@ export type PlaneBotWriteback = { resultId: string; startedAt?: string } & (
   | { state: "sent"; commentId: string; sentAt?: string }
 );
 export type PlaneBotReplan = { planHash: string; workspaceId?: string };
-export type PlaneBotAttention = Pick<PlaneBotJob, "state" | "taskId" | "item" | "failureStage" | "mode" | "rootTaskId" | "requesterReview" | "awaitingRequester" | "unityFailure" | "archiveReason" | "manualIntake" | "requestTaskIds" | "baseDrift"> & { id: string; botName: string; botAvatar?: string | null; botTaskId: string; botSessionId: string | null };
+export type PlaneBotAttention = Pick<PlaneBotJob, "state" | "systemPauseReason" | "taskId" | "item" | "failureStage" | "mode" | "rootTaskId" | "requesterReview" | "awaitingRequester" | "unityFailure" | "unityEnvironment" | "archiveReason" | "manualIntake" | "requestTaskIds" | "baseDrift"> & { id: string; botName: string; botAvatar?: string | null; botTaskId: string; botSessionId: string | null };
 export type PlanePriority = "urgent" | "high" | "medium" | "low" | "none";
 export type PlaneWorkItem = {
   id: string; number: string; title: string; stateId: string | null; priority: PlanePriority;
@@ -182,6 +187,13 @@ export interface IntakeAssignment {
   candidateBotIds: string[];
 }
 
+export interface BoardReplySettings {
+  pollSeconds: number;
+  mergeSeconds: number;
+  recipient: "reviewer" | "all" | "creator";
+}
+export const DEFAULT_BOARD_REPLIES: BoardReplySettings = { pollSeconds: 25, mergeSeconds: 60, recipient: "reviewer" };
+
 export interface IntakeCenter {
   version: 2;
   enabled: boolean;
@@ -197,6 +209,8 @@ export interface IntakeCenterView {
   revision: string;
   settings: IntakeCenter;
   warning?: string;
+  /** Same intake check failed on consecutive attempts. Skipped rounds do not count. */
+  persistentError?: string;
   pending: { id: string; scopeId: string; key: string; title: string; reason: string }[];
   bots: { id: string; name: string; blocked?: string; canDispatch: boolean }[];
   lastCheck: { checkedAt: number; message?: string; eventAt?: number } | null;
@@ -231,6 +245,8 @@ export interface TeamBoardHostRoutes {
   "POST /api/team-board/gorilla/cards/:id/bot/approve": { req: PlaneBotApproval; res: PlaneBotJob };
   "POST /api/team-board/gorilla/cards/:id/bot/decline": { req: PlaneBotDecision; res: PlaneBotJob };
   "GET /api/team-board/intake-center": { req: void; res: IntakeCenterView };
+  "GET /api/team-board/reply-settings": { req: void; res: BoardReplySettings };
+  "PUT /api/team-board/reply-settings": { req: BoardReplySettings; res: BoardReplySettings };
   "POST /api/team-board/intake-center/assign": { req: { revision: string; id: string; botId: string }; res: IntakeCenterView };
   "PUT /api/team-board/intake-center": { req: Pick<IntakeCenterView, "revision" | "settings">; res: IntakeCenterView };
   "GET /api/team-board/bots/:id/auto-intake": { req: void; res: { checkedAt: number; message?: string; eventAt?: number } | null };

@@ -975,7 +975,7 @@ export interface DecisionRequest {
    * sent, so it is never posted again. sentAt is recorded before each POST, including the one permitted repost, and reposted
    * records that the retry was spent. Every attempted POST counts and gets five minutes of read-only reconciliation (2026-12-09).
    */
-  planeDelivery?: ({ state: "pending" | "posted" } | { state: "failed"; error: string }) & { reviewerId?: string; reviewerName?: string; confirmed?: true; sentAt?: Timestamp; reposted?: true };
+  planeDelivery?: ({ state: "pending" | "posted" } | { state: "failed"; error: string }) & { allowAllReplies?: true; reviewerId?: string; reviewerName?: string; confirmed?: true; sentAt?: Timestamp; reposted?: true };
 }
 
 /** One quota window of a subscription (e.g. GPT's 5-hour and weekly limits). */

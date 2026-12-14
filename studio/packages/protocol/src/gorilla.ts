@@ -69,6 +69,7 @@ export interface GorillaChatStatus {
 }
 
 export interface GorillaRoutes {
+  "GET /api/gorilla/chat/attention": { req: void; res: Pick<GorillaChatStatus["requests"][number], "id" | "operation" | "workspace" | "target">[] };
   "GET /api/gorilla/chat": { req: void; res: GorillaChatStatus };
   "POST /api/gorilla/chat/pair": { req: { code: string }; res: GorillaChatStatus };
   "PUT /api/gorilla/chat/policy": { req: GorillaChatPolicy & { expectedPolicy?: GorillaChatPolicy | null }; res: GorillaChatStatus };
