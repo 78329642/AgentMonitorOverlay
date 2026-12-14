@@ -5,6 +5,7 @@ import { basename, dirname, join, parse, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { UNITY_PLAYMODE_TEST_NAME } from "@amo-studio/protocol";
 import type { UnityLaunch } from "./plane-unity-process.js";
+import { watchUnityBuild, type UnityBuildFailure } from "./plane-unity-diagnostics.js";
 
 const exec = promisify(execFile);
 const methodPrefix = "UnityTests.PlayMode.";
@@ -63,7 +64,16 @@ export function sequenceEditorEnv(dir: string, spec: Pick<UnityLaunch, "runId" |
 async function runEditor(dir: string, spec: UnityLaunch, cwd: string, test: string, started: (pid: number) => Promise<void>): Promise<void> {
   const args = ["-batchmode", "-projectPath", cwd, "-logFile", join(dir, "editor.log"), ...(spec.buildTarget ? ["-buildTarget", spec.buildTarget] : []),
     "-runTests", "-testPlatform", "PlayMode", "-testFilter", test, "-testResults", join(dir, "tests.xml")];
+  const checkBuild = watchUnityBuild(dir, cwd, Date.now());
   const editor = spawn(spec.editor, args, { cwd, windowsHide: true, stdio: "ignore", env: sequenceEditorEnv(dir, spec) });
+  let failure: UnityBuildFailure | undefined, checking: Promise<void> | undefined;
+  const inspect = () => checking ??= checkBuild().then((problem) => {
+    if (!problem) return;
+    failure = problem;
+    // Only stop the batch child we launched, after Unity explicitly refused to enter PlayMode.
+    if (editor.exitCode === null && editor.signalCode === null) editor.kill();
+  }).catch(() => {}).finally(() => { checking = undefined; });
+  const monitor = setInterval(inspect, 5000);
   let expired = false;
   const timeout = setTimeout(() => { expired = true; editor.kill(); }, 45 * 60_000);
   const exit = new Promise<void>((accept, reject) => {
@@ -76,7 +86,12 @@ async function runEditor(dir: string, spec: UnityLaunch, cwd: string, test: stri
   });
   try {
     await Promise.all([exit, editor.pid ? started(editor.pid) : Promise.resolve()]);
+  } catch (error) {
+    await checking;
+    if (!failure && editor.exitCode !== null) await inspect();
+    throw failure ?? error;
   } finally {
+    clearInterval(monitor);
     clearTimeout(timeout);
     if (editor.pid && editor.exitCode === null && editor.signalCode === null) editor.kill();
     await exit.catch(() => {});

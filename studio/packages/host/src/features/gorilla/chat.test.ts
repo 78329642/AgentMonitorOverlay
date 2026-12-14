@@ -111,6 +111,7 @@ it("pairs offline, checks the owner, replies to the original message and dedupli
     events.push(note, note);
     host.gorilla.reception(true);
     await vi.waitFor(() => expect(host.gorilla.status().requests).toEqual([{ id: "note-1", conversation: "私聊", workspace: "可改项目", actor: "owner", operation: "note-add", target: "发布准备", change: "测试已通过" }]));
+    expect(host.gorilla.attention()).toEqual([{ id: "note-1", workspace: "可改项目", operation: "note-add", target: "发布准备" }]);
     expect(store.listTaskNotes(task.id)).toHaveLength(0);
     await host.gorilla.decide("note-1", true);
     await expect(host.gorilla.decide("note-1", true)).rejects.toThrow("请求已经处理");

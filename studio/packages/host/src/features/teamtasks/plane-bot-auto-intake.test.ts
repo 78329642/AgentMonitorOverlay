@@ -118,6 +118,45 @@ async function setup() {
   return { host, store, runtime, projectId, robot, cards, calls, workspace, intake, auto, poke, save, migrate };
 }
 
+it("alerts only after a second failed board read, keeps the alert during backoff and clears it on recovery", async () => {
+  const { host, auto, save, migrate } = await setup();
+  save("主控", rules({ keywords: ["不匹配"] }));
+  migrate();
+  const changed = vi.fn();
+  host.on("event", (event) => { if (event.type === "gorilla.intake.changed") changed(); });
+  const offline = new Error("offline");
+  vi.spyOn(host.teamTasks.gorilla, "robotCards").mockRejectedValueOnce(offline).mockRejectedValueOnce(offline);
+  const now = Date.now();
+  await auto.check(now);
+  await auto.check(now + 1000);
+  expect(auto.view().persistentError).toBeUndefined();
+  expect(changed).not.toHaveBeenCalled();
+  await auto.check(now + AUTO_INTAKE_RECHECK_MS);
+  await auto.check(now + AUTO_INTAKE_RECHECK_MS + 1000);
+  expect(auto.view().persistentError).toContain("读取猩球看板失败");
+  expect(changed).toHaveBeenCalledTimes(1);
+  const identity = vi.spyOn(host.teamTasks.gorilla, "cachedIdentity").mockReturnValue({ id: "rb_other", name: "另一机器人" });
+  expect(auto.view().persistentError).toBeUndefined();
+  identity.mockRestore();
+  await auto.check(now + 2 * AUTO_INTAKE_RECHECK_MS);
+  expect(auto.view().persistentError).toBeUndefined();
+  expect(changed).toHaveBeenCalledTimes(2);
+});
+
+it("clears repeated intake errors when the card leaves the board", async () => {
+  const { cards, auto, save, migrate } = await setup();
+  save("主控", rules({ keywords: ["搜索"], startBranch: "missing" }));
+  migrate();
+  const now = Date.now();
+  await auto.check(now);
+  expect(auto.view().persistentError).toBeUndefined();
+  await auto.check(now + AUTO_INTAKE_RECHECK_MS);
+  expect(auto.view().persistentError).toContain("#2 接单失败");
+  cards[1]!.role = "doing";
+  await auto.check(now + AUTO_INTAKE_RECHECK_MS + 1000);
+  expect(auto.view().persistentError).toBeUndefined();
+});
+
 it("takes matching Gorilla cards once, in Bot creation order, and rereads a skipped card only after the recheck window", async () => {
   const { host, cards, calls, workspace, intake, auto, poke, save, migrate } = await setup();
   // Without enabled rules the pass reads nothing from Gorilla.
@@ -291,7 +330,9 @@ it("applies Studio priority then internal priority, independently of Bot creatio
 });
 
 it("keeps an inconclusive recommendation for manual assignment without re-sending an unchanged title", async () => {
-  const { settings, current, auto, reply, intake, lead, workspace } = await smartSetup();
+  const { settings, current, auto, reply, intake, lead, workspace, host } = await smartSetup();
+  const changed = vi.fn();
+  host.on("event", (event) => { if (event.type === "gorilla.intake.changed") changed(); });
   reply.mockResolvedValue('{"leadBotId":null}');
   auto.save({ revision: current.revision, settings });
   const now = Date.now();
@@ -300,7 +341,9 @@ it("keeps an inconclusive recommendation for manual assignment without re-sendin
   await auto.check(now + AUTO_INTAKE_RECHECK_MS + 1);
   expect(reply).toHaveBeenCalledTimes(1);
   const { revision, pending } = auto.view();
+  expect(changed).toHaveBeenCalledTimes(1);
   await auto.assign({ id: pending[0]!.id, botId: lead.id, revision });
+  expect(changed).toHaveBeenCalledTimes(2);
   expect(intake.mock.calls[0]?.[1]).toMatchObject({ botId: lead.id, workspaceId: workspace.id, startBranch: "release/demo" });
 });
 

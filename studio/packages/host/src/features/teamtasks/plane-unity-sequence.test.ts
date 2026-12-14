@@ -6,12 +6,30 @@ import { removeTempDir } from "@amo-studio/testkit";
 import { expect, it, vi } from "vitest";
 import * as sequence from "./plane-unity-sequence.js";
 import { ensureUnityShortPath, sequenceEditorEnv, sequenceTestName, validateSequenceIndex, verifySequenceResults } from "./plane-unity-sequence.js";
-import { readUnityFailureDiagnostics, readUnityRunFile } from "./plane-unity-diagnostics.js";
+import { readUnityFailureDiagnostics, readUnityRunFile, watchUnityBuild } from "./plane-unity-diagnostics.js";
 import * as generatedOutput from "./plane-unity-generated.js";
 import { archiveSequenceEditorOutput, restoreRegeneratedUnityFiles } from "./plane-unity-generated.js";
 import { readUnityChecks, readUnityTimings, runUnityReviewProcess } from "./plane-unity-process.js";
 
 const method = "Game.Tests.CoinRollAndAlignment";
+it("requires an aborted build and refused PlayMode entry before diagnosing this run's Bee memory failure", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "amo-build-monitor-"));
+  try {
+    const log = join(dir, "editor.log"), bee = join(dir, "Library", "Bee");
+    mkdirSync(bee, { recursive: true });
+    writeFileSync(join(bee, "tundra.log.json"), '{"output":"Failed to load hostfxr.dll, HRESULT: 0x800705AF"}');
+    const inspect = watchUnityBuild(dir, dir, 0);
+    const broken = "Internal build system error. Read the full binlog without getting a BuildFinishedMessage.\r\n";
+    const blocked = "All compiler errors have to be fixed before you can enter playmode!\r\n";
+    writeFileSync(log, blocked + broken + blocked.slice(0, 10));
+    expect(await inspect()).toBeUndefined();
+    writeFileSync(log, blocked + broken + blocked);
+    expect((await inspect())?.message).toContain("系统可用内存不足");
+    expect((await watchUnityBuild(dir, dir, Date.now() + 60000)())?.message).toContain("构建进程异常中断");
+    writeFileSync(log, "Assets/Game.cs(1,2): error CS1234: missing\n" + blocked);
+    expect(await watchUnityBuild(dir, dir, 0)()).toBeUndefined();
+  } finally { removeTempDir(dir); }
+});
 const header = "index\tunityFrame\tseconds\tamount\ttext";
 const rows = [header, "0\t14\t0.000000\t999900\t999.9K", "1\t18\t0.066667\t1999800\t2M"];
 

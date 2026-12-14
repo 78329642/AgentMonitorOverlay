@@ -73,6 +73,34 @@ export async function cloneReviewCandidate(project: string, dir: string, candida
 
 function paths(value: string): string[] { return value.split("\0").filter(Boolean); }
 
+// Only this project's dedicated acceptance directory is disposable. Other Tests folders may ship with the project.
+const fixtures = "JellybeanUnity/Assets/MagicWarrior/Tests";
+export const isUnityFixture = (path: string) => path === fixtures + ".meta" || path.startsWith(fixtures + "/");
+
+export function unityIntegrationCommit(cwd: string, target: string, candidate: string): string {
+  const root = reviewRoot(cwd);
+  const delta = paths(reviewGit(root, ["diff", "--name-only", "--no-renames", "-z", target, candidate, "--"]));
+  const omitted = delta.filter(isUnityFixture);
+  if (!omitted.length) return candidate;
+  if (omitted.length === delta.length) return target;
+  const scratch = mkdtempSync(join(tmpdir(), "amo-unity-business-"));
+  const env = { GIT_INDEX_FILE: join(scratch, "index") };
+  try {
+    // Restore the target's test subtree, including deletions. The tested commit remains pinned for evidence.
+    reviewGit(root, ["read-tree", candidate], env);
+    reviewGit(root, ["--literal-pathspecs", "restore", "--staged", "--source", target, "--",
+      ...new Set(omitted.map((file) => file === fixtures + ".meta" ? file : fixtures))], env);
+    const tree = reviewGit(root, ["write-tree"], env).trim();
+    const changed = paths(reviewGit(root, ["diff", "--no-renames", "--name-only", "-z", candidate, tree, "--"]));
+    if (changed.some((path) => !isUnityFixture(path)) ||
+        reviewGit(root, ["diff", "--name-only", "-z", target, tree, "--", fixtures, fixtures + ".meta"])) {
+      throw conflict("业务版本与验收版本不一致，已停止接入。");
+    }
+    return reviewGit(root, ["-c", "user.name=AMO Studio", "-c", "user.email=review@amo.invalid", "-c", "commit.gpgSign=false",
+      "commit-tree", tree, "-p", target, "-m", "AMO Unity 业务交付", "-m", "AMO review " + candidate]).trim();
+  } finally { void removeScratch(scratch).catch(() => {}); }
+}
+
 function commit(cwd: string, tree: string, parent: string, text: string): Promise<string> {
   return asyncGit(cwd, ["-c", "user.name=AMO Studio", "-c", "user.email=review@amo.invalid", "-c", "commit.gpgSign=false", "commit-tree", tree, "-p", parent, "-m", text]).then((value) => value.trim());
 }
@@ -93,10 +121,13 @@ async function snapshotDelivery(root: string, worker: string, evidence: TaskWork
   const dirty = [...new Set([...paths(edited), ...paths(untracked)])];
   await asyncGit(worker, ["read-tree", "HEAD"], index);
   // An absent out-of-cone file is still part of HEAD. Only stage actual changes in the private index.
-  if (dirty.length) {
+  for (const force of [false, true]) {
+    // Explicitly staged ignored fixtures appear in diff HEAD, but the private index starts clean.
+    const selected = dirty.filter((file) => isUnityFixture(file) === force);
+    if (!selected.length) continue;
     const file = join(scratch, "files");
-    await writeFile(file, dirty.join("\0") + "\0");
-    await asyncGit(worker, ["--literal-pathspecs", "add", "--sparse", "-A", `--pathspec-from-file=${file}`, "--pathspec-file-nul"], index);
+    await writeFile(file, selected.join("\0") + "\0");
+    await asyncGit(worker, ["--literal-pathspecs", "add", "--sparse", ...(force ? ["-f"] : []), "-A", `--pathspec-from-file=${file}`, "--pathspec-file-nul"], index);
   }
   const tree = (await asyncGit(worker, ["write-tree"], index)).trim();
   const frozenPaths = paths(await asyncGit(worker, ["diff", "--no-renames", "--name-only", "-z", evidence.baseCommit, tree, "--"])).sort();
@@ -185,8 +216,23 @@ export function switchReview(cwd: string, branch: string, expectedHead: string, 
   return changes;
 }
 
-export function integrateReview(cwd: string, branch: string, target: string, candidate: string, review: string | undefined, delivery: readonly string[] = []): void {
+export function integrateReview(cwd: string, branch: string, target: string, candidate: string, review: string | undefined, delivery: readonly string[] = [], sharedUnity = false): void {
   const ref = `refs/heads/${branch}`, head = reviewRef(cwd), checkout = reviewBranch(cwd);
+  if (sharedUnity && checkout !== ref && !review) {
+    if (!checkout || checkout.startsWith("refs/heads/amo/review/") || reviewRef(cwd, ref) !== target) throw conflict("当前工程或开发分支已变化，请按最新版本复测。");
+    if (target === candidate) return;
+    try {
+      reviewGit(cwd, ["merge-base", "--is-ancestor", target, candidate]);
+      const worktrees = paths(reviewGit(cwd, ["worktree", "list", "--porcelain", "-z"]));
+      if (worktrees.includes(`branch ${ref}`)) throw conflict("开发分支正在另一个工作树使用，请关闭该工作树后再接入。");
+      // No switch or index operation on the developer's unrelated checkout. Compare and swap the approved tip.
+      reviewGit(cwd, ["update-ref", "-m", "AMO Unity 验收接入", ref, candidate, target]);
+    } catch (error) {
+      if (error instanceof HostError) throw error;
+      throw conflict("无法快进目标分支，请检查分支是否已变化并重试。");
+    }
+    return;
+  }
   if (reviewRef(cwd, ref) !== target || (checkout !== ref && (!review || checkout !== `refs/heads/${review}`)) ||
       head !== (checkout === ref ? target : candidate)) throw conflict("当前工程或开发分支已变化，请按最新版本复测。");
   for (const marker of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"]) {

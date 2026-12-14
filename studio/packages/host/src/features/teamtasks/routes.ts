@@ -12,6 +12,8 @@ export function teamTasksRoutes(service: HostService): Route[] {
     route("POST /api/team-board/gorilla/cards/:id/bot", ({ params, body }) => bots.intake(params.id, body as PlaneBotIntake)),
     route("POST /api/team-board/gorilla/cards/:id/bot/approve", ({ params, body }) => bots.approve(params.id, body as PlaneBotApproval)),
     route("POST /api/team-board/gorilla/cards/:id/bot/decline", ({ params, body }) => bots.decline(params.id, body as PlaneBotDecision)),
+    route("GET /api/team-board/reply-settings", () => board.replySettings),
+    route("PUT /api/team-board/reply-settings", ({ body }) => service.teamTasks.saveReplies(body)),
     route("GET /api/team-board/intake-center", () => service.teamTasks.planeAutoIntake.view()),
     route("PUT /api/team-board/intake-center", ({ body }) => service.teamTasks.planeAutoIntake.save(body)),
     route("POST /api/team-board/intake-center/assign", ({ body }) => service.teamTasks.planeAutoIntake.assign(body)),

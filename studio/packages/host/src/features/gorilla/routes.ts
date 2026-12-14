@@ -7,6 +7,7 @@ export function gorillaRoutes({ gorilla }: HostService): Route[] {
     route("POST /api/team-board/gorilla/connect", ({ body }) => gorilla.board.connect(obj(body).key)),
     route("GET /api/team-board/gorilla/projects", () => gorilla.board.projects()),
     route("GET /api/team-board/gorilla/local/:id/reference", ({ params }) => gorilla.board.reference(params.id)),
+    route("GET /api/gorilla/chat/attention", () => gorilla.attention()),
     route("GET /api/gorilla/chat", () => gorilla.status()),
     route("POST /api/gorilla/chat/pair", ({ body }) => gorilla.pair(obj(body).code)),
     route("PUT /api/gorilla/chat/policy", ({ body }) => gorilla.policy(body)),

@@ -890,7 +890,7 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     return { ...term, runState: "paused", reason };
   }
 
-  private unavailable(term: BotLeadTerm): string | undefined {
+  unavailable(term: BotLeadTerm): string | undefined {
     const bot = this.snapshotUnavailable(term.botId, term.snapshot);
     if (bot) return bot;
     const task = this.store.getTask(term.taskId);

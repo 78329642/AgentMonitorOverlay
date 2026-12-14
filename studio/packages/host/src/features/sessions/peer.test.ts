@@ -237,6 +237,7 @@ describe("session_start (开会话)", () => {
         await service.sessions.queueWorktreeSwitch(caller.id, { branch: "release/feature", checkout: "sparse" });
         expect(await service.sessions.sendMessage(caller.id, "继续任务", [], [], { fromPerson: true })).toEqual({ mode: "queue" });
         await until(() => store.findItems(caller.id, "notice").some((item) => item.type === "notice" && item.message.includes("工作树切换失败")));
+        expect(service.sessions.inbox.systemPauseReason(caller.id)).toContain("工作树切换失败");
       } finally {
         secondClient.close();
       }

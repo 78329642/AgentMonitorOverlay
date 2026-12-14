@@ -232,6 +232,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     this.worktrees.startAutoCleanup();
     this.teamTasks.planeBots.watch();
     this.teamTasks.planeQuestions.watch();
+    this.teamTasks.loadReplies();
     this.teamTasks.planeAutoIntake.watch();
     this.taskPlans.watch();
     this.relays.watch();

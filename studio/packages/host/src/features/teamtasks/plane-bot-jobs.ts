@@ -41,6 +41,7 @@ type Item = Pick<PlaneWorkItemDetail, "id" | "number" | "title" | "creator" | "c
 type WorkerQuestions = Pick<PlaneBotJob, "decisions" | "requests" | "requestTaskIds"> & { awaitingSession?: boolean };
 type WorkerProgress = WorkerQuestions & {
   state: "executing" | "awaiting-user" | "paused";
+  systemPauseReason?: string;
   idle?: { session: Session & { cwd: string }; turnId: string; phase: string; automatic: boolean; failure: string };
   error?: string;
 };
@@ -54,7 +55,7 @@ const TICKET_CHAT_ARCHIVE_REPAIR_KEY = "plane-bot.ticket-chat-archive-repaired";
 const INTAKE_RETRY_DELAYS = [2_000, 8_000] as const;
 const GORILLA_JOB_SOURCES = GORILLA_SOURCE_PREFIX + "*";
 const DELIVERY_INSTRUCTION = "提问后结束本轮，等答复送回当前会话再继续。交付时向用户说明本轮改动、可直接验收的工程目录和验证步骤，退回后沿原单修改。";
-const REQUESTER_QUESTION_INSTRUCTION = "只有原单本身没写清的事才用 decision_request 的 audience: \"plane-requester\" 提交可以公开在原单的问题和选项，比如需求有歧义、缺规格、缺 Figma 文件链接或素材。Studio 会在原单评论并 @ 验收人，验收人在原单的回复会自动送回当前会话；detail 留在 Studio。原单已经给了、只是要在这台电脑上操作的事，用默认的本地 decision_request 问用户。一次只在原单问一个问题。" + DELIVERY_INSTRUCTION;
+const REQUESTER_QUESTION_INSTRUCTION = "只有原单本身没写清的事才用 decision_request 的 audience: \"plane-requester\" 提交可以公开在原单的问题和选项，比如需求有歧义、缺规格、缺 Figma 文件链接或素材。Studio 会在原单评论并按接单设置决定向谁提问，符合范围的回复会自动送回当前会话；detail 留在 Studio。原单已经给了、只是要在这台电脑上操作的事，用默认的本地 decision_request 问用户。一次只在原单问一个问题。" + DELIVERY_INSTRUCTION;
 const writebackRetryKey = (taskId: string) => `plane-bot.writeback-retry:${taskId}`;
 const writebackTimerKey = (jobId: string, resultId: string) => `${jobId}:${resultId}`;
 const failedLeadTurn = (turn: Extract<SessionItem, { type: "turn" }>) => turn.state === "failed" || turn.state === "interrupted";
@@ -112,6 +113,7 @@ function passingUnityChecks(criteria: readonly string[], outcome: Awaited<Return
 }
 
 const botUnityInstruction = (leadTree: boolean) => [leadTree ? BOT_UNITY_LEAD_TREE : BOT_UNITY_TREE, UNITY_CANDIDATE_INSTRUCTION, BOT_UNITY_INSTRUCTION,
+  "若工程为 JellybeanUnity/Assets/MagicWarrior，临时验收代码、测试程序集及其元数据统一放在 JellybeanUnity/Assets/MagicWarrior/Tests/ 和 Tests.meta。此目录只进入验收版本，不接入业务分支。若已被忽略，仅在本单独立执行工作树中用 git add -f --sparse -- 显式暂存本次需要的具体测试文件及对应 .meta，不要提交或修改忽略规则。可用 git for-each-ref refs/amo/fixtures/ 查找本地旧夹具，用 git show 只读查阅。不要在目录外添加临时测试辅助代码。",
   "提交前先做项目可用的预编译、资源和 GUID 核对。首次覆盖的新场景先做最小开窗探针，再补全业务验收。", UNITY_REWORK_INSTRUCTION].join("\n");
 
 // 总主控的共享执行树 (2026-12-02): the lead reads in the job's one tree and every card works in it. A Unity job's tree checks
@@ -375,14 +377,16 @@ export class PlaneBotJobs {
     const job = this.taskJob(taskId);
     const scope = job && this.originalScope(job);
     if (!job || !scope || scope.taskId !== taskId) throw new HostError("not_found", "找不到使用独立工作树的有效 猩球工单。");
+    let sharedUnity = false;
     if (input.action === "integrate" || input.action === "switch") {
       const result = this.host.orchestration.results(taskId).at(-1);
       if (result?.id === input.resultId && this.requiresSharedUnityEvidence(taskId, result)) {
         if (input.action === "switch") throw new HostError("conflict", "请在项目的「共享 Unity 验收」中运行交付。");
         this.assertSharedUnityAcceptance(taskId, result);
+        sharedUnity = true;
       }
     }
-    await this.originalReviews.act(scope, input);
+    await this.originalReviews.act(scope, input, sharedUnity);
     return this.view(this.job(job.id));
   }
 
@@ -1040,11 +1044,11 @@ export class PlaneBotJobs {
       const bot = bots.get(row.bot_id);
       const linkedId = this.currentTaskId(row);
       if (!bot || (linkedId && this.store.getTask(linkedId)?.archivedAt)) continue;
-      const { item, state, taskId, rootTaskId, mode, botSessionId, botTaskId, failureStage, requesterReview, awaitingRequester, unityFailure, archiveReason, manualIntake, requestTaskIds, baseDrift } = await this.view(row, true, heads);
+      const { item, state, systemPauseReason, taskId, rootTaskId, mode, botSessionId, botTaskId, failureStage, requesterReview, awaitingRequester, unityFailure, unityEnvironment, archiveReason, manualIntake, requestTaskIds, baseDrift } = await this.view(row, true, heads);
       const botTask = botTaskId ? this.store.getTask(botTaskId) : undefined;
       if (!botTask || botTask.archivedAt) continue;
       const chat = botSessionId ? this.store.getSession(botSessionId) : undefined;
-      notices.push({ id: row.id, state, taskId, rootTaskId, mode, item, botName: bot.name, botAvatar: bot.avatar, botTaskId: botTaskId ?? botTask.id, botSessionId: chat && !chat.archivedAt ? chat.id : null, failureStage, requesterReview, ...(awaitingRequester ? { awaitingRequester } : {}), ...(unityFailure ? { unityFailure } : {}), archiveReason, manualIntake, requestTaskIds, ...(baseDrift ? { baseDrift } : {}) });
+      notices.push({ id: row.id, state, ...(systemPauseReason ? { systemPauseReason } : {}), taskId, rootTaskId, mode, item, botName: bot.name, botAvatar: bot.avatar, botTaskId: botTaskId ?? botTask.id, botSessionId: chat && !chat.archivedAt ? chat.id : null, failureStage, requesterReview, ...(awaitingRequester ? { awaitingRequester } : {}), ...(unityFailure ? { unityFailure } : {}), ...(unityEnvironment ? { unityEnvironment } : {}), archiveReason, manualIntake, requestTaskIds, ...(baseDrift ? { baseDrift } : {}) });
     }
     return notices;
   }
@@ -1984,7 +1988,7 @@ export class PlaneBotJobs {
     usesBotVerification: boolean,
     review: PlaneOriginalReview | undefined,
     receipt: BotReportReceipt | undefined,
-  ): { state?: "paused"; error?: string } | undefined {
+  ): { state?: "paused"; systemPauseReason?: string; error?: string } | undefined {
     if (!job.manual_intake || !job.approved_at || job.archived_at || this.archiving.has(job.id) || this.pendingReturn(job.id)
       || job.plan_hash !== job.approved_plan_hash || !this.sameAccount(job)) {
       this.clearStallTimer(job.id);
@@ -1993,6 +1997,13 @@ export class PlaneBotJobs {
     if (this.managedQuestions(job, rootId, true)) { this.clearStallTimer(job.id); return; }
     const term = this.host.botLeads.currentTerm(rootId);
     const leadSession = term?.sessionId ? this.store.getSession(term.sessionId) : undefined;
+    // The projected lead also pauses when its Bot, channel or project becomes unavailable.
+    // Keep manual stops quiet and leave a submitted result available for acceptance.
+    if (term?.state === "active" && term.runState !== "paused" && latest?.state !== "submitted" &&
+        (!leadSession || !this.host.sessions.inbox.isPaused(leadSession.id))) {
+      const systemPauseReason = this.host.botLeads.unavailable(term);
+      if (systemPauseReason) { this.clearStallTimer(job.id); return { state: "paused", systemPauseReason }; }
+    }
     if (term && (term.runState === "failed" || term.runState === "needs-reconciliation") &&
         (!leadSession || !inTurn(leadSession.status) && !this.host.sessions.inbox.isPaused(leadSession.id))) {
       this.clearStallTimer(job.id);
@@ -2104,7 +2115,7 @@ export class PlaneBotJobs {
     const worker = (phase.sessionId && this.store.getSession(phase.sessionId)) || planeBotWorkerSession(this.store, taskId, job.workspace_id);
     if (!inPlaneBotWorktree(worker, taskId, job.workspace_id) || worker.archivedAt || worker.writer === "archived") return running;
     const inbox = this.host.sessions.inbox;
-    if (inbox.isPaused(worker.id)) return { state: "paused" };
+    if (inbox.isPaused(worker.id)) return { state: "paused", systemPauseReason: inbox.systemPauseReason(worker.id) };
     if (worker.writer !== "workbench" || sessions.some((s) => inTurn(s.status) || s.goal?.status === "active") || inbox.held(worker.id).length) return running;
     const [turn] = this.store.findItems(worker.id, "turn", {}, { newest: true, limit: 1 });
     if (turn?.type !== "turn" || !turn.endedAt || turn.state === "running" || (turn.messagePurpose && turn.messagePurpose !== "work") || (phase.returnedAt && turn.createdAt < phase.returnedAt)) return running;
@@ -2245,7 +2256,7 @@ export class PlaneBotJobs {
     const scope = this.originalScope(job);
     const original = scope ? this.originalReviews.view(scope, result.id) : undefined;
     const evidence = original?.state === "integrated" ? original.evidence : undefined;
-    const integrated = evidence ? `已接入本地提交 ${original?.commit}\n环境：${evidence.environment}\n已测：${evidence.tested}\n未测：${evidence.untested || "无记录"}${evidence.artifacts ? `\n证据：${evidence.artifacts}` : ""}` : "";
+    const integrated = evidence ? `已接入本地提交 ${original?.integrationCommit ?? original?.commit}\n环境：${evidence.environment}\n已测：${evidence.tested}\n未测：${evidence.untested || "无记录"}${evidence.artifacts ? `\n证据：${evidence.artifacts}` : ""}` : "";
     const text = deliveryText(["AMO Studio · 人工验收通过", `交付摘要\n${result.summary}`, `验证记录\n${result.verification}`, acceptanceSection(result), integrated], 40_100);
     const currentResult = () => {
       const current = this.findJob(job.id);
@@ -2391,6 +2402,7 @@ export class PlaneBotJobs {
     const view = {
       jobId: job.id, botId: job.bot_id, workspaceId: job.workspace_id, itemId: job.item_id, item: { number, title }, topicId: linkedTask?.topicId ?? job.topic_id, botTaskId: ticketChat?.taskId ?? bot?.task_id ?? plan?.taskId ?? null, botSessionId: ticketChat?.id ?? plan?.sessionId ?? null, state,
       ...(job.manual_intake ? { manualIntake: true, useWorktree: !!job.use_worktree } : {}),
+      ...(state === "paused" && progress?.systemPauseReason ? { systemPauseReason: progress.systemPauseReason } : {}),
       ...(job.start_branch ? { startBranch: job.start_branch } : {}),
       ...(rootQuestions?.requestTaskIds ? { requestTaskIds: rootQuestions.requestTaskIds } : {}),
       ...(requesterReceipt ? { requesterReview: requesterReceipt.requester_comment_id ? "confirmed" as const : "waiting" as const } : {}),
@@ -2422,6 +2434,8 @@ export class PlaneBotJobs {
     const receipt = usesBotVerification && review?.commit ? this.botUnityReport(job.id, review.resultId, review.commit) : undefined;
     const unityRun = !archived && !acceptance && usesBotVerification && latest
       ? this.unityReviews.latestRun(job.id, job.root_task_id, latest.id) : undefined;
+    const unityEnvironment = unityRun?.state === "failed" && unityRun.failureStage === "environment" && latest?.state === "submitted" && !receipt && review?.commit === unityRun.commit
+      ? { runId: unityRun.id, message: unityRun.message ?? "共享 Unity 验收环境异常。" } : undefined;
     const unityFailure = unityRun?.state === "failed" && unityRun.failureStage !== "environment"
       ? { runId: unityRun.id, message: unityRun.message ?? "共享 Unity 验收未通过。" } : undefined;
     const managedIdle = !archived && !acceptance && !error && !returning && !rootQuestions
@@ -2440,11 +2454,12 @@ export class PlaneBotJobs {
     }
     if (originalReview?.state === "stale" && !originalReview.canReturn && delivery?.state === "submitted") this.scheduleOriginalReview(job);
     const managedState = managedIdle?.error ? { state: "failed" as const, error: managedIdle.error, failureStage: "execution" as const, canArchiveFailed: true }
-      : managedIdle?.state === "paused" ? { state: "paused" as const }
+      : managedIdle?.state === "paused" ? { state: "paused" as const, ...(managedIdle.systemPauseReason ? { systemPauseReason: managedIdle.systemPauseReason } : {}) }
       : verifying ? { state: "executing" as const } : {};
     return {
       ...view, mode: "managed", taskId: null, rootTaskId: job.root_task_id, planHash: job.plan_hash ?? approved.plan_hash, baseCommit: job.base_commit ?? approved.base_commit,
       ...managedState,
+      ...(unityEnvironment ? { unityEnvironment } : {}),
       ...(unityFailure ? { unityFailure } : {}),
       ...(originalReview ? { originalReview } : {}),
       ...(!view.project && delivery && !job.use_worktree ? { project: { name: this.store.getWorkspace(job.workspace_id)?.name ?? "执行工程", path: approved.project_path } } : {}),

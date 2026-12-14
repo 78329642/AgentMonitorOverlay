@@ -1,4 +1,5 @@
 import { ATTACHMENT_MIMES, GORILLA_SOURCE_PREFIX, gorillaProjectFromSource, type DecisionRequest, type PlaneBotOriginalArchiveReason, type PlaneContextQuery, type PlaneTaskReference, type PlaneWorkItemDetail } from "@amo-studio/protocol";
+import { DEFAULT_BOARD_REPLIES } from "@amo-studio/protocol";
 import type { FeatureHost } from "../../core/feature.js";
 import { HostError, textPage } from "../../core/shared.js";
 import { planeManagedMemberVersion, planeManagedScope } from "../../store/plane-bot.js";
@@ -6,7 +7,7 @@ import { gorillaCardUrl, gorillaQuestionComment, gorillaQuestionConfirming, gori
 
 type Link = { task_id: string; server: string; account: string; ticket_id: string; plane_context: string | null };
 type PlaneContext = Pick<PlaneWorkItemDetail, "number" | "title" | "creator" | "creatorAvatarUrl">;
-export type GorillaQuestionProgress = Pick<NonNullable<DecisionRequest["planeDelivery"]>, "reviewerId" | "reviewerName" | "confirmed" | "sentAt" | "reposted">;
+export type GorillaQuestionProgress = Pick<NonNullable<DecisionRequest["planeDelivery"]>, "allowAllReplies" | "reviewerId" | "reviewerName" | "confirmed" | "sentAt" | "reposted">;
 
 export function approvedPlanReference(planHash: string): string {
   return `批准计划见 team_task_get({section:"approved-plan",planHash:"${planHash}"})。`;
@@ -19,6 +20,7 @@ function requireGorillaProject(source: string): string {
 }
 
 export class TeamBoardHost {
+  replySettings = DEFAULT_BOARD_REPLIES;
   constructor(private readonly host: FeatureHost<"tasks" | "attachments">, private readonly gorilla: GorillaTeamBoard) {}
 
   configured(): boolean {
@@ -74,12 +76,15 @@ export class TeamBoardHost {
     const project = requireGorillaProject(source);
     const { detail } = await this.gorilla.readCardForRobot(itemId, project, viewerId);
     if (!current()) throw new HostError("conflict", "提问已回答或主控已更换。");
-    const onCard = gorillaReviewer(detail);
+    const { recipient, mergeSeconds } = this.replySettings;
+    // Keep both targeted and open questions bound to their original audience across retries and restarts.
+    const allowAllReplies = recorded?.allowAllReplies === true || (!recorded?.reviewerId && !recorded?.sentAt && !recorded?.confirmed && recipient === "all");
+    const onCard = allowAllReplies ? null : gorillaReviewer(detail, recipient);
     // A question recorded before names were kept (or whose reviewer has left the card) still @-es the same id.
     const reviewer = recorded?.reviewerId ? { id: recorded.reviewerId, name: recorded.reviewerName ?? (onCard?.id === recorded.reviewerId ? onCard.name : "验收人") } : onCard ?? undefined;
-    const reviewerProgress = reviewer ? { reviewerId: reviewer.id, reviewerName: reviewer.name } : {};
+    const reviewerProgress: GorillaQuestionProgress = reviewer ? { reviewerId: reviewer.id, reviewerName: reviewer.name } : allowAllReplies ? { allowAllReplies: true } : {};
     const thread = (card: GorillaCardDetail) => {
-      const found = gorillaQuestionReply(card, viewerId, questionId, reviewer?.id, now);
+      const found = gorillaQuestionReply(card, viewerId, questionId, reviewer?.id, now, mergeSeconds * 1000, allowAllReplies);
       if (found.posted) persist({ ...reviewerProgress, confirmed: true });
       if (found.outOfOrder) throw new HostError("conflict", "猩球返回的评论顺序和时间不一致，请到原单核对后在 Studio 里直接回答。");
       return found;
@@ -89,9 +94,9 @@ export class TeamBoardHost {
     if (recorded?.confirmed) throw new HostError("conflict", "原单上找不到这条提问评论（可能被删了），请在 Studio 里直接回答。");
     if (gorillaQuestionConfirming(recorded?.sentAt, now)) return { reply: null, reviewer, waiting: true };
     if (recorded?.reposted) throw new HostError("conflict", "提问评论两次都没出现在原单上，请到原单核对后在 Studio 里直接回答。");
-    if (!reviewer) throw new HostError("conflict", "猩球原单没有提单人，无法 @ 验收人提问。");
+    if (!reviewer && !allowAllReplies) throw new HostError("conflict", recipient === "creator" ? "找不到个人创建人，请在 Studio 里直接回答。" : "猩球原单没有验收人，请在 Studio 里直接回答。");
     let reply: ReturnType<typeof gorillaQuestionReply>["reply"] = null;
-    await this.gorilla.commentCardForRobot(itemId, project, viewerId, gorillaQuestionComment(text, reviewer.name, questionId), [reviewer.id], current, (latest) => {
+    await this.gorilla.commentCardForRobot(itemId, project, viewerId, gorillaQuestionComment(text, reviewer?.name, questionId), reviewer ? [reviewer.id] : [], current, (latest) => {
       const found = thread(latest);
       reply = found.reply;
       return found.posted;

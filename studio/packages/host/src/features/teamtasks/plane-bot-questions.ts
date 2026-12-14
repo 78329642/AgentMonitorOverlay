@@ -11,9 +11,10 @@ type QuestionDelivery = NonNullable<DecisionRequest["planeDelivery"]>;
 
 function deliveryProgress(delivery: DecisionRequest["planeDelivery"]): GorillaQuestionProgress {
   if (!delivery) return {};
-  const { reviewerId, reviewerName, confirmed, sentAt, reposted } = delivery;
+  const { reviewerId, reviewerName, confirmed, sentAt, reposted, allowAllReplies } = delivery;
   // A "posted" saved before sentAt was kept had its receipt.
   return {
+    ...(allowAllReplies ? { allowAllReplies } : {}),
     ...(reviewerId ? { reviewerId } : {}), ...(reviewerName ? { reviewerName } : {}),
     ...(confirmed || delivery.state === "posted" && !sentAt ? { confirmed: true } : {}),
     ...(sentAt ? { sentAt } : {}), ...(reposted ? { reposted } : {}),

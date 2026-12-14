@@ -2,7 +2,7 @@ import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, unlinkSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { integrateReview, localReviewEdits, prepareReviewCommit, reviewBranch, reviewGit, reviewRef, switchReview } from "./plane-original-review-git.js";
+import { integrateReview, isUnityFixture, localReviewEdits, prepareReviewCommit, reviewBranch, reviewGit, reviewRef, switchReview, unityIntegrationCommit } from "./plane-original-review-git.js";
 
 const scratch: string[] = [];
 afterEach(() => { for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -29,6 +29,62 @@ function fixture() {
   const candidate = (target: string, pin = "first") => prepareReviewCommit(repo, tree, target, `refs/amo/test/${pin}`, () => {});
   return { repo, worker, git, write, record, baseCommit, candidate };
 }
+
+it("freezes explicitly staged ignored fixtures, then lands only business files on an idle branch without touching a dirty checkout", async () => {
+  const { repo, worker, git, write, record } = fixture();
+  const dir = "JellybeanUnity/Assets/MagicWarrior/Tests", test = dir + "/Probe.cs";
+  const baseCommit = record(".gitignore", dir + "/\n" + dir + ".meta\n");
+  reviewGit(worker, ["checkout", "--detach", baseCommit]);
+  mkdirSync(join(worker, dir), { recursive: true });
+  writeFileSync(join(worker, test), "probe");
+  writeFileSync(join(worker, dir + ".meta"), "guid");
+  writeFileSync(join(worker, dir, "unrelated.txt"), "ignored");
+  reviewGit(worker, ["add", "-f", "--", test, dir + ".meta"]);
+  const changedPaths = ["asset.bin", "release.md", test, dir + ".meta"];
+  const candidate = await prepareReviewCommit(repo, { taskId: "t", sessionId: "s", cwd: worker, baseCommit, changedPaths }, baseCommit, "refs/amo/test/full", () => {});
+  expect(git("show", candidate + ":" + test)).toBe("probe");
+  expect(git("ls-tree", "-r", "--name-only", candidate, "--", dir)).toBe(test);
+  git("switch", "-c", "feature");
+  write("release.md", "my staged change");
+  git("add", "release.md");
+  write("release.md", "my unstaged change");
+  mkdirSync(join(repo, dir), { recursive: true });
+  write(test, "local test");
+  const before = git("status", "--porcelain");
+  const landing = unityIntegrationCommit(repo, baseCommit, candidate);
+  expect(git("rev-parse", landing + "^")).toBe(baseCommit);
+  expect(git("ls-tree", "-r", "--name-only", landing, "--", dir, dir + ".meta")).toBe("");
+  expect(git("show", landing + ":release.md")).toBe("Worker result");
+  expect(isUnityFixture(dir + "Extra/real.cs")).toBe(false);
+  expect(isUnityFixture("Assets/Other/Tests/real.cs")).toBe(false);
+  const deliver = () => integrateReview(repo, "dev", baseCommit, landing, undefined, changedPaths.filter((file) => !isUnityFixture(file)), true);
+  git("worktree", "add", join(repo, ".git", "busy"), "dev");
+  expect(deliver).toThrow("另一个工作树");
+  git("worktree", "remove", join(repo, ".git", "busy"));
+  deliver();
+  expect(deliver).toThrow("分支已变化");
+  expect(git("rev-parse", "dev")).toBe(landing);
+  expect(reviewBranch(repo)).toBe("refs/heads/feature");
+  expect(reviewRef(repo)).toBe(baseCommit);
+  expect(git("status", "--porcelain")).toBe(before);
+  expect(git("show", ":release.md")).toBe("my staged change");
+  expect(readFileSync(join(repo, "release.md"), "utf8")).toBe("my unstaged change");
+  expect(readFileSync(join(repo, test), "utf8")).toBe("local test");
+}, 30_000);
+
+it("keeps tracked fixtures at their target version, including when the delivery removes them", () => {
+  const { repo, git, record } = fixture();
+  const dir = "JellybeanUnity/Assets/MagicWarrior/Tests", file = dir + "/Probe.cs";
+  mkdirSync(join(repo, dir), { recursive: true });
+  const target = record(file, "old");
+  const onlyTests = record(file, "new");
+  expect(unityIntegrationCommit(repo, target, onlyTests)).toBe(target);
+  git("rm", "--", file);
+  const candidate = record("release.md", "new");
+  const business = unityIntegrationCommit(repo, target, candidate);
+  expect(git("show", business + ":" + file)).toBe("old");
+  expect(git("diff", "--name-only", target, business)).toBe("release.md");
+}, 30_000);
 
 it("freezes binary and unstaged delivery changes and preserves index, worktree and untracked files through a switch and integration", async () => {
   const { repo, worker, git, write, record, baseCommit, candidate } = fixture();

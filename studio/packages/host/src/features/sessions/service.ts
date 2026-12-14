@@ -956,7 +956,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
           this.store.deleteKv(DIRECT_WORKTREE_PREFIX + worktreeId(checkout.checkout));
         } catch (cleanupError) { this.log(`could not remove failed session worktree ${checkout.cwd}: ${String(cleanupError)}`); }
       }
-      this.inbox.pause(sessionId, false);
+      this.inbox.pause(sessionId, "工作树切换失败，排队消息已暂停");
       this.store.deleteKv(key);
       level = "warning";
       message = `工作树切换失败，排队消息已暂停。${err instanceof Error ? err.message : String(err)}`;

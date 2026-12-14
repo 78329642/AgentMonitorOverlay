@@ -1,6 +1,24 @@
 import { expect, it, vi } from "vitest";
 import { TeamBoardPoller } from "./team-board-poller.js";
 
+it("replaces the running interval without triggering extra rounds or restarting after stop", async () => {
+  vi.useFakeTimers();
+  const poller = new TeamBoardPoller(() => true, vi.fn());
+  const pass = vi.fn(async () => {});
+  poller.add("questions", pass);
+  try {
+    poller.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    poller.setIntervalMs(5000);
+    await vi.advanceTimersByTimeAsync(24000);
+    expect(pass).toHaveBeenCalledTimes(5);
+    poller.stop();
+    poller.setIntervalMs(10000);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(pass).toHaveBeenCalledTimes(5);
+  } finally { poller.stop(); vi.useRealTimers(); }
+});
+
 it("runs every pass in one round, reruns once when poked mid-round, and keeps going past a failing pass", async () => {
   const log = vi.fn();
   const poller = new TeamBoardPoller(() => true, log);

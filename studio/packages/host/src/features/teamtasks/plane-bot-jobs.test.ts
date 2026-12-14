@@ -290,6 +290,11 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
       sandboxPolicy: { type: "workspaceWrite", writableRoots: [], networkAccess: false, excludeTmpdirEnvVar: true, excludeSlashTmp: true },
     }) }));
     writeFileSync(join(worker.cwd!, "JellybeanUnity", "Assets", name + ".bytes"), Buffer.from(name));
+    if (name === "Second") {
+      const fixtures = join(worker.cwd!, "JellybeanUnity/Assets/MagicWarrior/Tests");
+      mkdirSync(fixtures, { recursive: true });
+      writeFileSync(join(fixtures, "Probe.cs"), "fixture");
+    }
     const leaf = host.orchestration.submit(worker.id, name, "核对自己的二进制文件", {
       acceptanceChecks: unityPlayModeTest
         ? [{ criterion: "游戏画面可见", status: "unverified", detail: "等主控提交候选后由 Host 运行" }]
@@ -408,12 +413,16 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
   } }), later);
   expect(launches).toHaveLength(1);
   await expect(jobs.verifyUnityByBot(b.leadId, { action: "report", runId: bQueued.runId, passed: false, verdict: "环境受阻" })).rejects.toThrow("已保留候选");
+  const environmentAlert = (await jobs.attention()).find((job) => job.rootTaskId === b.rootTaskId);
+  expect(environmentAlert?.unityEnvironment?.runId).toBe(bQueued.runId);
+  expect(environmentAlert?.unityFailure).toBeUndefined();
   expect(host.orchestration.results(b.rootTaskId).at(-1)).toMatchObject({ id: b.resultId, state: "submitted" });
   expect(store.listTopicDocs(b.topicId)).toEqual([]);
   expect(existsSync(residue)).toBe(true);
   rmSync(editorLock);
   const bRun = await jobs.verifyUnityByBot(b.leadId, { ...startCheck, method: "UnityTests.PlayMode.Fixture.Tests.Play" }) as { runId: string };
   expect(bRun.runId).not.toBe(bQueued.runId);
+  expect((await jobs.attention()).find((job) => job.rootTaskId === b.rootTaskId)?.unityEnvironment).toBeUndefined();
   await vi.waitFor(() => expect(launches).toHaveLength(2), later);
   const current = JSON.parse(readFileSync(join(launches[1]!, "launch.json"), "utf8"));
   expect(current.cwd).toBe(active.project);
@@ -424,6 +433,7 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
   expect(existsSync(residue)).toBe(false);
   expect(readFileSync(join(current.cwd, "Assets", "Second.bytes"), "utf8")).toBe("Second");
   expect(readFileSync(join(current.cwd, "Assets", "Second-second.bytes"), "utf8")).toBe("Second");
+  expect(readFileSync(join(current.cwd, "Assets/MagicWarrior/Tests/Probe.cs"), "utf8")).toBe("fixture");
   writeFileSync(join(launches[1]!, "runtime.mp4"), "second isolated video fixture");
   writeFileSync(join(launches[1]!, "editor.log"), 'AMO_UNITY_RUN_READY\nAMO_UNITY_CHECK {"index":1,"passed":true,"observed":"实际游戏中显示了目标内容"}\nAMO_UNITY_RUN_COMPLETE\n');
   phase(launches[1]!, { state: "ready", video: true });
@@ -568,10 +578,17 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
   await expect(jobs.verifiedUnityChecks(b.rootTaskId, b.resultId, docId)).resolves.toEqual(verifiedChecks);
   expect(git("rev-parse", "HEAD")).toBe(base);
   const finish = vi.spyOn(board, "finishPlaneBotItem").mockResolvedValue("unity-review-comment");
+  git("switch", "-c", "feature-in-progress");
   await jobs.originalReview(b.rootTaskId, { action: "integrate", resultId: b.resultId, commit: b.commit });
   await vi.waitFor(async () => expect(await jobs.forTask(b.rootTaskId)).toMatchObject({ state: "sent", requesterReview: "waiting" }), later);
   expect(finish).toHaveBeenCalledTimes(1);
-  expect(git("rev-parse", "HEAD")).toBe(b.commit);
+  expect(git("rev-parse", "HEAD")).toBe(base);
+  expect(git("branch", "--show-current")).toBe("feature-in-progress");
+  const landing = git("rev-parse", "main");
+  expect(git("diff", "--name-only", landing, b.commit!)).toBe("JellybeanUnity/Assets/MagicWarrior/Tests/Probe.cs");
+  expect((await jobs.forTask(b.rootTaskId))?.originalReview).toMatchObject({ state: "integrated", commit: b.commit, integrationCommit: landing });
+  expect(finish.mock.calls.flat().join(" ")).toContain(landing);
+  git("switch", "main");
   vi.spyOn(board, "readPlaneBotFeedback").mockResolvedValue({ status: "confirmed", commentId: "requester-confirmed-unity" });
   host.teamTasks.planeFeedback.refresh();
   await vi.waitFor(async () => expect(await jobs.forTask(b.rootTaskId)).toMatchObject({ requesterReview: "confirmed" }), later);
@@ -606,6 +623,24 @@ it("claims a new Plane item once and gives the accepting Bot its own topic and l
   const lead = host.botLeads.currentTerm(first.rootTaskId!);
   expect(store.getSession(lead!.sessionId!)?.options.permission).toBe("read-only");
   expect(lead!.sessionId).not.toBe(first.botSessionId);
+});
+
+it("surfaces an unavailable lead in attention until recovery without flagging the person's stop", async () => {
+  const { host, request, jobs } = prepare(undefined, undefined, false);
+  const first = await jobs.intake(itemId, request);
+  await host.botLeads.flush();
+  const lead = host.botLeads.currentTerm(first.rootTaskId!)!;
+  const unavailable = vi.spyOn(host.botLeads, "unavailable").mockReturnValue("模型渠道不可用");
+  const notice = async () => (await jobs.attention()).find((job) => job.rootTaskId === first.rootTaskId);
+  try {
+    expect(await notice()).toMatchObject({ state: "paused", systemPauseReason: "模型渠道不可用" });
+    host.sessions.inbox.pause(lead.sessionId!);
+    expect((await notice())?.systemPauseReason).toBeUndefined();
+  } finally {
+    unavailable.mockRestore();
+    host.sessions.inbox.resume(lead.sessionId!);
+  }
+  expect((await notice())?.systemPauseReason).toBeUndefined();
 });
 
 it("restores an existing ticket's missing chat and scopes Bot tools to that ticket", async () => {
@@ -1513,6 +1548,12 @@ it("keeps a worker paused when the person stops it", async () => {
   }, waitOptions);
   expect(workerTurns).toBe(1);
   expect(host.sessions.inbox.held(worker.id)).toEqual([]);
+  expect((await jobs.forItem(itemId))?.systemPauseReason).toBeUndefined();
+  host.sessions.inbox.resume(worker.id);
+  host.sessions.inbox.pause(worker.id, "工作树切换失败");
+  expect(await jobs.forItem(itemId)).toMatchObject({ state: "paused", systemPauseReason: "工作树切换失败" });
+  host.sessions.inbox.resume(worker.id);
+  expect(host.sessions.inbox.systemPauseReason(worker.id)).toBeUndefined();
 }, 15_000);
 
 it("persists the analysis, waits for approval, and keeps the worker uncreated", async () => {

@@ -1,3 +1,6 @@
+import { DEFAULT_BOARD_REPLIES } from "@amo-studio/protocol";
+import { z } from "zod";
+import { HostError } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
 import { TeamBoardHost } from "./board.js";
 import { PlaneBotJobs } from "./plane-bot-jobs.js";
@@ -5,6 +8,13 @@ import { PlaneBotAutoIntake } from "./plane-bot-auto-intake.js";
 import { PlaneBotFeedback } from "./plane-bot-feedback.js";
 import { PlaneBotQuestions } from "./plane-bot-questions.js";
 import { TeamBoardPoller } from "./team-board-poller.js";
+
+const replyKey = "team-board:reply-settings";
+const replySchema = z.object({
+  pollSeconds: z.number().int().min(5).max(600),
+  mergeSeconds: z.number().int().min(0).max(600),
+  recipient: z.enum(["reviewer", "all", "creator"]),
+}).strict();
 
 export class TeamTasksFeature extends Feature<"tasks" | "bots" | "orchestration" | "sessions" | "botLeads" | "topics" | "topicDocs" | "gorilla" | "attachments"> {
   get gorilla() { return this.f.gorilla.board; }
@@ -14,4 +24,24 @@ export class TeamTasksFeature extends Feature<"tasks" | "bots" | "orchestration"
   readonly poller = new TeamBoardPoller(() => this.store.db.isOpen && this.host.teamTasksEnabled(), (message) => this.host.log(message));
   readonly planeQuestions = new PlaneBotQuestions(this.host, this.board, this.poller);
   readonly planeAutoIntake = new PlaneBotAutoIntake(this.host, this.gorilla, this.planeBots, this.poller);
+
+  loadReplies(): void {
+    const stored = this.store.getKv(replyKey);
+    if (!stored) return;
+    try { this.applyReplies(replySchema.parse(JSON.parse(stored.value))); }
+    catch { this.host.log("Invalid board reply settings, using defaults"); }
+  }
+
+  saveReplies(body: unknown) {
+    const result = replySchema.safeParse(body);
+    if (!result.success) throw new HostError("bad_request", "请检查回复人、检查间隔（5 至 600 秒）和合并等待时间（0 至 600 秒）。");
+    this.store.setKv(replyKey, JSON.stringify(result.data));
+    this.applyReplies(result.data);
+    return result.data;
+  }
+
+  private applyReplies(settings: typeof DEFAULT_BOARD_REPLIES) {
+    this.board.replySettings = settings;
+    this.poller.setIntervalMs(settings.pollSeconds * 1000);
+  }
 }

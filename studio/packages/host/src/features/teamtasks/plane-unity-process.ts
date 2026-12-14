@@ -7,7 +7,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
 import type { PlaneUnityBuildTarget, PlaneUnityRun, PlaneUnityTimings } from "@amo-studio/protocol";
-import { readUnityFailureDiagnostics } from "./plane-unity-diagnostics.js";
+import { readUnityFailureDiagnostics, UnityBuildFailure } from "./plane-unity-diagnostics.js";
 import { encodeSequence, runSequenceEditor, sequenceEditorEnv, sequenceTestName, verifySequenceResults } from "./plane-unity-sequence.js";
 import { archiveSequenceEditorOutput, restoreTrackedEditorModifications } from "./plane-unity-generated.js";
 
@@ -216,6 +216,7 @@ export async function runUnityReviewProcess(dir: string): Promise<void> {
       }
     }
   } catch (error) {
+    if (error instanceof UnityBuildFailure || (error instanceof Error && error.message === "Unity PlayMode 测试超时。")) failureStage = "environment";
     message = error instanceof Error ? error.message.slice(0, 1200) : "无法运行 Unity 或录制窗口。";
     if (sequenceStarted && !sequenceEncoding) {
       const outcome = await readUnityChecks(log, true).catch(() => undefined);

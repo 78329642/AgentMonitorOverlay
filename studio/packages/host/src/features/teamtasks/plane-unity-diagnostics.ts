@@ -3,6 +3,45 @@ import { open, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
+export class UnityBuildFailure extends Error {}
+
+// The shared Library survives runs. Only consult a fresh Bee log after this Editor reports a broken build.
+export function watchUnityBuild(dir: string, project: string, started: number) {
+  let offset = 0, pending = "", broken = false, blocked = false;
+  return async (): Promise<UnityBuildFailure | undefined> => {
+    const path = join(dir, "editor.log");
+    const size = (await stat(path)).size;
+    if (size <= offset) return;
+    const stream = createReadStream(path, { start: offset, end: size - 1, encoding: "utf8" });
+    for await (const chunk of stream) {
+      const lines = (pending + chunk).split(/\r?\n/);
+      pending = lines.pop()!.slice(-512);
+      for (const line of lines) {
+        if (line.startsWith("Internal build system error.") && line.includes("BuildFinishedMessage")) broken = true;
+        if (broken && line === "All compiler errors have to be fixed before you can enter playmode!") blocked = true;
+      }
+    }
+    offset = size;
+    if (!blocked) return;
+    const bee = join(project, "Library", "Bee", "tundra.log.json");
+    const info = await stat(bee).catch(() => undefined);
+    if (info && info.mtimeMs >= started && info.isFile()) {
+      const input = createReadStream(bee, { encoding: "utf8", end: info.size - 1 });
+      let tail = "";
+      try {
+        for await (const chunk of input) {
+          const text = tail + chunk;
+          if (/Out of memory\.|0x800705AF|0x8007000E/i.test(text)) {
+            return new UnityBuildFailure("系统可用内存不足，Unity 编译中断，测试未开始。请先保存工作，关闭闲置的 Unity 或其他高内存程序。在任务管理器的「性能 → 内存」确认已提交内存有余量后，回到工单让机器人重试本版。");
+          }
+          tail = text.slice(-32);
+        }
+      } catch { /* Bee can exit without flushing the build log. */ }
+    }
+    return new UnityBuildFailure("Unity 构建进程异常中断，测试未开始。请检查可用内存、磁盘空间和 Unity 日志，恢复后回到工单重试本版。");
+  };
+}
+
 export type UnityFailureCategory = "compile" | "environment" | "nunit" | "unknown";
 export type UnityFailureDiagnostics = {
   category: UnityFailureCategory;

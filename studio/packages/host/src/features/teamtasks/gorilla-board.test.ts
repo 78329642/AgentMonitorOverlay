@@ -23,6 +23,47 @@ const asked = (id: string, text = question, minute = 1) => ({ id: `q-${id}`, aut
 // Long after every reply in these tests, so the merge wait is over.
 const later = Date.parse(at(59));
 
+it("posts open questions without mentions and preserves their audience when the setting changes", async () => {
+  const host = {} as FeatureHost<"tasks" | "attachments">;
+  const gorilla = new GorillaTeamBoard(host);
+  const board = new TeamBoardHost(host, gorilla);
+  const source = gorillaBoardSource("pj_fixture");
+  const detail = card([], {});
+  vi.spyOn(gorilla, "readCardForRobot").mockResolvedValue({ robot, detail });
+  const post = vi.spyOn(gorilla, "commentCardForRobot").mockImplementation(async (_item, _project, _robot, text, mentions, _current, _check, beforePost) => {
+    expect(mentions).toEqual([]);
+    expect(text).not.toContain("@");
+    beforePost();
+    detail.comments = [{ ...asked("open"), text }];
+    return true;
+  });
+  const persist = vi.fn();
+  board.replySettings = { recipient: "all", pollSeconds: 25, mergeSeconds: 60 };
+  await board.syncPlaneBotQuestion(source, "cd_fixture", robot.id, "open", question, () => true, undefined, persist, later);
+  const progress = persist.mock.calls[0]![0];
+  expect(progress).toMatchObject({ allowAllReplies: true });
+  detail.comments!.push(
+    { author: { ...robot, id: "rb_other" }, text: "机器人", createdAt: at(2) },
+    { author: "未知", text: "未知作者", createdAt: at(3) },
+    { author: reviewer, text: "蓝色", createdAt: at(4) },
+    { author: other, text: "同意", createdAt: at(5) },
+    { author: robot, text: "结束", createdAt: at(6) },
+    { author: other, text: "下一题", createdAt: at(7) },
+  );
+  board.replySettings = { ...board.replySettings, recipient: "reviewer" };
+  const result = await board.syncPlaneBotQuestion(source, "cd_fixture", robot.id, "open", question, () => true, progress, persist, later);
+  expect(result.reply?.answer).toBe("策划同学：蓝色\n\n路过的同事：同意");
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(gorillaReviewer(card([], { createdBy: other }), "reviewer")).toBeNull();
+});
+
+it("can target only the human creator and skip the reply merge delay", () => {
+  const detail = card([asked("dec-1"), { author: reviewer, text: "忽略", createdAt: at(2) }, { author: other, text: "蓝色", createdAt: at(3) }], { requester: reviewer, createdBy: other });
+  expect(gorillaReviewer(detail, "creator")?.id).toBe(other.id);
+  expect(gorillaReviewer(card([], { requester: reviewer, createdBy: robot }), "creator")).toBeNull();
+  expect(gorillaQuestionReply(detail, robot.id, "dec-1", other.id, Date.parse(at(3)), 0).reply?.answer).toBe("蓝色");
+});
+
 it("takes the card's requester as the reviewer, falling back only to a person who created it", () => {
   expect(gorillaReviewer(card([]))).toEqual({ id: reviewer.id, name: reviewer.name });
   expect(gorillaReviewer(card([], { createdBy: reviewer }))).toEqual({ id: reviewer.id, name: reviewer.name });

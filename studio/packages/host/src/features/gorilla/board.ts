@@ -1,3 +1,4 @@
+import { DEFAULT_BOARD_REPLIES, type BoardReplySettings } from "@amo-studio/protocol";
 import { createHash } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -97,15 +98,18 @@ function mapComments(comments: GorillaCardDetail["comments"] = []) {
  * The card's reviewer: the person who raised it. Gorilla sends `submit` to them for review, so the Bot's questions go to
  * them too (2026-12-09, the user: 只 @ 验收人; the assignee is the Bot itself). createdBy counts only when it is a person.
  */
-export function gorillaReviewer(detail: GorillaCardDetail): { id: string; name: string } | null {
+export function gorillaReviewer(detail: GorillaCardDetail, recipient?: BoardReplySettings["recipient"]): { id: string; name: string } | null {
   const { requester, createdBy } = detail.card;
-  if (requester?.id) return { id: requester.id, name: requester.name };
+  // Intake still falls back to the creator for its requester filter. Explicit question audiences never broaden.
+  if (recipient === "all") return null;
+  if (recipient !== "creator" && requester?.id) return { id: requester.id, name: requester.name };
+  if (recipient === "reviewer") return null;
   if (createdBy?.id && createdBy.kind === "person") return { id: createdBy.id, name: createdBy.name };
   return null;
 }
 
 /** After the reviewer's first reply, how long to wait for the rest of it (2026-12-09, the user chose this: 分几条回复也要收全). */
-export const GORILLA_REPLY_MERGE_MS = 60_000;
+export const GORILLA_REPLY_MERGE_MS = DEFAULT_BOARD_REPLIES.mergeSeconds * 1000;
 /** How long to look for a comment after each send attempt before trying again or asking for a manual answer (2026-12-09). */
 export const GORILLA_UNSURE_REPOST_MS = 5 * 60_000;
 
@@ -118,7 +122,8 @@ const TRUNCATED_NOTE = "\n\n（回复较长，后面的内容见原单评论。�
 const questionMarker = (questionId: string) => `（提问编号：${questionId}）`;
 
 /** The robot's comment for a question: @ the reviewer and carry the decision id, which is how its reply is found again. */
-export function gorillaQuestionComment(text: string, reviewerName: string, questionId: string): string {
+export function gorillaQuestionComment(text: string, reviewerName: string | undefined, questionId: string): string {
+  if (reviewerName === undefined) return `${text}\n\n请直接在本单评论回复，任何人的回复都可以让机器人继续。\n${questionMarker(questionId)}`;
   return `${text}\n\n@${reviewerName} 请直接在本单评论回复，机器人看到你的回复后会自动继续。\n${questionMarker(questionId)}`;
 }
 
@@ -134,7 +139,7 @@ const asksQuestion = (entry: z.infer<typeof commentSchema>, marker: string) => c
 
 /**
  * Finds the robot's comment for a question by its decision id (2026-12-09 review: matching the question's text let a new
- * question take an older one's answer) and the reply of the reviewer it @-ed (the user: 只认被 @ 的人). Everything they
+ * question take an older one's answer) and the replies from the audience recorded when the question was sent. Everything they
  * wrote after the question and before the robot's next comment is the answer, taken once GORILLA_REPLY_MERGE_MS has passed
  * since their first reply, so a reply split over a few comments arrives whole. "After" is the card's own comment order, not
  * the times: an old comment without a time would otherwise sort as now and pass for a reply (2026-12-09 review). Gorilla's
@@ -142,7 +147,7 @@ const asksQuestion = (entry: z.infer<typeof commentSchema>, marker: string) => c
  * when it and the question have times and it is later. Anything else is outOfOrder and the person answers in Studio
  * (2026-12-09, the user chose this; Gorilla gives every comment a time, so it should not come up).
  */
-export function gorillaQuestionReply(detail: GorillaCardDetail, robotId: string, questionId: string, reviewerId: string | undefined, now = Date.now()): { posted: boolean; reply: { commentId: string; answer: string } | null; outOfOrder?: true } {
+export function gorillaQuestionReply(detail: GorillaCardDetail, robotId: string, questionId: string, reviewerId: string | undefined, now = Date.now(), mergeMs = GORILLA_REPLY_MERGE_MS, allowAllReplies = false): { posted: boolean; reply: { commentId: string; answer: string } | null; outOfOrder?: true } {
   const comments = detail.comments ?? [];
   const marker = questionMarker(questionId);
   const asked = comments.findLastIndex((entry) => commentAuthorId(entry) === robotId && asksQuestion(entry, marker));
@@ -157,14 +162,17 @@ export function gorillaQuestionReply(detail: GorillaCardDetail, robotId: string,
   const replies: z.infer<typeof commentSchema>[] = [];
   for (const entry of comments.slice(asked + 1)) {
     if (commentAuthorId(entry) === robotId) break;
-    if (reviewerId && commentAuthorId(entry) === reviewerId && commentBody(entry)) replies.push(entry);
+    const author = entry.author;
+    if (!author || typeof author === "string" || !author.id || !commentBody(entry)) continue;
+    if (allowAllReplies ? author.kind === "person" : author.id === reviewerId) replies.push(entry);
   }
   const first = replies[0];
   if (!first) return { posted: true, reply: null };
   const askedAt = postedAt(comments[asked]!);
   if (askedAt === undefined || replies.some((entry) => !((postedAt(entry) ?? -Infinity) > askedAt))) return { posted: true, reply: null, outOfOrder: true };
-  if (now - postedAt(first)! < GORILLA_REPLY_MERGE_MS) return { posted: true, reply: null };
-  const whole = replies.map(commentBody).join("\n\n");
+  if (now - postedAt(first)! < mergeMs) return { posted: true, reply: null };
+  const whole = replies.map((entry) => allowAllReplies && typeof entry.author === "object"
+    ? `${entry.author.name || entry.author.id}：${commentBody(entry)}` : commentBody(entry)).join("\n\n");
   const answer = whole.length > MAX_ANSWER_CHARS ? whole.slice(0, MAX_ANSWER_CHARS - TRUNCATED_NOTE.length) + TRUNCATED_NOTE : whole;
   return { posted: true, reply: { commentId: first.id || `gorilla-reply:${questionId}`, answer } };
 }

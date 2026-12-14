@@ -73,7 +73,10 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
     return secret?.robotId === config.robot.id ? secret.token : undefined;
   }
 
-  private save(config: Config): void { this.store.setKv(CONFIG_KEY, JSON.stringify(config)); }
+  private save(config: Config): void {
+    this.store.setKv(CONFIG_KEY, JSON.stringify(config));
+    this.publish({ type: "gorilla.chat.changed" });
+  }
 
   private receiptPrefix(robotId: string): string { return RECEIPT_KEY_PREFIX + hash(robotId) + ":"; }
 
@@ -86,6 +89,7 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
 
   private saveReceipt(key: string, receipt: Receipt): void {
     this.store.setKv(key, JSON.stringify(receipt));
+    if (receipt.action) this.publish({ type: "gorilla.chat.changed" });
     if (receipt.sent && receipt.discussion?.target) this.nextDiscussionDue = Math.min(this.nextDiscussionDue, receipt.discussion.until);
   }
 
@@ -141,6 +145,21 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
     return policy.groupAccess !== "selected" || !!policy.groupIds?.includes(conversationId);
   }
 
+  private pendingActions(config: Config, receipts: Receipt[]) {
+    return receipts.flatMap((receipt) => {
+      if (receipt.action?.state !== "pending") return [];
+      const action = this.operation(config, receipt);
+      if (!action || !this.matchesPolicy(config, receipt) || this.grant(config.policy, action, receipt) !== "confirm") return [];
+      const workspace = action.kind === "group-send" ? "猩球群聊" : this.store.getWorkspace(action.workspaceId)!.name;
+      return [{ receipt, action, summary: { id: receipt.id, workspace, operation: action.kind, target: action.title } }];
+    });
+  }
+
+  attention() {
+    const config = this.config;
+    return config ? this.pendingActions(config, this.receipts(config.robot.id)).map(({ summary }) => summary) : [];
+  }
+
   status(): GorillaChatStatus {
     const config = this.config;
     if (!config) return { robot: null, policy: null, state: "unpaired", startup: true, recent: [], requests: [] };
@@ -154,12 +173,9 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
       ...(ownerSession ? { ownerSession: { id: ownerSession.id, title: ownerSession.title } } : {}),
       ...(error ? { error } : {}),
       recent: receipts.filter((receipt) => receipt.sent).slice(0, 8).map(({ id, conversation, question, reply, at }) => ({ id, conversation, question, reply, at })),
-      requests: receipts.flatMap((receipt) => {
-        const action = this.operation(config, receipt);
-        if (action?.state !== "pending" || !this.matchesPolicy(config, receipt) || this.grant(config.policy, action, receipt) !== "confirm") return [];
-        const workspace = action.kind === "group-send" ? "猩球群聊" : this.store.getWorkspace(action.workspaceId)!.name;
-        return [{ id: receipt.id, conversation: receipt.conversation, workspace, actor: receipt.actor, operation: action.kind, target: action.title, change: operationPreview(action) }];
-      }),
+      requests: this.pendingActions(config, receipts).map(({ receipt, action, summary }) => ({
+        ...summary, conversation: receipt.conversation, actor: receipt.actor, change: operationPreview(action),
+      })),
     };
   }
 

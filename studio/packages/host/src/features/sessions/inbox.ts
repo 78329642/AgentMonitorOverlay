@@ -22,6 +22,7 @@ import { isBotHome } from "../bots/data.js";
 
 const INBOX_KEY = "sessions.inbox";
 const PAUSED_KEY = "sessions.inbox.paused";
+const SYSTEM_PAUSE = "sessions.inbox.systemPause:";
 /** session_send's queue before the inbox (2026-11-01..11-04): session id → texts. Moved into the inbox at start. */
 const PEER_QUEUE_KEY = "sessions.peer-queue";
 /** How long the next held message waits for the turn the first one started to show (see deliver). */
@@ -89,11 +90,18 @@ export class SessionInbox extends Feature<"sharedContext"> {
     return this.pauses().has(sessionId);
   }
 
-  /** 停止 by the person: hold what comes until they write again. */
-  pause(sessionId: Id, showNotice = true): void {
+  systemPauseReason(sessionId: Id): string | undefined {
+    return this.isPaused(sessionId) ? this.store.getKv(SYSTEM_PAUSE + sessionId)?.value : undefined;
+  }
+
+  /** A manual stop takes precedence even if a pending worktree change fails afterwards. */
+  pause(sessionId: Id, systemReason?: string): void {
+    if (systemReason && this.isPaused(sessionId) && !this.systemPauseReason(sessionId)) return;
+    if (systemReason) this.store.setKv(SYSTEM_PAUSE + sessionId, systemReason);
+    else this.store.deleteKv(SYSTEM_PAUSE + sessionId);
     this.pauses().add(sessionId);
     this.store.setKv(PAUSED_KEY, JSON.stringify([...this.pauses()]));
-    if (!showNotice) {
+    if (systemReason) {
       this.told.add(sessionId);
       return;
     }
@@ -104,6 +112,7 @@ export class SessionInbox extends Feature<"sharedContext"> {
   /** The person wrote again: what is held goes in now, with their message (queued or steered as theirs would be). */
   resume(sessionId: Id): void {
     if (!this.pauses().delete(sessionId)) return;
+    this.store.deleteKv(SYSTEM_PAUSE + sessionId);
     this.store.setKv(PAUSED_KEY, JSON.stringify([...this.pauses()]));
     this.told.delete(sessionId);
     void this.flush(sessionId, true).catch(() => undefined);

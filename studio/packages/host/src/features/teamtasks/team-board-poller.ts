@@ -1,3 +1,5 @@
+import { DEFAULT_BOARD_REPLIES } from "@amo-studio/protocol";
+
 /** One pass of the poller: reads the boards it cares about and acts on what changed. */
 export type TeamBoardPass = () => Promise<void>;
 
@@ -15,7 +17,15 @@ export class TeamBoardPoller {
   private timer?: ReturnType<typeof setInterval>;
   private stopped = false;
 
-  constructor(private readonly active: () => boolean, private readonly log: (message: string) => void, readonly intervalMs = 25_000) {}
+  constructor(private readonly active: () => boolean, private readonly log: (message: string) => void, public intervalMs = DEFAULT_BOARD_REPLIES.pollSeconds * 1000) {}
+
+  setIntervalMs(ms: number): void {
+    if (ms === this.intervalMs) return;
+    this.intervalMs = ms;
+    if (!this.timer) return;
+    clearInterval(this.timer);
+    this.schedule();
+  }
 
   /** Whether passes should keep going: false after stop or once team tasks are off or the store is closed. */
   get running(): boolean {
@@ -30,6 +40,10 @@ export class TeamBoardPoller {
     if (this.timer) return;
     this.stopped = false;
     void this.poke();
+    this.schedule();
+  }
+
+  private schedule(): void {
     // A tick during a slow round is skipped, not queued: queuing it would run the rounds back to back for as long as the
     // board stays slow (2026-12-09 review). Only a poke (a new question) asks for one more round.
     this.timer = setInterval(() => { if (!this.pending) void this.poke(); }, this.intervalMs).unref();
