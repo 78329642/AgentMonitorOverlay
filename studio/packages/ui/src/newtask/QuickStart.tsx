@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useSettings } from "../settings/useSettings.js";
 import type { ModelProfile, Session, Task, Topic, Workspace } from "@amo-studio/protocol";
 import { HostApiError, type HostLink } from "../host/client.js";
 import { activeModel, useProfileChoices } from "../lib/choices.js";
@@ -51,6 +52,7 @@ export function QuickStart({
   const [error, setError] = useState("");
   const [picking, setPicking] = useState<"topic" | "project" | null>(null);
   const input = useRef<ResourceInputHandle>(null);
+  const settings = useSettings(link);
   const { choices } = useProfileChoices(link, draft.pick.profileId);
   const model = choices ? activeModel(choices, draft.pick.model ? { model: draft.pick.model } : {}) : undefined;
   const runtime = profiles.find((profile) => profile.id === draft.pick.profileId)?.runtime;
@@ -167,7 +169,7 @@ export function QuickStart({
         <div className="quick-foot">
           <ModelRow link={link} profiles={profiles} pick={draft.pick} onPick={(pick) => update({ pick })} drawer={false} small />
           {model && model.efforts.length > 0 && (
-            <EffortBars efforts={model.efforts} value={draft.options.effort ?? null} fallback={model.defaultEffort} onChange={(effort) => update({ options: { ...draft.options, effort } })} small />
+            <EffortBars key={draft.pick.profileId + "/" + model.id} continuous={runtime === "codex" ? settings?.modelPrefs?.[draft.pick.profileId]?.continuousMode === true : undefined} efforts={model.efforts} value={draft.options.effort ?? null} fallback={model.defaultEffort} onChange={(effort) => update({ options: { ...draft.options, effort } })} small />
           )}
           <FastToggle fast={model?.fast} value={draft.options.fast ?? choices?.defaultFast} onChange={(fast) => update({ options: { ...draft.options, fast } })} small />
           <span className="quick-hints">

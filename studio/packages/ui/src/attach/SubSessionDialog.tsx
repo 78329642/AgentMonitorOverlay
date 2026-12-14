@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useSettings } from "../settings/useSettings.js";
 import { SUBSESSION_EXTRA_MAX, type ModelProfile, type SubsessionNote, type SubsessionPermission } from "@amo-studio/protocol";
 import type { HostLink } from "../host/client.js";
 import { activeModel, useProfileChoices } from "../lib/choices.js";
@@ -70,6 +71,7 @@ export function SubSessionDialog({
   const confirm = useRef<HTMLButtonElement>(null);
   useEffect(() => confirm.current?.focus(), []);
 
+  const settings = useSettings(link);
   const { choices } = useProfileChoices(link, pick.profileId);
   const model = choices ? activeModel(choices, pick.model ? { model: pick.model } : {}) : undefined;
   const profile = profiles.find((p) => p.id === pick.profileId);
@@ -128,7 +130,7 @@ export function SubSessionDialog({
       <div className="subsession-field">
         <span className="settings-label">思考强度</span>
         {model && model.efforts.length > 0 ? (
-          <EffortBars efforts={model.efforts} value={chosenEffort ?? null} fallback={model.defaultEffort} onChange={setEffort} small />
+          <EffortBars key={pick.profileId + "/" + model.id} continuous={profile?.runtime === "codex" ? settings?.modelPrefs?.[pick.profileId]?.continuousMode === true : undefined} efforts={model.efforts} value={chosenEffort ?? null} fallback={model.defaultEffort} onChange={setEffort} small />
         ) : (
           <span className="settings-hint">{choices ? "这个模型没有思考强度可选" : "正在读取…"}</span>
         )}

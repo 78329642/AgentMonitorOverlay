@@ -49,7 +49,7 @@ export function SessionOptionsBar({
   onSwitchSession?(sessionId: string): void;
   goal: ComponentProps<typeof ComposerAddMenu>["goal"];
   choices: ProfileChoices | null;
-  continuous?: { active: boolean; action(): void; disabled: boolean } | undefined;
+  continuous?: boolean;
   onOpenTicket?(): void;
 }) {
   const [tray, setTray] = useState<Tray>(null);
@@ -166,7 +166,7 @@ export function SessionOptionsBar({
         setTray((t) => (t === want ? null : want));
       } else if (k === "e" && model) {
         e.preventDefault();
-        const next = nextEffort(model.efforts, session.options.effort ?? model.defaultEffort);
+        const next = nextEffort(model.efforts, session.options.effort ?? model.defaultEffort, session.runtime === "codex");
         if (next) void ultra.effort(next);
       }
     };

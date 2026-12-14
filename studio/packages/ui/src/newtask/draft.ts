@@ -135,10 +135,14 @@ export function useTaskDraft(profiles: readonly ModelProfile[], initial?: Partia
       if (!next.topicId) delete next.localLead;
       if (!next.localLead || next.projectId !== cur.projectId) delete next.leadBranch;
       if (patch.pick && patch.pick.profileId !== cur.pick.profileId) next.options = {};
+      else if (patch.pick && patch.pick.model !== cur.pick.model && !patch.options && cur.options.effort === "persistent" && profiles.find(p => p.id === cur.pick.profileId)?.runtime === "codex") {
+        next.options = { ...cur.options };
+        delete next.options.effort;
+      }
       if (!isolated) save(next);
       return next;
     });
-  }, [isolated]);
+  }, [isolated, profiles]);
   const reset = useCallback(
     (keep: Partial<TaskDraft> = {}) => {
       const next = { ...emptyDraft(profiles), pick: latest.current.pick, ...keep };

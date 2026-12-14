@@ -1,4 +1,5 @@
 import { useEffect, useState, type JSX } from "react";
+import { useSettings } from "../settings/useSettings.js";
 import { buildSessionTree, type ModelProfile, type Session, type SessionNode, type SessionOptions, type Task, type Workspace } from "@amo-studio/protocol";
 import { defaultProfile, rememberProfile, repick, shortModel } from "../lib/profiles.js";
 import { sessionModelName, storedChoices } from "../lib/choices.js";
@@ -108,6 +109,7 @@ export function SessionTree({ link, task, sessions, workspaces, profiles, select
     }
   }, [profiles, pick.profileId, modelHidden]);
   const [drawer, setDrawer] = useState(false);
+  const settings = useSettings(link);
   const { choices } = useProfileChoices(link, pick.profileId);
   const model = choices ? activeModel(choices, pick.model ? { model: pick.model } : {}) : undefined;
   const [showArchived, setShowArchived] = useState(false);
@@ -185,7 +187,7 @@ export function SessionTree({ link, task, sessions, workspaces, profiles, select
             onToggleDrawer={() => setDrawer((v) => !v)}
             small
           />
-          {model && model.efforts.length > 0 && <EffortBars efforts={model.efforts} value={effort} fallback={model.defaultEffort} onChange={setEffort} small />}
+          {model && model.efforts.length > 0 && <EffortBars key={pick.profileId + "/" + model.id} continuous={profile(pick.profileId)?.runtime === "codex" ? settings?.modelPrefs?.[pick.profileId]?.continuousMode === true : undefined} efforts={model.efforts} value={effort} fallback={model.defaultEffort} onChange={setEffort} small />}
           <FastToggle fast={model?.fast} value={fast ?? choices?.defaultFast} onChange={setFast} small />
           <div className="new-session-actions">
             <button

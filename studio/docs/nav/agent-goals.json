@@ -6,7 +6,7 @@
       "label": "Agent Goal 模式与自动续跑的接入边界",
       "aliases": ["goal", "Goal 模式", "目标模式", "自动续跑", "持续执行", "持续模式", "/goal"],
       "category": "runtime",
-      "purpose": "新建任务和会话输入 /goal，Codex 渠道启用持续模式时选中思考强度旁的 ∞，其余支持 Goal 的渠道给下一条消息加目标标签。发送后以目标启动，不重复发送普通消息。会话输入框上方显示目标状态，可暂停、继续、编辑和清除，点目标在状态栏内展开详情。「+ → 目标模式」与 /goal 共用主输入框，预算跟随草稿保存。GET/PUT/DELETE /api/sessions/:id/goal 按运行时路由，Session.goal 保存最近快照，不默认开启。Codex 使用原生 thread/goal 和 Token 预算，开启前同步原生设置；Claude 使用原生 /goal 与结构化目标评估日志，完成与人为清除分开，原生不提供预算；DSH 通过 AMO 数据目录的小型 Cordis 插件和随机认证命名管道控制同一 ACP 进程的 ctx.goals，使用续跑轮数上限，不把 slash 文本当控制。capabilities 决定面板预算/统计，未知指标不显示为零。Claude 与 DSH 暂停会中断当前回复，Codex 暂停只停止续轮。停止/归档同步收住自动续跑，进程退出不保留虚假 active；active 的轮间空档仍计为工作，只读询问和通知等暂停/结束后再送。旧 Host/CLI 明确提示不可用；Pi 与远程副本尚未接入。",
+      "purpose": "新建任务和会话输入 /goal，支持 Goal 的渠道给下一条消息加目标标签。GPT 强度旁的 ∞ 只切换 persistent 推理，不创建、暂停或恢复目标。发送后以目标启动，不重复发送普通消息。会话输入框上方显示目标状态，可暂停、继续、编辑和清除，点目标在状态栏内展开详情。「+ → 目标模式」与 /goal 共用主输入框，预算跟随草稿保存。GET/PUT/DELETE /api/sessions/:id/goal 按运行时路由，Session.goal 保存最近快照，不默认开启。Codex 使用原生 thread/goal 和 Token 预算，开启前同步原生设置；Claude 使用原生 /goal 与结构化目标评估日志，完成与人为清除分开，原生不提供预算；DSH 通过 AMO 数据目录的小型 Cordis 插件和随机认证命名管道控制同一 ACP 进程的 ctx.goals，使用续跑轮数上限，不把 slash 文本当控制。capabilities 决定面板预算/统计，未知指标不显示为零。Claude 与 DSH 暂停会中断当前回复，Codex 暂停只停止续轮。停止/归档同步收住自动续跑，进程退出不保留虚假 active；active 的轮间空档仍计为工作，只读询问和通知等暂停/结束后再送。旧 Host/CLI 明确提示不可用；Pi 与远程副本尚未接入。",
       "anchors": [
         { "label": "共用会话选项", "path": "studio/packages/protocol/src/entities.ts", "anchor": "export interface SessionOptions" },
         { "label": "Goal 状态与接口类型", "path": "studio/packages/protocol/src/goals.ts", "anchor": "export interface SessionGoal" },

@@ -6,7 +6,7 @@ import { annotationNumber, type AnnotationRefs } from "../review/annotationRefs.
 // Pieces of the conversation and its composer (stage 16 split out of Thread.tsx).
 
 /** What the composer says in its empty box: why it is read-only, or how a message goes now. */
-export function composerPlaceholder(s: { readOnly: boolean; claudeSub: boolean; isRevising: boolean; planReview: boolean; sendKeys: string; newlineKey: string }): string {
+export function composerPlaceholder(s: { readOnly: boolean; claudeSub: boolean; isRevising: boolean; planReview: boolean; sendKeys: string; newlineKey: string; codexFollowup: boolean }): string {
   return s.readOnly
     ? s.claudeSub
       ? "子 agent 不能单独接收消息，请在父会话里继续。"
@@ -15,7 +15,7 @@ export function composerPlaceholder(s: { readOnly: boolean; claudeSub: boolean; 
       ? `写下要修改的地方，${s.sendKeys}`
       : s.planReview
         ? "计划在等你审阅：可以先在这里写下意见，再点上面的「要修改」"
-        : `继续推进这个会话，${s.sendKeys}，${s.newlineKey} 换行，输入 / 看命令`;
+        : s.codexFollowup ? "和 Codex 一起工作" : `继续推进这个会话，${s.sendKeys}，${s.newlineKey} 换行，输入 / 看命令`;
 }
 
 /** The 批注N tags of the annotations the next message refers to. */

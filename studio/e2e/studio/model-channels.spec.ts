@@ -68,7 +68,8 @@ test("GPT channel Fast default is shown on new tasks and can be overridden or re
 
   await page.getByRole("button", { name: "+ 新任务" }).click();
   await page.getByTestId("effort").click();
-  await expect(page.getByRole("button", { name: "持续", exact: true })).toBeVisible();
+  // The default mock catalog has Fast but no persistent reasoning level.
+  await expect(page.getByRole("button", { name: "持续", exact: true })).toHaveCount(0);
   const fast = page.getByTestId("effort-fast");
   await expect(fast).toHaveAttribute("aria-pressed", "true");
   await fast.click();
@@ -94,6 +95,41 @@ test("GPT channel Fast default is shown on new tasks and can be overridden or re
   await expect(section.getByRole("combobox", { name: "默认权限" })).toBeVisible();
   await expect(setting).toHaveCount(0);
   await expect(continuous).toHaveCount(0);
+});
+
+test("Codex 故障转移按添加顺序保存备用渠道，排除当前和隐藏渠道", async () => {
+  studio = await launchStudio({ env: { AMO_STUDIO_TEST_GPT_PROFILE: "1" } });
+  const { page, mock } = studio;
+  const create = (label: string) => studio!.api<ModelChannel>("POST", "/api/channels", { kind: "codex", label, baseUrl: mock!.baseUrl, model: "mock-model", key: "mock-channel-key" });
+  const source = await create("Dxx_Codex");
+  const second = await create("Codex B");
+  const hidden = await create("Codex C");
+  await studio.api("PUT", `/api/profiles/${hidden.id}/hidden`, { hidden: true });
+  const prefs = async () => (await studio!.api<StudioSettings>("GET", "/api/settings")).modelPrefs[source.id];
+  await page.getByRole("button", { name: "深色模式", exact: true }).click();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "设置" });
+  await selectSettingsPage(dialog, "模型与渠道");
+  await dialog.locator(`[data-testid="channel-nav"][data-id="${source.id}"]`).click();
+  const toggle = dialog.getByRole("switch", { name: "故障转移" });
+  const picker = dialog.getByRole("combobox", { name: "添加备用渠道" });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(picker).toBeVisible();
+  await expect(picker.locator("option")).not.toContainText(["Dxx_Codex"]);
+  await expect(picker.locator("option")).not.toContainText(["Codex C"]);
+  await picker.selectOption("codex-default");
+  await expect(dialog.getByRole("button", { name: "移除备用渠道 GPT" })).toBeVisible();
+  await picker.selectOption(second.id);
+  await expect.poll(prefs).toMatchObject({ failover: true, fallbackProfiles: ["codex-default", second.id] });
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  const remove = dialog.getByRole("button", { name: "移除备用渠道 Codex B" });
+  await expect(remove).toBeVisible();
+  await dialog.locator(".channel-failover").screenshot({ path: "screenshots/studio/codex-failover.png" });
+  await remove.click();
+  await expect.poll(prefs).toMatchObject({ fallbackProfiles: ["codex-default"] });
 });
 
 test("a third-party Codex channel saves its own Fast default and sends the Fast tier", async () => {
@@ -356,6 +392,7 @@ test("设置 → 模型 → 快速选择: the automatic row, dragged into the pe
   // The new-task page still honors quick model shortcuts with the catalog closed.
   await page.getByRole("button", { name: "+ 新任务" }).click();
   const modelButton = page.getByTestId("all-models");
+  await expect(modelButton).toBeVisible();
   await page.keyboard.press("Alt+1");
   await expect(modelButton).toHaveAccessibleName(/^mock-claude$/i);
   await page.keyboard.press("Alt+3");
@@ -557,4 +594,44 @@ test("hiding the picked model moves 新建任务 to the default; Claude 订阅 s
   await page.keyboard.press("Escape");
   await expect(codex).toHaveCount(0);
   await expect(drawer.getByRole("button", { pressed: true })).toHaveCount(1);
+});
+
+test("型号管理：长列表收起、搜索和恢复", async () => {
+  const catalog = JSON.parse(readFileSync(MOCK_MODEL_CATALOG, "utf8"));
+  const names = ["GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra", "GPT-6 Luna"];
+  catalog.models = Array.from({ length: 14 }, (_, i) => ({ ...catalog.models[0], slug: i ? "model-" + i : "mock-model", display_name: names[i] ?? "Archive " + i, priority: i,
+    supported_reasoning_levels: ["low", "medium", "high", ...(i ? [] : ["persistent"])].map(effort => ({ effort, description: effort })) }));
+  const path = test.info().outputPath("models.json");
+  writeFileSync(path, JSON.stringify(catalog));
+  studio = await launchStudio({ env: { AMO_STUDIO_TEST_CATALOG: path.replaceAll("\\", "/") } });
+  const { page, app } = studio;
+  const hidden = Array.from({ length: 10 }, (_, i) => "model-" + (i + 4));
+  await studio.api("PUT", "/api/settings", { modelPrefs: { "codex-mock": { hidden, continuousMode: true } } });
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "设置" });
+  await selectSettingsPage(dialog, "模型与渠道");
+  await dialog.locator('[data-testid="channel-nav"][data-id="codex-mock"]').click();
+  const section = dialog.getByRole("region", { name: "型号顺序和默认" });
+  const rows = section.getByTestId("model-order-row");
+  await expect(rows).toHaveCount(4);
+  await expect(section.getByText("∞ 持续")).toHaveCount(1);
+  await expect(section.locator("summary")).toContainText("10");
+  for (const [width, theme] of [[1280, "dark"], [960, "light"]] as const) {
+    await app.evaluate(({ BrowserWindow }, [url, w]) => { BrowserWindow.getAllWindows().find(win => win.webContents.getURL() === url)!.setSize(w, 840); }, [page.url(), width] as const);
+    await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
+    await section.scrollIntoViewIfNeeded();
+    expect(await section.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const fields = section.locator(".model-pref-select");
+    const tops = await fields.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+    expect(tops[0] === tops[1]).toBe(width === 1280);
+    await section.screenshot({ path: "screenshots/studio/model-defaults-" + theme + ".png" });
+  }
+  await section.locator("summary").click();
+  const search = section.getByRole("searchbox");
+  await search.fill("missing");
+  await expect(section.getByRole("status")).toHaveText("没有匹配的型号");
+  await search.fill("MODEL-12");
+  await section.getByRole("button", { name: "显示 Archive 12" }).click();
+  await expect(rows).toHaveCount(5);
+  await expect(section.locator("summary")).toContainText("9");
 });

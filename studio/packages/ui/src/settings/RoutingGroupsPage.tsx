@@ -515,6 +515,7 @@ export function RoutingGroupsPage({ link, settings }: { link: HostLink; settings
                       {model?.efforts.length ? (
                         <EffortPicker
                           key={`${lane.id}/${lane.profileId}/${model.id}`}
+                          isGpt={profile?.runtime === "codex"} continuous={settings?.modelPrefs?.[lane.profileId]?.continuousMode === true}
                           efforts={model.efforts}
                           value={lane.effort ?? null}
                           fallback={model.defaultEffort}

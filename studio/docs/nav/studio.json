@@ -286,13 +286,14 @@
     {
       "id": "studio.channels",
       "label": "模型渠道、账号和额度",
-      "aliases": ["渠道", "channel", "额度", "quota", "余额", "balance", "Claude 多账号", "ClaudeAccounts", "profile", "UsageFooter", "默认开启 Fast"],
+      "aliases": ["渠道", "channel", "额度", "quota", "余额", "balance", "Claude 多账号", "ClaudeAccounts", "profile", "UsageFooter", "默认开启 Fast", "故障转移", "备用渠道", "failover"],
       "category": "host",
       "purpose": "会话能选的模型（profile）：内置的、用户加的第三方渠道（设置 → 模型与渠道）、Claude 多账号。点击渠道详情标题旁的图标可更换或恢复默认图标。每个渠道可排序、隐藏或恢复单个型号，并设定新会话默认型号。内置 GPT 和第三方 Codex 渠道可分别设置持续模式开关和新会话的 Fast 默认值。订阅额度和渠道余额显示在左下角和额度页。Claude 订阅使用本机 Claude Code 登录；第三方 Claude 和反重力方案可分别配置 Anthropic 兼容 API。",
       "anchors": [
         { "label": "渠道注册表", "path": "studio/packages/host/src/runtime/channels.ts", "anchor": "export class ChannelRegistry" },
         { "label": "渠道详情与图标设置", "path": "studio/packages/ui/src/settings/ChannelsSection.tsx", "anchor": "export function ChannelPage" },
         { "label": "型号顺序和会话默认设置", "path": "studio/packages/ui/src/settings/ModelDefaultsSection.tsx", "anchor": "export function ModelDefaultsSection" },
+        { "label": "Codex 跨渠道故障转移的备用顺序和错误分类", "path": "studio/packages/host/src/runtime/codex/failover.ts", "anchor": "export function fallbackQueue" },
         { "label": "ChannelsFeature（余额）", "path": "studio/packages/host/src/features/channels/service.ts", "anchor": "cachedBalance" },
         { "label": "问余额", "path": "studio/packages/host/src/runtime/balance.ts", "anchor": "export async function askBalance" },
         { "label": "Claude 订阅额度", "path": "studio/packages/host/src/runtime/claude/claude-usage.ts", "anchor": "fetchClaudeUsage" },
@@ -626,7 +627,7 @@
       "label": "对话区",
       "aliases": ["对话", "Transcript", "chat", "详细", "完全展开", "思考", "审批", "提问", "questions", "会话工具栏", "有序列表", "自动续号", "用量", "花费", "费用", "执行计划", "任务清单", "update_plan", "TodoWrite"],
       "category": "ui",
-      "purpose": "会话的对话区：轮次、思考、执行计划、工具行、审批和提问。带执行计划的轮次展开后，按事件顺序显示思考、清单与改动文件。清单在首次出现的位置更新；文件可打开原文，有已记录的差异时可展开查看。模型没有计划工具时，可发一条只包含 amo-plan 代码块的消息，每行以 ✓、→ 或 ○ 加空格开头。输入框底部从附件、模型、思考强度到权限依次排列，思考强度面板可切换 Fast，权限旁显示 MCP，输入 /goal 为本次发送设置目标，启用持续模式的 GPT 渠道直接选中 ∞。已设置的目标显示在输入框上方。",
+      "purpose": "会话的对话区：轮次、思考、执行计划、工具行、审批和提问。带执行计划的轮次展开后，按事件顺序显示思考、清单与改动文件。清单在首次出现的位置更新；文件可打开原文，有已记录的差异时可展开查看。模型没有计划工具时，可发一条只包含 amo-plan 代码块的消息，每行以 ✓、→ 或 ○ 加空格开头。输入框底部从附件、模型、思考强度到权限依次排列，思考强度面板可切换 Fast，权限旁显示 MCP，输入 /goal 为本次发送设置目标，开启持续模式的内置及第三方 GPT 渠道仅在型号支持 persistent 时提供独立的 ∞ 按钮，与 /goal 无关。已设置的目标显示在输入框上方。",
       "anchors": [
         { "label": "对话区", "path": "studio/packages/ui/src/chat/Transcript.tsx", "anchor": "export const Transcript" },
         { "label": "会话内执行计划", "path": "studio/packages/ui/src/chat/ExecutionPlanCard.tsx", "anchor": "export function ExecutionPlanCard" },

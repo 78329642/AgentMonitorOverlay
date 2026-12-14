@@ -81,7 +81,8 @@ export function ModelTile({
  * (shown, but not chosen).
  */
 export function EffortBars({
-  efforts,
+  efforts: available,
+  continuous,
   value,
   fallback,
   onChange,
@@ -90,6 +91,7 @@ export function EffortBars({
   showCaption = true,
 }: {
   efforts: readonly string[];
+  continuous?: boolean | undefined;
   value: string | null;
   fallback?: string | undefined;
   onChange(effort: string): void;
@@ -98,6 +100,9 @@ export function EffortBars({
   showCaption?: boolean;
 }) {
   const current = value ?? fallback ?? null;
+  const efforts = continuous === undefined ? available : available.filter(e => e !== "persistent");
+  const previous = useRef<string | null>(null);
+  const persistent = current === "persistent";
   const index = current ? efforts.indexOf(current) : -1;
   const n = efforts.length;
   // The wheel over the bars steps the effort (up: more). A native listener, so the page does not scroll meanwhile.
@@ -136,6 +141,13 @@ export function EffortBars({
           />
         ))}
       </span>
+      {continuous !== undefined && (persistent || continuous && available.includes("persistent")) && (
+        <button type="button" className="btn-ghost small" aria-pressed={persistent} aria-label="持续" title="持续模式" disabled={disabled}
+          onClick={() => {
+            if (!persistent) previous.current = current;
+            onChange(persistent ? (efforts.find(e => e === previous.current) ?? efforts[n - 1]!) : "persistent");
+          }}>∞</button>
+      )}
       <span className="effort-label" data-testid="effort-label">
         {current ? effortLabel(current) : "默认"}
       </span>
@@ -189,7 +201,8 @@ export function FastToggle({
 }
 
 /** The next effort up (wrapping), for Alt+E. */
-export function nextEffort(efforts: readonly string[], current: string | null | undefined): string | undefined {
+export function nextEffort(efforts: readonly string[], current: string | null | undefined, isGpt = false): string | undefined {
+  if (isGpt) efforts = efforts.filter(e => e !== "persistent");
   if (!efforts.length) return undefined;
   const i = current ? efforts.indexOf(current) : -1;
   return efforts[(i + 1) % efforts.length];

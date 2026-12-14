@@ -6,7 +6,7 @@ import { SessionOptionsBar } from "../chat/SessionOptionsBar.js";
 import { SessionGoalBar, useSessionGoal } from "../chat/SessionGoal.js";
 import { GoalTag } from "../chat/GoalTag.js";
 import { goalCommand } from "../chat/goalMode.js";
-import { sessionModel, useSessionChoices } from "../lib/choices.js";
+import { useSessionChoices } from "../lib/choices.js";
 import { useSettings } from "../settings/useSettings.js";
 import { readSelection, type SelectionAnchor } from "../lib/selection.js";
 import { ReplyNav } from "./ReplyNav.js";
@@ -274,7 +274,6 @@ export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = 
   const settings = useSettings(link);
   const { choices } = useSessionChoices(link, session, profile);
   const canGoal = !!goal?.supported && !botChat && !leadReadOnly && session?.writer === "workbench";
-  const continuous = canGoal && session.runtime === "codex" && settings?.modelPrefs?.[session.profileId]?.continuousMode === true && !!choices && !!sessionModel(choices, session.options)?.efforts.length;
   const goalMode = canGoal && composer.goal;
   const goalUnavailable = goal?.error || goal?.state?.unavailable;
   const setGoalMode = (on: boolean) => {
@@ -307,7 +306,7 @@ export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = 
   const planReview = asked?.source === "plan-review" ? asked : null;
   const isRevising = !!planReview && revising === planReview.id;
   const slash = useSlashCommands({ link, session, text: draft, setText: setDraft, actions: goalMode ? mentions.actions : ticketActions, completionOnly: goalMode,
-    goal: canGoal && !isRevising ? { continuous, select: () => setGoalMode(true) } : undefined,
+    goal: canGoal && !isRevising ? { select: () => setGoalMode(true) } : undefined,
     onComplete: (caret) => requestAnimationFrame(() => input.current?.setSelectionRange(caret, caret)), onRun: (command, args) => void runCommand(command, args) });
   const seat = useMemo(
     () => ({
@@ -472,7 +471,8 @@ export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = 
     ? "子 agent 不能单独接收消息，请在父会话里继续。"
     : blocked
       ? `${blocked}${readOnly ? "" : "（可以先写好）"}`
-      : composerPlaceholder({ readOnly, claudeSub, isRevising, planReview: !!planReview, sendKeys, newlineKey: newlineKeys });
+      : composerPlaceholder({ readOnly, claudeSub, isRevising, planReview: !!planReview, sendKeys, newlineKey: newlineKeys,
+          codexFollowup: session?.runtime === "codex" && !botChat && enterMode === "send" && newline === "shift" });
   const stats = useMemo(() => sessionStats(items), [items]);
   const sendLabel = goalMode ? (goal?.goal ? "更新目标" : "发送目标") : generating ? (queueAfterTurn || !canInsert ? "排队" : "插话") : "发送";
   // 立即发送 (2026-11-02): Claude and Codex (a remote copy's computer says what it can); DSH waits for the turn's end.
@@ -975,7 +975,7 @@ ${d}` : restored));
           {!archived && (
           <div className={`composer-card${readOnly ? " disabled" : ""}${dragging ? " dropping" : ""}`}>
             {goalMode && !isRevising && <div className="goal-tag-row">
-              {!continuous && <GoalTag disabled={goal.draft.busy} onCancel={() => setGoalMode(false)} />}
+              <GoalTag disabled={goal.draft.busy} onCancel={() => setGoalMode(false)} />
               {(goal.capabilities.tokenBudget || goal.capabilities.roundBudget) && <label>
                 {goal.capabilities.roundBudget ? "续跑轮数上限" : "Token 预算"}
                 <input inputMode="numeric" placeholder="可选" disabled={goal.draft.busy} value={composer.goalBudget} data-testid="goal-initial-budget"
@@ -1073,10 +1073,7 @@ ${d}` : restored));
                     requestAnimationFrame(() => input.current?.focus());
                   } : undefined,
                 }}
-                continuous={continuous ? { active: goalMode || goal.goal?.status === "active", disabled: goal.draft.busy || isRevising, action: () => {
-                  if (!goalMode && goal.goal?.status === "active") void goal.change("pause");
-                  else setGoalMode(!goalMode);
-                } } : undefined}
+                continuous={settings?.modelPrefs?.[session.profileId]?.continuousMode === true}
                 link={link} session={session} attach={attach} composerDisabled={readOnly} profile={profile} profiles={profiles} presets={presets} disabled={readOnly || isRemote} botChat={botChat} lockPermission={lockPermission} onSwitchSession={onJump} onOpenTicket={canOpenTicket ? () => openTicket() : undefined} />
               <div className="chat-send-actions">
                 <span

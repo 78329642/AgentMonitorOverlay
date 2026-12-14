@@ -134,7 +134,6 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   const [resume, setResume] = useState<OutsideSession | null>(null);
   const [pickingResume, setPickingResume] = useState(false);
   const goalDisabled = busy || !!resume || !!executor || !supportsGoal(runtime);
-  const continuous = runtime === "codex" && settings?.modelPrefs?.[profileId]?.continuousMode === true && !!model?.efforts.length && !resume && !executor;
   const toggleGoal = () => {
     update({ goal: draft.goal ? undefined : { tokenBudget: "", roundBudget: "" } });
     setError("");
@@ -226,7 +225,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     subsession: true,
   });
   const slash = useSlashCommands({ link, session: null, draft: { profileId, workspaceId: draft.projectId }, text: draft.text, setText: (text) => update({ text }), actions: mentions.actions,
-    goal: goalDisabled ? undefined : { continuous, select: () => { if (!draft.goal) toggleGoal(); } },
+    goal: goalDisabled ? undefined : { select: () => { if (!draft.goal) toggleGoal(); } },
     onComplete: (caret) => requestAnimationFrame(() => input.current?.setSelectionRange(caret, caret)) });
 
   const selectedProject = projects.find((w) => w.id === draft.projectId);
@@ -383,7 +382,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
         }
       } else if (e.key.toLowerCase() === "e" && model) {
         e.preventDefault();
-        const next = nextEffort(model.efforts, draft.options.effort ?? model.defaultEffort);
+        const next = nextEffort(model.efforts, draft.options.effort ?? model.defaultEffort, runtime === "codex");
         if (next) void ultra.effort(next);
       }
     };
@@ -602,7 +601,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
             }}
           >
             {draft.goal && <div className="draft-goal" data-testid="draft-goal-options">
-              {!continuous && <GoalTag disabled={busy} onCancel={toggleGoal} />}
+              <GoalTag disabled={busy} onCancel={toggleGoal} />
               {(runtime === "codex" || runtime === "dsh") && <label>
                 {runtime === "codex" ? "Token 预算" : "续跑轮数上限"}
                 <input inputMode="numeric" placeholder="可选" value={runtime === "codex" ? draft.goal.tokenBudget : draft.goal.roundBudget}
@@ -738,7 +737,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
                   {model && model.efforts.length > 0 && (
                     <EffortPicker key={draft.pick.profileId + "/" + model.id} efforts={model.efforts} value={draft.options.effort ?? null} fallback={model.defaultEffort}
                       fastControl={<FastToggle {...fastProps} iconOnly />}
-                      isGpt={runtime === "codex"} continuous={continuous ? { active: !!draft.goal, action: toggleGoal } : undefined}
+                      isGpt={runtime === "codex"} continuous={settings?.modelPrefs?.[profileId]?.continuousMode === true}
                       modelLabel={pickLabel(profile, model.id, choices?.models).main} onChange={ultra.effort}
                       onOpen={() => setDrawer(false)} onModel={() => setDrawer(true)} />
                   )}

@@ -254,6 +254,9 @@ test("设置 → 模型: hide a model from pickers, keep existing sessions and r
   const hide = () => section.getByRole("button", { name: `隐藏 ${original}`, exact: true });
   await expect(rows.locator(".model-order-name")).toHaveText([original, replacement]);
   await hide().click();
+  const archive = section.locator("summary");
+  await expect(show).toBeHidden();
+  await archive.click();
   await expect(show).toBeVisible();
   await expect(rows.locator(".model-order-name")).toHaveText([replacement]);
   await expect(rows.getByRole("button", { name: "默认", exact: true })).toBeVisible();
@@ -293,6 +296,7 @@ test("设置 → 模型: hide a model from pickers, keep existing sessions and r
 
   await page.reload();
   await openModels();
+  await archive.click();
   await expect(show).toBeVisible();
   await show.click();
   await expect(hide()).toBeEnabled();

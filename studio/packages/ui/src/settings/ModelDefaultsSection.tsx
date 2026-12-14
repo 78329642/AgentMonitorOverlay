@@ -2,7 +2,10 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { ModelPrefs, ModelProfile, StudioSettings } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink } from "../host/client.js";
 import { effortLabel, modelName, useProfileChoices } from "../lib/choices.js";
-import { SettingCard, SettingField, SettingSwitch } from "./SettingField.js";
+import { IconCheck, IconChevronRight } from "../chat/icons.js";
+import { SettingField, SettingSwitch } from "./SettingField.js";
+import { useProfiles } from "../lib/balance.js";
+import { pickable } from "../lib/profiles.js";
 
 // 设置 → 模型 → a channel's page → 型号顺序和默认 (S18: the channel is the page's): drag the models into the order every picker shows, mark the one new sessions
 // start on, and the default reasoning effort, permissions and Codex Fast preference. Saved at once; the pickers follow.
@@ -58,10 +61,16 @@ export function ModelDefaultsSection({ link, settings, profile }: { link: HostLi
   }
 
   const models = order.flatMap((id) => choices?.models.find((m) => m.id === id) ?? []);
+  const profiles = useProfiles(link) ?? [];
+  const selected = prefs.fallbackProfiles ?? [];
+  const candidates = pickable(profiles).filter(p => p.runtime === "codex" && p.id !== profileId && !selected.includes(p.id));
   const hiddenModels = choices?.hiddenModels ?? [];
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLowerCase();
+  const filtered = hiddenModels.length > 4 && query ? hiddenModels.filter(m => [modelName(m) ?? m.id, m.id].some(name => name.toLowerCase().includes(query))) : hiddenModels;
   const lastVisible = choices?.models.length === 1;
   const defaultId = choices?.models.find((m) => m.isDefault)?.id ?? null;
-  const efforts = [...new Set(choices?.models.flatMap((m) => m.efforts) ?? [])];
+  const efforts = [...new Set(choices?.models.flatMap((m) => m.efforts) ?? [])].filter(e => profile.runtime !== "codex" || e !== "persistent" || prefs.continuousMode || prefs.effort === e);
   const showFast = profile.runtime === "codex" && (prefs.fast === true || choices?.models.some((m) => m.fast) || hiddenModels.some((m) => m.fast));
   const canReset = !!(prefs.order || prefs.model || prefs.effort || prefs.permission || prefs.fast || prefs.continuousMode);
 
@@ -82,14 +91,83 @@ export function ModelDefaultsSection({ link, settings, profile }: { link: HostLi
   });
 
   return (
-    <section className="settings-section" aria-label="型号顺序和默认">
-      <span className="settings-heading">型号顺序和默认</span>
-      <span className="settings-hint">拖动调整各处列出的顺序（也可以选中一行按 Alt ↑ / Alt ↓）。点「默认」决定新会话没选型号时用哪个。默认设置只影响之后新开的会话。</span>
-      <span className="settings-hint">隐藏的型号会从选择列表中移除，可在下方恢复。</span>
-      {loadError && <span className="form-error">{loadError}</span>}
+    <section className="settings-section model-preferences" aria-label="型号顺序和默认">
+      {profile.runtime === "codex" && (
+        <div className="channel-failover">
+          <SettingField label="故障转移" htmlFor="model-failover" hint="普通消息在回复或调用工具前遇到限流、型号不可用或服务故障时，按添加顺序尝试其他 Codex 渠道。会话上下文会发给备用渠道，切换后本会话沿用该渠道。">
+            <SettingSwitch id="model-failover" checked={prefs.failover === true} onChange={checked => void save({ failover: checked || undefined })} />
+          </SettingField>
+          {prefs.failover && <>
+            {selected.map((id, i) => {
+              const target = profiles.find(p => p.id === id);
+              const name = target?.label ?? "已删除的渠道";
+              const remaining = selected.filter(item => item !== id);
+              return <div className="settings-row" key={id}>
+                <span className="settings-hint">{i + 1}</span>
+                <span className="model-order-name" title={name}>{name}</span>
+                {(!target || target.hidden || target.unavailable) && <span className="settings-hint">将跳过</span>}
+                <button className="model-default" type="button" aria-label={`移除备用渠道 ${name}`} onClick={() => void save({ fallbackProfiles: remaining.length ? remaining : undefined })}>移除</button>
+              </div>;
+            })}
+            {candidates.length ? (
+              <select className="field" aria-label="添加备用渠道" value="" onChange={e => void save({ fallbackProfiles: [...selected, e.target.value] })}>
+                <option value="" disabled>{selected.length ? "继续添加备用渠道" : "选择备用渠道后生效"}</option>
+                {candidates.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+              </select>
+            ) : !selected.length && <span className="settings-hint">暂无可用的备用渠道，请先添加或显示其他 Codex 渠道。</span>}
+          </>}
+        </div>
+      )}
+      <div className="model-pref-head">
+        <h3>新会话默认设置</h3>
+        {canReset && <button type="button" className="btn-ghost small" onClick={() => void save({ order: undefined, model: undefined, effort: undefined, permission: undefined, fast: undefined, continuousMode: undefined })}>
+          {profile.runtime === "deepseek" ? "恢复型号顺序和默认" : "恢复 CLI 的顺序和默认"}
+        </button>}
+      </div>
+      {loadError && <span className="form-error" role="alert">{loadError}</span>}
       {!choices && !loadError && <span className="settings-hint">正在读取可选型号…</span>}
       {choices && (
         <>
+          <div className="model-pref-fields">
+            {efforts.length > 0 && (
+              <label className="model-pref-select">
+                <span className="settings-label">默认思考强度</span>
+                <select className="field" value={prefs.effort ?? ""} onChange={(e) => void save({ effort: e.target.value || undefined })} aria-label="默认思考强度">
+                  <option value="">跟随型号自己的默认</option>
+                  {efforts.map((x) => (
+                    <option key={x} value={x}>
+                      {effortLabel(x)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="model-pref-select">
+              <span className="settings-label">默认权限</span>
+              <select className="field" value={prefs.permission ?? ""} onChange={(e) => void save({ permission: e.target.value || undefined })} aria-label="默认权限">
+                <option value="">{profile.runtime === "deepseek" ? "使用默认（只读）" : "跟随 CLI 的默认"}</option>
+                {choices.permissions.map((p) => (
+                  <option key={p.id} value={p.id} disabled={!!p.unavailable}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {profile.runtime === "codex" && (
+            <div className="model-pref-modes">
+              <SettingField label="持续模式" htmlFor="model-continuous" hint="在支持的型号上显示 ∞，不影响 /goal 目标。">
+                <SettingSwitch id="model-continuous" checked={prefs.continuousMode === true} onChange={checked => void save({ continuousMode: checked || undefined, ...(!checked && prefs.effort === "persistent" ? { effort: undefined } : {}) })} />
+              </SettingField>
+              {showFast && <SettingField label="默认开启 Fast" htmlFor="model-fast" hint="仅对支持加速的型号生效。">
+                <span className="model-default-fast"><input id="model-fast" type="checkbox" checked={prefs.fast === true} onChange={e => void save({ fast: e.currentTarget.checked || undefined })} /></span>
+              </SettingField>}
+            </div>
+          )}
+          <div className="model-pref-head model-list-head">
+            <h3>可选型号 <span>{models.length}</span></h3>
+            <span className="settings-hint">拖动排序</span>
+          </div>
           <div className="model-order" role="list" aria-label="型号顺序" data-testid="model-order">
             {models.map((m, i) => (
               <div
@@ -97,6 +175,8 @@ export function ModelDefaultsSection({ link, settings, profile }: { link: HostLi
                 role="listitem"
                 tabIndex={0}
                 className="model-order-row"
+                data-default={m.id === defaultId || undefined}
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                 data-dragging={dragging === m.id || undefined}
                 data-over={over?.id === m.id ? (over.after ? "after" : "before") : undefined}
                 draggable
@@ -119,11 +199,12 @@ export function ModelDefaultsSection({ link, settings, profile }: { link: HostLi
                 data-testid="model-order-row"
                 {...dropOn(m.id)}
               >
-                <span className="model-grip" aria-hidden="true">
+                <span className="model-grip" title="拖动排序，或按 Alt + ↑ / ↓" aria-hidden="true">
                   ⋮⋮
                 </span>
-                <span className="model-order-name">{modelName(m)}</span>
-                {m.description && <span className="model-order-desc">{m.description}</span>}
+                <span className="model-order-name" title={[m.id, m.description].filter(Boolean).join("\n")}>{modelName(m)}</span>
+                {profile.runtime === "codex" && m.efforts.includes("persistent") && <span className="model-capability" title="支持持续推理">∞ 持续</span>}
+                {profile.runtime === "codex" && m.fast && <span className="model-capability">Fast</span>}
                 <button
                   type="button"
                   className="model-default"
@@ -131,11 +212,11 @@ export function ModelDefaultsSection({ link, settings, profile }: { link: HostLi
                   onClick={() => void save({ model: m.id })}
                   title={m.id === defaultId ? "新会话默认用这个" : "设为默认"}
                 >
-                  {m.id === defaultId ? "默认" : "设为默认"}
+                  {m.id === defaultId ? <><IconCheck />默认</> : "设为默认"}
                 </button>
                 <button
                   type="button"
-                  className="model-default"
+                  className="model-default model-visibility"
                   aria-label={`隐藏 ${modelName(m)}`}
                   disabled={lastVisible}
                   title={lastVisible ? "每个渠道至少保留一个可选型号" : "从型号选择中隐藏"}
@@ -147,64 +228,19 @@ export function ModelDefaultsSection({ link, settings, profile }: { link: HostLi
             ))}
           </div>
           {hiddenModels.length > 0 && (
-            <>
-              <span className="settings-heading">已隐藏的型号</span>
+            <details className="model-archive" onToggle={e => { if (!e.currentTarget.open) setFilter(""); }}>
+              <summary><IconChevronRight />已隐藏的型号 <span>{hiddenModels.length}</span></summary>
+              {hiddenModels.length > 4 && <input className="field" type="search" placeholder="搜索隐藏的型号" aria-label="搜索隐藏的型号" value={filter} onChange={e => setFilter(e.target.value)} />}
               <div className="model-order" role="list" aria-label="已隐藏的型号">
-                {hiddenModels.map((m) => (
+                {filtered.map(m => (
                   <div key={m.id} role="listitem" className="model-order-row model-order-hidden">
-                    <span className="model-order-name">{modelName(m)}</span>
-                    {m.description && <span className="model-order-desc">{m.description}</span>}
-                    <button type="button" className="model-default" aria-label={`显示 ${modelName(m)}`} onClick={() => setHidden(m.id, false)}>
-                      显示
-                    </button>
+                    <span className="model-order-name" title={[m.id, m.description].filter(Boolean).join("\n")}>{modelName(m)}</span>
+                    <button type="button" className="model-default" aria-label={`显示 ${modelName(m)}`} onClick={() => setHidden(m.id, false)}>显示</button>
                   </div>
                 ))}
               </div>
-            </>
-          )}
-          {efforts.length > 0 && (
-            <div className="settings-row">
-              <span className="settings-label">默认思考强度</span>
-              <select className="field" value={prefs.effort ?? ""} onChange={(e) => void save({ effort: e.target.value || undefined })} aria-label="默认思考强度">
-                <option value="">跟随型号自己的默认</option>
-                {efforts.map((x) => (
-                  <option key={x} value={x}>
-                    {effortLabel(x)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          <div className="settings-row">
-            <span className="settings-label">默认权限</span>
-            <select className="field" value={prefs.permission ?? ""} onChange={(e) => void save({ permission: e.target.value || undefined })} aria-label="默认权限">
-              <option value="">{profile.runtime === "deepseek" ? "使用默认（只读）" : "跟随 CLI 的默认"}</option>
-              {choices.permissions.map((p) => (
-                <option key={p.id} value={p.id} disabled={!!p.unavailable}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          {profile.runtime === "codex" && (
-            <SettingCard ariaLabel="持续模式设置">
-              <SettingField label="持续模式" htmlFor="model-continuous" hint="开启后，点思考强度旁的 ∞ 或输入 /goal 可让模型持续执行长任务。可能更快用完额度。">
-                <SettingSwitch id="model-continuous" checked={prefs.continuousMode === true} onChange={checked => void save({ continuousMode: checked || undefined })} />
-              </SettingField>
-            </SettingCard>
-          )}
-          {(showFast || canReset) && (
-            <div className={`settings-row ${showFast ? "model-default-actions" : "end"}`}>
-              {showFast && (
-                <label className="model-default-fast settings-label" title="开启后，此渠道支持 Fast 的新会话会自动开启。关闭后沿用 Codex 设置。">
-                  <input type="checkbox" checked={prefs.fast === true} onChange={(e) => void save({ fast: e.currentTarget.checked || undefined })} />
-                  默认开启 Fast
-                </label>
-              )}
-              {canReset && <button type="button" className="btn-ghost small" onClick={() => void save({ order: undefined, model: undefined, effort: undefined, permission: undefined, fast: undefined, continuousMode: undefined })}>
-                {profile.runtime === "deepseek" ? "恢复型号顺序和默认" : "恢复 CLI 的顺序和默认"}
-              </button>}
-            </div>
+              {!filtered.length && <p className="settings-hint" role="status">没有匹配的型号</p>}
+            </details>
           )}
         </>
       )}

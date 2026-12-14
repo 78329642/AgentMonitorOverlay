@@ -132,13 +132,17 @@ test("进行中的会话可打开 Goal、取消绘图、再把 PNG 随消息发�
   const input = page.getByLabel("输入消息");
   await expect(input).toBeVisible();
   await expect(page.getByRole("button", { name: "打断", exact: true })).toBeVisible();
+  await expect(input).toHaveAttribute("data-placeholder", "和 Codex 一起工作");
+  await screenshot(studio!.app, "studio", "codex-followup-placeholder", page);
   await add(page).click();
   await menu(page).getByRole("menuitem", { name: /目标模式/ }).click();
   await expect(page.getByRole("dialog", { name: "Goal 目标" })).toHaveCount(0);
   await expect(page.getByTestId("goal-tag")).toBeVisible();
+  await expect(input).toHaveAttribute("data-placeholder", /描述要完成的目标/);
   await expect(input).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("goal-tag")).toHaveCount(0);
+  await expect(input).toHaveAttribute("data-placeholder", "和 Codex 一起工作");
   await expect(page.getByRole("dialog", { name: "Goal 目标" })).toHaveCount(0);
 
   await input.fill("这是一张图");

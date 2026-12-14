@@ -23,7 +23,7 @@ export function useSlashCommands(input: {
   onRun?(command: SlashCommand, args: string): void;
   /** AMO dialogs use the same menu and insert content at the selection. */
   actions?: readonly SlashAction[];
-  goal?: { continuous: boolean; select(): void } | undefined;
+  goal?: { select(): void } | undefined;
   /** Goal objectives insert commands without executing them while the person is still writing. */
   completionOnly?: boolean;
 }) {
@@ -83,7 +83,7 @@ export function useSlashCommands(input: {
     : [];
   if (query !== null && trigger === "/") {
     const matches = input.actions?.filter((action) => action.name.includes(query)) ?? [];
-    if (input.goal && "goal".includes(query)) matches.push({ name: "goal", description: input.goal.continuous ? "切换到持续模式" : "把下一条消息设为目标", select: input.goal.select });
+    if (input.goal && "goal".includes(query)) matches.push({ name: "goal", description: "把下一条消息设为目标", select: input.goal.select });
     if (matches.length) groups.unshift({ group: "amo", commands: matches });
   }
   const flat = groups.flatMap((g) => g.commands);

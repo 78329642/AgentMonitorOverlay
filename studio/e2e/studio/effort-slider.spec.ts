@@ -4,14 +4,49 @@ import { MOCK_MODEL_CATALOG } from "@amo-studio/testkit";
 import type { Session, StateSnapshot, Workspace } from "@amo-studio/protocol";
 import { launchStudio, screenshot } from "../support/studio.js";
 
-function launchUltraStudio() {
+function launchUltraStudio(persistent = true, fast = true) {
   const catalog = JSON.parse(readFileSync(MOCK_MODEL_CATALOG, "utf8"));
-  catalog.models[0].supported_reasoning_levels = ["low", "medium", "high", "xhigh", "max", "ultra"].map(effort => ({ effort, description: effort }));
+  if (!fast) {
+    catalog.models[0].service_tiers = [];
+    catalog.models[0].additional_speed_tiers = [];
+  }
+  catalog.models[0].supported_reasoning_levels = ["low", "medium", "high", "xhigh", "max", "ultra", ...(persistent ? ["persistent"] : [])].map(effort => ({ effort, description: effort }));
   const path = test.info().outputPath("ultra.json");
   writeFileSync(path, JSON.stringify(catalog));
   return launchStudio({ env: { AMO_STUDIO_TEST_CATALOG: path.replaceAll("\\", "/") },
     mockScript: request => request.lastUserText === "ready" ? { kind: "text", text: "READY" } : { kind: "text", text: "Working ".repeat(80), chunks: 30, delayMs: 100 } });
 }
+
+test("the effort picker hides unavailable Fast without shifting the heading", async () => {
+  const studio = await launchUltraStudio(false, false);
+  try {
+    const { page } = studio;
+    await page.getByRole("button", { name: "+ 新任务" }).click();
+    await page.getByTestId("effort").click();
+    const panel = page.getByRole("dialog", { name: "选择推理强度" });
+    await expect(panel.getByRole("slider")).toBeVisible();
+    await expect(panel.getByTestId("effort-fast")).toBeHidden();
+    const heading = (await panel.locator(".effort-heading").boundingBox())!;
+    const box = (await panel.boundingBox())!;
+    expect(Math.abs(heading.x + heading.width / 2 - box.x - box.width / 2)).toBeLessThan(1);
+    await panel.screenshot({ path: "screenshots/studio/effort-without-fast.png" });
+  } finally { await studio.close(); }
+});
+
+test("GPT without persistent keeps the normal slider and Fast even with the setting enabled", async () => {
+  const studio = await launchUltraStudio(false);
+  try {
+    const { page } = studio;
+    await studio.api("PUT", "/api/settings", { modelPrefs: { "codex-mock": { continuousMode: true } } });
+    await page.getByRole("button", { name: "+ 新任务" }).click();
+    await page.getByTestId("effort").click();
+    const panel = page.getByRole("dialog", { name: "选择推理强度" });
+    await expect(panel.getByRole("slider")).toHaveAttribute("max", "5");
+    await expect(panel.getByRole("button", { name: "持续" })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Fast 加速" })).toBeVisible();
+    await panel.screenshot({ path: "screenshots/studio/effort-without-persistent.png" });
+  } finally { await studio.close(); }
+});
 
 test("draft slider follows the model's available levels, remembers Ultra and resets to its default", async () => {
   const studio = await launchUltraStudio();
@@ -37,11 +72,33 @@ test("draft slider follows the model's available levels, remembers Ultra and res
     const input = page.getByLabel("第一句话");
     await input.fill("/goal");
     await input.press("Enter");
-    await expect(page.getByTestId("effort")).toHaveText("高∞");
-    await expect(page.getByTestId("goal-tag")).toHaveCount(0);
+    await expect(page.getByTestId("effort")).toHaveText("高");
+    await page.getByTestId("goal-tag").click();
     await page.getByTestId("effort").click();
-    await expect(continuous).toHaveAttribute("aria-pressed", "true");
+    await expect(continuous).toHaveAttribute("aria-pressed", "false");
     await continuous.click();
+    await expect(page.getByTestId("effort-label")).toHaveText("持续");
+    await expect(continuous).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(continuous).toHaveCSS("color", "rgb(103, 68, 154)");
+    await expect(panel.locator(".effort-ticks")).toBeHidden();
+    const track = (await panel.locator(".effort-fill").boundingBox())!;
+    const knob = (await continuous.boundingBox())!;
+    expect(Math.abs(track.x + track.width - knob.x - knob.width / 2)).toBeLessThan(1);
+    await expect(page.getByTestId("goal-tag")).toHaveCount(0);
+    await continuous.click();
+    await expect(panel.locator(".effort-ticks")).toBeVisible();
+    await expect(page.getByTestId("effort-label")).toHaveText("高");
+    const rect = (await slider.boundingBox())!;
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(rect.x + rect.width + 85, rect.y + rect.height / 2, { steps: 12 });
+    await page.mouse.up();
+    await expect(continuous).toHaveAttribute("aria-pressed", "true");
+    const lock = (await continuous.boundingBox())!;
+    await page.mouse.move(lock.x + lock.width - 2, lock.y + lock.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(lock.x + lock.width - 18, lock.y + lock.height / 2, { steps: 4 });
+    await page.mouse.up();
     await expect(page.getByTestId("effort-label")).toHaveText("高");
     const trigger = page.getByTestId("effort");
     const width = (await trigger.boundingBox())!.width;
@@ -95,17 +152,10 @@ test("draft slider follows the model's available levels, remembers Ultra and res
     }
     await continuous.click();
     await expect(continuous).toHaveAttribute("aria-pressed", "true");
-    await expect(trigger).toHaveText("Ultra∞");
-    await expect(panel.locator("strong")).toHaveAttribute("title", "使用额度消耗更快");
+    await expect(trigger).toHaveText("持续∞");
+    await expect(fast).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("amo.taskDraft")!).options.effort)).toBe("persistent");
     expect((await trigger.boundingBox())!.width).toBe(width);
-    await trigger.screenshot({ path: "screenshots/studio/effort-ultra-active.png" });
-    await slider.press("ArrowLeft");
-    await expect(trigger).toContainText("∞");
-    await expect(trigger).not.toContainText("Ultra");
-    await expect(slider).not.toHaveAttribute("title");
-    await slider.press("End");
-    await expect(trigger).toHaveText("Ultra∞");
-    await expect(slider).toHaveAttribute("aria-valuetext", "Ultra");
     await panel.screenshot({ path: "screenshots/studio/effort-continuous.png" });
     await page.reload();
     await trigger.click();
@@ -138,7 +188,7 @@ test("draft slider follows the model's available levels, remembers Ultra and res
   } finally { await studio.close(); }
 });
 
-test("GPT /goal selects continuous mode and sends a native Goal without overriding effort", async () => {
+test("GPT /goal stays independent of persistent reasoning and sends a native Goal without overriding effort", async () => {
   const studio = await launchUltraStudio();
   const { page, mock } = studio;
   let id: string | undefined;
@@ -154,21 +204,22 @@ test("GPT /goal selects continuous mode and sends a native Goal without overridi
     const input = page.getByLabel("输入消息");
     await input.fill("/goal");
     await input.press("Enter");
-    await expect(trigger).toHaveText("Ultra∞");
-    await expect(page.getByTestId("goal-tag")).toHaveCount(0);
-    await expect(page.getByTestId("goal-tray")).toHaveCount(0);
+    await expect(trigger).toHaveText("Ultra");
+    await expect(page.getByTestId("goal-tag")).toBeVisible();
     await trigger.click();
     const continuous = page.getByRole("button", { name: "持续", exact: true });
-    await expect(continuous).toHaveAttribute("aria-pressed", "true");
+    await expect(continuous).toHaveAttribute("aria-pressed", "false");
     await continuous.click();
-    await expect(trigger).toContainText("Ultra");
+    await expect(trigger).toHaveText("持续∞");
+    await expect(page.getByTestId("goal-tag")).toBeVisible();
     await continuous.click();
+    await expect(trigger).toHaveText("Ultra");
     await page.keyboard.press("Escape");
     await input.fill("检查当前进度");
     const before = mock!.requests.length;
     await input.press("Enter");
     await expect(page.getByTestId("goal-bar")).toContainText("检查当前进度");
-    await expect(trigger).toHaveText("Ultra∞");
+    await expect(trigger).toHaveText("Ultra");
     await expect.poll(() => mock!.requests.length).toBeGreaterThan(before);
     const state = await studio.api<StateSnapshot>("GET", "/api/state");
     expect(state.sessions.find(s => s.id === id)?.options).toMatchObject({ effort: "ultra", permission: "ask" });

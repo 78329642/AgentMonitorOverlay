@@ -184,7 +184,7 @@ export interface ModelPrefs {
   permission?: string;
   /** Enable Fast by default for supported models on a Codex channel. */
   fast?: boolean;
-  /** Offer the continuous Goal control alongside reasoning effort. Never starts a goal on its own. */
+  /** Offer native persistent reasoning for supported Codex models, independent of Goal. */
   continuousMode?: boolean;
   /** Codex only. Ordered, explicitly authorized backup channels. */
   failover?: boolean;

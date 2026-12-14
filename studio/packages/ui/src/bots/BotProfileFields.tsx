@@ -7,6 +7,7 @@ import { ModelDrawer } from "../newtask/ModelRow.js";
 import { BotAvatar, botMascotUrl, encodeBotAvatar, randomBotMascot } from "./BotAvatar.js";
 import { botProfiles } from "./roster.js";
 import type { HostLink } from "../host/client.js";
+import { useSettings } from "../settings/useSettings.js";
 import { activeModel, effortLabel, modelName, useChoicesFor, useProfileChoices } from "../lib/choices.js";
 
 export type ChangeBotDraft = <K extends keyof BotInput>(field: K, value: BotInput[K]) => void;
@@ -47,6 +48,7 @@ export function BotAvatarPicker({ draft, busy, change, run }: { draft: Pick<BotI
 }
 
 export function BotModelField({ link, profiles, draft, change, disabled }: { link: HostLink; profiles: readonly ModelProfile[]; draft: BotInput; change: ChangeBotDraft; disabled: boolean }) {
+  const settings = useSettings(link);
   const choices = botProfiles(profiles);
   const current = profiles.find((profile) => profile.id === draft.profileId);
   const { choices: catalog, error } = useProfileChoices(link, draft.profileId);
@@ -93,6 +95,7 @@ export function BotModelField({ link, profiles, draft, change, disabled }: { lin
     <div className="bot-effort-field">
       <span>推理强度</span>
       {model?.efforts.length ? <EffortPicker key={draft.profileId + "/" + model.id} efforts={model.efforts} value={draft.effort ?? null}
+        isGpt={current?.runtime === "codex"} continuous={settings?.modelPrefs?.[draft.profileId]?.continuousMode === true}
         fallback={model.defaultEffort} modelLabel={title} fastControl={<FastToggle {...fastProps} iconOnly />} disabled={disabled}
         onChange={(effort) => change("effort", effort)} onOpen={() => setOpen(false)} onModel={() => { setOpen(true); trigger.current?.focus(); }} />
         : <><small className="settings-hint">{effortHint}</small><FastToggle {...fastProps} small /></>}
