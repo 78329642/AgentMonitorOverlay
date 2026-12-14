@@ -30,7 +30,8 @@ function validateText(text: string): void {
 }
 
 function inspect(root: string, roots: readonly string[], path: string) {
-  if (!isAbsolute(root) || !validDocPath(path) || !/\.md$/iu.test(path) || !roots.some((dir) => validDocPath(dir) && path.startsWith(dir + "/"))) unavailable();
+  const scoped = roots.length > 0;
+  if (!isAbsolute(root) || !validDocPath(path) || !/\.md$/iu.test(path) || (scoped && !roots.some((dir) => validDocPath(dir) && path.startsWith(dir + "/")))) unavailable();
   if (!lstatSync(root).isDirectory()) unavailable();
   let target = realpathSync.native(root);
   const parts = path.split("/");

@@ -48,6 +48,9 @@ it("pairs offline, checks the owner, replies to the original message and dedupli
     if (path === "/me") return Response.json({ agent, conversations: [{ id: "work-group", kind: "group", name: "测试群" }, { id: "second-group", kind: "group", name: "第二测试群" }] });
     if (path === "/events") return Response.json({ events: events.splice(0, 1) });
     if (path === "/events/extend") return Response.json({ ok: true });
+    if (path === "/conversations/work-group/messages" && init?.method === "GET") {
+      return Response.json({ messages: [{ id: "peer-note", author: { kind: "agent" }, text: "群里补充：需要支持离线" }] });
+    }
     if (path === "/events/ack") {
       expect(body.done).toBe(true);
       acknowledgements.push(...body.ids);
@@ -297,18 +300,28 @@ it("pairs offline, checks the owner, replies to the original message and dedupli
     const assignedBot = host.bots.save({ name: "分配目标", profileId: "mock", enabled: true, workspaceId: project.id, purpose: "验证任务交接", memory: "" });
     const planning = { workspaceId: project.id, read: ["markdown-read"], docRoots: ["Docs"], consultBotIds: [assignedBot.id],
       write: { "markdown-write": "confirm", "bot-consult": "confirm" } };
-    const ownerPolicy = { ...filePolicy, audience: "everyone", projects: [planning] };
-    await expect(host.gorilla.policy({ ...ownerPolicy, projects: [{ ...planning, docRoots: [] }] })).rejects.toThrow("权限设置");
+    const ownerPolicy = { ...filePolicy, audience: "everyone", readGroupHistory: true, webSearch: true, projects: [planning] };
+    await host.gorilla.policy({ ...ownerPolicy, projects: [{ ...planning, docRoots: [] }] });
+    expect(host.gorilla.status().policy).toMatchObject({ readGroupHistory: true, webSearch: true });
     await host.gorilla.policy(ownerPolicy);
     const prefix = "在项目「可改项目」";
+    events.push(makeEvent("doc-location", "owner", "你的文档保存在哪？"));
+    await vi.waitFor(() => expect(acknowledgements).toContain("doc-location"));
+    model.mockResolvedValueOnce(JSON.stringify({ body: "# 示例文档" }));
+    events.push(makeEvent("sample", "owner", "你随便写一个。"));
+    await vi.waitFor(() => expect(host.gorilla.status().requests).toMatchObject([{ id: "sample", change: expect.stringContaining("# 示例文档") }]));
+    await host.gorilla.decide("sample", false);
     const localDoc = join(project.path, "Docs", "方案.md");
     const edit = prefix + "写入文档「Docs/方案.md」：# 初稿";
     const review = prefix + "咨询 Bot「Docs/方案.md」：核对设计";
     const sentText = (id: string) => messages.find(({ body }) => body.reply_to === "message-" + id)?.body.text;
     events.push(makeEvent("foreign-edit", "other", edit), makeGroupEvent("group-review", review, "work-group"), makeEvent("first-edit", "owner", edit));
-    await vi.waitFor(() => expect(host.gorilla.status().requests).toMatchObject([{ id: "first-edit", change: expect.stringContaining("# 初稿") }]));
-    expect(sentText("foreign-edit")).toContain("仅限主人私聊");
+    await vi.waitFor(() => expect(host.gorilla.status().requests).toMatchObject([
+      { id: "first-edit", change: expect.stringContaining("# 初稿") },
+      { id: "foreign-edit", change: expect.stringContaining("# 初稿") },
+    ]));
     expect(sentText("group-review")).toContain("仅限主人私聊");
+    await host.gorilla.decide("foreign-edit", false);
     writeFileSync(localDoc, "本地修改");
     await expect(host.gorilla.decide("first-edit", true)).rejects.toThrow("版本已改变");
     expect(readFileSync(localDoc, "utf8")).toBe("本地修改");
@@ -338,6 +351,30 @@ it("pairs offline, checks the owner, replies to the original message and dedupli
     events.push(makeEvent("direct-write", "owner", edit), directReview, directReview, makeEvent("read-final", "owner", prefix + "读取文档「Docs/方案.md」"));
     await vi.waitFor(() => expect(sentText("read-final")).toContain("# 初稿"));
     expect(model.mock.calls.length - count).toBe(2);
+    expect(readFileSync(localDoc, "utf8")).toBe("# 初稿");
+    const start = makeGroupEvent("design", "@AmoStudio @搭档 讨论签到奖励", "work-group");
+    const beforePlan = model.mock.calls.length;
+    model.mockResolvedValueOnce("【继续】签到七天，奖励翻倍吗？").mockResolvedValueOnce("【结论】第七天翻倍。")
+      .mockResolvedValueOnce(JSON.stringify({ body: "# 签到草稿" })).mockResolvedValueOnce(JSON.stringify({ body: "# 签到开工总文档" }));
+    const finalize = makeGroupEvent("finalize", "@AmoStudio 就这么定了，生成开工总文档", "work-group");
+    events.push({ ...start, message: { ...start.message, mentions: kickoff.message.mentions } },
+      discuss("reward", "第七天翻倍，生成开工总文档", 5),
+      makeGroupEvent("outline", "@AmoStudio 把刚才的讨论整理成文档", "work-group"), finalize, finalize);
+    await vi.waitFor(() => expect(sentText("finalize")).toContain("已更新开工总文档"));
+    const file = sentText("outline")!.match(/「(Docs\/方案-[a-f0-9]+\.md)」/u)![1]!;
+    expect(sentText("finalize")).toContain(file);
+    expect(readFileSync(join(project.path, file), "utf8")).toBe("# 签到开工总文档");
+    expect(model.mock.calls.length - beforePlan).toBe(4);
+    const finalInput = model.mock.calls.at(-1)![0];
+    expect(finalInput.instructions).toContain("验收标准");
+    expect(JSON.parse(finalInput.text)).toMatchObject({ original: "# 签到草稿", groupHistory: [{ text: "群里补充：需要支持离线" }],
+      history: [{ question: start.message.text }, { question: "第七天翻倍，生成开工总文档" }] });
+    expect(finalInput.text).not.toContain("牛腩饭");
+    expect(finalInput.text).not.toContain("仅限主人私聊");
+    model.mockResolvedValueOnce(JSON.stringify({ body: "不可信", path: "Docs/方案.md" }));
+    events.push(makeGroupEvent("malformed", "@AmoStudio 更新刚才的文档", "work-group"));
+    await vi.waitFor(() => expect(sentText("malformed")).toContain("未写入"));
+    expect(readFileSync(join(project.path, file), "utf8")).toBe("# 签到开工总文档");
     expect(readFileSync(localDoc, "utf8")).toBe("# 初稿");
     const toAssign = store.createTask({ title: "待指派", workspaceId: project.id });
     const toDelete = store.createTask({ title: "删除测试卡", workspaceId: project.id });

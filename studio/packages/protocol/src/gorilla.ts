@@ -1,7 +1,7 @@
 import type { Id } from "./entities.js";
 
 export const GORILLA_CHAT_READS = {
-  "markdown-read": { name: "读取本地 Markdown", hint: "仅主人私聊，读取指定目录内的当前文档，包括未提交内容。" },
+  "markdown-read": { name: "读取方案文档", hint: "读取项目内的当前 Markdown 文档（含未提交内容），无需手动指定路径。" },
   "task-read": { name: "查看任务状态", hint: "查询任务进度和看板列。" },
   "task-detail": { name: "读取任务说明", hint: "读取指定任务的说明和备注。" },
   "topic-read": { name: "查看专题", hint: "查看专题名称和简介。" },
@@ -12,8 +12,8 @@ export const GORILLA_CHAT_READS = {
 } as const;
 
 export const GORILLA_CHAT_WRITES = {
-  "markdown-write": { name: "创建或修改本地 Markdown", hint: "仅主人私聊，须开启本地 Markdown 读取。不允许删除或修改指令文件。" },
-  "bot-consult": { name: "咨询本地 Bot", hint: "仅主人私聊，将问题和指定文档交给选中的 Bot 各评审一轮，不启动任务。" },
+  "markdown-write": { name: "自动整理与更新文档", hint: "须开启读取方案文档。对话讨论时自动整理或更新项目文档，不允许删除或修改指令文件。" },
+  "bot-consult": { name: "咨询本地 Bot 评审", hint: "仅主人私聊，将问题和指定文档交给选中的 Bot 各评审一轮，不启动任务。" },
   "topic-create": { name: "创建专题", hint: "创建专题并关联到当前授权项目。" },
   "task-create": { name: "新建任务", hint: "在指定项目中创建待办任务。" },
   "task-edit": { name: "修改任务标题和说明", hint: "更新标题或正文。" },
@@ -50,6 +50,8 @@ export interface GorillaChatPolicy {
   groupIds?: string[];
   sendGroupMessage?: GorillaChatWriteMode;
   readChatAttachments?: boolean;
+  readGroupHistory?: boolean;
+  webSearch?: boolean;
   projects: GorillaProjectPermissions[];
   rules: string;
 }

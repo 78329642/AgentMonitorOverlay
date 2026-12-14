@@ -18,7 +18,7 @@ const projectSchema = z.object({
   docRoots: z.array(z.string().trim().max(400).transform((path) => path.replaceAll("\\", "/").replace(/\/+$/u, "")).refine(validDocPath)).max(30).optional(),
   consultBotIds: z.array(z.string().min(1)).max(3).refine((ids) => new Set(ids).size === ids.length).optional(),
 }).refine((project) => (!project.write["markdown-write"] || project.read.includes("markdown-read")) &&
-  (!project.read.includes("markdown-read") || !!project.docRoots?.length) && (!project.write["bot-consult"] || !!project.consultBotIds?.length));
+  (!project.write["bot-consult"] || !!project.consultBotIds?.length));
 
 export const policySchema = identity.extend({
   projects: z.array(projectSchema).max(100).refine((projects) => new Set(projects.map((project) => project.workspaceId)).size === projects.length),
@@ -26,6 +26,8 @@ export const policySchema = identity.extend({
   groupIds: z.array(z.string().min(1).max(200)).max(100).optional(),
   sendGroupMessage: z.enum(["confirm", "allow"]).optional(),
   readChatAttachments: z.boolean().optional(),
+  readGroupHistory: z.boolean().optional(),
+  webSearch: z.boolean().optional(),
   rules: z.string().trim().max(4000),
 });
 
@@ -45,7 +47,8 @@ export function policyKey(policy: GorillaChatPolicy): string {
     ...(project.docRoots?.length || project.consultBotIds?.length ? [{ docs: [...new Set(project.docRoots)].sort(), bots: [...new Set(project.consultBotIds)].sort() }] : []),
   ]);
   const groupScope = policy.groupAccess || policy.sendGroupMessage ? [policy.groupAccess, policy.groupAccess === "selected" ? [...new Set(policy.groupIds)].sort() : [], policy.sendGroupMessage] : undefined;
-  return hash(JSON.stringify([policy.botId, policy.description, policy.capabilities, policy.audience, policy.rules, projects, ...(groupScope || policy.readChatAttachments ? [groupScope ?? null, !!policy.readChatAttachments] : [])]));
+  const extras = policy.readGroupHistory || policy.webSearch ? [!!policy.readGroupHistory, !!policy.webSearch] : undefined;
+  return hash(JSON.stringify([policy.botId, policy.description, policy.capabilities, policy.audience, policy.rules, projects, ...(groupScope || policy.readChatAttachments || extras ? [groupScope ?? null, !!policy.readChatAttachments, ...(extras ? [extras] : [])] : [])]));
 }
 
 export function readChatPolicy(raw: unknown): { policy: GorillaChatPolicy; legacyPolicyKey?: string; legacyWorkspaceId?: string } | undefined {

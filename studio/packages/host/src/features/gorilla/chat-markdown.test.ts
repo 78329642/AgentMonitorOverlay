@@ -31,7 +31,7 @@ describe("Gorilla local Markdown", () => {
   });
 
   it("requires an existing, explicitly authorized directory and a normal Markdown filename", () => {
-    expect(() => readMarkdown(root, [], path)).toThrow(HostError);
+    expect(readMarkdown(root, [], path)).toBeNull();
     for (const file of ["studio/plans2/p.md", "studio/plans/missing/p.md", "studio/plans/p.ts", "studio/plans/x.md.txt"]) {
       expect(() => writeMarkdown(root, roots, file, null, "body")).toThrow(HostError);
     }
