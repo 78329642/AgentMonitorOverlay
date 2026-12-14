@@ -30,7 +30,7 @@ export interface BotPreferences {
   allowPlaneIntake?: boolean;
   /** Maximum concurrently executing Plane jobs. Older settings use DEFAULT_PLANE_BOT_CONCURRENCY. */
   planeConcurrency?: number;
-  /** Legacy per-Bot rules. The Host reads them until the first Studio intake center save. */
+  /** Old per-Bot settings are imported once when upgrading to Studio intake scopes. */
   autoIntake?: BotAutoIntake;
   inactiveDays: 5 | 7 | 14;
   notifications: { approval: boolean; completed: boolean; failed: boolean };
@@ -39,10 +39,8 @@ export interface BotPreferences {
 export const DEFAULT_PLANE_BOT_CONCURRENCY = 2;
 
 /**
- * 自动接单 (2026-12-10, the user agreed): the Host takes Gorilla cards already assigned to the AMO robot and still in 待办 when they
- * match every rule set here, into this Bot's default project. Gorilla's robot API lists only cards assigned to the robot, so
- * "assigned to me" always holds; "created by me" cannot be told, and the requester's name stands in for it. Empty lists match any.
- * A taken card starts at once like 「交给 AMO Bot…」 (the user chose no extra approval); only the final delivery waits for the person.
+ * Studio intake conditions for pending cards assigned to the connected robot. Empty lists match any.
+ * The associated IntakeScope fixes the workspace. Selecting a lead never changes the project or starting branch.
  */
 export interface BotAutoIntake {
   enabled: boolean;

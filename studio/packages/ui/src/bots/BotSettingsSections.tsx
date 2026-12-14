@@ -31,7 +31,7 @@ export function BotPreference({ label, hint, checked, disabled, onChange }: { la
   </label>;
 }
 
-export function BotReceptionSettings({ botId, draft, enabled, disabled, supportsPlane = true, change }: { botId: string; draft: BotInput; enabled: boolean; disabled: boolean; supportsPlane?: boolean; change: ChangeBotDraft }) {
+export function BotReceptionSettings({ draft, enabled, disabled, supportsPlane = true, change }: { draft: BotInput; enabled: boolean; disabled: boolean; supportsPlane?: boolean; change: ChangeBotDraft }) {
   const preferences = draft.preferences ?? DEFAULT_BOT_PREFERENCES;
   const acceptsPlane = preferences.allowPlaneIntake !== false;
   const limit = preferences.planeConcurrency ?? DEFAULT_PLANE_BOT_CONCURRENCY;
@@ -65,7 +65,7 @@ export function BotReceptionSettings({ botId, draft, enabled, disabled, supports
       </label>
       <div className="bot-preference">
         <span><strong>自动接单</strong><small className="settings-hint">由 Studio 统一分配工单。</small></span>
-        <button className="btn-ghost small" type="button" disabled={disabled} onClick={() => openGorillaSettings({ section: "board", boardPage: "rules", botId })}>配置自动接单</button>
+        <button className="btn-ghost small" type="button" disabled={disabled} onClick={() => openGorillaSettings({ section: "board", boardPage: "rules" })}>配置自动接单</button>
       </div>
     </section>
   </div>;

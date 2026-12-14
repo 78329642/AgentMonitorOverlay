@@ -286,7 +286,7 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
         {section === "overview" && (workspace ? <BotWorkspaceSettingsOverview botId={id} link={link} draft={draft} state={state} shared={shared} disabled={busy}
           canDelete={!busy && !saving} memorySupported={memorySupported} open={openSection} onConnectors={workspace.onOpenConnectors} onShare={workspace.onShare} onDelete={deleteBot} change={change} />
           : <BotSettingsOverview bot={selected} draft={draft} state={state} shared={shared} chats={chats} open={openSection} />)}
-        {section === "reception" && <BotReceptionSettings botId={id} draft={draft} enabled={enabled} disabled={busy} supportsPlane={supportsPlane} change={change} />}
+        {section === "reception" && <BotReceptionSettings draft={draft} enabled={enabled} disabled={busy} supportsPlane={supportsPlane} change={change} />}
         <div className="bot-settings-details" hidden={section !== "runtime"}><div className="bot-editor-identity">
           <BotAvatarPicker draft={draft} busy={busy} change={change} run={perform} />
           <label className="bot-form-field">名称<input className="field" required maxLength={40} disabled={busy} {...textField("name")} /></label>

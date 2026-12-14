@@ -3,10 +3,10 @@
   "topics": [{
     "id": "studio.teamTasks",
     "label": "猩球办公团队看板与 Bot 工单",
-    "aliases": ["团队任务", "猩球办公", "Gorilla", "猩球机器人聊天", "机器人互聊", "群聊讨论", "项目看板", "提单", "团队收件箱", "原单", "接单", "多工单", "工单排队", "验收", "Unity 验收", "PlayMode", "独立客户端", "Plane", "工作区选择", "交给 Bot", "自动接单", "自动接单规则", "接单中心", "智能分配", "调度机器人"],
+    "aliases": ["团队任务", "猩球办公", "Gorilla", "猩球机器人聊天", "机器人互聊", "群聊讨论", "项目看板", "提单", "团队收件箱", "原单", "接单", "多工单", "工单排队", "验收", "Unity 验收", "PlayMode", "独立客户端", "Plane", "工作区选择", "交给 Bot", "自动接单", "自动接单规则", "Studio 接单", "内部分配", "待分配", "接单中心", "智能分配", "调度机器人"],
     "category": "host",
     "purpose": "Studio 左栏团队任务内嵌猩球办公原页，通过官方登录操作看板和详情。右键卡片可经标准 Bot 工单向导接单、带队与回写验收。",
-    "steps": ["从团队任务登录猩球办公，使用原页拖动任务、打开详情或指派负责人。内嵌页跟随 Studio 的实际明暗主题。", "在「设置 → 平台接入 → 猩球办公 → 团队任务」显示或隐藏看板入口、连接或更换钥匙。机器人聊天在同页单独配对和设权。", "右键待办卡片选择「交给 AMO Bot」，按单选择接单机器人、本地 Git 项目与是否开启独立工作树，进入标准 Bot 工单流程。在「团队任务」下的「自动接单规则」和「智能分配」统一配置接单。先按项目、关键词和提单人匹配主控，未匹配时可启用指定范围的智能分配。"],
+    "steps": ["从团队任务登录猩球办公，使用原页拖动任务、打开详情或指派负责人。内嵌页跟随 Studio 的实际明暗主题。", "在「设置 → 平台接入 → 猩球办公 → 团队任务」显示或隐藏看板入口、连接或更换钥匙。机器人聊天在同页单独配对和设权。", "右键待办卡片选择「交给 AMO Bot」，按单选择接单机器人、本地 Git 项目与是否开启独立工作树，进入标准 Bot 工单流程。在「Studio 接单」按看板、关键词和提单人确定接单范围及本地项目和分支。「内部分配」可指定主控、按标题分工、智能分配或手动派单。"],
     "anchors": [
       { "label": "共享契约", "path": "studio/packages/protocol/src/team-board.ts", "anchor": "export interface GorillaBoardReference" },
       { "label": "猩球机器人钥匙与接口适配", "path": "studio/packages/host/src/features/gorilla/board.ts", "anchor": "export class GorillaTeamBoard" },
@@ -27,7 +27,7 @@
       { "label": "接单提问与验收人评论续工", "path": "studio/packages/host/src/features/teamtasks/plane-bot-questions.ts", "anchor": "export class PlaneBotQuestions" },
       { "label": "团队看板共用轮询（提问等回复、自动接单）", "path": "studio/packages/host/src/features/teamtasks/team-board-poller.ts", "anchor": "export class TeamBoardPoller" },
       { "label": "Studio 自动接单与派单前复核", "path": "studio/packages/host/src/features/teamtasks/plane-bot-auto-intake.ts", "anchor": "export class PlaneBotAutoIntake" },
-      { "label": "接单中心配置与旧规则兼容", "path": "studio/packages/host/src/features/teamtasks/intake-center.ts", "anchor": "export function intakeCenter" },
+      { "label": "Studio 接单范围、内部分配与旧规则迁移", "path": "studio/packages/host/src/features/teamtasks/intake-center.ts", "anchor": "export function intakeCenter" },
       { "label": "智能分配推荐主控", "path": "studio/packages/host/src/features/teamtasks/intake-recommend.ts", "anchor": "export async function recommendLead" },
       { "label": "团队任务下的自动接单设置", "path": "studio/packages/ui/src/platforms/gorilla/IntakeSettings.tsx", "anchor": "export function IntakeSettings" },
       { "label": "猩球提问 @ 验收人与回复识别", "path": "studio/packages/host/src/features/gorilla/board.ts", "anchor": "export function gorillaQuestionReply" },

@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { isCommon, parseRemoteProfileId, supportsIsolatedReply, supportsLeadRuntime, type BotInput, type IntakeCenter, type IntakeCenterView } from "@amo-studio/protocol";
+import { createHash, randomUUID } from "node:crypto";
+import { manualAssignment, isCommon, parseRemoteProfileId, supportsIsolatedReply, supportsLeadRuntime, type BotInput, type IntakeCenter, type IntakeCenterView } from "@amo-studio/protocol";
 import { z } from "zod";
 import type { FeatureHost } from "../../core/feature.js";
 import { HostError } from "../../core/shared.js";
@@ -9,88 +9,134 @@ import { botsEnabled } from "../bots/data.js";
 const INTAKE_CENTER_KEY = "team-board:intake-center";
 const id = z.string().trim().min(1).max(128);
 const filters = { projectIds: z.array(z.string()), requesters: z.array(z.string()) };
-const schema = z.object({
+const conditions = z.object({
+  enabled: z.boolean(), ...filters, keywords: z.array(z.string()), startBranch: z.string().optional(), allowCardBranch: z.boolean().optional(),
+}).strict();
+const optionalId = z.string().trim().max(128);
+const legacySchema = z.object({
   enabled: z.boolean(),
-  rules: z.array(z.object({ botId: id, conditions: z.object({
-    enabled: z.boolean(), ...filters, keywords: z.array(z.string()), startBranch: z.string().optional(), allowCardBranch: z.boolean().optional(),
-  }).strict() }).strict()),
-  dispatch: z.object({
-    enabled: z.boolean(), dispatcherBotId: z.string().trim().max(128), ...filters, candidateBotIds: z.array(id),
-  }).strict(),
+  rules: z.array(z.object({ botId: id, conditions }).strict()),
+  dispatch: z.object({ enabled: z.boolean(), dispatcherBotId: optionalId, ...filters, candidateBotIds: z.array(id) }).strict(),
+}).strict();
+const schema = z.object({
+  version: z.literal(2), enabled: z.boolean(),
+  scopes: z.array(z.object({ id, workspaceId: optionalId, conditions }).strict()),
+  assignments: z.array(z.object({
+    scopeId: id, routes: z.array(z.object({ keywords: z.array(z.string()), botId: id }).strict()),
+    fallback: z.enum(["fixed", "manual", "smart"]), botId: optionalId, dispatcherBotId: optionalId, candidateBotIds: z.array(id),
+  }).strict()),
 }).strict();
 
 function readSettings(value: unknown): IntakeCenter {
   const parsed = schema.safeParse(value);
-  if (!parsed.success) throw new HostError("bad_request", "接单设置格式无效，请重新加载后再保存。");
-  const { enabled, rules, dispatch } = parsed.data;
-  if (new Set(rules.map((rule) => rule.botId)).size !== rules.length) throw new HostError("bad_request", "每个主控只能设置一条自动接单规则。");
-  const { projectIds, requesters } = autoIntakeRules({ ...dispatch, keywords: [] }).autoIntake!;
-  const candidateBotIds = [...new Set(dispatch.candidateBotIds)];
-  if (dispatch.enabled && (!dispatch.dispatcherBotId || !projectIds.length || !candidateBotIds.length)) {
-    throw new HostError("bad_request", "智能分配需要指定调度机器人、猩球项目和候选主控。");
+  if (!parsed.success) throw new HostError("bad_request", "请检查接单范围和内部分配设置。");
+  const next = parsed.data;
+  const ids = new Set(next.scopes.map((scope) => scope.id));
+  if (ids.size !== next.scopes.length || new Set(next.assignments.map((a) => a.scopeId)).size !== next.assignments.length ||
+      next.assignments.some((a) => !ids.has(a.scopeId))) throw new HostError("bad_request", "接单范围重复或不存在。");
+  for (const scope of next.scopes) {
+    scope.conditions = autoIntakeRules(scope.conditions).autoIntake!;
+    if (scope.conditions.enabled && !scope.workspaceId) throw new HostError("bad_request", "请为接单范围选择本地项目。");
   }
-  return {
-    enabled, rules: rules.map(({ botId, conditions }) => ({ botId, conditions: autoIntakeRules(conditions).autoIntake! })),
-    dispatch: { ...dispatch, projectIds, requesters, candidateBotIds },
-  };
+  for (const a of next.assignments) {
+    for (const route of a.routes) {
+      route.keywords = autoIntakeRules({ enabled: true, keywords: route.keywords, projectIds: [], requesters: [] }).autoIntake!.keywords;
+      if (!route.keywords.length) throw new HostError("bad_request", "请填写分配关键词或删除空的分配规则。");
+    }
+    a.candidateBotIds = [...new Set(a.candidateBotIds)];
+    if (a.fallback === "fixed" && !a.botId) throw new HostError("bad_request", "请选择固定主控。");
+    if (a.fallback === "smart" && (!a.dispatcherBotId || !a.candidateBotIds.length)) throw new HostError("bad_request", "请选择调度机器人和候选主控。");
+  }
+  return next;
 }
 
-type Member = IntakeCenterView["bots"][number];
+type Host = FeatureHost<"bots">;
+const empty = (): IntakeCenter => ({ version: 2, enabled: false, scopes: [], assignments: [] });
+function members(host: Host) {
+  const rows = host.store.db.prepare("SELECT id, data FROM studio_bots WHERE json_extract(data, '$.deletedAt') IS NULL ORDER BY rowid").all() as { id: string; data: string }[];
+  return rows.map(({ id, data }) => ({ id, bot: JSON.parse(data) as BotInput }));
+}
 
-export function intakeCenter(host: FeatureHost<"bots">): Omit<IntakeCenterView, "lastCheck"> {
+function usable(host: Host, workspaceId: string) {
+  const workspace = workspaceId && host.store.getWorkspace(workspaceId);
+  return workspace && !workspace.archivedAt && !isCommon(workspace) ? workspace : undefined;
+}
+
+// Freeze each old default project once. Later edits of a Bot (or its deletion) must never move a checkout or widen intake.
+export function migrateIntake(host: Host): void {
   const { store } = host;
-  // The previous order was SQLite insertion order. The Bots list is sorted by name and reads unrelated Bot files.
-  const rows = store.db.prepare("SELECT id, data FROM studio_bots WHERE json_extract(data, '$.deletedAt') IS NULL ORDER BY rowid").all() as { id: string; data: string }[];
-  const legacy: IntakeCenter["rules"] = [];
-  const available = botsEnabled(store);
   const stored = store.getKv(INTAKE_CENTER_KEY);
-  const identities: unknown[] = [];
-  const bots = rows.map(({ id, data }): Member => {
-    const bot = JSON.parse(data) as BotInput;
-    if (!stored && bot.preferences?.autoIntake) legacy.push({ botId: id, conditions: bot.preferences.autoIntake });
-    const workspace = bot.workspaceId && store.getWorkspace(bot.workspaceId);
+  const raw = stored && JSON.parse(stored.value);
+  if (raw?.version === 2) return;
+  const bots = members(host);
+  const old = stored ? legacySchema.parse(raw) : undefined;
+  const next = empty();
+  for (const { id, bot } of bots) {
+    const previous = old ? old.rules.find((r) => r.botId === id)?.conditions : bot.preferences?.autoIntake;
+    if (!previous) continue;
+    const scopeId = randomUUID();
+    const workspaceId = bot.workspaceId ?? "";
+    const enabled = previous.enabled && !!usable(host, workspaceId) && bot.enabled && bot.preferences?.allowPlaneIntake !== false;
+    next.scopes.push({ id: scopeId, workspaceId, conditions: { ...previous, enabled } });
+    next.assignments.push({ ...manualAssignment(scopeId), fallback: "fixed", botId: id });
+  }
+  const ai = old?.dispatch;
+  if (ai?.enabled && ai.projectIds.length && ai.dispatcherBotId && ai.candidateBotIds.length) {
+    const scopeId = randomUUID();
+    const workspaces = new Set(ai.candidateBotIds.map((id) => bots.find((entry) => entry.id === id)?.bot.workspaceId));
+    // A legacy AI pool spanning several repositories has no unique Studio mapping. Keep it disabled for explicit setup.
+    const workspaceId = workspaces.size === 1 ? [...workspaces][0] ?? "" : "";
+    next.scopes.push({ id: scopeId, workspaceId, conditions: { enabled: !!usable(host, workspaceId), projectIds: ai.projectIds, keywords: [], requesters: ai.requesters } });
+    next.assignments.push({ ...manualAssignment(scopeId), fallback: "smart", dispatcherBotId: ai.dispatcherBotId, candidateBotIds: ai.candidateBotIds });
+  }
+  next.enabled = old?.enabled ?? next.scopes.some((scope) => scope.conditions.enabled);
+  store.setKv(INTAKE_CENTER_KEY, JSON.stringify(readSettings(next)));
+}
+
+export function intakeCenter(host: Host): Omit<IntakeCenterView, "lastCheck" | "pending"> {
+  const available = botsEnabled(host.store);
+  const stored = host.store.getKv(INTAKE_CENTER_KEY);
+  let settings = empty(), warning: string | undefined;
+  if (stored) {
+    try { settings = readSettings(JSON.parse(stored.value)); }
+    catch { warning = "本机接单设置损坏，已暂停自动接单。重新保存会替换损坏的设置。"; }
+  }
+  const roster = members(host);
+  const bots = roster.map(({ id, bot }) => {
     const profile = host.profiles.find((p) => p.id === bot.profileId);
     const active = available && bot.enabled && !!profile && !profile.unavailable && !parseRemoteProfileId(profile.id);
     const canDispatch = !!(active && !profile.hidden && supportsIsolatedReply(profile.runtime) && host.runtime.replyOnly);
     const blocked = !available ? "本机 Bots 已停用" : !bot.enabled ? "已暂停接收消息"
       : bot.preferences?.allowPlaneIntake === false ? "已关闭接收猩球工单"
-      : !workspace || workspace.archivedAt || isCommon(workspace) ? "需要可用的默认项目"
       : !active || !supportsLeadRuntime(profile.runtime) ? "本机模型不可用" : undefined;
-    identities.push([bot.profileId, bot.model, bot.effort, bot.purpose, workspace && workspace.path]);
-    return { id, name: bot.name, workspaceId: bot.workspaceId, blocked, canDispatch };
+    return { id, name: bot.name, blocked, canDispatch };
   });
-  // Until the first explicit save, use the old rules in place. Once saved, Bot edits can never re-enable a retired rule.
-  let settings: IntakeCenter = {
-    enabled: legacy.some(({ conditions }) => conditions.enabled), rules: legacy,
-    dispatch: { enabled: false, dispatcherBotId: "", projectIds: [], requesters: [], candidateBotIds: [] },
-  };
-  // A damaged local setting must not block Host startup or make the retired per-Bot rules active again.
-  let warning: string | undefined;
-  if (stored) {
-    try { settings = readSettings(JSON.parse(stored.value)); }
-    catch { warning = "本机接单设置损坏，已暂停自动接单。重新保存会替换损坏的设置。"; }
-  }
-  const revision = createHash("sha256").update(JSON.stringify([settings, bots, identities, warning && stored?.value])).digest("hex");
+  const paths = settings.scopes.map(({ workspaceId }) => usable(host, workspaceId)?.path);
+  if (paths.some((path, i) => !path && settings.scopes[i]!.conditions.enabled)) warning = "部分接单范围的本地项目已不可用，请重新选择。";
+  else if (settings.scopes.some((s) => !s.workspaceId)) warning = "部分旧规则没有唯一的本地项目，已停用这些范围。请先选择本地项目，再启用对应范围。";
+  const identities = roster.map(({ bot }) => [bot.profileId, bot.model, bot.effort, bot.purpose]);
+  const revision = createHash("sha256").update(JSON.stringify([settings, bots, paths, identities, warning && stored?.value])).digest("hex");
   return { revision, settings, bots, warning };
 }
 
-export function saveIntakeCenter(host: FeatureHost<"bots">, body: unknown): void {
+export function saveIntakeCenter(host: Host, body: unknown): void {
   const request = z.object({ revision: z.string(), settings: z.unknown() }).safeParse(body);
   if (!request.success) throw new HostError("bad_request", "请检查接单设置。");
   const current = intakeCenter(host);
   if (request.data.revision !== current.revision) throw new HostError("conflict", "接单设置或机器人已变化，请重新加载后再保存。");
   const next = readSettings(request.data.settings);
-  const { dispatch } = next;
-  if (next.enabled) {
-    const eligible = (id: string) => current.bots.some((bot) => bot.id === id && !bot.blocked);
-    for (const { botId, conditions } of next.rules) {
-      if (conditions.enabled && !eligible(botId) && !current.settings.rules.some((rule) => rule.botId === botId && rule.conditions.enabled)) {
-        throw new HostError("bad_request", "请为规则选择可接单且有默认项目的主控。");
-      }
+  for (const scope of next.scopes) {
+    if (next.enabled && scope.conditions.enabled && !usable(host, scope.workspaceId)) throw new HostError("bad_request", "请选择可用的本地项目。");
+  }
+  for (const a of next.assignments) {
+    if (current.settings.assignments.some((old) => JSON.stringify(old) === JSON.stringify(a))) continue;
+    const targets = a.routes.map((r) => r.botId);
+    if (a.fallback === "fixed") targets.push(a.botId);
+    if (a.fallback === "smart") {
+      if (!current.bots.some((b) => b.id === a.dispatcherBotId && b.canDispatch)) throw new HostError("bad_request", "请重新选择可用的调度机器人。");
+      targets.push(...a.candidateBotIds);
     }
-    if (dispatch.enabled && (!current.bots.some((bot) => bot.id === dispatch.dispatcherBotId && bot.canDispatch) || !dispatch.candidateBotIds.every(eligible))) {
-      throw new HostError("bad_request", "请重新选择可用的调度机器人和候选主控。");
-    }
+    if (targets.some((id) => !current.bots.some((b) => b.id === id && !b.blocked))) throw new HostError("bad_request", "请重新选择可用的主控。");
   }
   host.store.setKv(INTAKE_CENTER_KEY, JSON.stringify(next));
 }

@@ -166,23 +166,39 @@ export interface GorillaRobotStatus {
   error: string;
 }
 
+/** Studio decides what enters the inbox and which checkout to use before consulting any Bot. */
+export interface IntakeScope {
+  id: string;
+  workspaceId: string;
+  conditions: BotAutoIntake;
+}
+
+export interface IntakeAssignment {
+  scopeId: string;
+  routes: { keywords: string[]; botId: string }[];
+  fallback: "manual" | "fixed" | "smart";
+  botId: string;
+  dispatcherBotId: string;
+  candidateBotIds: string[];
+}
+
 export interface IntakeCenter {
+  version: 2;
   enabled: boolean;
-  rules: { botId: string; conditions: BotAutoIntake }[];
-  dispatch: {
-    enabled: boolean;
-    dispatcherBotId: string;
-    projectIds: string[];
-    requesters: string[];
-    candidateBotIds: string[];
-  };
+  scopes: IntakeScope[];
+  assignments: IntakeAssignment[];
+}
+
+export function manualAssignment(scopeId: string): IntakeAssignment {
+  return { scopeId, routes: [], fallback: "manual", botId: "", dispatcherBotId: "", candidateBotIds: [] };
 }
 
 export interface IntakeCenterView {
   revision: string;
   settings: IntakeCenter;
   warning?: string;
-  bots: { id: string; name: string; workspaceId: string | null; blocked?: string; canDispatch: boolean }[];
+  pending: { id: string; scopeId: string; key: string; title: string; reason: string }[];
+  bots: { id: string; name: string; blocked?: string; canDispatch: boolean }[];
   lastCheck: { checkedAt: number; message?: string; eventAt?: number } | null;
 }
 
@@ -215,6 +231,7 @@ export interface TeamBoardHostRoutes {
   "POST /api/team-board/gorilla/cards/:id/bot/approve": { req: PlaneBotApproval; res: PlaneBotJob };
   "POST /api/team-board/gorilla/cards/:id/bot/decline": { req: PlaneBotDecision; res: PlaneBotJob };
   "GET /api/team-board/intake-center": { req: void; res: IntakeCenterView };
+  "POST /api/team-board/intake-center/assign": { req: { revision: string; id: string; botId: string }; res: IntakeCenterView };
   "PUT /api/team-board/intake-center": { req: Pick<IntakeCenterView, "revision" | "settings">; res: IntakeCenterView };
   "GET /api/team-board/bots/:id/auto-intake": { req: void; res: { checkedAt: number; message?: string; eventAt?: number } | null };
   "GET /api/team-board/bots/:id/jobs": { req: void; res: PlaneBotJob[] };

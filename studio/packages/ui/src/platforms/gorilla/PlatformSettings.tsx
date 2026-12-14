@@ -37,15 +37,15 @@ export function GorillaPlatformSettings({ link, teamTasksEnabled, target, onConn
         <div hidden={section !== "board"} role="region" aria-label="团队任务设置">
           <nav className="gorilla-chat-tabs gorilla-board-tabs" aria-label="团队任务功能">
             <button type="button" aria-pressed={boardPage === "connection"} onClick={() => setBoardPage("connection")}>看板与连接</button>
-            <button type="button" aria-pressed={boardPage === "rules"} onClick={() => setBoardPage("rules")}>自动接单规则</button>
-            <button type="button" aria-pressed={boardPage === "dispatch"} onClick={() => setBoardPage("dispatch")}>智能分配</button>
+            <button type="button" aria-pressed={boardPage === "rules"} onClick={() => setBoardPage("rules")}>Studio 接单</button>
+            <button type="button" aria-pressed={boardPage === "dispatch"} onClick={() => setBoardPage("dispatch")}>内部分配</button>
           </nav>
           <div hidden={boardPage !== "connection"}>
             <BoardSettings link={link} enabled={teamTasksEnabled} pendingCard={target?.pendingCard} onConnected={onConnected} onStatus={setBoard} />
           </div>
           <div hidden={boardPage === "connection"}>
-            <IntakeSettings active={section === "board" && boardPage !== "connection"} smart={boardPage === "dispatch"} link={link} board={board}
-              teamTasksEnabled={teamTasksEnabled} initialBotId={target?.section === "board" ? target.botId : undefined} workspaces={workspaces} />
+            <IntakeSettings active={section === "board" && boardPage !== "connection"} internal={boardPage === "dispatch"} link={link} board={board}
+              teamTasksEnabled={teamTasksEnabled} onPage={setBoardPage} workspaces={workspaces} />
           </div>
         </div>
         <div hidden={section !== "chat"}>

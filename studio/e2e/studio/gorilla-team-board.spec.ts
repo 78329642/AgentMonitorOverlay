@@ -72,8 +72,8 @@ test("猩球平台页集中显示团队任务开关、看板钥匙与聊天配�
     const nav = settings.getByRole("navigation", { name: "猩球办公平台功能" });
     await expect(nav.getByRole("button")).toHaveCount(2);
     await expect(dialog.getByRole("button", { name: "看板与连接" })).toHaveAttribute("aria-pressed", "true");
-    await expect(dialog.getByRole("button", { name: "自动接单规则" })).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "智能分配" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Studio 接单" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "内部分配" })).toBeVisible();
     const chatTab = nav.getByRole("button", { name: /机器人聊天/ });
     await expect(chatTab).toBeVisible();
     await expect.poll(async () => (await nav.boundingBox())!.x < (await dialog.boundingBox())!.x).toBe(true);

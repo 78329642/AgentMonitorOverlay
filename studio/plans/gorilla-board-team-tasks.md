@@ -23,7 +23,7 @@
 - 同一张卡一次只在原单上问一个问题，前一个答完才发下一个；否则第二个问题的评论会截断第一个问题的回复范围。
 - 发评论前，在最后一次读卡之后再确认一次提问还有效、Host 没停，避免提问已被回答时还发出评论。Host 关闭时第一步就停轮询。
 - 旧 Plane 原单的提问通道已随历史 Plane 接入一起删除（2026-12-09 用户确认不保留）。
-- 定时读卡片用共用的 `TeamBoardPoller`（`packages/host/src/features/teamtasks/team-board-poller.ts`），避免重入，Host 停止时退出。一轮还在跑时，定时器跳过本次检查，提问和配置变更可触发补跑。2026-12-14 用户确定让 Studio 作为一个团队统一接单。「团队任务」统一管理看板与连接、自动接单规则和智能分配。先匹配规则，未命中时可选智能分配，见 [自动接单](studio-bots.md#自动接单)。
+- 定时读卡片用共用的 `TeamBoardPoller`（`packages/host/src/features/teamtasks/team-board-poller.ts`），避免重入，Host 停止时退出。一轮还在跑时，定时器跳过本次检查，提问和配置变更可触发补跑。2026-12-14 用户确定让 Studio 作为一个团队统一接单。「团队任务」统一管理看板与连接、Studio 接单和内部分配。先由 Studio 确定接单范围、本地项目和分支，再分配主控，见 [自动接单](studio-bots.md#自动接单)。
 - 2026-12-09 只读核对过真实接口：`get_task` 返回 `card.requester { id, name }`、`card.createdBy { id, kind, name }`，评论的 `author { id, kind, name }` 和 `createdAt`（ISO 字符串）；`POST tasks/{id}/comments` 接受 `{ text, mentions: [id] }`。 [猩球办公接入说明](https://workbench.dxx.cn/ai/api/board/files/BOARD.md)
 
 ## 猩球办公已开放的能力

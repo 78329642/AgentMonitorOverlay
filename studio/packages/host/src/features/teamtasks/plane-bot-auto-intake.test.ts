@@ -3,13 +3,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { DEFAULT_BOT_PREFERENCES, gorillaBoardSource, type BotAutoIntake, type ModelProfile } from "@amo-studio/protocol";
+import { DEFAULT_BOT_PREFERENCES, gorillaBoardSource, manualAssignment, type IntakeCenter, type BotAutoIntake, type ModelProfile } from "@amo-studio/protocol";
 import { removeTempDir, startFakeAppServer } from "@amo-studio/testkit";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
 import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
 import { HostService } from "../../service.js";
 import { Store } from "../../store/store.js";
 import { GORILLA_BOARD_CREDENTIAL } from "../gorilla/board.js";
+import { migrateIntake } from "./intake-center.js";
 import * as recommendation from "./intake-recommend.js";
 import { AUTO_INTAKE_RECHECK_MS, autoIntakeMatches, intakeBranch } from "./plane-bot-auto-intake.js";
 
@@ -109,11 +110,16 @@ async function setup() {
   const poke = vi.spyOn(host.teamTasks.poller, "poke").mockResolvedValue();
   const save = (name: string, autoIntake?: BotAutoIntake, workspaceId: string | null = workspace.id) => host.bots.save({ name, purpose: "接单", memory: "", workspaceId, profileId: "local", enabled: true,
     preferences: { ...DEFAULT_BOT_PREFERENCES, ...(autoIntake ? { autoIntake } : {}) } });
-  return { host, store, runtime, projectId, robot, cards, calls, workspace, intake, auto, poke, save };
+  const migrate = () => {
+    store.deleteKv("team-board:intake-center");
+    migrateIntake(host);
+    host.publish({ type: "bots.changed" });
+  };
+  return { host, store, runtime, projectId, robot, cards, calls, workspace, intake, auto, poke, save, migrate };
 }
 
 it("takes matching Gorilla cards once, in Bot creation order, and rereads a skipped card only after the recheck window", async () => {
-  const { host, cards, calls, workspace, intake, auto, poke, save } = await setup();
+  const { host, cards, calls, workspace, intake, auto, poke, save, migrate } = await setup();
   // Without enabled rules the pass reads nothing from Gorilla.
   save("没有规则");
   calls.length = 0;
@@ -131,6 +137,7 @@ it("takes matching Gorilla cards once, in Bot creation order, and rereads a skip
   // Creation order decides, not the name: the older Bot "后建的 Bot" now only takes release notes.
   host.bots.save({ changes: { preferences: { ...second.preferences!, autoIntake: rules({ keywords: [" 发布 ", "发布"] }) } }, expectedFiles: {} }, second.id);
   expect(host.bots.list().find((bot) => bot.id === second.id)?.preferences?.autoIntake?.keywords).toEqual(["发布"]);
+  migrate();
   expect(poke).toHaveBeenCalled();
 
   const now = Date.now();
@@ -162,20 +169,23 @@ it("takes matching Gorilla cards once, in Bot creation order, and rereads a skip
   expect(intake).toHaveBeenCalledTimes(2);
   expect(calls.filter((call) => /^GET tasks\/cd_/u.test(call))).toEqual(["GET tasks/cd_searchjump"]);
   const missing = save("未找到分支", rules({ startBranch: "missing" }));
+  migrate();
   await auto.check(now + AUTO_INTAKE_RECHECK_MS + 2000);
   expect(auto.status(missing.id)?.message).toMatch(/#2 未接单.*missing.*不存在/);
   expect(calls).not.toContain("POST tasks/cd_searchjump/claim");
 });
 
 it("adopts the previous order, pauses all automatic work, and never reimports old Bot rules after a center save", async () => {
-  const { calls, auto, save, intake } = await setup();
+  const { calls, auto, save, intake, migrate, workspace, host } = await setup();
   const old = save("旧规则", rules({ keywords: ["发布"], allowCardBranch: true, startBranch: "release/demo" }));
+  migrate();
   const first = auto.view();
-  expect(first.settings).toMatchObject({ enabled: true, rules: [{ botId: old.id, conditions: old.preferences?.autoIntake }], dispatch: { enabled: false } });
+  expect(first.settings).toMatchObject({ enabled: true, scopes: [{ workspaceId: workspace.id, conditions: old.preferences?.autoIntake }], assignments: [{ botId: old.id, fallback: "fixed" }] });
   const paused = auto.save({ revision: first.revision, settings: { ...first.settings, enabled: false } });
-  expect(paused.settings.rules).toEqual(first.settings.rules);
+  expect(paused.settings.scopes).toEqual(first.settings.scopes);
   expect(() => auto.save(first)).toThrow(/已变化/);
   save("后来的 Bot", rules({}));
+  host.bots.save({ changes: { workspaceId: null }, expectedFiles: {} }, old.id);
   calls.length = 0;
   await auto.check();
   expect(calls).toEqual([]);
@@ -195,7 +205,7 @@ it("keeps intake off when saved center data cannot be read, even if a legacy Bot
   const view = auto.view();
   expect(view.warning).toContain("已暂停");
   expect(view.settings.enabled).toBe(false);
-  expect(view.settings.rules).toEqual([]);
+  expect(view.settings.scopes).toEqual([]);
   calls.length = 0;
   await auto.check();
   expect(calls).toEqual([]);
@@ -207,45 +217,113 @@ async function smartSetup() {
   const { save, auto, projectId, runtime } = fixture;
   const dispatcher = save("调度", undefined, null);
   const lead = save("修复", rules({ keywords: ["发布"], allowCardBranch: true }));
-  const fallback = save("搜索");
-  const dispatch = { enabled: true, dispatcherBotId: dispatcher.id, projectIds: [projectId], requesters: ["其他同事"], candidateBotIds: [fallback.id] };
+  const fallback = save("搜索", undefined, null);
   const current = auto.view();
-  const settings = { ...current.settings, dispatch };
+  const settings: IntakeCenter = {
+    version: 2, enabled: true, scopes: [{ id: "work", workspaceId: fixture.workspace.id, conditions: rules({ projectIds: [projectId], requesters: ["其他同事"], startBranch: "release/demo" }) }],
+    assignments: [{ ...manualAssignment("work"), fallback: "smart", dispatcherBotId: dispatcher.id, candidateBotIds: [fallback.id], routes: [{ keywords: ["发布"], botId: lead.id }] }],
+  };
   const reply = vi.spyOn(runtime, "replyOnly");
   return { ...fixture, dispatcher, lead, fallback, settings, current, reply };
 }
 
-it("runs rules before the isolated dispatcher and limits the fallback by project, reviewer and candidate", async () => {
+it("applies Studio admission before both keyword and smart routing, preserving the same project and branch", async () => {
   const { current, settings, auto, lead, fallback, intake, reply, calls, workspace } = await smartSetup();
-  const update = (change: Partial<typeof settings.dispatch>) => auto.save({
-    revision: current.revision, settings: { ...settings, dispatch: { ...settings.dispatch, ...change } },
+  const update = (change: Partial<IntakeCenter["assignments"][number]>) => auto.save({
+    revision: current.revision, settings: { ...settings, assignments: [{ ...settings.assignments[0]!, ...change }] },
   });
-  expect(() => update({ projectIds: [] })).toThrow(/指定/);
-  expect(() => update({ projectIds: ["bad"] })).toThrow(/项目格式/);
   expect(() => update({ dispatcherBotId: "deleted" })).toThrow(/重新选择/);
-  expect(() => update({ candidateBotIds: [] })).toThrow(/指定/);
+  expect(() => update({ candidateBotIds: [] })).toThrow(/请选择/);
   expect(() => update({ candidateBotIds: ["unknown"] })).toThrow(/重新选择/);
-  update({ requesters: [] });
+  expect(() => update({ routes: [{ botId: lead.id, keywords: [] }] })).toThrow(/关键词/);
+  const changeScope = (change: Partial<BotAutoIntake>) => auto.save({ revision: auto.view().revision,
+    settings: { ...settings, scopes: [{ ...settings.scopes[0]!, conditions: { ...settings.scopes[0]!.conditions, ...change } }] } });
+  expect(() => changeScope({ projectIds: ["bad"] })).toThrow(/项目格式/);
+  changeScope({ projectIds: ["pj_unlisted"] });
+  await auto.check();
+  changeScope({ keywords: ["完全不同的标题"] });
+  await auto.check();
+  expect(intake).not.toHaveBeenCalled();
+  expect(reply).not.toHaveBeenCalled();
+  changeScope({ requesters: [], keywords: ["发布"] });
   await auto.check();
   expect(intake.mock.calls[0]?.[1]).toMatchObject({ botId: lead.id, startBranch: "release/demo" });
   expect(reply).not.toHaveBeenCalled();
-  auto.save({ revision: auto.view().revision, settings: { ...settings, dispatch: { ...settings.dispatch, projectIds: ["pj_unlisted"] } } });
-  await auto.check();
-  expect(reply).not.toHaveBeenCalled();
-  auto.save({ revision: auto.view().revision, settings });
+  changeScope({});
   await auto.check();
   await vi.waitFor(() => expect(auto.status(fallback.id)?.message).toContain("智能分配"), { timeout: 10000 });
   expect(JSON.parse(reply.mock.calls[0]![0].text)).toEqual({ title: "修复搜索跳动", candidates: [{ id: fallback.id, name: fallback.name, purpose: "接单" }] });
-  expect(intake.mock.calls[1]?.[1]).toMatchObject({ botId: fallback.id, startBranch: undefined, workspaceId: workspace.id });
+  expect(intake.mock.calls[1]?.[1]).toMatchObject({ botId: fallback.id, startBranch: "release/demo", workspaceId: workspace.id });
   await auto.check();
   expect(reply).toHaveBeenCalledTimes(1);
   expect(intake).toHaveBeenCalledTimes(2);
   expect(calls.filter((call) => call.endsWith("/claim"))).toEqual(["POST tasks/cd_releasenote/claim", "POST tasks/cd_searchjump/claim"]);
 });
 
+it("admits a matching card before any Bot exists and checks for reassignment before manual dispatch", async () => {
+  const { auto, workspace, save, intake, cards, calls, projectId } = await setup();
+  const settings: IntakeCenter = { version: 2, enabled: true, scopes: [{ id: "ui", workspaceId: workspace.id, conditions: rules({ projectIds: [projectId], keywords: ["按钮"] }) }], assignments: [] };
+  auto.save({ revision: auto.view().revision, settings });
+  await auto.check();
+  expect(auto.view().pending.map((entry) => entry.key)).toEqual(["#3"]);
+  expect(intake).not.toHaveBeenCalled();
+  const bot = save("临时主控", undefined, null);
+  await auto.check();
+  const { revision, pending } = auto.view();
+  cards[2]!.role = "doing";
+  await expect(auto.assign({ revision, botId: bot.id, id: pending[0]!.id })).rejects.toThrow(/已变更/);
+  expect(auto.view().pending).toEqual([]);
+  expect(calls.filter((call) => call.endsWith("/claim"))).toEqual([]);
+});
+
+it("applies Studio priority then internal priority, independently of Bot creation order and defaults", async () => {
+  const { settings, current, lead, fallback, auto, intake, workspace, reply } = await smartSetup();
+  const conditions = rules({ keywords: ["发布"], startBranch: "release/demo" });
+  const work = { id: "work", conditions, workspaceId: workspace.id };
+  const routes = [{ keywords: ["说明"], botId: fallback.id }, { keywords: ["发布"], botId: lead.id }];
+  auto.save({ revision: current.revision, settings: { ...settings,
+    scopes: [work, { ...work, id: "other", conditions: rules({ keywords: ["发布"], startBranch: "missing" }) }],
+    assignments: [{ ...settings.assignments[0]!, routes }, { ...manualAssignment("other"), fallback: "fixed", botId: lead.id }],
+  } });
+  await auto.check();
+  expect(intake.mock.calls[0]?.[1]).toMatchObject({ botId: fallback.id, workspaceId: workspace.id, startBranch: "release/demo" });
+  expect(reply).not.toHaveBeenCalled();
+});
+
+it("keeps an inconclusive recommendation for manual assignment without re-sending an unchanged title", async () => {
+  const { settings, current, auto, reply, intake, lead, workspace } = await smartSetup();
+  reply.mockResolvedValue('{"leadBotId":null}');
+  auto.save({ revision: current.revision, settings });
+  const now = Date.now();
+  await auto.check(now);
+  await vi.waitFor(() => expect(auto.view().pending).toHaveLength(1));
+  await auto.check(now + AUTO_INTAKE_RECHECK_MS + 1);
+  expect(reply).toHaveBeenCalledTimes(1);
+  const { revision, pending } = auto.view();
+  await auto.assign({ id: pending[0]!.id, botId: lead.id, revision });
+  expect(intake.mock.calls[0]?.[1]).toMatchObject({ botId: lead.id, workspaceId: workspace.id, startBranch: "release/demo" });
+});
+
+it("migrates saved v1 rules in creation order and freezes their project even after the Bot changes", async () => {
+  const { store, auto, save, workspace, host, projectId, intake } = await setup();
+  const a = save("甲"), b = save("乙");
+  store.setKv("team-board:intake-center", JSON.stringify({ enabled: true,
+    rules: [{ botId: b.id, conditions: rules({}) }, { botId: a.id, conditions: rules({ keywords: ["发布"], startBranch: "release/demo" }) }],
+    dispatch: { enabled: true, dispatcherBotId: a.id, projectIds: [projectId], candidateBotIds: [a.id, b.id], requesters: ["其他同事"] } }));
+  migrateIntake(host);
+  const before = auto.view().settings;
+  expect(before.assignments.map((a) => a.fallback)).toEqual(["fixed", "fixed", "smart"]);
+  expect(before.scopes[0]).toMatchObject({ workspaceId: workspace.id, conditions: { keywords: ["发布"] } });
+  host.bots.save({ changes: { workspaceId: null }, expectedFiles: {} }, a.id);
+  migrateIntake(host);
+  expect(auto.view().settings).toEqual(before);
+  await auto.check();
+  expect(intake.mock.calls[0]?.[1]).toMatchObject({ botId: a.id, workspaceId: workspace.id, startBranch: "release/demo" });
+});
+
 it.each(["pause", "edit", "manual", "changed card", "disable bot", "stop"])("drops an outstanding recommendation after %s", async (scenario) => {
   const { current, settings, auto, fallback, lead, host, cards, calls, intake, robot, workspace, projectId, store } = await smartSetup();
-  const saved = auto.save({ revision: current.revision, settings: { ...settings, rules: [] } });
+  const saved = auto.save({ revision: current.revision, settings });
   let resolve!: (lead: string) => void;
   const pending = new Promise<string>((done) => { resolve = done; });
   const recommend = vi.spyOn(recommendation, "recommendLead").mockReturnValue(pending);
@@ -259,7 +337,7 @@ it.each(["pause", "edit", "manual", "changed card", "disable bot", "stop"])("dro
     expect(recommend.mock.calls[0]?.[4]?.aborted).toBe(true);
     auto.save({ revision: auto.view().revision, settings: saved.settings });
   }
-  if (scenario === "edit") auto.save({ revision: saved.revision, settings: { ...saved.settings, dispatch: { ...settings.dispatch, requesters: ["其他人"] } } });
+  if (scenario === "edit") auto.save({ revision: saved.revision, settings: { ...settings, scopes: [{ ...settings.scopes[0]!, conditions: rules({ requesters: ["其他人"] }) }] } });
   if (scenario === "disable bot") host.bots.save({ changes: { enabled: false }, expectedFiles: {} }, fallback.id);
   if (scenario === "manual") await host.teamTasks.planeBots.intake(cards[1]!.id, { source: gorillaBoardSource(projectId), viewerId: robot.id, workspaceId: workspace.id, botId: lead.id });
   if (scenario === "changed card") cards[1]!.requester = "别人";
@@ -274,8 +352,9 @@ it.each(["pause", "edit", "manual", "changed card", "disable bot", "stop"])("dro
 });
 
 it("rechecks the master switch after git and the final remote read, before persisting any job", async () => {
-  const { auto, host, save, store, calls } = await setup();
+  const { auto, host, save, store, calls, migrate } = await setup();
   save("主控", rules({}));
+  migrate();
   const { revision, settings } = auto.view();
   const read = host.teamTasks.gorilla.readCardForRobot.bind(host.teamTasks.gorilla);
   const spy = vi.spyOn(host.teamTasks.gorilla, "readCardForRobot").mockImplementation(async (...args) => {

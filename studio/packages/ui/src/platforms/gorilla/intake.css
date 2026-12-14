@@ -16,3 +16,11 @@
 .intake-options input { margin: 0; }
 .intake-warning { margin: 0; padding: 8px 10px; border: 1px solid var(--attention-border); border-radius: 8px; background: var(--attention-bg); color: var(--attention); }
 .intake-center .gorilla-save { position: static; margin-top: 0; padding: 10px 0 0; }
+.intake-divider { border-top: 1px solid var(--settings-divider); padding-top: 12px; }
+.intake-status small, .intake-pending small { display: block; margin-top: 4px; }
+.intake-inbox, .intake-pending { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.intake-pending { border: 1px solid var(--settings-border); border-radius: 8px; padding: 10px; }
+.intake-route { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+.intake-route > .intake-field, .intake-route > .field { flex: 1 1 130px; min-width: 0; }
+.intake-row button { flex: none; }
+.intake-row .gorilla-chat-inline { justify-content: end; }
