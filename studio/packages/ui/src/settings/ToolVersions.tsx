@@ -3,7 +3,7 @@ import type { ReleaseCatalog, ReleaseJob, ReleasePreview, ReleaseRequest, Versio
 import { IconArrowUp, IconBranch, IconCheck, IconEnvironment, IconRotateCcw, IconX } from "../chat/icons.js";
 import { readStored, writeStored } from "../lib/stored.js";
 import { CliUpdates, type useCliUpdates } from "./CliUpdates.js";
-import { copyVersionText, ReleaseHistory, ReleaseLog, ReleaseProgress } from "./ReleaseProgress.js";
+import { copyVersionText, ReleaseActions, ReleaseHistory, ReleaseLog, ReleaseProgress } from "./ReleaseProgress.js";
 import { ToolUpdateCard } from "./ToolUpdate.js";
 import "./tool-versions.css";
 
@@ -91,6 +91,7 @@ export function ToolVersionsSection({ cli, active }: { cli: ReturnType<typeof us
 }
 
 const actions = { zip: "确认生成 ZIP", test: "确认公开发布", promote: "确认转为正式版" };
+const nextPatch = (base: string) => base.replace(/\d+$/, (v) => String(Number(v) + 1));
 export function Distribution({ status, refresh, active }: { status: VersionStatus; refresh(): Promise<void>; active: boolean }) {
   const api = window.amo!.versions!;
   const [catalog, setCatalog] = useState<ReleaseCatalog | null>(null);
@@ -98,6 +99,7 @@ export function Distribution({ status, refresh, active }: { status: VersionStatu
   const [id, setId] = useState("studio");
   const [action, setAction] = useState<ReleaseRequest["action"]>("test");
   const [stamp, setStamp] = useState<string | null>(null);
+  const [androidStamp, setAndroidStamp] = useState<string | null>(null);
   const [preview, setPreview] = useState<ReleasePreview | null>(null);
   const [agreed, setAgreed] = useState(false);
   useEffect(() => () => { if (preview) void api.cancel(preview.token).catch(() => undefined); }, [api, preview]);
@@ -125,10 +127,18 @@ export function Distribution({ status, refresh, active }: { status: VersionStatu
   const showingJob = !!job && (job.state === "running" || !editing);
   const running = busy || job?.state === "running";
   const blocked = action !== "zip" && (!catalog?.repository || (action === "test" && !catalog.branch));
-  const published = job?.prerelease?.tool === id ? job.prerelease.version : "";
-  const base = published || tool?.version || "";
-  const version = stamp ?? (action === "promote" ? published : action === "zip" ? tool?.version ?? "" : base.replace(/\d+$/, (v) => String(Number(v) + 1)));
+  const android = catalog?.tools.find((t) => t.id === "android");
+  const canCombine = android && id === "studio" && action !== "zip";
+  const combined = canCombine && androidStamp !== null;
+  function suggested(toolId: string, current: string) {
+    const latest = [job, ...history].find(item => item?.tool === toolId && item.state === "done" && item.action !== "zip" && item.repository === catalog?.repository);
+    if (action === "promote") return latest?.prerelease?.version ?? "";
+    const base = latest && latest.version.localeCompare(current, "en", { numeric: true }) > 0 ? latest.version : current;
+    return action === "zip" ? current : nextPatch(base);
+  }
+  const version = stamp ?? suggested(id, tool?.version ?? "");
   function editJob() {
+    setAndroidStamp(null);
     setEditing(true);
     setError("");
     setFailedCheck(null);
@@ -155,7 +165,7 @@ export function Distribution({ status, refresh, active }: { status: VersionStatu
     setFailedCheck(null);
     const at = Date.now();
     try {
-      const info = await api.prepare({ tool: id, action, version, ...(action === "test" ? { notes } : {}) });
+      const info = await api.prepare({ tool: id, action, version, ...(combined ? { androidVersion: androidStamp } : {}), ...(action === "test" ? { notes } : {}) });
       setPreview(info);
     } catch (err) {
       setError(message(err));
@@ -206,14 +216,14 @@ export function Distribution({ status, refresh, active }: { status: VersionStatu
       </> : catalog && tool ? <>
         <div role="group" aria-label="分发方式" className="release-methods">
           {(["test", "promote", "zip"] as const).map((key) => <button type="button" key={key} disabled={running || (key === "zip" && !tool.portable)}
-            aria-pressed={action === key} onClick={() => { setAction(key); setStamp(null); setError(""); setFailedCheck(null); }}>
+            aria-pressed={action === key} onClick={() => { setAction(key); setStamp(null); setAndroidStamp(null); setError(""); setFailedCheck(null); }}>
             {{ test: "发布测试版", promote: "转为正式版", zip: "本地 ZIP" }[key]}
           </button>)}
         </div>
         <div className="release-fields">
         <label>选择工具<select className="field" disabled={running} value={id} onChange={(e) => {
           const next = catalog.tools.find((t) => t.id === e.target.value)!;
-          setId(next.id); setStamp(null); setNotes(""); setError("");
+          setId(next.id); setStamp(null); setAndroidStamp(null); setNotes(""); setError(""); setFailedCheck(null);
           if (!next.portable && action === "zip") setAction("test");
         }}>
           {catalog.tools.map((t) => <option key={t.id} value={t.id}>{t.name}　{t.version}</option>)}
@@ -221,12 +231,20 @@ export function Distribution({ status, refresh, active }: { status: VersionStatu
         <label>{action === "promote" ? "已发布版本" : "版本号"}<input className="field" placeholder={action === "promote" ? "填写已验收的测试版本号" : "填写版本号，如 1.2.3"} disabled={running} value={version} onChange={(e) => { setStamp(e.target.value.trim()); setError(""); }} /></label>
         </div>
         <span className="settings-hint">当前源码版本 {tool.version}</span>
+        {canCombine && <div className="release-fields">
+          <label className="version-agree">
+            <input type="checkbox" checked={combined} disabled={running} onChange={e => setAndroidStamp(e.target.checked ? suggested("android", android.version) : null)} />
+            {action === "test" ? "同时发布 Android" : "同时将 Android 转为正式版"}
+          </label>
+          {combined && <label>Android 版本号<input className="field" disabled={running} value={androidStamp} placeholder={action === "promote" ? "填写已验收的测试版本号" : "填写版本号"} onChange={e => { setAndroidStamp(e.target.value.trim()); setError(""); }} /></label>}
+        </div>}
         {action === "test" && <label>公开说明<textarea className="field" rows={3} maxLength={4000} value={notes} disabled={running} placeholder="可选，写给下载者看的改动说明" onChange={(e) => setNotes(e.target.value)} /></label>}
         <div className="version-info">
           {action === "zip" ? "打包当前工作区，包含未提交的源码改动。版本号只写入便携包，生成后可直接分享 ZIP。" :
             action === "test" ?
-              `将核对分支提交 ${catalog.commit?.slice(0, 10) ?? ""}，测试通过后上传 ZIP 和校验清单。未提交的改动不会打包。任何人都能下载。请先登录 GitHub CLI。` :
+              `将核对分支提交 ${catalog.commit?.slice(0, 10) ?? ""}，测试通过后上传 ${id === "android" ? "签名 APK" : combined ? "ZIP、签名 APK" : "ZIP"} 和校验清单。未提交的改动不会打包。任何人都能下载。请先登录 GitHub CLI。` :
               "将已验收的预发布版改为正式版。稳定通道使用同一份包，无需重新上传。"}
+          {combined && <div>先发布 Studio，再发布 Android。两次发布分别记录，Android 失败不会撤回 Studio。</div>}
         </div>
         {blocked && <span className="form-error">{!catalog.repository ? "发布需要唯一的 GitHub origin，拉取和推送地址须指向同一仓库。" : "请先检出要发布的分支。"}</span>}
         {action === "test" && (catalog.ahead > 0 && !error || catalog.changes > 0) && <div className="version-warning" role="status">
@@ -236,7 +254,7 @@ export function Distribution({ status, refresh, active }: { status: VersionStatu
         {error && <div role="alert" className="form-error">{error}</div>}
         {error && failedCheck && <ReleaseLog key={failedCheck.id} job={failedCheck} />}
         <div className="version-flex">
-          <button type="button" className="btn-primary" disabled={running || blocked || !version} onClick={() => void prepare()}>{action === "zip" ? "核对便携包" : busy ? "正在核对 GitHub…" : "确认仓库与版本"}</button>
+          <button type="button" className="btn-primary" disabled={running || blocked || !version || (combined && !androidStamp)} onClick={() => void prepare()}>{action === "zip" ? "核对便携包" : busy ? "正在核对 GitHub…" : "确认仓库与版本"}</button>
           {job && <button type="button" className="btn-ghost small" disabled={busy} onClick={() => setEditing(false)}>查看上次结果</button>}
         </div>
       </> : !error && <span className="settings-hint">正在读取工具清单…</span>}
@@ -246,16 +264,13 @@ export function Distribution({ status, refresh, active }: { status: VersionStatu
       {job.steps ? <ReleaseProgress key={job.id} job={job} /> : <><strong>{job.text}</strong>
         <span className="settings-hint">当前桌面外壳仅提供最近输出，完整日志需重新打开新版 Studio 后再发布。</span>
         <pre className="version-notes">{(job as { output?: string }).output}</pre></>}
-      {job.releaseUrl && <div className="version-flex">
-        <button type="button" className="btn-ghost small" onClick={() => void copyVersionText(job.releaseUrl!, "发布链接")}>复制发布链接</button>
-        {job.prerelease && <button type="button" className="btn-primary small" onClick={() => preparePromotion(job.prerelease!)}>准备转为正式版</button>}
-      </div>}
+      <ReleaseActions key={`actions-${job.id}`} job={job} promote={preparePromotion} />
       {job.archive && <div className="version-flex">
         <code>{job.archive}</code>
         <button type="button" className="btn-ghost small" onClick={() => void copyVersionText(job.archive!, "ZIP 路径")}>复制路径</button>
       </div>}
     </section>}
     {historyError && <span className="form-error">{historyError}</span>}
-    <ReleaseHistory jobs={history} />
+    <ReleaseHistory jobs={history} promote={running || !!preview ? undefined : preparePromotion} />
   </>;
 }

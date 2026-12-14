@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const studio = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+export const ANDROID = { name: "AMO Android", description: "AMO Android" };
 export const TOOLS = {
   studio: { name: "AMO Studio", zip: "AMO-Studio", pkg: "app", description: "AMO Studio", packages: ["app", "host", "protocol", "locate", "updates", "traymenu", "ui", "reviewer", "notes"] },
   reviewer: { name: "AMO Reviewer", zip: "AMO-Reviewer", pkg: "reviewer", description: "AMO Reviewer", packages: ["reviewer", "host", "protocol", "locate", "updates", "ui"] },
@@ -18,6 +19,12 @@ export function tool(id) {
 
 /** The tool's version: its package's package.json. */
 export function toolVersion(id, root = studio) {
+  if (id === "android") {
+    const xml = readFileSync(join(root, "android-direct", "AndroidManifest.xml"), "utf8");
+    const version = xml.match(/android:versionName="([^"]+)"/)?.[1];
+    if (!version) throw new Error("AndroidManifest.xml 中缺少 versionName。");
+    return version;
+  }
   return JSON.parse(readFileSync(join(root, "packages", tool(id).pkg, "package.json"), "utf8")).version;
 }
 

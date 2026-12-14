@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { constants, setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
-import { TOOLS, toolVersion, studio } from "./amo-tools.mjs";
+import { ANDROID, TOOLS, toolVersion, studio } from "./amo-tools.mjs";
 import { failedAssertions, testFailureSummary } from "./release-test-report.mjs";
 import { githubPublish } from "./github-release.mjs";
 
@@ -52,6 +52,7 @@ async function tests(cwd, stage) {
 try {
   if (cmd === "status") {
     for (const [id, spec] of Object.entries(TOOLS)) console.log(spec.description, toolVersion(id));
+    console.log(ANDROID.description, toolVersion("android"));
   } else if (cmd === "github" || cmd === "github-promote") {
     if (has("--skip-tests")) throw new Error("GitHub 公开发布不能跳过测试。");
     const [id, version, sha] = rest;

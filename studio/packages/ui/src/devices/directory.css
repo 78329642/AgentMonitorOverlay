@@ -15,6 +15,9 @@
 .rw .hub-title>svg,.rw .hub-entry>svg {color:var(--muted);}
 .rw .hub-glyph {width:43px;height:43px;flex:none;border-radius:14px;display:grid;place-items:center;color:var(--accent);background:var(--wash);}
 .rw .hub-entry .hub-glyph {height:36px;width:36px;border-radius:12px;}
+.rw .hub-glyph[data-kind="bot"] {overflow:hidden;grid-template:100% / 100%;}
+.rw .hub-glyph>img,.rw .hub-glyph>b {width:100%;height:100%;display:grid;place-items:center;color:#172238;object-fit:cover;}
+.rw .hub-tags .hub-glyph {height:24px;width:24px;border-radius:7px;}
 .rw .hub-glyph[data-kind="topic"] {color:var(--warn);background:var(--warn-bg);}
 .rw .hub-glyph[data-kind="bot"],.rw .hub-glyph[data-kind="group"] {color:var(--green);background:color-mix(in srgb,var(--green) 12%,transparent);}
 .rw .hub-count {font-weight:400;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.88em;color:var(--muted);font-variant-numeric:tabular-nums;}

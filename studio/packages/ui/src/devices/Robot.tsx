@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { ArrowUp, Bot, Check, CheckCheck, ChevronRight, CirclePause, FilePlus2, MessageCircle, MessagesSquare, Pause, Pencil, Play, Plus, Send, Users } from "lucide-react";
+import { ArrowUp, Check, CheckCheck, ChevronRight, CirclePause, FilePlus2, MessageCircle, MessagesSquare, Pause, Pencil, Play, Plus, Send, Users } from "lucide-react";
 import type { DirectBotConfig, DirectBotItem, DirectBotPage, DeviceResult } from "@amo-studio/protocol";
 import { ModelPicker } from "./ModelPicker.js";
 import { Bar, Busy, Empty, IconButton, Sheet, Switch } from "./controls.js";
 import { belongs, when, type Card, type Connection } from "./model.js";
-import { Entry, has, MList, SelectComputer, Sessions, useAction, useDetail, type Hub } from "./hub.js";
+import { CardGlyph, Entry, has, MList, SelectComputer, Sessions, useAction, useDetail, type Hub } from "./hub.js";
 
 export function BotEditor({hub,targets,close,card,detail}:{hub:Hub;targets:Connection[];close:()=>void;card?:Card;detail?:DirectBotPage}){
   const [pc,select]=useState(targets[0]?.peer.id);
@@ -99,7 +99,7 @@ export function RobotPage({hub,card}:{hub:Hub;card:Card}){
       {has(c,"configureBots")&&detail?.config&&<IconButton name="机器人设置" icon={Pencil} onClick={()=>settings(true)}/>}
     </Bar>
     <div className="rw-scroll rw-board hub-bot">
-      <div className="hub-profile"><span className="hub-glyph" data-kind="bot"><Bot size={27}/></span>
+      <div className="hub-profile"><CardGlyph row={card} size={27} avatar={b.avatar??detail?.avatar}/>
         <div className="rw-expand"><strong>{card.title}</strong><small>{card.project} · {model||"渠道不可用"}{b.model?" / "+b.model:""}</small></div>
         {has(c,"configureBots")?<button className="rw-link" disabled={busy} onClick={()=>{
           if(confirm((b.enabled?"暂停":"启用")+"「"+b.name+"」？"+(b.enabled?"已执行的任务不会自动停止。":"启用后会按电脑的日程和已有配置运行。")))
@@ -167,7 +167,7 @@ export function GroupPage({hub,card}:{hub:Hub;card:Card}){
       {has(c,"configureBots")&&<IconButton name="编辑群组" icon={Pencil} onClick={()=>edit(true)}/>}
     </Bar>
     <div className="rw-scroll rw-board">
-      <div className="hub-tags">{hub.cards.filter(x=>x.connection.peer.id===c.peer.id&&x.bot&&g.memberIds.includes(x.entityId)).map(b=><button key={b.key} onClick={()=>hub.open(b)}><Bot size={15}/>{b.title}</button>)}</div>
+      <div className="hub-tags">{hub.cards.filter(x=>x.connection.peer.id===c.peer.id&&x.bot&&g.memberIds.includes(x.entityId)).map(b=><button key={b.key} onClick={()=>hub.open(b)}><CardGlyph row={b} size={15}/>{b.title}</button>)}</div>
       {(problem||error)&&<p className="rw-alert">{problem||error}</p>}
       {value?.posts?.length?value.posts.map(p=><section key={p.id} className="hub-item">
         <small>{p.author||"你"} · {when(p.createdAt)}</small><p>{p.text}</p>

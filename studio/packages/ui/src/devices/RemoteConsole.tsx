@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Bot, Layers, Bookmark, ChevronDown, Folder, Inbox, LayoutList, Monitor, Plus, RefreshCw, Search, Settings2, Star, WifiOff, X, MessagesSquare, type LucideIcon } from "lucide-react";
 import type { DevicePeer, DeviceSession } from "@amo-studio/protocol";
-import { cardsFor, when, type Bridge, type Card, type Location } from "./model.js";
+import { cardsFor, when, type AndroidUpdate, type Bridge, type Card, type Location } from "./model.js";
 import { Bar, Busy, Empty, IconButton, State } from "./controls.js";
 import { useDevices } from "./useDevices.js";
 import { Chat } from "./Conversation.js";
 import { Task, NewWork, type Start } from "./Task.js";
-import { Devices, Pair, Preferences } from "./Preferences.js";
+import { Devices, Pair, Preferences, Update } from "./Preferences.js";
 import { Directory, FolderPage, type DirectoryKind } from "./Directory.js";
 import { RobotPage, GroupPage } from "./Robot.js";
-import type { Hub } from "./hub.js";
+import { CardGlyph, type Hub } from "./hub.js";
 import { boardLabels, projectKey } from "./model.js";
 import "./workbench.css";
 import "./directory.css";
@@ -23,6 +23,21 @@ const root:Location={peer:"",task:""};
 export function RemoteConsole({bridge,mobile=false,invite=""}:{bridge:Bridge;mobile?:boolean;invite?:string}) {
   const {devices,connections,prefs,warning,notify,loading,change,resync,refresh,read}=useDevices(bridge);
   const [tab,select]=useState<Tab>("home");
+  const [update,showUpdate]=useState<AndroidUpdate|null>();
+  const manualUpdate=useRef(false);
+  const ready=!!devices;
+  useEffect(()=>{
+    if(!ready||manualUpdate.current||!bridge.checkGithub||!bridge.version)return;
+    let active=true;
+    const current=bridge.version.code;
+    // Startup is best-effort. Only manual checks surface network errors.
+    void bridge.checkGithub(!!prefs.betaUpdates).then(info=>{
+      if(active&&!manualUpdate.current&&info.versionCode&&info.versionCode>current&&info.versionName&&info.sha256&&info.size)
+        showUpdate(info as AndroidUpdate);
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[ready,bridge,prefs.betaUpdates]);
+  const openUpdates=()=>{manualUpdate.current=true;showUpdate(null);};
   const [location,go]=useState<Location>(root);
   const stack=useRef<Location[]>([]);
   const [pairing,pair]=useState(!!invite);
@@ -137,7 +152,7 @@ export function RemoteConsole({bridge,mobile=false,invite=""}:{bridge:Bridge;mob
     }
 
     return <>
-      {tab==="project"||tab==="topic"||tab==="bot"?<Directory key={tab} hub={hub} kind={tab}/>:tab==="settings"?<Preferences bridge={bridge} connections={list} prefs={prefs} change={change} devices={()=>manage(true)} add={()=>pair(true)}/>:
+      {tab==="project"||tab==="topic"||tab==="bot"?<Directory key={tab} hub={hub} kind={tab}/>:tab==="settings"?<Preferences bridge={bridge} connections={list} prefs={prefs} change={change} devices={()=>manage(true)} add={()=>pair(true)} updates={openUpdates}/>:
       <>
         <header className="rw-mast">
           <div className="rw-expand"><h1>{tab==="saved"?"收藏":"工作台"}</h1>
@@ -157,7 +172,7 @@ export function RemoteConsole({bridge,mobile=false,invite=""}:{bridge:Bridge;mob
           {visible.map(c=>c.error&&<button key={c.peer.id} className="rw-alert" onClick={()=>{if(c.error?.includes("校验码"))wait(c.peer.id);else manage(true);}}>
             <WifiOff size={16}/>{c.peer.name} · {c.error}{c.data?"，显示上次同步的内容":""}</button>)}
           {(pending.length>0||botItems.length>0)&&mode!=="进行中"&&<section className="rw-incoming"><h3>等你处理<span>{pending.length+botItems.reduce((n,t)=>n+(t.bot?.waiting??0),0)}</span></h3>
-            {botItems.map(t=><button key={t.key} className="rw-line" onClick={()=>open(t)}><Bot size={17}/><span className="rw-expand">{t.title} · {t.bot?.waiting} 项等你决定</span><ArrowRight size={17}/></button>)}
+            {botItems.map(t=><button key={t.key} className="rw-line" onClick={()=>open(t)}><CardGlyph row={t} size={17}/><span className="rw-expand">{t.title} · {t.bot?.waiting} 项等你决定</span><ArrowRight size={17}/></button>)}
             {pending.map(({t,s})=><button key={t.key+s.id} className="rw-line" onClick={()=>open(t,s)}><State s={s}/><span className="rw-expand">{s.name||t.title}<small>{t.project} · {when(s.updatedAt)}</small></span><ArrowRight size={18}/></button>)}</section>}
           {tab==="home"&&!query&&mode==="全部"&&<div className="hub-quick">
             {([["project","项目",Folder],["topic","专题",Layers],["bot","机器人",Bot]] as const).map(([k,title,Icon])=><button key={k} aria-label={"浏览"+title} onClick={()=>switchTab(k)}><Icon size={17}/><span>{title}</span><b>{cards.filter(t=>t.kind===k&&(!filter||t.connection.peer.id===filter)&&!t.connection.data?.catalog?.projects.some(p=>k==="project"&&p.id===t.entityId&&p.common)).length}</b></button>)}
@@ -176,6 +191,7 @@ export function RemoteConsole({bridge,mobile=false,invite=""}:{bridge:Bridge;mob
   };
   return <div className="rw" data-mobile={mobile} data-theme={prefs.theme==="system"?(systemDark?"dark":"light"):prefs.theme} data-size={prefs.size} data-compact={prefs.compact}>
     {page()}
+    {update!==undefined&&<Update connections={list} bridge={bridge} initial={update} beta={!!prefs.betaUpdates} channel={betaUpdates=>change({betaUpdates})} close={()=>showUpdate(undefined)}/>}
     {warning&&<div className="rw-alert rw-toast" role="alert">{warning}<IconButton name="关闭提示" icon={X} onClick={()=>notify("")}/></div>}
     {start&&<NewWork bridge={bridge} connections={active} start={start} close={()=>compose(undefined)} done={created}/>}
   </div>;

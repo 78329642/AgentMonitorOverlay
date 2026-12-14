@@ -8,6 +8,7 @@ import { removeTempDir } from "@amo-studio/testkit";
 import { GithubClient } from "../packages/updates/src/github.ts";
 import { ToolUpdater, currentProgram, updateHome } from "../packages/updates/src/updater.ts";
 import { branchMismatch, githubAssets, githubPublish } from "./github-release.mjs";
+import { androidAssets, androidCode, androidEnvironment } from "./android-release.mjs";
 import { failedAssertions, testFailureSummary } from "./release-test-report.mjs";
 
 const sha = "a".repeat(40);
@@ -22,6 +23,51 @@ const release = (v, prerelease, tool = "studio") => {
 };
 
 describe("GitHub 公开发布", () => {
+  it("publishes Android APK and metadata to a fork, without sending the signing key", async () => {
+    const fork = "example/mobile";
+    const github = mockGh((args) => args[3]?.includes("git/ref/heads/") ? JSON.stringify({ object: { sha } }) : "[]", fork);
+    const signing = { key: "keystore", sdk: "SDK", jdk: "JDK" };
+    const build = ({ output, version, repository, signing }) => {
+      const cwd = join(output, "studio");
+      const dir = join(cwd, "android-direct");
+      const java = join(dir, "src/dev/amo/studio/direct");
+      mkdirSync(java, { recursive: true });
+      writeFileSync(join(java, "GithubUpdates.java"), GITHUB_REPO);
+      writeFileSync(join(dir, "AndroidManifest.xml"), 'android:versionCode="4" android:versionName="0.3.1"');
+      const run = (cmd, args, options) => {
+        expect(options).toEqual({ cwd, shell: false });
+        expect(args).toContain("keystore");
+        expect(readFileSync(join(java, "GithubUpdates.java"), "utf8")).toBe(fork);
+        expect(readFileSync(join(dir, "AndroidManifest.xml"), "utf8")).toBe('android:versionCode="3002" android:versionName="0.3.2"');
+        const companion = join(cwd, "release/direct/companion");
+        mkdirSync(companion, { recursive: true });
+        writeFileSync(join(companion, "Studio.apk"), "apk");
+        writeFileSync(join(companion, "android.json"), JSON.stringify({ versionCode: 3002, versionName: version, sha256: createHash("sha256").update("apk").digest("hex") }));
+      };
+      return androidAssets({ cwd, output, version, repository, signing, run });
+    };
+    const local = (cmd) => cmd === "show" ? 'android:versionCode="4" android:versionName="0.3.1"' : checkout(fork)(cmd);
+    const deps = { git: local, github, build, androidEnvironment: () => signing };
+    await expect(githubPublish({ ...request, id: "android", version: "0.3.1", dryRun: true }, deps)).rejects.toThrow("源码基准版");
+    const url = await githubPublish({ ...request, id: "android", version: "0.3.2" }, deps);
+    expect(url).toBe("https://github.com/example/mobile/releases/tag/amo-android-v0.3.2");
+    const args = github.mock.calls.at(-1)[0];
+    expect(args.slice(3, 5).map((path) => basename(path))).toEqual(["Studio-Remote-0.3.2.apk", "android.json"]);
+    expect(args).not.toContain(signing.key);
+  });
+  it("rejects a missing key and versionCode collisions, promotes only complete Android assets", async () => {
+    expect(() => androidEnvironment({ AMO_ANDROID_KEYSTORE: "missing-key" }, "missing-config")).toThrow("请找回原签名文件");
+    expect(androidCode("1.0.0")).toBeGreaterThan(androidCode("0.999.999"));
+    expect(() => androidCode("0.0.1000")).toThrow("上限");
+    const target = { ...request, id: "android", version: "0.3.2", promote: true };
+    const info = release(target.version, true, "android");
+    const github = mockGh(() => JSON.stringify(info));
+    await expect(githubPublish(target, { git, github })).rejects.toThrow("APK");
+    info.assets[0].name = "Studio-Remote-0.3.2.apk";
+    info.assets[1].name = "android.json";
+    await githubPublish(target, { git, github });
+    expect(github).toHaveBeenLastCalledWith(["release", "edit", info.tag_name, "--repo", "github.com/" + GITHUB_REPO, "--prerelease=false", "--latest=false"]);
+  });
   it("keeps more than eight failures, multiple messages, stacks and suite-level errors", () => {
     const assertionResults = Array.from({ length: 13 }, (_, n) => ({
       status: "failed", fullName: `test ${n}`, failureMessages: [`failure ${n}\n    at ${"a".repeat(250)}`, "second assertion"],

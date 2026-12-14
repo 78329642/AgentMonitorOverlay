@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, CirclePlus, Download, HardDrive, Monitor, RefreshCw, ScanLine, ShieldCheck, Smartphone, Trash2, WifiOff } from "lucide-react";
-import type { DeviceChunk, DeviceState } from "@amo-studio/protocol";
+import type { DeviceState } from "@amo-studio/protocol";
+import type { AndroidUpdate } from "./model.js";
 import { Bar, Choices, IconButton, Row, Switch, Sheet } from "./controls.js";
 import { permissions, reason, type Bridge, type Connection, type Prefs } from "./model.js";
 
@@ -92,10 +93,10 @@ export function Devices({bridge,resync,connections,refresh,busy,back,add,remove}
   </div>;
 }
 
-function Update({connections,bridge,close}:{connections:Connection[];bridge:Bridge;close:()=>void}) {
+export function Update({connections,bridge,close,initial,beta,channel}:{connections:Connection[];bridge:Bridge;close:()=>void;initial:AndroidUpdate|null;beta:boolean;channel:(beta:boolean)=>void}) {
   const peers=connections.filter(c=>c.data?.edition===2&&!c.error&&!c.offline);
-  const [selected,choose]=useState(peers[0]?.peer.id||"");
-  const [info,setInfo]=useState<DeviceChunk>();
+  const [selected,choose]=useState("");
+  const [info,setInfo]=useState<AndroidUpdate|null>(initial);
   const [busy,wait]=useState(false),[note,say]=useState("");
   const [progress,setProgress]=useState(0);
   useEffect(()=>{
@@ -106,34 +107,40 @@ function Update({connections,bridge,close}:{connections:Connection[];bridge:Brid
   const version=bridge.version!;
   const available=!!info?.versionCode&&info.versionCode>version.code;
   async function run(){
-    if(!selected||busy)return;
-    wait(true);say("");
+    if(busy)return;
+    wait(true);say("");setProgress(0);
     try{
       if(available&&info&&bridge.install){
-        await bridge.install(selected,info.sha256);
+        await bridge.install(selected,info.sha256,selected?undefined:info);
         say("请在系统安装界面确认更新。");
+      }else if(!selected){
+        const result=await bridge.checkGithub!(beta);
+        if(!result.versionCode||!result.versionName||!result.size||!result.sha256)say("当前渠道暂无可用版本");
+        else if(result.versionCode<=version.code)say("已经是当前渠道的最新版本");
+        else setInfo(result as AndroidUpdate);
       }else{
         const {chunk}=await bridge.run(selected,{op:"appUpdate"});
         if(!chunk?.versionCode||!chunk.versionName)throw new Error("未找到可安装的版本");
-        setInfo(chunk);
+        setInfo({...chunk,versionCode:chunk.versionCode,versionName:chunk.versionName});
         if(chunk.versionCode<=version.code)say("已经是此电脑提供的最新版本");
       }
     }catch(e){say(reason(e));}finally{wait(false);}
   }
   return <Sheet title="检查更新" close={close}>
     <div className="rw-form"><p>Studio 远程 · 当前版本 {version.name}</p>
-      {peers.length?<label>从已配对电脑获取安装包<select value={selected} onChange={e=>{choose(e.target.value);setInfo(undefined);say("");}}>{peers.map(c=><option key={c.peer.id} value={c.peer.id}>{c.peer.name} · {c.peer.address}</option>)}</select></label>:<p>请连接带有手机安装包的新版电脑端。</p>}
-      {available&&<strong>可更新到 {info?.versionName} · {Math.ceil(info!.size/1024)} KB</strong>}
+      {peers.length>0&&<label>更新来源<select disabled={busy} value={selected} onChange={e=>{choose(e.target.value);setInfo(null);say("");}}><option value="">GitHub</option>{peers.map(c=><option key={c.peer.id} value={c.peer.id}>{c.peer.name} · {c.peer.address}</option>)}</select></label>}
+      {!selected&&<label>GitHub 更新渠道<select disabled={busy} value={beta?"beta":"stable"} onChange={e=>{channel(e.target.value==="beta");setInfo(null);say("");}}><option value="stable">正式版</option><option value="beta">正式版和测试版</option></select></label>}
+      {available&&<strong>可更新到 {info?.versionName}{info?.preview?" 测试版":""} · {Math.ceil(info!.size/1024)} KB</strong>}
       {available&&busy&&<progress value={progress} max="100" aria-label="下载进度"/>}
       {note&&<p role="status">{note}</p>}
-      <button className="rw-primary" disabled={busy||!peers.some(c=>c.peer.id===selected)} onClick={()=>void run()}><Download size={18}/>{busy?available?"下载并验证签名 "+progress+"%":"检查中…":available?"下载并安装":"检查版本"}</button>
+      <button className="rw-primary" disabled={busy||!!selected&&!peers.some(c=>c.peer.id===selected)} onClick={()=>void run()}><Download size={18}/>{busy?available?"下载并验证签名 "+progress+"%":"检查中…":available?"下载并安装":"检查版本"}</button>
       <p className="rw-hint">只接受包名和签名一致的更高版本。更新由你在系统安装界面确认。</p>
     </div>
   </Sheet>;
 }
 
-export function Preferences({connections,bridge,prefs,change,devices,add}:{connections:Connection[];bridge:Bridge;prefs:Prefs;change:(p:Partial<Prefs>)=>void;devices:()=>void;add:()=>void}) {
-  const [updates,show]=useState(false),[tip,say]=useState("");
+export function Preferences({connections,bridge,prefs,change,devices,add,updates}:{connections:Connection[];bridge:Bridge;prefs:Prefs;change:(p:Partial<Prefs>)=>void;devices:()=>void;add:()=>void;updates:()=>void}) {
+  const [tip,say]=useState("");
   const online=connections.filter(c=>c.data&&!c.error&&!c.offline).length;
   async function clear(){
     try {
@@ -168,9 +175,8 @@ export function Preferences({connections,bridge,prefs,change,devices,add}:{conne
       </section>
       <h3>关于</h3>
       <section className="rw-group"><Row icon={HardDrive} title="Studio 远程" sub={bridge.version?"Android · "+bridge.version.name:"Studio 桌面直连"}/>
-        {bridge.version&&<Row icon={Download} title="检查更新" action={()=>show(true)}/>}</section>
+        {bridge.version&&<Row icon={Download} title="检查更新" action={updates}/>}</section>
       <p className="rw-hint">模型和文件操作在对应电脑上执行。离开本页不会停止任务。</p>
     </div>
-    {updates&&<Update connections={connections} bridge={bridge} close={()=>show(false)}/>}
   </>;
 }

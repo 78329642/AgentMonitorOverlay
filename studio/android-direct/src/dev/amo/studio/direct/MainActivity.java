@@ -125,11 +125,12 @@ public final class MainActivity extends Activity {
             boolean storage="clear".equals(op)||"save".equals(op)||"read".equals(op);
             JSONObject action=input.optJSONObject("action");
             boolean query="command".equals(op)&&action!=null&&!action.has("requestId");
-            ExecutorService executor=storage?local:query?queries:io;
+            ExecutorService executor=storage?local:query||"githubCheck".equals(op)?queries:io;
             executor.execute(() -> {
                 String error = "", result = "null";
                 try {
                     if(storage)result=cache.request(input).toString();
+                    else if ("githubCheck".equals(op)) result=GithubUpdates.check(input.optBoolean("beta")).toString();
                     else if ("install".equals(op)) result=UpdateProvider.install(MainActivity.this,devices,input).toString();
                     else if ("preview".equals(op)) {
                         String html=input.getString("html");

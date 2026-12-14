@@ -1,4 +1,6 @@
-# Studio 远程 · 0.3.1 个人工作台
+# Studio 远程 · Android 客户端
+
+日常分发使用源码版 Studio 的「版本发布」，操作见 [Android 发布](../plans/release.md)。首次从旧版升级时用发布记录里的 APK 下载链接或二维码覆盖安装。新版支持启动时自动检查 GitHub，也可在「设置 → 检查更新」切换渠道或选择已配对电脑。下文的 0.3.1 和预览包流程用于本地直连测试。
 
 Android 9 及以上，使用近期更新的系统 WebView。手机安装包 `Studio-Remote-0.3.1-debug.apk` 和配套 Windows 预览包均为本地测试版，包名与直连版 0.1.0、0.2.0 相同。
 

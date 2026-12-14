@@ -42,7 +42,8 @@ public final class UpdateProvider extends ContentProvider {
     @Override public int update(Uri uri,ContentValues values,String s,String[] args){throw new UnsupportedOperationException();}
 
     static JSONObject install(MainActivity activity, Devices devices, JSONObject input) throws Exception {
-        String id=input.getString("id"), sha=input.getString("sha256");
+        String id=input.optString("id"), sha=input.getString("sha256");
+        JSONObject github=input.optJSONObject("github");
         if(!sha.matches("[a-f0-9]{64}"))throw new Devices.Rejected("安装包校验信息无效");
         PackageManager pm=activity.getPackageManager();
         if(!pm.canRequestPackageInstalls()){
@@ -53,15 +54,15 @@ public final class UpdateProvider extends ContentProvider {
         MessageDigest digest=MessageDigest.getInstance("SHA-256");
         File next=new File(activity.getCacheDir(),"download.apk");
         try {
-            try(FileOutputStream out=new FileOutputStream(next)){
-                do {
+            try(OutputStream out=new java.security.DigestOutputStream(new FileOutputStream(next),digest)){
+                if(github!=null)GithubUpdates.download(activity,github.getString("versionName"),github.getInt("size"),out);
+                else do {
                     JSONObject action=new JSONObject().put("op","appUpdate").put("offset",offset).put("sha256",sha);
                     JSONObject part=devices.request(new JSONObject().put("op","command").put("id",id).put("action",action)).getJSONObject("chunk");
                     if(total<0)total=part.getInt("size");
                     if(total<=0||total>20*1024*1024||part.getInt("size")!=total||offset!=part.getInt("offset")||!sha.equals(part.getString("sha256"))) throw new Devices.Rejected("电脑上的安装包已改变，请重新检查");
                     byte[] bytes=Base64.decode(part.getString("content"),Base64.NO_WRAP);
                     if(bytes.length==0||offset+bytes.length>total)throw new Devices.Rejected("安装包下载不完整");
-                    digest.update(bytes);
                     out.write(bytes);
                     offset+=bytes.length;
                     final int progress=offset*100/total;
@@ -72,6 +73,7 @@ public final class UpdateProvider extends ContentProvider {
             PackageInfo here=pm.getPackageInfo(activity.getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
             PackageInfo candidate=pm.getPackageArchiveInfo(next.getPath(),PackageManager.GET_SIGNING_CERTIFICATES);
             if(candidate==null || !here.packageName.equals(candidate.packageName) || candidate.getLongVersionCode()<=here.getLongVersionCode() ||
+                (github!=null&&(!github.getString("versionName").equals(candidate.versionName)||github.getLong("versionCode")!=candidate.getLongVersionCode())) ||
                 here.signingInfo==null || candidate.signingInfo==null || here.signingInfo.getApkContentsSigners().length==0 ||
                 !Arrays.equals(here.signingInfo.getApkContentsSigners(),candidate.signingInfo.getApkContentsSigners())) {
                 throw new Devices.Rejected("安装包版本、应用名称或签名不匹配，已取消");

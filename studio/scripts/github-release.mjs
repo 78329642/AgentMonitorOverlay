@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { githubRelease, githubReleases, githubTag, originRepository, releaseVersion } from "../packages/updates/src/github-releases.ts";
-import { TOOLS, studio } from "./amo-tools.mjs";
+import { ANDROID, TOOLS, studio } from "./amo-tools.mjs";
+import { androidAssets, androidCode, androidEnvironment, androidManifest } from "./android-release.mjs";
 import { buildManifest, builtFor, builtVersion } from "./release-manifest.mjs";
 
 const git = (...args) => execFileSync("git", args, { cwd: dirname(studio), encoding: "utf8", windowsHide: true,
@@ -55,16 +56,21 @@ export async function githubAssets(id, version, notes, dir, output, repository) 
   return [zip, json];
 }
 
-async function build({ id, version, sha, notes, output, run, tests, repository, stage }) {
+async function build({ id, version, sha, notes, output, run, tests, repository, stage, signing }) {
   stage("install");
   const archive = join(output, "source.tar");
   git("archive", "--format=tar", "--output", archive, sha);
   const tar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
   run(tar, ["-xf", archive, "-C", output], { shell: false });
   const cwd = join(output, "studio");
+  run("npm", ["ci", "--prefer-offline", "--no-fund", "--no-audit"], { cwd });
+  if (id === "android") {
+    await tests(cwd, stage);
+    stage("package");
+    return androidAssets({ cwd, version, repository, output, run, signing });
+  }
   const pkg = join(cwd, "packages", TOOLS[id].pkg, "package.json");
   const packageJson = JSON.parse(readFileSync(pkg, "utf8"));
-  run("npm", ["ci", "--prefer-offline", "--no-fund", "--no-audit"], { cwd });
   // This Electron package downloads its runtime on first use. Packaging reads dist directly, without launching it.
   run(process.execPath, ["node_modules/electron/install.js"], { cwd, shell: false });
   // The release version exists only in the archived build tree. The working checkout and lockfile stay untouched.
@@ -77,7 +83,9 @@ async function build({ id, version, sha, notes, output, run, tests, repository, 
 
 export async function githubPublish({ id, version, sha, promote, notes = "", dryRun = false, run, tests, expectedRepo, stage = () => {} }, deps = {}) {
   stage("verify");
-  if (!Object.hasOwn(TOOLS, id) || !releaseVersion(version)) throw new Error("请指定 AMO 工具和 X.Y.Z 版本号。");
+  const android = id === "android";
+  if ((!android && !Object.hasOwn(TOOLS, id)) || !releaseVersion(version)) throw new Error("请指定 AMO 工具和 X.Y.Z 版本号。");
+  if (android) androidCode(version);
   if (notes.length > 4000) throw new Error("公开说明最多 4000 字。");
   const gh = deps.github ?? github;
   const local = deps.git ?? git;
@@ -103,15 +111,17 @@ export async function githubPublish({ id, version, sha, promote, notes = "", dry
   if (promote) {
     stage("assets");
     const release = githubRelease(api(`releases/tags/${tag}`));
-    if (!release?.prerelease || release.tag !== tag) throw new Error("找不到包含完整 ZIP 和清单的公开预发布版。");
+    if (!release?.prerelease || release.tag !== tag) throw new Error(android ? "找不到包含完整 APK 和清单的公开预发布版。" : "找不到包含完整 ZIP 和清单的公开预发布版。");
     if (!dryRun) {
       stage("promote");
       verifyTarget();
-      gh(["release", "edit", tag, "--repo", repo, "--prerelease=false"]);
+      gh(["release", "edit", tag, "--repo", repo, "--prerelease=false", ...(android ? ["--latest=false"] : [])]);
     }
   } else {
     const branch = local("branch", "--show-current");
     if (!branch || !/^[a-f0-9]{40}$/.test(sha) || local("rev-parse", "HEAD") !== sha) throw new Error("当前分支或提交已改变，请重新确认版本。");
+    const signing = android ? (deps.androidEnvironment ?? androidEnvironment)() : undefined;
+    if (android) androidManifest(local("show", sha + ":studio/android-direct/AndroidManifest.xml"), version);
     // The ref endpoint stays small even for a very large commit and cannot resolve a same-named tag.
     const remote = api(`git/ref/heads/${encodeURIComponent(branch)}`).object?.sha;
     if (remote !== sha) throw new Error(branchMismatch(branch, sha, remote, local));
@@ -121,9 +131,9 @@ export async function githubPublish({ id, version, sha, promote, notes = "", dry
       const base = resolve(tmpdir());
       const output = mkdtempSync(join(base, "amo-github-release-"));
       try {
-        const title = `${TOOLS[id].description} ${version}`;
+        const title = `${android ? ANDROID.description : TOOLS[id].description} ${version}`;
         const body = notes.trim() || title;
-        const assets = await (deps.build ?? build)({ id, version, sha, notes: body, output, run, tests, repository, stage });
+        const assets = await (deps.build ?? build)({ id, version, sha, notes: body, output, run, tests, repository, stage, signing });
         stage("upload");
         verifyTarget();
         console.log(`正在上传到 GitHub · ${repository} · ${tag}`);

@@ -3,6 +3,7 @@ import type { DeskCommand, DeviceResult, DeviceRight, DeviceSession } from "@amo
 import { Bot, ChevronRight, Folder, Layers, ListChecks, MessagesSquare, Users } from "lucide-react";
 import { alive, boardLabels, reason, requestId, type Bridge, type Card, type Connection } from "./model.js";
 import type { Start } from "./Task.js";
+import { botAvatarHue, botAvatarSrc } from "../bots/BotAvatar.js";
 
 export interface Hub {
   bridge:Bridge;
@@ -60,11 +61,20 @@ export function useDetail(hub:Hub,c:Connection,type:"group"|"bot"|"workflow",id:
   return {value,error,reload:()=>load(n=>n+1)};
 }
 export const kindIcons={bot:Bot,topic:Layers,project:Folder,group:Users,task:ListChecks};
-export function Entry({row,hub,detail}:{row:Card;hub:Hub;detail?:string}) {
+export function CardGlyph({row,size,avatar=row.bot?.avatar}:{row:Card;size:number;avatar?:string|null}) {
+  const [broken,setBroken]=useState<string|null>(null);
   const Icon=kindIcons[row.kind];
+  // Never load arbitrary addresses supplied by a paired device.
+  const src=avatar?.startsWith("mascot:")||avatar?.startsWith("data:image/png;base64,")?botAvatarSrc(avatar):null;
+  return <span className="hub-glyph" data-kind={row.kind} aria-hidden="true">
+    {!row.bot?<Icon size={size}/>:src&&src!==broken?<img src={src} alt="" onError={()=>setBroken(src)}/>:
+      <b style={{backgroundColor:`hsl(${botAvatarHue(row.title)} 48% 85%)`}}>{Array.from(row.title.trim())[0]||"?"}</b>}
+  </span>;
+}
+export function Entry({row,hub,detail}:{row:Card;hub:Hub;detail?:string}) {
   const status=row.task?.archived?"已归档":row.task?boardLabels[row.task.column]:row.bot?.enabled===false?"已暂停":row.running?"执行中":"";
   return <button className="rw-line hub-entry" onClick={()=>hub.open(row)}>
-    <span className="hub-glyph" data-kind={row.kind}><Icon size={19}/></span>
+    <CardGlyph row={row} size={19}/>
     <span className="rw-expand"><b>{row.title}</b><small>{detail||[row.topic||row.project,row.task?.holder?.name,status].filter(Boolean).join(" · ")}</small></span>
     {row.pending.length>0&&<span className="hub-attention">{row.pending.length} 待处理</span>}
     <ChevronRight size={17}/>
