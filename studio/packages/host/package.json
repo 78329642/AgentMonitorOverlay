@@ -18,10 +18,13 @@
     "@anthropic-ai/sdk": "0.133.0",
     "@modelcontextprotocol/sdk": "1.32.1",
     "@types/ws": "8.18.2",
+    "qrcode": "^1.5.4",
+    "selfsigned": "^5.5.0",
     "ws": "8.21.3",
     "zod": "4.6.6"
   },
   "devDependencies": {
-    "@amo-studio/testkit": "0.0.0"
+    "@amo-studio/testkit": "0.0.0",
+    "@types/qrcode": "^1.5.6"
   }
 }
