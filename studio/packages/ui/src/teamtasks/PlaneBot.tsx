@@ -28,7 +28,7 @@ function writebackFailed(job: Pick<PlaneBotJob, "state" | "error" | "failureStag
   return job.state === "failed" && (job.failureStage === "writeback" || !job.failureStage && (taskDone || job.error === "不支持的工作项操作"));
 }
 
-export function planeBotStatus(job: Pick<PlaneBotJob, "state" | "error" | "failureStage" | "mode" | "baseDrift" | "requesterReview" | "awaitingRequester" | "unityFailure" | "archiveReason" | "manualIntake" | "rootTaskId">, taskDone = false): string {
+export function planeBotStatus(job: Pick<PlaneBotJob, "state" | "systemPauseReason" | "error" | "failureStage" | "mode" | "baseDrift" | "requesterReview" | "awaitingRequester" | "unityFailure" | "unityEnvironment" | "archiveReason" | "manualIntake" | "rootTaskId">, taskDone = false): string {
   const archiveReason = planeBotArchiveReason(job);
   if (archiveReason === "requester-confirmed") return "发起人已验收通过，可以归档";
   if (archiveReason === "done") return "猩球原单已完成，可以归档";
@@ -37,7 +37,9 @@ export function planeBotStatus(job: Pick<PlaneBotJob, "state" | "error" | "failu
   if (archiveReason === "original-missing") return "在 猩球原项目中已找不到原单，可以归档本地专题";
   if (job.state === "sent" && job.requesterReview === "waiting") return "已通知发起人，等待验收";
   if (job.state === "awaiting-user" && job.awaitingRequester) return "已发猩球，等发起人回复";
+  if (job.state === "paused" && job.systemPauseReason) return `执行已暂停 · ${job.systemPauseReason}`;
   if (planeBotNeedsReplan(job)) return "项目基准已变化，需要重新分析";
+  if (job.unityEnvironment) return "Unity 验收环境异常，待处理";
   if (job.unityFailure && job.state === "awaiting-user") return "验收未通过，等待答复";
   if (job.unityFailure && job.state === "executing") return "验收未通过，机器人正在返工";
   if (job.unityFailure && job.state === "failed") return "Unity 验收未通过";
@@ -98,11 +100,17 @@ export function planeReviewTabMeta(job: PlaneBotJob): ReviewTabMeta {
   const changedPaths = new Set(managed?.worktrees.flatMap((tree) => tree.changedPaths ?? []) ?? []);
   const filesBadge = changedPaths.size ? `${changedPaths.size} 文件` : undefined;
   const review = job.originalReview;
-  const diagnosticsAlert = !!(job.unityFailure
+  const diagnosticsAlert = !!(job.unityFailure || job.unityEnvironment
     || review?.state === "blocked" || review?.state === "stale"
     || review?.selfTest?.state === "failed" || review?.selfTest?.state === "blocked"
     || review?.unity?.blocked);
-  return { checksBadge, filesBadge, diagnosticsAlert };
+  const unityState = review?.unity?.current?.state;
+  const diagnosticsRunning = !diagnosticsAlert && (
+    review?.selfTest?.state === "running"
+    || (!!unityState && unityState !== "ready" && unityState !== "failed")
+    || (!!review?.unity?.botVerification && !review.unity.botReport?.passed && job.state === "executing")
+  );
+  return { checksBadge, filesBadge, diagnosticsAlert, diagnosticsRunning };
 }
 
 export function PlaneBotDeliveryCard({ link, job, onJobChange, onReload, onOpen, compact = false, pageActions, splitDelivery = false, onOpenTab }: {
@@ -224,7 +232,8 @@ export function PlaneBotDeliveryCard({ link, job, onJobChange, onReload, onOpen,
   const originalReview = job.originalReview && <PlaneOriginalReview key={job.originalReview.commit ?? job.originalReview.resultId} link={link} job={job} onJobChange={onJobChange} onReload={onReload} onOpen={onOpen} hidePrimaryDecision={splitDelivery} />;
   const review = job.originalReview;
   const runtimeNotice = splitDelivery && review && (
-    job.unityFailure ? { tone: "error" as const, text: `Unity 运行未通过：${job.unityFailure.message}`, action: "查看诊断与日志" }
+    job.unityEnvironment ? { tone: "error" as const, text: job.unityEnvironment.message, action: "查看诊断与日志" }
+    : job.unityFailure ? { tone: "error" as const, text: `Unity 运行未通过：${job.unityFailure.message}`, action: "查看诊断与日志" }
       : review.unity?.blocked ? { tone: "error" as const, text: review.unity.blocked, action: "查看诊断与日志" }
       : review.unity?.botVerification && !review.unity.botReport?.passed ? { tone: "pending" as const, text: "机器人正在共享 Unity 工程中跑测并生成验收文档…", action: "查看运行进度" }
       : review.state === "blocked" || review.state === "stale" ? { tone: "error" as const, text: review.message || "验收版本需要重新准备。", action: "前往处理" }
@@ -574,7 +583,7 @@ export function PlaneBotTaskAction({ link, task, tasks, job, setJob, openOrigina
           originalReview={job.originalReview} onJobChange={setJob} onOpenDiagnostics={() => openTab("diagnostics")} />}
         {job.delivery && <PlaneBotDeliveryCard key={job.delivery.resultId} link={link} job={job} onJobChange={setJob} onOpen={onOpen} compact={!task.managerTaskId} splitDelivery={splitDelivery} onOpenTab={openTab} />}
         {issue && <p className="form-error" role="alert">{issue}</p>}
-        <div data-review-pane={splitDelivery ? "diagnostics" : undefined}><PlaneBotWritebackHistory job={job} /></div>
+        <div className="plane-bot-diag-aside-item" data-review-pane={splitDelivery ? "diagnostics" : undefined}><PlaneBotWritebackHistory job={job} /></div>
       </>}
     </PlaneBotReviewDialog>}
   </div>;

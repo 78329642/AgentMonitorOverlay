@@ -69,7 +69,7 @@ export function PlaneOriginalReview({ link, job, onJobChange, onReload, onOpen, 
     </div>
     {(review.branch || commit) && <div className="plane-original-review-meta">
       {review.branch && <p className="side-note">目标开发分支 <code>{review.branch}</code>{review.target && <> · <code title={review.target}>{review.target.slice(0, 10)}</code></>}</p>}
-      {commit && <p className="side-note">验收提交 <code title={commit}>{commit}</code></p>}
+      {commit && <p className="side-note">验收提交 <code title={commit}>{commit.slice(0, 10)}</code></p>}
     </div>}
     {review.message && <p className="side-note">{review.message}</p>}
     {review.canReturn && <p className="side-note">正在验证 {job.item.number}。退出 Unity 的运行模式并保存场景后切回开发。</p>}

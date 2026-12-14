@@ -15,19 +15,27 @@ const timingLabels = {
 
 function RunEvidence({ link, taskId, run }: { link: HostLink; taskId: string; run: PlaneUnityRun }) {
   const [playing, setPlaying] = useState(false);
+  const [copiedPath, setCopiedPath] = useState(false);
   const url = (kind: "video" | "log" | "capture") => planeUnityArtifactUrl(link, taskId, run.id, kind);
   const label = run.failureStage === "environment" ? "环境受阻" : run.failureStage === "candidate" ? "候选预检失败" : labels[run.state];
   const tone = run.state === "failed" || run.failureStage ? "error" : run.state === "ready" ? "ok" : "pending";
   const timings = Object.entries(timingLabels).flatMap(([key, title]) => {
     const ms = run.timings?.[key as keyof typeof timingLabels];
-    return ms === undefined ? [] : [title + " " + (ms / 1000).toFixed(1) + " 秒"];
+    return ms === undefined ? [] : [{ label: title, value: `${(ms / 1000).toFixed(1)} 秒` }];
   });
+  const copyProjectPath = () => {
+    if (!run.project || !navigator.clipboard?.writeText) return;
+    void navigator.clipboard.writeText(run.project).then(() => {
+      setCopiedPath(true);
+      setTimeout(() => setCopiedPath(false), 1400);
+    }).catch(() => {});
+  };
   return <div className="plane-unity-evidence" data-tone={tone}>
     <div className="plane-unity-run-head">
       <div className="plane-unity-run-meta">
         <span className="plane-unity-state-pill" data-tone={tone}>{label}</span>
         {run.buildTarget && <span className="plane-unity-meta-chip">{PLANE_UNITY_BUILD_TARGETS[run.buildTarget]}</span>}
-        <code className="plane-unity-meta-chip" title={run.commit}>{run.commit.slice(0, 12)}</code>
+        <code className="plane-unity-meta-chip" title={run.commit}>{run.commit.slice(0, 10)}</code>
         {run.state === "recording" && <span className="plane-unity-meta-chip">计划录制 {run.seconds} 秒</span>}
       </div>
       <div className="plane-unity-run-links">
@@ -44,12 +52,18 @@ function RunEvidence({ link, taskId, run }: { link: HostLink; taskId: string; ru
         </>}
       </div>
     </div>
-    {run.project && <div className="plane-unity-path-row"><span className="plane-unity-path-label">隔离工程</span><code className="plane-bot-path-box" title={run.project}>{run.project}</code></div>}
-    {!!timings.length && <div className="plane-unity-timings">
-      <svg className="plane-unity-timings-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2.2 1.3" /></svg>
-      <p className="side-note">{timings.join(" · ")}</p>
+    {!!timings.length && <div className="plane-unity-timings" aria-label="运行耗时">
+      {timings.map((item) => <div className="plane-unity-timing-cell" key={item.label}>
+        <span className="plane-unity-timing-label">{item.label}</span>
+        <strong className="plane-unity-timing-value">{item.value}</strong>
+      </div>)}
     </div>}
-    {run.message && <p className={run.state === "failed" ? "form-error plane-unity-message" : "side-note"}>{run.message}</p>}
+    {run.message && <p className={run.state === "failed" ? "form-error plane-unity-message" : "plane-unity-message-box"}>{run.message}</p>}
+    {run.project && <div className="plane-unity-path-row">
+      <span className="plane-unity-path-label">隔离工程</span>
+      <code className="plane-bot-path-box" title={run.project}>{run.project}</code>
+      <button type="button" className="btn-ghost small plane-unity-copy-btn" onClick={copyProjectPath}>{copiedPath ? "已复制" : "复制"}</button>
+    </div>}
     {playing && <video controls preload="metadata" src={url("video")} aria-label={run.state === "failed" ? "本轮 Unity 诊断录像" : "本版 Unity 验收录像"} />}
   </div>;
 }

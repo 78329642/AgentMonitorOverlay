@@ -7,6 +7,7 @@ export interface ReviewTabMeta {
   checksBadge?: string;
   filesBadge?: string;
   diagnosticsAlert?: boolean;
+  diagnosticsRunning?: boolean;
 }
 
 export function PlaneBotReviewDialog({ label, title, subtitle, status, hasDelivery, splitDelivery, awaitingReview, tabMeta, footer, onClose, children }: {
@@ -58,7 +59,9 @@ export function PlaneBotReviewDialog({ label, title, subtitle, status, hasDelive
         </button>
         <button type="button" className="plane-bot-review-tab" role="tab" aria-selected={view === "diagnostics"} onClick={() => select("diagnostics")}>
           <span>3. 诊断与日志</span>
-          <span className="plane-bot-tab-badge" data-alert={tabMeta?.diagnosticsAlert ? "true" : undefined}>{tabMeta?.diagnosticsAlert ? "需处理" : "按需"}</span>
+          <span className="plane-bot-tab-badge" data-alert={tabMeta?.diagnosticsAlert ? "true" : undefined} data-running={!tabMeta?.diagnosticsAlert && tabMeta?.diagnosticsRunning ? "true" : undefined}>
+            {tabMeta?.diagnosticsAlert ? "需处理" : tabMeta?.diagnosticsRunning ? "运行中" : "按需"}
+          </span>
         </button>
       </div>}
     </header>

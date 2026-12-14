@@ -277,7 +277,7 @@
   container-type: inline-size;
 }
 .modal.plane-bot-review-wide { width: 920px; height: 650px; }
-.modal.plane-bot-review-split { width: 960px; height: 660px; }
+.modal.plane-bot-review-split { width: 980px; height: 680px; }
 .plane-bot-review-heading {
   display: flex;
   flex: none;
@@ -402,6 +402,11 @@
   color: var(--error-text);
   font-weight: 600;
 }
+.plane-bot-review-tab .plane-bot-tab-badge[data-running="true"] {
+  background: var(--attention-bg);
+  color: var(--attention);
+  font-weight: 600;
+}
 .plane-bot-review-layout { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
 .plane-bot-review-body {
   flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto;
@@ -472,17 +477,52 @@
   color: var(--error-text);
 }
 .plane-bot-diag-pane { display: grid; gap: 12px; margin-bottom: 12px; }
+.plane-bot-review-layout[data-review-view="diagnostics"] .plane-bot-review-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.plane-bot-review-layout[data-review-view="diagnostics"] .plane-bot-review-body > .plane-bot-diag-pane {
+  order: -1;
+  margin-bottom: 0;
+}
+.plane-bot-review-layout[data-review-view="diagnostics"] .plane-original-review {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.plane-bot-review-layout[data-review-view="diagnostics"] .plane-unity-review {
+  margin: 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+.plane-bot-review-layout[data-review-view="diagnostics"] .plane-bot-diag-aside-item {
+  margin: 0;
+}
+.plane-bot-review-layout[data-review-view="diagnostics"] .plane-bot-diag-aside-item:empty {
+  display: none;
+}
 @container (min-width: 720px) {
   .plane-bot-review-layout:not([data-review-view]):has(.plane-bot-review-decision:not(:empty)) { display: grid; grid-template-columns: minmax(0, 1fr) 296px; grid-template-rows: minmax(0, 1fr); }
   .plane-bot-review-layout:not([data-review-view]) .plane-bot-review-actions:has(.plane-bot-review-decision:not(:empty)) { border-top: 0; border-left: 1px solid var(--border); max-height: none; }
   .plane-bot-review-layout:not([data-review-view]) .plane-bot-review-decision .workflow-user-review { padding-top: 14px; padding-bottom: 14px; }
   .plane-bot-review-layout:not([data-review-view]) .plane-bot-review-decision .workflow-user-review textarea { min-height: 106px; }
   .plane-bot-review-layout:not([data-review-view]) .plane-bot-review-decision:not(:empty) + .plane-bot-review-footer { justify-content: flex-start; }
-  .plane-bot-review-layout[data-review-view="source"] .plane-bot-review-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr); gap: 14px; align-content: start; align-items: start; }
+  .plane-bot-review-layout[data-review-view="source"] .plane-bot-review-body { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(260px, 1fr); gap: 16px; align-content: start; align-items: start; }
   .plane-bot-review-layout[data-review-view="source"] .plane-bot-review-body > :not([data-review-pane="source"]) { grid-column: 1 / -1; }
   .plane-bot-review-layout[data-review-view="source"] .plane-bot-review-body > .plane-bot-source-tools { grid-row: 1; grid-column: 1; margin: 0; }
   .plane-bot-review-layout[data-review-view="source"] .plane-bot-source-records { grid-row: 1; grid-column: 2; }
   .plane-bot-review-layout[data-review-view="source"] .plane-bot-review-body:not(:has(.plane-bot-source-records)) > .plane-bot-source-tools { grid-column: 1 / -1; }
+  .plane-bot-review-layout[data-review-view="diagnostics"] .plane-bot-review-body { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(260px, 1fr); gap: 12px 18px; align-content: start; align-items: start; }
+  .plane-bot-review-layout[data-review-view="diagnostics"] .plane-bot-review-body > .plane-bot-diag-pane { order: 0; grid-column: 1; grid-row: 1 / span 6; }
+  .plane-bot-review-layout[data-review-view="diagnostics"] .plane-bot-review-body > .workflow-diag-group,
+  .plane-bot-review-layout[data-review-view="diagnostics"] .plane-bot-review-body > .plane-bot-diag-aside-item { grid-column: 2; margin-top: 0; }
+  .plane-bot-review-layout[data-review-view="diagnostics"] .plane-bot-review-body:not(:has(.plane-bot-diag-pane)) > .workflow-diag-group,
+  .plane-bot-review-layout[data-review-view="diagnostics"] .plane-bot-review-body:not(:has(.plane-bot-diag-pane)) > .plane-bot-diag-aside-item { grid-column: 1 / -1; }
 }
 @container (max-width: 470px) {
   .plane-bot-review-heading, .plane-bot-review-footer, .plane-bot-review-decision .workflow-user-review { padding-inline: 12px; }
@@ -894,33 +934,40 @@
 }
 .plane-unity-path-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
 }
 .plane-unity-path-label { font-size: 11.5px; color: var(--text-faint); white-space: nowrap; }
+.plane-unity-copy-btn { height: 24px; padding: 0 8px; font-size: 11.5px; }
 .plane-unity-timings {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  padding: 6px 9px;
-  border-radius: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+}
+.plane-unity-timing-cell {
+  display: grid;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 7px;
   background: var(--panel);
   border: 1px solid var(--border);
 }
-.plane-unity-timings-icon {
-  width: 13px;
-  height: 13px;
-  margin-top: 2px;
-  flex: none;
-  fill: none;
-  stroke: var(--text-faint);
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.plane-unity-timings > p { margin: 0; font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 1.5; }
+.plane-unity-timing-label { font-size: 11px; color: var(--text-dim); }
+.plane-unity-timing-value { font-size: 13px; font-weight: 600; font-family: var(--font-code); font-variant-numeric: tabular-nums; color: var(--text); }
 .plane-unity-message { margin: 0; }
+.plane-unity-message-box {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-family: var(--font-code);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
 .plane-unity-wait { margin: 0; font-size: 12px; }
 .plane-unity-verdict {
   display: grid;

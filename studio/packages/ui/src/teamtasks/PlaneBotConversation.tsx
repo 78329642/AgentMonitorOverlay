@@ -175,8 +175,8 @@ function ConversationJob({ link, job, botName, tasks, onUpdate, onArchived, onRe
           separatePlaneReview={!!job.originalReview} waitingForBot={!!job.originalReview?.unity?.botVerification && job.state === "executing"} reviewTarget={reviewTarget} unityRun={job.originalReview?.unity?.current} splitDelivery={splitDelivery}
           originalReview={job.originalReview} onJobChange={onUpdate} onOpenDiagnostics={() => openTab("diagnostics")} />}
         {!splitDelivery && <PlaneBotExecutionLocation job={job} />}
-        {hasTopic && !archiveReason && !needsReplan && !job.reapproval && <p className="side-note" data-review-pane={splitDelivery ? "diagnostics" : undefined}>发起人在猩球验收通过，或原单已完成、已取消时，可以归档本地工单专题。</p>}
-        {hasTopic && archiveReason && !canArchiveTopic && <p className="side-note" data-review-pane={splitDelivery ? "diagnostics" : undefined}>专题任务范围已变化，无法从这张工单归档。</p>}
+        {hasTopic && !archiveReason && !needsReplan && !job.reapproval && <p className="side-note plane-bot-diag-aside-item" data-review-pane={splitDelivery ? "diagnostics" : undefined}>发起人在猩球验收通过，或原单已完成、已取消时，可以归档本地工单专题。</p>}
+        {hasTopic && archiveReason && !canArchiveTopic && <p className="side-note plane-bot-diag-aside-item" data-review-pane={splitDelivery ? "diagnostics" : undefined}>专题任务范围已变化，无法从这张工单归档。</p>}
         {plan && <PlaneBotPlan key={job.planHash} link={link} job={job} busy={busy} approve={(execution) => decide(true, execution)} decline={() => decide(false)} />}
         {!archiveReason && <PlaneBotReplanControl link={link} job={job} busy={busy} replan={(workspaceId) => void act(() => call(link, "POST /api/team-board/bots/:id/jobs/:jobId/replan",
           { id: job.botId, jobId: job.jobId! }, { planHash: job.planHash!, workspaceId }))} />}
@@ -192,7 +192,7 @@ function ConversationJob({ link, job, botName, tasks, onUpdate, onArchived, onRe
             placeholder="例如：看看最新评论，或看看小王的评论" /></label>
           <button type="submit" className="btn-primary small" disabled={busy || !feedback.trim() || !job.delivery}>{busy ? "正在发送…" : "交给机器人处理"}</button>
         </form>}
-        <div data-review-pane={splitDelivery ? "diagnostics" : undefined}><PlaneBotWritebackHistory job={job} /></div>
+        <div className="plane-bot-diag-aside-item" data-review-pane={splitDelivery ? "diagnostics" : undefined}><PlaneBotWritebackHistory job={job} /></div>
         {(error || job.error || (!job.originalReview && job.unityFailure?.message)) && <p className="form-error" role="alert">{error || job.error || job.unityFailure?.message}</p>}
       </>}
     </PlaneBotReviewDialog>}

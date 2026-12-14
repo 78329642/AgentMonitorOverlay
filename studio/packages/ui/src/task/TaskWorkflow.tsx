@@ -88,7 +88,22 @@ export function TaskWorkflow({ link, task, tasks, onOpenTask, planeBot = false, 
       return <details key={result.id} open={planeBot && index === 0 ? true : undefined} className="workflow-result" data-testid="workflow-result" data-state={result.state} data-plane-bot={planeBot ? "true" : undefined} data-paired-card={pairedEvidence && index === 0 ? "true" : undefined}>
       <summary><span>{planeBot ? index === 0 ? "交付摘要" : "历史交付" : title(result.taskId)}</span>{!inSidebar && <span className="workflow-state">{pendingBot(result) ? "机器人验收中" : !result.managerTaskId && result.state === "submitted" ? "待用户审核" : !result.managerTaskId && result.state === "accepted" && result.reviewedBy === "user" ? "用户已验收" : !result.managerTaskId && result.state === "accepted" && !result.reviewedBy ? "历史交付" : RESULT_LABEL[result.state]}</span>}</summary>
       {pairedEvidence ? <div className="workflow-evidence-layout">
-        <div className="workflow-evidence-grid" data-paired={!!checks?.length && splitEvidence}>
+        {splitDelivery ? <div className="workflow-evidence-grid workflow-evidence-split" data-paired="true">
+          <div className="workflow-evidence-primary">
+            {splitEvidence && <DeliveryEvidence link={link} result={result} run={unityRun} showWorktrees={false} compact />}
+            <AcceptanceChecks checks={checks} collapsible />
+          </div>
+          <aside className="workflow-evidence-aside">
+            <div className="workflow-summary-card">
+              <div className="workflow-summary-head">
+                <strong>{index === 0 ? "交付摘要" : "历史交付摘要"}</strong>
+                {summaryBadge && <span className="workflow-summary-badge" data-tone={summaryBadge.tone}>{summaryBadge.text}</span>}
+              </div>
+              <p className="workflow-text workflow-summary-text">{result.summary}</p>
+            </div>
+            <DeliveryArtifacts link={link} result={result} run={unityRun} />
+          </aside>
+        </div> : <div className="workflow-evidence-grid" data-paired={!!checks?.length && splitEvidence}>
           {splitEvidence && <DeliveryEvidence link={link} result={result} run={unityRun} showWorktrees={!splitDelivery} compact={splitDelivery} />}
           <div className="workflow-evidence-main">
             <div className="workflow-summary-card">
@@ -100,7 +115,7 @@ export function TaskWorkflow({ link, task, tasks, onOpenTask, planeBot = false, 
             </div>
             <AcceptanceChecks checks={checks} collapsible />
           </div>
-        </div>
+        </div>}
       </div> : <><p className="workflow-text workflow-summary-text">{result.summary}</p><AcceptanceChecks checks={checks} /><strong>验证记录</strong><p className="workflow-text">{result.verification}</p></>}
       {!splitDelivery && (!planeBot || binding || result.contextBasis || result.contextResolution || mismatch || !!result.prerequisiteResultIds?.length) && renderContextBlock(result, view, binding, mismatch)}
       {splitDelivery && mismatch && <div className="workflow-mismatch-banner" role="status">
