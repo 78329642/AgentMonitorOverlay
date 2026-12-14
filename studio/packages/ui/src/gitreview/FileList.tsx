@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { GitChangedFile } from "@amo-studio/protocol";
 import { FileTypeIcon } from "../files/FileTypeIcon.js";
-import { buildTree, clampWidth, LIST_WIDTH, splitFolder, splitName, splitPath, treeRows, type ListLayout } from "./filetree.js";
+import { ancestors, buildTree, clampWidth, LIST_WIDTH, splitFolder, splitName, splitPath, treeRows, type ListLayout } from "./filetree.js";
 import { LazyChunks } from "./LazyChunks.js";
 import { isWebPage } from "../lib/openin.js";
 import { ActionMenu } from "../lib/ActionMenu.js";
@@ -11,6 +11,38 @@ import { listOrder, STATUS_GLYPH, STATUS_NAME } from "./logic.js";
 // The review window's file list: a flat list of full paths (default, after Fork) or a folder tree (S12-A), each file
 // with its status icon and type icon, names that never get cut at the end, the splitter that sizes the list, and the
 // right-click menu of a file.
+
+export function FileListHead({ summary, layout, onChange, treeLabel = "目录树" }: { summary: string; layout: ListLayout; onChange(layout: ListLayout): void; treeLabel?: string }) {
+  return (
+    <div className="gr-files-head">
+      <span>{summary}</span>
+      <span className="spacer" />
+      <div className="gr-seg small" role="group" aria-label="列表方式">
+        <button type="button" aria-pressed={layout === "tree"} onClick={() => onChange("tree")} title="按目录层级显示改动文件">{treeLabel}</button>
+        <button type="button" aria-pressed={layout === "flat"} onClick={() => onChange("flat")} title="按完整路径平铺改动文件">平铺</button>
+      </div>
+    </div>
+  );
+}
+
+export function useFileFolders(selected: string | null, layout: ListLayout) {
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  // Keyboard navigation and switching back to the tree can both reveal a file inside a folded folder.
+  useEffect(() => {
+    if (!selected || layout !== "tree") return;
+    setClosed((c) => {
+      const up = ancestors(selected).filter((a) => c.has(a));
+      return up.length ? new Set([...c].filter((x) => !up.includes(x))) : c;
+    });
+  }, [selected, layout]);
+  const toggleFolder = (folder: string) =>
+    setClosed((c) => {
+      const next = new Set(c);
+      if (!next.delete(folder)) next.add(folder);
+      return next;
+    });
+  return { closed, toggleFolder };
+}
 
 interface FileListProps {
   files: readonly GitChangedFile[];

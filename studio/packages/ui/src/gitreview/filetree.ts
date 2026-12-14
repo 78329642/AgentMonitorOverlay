@@ -26,13 +26,16 @@ export interface TreeFile {
 
 const byName = (a: string, b: string) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0);
 
+// Keep absolute paths from recorded edits distinct from relative paths and the empty tree root.
+const treeParts = (path: string) => path.replace(/\\/g, "/").replace(/^\.\//, "").match(/^\/+[^/]+|[^/]+/g) ?? [];
+
 /** The changed files as a folder tree: folders first, then files, each by name; chains of lone folders compacted. */
 export function buildTree(files: readonly GitChangedFile[]): TreeFolder {
   const root: TreeFolder = { kind: "folder", path: "", name: "", folders: [], files: [], count: 0 };
   const index = new Map<string, TreeFolder>([["", root]]);
   for (const file of files) {
-    const parts = file.path.split("/");
-    const name = parts.pop()!;
+    const parts = treeParts(file.path);
+    const name = parts.pop() ?? file.path;
     let at = root;
     at.count++;
     let path = "";
@@ -89,7 +92,7 @@ export function treeOrder(root: TreeFolder): GitChangedFile[] {
 
 /** The folders a path sits in, as tree paths ("a", "a/b"): opening them shows the file. */
 export function ancestors(path: string): string[] {
-  const parts = path.split("/").slice(0, -1);
+  const parts = treeParts(path).slice(0, -1);
   return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
 }
 
@@ -114,7 +117,7 @@ export function splitName(name: string, keep = 6): { head: string; tail: string 
 
 /** A full path split so its folders shrink first ("Assets/Scr…/Player.cs"): the file name always shows. */
 export function splitPath(path: string): { head: string; tail: string } {
-  const cut = path.lastIndexOf("/");
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return { head: path.slice(0, cut + 1), tail: path.slice(cut + 1) };
 }
 

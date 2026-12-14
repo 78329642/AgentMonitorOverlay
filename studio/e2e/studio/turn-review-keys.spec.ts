@@ -60,3 +60,48 @@ test("turn review arrows follow the visible file order, reveal the selection and
   await input.press("Control+ArrowUp");
   await at(39);
 });
+
+test("会话改动切换平铺和工作树，按目录顺序切换文件并展开折叠的目录", async () => {
+  studio = await launchStudio({ mockModel: false });
+  const { app, page } = studio;
+  const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("JellybeanUnity") });
+  const paths = ["README.md", "Assets/Scripts/Board/Cell.cs", "Assets/Scripts/Views/BoardView.cs", "C:\\Temp\\probe.py"];
+  const items: SessionItem[] = [{
+    id: "edit", sessionId: "recorded", seq: 1, createdAt: "2026-12-14T00:00:00Z",
+    type: "tool", name: "edit", kind: "edit", summary: "改动棋盘", status: "completed",
+    files: paths.map((path) => ({ path, change: "update", added: 1, removed: 1, diff: "@@ -1 +1 @@\n-old\n+" + path })),
+  }];
+  await app.context().route("**/api/sessions/recorded/items*", (route) => route.fulfill({ json: items }));
+  await page.evaluate(() => localStorage.setItem("amo.theme", "dark"));
+  const opened = app.waitForEvent("window");
+  await page.evaluate((target) => (window as unknown as { amo: { openReview(t: unknown): Promise<void> } }).amo.openReview(target), { workspaceId: ws.id, sessionId: "recorded", sessionChanges: true });
+  const review = await opened;
+  const list = review.getByRole("navigation", { name: "会话改动的文件" });
+  const flat = list.getByRole("button", { name: "平铺" });
+  const tree = list.getByRole("button", { name: "工作树" });
+  const selected = list.locator('[data-testid="review-file"][aria-current="true"]');
+  await expect(flat).toHaveAttribute("aria-pressed", "true");
+  await expect(selected).toHaveAttribute("title", paths[0]!);
+  await tree.click();
+  await expect(selected).toHaveAttribute("title", paths[0]!);
+  await expect(list.getByTestId("review-folder")).toHaveCount(4);
+  const temp = list.getByTestId("review-folder").filter({ hasText: "C:/Temp" });
+  await temp.click();
+  await expect(list.getByTestId("review-file")).toHaveCount(3);
+  await review.keyboard.press("k");
+  await expect(temp).toHaveAttribute("aria-expanded", "true");
+  await expect(selected).toHaveAttribute("title", paths[3]!);
+  await expect(review.getByTestId("diff-lines")).toContainText(paths[3]!);
+  await review.keyboard.press("ArrowUp");
+  await expect(selected).toHaveAttribute("title", paths[2]!);
+  await screenshot(app, "studio", "session-review-tree", review, "review");
+  await flat.click();
+  await expect(list.getByTestId("review-folder")).toHaveCount(0);
+  await expect(selected).toHaveAttribute("title", paths[2]!);
+  await screenshot(app, "studio", "session-review-flat", review, "review");
+  await review.keyboard.press("j");
+  await expect(selected).toHaveAttribute("title", paths[3]!);
+  await tree.click();
+  await review.reload();
+  await expect(tree).toHaveAttribute("aria-pressed", "true");
+});

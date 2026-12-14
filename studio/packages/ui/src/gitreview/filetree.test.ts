@@ -66,6 +66,18 @@ describe("review file tree", () => {
     expect(ancestors("b.txt")).toEqual([]);
   });
 
+  it("groups recorded paths with either separator without changing file identities", () => {
+    const windows = file("C:\\Temp\\probe.py");
+    const files = [windows, file("C:/Temp/check.py"), file("/src/a.ts"), file("./src/b.ts"), file("\\\\server\\share\\c.ts")];
+    const tree = buildTree(files);
+    expect(tree.folders.map((f) => f.path)).toEqual(["//server/share", "/src", "C:/Temp", "src"]);
+    expect(ancestors(windows.path)).toEqual(["C:", "C:/Temp"]);
+    expect(ancestors("/src/a.ts")).toEqual(["/src"]);
+    expect(splitPath(windows.path)).toEqual({ head: "C:\\Temp\\", tail: "probe.py" });
+    expect(fileOrder(files, "tree")[3]).toBe(windows);
+    expect(treeRows(tree, new Set(["C:/Temp"])).filter((r) => r.kind === "file")).toHaveLength(3);
+  });
+
   it("does not compact a folder that has files of its own", () => {
     const tree = buildTree([file("a/x.ts"), file("a/b/c/y.ts")]);
     expect(show(treeRows(tree, new Set()))).toEqual(["▾ a (2)", "  ▾ b/c (1)", "    y.ts", "  x.ts"]);

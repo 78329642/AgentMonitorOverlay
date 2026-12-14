@@ -19,9 +19,9 @@ import { openInApps, openInDefault, openInEditor, revealInExplorer } from "../li
 import { readStoredJson, writeStored, writeStoredJson } from "../lib/stored.js";
 import { BaseBranchPicker, readBranches } from "./BaseBranchPicker.js";
 import { DiffView, type ViewMark } from "./DiffView.js";
-import { FileList, FileMenu, Splitter, type FileMenuAction, type FileMenuAt } from "./FileList.js";
+import { FileList, FileListHead, FileMenu, Splitter, useFileFolders, type FileMenuAction, type FileMenuAt } from "./FileList.js";
 import { openViewer } from "../viewer/open.js";
-import { ancestors, fileOrder, readPrefs, writePrefs, type ListLayout, type ReviewPrefs } from "./filetree.js";
+import { fileOrder, readPrefs, writePrefs, type ListLayout, type ReviewPrefs } from "./filetree.js";
 import { nextDiffLayout, type DiffLayout } from "./layouts.js";
 import { changeStarts, cycle, diffRows, draftCounts, nextOf, parseReviewHash, placeComments, step, type DiffMode, type DiffRow, type ReviewTarget } from "./logic.js";
 import { captureAnchor, restoreAnchor, type ViewAnchor } from "./anchor.js";
@@ -100,11 +100,6 @@ export interface ReviewSelect {
 }
 
 type Toast = { text: string; error?: boolean } | null;
-
-const LIST_LAYOUTS: { id: ListLayout; label: string }[] = [
-  { id: "tree", label: "目录树" },
-  { id: "flat", label: "平铺" },
-];
 
 const short = (sha: string | null) => (sha ? sha.slice(0, 7) : "");
 
@@ -222,7 +217,6 @@ export function ReviewPage({
   };
   const nextLayoutRef = useRef(() => setLayout(nextDiffLayout(layout)));
   nextLayoutRef.current = () => setLayout(nextDiffLayout(layout));
-  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const [menu, setMenu] = useState<FileMenuAt | null>(null);
   const [vscode, setVscode] = useState(false);
   const [changes, setChanges] = useState<GitChanges | null>(null);
@@ -294,20 +288,7 @@ export function ReviewPage({
     (app === "vscode" ? openInEditor(link, ref, line) : revealInExplorer(link, ref)).catch((err: unknown) => fail(err, app === "vscode" ? "VS Code 打开失败：" : "在资源管理器中显示失败："));
   };
 
-  // The selected file's folders open (j / k may walk into a folded one).
-  useEffect(() => {
-    if (!selected) return;
-    setClosed((c) => {
-      const up = ancestors(selected).filter((a) => c.has(a));
-      return up.length ? new Set([...c].filter((x) => !up.includes(x))) : c;
-    });
-  }, [selected]);
-  const toggleFolder = (folder: string) =>
-    setClosed((c) => {
-      const next = new Set(c);
-      if (!next.delete(folder)) next.add(folder);
-      return next;
-    });
+  const { closed, toggleFolder } = useFileFolders(selected, prefs.layout);
 
   // The changed files of the range; the selection stays on its file when it is still changed.
   useEffect(() => {
@@ -680,17 +661,7 @@ export function ReviewPage({
       ) : (
         <div className="gr-body">
           <nav className="gr-files" aria-label="改动的文件" style={{ width: prefs.listWidth }}>
-            <div className="gr-files-head">
-              <span>{listed ? `${listed.files.length} 个文件` : loadError ? "" : "正在读取…"}</span>
-              <span className="spacer" />
-              <div className="gr-seg small" role="group" aria-label="列表方式">
-                {LIST_LAYOUTS.map((l) => (
-                  <button key={l.id} type="button" aria-pressed={prefs.layout === l.id} onClick={() => pref("layout", l.id)}>
-                    {l.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <FileListHead summary={listed ? `${listed.files.length} 个文件` : loadError ? "" : "正在读取…"} layout={prefs.layout} onChange={(layout) => pref("layout", layout)} />
             <div className="gr-files-hint gr-dim" data-testid="review-keys">{fileKeys === "ctrl" ? "Ctrl+J / K" : "J / K"} 切换文件，L / ;（或 N / P）跳到改动，Tab 跳到批注，W / S 上下翻页，A 只看改动，D 完整文件，E 切换版式，Q 切换范围，B 切换对比分支，R 刷新，H 历史，Ctrl+A 全选这个文件的改动</div>
             {loadError && (
               <div className="gr-empty" data-testid="review-commit-error">

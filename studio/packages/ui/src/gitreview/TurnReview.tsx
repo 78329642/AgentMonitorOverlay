@@ -4,19 +4,22 @@ import { call, copyText, HostApiError, type HostLink } from "../host/client.js";
 import { buildTranscript, segmentMembers } from "../chat/turns.js";
 import { groupRecordedChanges, recordedChanges } from "../files/changes.js";
 import { fileName } from "../files/paths.js";
+import { readStored, writeStored } from "../lib/stored.js";
 import { showToast } from "../lib/toast.js";
 import { TitleMark, WindowControls } from "../shell/WindowControls.js";
 import { openViewer } from "../viewer/open.js";
 import { DiffView } from "./DiffView.js";
-import { FileList, Splitter } from "./FileList.js";
+import { FileList, FileListHead, Splitter, useFileFolders } from "./FileList.js";
+import { fileOrder, type ListLayout } from "./filetree.js";
 import { dropDraft, newDraftKey } from "./drafts.js";
 import { DIFF_LAYOUTS, nextDiffLayout, type DiffLayout } from "./layouts.js";
-import { listOrder, step, type ReviewTarget } from "./logic.js";
+import { step, type ReviewTarget } from "./logic.js";
 import { diffText, typingIn, useSelectAll } from "./selectAll.js";
 import { useRecordedTokens } from "./tokens.js";
 import { recordedDiffRows, turnDiff } from "./turnDiff.js";
 
 type TurnComment = GitReviewComment & { rowKey: string };
+const LIST_LAYOUT_KEY = "amo.gitreview.recorded.layout";
 
 /** Edits recorded by the runtime for a turn, session or Plane delivery. */
 export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelivery, file, nonce }: { link: HostLink; workspace: Workspace; file: string | null; nonce: string } & (
@@ -26,6 +29,8 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(file);
   const [layout, setLayout] = useState<DiffLayout>("unified");
+  const [listLayout, setListLayout] = useState<ListLayout>(() => readStored(LIST_LAYOUT_KEY) === "tree" ? "tree" : "flat");
+  const { closed, toggleFolder } = useFileFolders(selected, listLayout);
   const [width, setWidth] = useState(300);
   const [comments, setComments] = useState<TurnComment[]>([]);
   const [draftAt, setDraftAt] = useState<string | null>(null);
@@ -72,7 +77,8 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
     scroller.current?.scrollTo({ top: 0 });
   }, [selected]);
 
-  const listed = useMemo<GitChangedFile[]>(() => listOrder((files ?? []).map((f) => ({ path: f.path, status: f.change === "add" ? "added" : f.change === "delete" ? "deleted" : "modified", additions: f.added, deletions: f.removed, binary: false }))), [files]);
+  const listed = useMemo<GitChangedFile[]>(() => (files ?? []).map((f) => ({ path: f.path, status: f.change === "add" ? "added" : f.change === "delete" ? "deleted" : "modified", additions: f.added, deletions: f.removed, binary: false })), [files]);
+  const order = useMemo(() => fileOrder(listed, listLayout), [listed, listLayout]);
   const shown = files?.find((f) => f.path === selected) ?? null;
   const diffs = useMemo(() => shown?.patches.map(turnDiff) ?? [], [shown]);
   const diff = diffs[0];
@@ -102,15 +108,15 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
       if (key === "j" || key === "k" || key === "arrowdown" || key === "arrowup") {
         e.preventDefault();
         setSelected((current) => {
-          const index = listed.findIndex((f) => f.path === current);
-          const next = step(listed.map((_, i) => i), index, key === "j" || key === "arrowdown" ? 1 : -1);
-          return next === null ? current : listed[next]!.path;
+          const index = order.findIndex((f) => f.path === current);
+          const next = step(order.map((_, i) => i), index, key === "j" || key === "arrowdown" ? 1 : -1);
+          return next === null ? current : order[next]!.path;
         });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [listed]);
+  }, [order]);
 
   async function copy(close: boolean) {
     setBusy(true);
@@ -140,10 +146,13 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
       </header>
       <div className="gr-body">
         <nav className="gr-files" aria-label={planeResult ? "专题交付文件" : `${label}的文件`} style={{ width }}>
-          <div className="gr-files-head">{files ? `${files.length} 个文件` : error ? "读取失败" : "正在读取…"}</div>
+          <FileListHead summary={files ? `${files.length} 个文件` : error ? "读取失败" : "正在读取…"} layout={listLayout} treeLabel="工作树" onChange={(next) => {
+            setListLayout(next);
+            writeStored(LIST_LAYOUT_KEY, next);
+          }} />
           {planeResult && <div className="gr-files-hint gr-dim">来源：执行会话的文件编辑记录</div>}
           <div className="gr-files-hint gr-dim">↑ / ↓ 或 J / K 切换文件，E 切换显示方式</div>
-          <FileList files={listed} layout="flat" selected={selected} perFile={counts} closed={new Set()} onToggle={() => undefined} onSelect={setSelected} onMenu={(f) => setSelected(f.path)} />
+          <FileList files={listed} layout={listLayout} selected={selected} perFile={counts} closed={closed} onToggle={toggleFolder} onSelect={setSelected} onMenu={(f) => setSelected(f.path)} />
         </nav>
         <Splitter width={width} onChange={setWidth} />
         <section className="gr-diff" aria-label={`${label}差异`}>
