@@ -57,7 +57,7 @@ it("pairs offline, checks the owner, replies to the original message and dedupli
       return Response.json({ ok: true });
     }
     messages.push({ path, body });
-    return Response.json({ message_ids: ["hub-reply"] });
+    return Response.json({ message_ids: ["hub-reply-" + body.reply_to] });
   });
   try {
     expect((await host.gorilla.pair("demo-0202")).state).toBe("setup");
@@ -306,7 +306,7 @@ it("pairs offline, checks the owner, replies to the original message and dedupli
     await host.gorilla.policy(ownerPolicy);
     const prefix = "在项目「可改项目」";
     events.push(makeEvent("doc-location", "owner", "你的文档保存在哪？"));
-    await vi.waitFor(() => expect(acknowledgements).toContain("doc-location"));
+    await vi.waitFor(() => expect(messages.some(({ body }) => body.reply_to === "message-doc-location")).toBe(true));
     model.mockResolvedValueOnce(JSON.stringify({ body: "# 示例文档" }));
     events.push(makeEvent("sample", "owner", "你随便写一个。"));
     await vi.waitFor(() => expect(host.gorilla.status().requests).toMatchObject([{ id: "sample", change: expect.stringContaining("# 示例文档") }]));
@@ -357,7 +357,8 @@ it("pairs offline, checks the owner, replies to the original message and dedupli
     model.mockResolvedValueOnce("【继续】签到七天，奖励翻倍吗？").mockResolvedValueOnce("【结论】第七天翻倍。")
       .mockResolvedValueOnce(JSON.stringify({ body: "# 签到草稿" })).mockResolvedValueOnce(JSON.stringify({ body: "# 签到开工总文档" }));
     const finalize = makeGroupEvent("finalize", "@AmoStudio 就这么定了，生成开工总文档", "work-group");
-    events.push({ ...start, message: { ...start.message, mentions: kickoff.message.mentions } },
+    const design = { ...start, message: { ...start.message, mentions: kickoff.message.mentions } };
+    events.push(design,
       discuss("reward", "第七天翻倍，生成开工总文档", 5),
       makeGroupEvent("outline", "@AmoStudio 把刚才的讨论整理成文档", "work-group"), finalize, finalize);
     await vi.waitFor(() => expect(sentText("finalize")).toContain("已更新开工总文档"));
@@ -376,6 +377,15 @@ it("pairs offline, checks the owner, replies to the original message and dedupli
     await vi.waitFor(() => expect(sentText("malformed")).toContain("未写入"));
     expect(readFileSync(join(project.path, file), "utf8")).toBe("# 签到开工总文档");
     expect(readFileSync(localDoc, "utf8")).toBe("# 初稿");
+    const nextTopic = makeGroupEvent("next-topic", "@AmoStudio @搭档 讨论商店定价", "work-group");
+    const nextDesign = { ...nextTopic, message: { ...nextTopic.message, mentions: kickoff.message.mentions } };
+    const amend = makeGroupEvent("amend", "更新文档，补充断签规则", "work-group");
+    const quoted = { ...amend, wake: { reason: "reply", hops: 0 }, message: { ...amend.message, reply_to: "hub-reply-message-finalize" } };
+    model.mockResolvedValueOnce("【结论】商店定价需要评审。").mockResolvedValueOnce(JSON.stringify({ body: "# 签到开工总文档\n断签重置" }));
+    events.push(nextDesign, quoted);
+    await vi.waitFor(() => expect(sentText("amend")).toContain("已更新开工总文档"));
+    expect(readFileSync(join(project.path, file), "utf8")).toContain("断签重置");
+    expect(model.mock.calls.at(-1)![0].text).not.toMatch(/商店定价|群里补充/u);
     const toAssign = store.createTask({ title: "待指派", workspaceId: project.id });
     const toDelete = store.createTask({ title: "删除测试卡", workspaceId: project.id });
     store.updateTask(toDelete.id, { archivedAt: new Date().toISOString() });

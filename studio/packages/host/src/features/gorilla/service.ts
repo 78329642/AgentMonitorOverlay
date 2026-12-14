@@ -32,6 +32,7 @@ const receiptSchema = z.object({
   conversationKind: z.enum(["dm", "group", "channel"]).optional(),
   discussion: discussionSchema.optional(),
   planThread: z.string().optional(),
+  planReplyIds: z.array(z.string()).optional(),
   kickoff: z.boolean().optional(),
 });
 type Receipt = z.infer<typeof receiptSchema>;
@@ -623,33 +624,39 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
     const { project, scope } = target;
     const roots = scope.docRoots ?? [];
     const parent = event.message.reply_to;
-    const quoted = parent && rows.find((row) => row.messageId === parent || row.discussion?.sentIds?.includes(parent));
+    const quoted = parent ? rows.find((row) => row.messageId === parent || row.discussion?.sentIds?.includes(parent) || row.planReplyIds?.includes(parent)) : undefined;
     const recent = rows.slice(0, 8);
-    const discussion = quoted ? quoted.discussion : recent.find((row) => row.discussion)?.discussion;
-    const root = discussion?.root;
+    const byTopic = /(?:讨论|聊天|共识|刚才|刚刚|之前|这份|这个|总结|汇总|整理|纪要)/u.test(request);
+    const followUp = !intent.example && (intent.final || intent.edit || byTopic || !!parent) && !/(?:另写|另外|新建|新写)/u.test(request);
+    const anchor = followUp ? (parent ? quoted : recent.find((row) => row.discussion || (row.planThread && row.action?.state === "approved"))) : undefined;
+    const root = anchor?.discussion?.root ?? anchor?.planThread;
+    if (parent && !root && !intent.path && (intent.edit || intent.final)) return { refusal: "无法定位引用的方案，请回复我的讨论小结或文档回执，也可以直接指定文档路径。" };
     // A fresh multi-bot discussion starts a new document. Never infer a path from chat text or model output.
-    const previous = (root ? rows : recent).find((row) => row.planThread && (!root || row.planThread === root) &&
+    const previous = root && rows.find((row) => row.planThread === root &&
       row.action && "kind" in row.action && row.action.kind === "markdown-write" && row.action.state === "approved" &&
       row.action.workspaceId === project.id && row.action.root === project.path);
-    const prior = previous?.action && "kind" in previous.action && previous.action.kind === "markdown-write" ? previous.action : undefined;
-    const reuse = !intent.example && (intent.edit || intent.final || !!root);
-    const thread = root ?? (reuse ? previous?.planThread : undefined) ?? receipt.id;
-    if (intent.edit && !intent.path && !prior && !root) return { refusal: "请标明要修改的文档，例如「Docs/方案.md」。" };
-    const path = intent.path ?? (reuse ? prior?.title : undefined) ?? defaultPlanPath(roots, receipt.conversationId, thread);
+    const prior = previous && previous.action && "kind" in previous.action && previous.action.kind === "markdown-write" ? previous.action : undefined;
+    const thread = root ?? receipt.id;
+    if (intent.edit && !intent.path && !prior) return { refusal: "请标明要修改的文档，例如「Docs/方案.md」。" };
+    const path = intent.path ?? prior?.title ?? defaultPlanPath(roots, receipt.conversationId, thread);
     if (!path) return { refusal: "有多个文档目录，请用「」指定项目相对路径，例如「Docs/方案.md」。" };
     const doc = readMarkdown(project.path, roots, path);
     if (doc && path !== prior?.title && !(intent.path && intent.edit)) return { refusal: "文档已存在。要修改它，请明确说“更新文档「" + path + "」”并说明要求。" };
     if (!doc && (intent.edit || path === prior?.title)) return { refusal: "没有找到要更新的文档，请核对路径。" };
-    const history = root ? discussionHistory(rows, root) : recent.filter((row) => !row.discussion).reverse().map(({ actor, question, reply }) => ({ actor, question, reply }));
-    const groupHistory = await this.groupHistory(policy, event, token, signal);
+    const discussion = root ? discussionHistory(rows, root) : [];
+    const history = discussion.length ? discussion : recent.filter((row) => !row.discussion && (!row.planThread || row.planThread === root)).reverse().map(({ actor, question, reply }) => ({ actor, question, reply }));
+    // Quoting an earlier topic should not splice the latest, unrelated group chat into it.
+    const groupHistory = quoted && (discussion.length || doc) ? undefined : await this.groupHistory(policy, event, token, signal);
     if (intent.final && !doc && !history.length && !groupHistory?.length && !/[：:]/u.test(request)) return { refusal: "还没有可汇总的讨论，请在原群里回复讨论小结，或在冒号后补充敲定的方案。" };
-    const instructions = planInstructions + (intent.final ? kickoffInstructions : "整理为一份方案草稿，总结讨论时列出已达成的共识、分歧与待确认项。") +
+    const kickoff = intent.final || !!(previous && previous.kickoff && prior?.title === path);
+    const instructions = planInstructions + (kickoff ? kickoffInstructions : "整理为一份方案草稿，总结讨论时列出已达成的共识、分歧与待确认项。") +
       (intent.example ? "真人要求随便写一份，提供一份明确标为示例的文档。" : "") + "主人规定：" + policy.rules;
-    const raw = await this.infer(policy, instructions, JSON.stringify({ project: project.name, path, history, groupHistory, original: doc?.text, request }), signal, 100_000);
-    const draft = decode(raw, z.strictObject({ body: z.string().trim().min(1).max(24000) }));
+    signal.throwIfAborted();
+    const raw = (await this.infer(policy, instructions, JSON.stringify({ project: project.name, path, history, groupHistory, original: doc?.text, request }), signal, 100_000)).trim();
+    const draft = decode(/^```(?:json)?\s*([\s\S]+)\s*```$/iu.exec(raw)?.[1] ?? raw, z.strictObject({ body: z.string().trim().min(1).max(24000) }));
     if (!draft) return { refusal: "没有生成完整文档，未写入。请补充主题、具体要求或敲定的内容后重试。" };
     receipt.planThread = thread;
-    receipt.kickoff = intent.final;
+    receipt.kickoff = kickoff;
     return { kind: "markdown-write", workspaceId: project.id, root: project.path, title: path, state: "pending", version: doc?.version ?? null, body: draft.body };
   }
 
@@ -749,7 +756,11 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
   private async groupHistory(policy: GorillaChatPolicy, event: ChatEvent, token: string, signal: AbortSignal) {
     return policy.readGroupHistory && event.conversation.kind === "group"
       ? await this.hub.request("GET", `/conversations/${encodeURIComponent(event.conversation.id)}/messages?limit=20`, historyResponse, { token, signal })
-        .then(({ messages }) => messages.flatMap((msg) => msg.id !== event.message.id && msg.text?.trim() ? [{ text: msg.text.trim().slice(0, 800) }] : []).slice(-16))
+        .then(({ messages }) => messages.flatMap((msg) => {
+          if (msg.id === event.message.id || !msg.text?.trim()) return [];
+          const author = z.object({ kind: z.enum(["human", "agent"]), name: z.string().optional() }).safeParse(msg.author).data;
+          return [{ kind: author?.kind, actor: author?.name?.slice(0, 100), text: msg.text.trim().slice(0, 800) }];
+        }).slice(-16))
         .catch(() => undefined)
       : undefined;
   }
@@ -847,6 +858,7 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
       const matches = messages.filter((message) => message.reply_to === receipt.messageId && message.text === receipt.reply && z.object({ agent_id: z.literal(receipt.robotId) }).safeParse(message.author).success);
       if (matches.length) {
         if (receipt.discussion) receipt.discussion.sentIds = matches.flatMap(({ id }) => id ? [id] : []);
+        if (receipt.planThread) receipt.planReplyIds = matches.flatMap(({ id }) => id ? [id] : []);
         this.saveReceipt(key, { ...receipt, sent: true, reviewed: false });
         this.mirror(receipt);
       } else if (!expired) this.saveReceipt(key, { ...receipt, reviewed: true });
@@ -903,6 +915,7 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
       const mentions = turn?.target && turn.until > Date.now() ? [turn.target] : undefined;
       const sent = await this.hub.request("POST", path, sentResponse, { token, signal, body: { text: receipt.reply, reply_to: receipt.messageId, ...(mentions ? { mentions } : {}), ...(files ? { files } : {}) } });
       if (turn) turn.sentIds = sent.message_ids;
+      if (inFlight.planThread) inFlight.planReplyIds = sent.message_ids;
     } catch (error) {
       if (!files || !(error instanceof HubFailure) || ![400, 413, 415, 422].includes(error.status)) throw error;
       const reply = "猩球拒绝接收此附件，文件没有发出。";
