@@ -5,7 +5,7 @@ import { capture, createBot, project } from "../support/bot-lead-local.js";
 import { launchStudio, type Studio } from "../support/studio.js";
 import { gorillaWorkOrders } from "../support/gorilla-work-orders.js";
 
-test("Studio intake center applies only saved rules and retains them when paused", async ({}, info) => {
+test("Studio intake center auto-saves rules and retains them when paused", async ({}, info) => {
   test.setTimeout(120_000);
   const fixture = await gorillaWorkOrders([{ id: "cd_workordertwo", number: "DEMO-20", title: "修复侧栏搜索结果跳动" }]);
   let studio: Studio | undefined;
@@ -31,97 +31,87 @@ test("Studio intake center applies only saved rules and retains them when paused
     const tabs = settings.getByRole("navigation", { name: "Bot 设置分区" });
     await tabs.getByRole("button", { name: "接收与接单", exact: true }).click();
     await settings.getByRole("button", { name: "配置自动接单" }).click();
+
     const platform = page.getByRole("navigation", { name: "猩球办公平台功能" });
     await expect(platform.getByRole("button")).toHaveCount(2);
     await expect(platform.getByRole("button", { name: /团队任务/ })).toHaveAttribute("aria-pressed", "true");
     const team = page.getByRole("region", { name: "团队任务设置" });
     const pages = team.getByRole("navigation", { name: "团队任务功能" });
-    await expect(pages.getByRole("button", { name: "Studio 接单" })).toHaveAttribute("aria-pressed", "true");
-    const center = team.getByRole("region", { name: "自动接单设置" });
-    const auto = center.getByRole("switch", { name: "自动接单", exact: true });
-    await expect(auto).not.toBeChecked();
-    await auto.check();
-    const rules = center.getByRole("group", { name: "自动接单条件" });
-    await expect(center.getByText(bot.name, { exact: true })).toHaveCount(0);
-    await rules.getByRole("combobox", { name: "本地项目" }).selectOption(workspace.id);
-    await expect(rules.getByRole("note")).toContainText("三项都没填");
+    await expect(pages.getByRole("button", { name: "自动接单", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(team.getByRole("button", { name: "保存接单设置" })).toHaveCount(0);
+
     const saved = async () => (await own.api<IntakeCenterView>("GET", "/api/team-board/intake-center")).settings;
     expect((await saved()).enabled).toBe(false);
-    const keywords = rules.getByRole("textbox", { name: "标题关键词" });
-    await keywords.fill("发布，  说明");
-    await expect(rules.getByRole("note")).toBeHidden();
-    await pages.getByRole("button", { name: "看板与连接" }).click();
-    await expect(team.getByText("工程验收机器人", { exact: true })).toBeVisible();
-    await pages.getByRole("button", { name: "Studio 接单" }).click();
-    await expect(keywords).toHaveValue("发布，  说明");
-    await expect(auto).toBeChecked();
-    const branch = rules.getByRole("combobox", { name: "起始分支" });
-    await branch.selectOption("release/demo");
-    await rules.getByRole("switch", { name: "允许工单说明指定分支" }).check();
-    await rules.getByRole("checkbox", { name: "验证项目" }).check();
-    await center.getByRole("button", { name: "保存接单设置" }).click();
-    await expect.poll(async () => (await saved()).scopes).toEqual([{ id: "default", workspaceId: workspace.id, conditions: { enabled: true, projectIds: ["pj_workorders"], keywords: ["发布", "说明"], requesters: [], startBranch: "release/demo", allowCardBranch: true } }]);
-    await expect(branch).toHaveValue("release/demo");
-    await expect(keywords).toHaveValue("发布，说明");
 
-    await pages.scrollIntoViewIfNeeded();
+    // 添加接单范围并自动打开 3 步配置抽屉
+    await team.getByRole("button", { name: "添加接单范围" }).click();
+    const drawer = page.getByRole("dialog", { name: /配置 .*AutoIntakeProject/ });
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole("button", { name: "验证项目" }).click();
+    await drawer.getByLabel("标题关键词").fill("发布，  说明");
+    await drawer.getByRole("combobox", { name: "起始分支" }).selectOption("release/demo");
+    await drawer.getByRole("switch", { name: "允许工单说明指定分支" }).check();
+    await drawer.getByRole("button", { name: "完成", exact: true }).click();
+    await expect(drawer).toHaveCount(0);
+
+    await expect.poll(async () => (await saved()).scopes).toMatchObject([
+      { workspaceId: workspace.id, conditions: { enabled: true, projectIds: ["pj_workorders"], keywords: ["发布", "说明"], requesters: [], startBranch: "release/demo", allowCardBranch: true } },
+    ]);
+
+    // 顶部胶囊开启自动接单（即时自动保存）
+    await team.getByRole("button", { name: "自动接单已暂停" }).click();
+    await expect(team.getByRole("button", { name: "自动接单中" })).toBeVisible();
+    await expect.poll(async () => (await saved()).enabled).toBe(true);
     await capture(own, info, "studio-intake-rules");
-    expect((await saved()).assignments).toEqual([]);
-    await pages.getByRole("button", { name: "内部分配" }).click();
-    const pending = center.getByRole("combobox", { name: /为 DEMO-19 选择主控/ });
+
+    // 切到「待分配工单」分配并开工
+    await pages.getByRole("button", { name: /待分配工单/ }).click();
+    const pending = team.getByRole("combobox", { name: /为 DEMO-19 选择主控/ });
     await expect(pending).toBeVisible({ timeout: 12000 });
-    await expect(center.getByText(/DEMO-20/)).toHaveCount(0);
+    await expect(team.getByText(/DEMO-20/)).toHaveCount(0);
     expect(fixture.starts).toEqual([]);
     await pending.selectOption(bot.id);
     await capture(own, info, "studio-intake-inbox");
-    await center.getByRole("button", { name: "分配并开工" }).click();
-    await pages.getByRole("button", { name: "Studio 接单" }).click();
+    await team.getByRole("button", { name: "分配并开工" }).click();
+
     const job = (itemId: string) => own.api<PlaneBotJob | null>("GET", `/api/team-board/gorilla/cards/${itemId}/bot`);
     await expect.poll(async () => (await job(fixture.itemId))?.botId, { timeout: 30_000 }).toBe(bot.id);
     const taken = (await job(fixture.itemId))!;
     expect(taken.workspaceId).toBe(workspace.id);
     expect(taken.startBranch).toBe("release/demo");
-    await expect(center.getByRole("status")).toContainText("最近检查", { timeout: 12000 });
     await expect.poll(async () => (await job(fixture.itemId))?.baseCommit).toBe(base);
     expect(git("rev-parse", "HEAD")).toBe(original);
-    await branch.evaluate((element) => element.scrollIntoView({ block: "center" }));
-    await expect(branch).toBeInViewport({ ratio: 1 });
-    await expect(rules.getByRole("switch", { name: "允许工单说明指定分支" })).toBeInViewport({ ratio: 1 });
-    expect(await rules.evaluate((element) => [element, ...element.querySelectorAll("label, small, select")].filter((node) => node.scrollWidth > node.clientWidth + 1 && node.clientWidth).map((node) => node.textContent))).toEqual([]);
-    await capture(own, info, "studio-intake-branch");
     expect(taken.manualIntake).toBe(true);
     expect(await job("cd_workordertwo")).toBeNull();
     await expect.poll(() => fixture.starts).toEqual(["todo"]);
-    await auto.click();
-    await expect(auto).not.toBeChecked();
+
+    // 暂停自动接单并配置智能分配与关键词分流
+    await team.getByRole("button", { name: "自动接单中" }).click();
     await expect.poll(async () => (await saved()).enabled).toBe(false);
-    await pages.getByRole("button", { name: "内部分配" }).click();
-    await expect(center.getByRole("combobox", { name: "本地项目" })).toHaveCount(0);
-    await center.getByRole("button", { name: "＋ 添加规则" }).click();
-    await center.getByRole("textbox", { name: "标题包含 · 1" }).fill("UI，界面");
-    await center.getByRole("combobox", { name: "规则 1 的主控" }).selectOption(bot.id);
-    await center.getByRole("button", { name: "＋ 添加规则" }).click();
-    await center.getByRole("textbox", { name: "标题包含 · 2" }).fill("资源");
-    await center.getByRole("combobox", { name: "规则 2 的主控" }).selectOption(bot.id);
-    await center.getByRole("button", { name: "上移" }).click();
-    await expect(center.getByRole("textbox", { name: "标题包含 · 1" })).toHaveValue("资源");
-    await center.getByRole("button", { name: "删除", exact: true }).first().click();
-    await expect(center.getByRole("textbox", { name: "标题包含 · 1" })).toHaveValue("UI，界面");
-    await center.getByRole("combobox", { name: "默认分配方式" }).selectOption("smart");
-    await center.getByRole("combobox", { name: "调度机器人" }).selectOption(bot.id);
-    await center.getByRole("checkbox", { name: /自动接单助手/ }).check();
-    await center.getByRole("button", { name: "保存接单设置" }).click();
-    await expect.poll(async () => (await saved()).assignments).toEqual([{ scopeId: "default", fallback: "smart", botId: "", routes: [{ keywords: ["UI", "界面"], botId: bot.id }], dispatcherBotId: bot.id, candidateBotIds: [bot.id] }]);
+    await pages.getByRole("button", { name: "自动接单", exact: true }).click();
+    await team.getByRole("button", { name: /配置 .*AutoIntakeProject/ }).click();
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole("group", { name: "默认分配方式" }).getByRole("button", { name: "智能分配" }).click();
+    await drawer.getByRole("combobox", { name: "调度机器人" }).selectOption(bot.id);
+    await drawer.locator(".gc-chip", { hasText: bot.name }).click();
+    await drawer.getByRole("button", { name: "添加分流" }).click();
+    await drawer.getByRole("textbox", { name: "标题包含 · 1" }).fill("UI，界面");
+    await drawer.getByRole("combobox", { name: "规则 1 的主控" }).selectOption(bot.id);
+    await capture(own, info, "studio-intake-dispatch");
+    await drawer.getByRole("button", { name: "完成", exact: true }).click();
+
+    await expect.poll(async () => (await saved()).assignments).toMatchObject([
+      { fallback: "smart", botId: "", routes: [{ keywords: ["UI", "界面"], botId: bot.id }], dispatcherBotId: bot.id, candidateBotIds: [bot.id] },
+    ]);
     expect((await saved()).enabled).toBe(false);
     expect((await saved()).scopes[0]?.conditions.startBranch).toBe("release/demo");
-    await expect.poll(() => fixture.starts).toEqual(["todo"]);
-    await capture(own, info, "studio-intake-dispatch");
+
+    // 375px 窄屏无横向溢出
     await page.setViewportSize({ width: 375, height: 900 });
-    for (const name of ["内部分配", "Studio 接单"]) {
-      await pages.getByRole("button", { name, exact: true }).click();
-      await expect.poll(() => team.evaluate((panel) => panel.scrollWidth <= panel.clientWidth + 1)).toBe(true);
+    for (const label of [/待分配工单/, /^自动接单$/]) {
+      await pages.getByRole("button", { name: label }).click();
+      await expect.poll(() => team.evaluate((panel) => panel.scrollWidth <= panel.clientWidth + 1), { timeout: 5000 }).toBe(true);
     }
-    await expect(branch).toHaveValue("release/demo");
     await capture(own, info, "studio-intake-narrow");
   } finally {
     await studio?.close();

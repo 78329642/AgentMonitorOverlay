@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>猩球办公 · 团队任务重设计稿 — AMO Studio</title>
+<style>
+  :root {
+    --font-ui: "Noto Sans SC", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-code: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+
+    --bg: #0c0e11;
+    --window: #121519;
+    --sidebar: #0f1216;
+    --surface: #171b20;
+    --surface-hover: #1d2229;
+    --control: #111418;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --divider: rgba(255, 255, 255, 0.06);
+
+    --text: #edf0f4;
+    --text-secondary: #98a2b0;
+    --text-muted: #66707d;
+
+    --accent: #6ea8fe;
+    --accent-soft: rgba(110, 168, 254, 0.14);
+    --on-accent: #091526;
+
+    --green: #4ade80;
+    --green-soft: rgba(74, 222, 128, 0.13);
+    --green-text: #86efac;
+
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.13);
+    --amber-text: #fcd34d;
+
+    --danger-text: #fca5a5;
+    --danger-soft: rgba(248, 113, 113, 0.13);
+
+    --shadow-window: 0 24px 64px rgba(0, 0, 0, 0.55);
+    --shadow-drawer: -12px 0 40px rgba(0, 0, 0, 0.5);
+    color-scheme: dark;
+  }
+
+  :root[data-theme="light"] {
+    --bg: #ebedf0;
+    --window: #f8f8f6;
+    --sidebar: #f1f1ed;
+    --surface: #ffffff;
+    --surface-hover: #f5f5f2;
+    --control: #f2f2ee;
+    --border: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --divider: rgba(15, 23, 42, 0.07);
+
+    --text: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #64748b;
+
+    --accent: #2563eb;
+    --accent-soft: rgba(37, 99, 235, 0.10);
+    --on-accent: #ffffff;
+
+    --green: #16a34a;
+    --green-soft: rgba(22, 163, 74, 0.11);
+    --green-text: #15803d;
+
+    --amber: #d97706;
+    --amber-soft: rgba(217, 119, 6, 0.11);
+    --amber-text: #b45309;
+
+    --danger-text: #dc2626;
+    --danger-soft: rgba(220, 38, 38, 0.09);
+
+    --shadow-window: 0 20px 56px rgba(15, 23, 42, 0.12);
+    --shadow-drawer: -12px 0 36px rgba(15, 23, 42, 0.14);
+    color-scheme: light;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font-family: var(--font-ui); font-size: 13px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  svg { display: block; flex: none; }
+
+  .preview-bar {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 20px; background: var(--window); border-bottom: 1px solid var(--border);
+  }
+  .preview-title { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 13px; }
+  .preview-tag { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+  .preview-actions { display: flex; align-items: center; gap: 8px; }
+
+  .seg {
+    display: inline-flex; align-items: center; background: var(--control);
+    border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px;
+  }
+  .seg button {
+    border: 0; background: transparent; color: var(--text-secondary);
+    padding: 4px 10px; border-radius: 5px; font: inherit; font-size: 12px; font-weight: 500;
+    cursor: pointer; white-space: nowrap; transition: background-color 0.15s, color 0.15s;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.16); }
+
+  .stage { padding: 24px 16px 56px; display: flex; justify-content: center; }
+  .window {
+    position: relative; width: 100%; max-width: 1100px; min-height: 680px;
+    background: var(--window); border: 1px solid var(--border); border-radius: 14px;
+    box-shadow: var(--shadow-window); display: grid; grid-template-columns: 200px minmax(0, 1fr);
+    overflow: hidden; transition: max-width 0.2s ease;
+  }
+  .window.narrow { max-width: 780px; grid-template-columns: 164px minmax(0, 1fr); }
+
+  .outer-nav {
+    background: var(--sidebar); border-right: 1px solid var(--border);
+    padding: 18px 10px; display: flex; flex-direction: column; gap: 20px;
+  }
+  .outer-nav-title { font-size: 14px; font-weight: 600; padding: 0 10px; }
+  .nav-group-label { font-size: 11px; color: var(--text-muted); padding: 0 10px 6px; font-weight: 500; }
+  .nav-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 7px; color: var(--text-secondary); font-size: 12.5px; }
+  .nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  .main { display: flex; flex-direction: column; min-width: 0; position: relative; }
+
+  .top-header {
+    padding: 18px 26px 0; border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .platform-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .platform-bar h1 { margin: 0; font-size: 15px; font-weight: 650; }
+
+  .header-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .bot-title-wrap { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .bot-avatar {
+    width: 34px; height: 34px; border-radius: 9px; flex: none;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--border);
+    display: grid; place-items: center;
+  }
+  .bot-title-text { display: flex; flex-direction: column; min-width: 0; }
+  .bot-title-text strong { font-size: 15px; font-weight: 650; }
+  .bot-meta-line { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  .header-right { display: flex; align-items: center; gap: 10px; }
+  .save-indicator { font-size: 12px; color: var(--text-muted); opacity: 0; transition: opacity 0.2s; }
+  .save-indicator.show { opacity: 1; }
+  .save-indicator.saved { color: var(--green-text); }
+  .save-indicator.warn { color: var(--amber-text); opacity: 1; }
+
+  .status-toggle {
+    display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 99px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+  .status-toggle:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+  .status-dot.online { background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
+
+  .tabs { display: flex; align-items: center; gap: 22px; }
+  .tab-btn {
+    border: 0; border-bottom: 2px solid transparent; background: transparent;
+    color: var(--text-secondary); padding: 0 0 10px; margin-bottom: -1px;
+    font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; transition: color 0.15s;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .tab-badge {
+    font-size: 11px; padding: 0 6px; border-radius: 99px; font-weight: 600;
+    background: var(--amber-soft); color: var(--amber-text); font-variant-numeric: tabular-nums;
+  }
+
+  .content { flex: 1; overflow-y: auto; padding: 22px 26px 40px; }
+  .content-inner { width: 100%; display: flex; flex-direction: column; gap: 24px; }
+
+  .section { display: flex; flex-direction: column; gap: 9px; }
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 0 2px; }
+  .section-head h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .section-head span { font-size: 12px; color: var(--text-muted); }
+
+  .list-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .list-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    padding: 13px 16px; border-bottom: 1px solid var(--divider); min-height: 52px;
+  }
+  .list-row:last-child { border-bottom: 0; }
+  .list-row.stack { flex-direction: column; align-items: stretch; gap: 8px; }
+  .row-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+  .row-label strong { font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .row-label p { margin: 0; font-size: 12px; color: var(--text-secondary); }
+
+  /* Scope row (mirrors Gorilla Chat project row!) */
+  .scope-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    padding: 13px 16px; border-bottom: 1px solid var(--divider); transition: background-color 0.15s;
+  }
+  .scope-row:hover { background: var(--surface-hover); }
+  .scope-row:last-child { border-bottom: 0; }
+  .scope-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 240px; }
+  .scope-flow { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .scope-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13.5px; font-weight: 600; }
+  .scope-arrow { color: var(--text-muted); font-weight: 400; }
+  .scope-meta { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .scope-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .pill-tag { font-size: 11.5px; padding: 2px 8px; border-radius: 5px; background: var(--control); border: 1px solid var(--border); color: var(--text-secondary); }
+  .pill-tag.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 500; }
+  .pill-tag.ok { background: var(--green-soft); border-color: transparent; color: var(--green-text); font-weight: 500; }
+
+  .add-bar { padding: 10px 14px; border-top: 1px solid var(--divider); display: flex; align-items: center; gap: 8px; }
+
+  .btn {
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+    padding: 6px 12px; border-radius: 7px; font: inherit; font-size: 12px; font-weight: 500;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: background-color 0.15s;
+  }
+  .btn:hover { background: var(--surface-hover); }
+  .btn-primary { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 600; }
+  .btn-primary:hover { filter: brightness(1.08); background: var(--accent); }
+  .btn-ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+  .btn-ghost:hover { background: var(--surface-hover); color: var(--text); }
+  .btn-danger-ghost { background: transparent; border-color: transparent; color: var(--danger-text); }
+  .btn-danger-ghost:hover { background: var(--danger-soft); }
+
+  .switch { position: relative; display: inline-block; width: 34px; height: 20px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: var(--border-strong); border-radius: 99px; cursor: pointer; transition: background-color 0.15s; }
+  .slider::before { content: ""; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: transform 0.15s; }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch input:checked + .slider::before { transform: translateX(14px); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 99px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-secondary);
+    font: inherit; font-size: 12px; cursor: pointer; transition: all 0.15s;
+  }
+  .chip:hover { border-color: var(--border-strong); color: var(--text); }
+  .chip.selected { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
+
+  .field {
+    width: 100%; background: var(--control); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px; padding: 7px 10px;
+    font: inherit; font-size: 12.5px; transition: border-color 0.15s;
+  }
+  .field:focus { outline: none; border-color: var(--accent); }
+
+  /* Slide-over Scope Config Drawer */
+  .drawer-backdrop {
+    position: absolute; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.42);
+    opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+  }
+  .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+  .drawer {
+    position: absolute; top: 0; right: 0; bottom: 0; z-index: 35;
+    width: min(500px, 94%); background: var(--window); border-left: 1px solid var(--border);
+    box-shadow: var(--shadow-drawer); display: flex; flex-direction: column;
+    transform: translateX(100%); transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer-head { padding: 15px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .drawer-head h3 { margin: 0; font-size: 15px; font-weight: 650; }
+  .drawer-head span { font-size: 12px; color: var(--text-muted); }
+  .drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px 24px; display: flex; flex-direction: column; gap: 18px; }
+  .drawer-body > * { flex: none; }
+  .drawer-step { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; }
+  .step-num { width: 18px; height: 18px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 11px; display: grid; place-items: center; font-weight: 700; }
+  .drawer-foot { padding: 12px 18px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+
+  .route-item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--divider); }
+  .route-item:last-child { border-bottom: 0; }
+
+  .pending-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 13px 16px; border-bottom: 1px solid var(--divider); }
+  .pending-row:last-child { border-bottom: 0; }
+  .pending-actions { display: flex; align-items: center; gap: 8px; }
+
+  .empty { padding: 26px 16px; text-align: center; color: var(--text-muted); font-size: 12.5px; }
+  .hidden { display: none !important; }
+  .toast {
+    position: fixed; right: 22px; bottom: 22px; z-index: 60;
+    background: var(--surface); border: 1px solid var(--border-strong); color: var(--text);
+    padding: 9px 14px; border-radius: 8px; box-shadow: var(--shadow-window); font-size: 12.5px;
+    opacity: 0; transform: translateY(8px); pointer-events: none; transition: all 0.18s ease;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<div class="preview-bar">
+  <div class="preview-title">
+    <span>猩球办公 · 团队任务重设计稿</span>
+    <span class="preview-tag">统一极简风格 + 自动保存</span>
+  </div>
+  <div class="preview-actions">
+    <div class="seg" role="group" aria-label="视口宽度">
+      <button type="button" class="active" onclick="setViewport('wide', this)">标准 (1100px)</button>
+      <button type="button" onclick="setViewport('narrow', this)">窄窗 (780px)</button>
+    </div>
+    <div class="seg" role="group" aria-label="主题">
+      <button type="button" class="active" onclick="setTheme('dark', this)">深色</button>
+      <button type="button" onclick="setTheme('light', this)">浅色</button>
+    </div>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="window" id="window">
+    <aside class="outer-nav">
+      <div class="outer-nav-title">设置</div>
+      <div>
+        <div class="nav-group-label">工具与自动化</div>
+        <div class="nav-item">MCP</div>
+        <div class="nav-item">技能展览</div>
+        <div class="nav-item">Bots</div>
+        <div class="nav-item active">平台接入</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="top-header">
+        <!-- Unified Top Switcher (No more jumping sidebar!) -->
+        <div class="platform-bar">
+          <h1>猩球办公</h1>
+          <div class="seg">
+            <button type="button" class="active">团队任务</button>
+            <button type="button" onclick="showToast('切换到「机器人聊天」（同样横向顶部切换，无跳动）')">机器人聊天</button>
+          </div>
+        </div>
+
+        <!-- Unified 1-row Robot Status Bar -->
+        <div class="header-row">
+          <div class="bot-title-wrap">
+            <div class="bot-avatar" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9h8M8 13h5"/></svg>
+            </div>
+            <div class="bot-title-text">
+              <strong>李林的接单机器人</strong>
+              <div class="bot-meta-line">
+                <span id="meta-check">最近检查 17:38:46</span>
+                <span>·</span>
+                <span id="meta-scopes">2 条接单规则</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="header-right">
+            <span class="save-indicator" id="save-indicator">已自动保存</span>
+            <button type="button" class="status-toggle" onclick="toggleIntake()" title="点击开启或暂停自动接单">
+              <span class="status-dot online" id="status-dot"></span>
+              <span id="status-text">自动接单中</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3 Clean Non-overlapping Tabs -->
+        <nav class="tabs">
+          <button type="button" class="tab-btn active" id="tab-intake" onclick="switchTab('intake')">自动接单</button>
+          <button type="button" class="tab-btn" id="tab-pending" onclick="switchTab('pending')">
+            待分配工单 <span class="tab-badge" id="pending-badge">2</span>
+          </button>
+          <button type="button" class="tab-btn" id="tab-connection" onclick="switchTab('connection')">看板与连接</button>
+        </nav>
+      </header>
+
+      <div class="content">
+        <div class="content-inner">
+
+          <!-- ========== TAB 1: AUTO INTAKE (Scopes + Assignment Unified!) ========== -->
+          <div id="view-intake" style="display:flex; flex-direction:column; gap:20px;">
+            <section class="section">
+              <div class="section-head">
+                <h2>接单与分配规则</h2>
+                <span>从上到下匹配第一条启用的规则；点「配置 ›」一步配完接单条件、本地项目与主控分配</span>
+              </div>
+
+              <div class="list-card">
+                <div id="scope-rows"></div>
+                <div class="add-bar">
+                  <button type="button" class="btn btn-ghost" onclick="addScope()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                    添加接单范围
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- ========== TAB 2: PENDING INBOX ========== -->
+          <div id="view-pending" class="hidden" style="display:flex; flex-direction:column; gap:20px;">
+            <section class="section">
+              <div class="section-head">
+                <h2>待分配工单</h2>
+                <span>命中接单范围但等待人工指定主控的工单；选定主控并开工后，看板转为进行中</span>
+              </div>
+              <div class="list-card" id="pending-list"></div>
+            </section>
+          </div>
+
+          <!-- ========== TAB 3: BOARD & CONNECTION ========== -->
+          <div id="view-connection" class="hidden" style="display:flex; flex-direction:column; gap:22px;">
+            <section class="section">
+              <div class="section-head">
+                <h2>入口与显示</h2>
+              </div>
+              <div class="list-card">
+                <div class="list-row">
+                  <div class="row-label">
+                    <strong>在左栏显示团队任务</strong>
+                    <p>关闭后暂停自动接单，保留连接、分配规则和原单关联</p>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" checked onchange="triggerSave()">
+                    <span class="slider"></span>
+                  </label>
+                </div>
+              </div>
+            </section>
+
+            <section class="section">
+              <div class="section-head">
+                <h2>猩球看板连接</h2>
+              </div>
+              <div class="list-card">
+                <div class="list-row">
+                  <div class="row-label">
+                    <strong>接单机器人钥匙 <span class="pill-tag ok">已连接</span></strong>
+                    <p>已连接「李林的接单机器人」· 可访问看板：塔罗总表、二合</p>
+                  </div>
+                  <button type="button" class="btn" onclick="showToast('展开更换机器人钥匙输入框')">更换钥匙</button>
+                </div>
+                <div class="list-row">
+                  <div class="row-label">
+                    <strong>猩球办公网页登录 <span class="pill-tag ok">已登录</span></strong>
+                    <p>用于左栏内嵌团队看板页面浏览卡片与右键派工</p>
+                  </div>
+                  <button type="button" class="btn btn-ghost" onclick="showToast('打开猩球办公登录窗口')">重新登录</button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Slide-over Scope Configuration Drawer -->
+      <div class="drawer-backdrop" id="drawer-backdrop" onclick="closeDrawer()"></div>
+      <aside class="drawer" id="drawer" aria-label="接单规则配置">
+        <div class="drawer-head">
+          <div>
+            <h3 id="drawer-title">配置接单规则</h3>
+            <span>所有更改均会自动保存</span>
+          </div>
+          <button type="button" class="btn btn-ghost" onclick="closeDrawer()" aria-label="关闭">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="drawer-body" id="drawer-body"></div>
+        <div class="drawer-foot">
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-danger-ghost" id="drawer-delete-btn">删除此范围</button>
+            <button type="button" class="btn btn-ghost" id="drawer-top-btn">设为优先匹配</button>
+          </div>
+          <button type="button" class="btn" onclick="closeDrawer()">完成</button>
+        </div>
+      </aside>
+    </main>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const GORILLA_PROJECTS = [
+  { id: 'pj-taluo', name: '塔罗总表' },
+  { id: 'pj-merge', name: '二合' },
+];
+const LOCAL_WORKSPACES = [
+  { id: 'ws-jelly', name: 'JellybeanUnity', branches: ['Project/DarkEvil', 'main', 'release/1.2'] },
+  { id: 'ws-amo', name: 'AmoStudio', branches: ['master', 'feat/studio-bots'] },
+];
+const BOTS = [
+  { id: 'bot-arch', name: '架构主控 (Claude)' },
+  { id: 'bot-unity', name: 'Unity 主控 (Codex)' },
+  { id: 'bot-ui', name: '前端助手 (Claude)' },
+];
+
+const state = {
+  enabled: true,
+  tab: 'intake',
+  drawerId: null,
+  scopes: [
+    {
+      id: 'sc-1',
+      enabled: true,
+      projectIds: ['pj-taluo'],
+      keywords: '[Amo机器人]',
+      requesters: '',
+      workspaceId: 'ws-jelly',
+      startBranch: 'Project/DarkEvil',
+      allowCardBranch: false,
+      fallback: 'fixed',
+      botId: 'bot-unity',
+      dispatcherBotId: 'bot-arch',
+      candidateBotIds: ['bot-unity', 'bot-ui'],
+      routes: [{ keywords: 'UI，界面', botId: 'bot-ui' }],
+    },
+    {
+      id: 'sc-2',
+      enabled: true,
+      projectIds: ['pj-merge'],
+      keywords: '',
+      requesters: '李林',
+      workspaceId: 'ws-amo',
+      startBranch: 'master',
+      allowCardBranch: true,
+      fallback: 'manual',
+      botId: '',
+      dispatcherBotId: '',
+      candidateBotIds: [],
+      routes: [],
+    },
+  ],
+  pending: [
+    { id: 'p-1', key: 'MERGE-42', title: '修复合并棋盘偶发闪烁', reason: '等待人工分配', scopeName: '二合 → AmoStudio' },
+    { id: 'p-2', key: 'TALUO-88', title: '新增新手引导跳过按钮', reason: '未命中关键词规则', scopeName: '塔罗总表 → JellybeanUnity' },
+  ],
+};
+
+let saveTimer = null, hideTimer = null;
+
+function setViewport(mode, btn) {
+  document.getElementById('window').classList.toggle('narrow', mode === 'narrow');
+  btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+function setTheme(theme, btn) {
+  document.documentElement.setAttribute('data-theme', theme);
+  btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window.__t);
+  window.__t = setTimeout(() => el.classList.remove('show'), 2000);
+}
+function triggerSave() {
+  const el = document.getElementById('save-indicator');
+  clearTimeout(saveTimer); clearTimeout(hideTimer);
+  el.className = 'save-indicator show';
+  el.textContent = '保存中…';
+  saveTimer = setTimeout(() => {
+    el.className = 'save-indicator show saved';
+    el.textContent = '已自动保存';
+    hideTimer = setTimeout(() => { el.className = 'save-indicator'; }, 1800);
+  }, 220);
+}
+
+function toggleIntake() {
+  state.enabled = !state.enabled;
+  document.getElementById('status-dot').className = 'status-dot' + (state.enabled ? ' online' : '');
+  document.getElementById('status-text').textContent = state.enabled ? '自动接单中' : '已暂停';
+  document.getElementById('meta-check').textContent = state.enabled ? '最近检查 17:38:46' : '已暂停（手动接单不受影响）';
+  triggerSave();
+}
+
+function switchTab(tab) {
+  state.tab = tab;
+  ['intake', 'pending', 'connection'].forEach(t => {
+    document.getElementById('tab-' + t).classList.toggle('active', t === tab);
+    document.getElementById('view-' + t).classList.toggle('hidden', t !== tab);
+  });
+}
+
+function botName(id) { return BOTS.find(b => b.id === id)?.name ?? '未指定'; }
+function wsName(id) { return LOCAL_WORKSPACES.find(w => w.id === id)?.name ?? '未选本地项目'; }
+function fromName(ids) { return ids.length ? ids.map(id => GORILLA_PROJECTS.find(p => p.id === id)?.name ?? id).join('、') : '全部看板'; }
+
+function assignSummary(s) {
+  if (s.fallback === 'fixed') return `固定：${botName(s.botId)}`;
+  if (s.fallback === 'smart') return `智能分配（${s.candidateBotIds.length} 候选）`;
+  return '人工分配';
+}
+
+function renderScopes() {
+  document.getElementById('meta-scopes').textContent = `${state.scopes.length} 条接单规则`;
+  const el = document.getElementById('scope-rows');
+  if (!state.scopes.length) {
+    el.innerHTML = `<div class="empty">还没有接单范围，点击下方「+ 添加接单范围」开始配置。</div>`;
+    return;
+  }
+  el.innerHTML = state.scopes.map((s, idx) => `
+    <div class="scope-row">
+      <div class="scope-left">
+        <label class="switch" title="启用或停用此规则">
+          <input type="checkbox" ${s.enabled ? 'checked' : ''} onchange="state.scopes[${idx}].enabled=this.checked; renderScopes(); triggerSave();">
+          <span class="slider"></span>
+        </label>
+        <div class="scope-flow">
+          <div class="scope-title">
+            <span>${fromName(s.projectIds)}</span>
+            <span class="scope-arrow">→</span>
+            <span>${wsName(s.workspaceId)}</span>
+            ${!s.enabled ? `<span class="pill-tag">已停用</span>` : ''}
+          </div>
+          <div class="scope-meta">
+            <span>分支：${s.startBranch || '当前分支'}</span>
+            <span>·</span>
+            <span>关键词：${s.keywords || '不限'}</span>
+            ${s.requesters ? `<span>· 提单人：${s.requesters}</span>` : ''}
+            ${s.routes.length ? `<span>· ${s.routes.length} 条分流规则</span>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="scope-right">
+        <span class="pill-tag accent">${assignSummary(s)}</span>
+        <button type="button" class="btn btn-ghost" onclick="openDrawer('${s.id}')">
+          配置
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function addScope() {
+  const id = 'sc-' + Date.now();
+  state.scopes.push({
+    id, enabled: true, projectIds: [], keywords: '', requesters: '',
+    workspaceId: 'ws-amo', startBranch: 'master', allowCardBranch: false,
+    fallback: 'manual', botId: '', dispatcherBotId: '', candidateBotIds: [], routes: [],
+  });
+  renderScopes();
+  openDrawer(id);
+  triggerSave();
+}
+
+function openDrawer(id) {
+  state.drawerId = id;
+  renderDrawer();
+  document.getElementById('drawer-backdrop').classList.add('open');
+  document.getElementById('drawer').classList.add('open');
+}
+function closeDrawer() {
+  document.getElementById('drawer-backdrop').classList.remove('open');
+  document.getElementById('drawer').classList.remove('open');
+  state.drawerId = null;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.drawerId) closeDrawer(); });
+
+function renderDrawer() {
+  const idx = state.scopes.findIndex(s => s.id === state.drawerId);
+  if (idx < 0) return;
+  const s = state.scopes[idx];
+  const ws = LOCAL_WORKSPACES.find(w => w.id === s.workspaceId);
+  document.getElementById('drawer-title').textContent = `${fromName(s.projectIds)} → ${wsName(s.workspaceId)}`;
+  document.getElementById('drawer-delete-btn').style.display = state.scopes.length > 1 ? '' : 'none';
+  document.getElementById('drawer-delete-btn').onclick = () => {
+    state.scopes.splice(idx, 1);
+    closeDrawer(); renderScopes(); triggerSave();
+  };
+  document.getElementById('drawer-top-btn').style.display = idx > 0 ? '' : 'none';
+  document.getElementById('drawer-top-btn').onclick = () => {
+    state.scopes.splice(idx, 1); state.scopes.unshift(s);
+    renderScopes(); renderDrawer(); triggerSave();
+  };
+
+  document.getElementById('drawer-body').innerHTML = `
+    <div>
+      <div class="drawer-step"><span class="step-num">1</span> 接哪些工单</div>
+      <div class="list-card">
+        <div class="list-row stack">
+          <div class="row-label"><strong>猩球项目</strong><p>都不选表示接收全部授权看板</p></div>
+          <div class="chips">
+            ${GORILLA_PROJECTS.map(p => {
+              const on = s.projectIds.includes(p.id);
+              return `<button type="button" class="chip ${on ? 'selected' : ''}" onclick="toggleScopeProj('${p.id}')">${p.name}</button>`;
+            }).join('')}
+          </div>
+        </div>
+        <div class="list-row stack">
+          <div class="row-label"><strong>标题关键词</strong></div>
+          <input class="field" value="${s.keywords}" placeholder="包含任一关键词，逗号分隔，留空不限" oninput="updateScope({keywords:this.value})">
+        </div>
+        <div class="list-row stack">
+          <div class="row-label"><strong>提单人</strong></div>
+          <input class="field" value="${s.requesters}" placeholder="验收人的显示名，逗号分隔，留空不限" oninput="updateScope({requesters:this.value})">
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="drawer-step"><span class="step-num">2</span> 在哪里开工</div>
+      <div class="list-card">
+        <div class="list-row">
+          <div class="row-label"><strong>本地项目</strong></div>
+          <select class="field" style="width:200px;" onchange="updateScope({workspaceId:this.value, startBranch:''}, true)">
+            ${LOCAL_WORKSPACES.map(w => `<option value="${w.id}" ${w.id === s.workspaceId ? 'selected' : ''}>${w.name}</option>`).join('')}
+          </select>
+        </div>
+        <div class="list-row">
+          <div class="row-label"><strong>起始分支</strong></div>
+          <select class="field" style="width:200px;" onchange="updateScope({startBranch:this.value}, true)">
+            <option value="">跟随项目当前分支（HEAD）</option>
+            ${(ws?.branches ?? []).map(b => `<option value="${b}" ${b === s.startBranch ? 'selected' : ''}>${b}</option>`).join('')}
+          </select>
+        </div>
+        <div class="list-row">
+          <div class="row-label">
+            <strong>允许工单说明指定分支</strong>
+            <p>说明中单独一行「起始分支：release/1.0」优先</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" ${s.allowCardBranch ? 'checked' : ''} onchange="updateScope({allowCardBranch:this.checked}, true)">
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="drawer-step"><span class="step-num">3</span> 接单后交给谁</div>
+      <div class="list-card">
+        <div class="list-row">
+          <div class="row-label"><strong>默认分配方式</strong><p>没有关键词分流命中时的默认去向</p></div>
+          <div class="seg">
+            <button type="button" class="${s.fallback === 'manual' ? 'active' : ''}" onclick="updateScope({fallback:'manual'}, true)">人工分配</button>
+            <button type="button" class="${s.fallback === 'fixed' ? 'active' : ''}" onclick="updateScope({fallback:'fixed'}, true)">固定主控</button>
+            <button type="button" class="${s.fallback === 'smart' ? 'active' : ''}" onclick="updateScope({fallback:'smart'}, true)">智能分配</button>
+          </div>
+        </div>
+
+        ${s.fallback === 'fixed' ? `
+          <div class="list-row">
+            <div class="row-label"><strong>固定主控</strong></div>
+            <select class="field" style="width:200px;" onchange="updateScope({botId:this.value}, true)">
+              <option value="">选择主控</option>
+              ${BOTS.map(b => `<option value="${b.id}" ${b.id === s.botId ? 'selected' : ''}>${b.name}</option>`).join('')}
+            </select>
+          </div>
+        ` : ''}
+
+        ${s.fallback === 'smart' ? `
+          <div class="list-row">
+            <div class="row-label"><strong>调度机器人</strong></div>
+            <select class="field" style="width:200px;" onchange="updateScope({dispatcherBotId:this.value}, true)">
+              <option value="">选择调度 Bot</option>
+              ${BOTS.map(b => `<option value="${b.id}" ${b.id === s.dispatcherBotId ? 'selected' : ''}>${b.name}</option>`).join('')}
+            </select>
+          </div>
+          <div class="list-row stack">
+            <div class="row-label"><strong>候选主控（至少选 1 个）</strong></div>
+            <div class="chips">
+              ${BOTS.map(b => {
+                const on = s.candidateBotIds.includes(b.id);
+                return `<button type="button" class="chip ${on ? 'selected' : ''}" onclick="toggleCand('${b.id}')">${b.name}</button>`;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="list-row" style="background:var(--control);">
+          <div class="row-label"><strong>按标题关键词分流</strong><p>可选，从上到下匹配第一条</p></div>
+          <button type="button" class="btn btn-ghost" onclick="addRoute()">+ 添加分流</button>
+        </div>
+        ${s.routes.map((r, ri) => `
+          <div class="route-item">
+            <input class="field" value="${r.keywords}" placeholder="关键词，如 UI，界面" oninput="updateRoute(${ri}, {keywords:this.value})">
+            <select class="field" onchange="updateRoute(${ri}, {botId:this.value})">
+              <option value="">选择主控</option>
+              ${BOTS.map(b => `<option value="${b.id}" ${b.id === r.botId ? 'selected' : ''}>${b.name}</option>`).join('')}
+            </select>
+            <button type="button" class="btn btn-ghost" onclick="removeRoute(${ri})">删除</button>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function currentScope() { return state.scopes.find(s => s.id === state.drawerId); }
+function updateScope(patch, rerender = false) {
+  const s = currentScope(); if (!s) return;
+  Object.assign(s, patch);
+  renderScopes();
+  if (rerender) renderDrawer();
+  triggerSave();
+}
+function toggleScopeProj(pid) {
+  const s = currentScope(); if (!s) return;
+  s.projectIds = s.projectIds.includes(pid) ? s.projectIds.filter(x => x !== pid) : [...s.projectIds, pid];
+  renderScopes(); renderDrawer(); triggerSave();
+}
+function toggleCand(bid) {
+  const s = currentScope(); if (!s) return;
+  s.candidateBotIds = s.candidateBotIds.includes(bid) ? s.candidateBotIds.filter(x => x !== bid) : [...s.candidateBotIds, bid];
+  renderScopes(); renderDrawer(); triggerSave();
+}
+function addRoute() {
+  const s = currentScope(); if (!s) return;
+  s.routes.push({ keywords: '', botId: '' });
+  renderScopes(); renderDrawer(); triggerSave();
+}
+function updateRoute(i, patch) {
+  const s = currentScope(); if (!s) return;
+  Object.assign(s.routes[i], patch);
+  renderScopes(); triggerSave();
+}
+function removeRoute(i) {
+  const s = currentScope(); if (!s) return;
+  s.routes.splice(i, 1);
+  renderScopes(); renderDrawer(); triggerSave();
+}
+
+function renderPending() {
+  const badge = document.getElementById('pending-badge');
+  badge.textContent = state.pending.length;
+  badge.classList.toggle('hidden', !state.pending.length);
+  const el = document.getElementById('pending-list');
+  if (!state.pending.length) {
+    el.innerHTML = `<div class="empty">当前没有待分配工单</div>`;
+    return;
+  }
+  el.innerHTML = state.pending.map(item => `
+    <div class="pending-row">
+      <div class="row-label">
+        <strong>${item.key} ${item.title}</strong>
+        <p>${item.reason} · ${item.scopeName}</p>
+      </div>
+      <div class="pending-actions">
+        <select class="field" style="width:170px;" id="sel-${item.id}">
+          ${BOTS.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}
+        </select>
+        <button type="button" class="btn btn-primary" onclick="assignPending('${item.id}')">分配并开工</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function assignPending(id) {
+  state.pending = state.pending.filter(x => x.id !== id);
+  renderPending();
+  showToast('已分配主控并开始执行');
+}
+
+renderScopes();
+renderPending();
+</script>
+</body>
+</html>
