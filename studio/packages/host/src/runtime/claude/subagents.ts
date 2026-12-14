@@ -14,6 +14,16 @@ type CallUsage = { input_tokens?: number; output_tokens?: number; cache_read_inp
 // for Codex; it cannot take messages itself. An agent can be resumed with SendMessage, even by a later process.
 
 export class ClaudeSubagents {
+  private readonly readbacks = new Map<Id, ReturnType<typeof setTimeout>>();
+  private closing = false;
+
+  /** A delayed transcript read must not outlive the Store or be rearmed by a query settling during shutdown. */
+  shutdown(): void {
+    this.closing = true;
+    for (const timer of this.readbacks.values()) clearTimeout(timer);
+    this.readbacks.clear();
+  }
+
   constructor(
     private readonly core: ClaudeCore,
     private readonly turns: ClaudeTurns,
@@ -122,7 +132,14 @@ export class ClaudeSubagents {
     const session = this.core.store.getSession(child);
     if (!session) return;
     this.fillFromLog(session);
-    setTimeout(() => this.fillFromLog(session), 2000).unref?.();
+    if (this.closing) return;
+    clearTimeout(this.readbacks.get(child));
+    const timer = setTimeout(() => {
+      this.readbacks.delete(child);
+      this.fillFromLog(session);
+    }, 2000);
+    timer.unref?.();
+    this.readbacks.set(child, timer);
   }
 
   /**

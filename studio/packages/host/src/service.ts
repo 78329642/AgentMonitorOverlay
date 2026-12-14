@@ -49,6 +49,7 @@ import { SESSION_WORKTREE_SWITCH_PREFIX } from "./store/kv-keys.js";
 import { StatsFeature } from "./features/stats/service.js";
 import { ChannelsFeature } from "./features/channels/service.js";
 import { MaintenanceFeature } from "./features/maintenance/service.js";
+import { DevicesFeature } from "./features/devices/service.js";
 import { ArchivedRuntime } from "./runtime/archived.js";
 import { RuntimeRouter } from "./runtime/runtime.js";
 import { DispatchTiming } from "./core/dispatch-timing.js";
@@ -100,6 +101,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
   readonly channels: ChannelsFeature = new ChannelsFeature(this);
   readonly dsh: DshFeature = new DshFeature(this);
   readonly maintenance: MaintenanceFeature = new MaintenanceFeature(this);
+  readonly devices: DevicesFeature = new DevicesFeature(this);
   readonly gorilla: GorillaFeature = new GorillaFeature(this);
   readonly teamTasks: TeamTasksFeature = new TeamTasksFeature(this);
   /** 值守 (2026-10-31): items that start a session, run a command or one of Studio's jobs at set times. */

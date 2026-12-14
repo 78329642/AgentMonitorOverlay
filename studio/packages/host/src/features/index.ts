@@ -52,6 +52,7 @@ import { worktreeRoutes } from "./worktrees/routes.js";
 import { channelsRoutes } from "./channels/routes.js";
 import { dshRoutes } from "./dsh/routes.js";
 import { maintenanceRoutes } from "./maintenance/routes.js";
+import { deviceRoutes } from "./devices/routes.js";
 import { statsRoutes } from "./stats/routes.js";
 import { teamTasksRoutes } from "./teamtasks/routes.js";
 import { gorillaRoutes } from "./gorilla/routes.js";
@@ -108,6 +109,7 @@ export const FEATURES: readonly HostFeature[] = [
   { name: "datamgmt", routes: dataRoutes },
   { name: "worktrees", routes: worktreeRoutes },
   { name: "maintenance", routes: maintenanceRoutes },
+  { name: "devices", routes: deviceRoutes },
   { name: "stats", routes: statsRoutes },
   { name: "teamtasks", routes: teamTasksRoutes, tools: teamTasksTools },
   { name: "gorilla", routes: gorillaRoutes },

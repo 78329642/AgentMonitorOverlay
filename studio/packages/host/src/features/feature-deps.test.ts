@@ -23,6 +23,7 @@ const GRAPH: Record<string, string[]> = {
   collab: ["sessions"],
   config: ["claudeaccounts", "scratchpad"],
   datamgmt: ["attachments", "projects"],
+  devices: ["attachments", "bots", "config", "orchestration", "sessions", "tasks", "topics"],
   duty: ["sessions", "tasks"],
   bots: ["duty", "sessions", "tasks"],
   botleads: ["bots", "canvas", "sessions", "taskplans", "tasks", "topics"],

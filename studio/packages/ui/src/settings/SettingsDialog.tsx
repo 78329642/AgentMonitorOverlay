@@ -16,6 +16,7 @@ import { QuotaPage } from "./QuotaPage.js";
 import { StatsPage } from "./StatsPage.js";
 import { useDialogSize } from "../lib/dialogSize.js";
 import { MaintenancePage } from "./MaintenancePage.js";
+import { DevicesPage } from "../devices/DevicesPage.js";
 import { VersionDot } from "./ToolVersions.js";
 import { DutyPage } from "./DutyPage.js";
 import { McpPage } from "./McpPage.js";
@@ -70,6 +71,7 @@ const PAGES = [
   { id: "bots", group: "tools", layout: "split", label: "Bots", keywords: "Bot 机器人 审核员 主聊天 记忆 技能 共有技能 专用技能 插件 启用 群组 模板 链接" },
   { id: "git-editor", group: "tools", layout: "form", label: "Git 编辑器", keywords: "程序 路径 自动 检测 打开方式 Fork Sourcetree" },
   { id: "duty", group: "tools", layout: "wide", label: "值守", keywords: "调度 定时 任务 自动" },
+  { id: "devices", group: "tools", layout: "wide", label: "设备连接", keywords: "手机 远程 配对 Android 局域网 电脑" },
   { id: "network", group: "advanced", layout: "form", label: "网络", keywords: "连接 代理 proxy HTTP SOCKS 连通性" },
   { id: "features", group: "advanced", layout: "form", label: "功能开关", keywords: "开关 命令行 Windows 适配 确认 自动发送" },
   { id: "experimental", group: "advanced", layout: "form", label: "测试功能", keywords: "实验 开关 开发 界面 dev UI" },
@@ -403,6 +405,7 @@ export function SettingsDialog({ link, state, settings, page: startPage, startBo
                     />
                   )}
                   {page === "duty" && <DutyPage link={link} state={state} />}
+                  {page === "devices" && <DevicesPage state={state} />}
                   {page === "mcp" && <McpPage link={link} />}
                   {page === "skills" && <SkillsPage link={link} projects={state.workspaces.filter((w) => !isCommon(w) && !w.archivedAt)} />}
                   {page === "maintenance" && <MaintenancePage link={link} />}

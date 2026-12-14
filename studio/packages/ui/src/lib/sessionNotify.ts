@@ -87,6 +87,7 @@ export function useSessionNotifications(
   activeSessionId: string | undefined,
   activeTaskId: string | undefined,
   onOpen: (session: Session) => void,
+  computer?: string,
 ): void {
   const prevRef = useRef<Map<string, SessionStatus> | null>(null);
   const openRef = useRef(onOpen);
@@ -128,9 +129,9 @@ export function useSessionNotifications(
         const reason = becameDone ? "本轮已完成" : REASON_TEXT[s.status] ?? "需要关注";
         showToast({
           key: `session-notify:${s.id}`,
-          text: `「${name}」${reason}`,
+          text: (computer ? computer + " · " : "") + `「${name}」${reason}`,
           error: becameError,
-          action: { label: "前往处理", onClick: () => openRef.current(s) },
+          action: { label: computer ? "在本机处理" : "前往处理", onClick: () => openRef.current(s) },
         });
       }
       if (prefs.sound) {
@@ -139,5 +140,5 @@ export function useSessionNotifications(
     }
 
     if (soundKind) playSoftChime(soundKind);
-  }, [sessions, tasks, activeSessionId, activeTaskId]);
+  }, [sessions, tasks, activeSessionId, activeTaskId, computer]);
 }

@@ -275,6 +275,13 @@ async function build(id, buildRoot) {
     const pkg = readJson(join(studio, "packages", name, "package.json"));
     for (const dep of Object.keys(pkg.dependencies ?? {})) copyDep(dep, join(studio, "packages", name));
   }
+  if (id === "studio" && args.includes("--with-android")) {
+    // Only opt-in preview builds carry an APK. Never copy the adjacent signing key or temporary build directories.
+    const companion = join(studio, "release", "direct", "companion");
+    const out = join(app, "android-companion");
+    mkdirSync(out, { recursive:true });
+    for (const file of ["Studio.apk", "android.json"]) cpSync(join(companion, file), join(out, file));
+  }
   removeEmptyDirs(app);
 
   if (standalone) {

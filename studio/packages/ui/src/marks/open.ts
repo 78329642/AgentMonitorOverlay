@@ -21,10 +21,11 @@ export function openMarks(target: MarksTarget = {}): void {
 }
 
 /** Ctrl+Shift+M in this window (not a global key): the bookmarks window, at the topic `current()` names. */
-export function useMarksShortcut(current: () => MarksTarget): void {
+export function useMarksShortcut(current: () => MarksTarget, enabled = true): void {
   const ref = useRef(current);
   ref.current = current;
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "m") return;
       e.preventDefault();
@@ -32,7 +33,7 @@ export function useMarksShortcut(current: () => MarksTarget): void {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [enabled]);
 }
 
 /**

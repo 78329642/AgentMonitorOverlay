@@ -1,4 +1,7 @@
-import { useEffect, useState, useRef } from "react";
+import { Activity, useEffect, useState, useRef } from "react";
+import { DeviceContext, useDeviceDesk, type DeviceDesk } from "./devices/useDeviceDesk.js";
+import { ComputerSwitch, DeviceInbox, PendingButton } from "./devices/DeviceSwitch.js";
+import { DesktopWorkspace } from "./devices/DesktopWorkspace.js";
 import { transitionOut } from "./shell/motion.js";
 import { useSessionNotifications } from "./lib/sessionNotify.js";
 import { OPEN_SETTINGS_EVENT } from "./mcp/shared.js";
@@ -61,6 +64,9 @@ const NO_LINK = { url: "", token: "" };
 
 export function App() {
   const host = useHostState();
+  const computers = useDeviceDesk(host.kind === "ready" ? host.link : null);
+  const remote = !!computers.selected;
+  const paired = computers.peers.length > 0;
   const settings = useSettings(host.kind === "ready" ? host.link : NO_LINK);
   const teamTasksEnabled = settings?.teamTasksEnabled === true;
   const botsEnabled = settings?.botsEnabled !== false;
@@ -72,8 +78,8 @@ export function App() {
   useEffect(() => onHostEvent((event) => {
     if (event.type !== "bot.notification") return;
     const label = { approval: "需要授权", completed: "已完成任务", failed: "未能完成任务" }[event.notice];
-    showToast({ text: `${event.botName} · ${label}`, error: event.notice === "failed" });
-  }), []);
+    showToast({ text: (paired ? computers.localName + " · " : "") + `${event.botName} · ${label}`, error: event.notice === "failed" });
+  }), [paired, computers.localName]);
   // Where the workbench was left, again after a restart or reload (2026-10-15; shell/lastPlace).
   const [scope, setScope] = useState<Scope>(() => readPlace().scope);
   const [view, setShownView] = useState<View>(() => readPlace().view);
@@ -114,6 +120,7 @@ export function App() {
   goRef.current = go;
   // Alt+← / Alt+→, and the mouse's back and forward buttons, as in VS Code and a browser.
   useEffect(() => {
+    if (remote) return;
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
       e.preventDefault();
@@ -130,10 +137,11 @@ export function App() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("mouseup", onMouse);
     };
-  }, []);
+  }, [remote]);
   // A task or new-task page remembers where it was opened from (stage 14), whoever opens it: its "←" goes back there.
   const setView = (next: View, nextScope?: Scope) => {
     if ((next.kind === "team" && !teamTasksEnabled) || (next.kind === "bots" && !botsEnabled)) return;
+    computers.choose("");
     // Scope and page must land in one commit, including in navigation history.
     transitionOut("wb-page", () => {
       if (nextScope) setScope(nextScope);
@@ -169,6 +177,7 @@ export function App() {
 
   // Ctrl N: the quick bar from anywhere; Ctrl Shift N: the draft task page.
   useEffect(() => {
+    if (remote) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "n") return;
       e.preventDefault();
@@ -179,7 +188,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [remote]);
 
   // 书签 (2026-10-19; 文件标记 before): the topic in front — the task's, or the one the board is scoped to — and its project.
   const marksTarget = (): MarksTarget => {
@@ -190,7 +199,7 @@ export function App() {
     if (scope.kind === "topic") return { topicId: scope.id };
     return scope.kind === "workspace" ? { workspaceId: scope.id } : {};
   };
-  useMarksShortcut(marksTarget);
+  useMarksShortcut(marksTarget, !remote);
   // 外部打开 Review (2026-10-18): another tool asked the Host (POST /api/review/open); this window opens the review window.
   // An event replayed after a reconnect is not a new request.
   useEffect(
@@ -279,14 +288,15 @@ export function App() {
   useSessionNotifications(
     ready?.sessions,
     ready?.tasks,
-    view.kind === "task" ? view.sessionId : undefined,
-    view.kind === "task" ? view.taskId : undefined,
+    !remote && !computers.inbox && view.kind === "task" ? view.sessionId : undefined,
+    !remote && !computers.inbox && view.kind === "task" ? view.taskId : undefined,
     (session) => {
       if (session.taskId) setView({ kind: "task", taskId: session.taskId, sessionId: session.id, nav: Date.now() });
       else if (session.topicId) {
         setView({ kind: "canvas" }, { kind: "topic", id: session.topicId });
       }
     },
+    paired ? computers.localName : undefined,
   );
 
   if (host.kind !== "ready") {
@@ -337,7 +347,7 @@ export function App() {
   } : visibleView;
   // Keep the board in place when the target is already visible. Else visit its task or owning topic.
   const locateTask = (taskId: string, sessionId?: string) => {
-    const card = shown.kind === "board" && document.querySelector<HTMLButtonElement>(`.board .card[data-task-id="${CSS.escape(taskId)}"]`);
+    const card = !remote && !computers.inbox && shown.kind === "board" && document.querySelector<HTMLButtonElement>(`.board .card[data-task-id="${CSS.escape(taskId)}"]`);
     if (card) {
       card.focus({ preventScroll: true });
       card.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -348,6 +358,33 @@ export function App() {
     setShownView({ kind: "board" });
     requestAnimationFrame(() => document.getElementById(`proposal-${id}`)?.focus());
   }), planeJobs);
+  if (paired) {
+    const listed = new Set(waiting.map(item => item.id));
+    for (const t of navState.tasks) {
+      if (t.column === "review" && !t.archivedAt && !t.remote && !listed.has(t.id)) {
+        waiting.push({ id: t.id, title: t.title || "未命名任务", detail: "待审阅", pick: () => locateTask(t.id) });
+      }
+    }
+    for (const s of navState.sessions) {
+      if (s.taskId || s.archivedAt || !s.topicId || !s.status.startsWith("awaiting")) continue;
+      const topic = navState.topics.find(t => t.id === s.topicId && !t.archivedAt);
+      if (topic) waiting.push({ id: "topic/" + s.id, title: s.title || topic.title, detail: "专题 · " + topic.title,
+        pick: () => setView({ kind: "canvas" }, { kind: "topic", id: topic.id }) });
+    }
+  }
+  const desk: DeviceDesk = {
+    ...computers,
+    count: waiting.length + computers.notices.length,
+    localItems: waiting,
+    countUpdate: !!versions.status?.pending.length,
+    managePeers: !!settingsOpen && settingsOpen.page === "devices",
+    manage: () => setSettingsOpen({ page: "devices", at: Date.now() }),
+    open: (id, place) => {
+      setSettingsOpen(false);
+      setQuickOpen(false);
+      computers.choose(id, place);
+    },
+  };
   const recent = () => recentSessions(navState, session => {
     if (session.taskId) locateTask(session.taskId, session.id);
     else if (session.topicId) {
@@ -395,20 +432,24 @@ export function App() {
 
   return (
     <FeaturesProvider disabled={disabled}>
+    <DeviceContext.Provider value={desk}>
     <div className="app">
+      {/* Activity preserves local editors and scroll positions while suspending their shortcuts and subscriptions. */}
+      <Activity mode={remote ? "hidden" : "visible"}>
       <TopBar
+        computer={<ComputerSwitch/>}
         mark={mascot?.src}
         bar={team ? undefined : {
           views, view: shown, scope, onView: setView, taskBar,
           onNew: () => setView(canvasTopic ? { kind: "new", topicId: canvasTopic.id, back: { kind: "canvas" } } : { kind: "new" }),
           search: <div className="wb-search-tools">
             <SearchBox state={navState} onOpen={openHit} />
-            <ShortcutMenu label="待处理通知" icon={<BellGlyph />} items={() => waiting} empty="当前没有待处理事项" toolbar />
+            {paired ? <PendingButton mode="toolbar"/> : <ShortcutMenu label="待处理通知" icon={<BellGlyph />} items={() => waiting} empty="当前没有待处理事项" toolbar />}
             <ThemeShortcut />
           </div>,
         }}
         onView={setView}
-        needs={waiting.length}
+        needs={paired ? 0 : waiting.length}
         scopeName={scopeName}
         scopeExtra={scopeTopic && <TopicProjects key={scopeTopic.id} topic={scopeTopic} tasks={state.tasks} workspaces={state.workspaces} />}
         focus={focus}
@@ -440,13 +481,14 @@ export function App() {
           } : undefined}
           shortcuts={<>
             <ShortcutMenu label="最近会话" icon={<RecentGlyph />} items={recent} empty="还没有最近会话" />
-            <ShortcutMenu label="待你处理" icon={<NeedsGlyph />} items={() => waiting} count={waiting.length} empty="当前没有待处理事项" />
+            {paired ? <PendingButton mode="sidebar"/> : <ShortcutMenu label="待你处理" icon={<NeedsGlyph />} items={() => waiting} count={waiting.length} empty="当前没有待处理事项" />}
           </>}
           railShortcuts={<>
             <ShortcutMenu label="最近会话" icon={<RecentGlyph />} items={recent} empty="还没有最近会话" rail />
-            <ShortcutMenu label="待你处理" icon={<NeedsGlyph />} items={() => waiting} count={waiting.length} empty="当前没有待处理事项" rail />
+            {paired ? <PendingButton mode="rail"/> : <ShortcutMenu label="待你处理" icon={<NeedsGlyph />} items={() => waiting} count={waiting.length} empty="当前没有待处理事项" rail />}
           </>}
           onScope={(s) => transitionOut("wb-page", () => {
+            computers.setInbox(false);
             setScope(s);
             // Apply a fast second click to the view already queued by the first one.
             setShownView(current => ({ kind: s.kind === "topic" && current.kind === "canvas" ? "canvas" : "board" }));
@@ -469,6 +511,8 @@ export function App() {
         />
         <div className="main-col">
           {/* A page that fails to render says so; the title bar, the left column and the sessions carry on. */}
+          {computers.inbox && <DeviceInbox/>}
+          <Activity mode={computers.inbox ? "hidden" : "visible"}>
           <main className="main">
             <PaneBoundary resetKey={team ? "team" : JSON.stringify(shown)}>
               {workspaceBot ? <BotWorkspace key={workspaceBot.id} bot={workspaceBot} context={ctx}
@@ -476,8 +520,12 @@ export function App() {
                 onCanvas={(topicId, taskId, attention) => setView(leadCanvasView(topicId, taskId, attention, shown))}>{content}</BotWorkspace> : content}
             </PaneBoundary>
           </main>
+          </Activity>
         </div>
       </div>
+      </Activity>
+      {remote && <DesktopWorkspace key={desk.selected} focus={focus} mark={mascot?.src} views={views.filter(v => v.kind === "board")}
+        settingsOpen={!!settingsOpen} settings={() => setSettingsOpen({ at: Date.now() })}/>}
       <HostErrorToast />
       {!settingsOpen && !team && <UpdateNotice versions={versions} open={() => setSettingsOpen({ page: "maintenance", at: Date.now() })} />}
       {leadTopicsBot && <BotLeadTopicsDialog bot={leadTopicsBot} sessions={state.sessions} canAppoint={live} onClose={() => setLeadTopicsBotId(undefined)} directory={{
@@ -553,6 +601,7 @@ export function App() {
         />
       )}
     </div>
+    </DeviceContext.Provider>
     </FeaturesProvider>
   );
 }

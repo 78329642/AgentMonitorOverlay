@@ -807,6 +807,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
 
   /** Closes every running query and waits for the processes to end (Host shutdown). Sessions resume on the next message. */
   async closeAll(): Promise<void> {
+    this.subagents.shutdown();
     for (const session of this.store.listSessions()) if (session.runtime === "claude" && this.goals.activeOrPending(session.id) && !session.archivedAt && session.writer === "workbench") {
       try { await this.goals.pause(session.id); } catch (error) { this.emit("log", `could not clear Claude Goal before shutdown: ${String(error)}`); }
     }

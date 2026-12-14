@@ -42,6 +42,7 @@ export type FeatureName =
   | "channels"
   | "dsh"
   | "maintenance"
+  | "devices"
   | "teamTasks"
   | "gorilla"
   | "duty"

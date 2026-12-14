@@ -16,7 +16,7 @@
 - 日志存放在数据目录的 `logs/releases/`。失败会自动展开并定位首条错误，支持查看失败用例、进程异常、复制全文和回看历史。对外分享前注意本机路径和项目内容。
 - 本地 ZIP 可从当前工作区生成便携包，包含未提交的代码。它只写本地目录，便携版更新可另行安装独立版。
 
-完整发布和验收流程见 [发布说明](plans/release.md)。Android 和 iOS 旧源码暂作参考，见 [后续手机端](plans/later/mobile-client.md)。
+完整发布和验收流程见 [发布说明](plans/release.md)。另一台 Studio 或 Android 可从「设置 → 工具与自动化 → 设备连接」配对。在桌面窗口左上角切换电脑，或从「跨设备待处理」进入对应会话。详见 [内网连接和 Android 构建](android-direct/README.md)。
 
 ## 安装与首次启动（Portable）
 

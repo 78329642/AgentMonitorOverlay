@@ -22,6 +22,7 @@ export const CODEX_PROMOTED_THREAD_PREFIX = "codex-lead-promoted-thread:";
 export const SESSION_WORKTREE_SWITCH_PREFIX = "sessions.worktree-switch:";
 
 export const KV_KEYS: readonly KvKey[] = [
+  { key: "devices.direct.v1", scope: "global", owner: "features/devices/service.ts", what: "本机设备授权、证书和凭据引用" },
   { key: "deepseek:history:", scope: "session", owner: "runtime/deepseek/deepseek-runtime.ts", what: "DeepSeek API 直连的完整请求历史，随会话清理" },
   { key: "deepseek:instructions:", scope: "session", owner: "runtime/deepseek/deepseek-runtime.ts", what: "DeepSeek API 会话启动时的开发者指令" },
   { key: "shared-context:", scope: "task", owner: "features/sharedcontext/service.ts", what: "管理根的共同需求草稿和不可变发布版本" },

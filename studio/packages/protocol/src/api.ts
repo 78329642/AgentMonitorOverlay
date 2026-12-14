@@ -16,6 +16,7 @@ import type { WorktreeRoutes, WorktreeSettings } from "./worktrees.js";
 import type { FileRoutes } from "./files.js";
 import type { GitReviewRoutes } from "./gitreview.js";
 import type { MaintenanceRoutes } from "./maintenance.js";
+import type { DeviceRoutes } from "./devices.js";
 import type { MarkRoutes } from "./marks.js";
 import type { McpRoutes } from "./mcp.js";
 import type { OpenInRoutes } from "./openin.js";
@@ -655,6 +656,7 @@ export interface HostRoutes
     FileRoutes,
     GitReviewRoutes,
     MaintenanceRoutes,
+    DeviceRoutes,
     WorktreeRoutes,
     MarkRoutes,
     McpRoutes,

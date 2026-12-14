@@ -33,6 +33,8 @@ export * from "./skills.js";
 export * from "./datamgmt.js";
 export * from "./channels.js";
 export * from "./maintenance.js";
+export * from "./devices.js";
+export * from "./device-desk.js";
 export * from "./viewpacks.js";
 export * from "./remote.js";
 export * from "./fileRefs.js";

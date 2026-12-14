@@ -30,6 +30,7 @@ export function TopBar({
   needs,
   scopeName,
   scopeExtra,
+  computer,
   focus,
   mark = "./icon.svg",
   duty,
@@ -49,6 +50,7 @@ export function TopBar({
   scopeName: string;
   /** 专题名称和关联项目。 */
   scopeExtra?: ReactNode;
+  computer?: ReactNode;
 }) {
   const header = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -86,6 +88,7 @@ export function TopBar({
       <div className="brand">
         <img className={mark.includes("/mascot/") ? "brand-mark mascot" : "wb-brand-mark"} src={mark === "./icon.svg" ? "./workbench-mark.svg" : mark} alt="" aria-hidden="true" data-testid="brand-mark" />
         <span className="brand-name">AMO Studio</span>
+        {computer}
         {nav && (
           <div className="tb-nav" role="group" aria-label="后退和前进">
             <button type="button" className="tb-btn icon" disabled={!nav.canBack} onClick={() => nav.go(-1)} title="后退（Alt+←）" aria-label="后退" data-testid="nav-back">
@@ -175,7 +178,8 @@ export function TopBar({
           )}
         </div>
       </>}
-      {bar && <button type="button" className="btn-primary" onClick={bar.onNew} disabled={bar.disabled} title="新建任务（Ctrl N 在任何页面打开快速启动条）">+ 新任务</button>}
+      {bar && <button type="button" className={bar.destination ? "btn-primary pc-new" : "btn-primary"} onClick={bar.onNew} disabled={bar.disabled || bar.disableNew}
+        title={bar.destination ? "在 " + bar.destination + " 上新建任务（Ctrl N）" : "新建任务（Ctrl N 在任何页面打开快速启动条）"}>+ 新任务{bar.destination && " · " + bar.destination}</button>}
       {/* 置顶 (stage 14) is gone (2026-10-31, 问题 #4: the workbench never needs to float); the viewer and Git Review keep theirs. */}
       {/* 2026-10-29: × only hides the window; Studio and the sessions go on in the tray (完全退出 is in the tray's menu). */}
       <WindowControls closeTitle="关闭窗口（Studio 留在托盘里，会话继续；完全退出在托盘图标的右键菜单里）" />
@@ -207,6 +211,8 @@ interface ViewBarProps {
   /** Task-page breadcrumb bar (2026-12-04, 1B layout): merges < 看板 / < 画布 + project/branch/id into ViewBar so no thick TaskHeader is needed. */
   taskBar?: TaskBarMeta;
   disabled?: boolean;
+  disableNew?: boolean;
+  destination?: string;
 }
 
 function TaskInfo({ task }: { task: TaskBarMeta }) {

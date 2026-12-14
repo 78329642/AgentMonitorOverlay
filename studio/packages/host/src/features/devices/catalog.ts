@@ -1,0 +1,105 @@
+import { supportsBotRuntime, topicWorkspaceIds, type DeviceCatalog, type DeviceGrant, type DeviceSession, type DirectDirectory, type Session, type Task } from "@amo-studio/protocol";
+import type { FeatureHost } from "../../core/feature.js";
+import { DeviceError } from "./transport.js";
+
+export type DirectHost=FeatureHost<"config" | "sessions" | "tasks" | "attachments" | "topics" | "bots" | "orchestration">;
+export const ordinary=(t:Task)=>!t.remote&&!t.archivedAt&&!t.botId&&!t.executorBot&&!t.holderBot&&!t.managerTaskId&&!t.lead;
+export const child=(s:Session)=>s.kind!=="main"||!!s.startedBy;
+export const archived=(s:Session)=>!!s.archivedAt||s.writer==="archived";
+export const denied=()=>new DeviceError("会话不可用或未授权");
+const botEnabled=(host:DirectHost)=>host.store.getKv("bots.enabled")?.value!=="0";
+
+export function scope(host:DirectHost,grant:DeviceGrant) {
+  const personal=grant.mode==="personal";
+  const projects=new Set([grant.workspaceId,...grant.extraWorkspaces??[]]);
+  const profiles=new Set([grant.profileId,...grant.extraProfiles??[]]);
+  const all=host.store.listWorkspaces();
+  const workspaces=all.filter(w=>!w.archivedAt&&(personal||projects.has(w.id)&&!w.builtin));
+  const models=host.profiles.filter(p=>!p.hidden&&(personal||profiles.has(p.id)));
+  const project=workspaces.find(w=>w.id===grant.workspaceId)??workspaces.find(w=>!w.builtin)??workspaces[0];
+  const model=models.find(p=>p.id===grant.profileId)??models[0];
+  if(!project||!model)throw new DeviceError("项目或模型已不可用，请在电脑上调整授权");
+  const activeProjects=new Set(workspaces.map(w=>w.id));
+  const tasks=host.store.listTasks();
+  const topics=host.store.listTopics().flatMap(t=>{
+    if(t.archivedAt)return [];
+    const ids=topicWorkspaceIds(t,tasks,all);
+    // A partially visible topic must not leak a hidden project, task or topic transcript.
+    if(!personal&&(!ids.length||ids.some(id=>!activeProjects.has(id))||t.workspaceIds.some(id=>!activeProjects.has(id))))return [];
+    return [{id:t.id,name:t.title,workspaceIds:ids.filter(id=>activeProjects.has(id)),explicit:t.workspaceIds.filter(id=>activeProjects.has(id)),description:personal?t.description:undefined}];
+  });
+  const options:DeviceCatalog={
+    projects:workspaces.map(w=>({id:w.id,name:w.builtin?"未指定项目":w.name,common:!!w.builtin,description:personal?w.description?.slice(0,500):undefined})),
+    profiles:models.map(p=>({id:p.id,name:p.label,bots:supportsBotRuntime(p.runtime),runtime:p.runtime,unavailable:!!p.unavailable})),
+    topics,
+  };
+  const enabled=personal&&botEnabled(host);
+  // No file reads for the four-second poll. Only load the Bot's editable profile after opening its page.
+  const bots=enabled ? host.store.db.prepare(
+    "SELECT id,task_id AS taskId,home_session_id AS homeSessionId,json_extract(data,'$.name') AS name,json_extract(data,'$.enabled') AS enabled,json_extract(data,'$.workspaceId') AS workspaceId,json_extract(data,'$.profileId') AS profileId,json_extract(data,'$.model') AS model FROM studio_bots WHERE json_extract(data,'$.deletedAt') IS NULL ORDER BY name_key"
+  ).all().map(r=>({id:String(r.id),taskId:r.taskId?String(r.taskId):null,homeSessionId:r.homeSessionId?String(r.homeSessionId):null,name:String(r.name),enabled:!!r.enabled,workspaceId:r.workspaceId?String(r.workspaceId):null,profileId:String(r.profileId),model:r.model?String(r.model):null})) : [];
+  const validBotIds=new Set(bots.map(b=>b.id));
+  const topicIds=new Set(topics.map(t=>t.id));
+  const canSeeTask=(t:Task)=>!t.remote&&activeProjects.has(t.workspaceId)&&
+    (personal?(!t.archivedAt||grant.rights.includes("details"))&&(!t.botId||validBotIds.has(t.botId)):ordinary(t));
+  const canSee=(s:Session,t?:Task)=>{
+    if(s.runtime==="remote"||!activeProjects.has(s.workspaceId)||(!personal&&!models.some(m=>m.id===s.profileId)))return false;
+    if((archived(s)||child(s)||s.holderRetired)&&!grant.rights.includes("details"))return false;
+    if(!t)return personal&&!s.taskId&&!!s.topicId&&topicIds.has(s.topicId);
+    if(t.id!==s.taskId||!canSeeTask(t))return false;
+    return personal||s.workspaceId===t.workspaceId&&!s.botConversation&&!s.botLeadTerm&&!s.holderRetired;
+  };
+  return {personal,enabled,workspaces,models,project,model,options,canSee,canSeeTask,tasks,bots};
+}
+export type Access=ReturnType<typeof scope>;
+export function directory(host:DirectHost, access:Access, sessions:Session[]):DirectDirectory {
+  const {personal,enabled,bots,tasks,canSee,canSeeTask,options}=access;
+  const taskIndex=new Map(tasks.map(t=>[t.id,t]));
+  const known=new Set(sessions.map(s=>s.taskId));
+  const visible=new Set(sessions.filter(s=>s.taskId&&canSee(s,taskIndex.get(s.taskId))).map(s=>s.taskId));
+  return {
+    personal,botsEnabled:enabled,
+    tasks:tasks.filter(t=>!t.botId&&canSeeTask(t)&&(personal||!known.has(t.id)||visible.has(t.id))).map(t=>{
+      const b=t.holderBot??t.executorBot;
+      return {id:t.id,title:(t.title||t.firstMessage||"未命名任务").slice(0,180),workspaceId:t.workspaceId,
+        topicId:t.topicId&&options.topics.some(topic=>topic.id===t.topicId)?t.topicId:undefined,
+        archived:!!t.archivedAt,column:t.column,updatedAt:t.updatedAt,lead:personal&&!!t.lead,
+        managerId:personal?t.managerTaskId??undefined:undefined,description:personal?t.description?.slice(0,600):undefined,
+        holder:personal&&b?{id:b.id,name:b.name}:undefined};
+    }),
+    bots:bots.map(b=>{
+      let open=0,waiting=0;
+      try {for(const item of host.bots.items.list(b.id)){
+        if(item.status==="needs_you")waiting++;
+        if(!["canceled","done"].includes(item.status))open++;
+      }}catch{ /* One damaged item must not hide the other Bots. */ }
+      return {...b,open,waiting};
+    }),
+    groups:enabled?host.bots.groups().map(g=>({id:g.id,name:g.name,memberIds:g.memberIds})):[],
+  };
+}
+export function list(host:DirectHost, access:Access, extended:boolean, withDirectory:boolean, sessions:Session[]) {
+  const tasks=new Map(access.tasks.map(t=>[t.id,t]));
+  const topics=new Map(access.options.topics.map(t=>[t.id,t]));
+  const filtered=sessions.filter(s=>{
+    const t=s.taskId?tasks.get(s.taskId):undefined;
+    if(!withDirectory&&(!t||!ordinary(t)))return false;
+    return access.canSee(s,t)&&(extended||!child(s)&&!archived(s));
+  });
+  const ids=new Set(filtered.map(s=>s.id));
+  const last=host.store.db.prepare("SELECT substr(json_extract(body,'$.markdown'),1,150) AS text FROM items WHERE session_id=? AND type='agent' ORDER BY seq DESC LIMIT 1");
+  const pending=host.store.db.prepare("SELECT type FROM items WHERE session_id=? AND type IN ('approval','question') AND json_extract(body,'$.state')='pending' ORDER BY seq DESC LIMIT 1");
+  return filtered.map((s):DeviceSession=>{
+    const t=s.taskId?tasks.get(s.taskId):undefined;
+    const topic=topics.get(s.topicId||t?.topicId||"");
+    const base={id:s.id,title:t?.title||topic?.name||s.title||"未命名任务",name:s.title,status:s.status,updatedAt:s.updatedAt};
+    if(!extended)return base;
+    const parent=s.parentId||s.startedBy;
+    const waiting=!archived(s)&&pending.get(s.id)?.type;
+    const preview=last.get(s.id)?.text;
+    return {...base,tuning:{model:s.options.model,effort:s.options.effort,fast:s.options.fast},taskId:s.taskId||"topic:"+s.topicId,topicId:topic?.id,botId:t?.botId,profileId:s.profileId,workspaceId:s.workspaceId,kind:s.kind,
+      parentId:parent&&ids.has(parent)?parent:undefined,archived:archived(s),
+      readonly:archived(s)||!!t?.archivedAt||!!s.holderRetired||child(s)||s.writer!=="workbench",topic:topic?.name,
+      waiting:waiting==="approval"||waiting==="question"?waiting:undefined,snippet:typeof preview==="string"?preview:undefined};
+  });
+}

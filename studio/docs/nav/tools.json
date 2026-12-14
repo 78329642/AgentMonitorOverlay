@@ -61,16 +61,48 @@
       "next": ["studio/plans/done/standalone-tools.md"]
     },
     {
-      "id": "tool.mobile",
-      "label": "Android 和 iOS 历史客户端与后续接入",
-      "aliases": ["Android", "APK", "iOS", "手机版", "Kotlin", "手机直连"],
+      "id": "tool.desktopDevices",
+      "label": "Studio 顶栏切换电脑与跨设备待处理",
+      "aliases": ["设备切换", "切换设备", "切换电脑", "跨设备待处理", "远程看板", "两台 Studio", "连接其他电脑", "工作电脑", "电脑备注", "远程工作台"],
       "category": "tool",
-      "purpose": "旧客户端源码仅作参考，当前桌面程序不提供远程入口，不构建 APK。",
+      "purpose": "设置中管理配对和权限。桌面主窗口选择本机或一台已授权电脑。按电脑保留页面和草稿，跨设备待处理跳转到来源会话，授权变化时清除旧缓存。",
       "anchors": [
-        { "label": "历史协议", "path": "studio/packages/protocol/src/remote.ts", "anchor": "rt.rename" }
+        { "label": "主窗口", "path": "studio/packages/ui/src/App.tsx", "anchor": "const computers = useDeviceDesk(" },
+        { "label": "设备入口", "path": "studio/packages/ui/src/devices/DeviceSwitch.tsx", "anchor": "export function ComputerSwitch" },
+        { "label": "跨设备提醒", "path": "studio/packages/ui/src/devices/DeviceSwitch.tsx", "anchor": "export function DeviceInbox" },
+        { "label": "配对、备注和地址", "path": "studio/packages/ui/src/devices/ComputerList.tsx", "anchor": "export function ComputerList" },
+        { "label": "工作台、导航和连接状态", "path": "studio/packages/ui/src/devices/useDeviceDesk.ts", "anchor": "export function useDeviceDesk" },
+        { "label": "执行电脑和权限校验", "path": "studio/packages/ui/src/devices/desktopModel.ts", "anchor": "export function scopedRunner" },
+        { "label": "远程主窗口", "path": "studio/packages/ui/src/devices/DesktopWorkspace.tsx", "anchor": "export function DesktopWorkspace" },
+        { "label": "桌面看板", "path": "studio/packages/ui/src/devices/DesktopBoard.tsx", "anchor": "export function DesktopBoard" },
+        { "label": "桌面任务", "path": "studio/packages/ui/src/devices/DesktopTask.tsx", "anchor": "export function DesktopTask" }
       ],
-      "related": ["studio.archivedCopies"],
-      "next": ["studio/plans/later/mobile-client.md"]
+      "related": ["ui.shell", "tool.mobile"],
+      "next": ["studio/plans/done/desktop-device-switch.md", "studio/e2e/studio/devices.spec.ts", "studio/android-direct/README.md"]
+    },
+    {
+      "id": "tool.mobile",
+      "label": "Studio 设备连接与 Android 远程客户端",
+      "aliases": ["Android", "APK", "iOS", "手机版", "Kotlin", "手机直连", "手机设置", "手机升级", "手机推理强度", "直连工作台", "设备连接", "我的设备", "手机机器人", "手机专题", "配对", "跨电脑", "远程任务"],
+      "category": "tool",
+      "purpose": "工作电脑显式开启内网直连。Android 和其他 Studio 共用配对授权、远程操作和会话能力，各自使用移动导航和桌面导航。旧客户端保留作参考。",
+      "anchors": [
+        { "label": "配对与授权", "path": "studio/packages/host/src/features/devices/service.ts", "anchor": "export class DevicesFeature" },
+        { "label": "远程操作", "path": "studio/packages/host/src/features/devices/actions.ts", "anchor": "export async function operate" },
+        { "label": "会话界面", "path": "studio/packages/ui/src/devices/RemoteConsole.tsx", "anchor": "export function RemoteConsole" },
+        { "label": "直连历史和操作投影", "path": "studio/packages/host/src/features/devices/projection.ts", "anchor": "export function projectItem" },
+        { "label": "手机对话", "path": "studio/packages/ui/src/devices/Conversation.tsx", "anchor": "export function Chat" },
+        { "label": "设备与手机设置", "path": "studio/packages/ui/src/devices/Preferences.tsx", "anchor": "export function Preferences" },
+        { "label": "手机目录和工作台", "path": "studio/packages/host/src/features/devices/catalog.ts", "anchor": "export function directory" },
+        { "label": "机器人和专题操作", "path": "studio/packages/host/src/features/devices/desk.ts", "anchor": "export async function executeDesk" },
+        { "label": "手机机器人", "path": "studio/packages/ui/src/devices/Robot.tsx", "anchor": "export function RobotPage" },
+        { "label": "手机项目与专题", "path": "studio/packages/ui/src/devices/Directory.tsx", "anchor": "export function Directory" },
+        { "label": "手机型号与强度", "path": "studio/packages/ui/src/devices/ModelPicker.tsx", "anchor": "export function ModelPicker" },
+        { "label": "渠道范围与档位校验", "path": "studio/packages/host/src/features/devices/models.ts", "anchor": "export function verified" },
+        { "label": "手机入口", "path": "studio/android-direct/src/dev/amo/studio/direct/MainActivity.java", "anchor": "public final class MainActivity" }
+      ],
+      "related": ["tool.desktopDevices", "studio.archivedCopies"],
+      "next": ["studio/android-direct/README.md", "studio/plans/done/personal-workbench.md", "studio/plans/later/mobile-client.md"]
     }
   ]
 }

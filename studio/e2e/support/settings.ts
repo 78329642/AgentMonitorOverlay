@@ -2,6 +2,7 @@ import { expect, type Locator } from "@playwright/test";
 
 const ALIASES: Record<string, string> = { 模型: "模型与渠道", 统计: "用量统计", 功能: "功能开关" };
 const GROUPS: Record<string, string> = {
+  设备连接: "工具与自动化",
   界面: "通用", 项目与目录: "通用", 便签: "通用",
   模型与渠道: "模型与会话", 子会话: "模型与会话", 提示词模板: "模型与会话", 额度: "模型与会话", 用量统计: "模型与会话",
   MCP: "工具与自动化", 技能展览: "工具与自动化", Bots: "工具与自动化", "Git 编辑器": "工具与自动化", 值守: "工具与自动化",

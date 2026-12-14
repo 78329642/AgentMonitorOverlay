@@ -419,6 +419,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
         if (stopped) return;
         stopped = true;
         clearInterval(pruning);
+        service.devices.stop();
         service.data.stop();
         service.duty.stop();
         service.gorilla.stop();
