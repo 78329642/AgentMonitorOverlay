@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { GorillaCardSelection, GorillaRobotStatus } from "@amo-studio/protocol";
 import { call, type HostLink } from "../../host/client.js";
+import { BotAvatar } from "../../bots/BotAvatar.js";
 import { SettingCard, SettingField, SettingSwitch } from "../../settings/SettingField.js";
 import { teamBoardMessage } from "../../teamtasks/SharedTeamBoard.js";
 import "./board.css";
@@ -180,7 +181,7 @@ export function BoardSettings({ link, enabled, pendingCard, onConnected, onStatu
           {status?.robot && (
             <div className="gorilla-robot-identity">
               <div className="gorilla-robot-meta">
-                <span className="gorilla-robot-avatar" aria-hidden="true"><IconRobot /></span>
+                <BotAvatar name={status.robot.name} size={34} />
                 <div className="gorilla-robot-copy">
                   <strong>{status.robot.name}</strong>
                   <span>本机凭据已加密保存 · 单钥匙连接</span>
