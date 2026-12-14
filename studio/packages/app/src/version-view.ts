@@ -34,6 +34,7 @@ export interface ReleasePreview {
 }
 
 export interface ReleaseRequest {
+  androidVersion?: string;
   tool: string;
   action: "zip" | "test" | "promote";
   version: string;
@@ -61,6 +62,7 @@ export interface ReleaseJob {
   text: string;
   archive?: string;
   releaseUrl?: string;
+  apkUrl?: string;
   prerelease?: { tool: string; version: string };
 }
 

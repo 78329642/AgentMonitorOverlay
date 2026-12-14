@@ -13,7 +13,7 @@ window.directResponse = (id, value, error) => { waiting.get(id)?.(value, error);
 function native<T>(args: unknown,ms=28000): Promise<T> {
   return new Promise((resolve,reject) => {
     const key = ++id;
-    const timeout = setTimeout(() => { waiting.delete(key); reject(new Error("连接超时，请检查电脑是否在线")); }, ms);
+    const timeout = setTimeout(() => { waiting.delete(key); reject(new Error("连接超时，请检查网络后重试")); }, ms);
     waiting.set(key,(value,error) => { clearTimeout(timeout); if(error) reject(new Error(error)); else resolve(value as T); });
     window.StudioDirect.request(key, JSON.stringify(args));
   });
@@ -27,7 +27,8 @@ const bridge: Bridge = {
   version:JSON.parse(window.StudioDirect.version()),
   preview: html=>native({op:"preview",html}),
   copy: text=>native({op:"copy",text}),
-  install: (id,sha256)=>native({op:"install",id,sha256},240000),
+  checkGithub: beta=>native({op:"githubCheck",beta},60000),
+  install: (id,sha256,github)=>native({op:"install",id,sha256,github},240000),
   state:()=>native({op:"state"}),
   change:input=>native(input),
   run:(id,action)=>native({op:"command",id,action}),

@@ -1,8 +1,16 @@
-# Windows 发布、安装和回退
+# Windows 和 Android 发布、安装和回退
 
 状态　长期使用。2026-12-14 起使用 GitHub 独立包，旧版本和原安装路径原样保留。
 
-## 发布
+## Android 发布（2026-12-14）
+
+在源码版「设置 → 环境与维护 → 版本发布 → 新建发布」选择 AMO Android，也可以在发布 Studio 时勾选「同时发布 Android」。组合发布共用提交和公开说明，先检查两个目标，再依次发布。两条记录分别保留，第二项失败时只重试 Android。转正式版沿用已验收附件。
+
+- 首次准备 JDK 17、Android SDK 36 和 Build Tools 36.0.0。优先使用 `JAVA_HOME` 和 `ANDROID_HOME`，也可在本机 `studio/.data/android-sdk.json` 填写 `jdk`、`sdk` 两个路径。保留原签名 `studio/release/direct/local-debug.keystore`，也可用 `AMO_ANDROID_KEYSTORE` 指向原文件。另行安全备份，切勿提交、上传或发给用户。
+- 选高于已发版本和源码基准的 X.Y.Z。发布只修改隔离构建目录，versionCode 为 X × 1000000 + Y × 1000 + Z。GitHub 标签为 `amo-android-vX.Y.Z`，附件为 `Studio-Remote-X.Y.Z.apk` 和 `android.json`。
+- 发布成功后分享 APK 直链或安装二维码。0.3.1 及更早版本首次需手动覆盖安装。新版手机默认检查正式版，测试人员可在「设置 → 检查更新」选择「正式版和测试版」。下载后仍由 Android 系统确认安装。
+
+## Windows 发布
 
 1. 在干净的源码目录完成验证，提交并推送需要分发的改动。Studio 只在源码版显示「设置 → 环境与维护 → 版本发布」。
 2. 选工具、版本和测试版，核对 GitHub origin、分支、提交及公开说明。确认实际下载者能看到的内容后，再勾选确认。公有仓库的测试版也公开。

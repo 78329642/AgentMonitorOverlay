@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowRight, Bot, ChevronRight, Folder, Layers, MessageCirclePlus, Pencil, Plus, Search, X, type LucideIcon } from "lucide-react";
 import { Bar, Empty, IconButton, Sheet } from "./controls.js";
 import { alive, belongs, boardLabels, type Card, type Connection } from "./model.js";
-import { Entry, has, kindIcons, MList, SelectComputer, Sessions, useAction, type Hub } from "./hub.js";
+import { CardGlyph, Entry, has, kindIcons, MList, SelectComputer, Sessions, useAction, type Hub } from "./hub.js";
 import { BotEditor, GroupEditor } from "./Robot.js";
 export type DirectoryKind="project"|"topic"|"bot";
 const names={project:"项目",topic:"专题",bot:"机器人"};
@@ -45,7 +45,7 @@ export function Directory({hub,kind}:{hub:Hub;kind:DirectoryKind}){
           row.kind==="topic"?row.section!.workspaceIds.map(id=>row.connection.data?.catalog?.projects.find(p=>p.id===id)?.name).filter(Boolean).join("、")||"暂未关联项目":
           (related.filter(t=>t.kind==="topic").length+" 个专题 · "+related.filter(t=>t.kind==="bot").length+" 个机器人");
         return <button key={row.key} className="hub-card" data-kind={row.kind} onClick={()=>hub.open(row)}>
-          <span className="hub-title"><span className="hub-glyph" data-kind={row.kind}><Icon size={21}/></span>
+          <span className="hub-title"><CardGlyph row={row} size={21}/>
             <span className="rw-expand"><strong>{row.title}</strong><small>{multi?row.connection.peer.name+" · ":""}{detail}</small></span><ChevronRight size={17}/></span>
           <span className="hub-count"><span>{tasks.length} 个任务</span>{row.bot?<span>{row.bot.open} 项待办</span>:<span>未完成 {active.length}</span>}
             {running>0&&<span className="live">{running} 执行中</span>}{waiting>0&&<span className="hub-attention">{waiting} 待处理</span>}</span>

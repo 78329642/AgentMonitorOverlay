@@ -41,7 +41,7 @@ export interface GithubAsset {
 export function githubRelease(value: unknown) {
   const r = value as { tag_name?: unknown; prerelease?: unknown; draft?: unknown; assets?: unknown; body?: unknown; published_at?: unknown } | null;
   if (!r || typeof r.tag_name !== "string" || r.draft !== false || typeof r.prerelease !== "boolean" || !Array.isArray(r.assets)) return null;
-  const match = /^amo-(studio|reviewer|notes)-v(.+)$/.exec(r.tag_name);
+  const match = /^amo-(studio|reviewer|notes|android)-v(.+)$/.exec(r.tag_name);
   if (!match || !releaseVersion(match[2])) return null;
   const tag = r.tag_name;
   const asset = (name: string) => {
@@ -49,8 +49,9 @@ export function githubRelease(value: unknown) {
     if (!a || !Number.isSafeInteger(a.size) || a.size <= 0 || typeof a.digest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(a.digest)) return null;
     return { name, size: a.size, digest: a.digest };
   };
-  const zip = asset(`${tag}-standalone-win.zip`);
-  const manifest = asset(`${tag}-standalone.json`);
+  const android = match[1] === "android";
+  const zip = asset(android ? `Studio-Remote-${match[2]}.apk` : `${tag}-standalone-win.zip`);
+  const manifest = asset(android ? "android.json" : `${tag}-standalone.json`);
   if (!zip || !manifest) return null;
   return { tag, tool: match[1]!, version: match[2], prerelease: r.prerelease, notes: typeof r.body === "string" ? r.body : "",
     builtAt: typeof r.published_at === "string" ? Date.parse(r.published_at) || 0 : 0, zip, manifest };

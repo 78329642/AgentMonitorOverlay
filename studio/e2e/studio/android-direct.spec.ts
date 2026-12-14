@@ -147,7 +147,14 @@ test("Android app pairs with an isolated Studio, sends a message and reconnects"
     await tap("深色");
     if(more && process.env.AMO_E2E_APP) {
       shell("input","swipe","342","1240","342","380","400");
-      await tap("检查更新");await tap("检查版本");await seen("已经是此电脑提供的最新版本");shot("version");
+      await tap("检查更新");await seen("检查版本");
+      if(view().includes("GitHub 更新渠道")){
+        await tap("GitHub");
+        shell("input","keyevent","KEYCODE_DPAD_DOWN");
+        shell("input","keyevent","KEYCODE_ENTER");
+        await expect.poll(()=>view().includes("GitHub 更新渠道")).toBe(false);
+      }
+      await tap("检查版本");await seen("已经是此电脑提供的最新版本");shot("version");
       await tap("关闭");
       shell("input","swipe","342","300","342","1290","400");
     }

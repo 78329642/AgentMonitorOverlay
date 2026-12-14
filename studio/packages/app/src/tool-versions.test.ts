@@ -34,6 +34,31 @@ const catalog: ReleaseCatalog = { branch: "Lin/BaseBranch", commit: "a".repeat(4
 const zip = { tool: "studio", action: "zip", version: "0.9.47" } as const;
 
 describe("打包与分发", () => {
+  const mobile = { ...catalog, tools: [...catalog.tools, { id: "android", name: "AMO Android", version: "0.3.1", portable: false }] };
+  const both = { ...zip, action: "test", androidVersion: "0.3.2" } as const;
+
+  it("checks both tags before confirmation and records separate releases with a direct APK link", async () => {
+    const dir = temp();
+    const run = vi.fn(async (_root: string, _args: string[]) => {});
+    await checkRelease(dir, mobile, both, run);
+    expect(run.mock.calls.map(([, args]) => [args[2], args[3], args.at(-1)])).toEqual([["studio", "0.9.47", "--dry-run"], ["android", "0.3.2", "--dry-run"]]);
+    const jobs = new VersionJobs(dir, run);
+    const preview = jobs.prepare(mobile, both);
+    expect(preview.title).toContain("AMO Android 0.3.2");
+    jobs.start(mobile, preview.token);
+    await vi.waitFor(() => expect(jobs.logs.history()).toHaveLength(2));
+    expect(jobs.current).toMatchObject({ state: "done", tool: "android", apkUrl: "https://github.com/mrLeelin/AgentMonitorOverlay/releases/download/amo-android-v0.3.2/Studio-Remote-0.3.2.apk" });
+    expect(() => jobs.prepare(mobile, { ...both, action: "zip" })).toThrow();
+  });
+
+  it("stops the batch after a failed first upload", async () => {
+    const run = vi.fn(async () => { throw new Error("upload failed"); });
+    const jobs = new VersionJobs(temp(), run);
+    jobs.start(mobile, jobs.prepare(mobile, both).token);
+    await vi.waitFor(() => expect(jobs.current?.state).toBe("failed"));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the entire preflight log across shells with no token, even when it exceeds the old tail limit", async () => {
     const dir = temp();
     const logs = new ReleaseLogs(dir);

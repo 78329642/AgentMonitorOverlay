@@ -143,6 +143,51 @@ test("工具版本：测试版完成后六步全通过，转正只走三步，�
   await expect(page.locator(".release-history summary")).toHaveText("发布记录 · 2");
 });
 
+test("工具版本：Android 可单独选择、随 Studio 发布、分享签名包并独立转正", async () => {
+  test.skip(!!packedApp, "打包仅在源码版提供");
+  studio = await launchStudio();
+  const { app, page } = studio;
+  await app.evaluate(() => {
+    const g = globalThis as { __amoReleaseRun?: (root: string, args: string[], output: (text: string, type?: string) => void) => Promise<void> };
+    g.__amoReleaseRun = async (_root, args, output) => {
+      for (const step of args.includes("github-promote") ? ["verify", "assets", "promote"] : ["verify", "install", "types", "tests", "package", "upload"]) output(step, "stage");
+    };
+  });
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("button", { name: "环境与维护" }).click();
+  await page.getByRole("tab", { name: "版本发布" }).click();
+  const build = page.getByRole("region", { name: "打包与分发" });
+  const result = page.getByRole("region", { name: "打包结果" });
+  const tool = build.getByRole("combobox", { name: "选择工具" });
+  await tool.selectOption("android");
+  await expect(build.getByRole("button", { name: "本地 ZIP" })).toBeDisabled();
+  await expect(build).toContainText("签名 APK");
+  await tool.selectOption("studio");
+  await build.getByLabel("同时发布 Android").check();
+  const version = await build.getByLabel("Android 版本号").inputValue();
+  await screenshot(app, "studio", "maintenance-android-form", page);
+  const confirm = async (label: string) => {
+    await build.getByRole("button", { name: "确认仓库与版本" }).click();
+    await expect(build.locator(".version-preview")).toContainText("Android");
+    await build.getByRole("checkbox").check();
+    await build.getByRole("button", { name: label }).click();
+  };
+  await confirm("确认公开发布");
+  await result.getByRole("button", { name: "复制 APK 下载链接" }).click();
+  const copied = await app.evaluate(() => (globalThis as { __amoCopied?: string[] }).__amoCopied);
+  expect(copied?.[0]).toContain(`/releases/download/amo-android-v${version}/Studio-Remote-${version}.apk`);
+  await result.getByRole("button", { name: "安装二维码" }).click();
+  await expect(result.getByRole("img", { name: "Android 安装二维码" })).toHaveAttribute("src", /^data:image\/png/);
+  await expect(result.getByRole("img", { name: "Android 安装二维码" })).toBeInViewport({ ratio: 0.99 });
+  await screenshot(app, "studio", "maintenance-android-share", page);
+  await expect(page.locator(".release-history summary")).toHaveText("发布记录 · 2");
+  await result.getByRole("button", { name: "准备转为正式版" }).click();
+  await expect(tool).toHaveValue("android");
+  await confirm("确认转为正式版");
+  await expect(page.locator(".release-history summary")).toHaveText("发布记录 · 3");
+  await expect(result.getByRole("button", { name: "安装二维码" })).toBeVisible();
+});
+
 test("工具版本：便携版直接检查 GitHub，隐藏打包操作", async () => {
   const root = mkdtempSync(join(tmpdir(), "amo-studio-e2e-versions-"));
   writeFileSync(join(root, "amo-studio.json"), JSON.stringify({ dataDir: "data" }));

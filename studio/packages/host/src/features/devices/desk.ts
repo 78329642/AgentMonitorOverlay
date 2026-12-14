@@ -141,7 +141,7 @@ export async function executeDesk(host:DirectHost,access:Access,base:DeviceResul
           comments:i.comments.slice(-5).map(c=>({by:c.by,text:c.text.slice(0,500),at:c.at})),
         }));
         const suggestions=host.bots.suggestions.list(b.id).filter(s=>s.status==="open").map(s=>({id:s.id,reason:s.reason,title:s.title,action:s.action}));
-        return {...base,bot:{items,suggestions,skillNames:b.skills?.map(s=>s.name)??[],permission:b.permission,
+        return {...base,bot:{items,suggestions,avatar:b.avatar,skillNames:b.skills?.map(s=>s.name)??[],permission:b.permission,
           ...(can("configureBots")?{config:editFields(b),revision:revision(b)}:{})}};
       }
       case "saveBot": {

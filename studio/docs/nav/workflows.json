@@ -52,7 +52,7 @@
       "purpose": "源码版页内两次确认，在隔离目录校验和打包已推送提交，测试版验收后可转正式版。",
       "steps": [
         "核对 GitHub origin、分支、提交和账号权限。",
-        "测试和构建后上传独立 ZIP 与清单。"
+        "测试和构建后上传独立 ZIP 或 Android APK 与清单。Studio 和 Android 可一起确认，分别记录发布结果。"
       ],
       "anchors": [
         { "label": "发布入口", "path": "studio/scripts/release.mjs", "anchor": "async function tests" },

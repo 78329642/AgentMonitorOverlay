@@ -180,14 +180,46 @@ export function ReleaseProgress({ job }: { job: ReleaseJob }) {
         {job.steps.map((s, i) => <StepMark key={s.id} step={s} index={i} now={now} stopped={job.state === "failed"} />)}
       </ol>
       <div className="release-description" role={job.state === "failed" ? "alert" : undefined}>
-        {running && step ? <>{descriptions[step.id]}<span>{since ? `${since} 秒前有输出` : "刚刚有输出"}</span></> : job.text}
+        {running && step ? <>{job.tool === "android" && step.id === "package" ? "正在构建并签名 APK、生成校验清单" : descriptions[step.id]}<span>{since ? `${since} 秒前有输出` : "刚刚有输出"}</span></> : job.text}
       </div>
       <ReleaseLog job={job} />
     </>}
   </div>;
 }
 
-export function ReleaseHistory({ jobs }: { jobs: ReleaseJob[] }) {
+type Promote = (release: NonNullable<ReleaseJob["prerelease"]>) => void;
+function InstallCode({ url }: { url: string }) {
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    void import("qrcode").then(q => q.default.toDataURL(url, { width: 240, margin: 4 }))
+      .then(data => { if (live) setSrc(data); }, () => { if (live) setSrc(""); });
+    return () => { live = false; };
+  }, [url]);
+  return <div className="version-info version-flex">
+    {src && <img width="240" height="240" src={src} alt="Android 安装二维码" onLoad={e => e.currentTarget.scrollIntoView({ block: "nearest" })} />}
+    <span>{src === undefined ? "正在生成二维码…" : src ? "用手机相机扫码下载 APK" : "二维码生成失败，请复制 APK 下载链接。"}</span>
+  </div>;
+}
+
+export function ReleaseActions({ job, promote }: { job: ReleaseJob; promote?: Promote }) {
+  const [open, setOpen] = useState(false);
+  const { releaseUrl, apkUrl, prerelease } = job;
+  if (!releaseUrl || job.state !== "done") return null;
+  return <>
+    <div className="version-flex">
+      <button type="button" className="btn-ghost small" onClick={() => void copyVersionText(releaseUrl, "发布链接")}>复制发布链接</button>
+      {apkUrl && <>
+        <button type="button" className="btn-ghost small" onClick={() => void copyVersionText(apkUrl, "APK 下载链接")}>复制 APK 下载链接</button>
+        <button type="button" className="btn-ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>安装二维码</button>
+      </>}
+      {prerelease && promote && <button type="button" className="btn-primary small" onClick={() => promote(prerelease)}>准备转为正式版</button>}
+    </div>
+    {open && apkUrl && <InstallCode url={apkUrl} />}
+  </>;
+}
+
+export function ReleaseHistory({ jobs, promote }: { jobs: ReleaseJob[]; promote?: Promote }) {
   const [selected, setSelected] = useState("");
   if (!jobs.length) return null;
   return <details className="settings-section release-history">
@@ -201,7 +233,7 @@ export function ReleaseHistory({ jobs }: { jobs: ReleaseJob[] }) {
       {selected === job.id && <>
         <div className="settings-hint release-path">{job.repository} · {job.branch} · {job.commit?.slice(0, 10)}</div>
         {job.state === "failed" && <span className="form-error">{job.text.includes("失败 · npx vitest run ") ? "自动化测试未通过，完整命令和退出码已保留在日志中。" : job.text}</span>}
-        {job.releaseUrl && <div><button type="button" className="btn-ghost small" onClick={() => void copyVersionText(job.releaseUrl!, "发布链接")}>复制发布链接</button></div>}
+        <ReleaseActions job={job} promote={promote} />
         <Transcript key={job.id} job={job} />
       </>}
     </div>)}

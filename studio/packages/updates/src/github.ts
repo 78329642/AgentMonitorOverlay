@@ -60,7 +60,7 @@ export class GithubClient {
       if (!Array.isArray(rows)) throw new UpdateError("bad_data", "GitHub 版本列表格式不对");
       for (const item of rows) {
         const r = githubRelease(item);
-        if (!r) continue;
+        if (!r || r.tool === "android") continue;
         releases.set(r.tag, r);
         const channel = r.prerelease ? channels.test : channels.stable;
         const previous = channel[r.tool];

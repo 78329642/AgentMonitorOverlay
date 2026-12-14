@@ -6,6 +6,7 @@ export interface DirectTask {
   description?:string; lead?:boolean; managerId?:string; holder?:{id:string;name:string}; archived?:boolean;
 }
 export interface DirectBot {
+  avatar?:string|null;
   id:string; name:string; enabled:boolean; profileId:string; workspaceId:string|null;
   taskId:string|null; homeSessionId:string|null; model?:string|null; open:number; waiting:number;
 }
@@ -24,6 +25,7 @@ export interface DirectBotItem {
   comments:{by:"person"|"bot";text:string;at:string}[];
 }
 export interface DirectBotPage {
+  avatar?:string|null;
   items:DirectBotItem[]; suggestions:{id:string;title:string;reason:string;action:string}[];
   config?:DirectBotConfig; revision?:string; skillNames:string[]; permission?:string|null;
 }

@@ -36,8 +36,8 @@ export function scope(host:DirectHost,grant:DeviceGrant) {
   const enabled=personal&&botEnabled(host);
   // No file reads for the four-second poll. Only load the Bot's editable profile after opening its page.
   const bots=enabled ? host.store.db.prepare(
-    "SELECT id,task_id AS taskId,home_session_id AS homeSessionId,json_extract(data,'$.name') AS name,json_extract(data,'$.enabled') AS enabled,json_extract(data,'$.workspaceId') AS workspaceId,json_extract(data,'$.profileId') AS profileId,json_extract(data,'$.model') AS model FROM studio_bots WHERE json_extract(data,'$.deletedAt') IS NULL ORDER BY name_key"
-  ).all().map(r=>({id:String(r.id),taskId:r.taskId?String(r.taskId):null,homeSessionId:r.homeSessionId?String(r.homeSessionId):null,name:String(r.name),enabled:!!r.enabled,workspaceId:r.workspaceId?String(r.workspaceId):null,profileId:String(r.profileId),model:r.model?String(r.model):null})) : [];
+    "SELECT id,task_id AS taskId,home_session_id AS homeSessionId,json_extract(data,'$.name') AS name,json_extract(data,'$.avatar') AS avatar,json_extract(data,'$.enabled') AS enabled,json_extract(data,'$.workspaceId') AS workspaceId,json_extract(data,'$.profileId') AS profileId,json_extract(data,'$.model') AS model FROM studio_bots WHERE json_extract(data,'$.deletedAt') IS NULL ORDER BY name_key"
+  ).all().map(r=>({id:String(r.id),taskId:r.taskId?String(r.taskId):null,homeSessionId:r.homeSessionId?String(r.homeSessionId):null,name:String(r.name),avatar:typeof r.avatar==="string"?r.avatar:null,enabled:!!r.enabled,workspaceId:r.workspaceId?String(r.workspaceId):null,profileId:String(r.profileId),model:r.model?String(r.model):null})) : [];
   const validBotIds=new Set(bots.map(b=>b.id));
   const topicIds=new Set(topics.map(t=>t.id));
   const canSeeTask=(t:Task)=>!t.remote&&activeProjects.has(t.workspaceId)&&
@@ -57,6 +57,8 @@ export function directory(host:DirectHost, access:Access, sessions:Session[]):Di
   const taskIndex=new Map(tasks.map(t=>[t.id,t]));
   const known=new Set(sessions.map(s=>s.taskId));
   const visible=new Set(sessions.filter(s=>s.taskId&&canSee(s,taskIndex.get(s.taskId))).map(s=>s.taskId));
+  // Bound uploaded images in the periodic poll. The individual bot page also serves its own avatar.
+  let pngBudget=256*1024;
   return {
     personal,botsEnabled:enabled,
     tasks:tasks.filter(t=>!t.botId&&canSeeTask(t)&&(personal||!known.has(t.id)||visible.has(t.id))).map(t=>{
@@ -73,7 +75,12 @@ export function directory(host:DirectHost, access:Access, sessions:Session[]):Di
         if(item.status==="needs_you")waiting++;
         if(!["canceled","done"].includes(item.status))open++;
       }}catch{ /* One damaged item must not hide the other Bots. */ }
-      return {...b,open,waiting};
+      let avatar=b.avatar;
+      if(avatar?.startsWith("data:image/png;base64,")){
+        if(avatar.length>pngBudget)avatar=null;
+        else pngBudget-=avatar.length;
+      }
+      return {...b,avatar,open,waiting};
     }),
     groups:enabled?host.bots.groups().map(g=>({id:g.id,name:g.name,memberIds:g.memberIds})):[],
   };

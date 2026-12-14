@@ -1,4 +1,4 @@
-param([string]$Sdk=$env:ANDROID_HOME, [string]$Jdk=$env:JAVA_HOME)
+param([string]$Sdk=$env:ANDROID_HOME, [string]$Jdk=$env:JAVA_HOME, [string]$ReleaseKey)
 $ErrorActionPreference = 'Stop'
 if (-not $Sdk) { $Sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
 if (-not $Jdk) { throw 'Set JAVA_HOME to JDK 17 or newer.' }
@@ -34,7 +34,10 @@ try {
     try { Invoke-DirectBuildStep "$tools\aapt.exe" @('add','raw.apk','classes.dex') } finally { Pop-Location }
     Invoke-DirectBuildStep "$tools\zipalign.exe" @('-f','4',"$temp\raw.apk","$temp\aligned.apk")
     $debug=Join-Path $work 'local-debug.keystore'
-    if (-not (Test-Path -LiteralPath $debug)) {
+    if ($PSBoundParameters.ContainsKey('ReleaseKey')) {
+        if (-not $ReleaseKey -or -not (Test-Path -LiteralPath $ReleaseKey -PathType Leaf)) { throw 'Missing original Android signing key.' }
+        $debug=$ReleaseKey
+    } elseif (-not (Test-Path -LiteralPath $debug)) {
         Invoke-DirectBuildStep "$Jdk\bin\keytool.exe" @('-genkeypair','-keystore',$debug,'-storepass','android','-keypass','android','-alias','androiddebugkey','-keyalg','RSA','-validity','3650','-dname','CN=Android Debug,O=Android,C=US')
     }
     Invoke-DirectBuildStep "$tools\apksigner.bat" @('sign','--ks',$debug,'--ks-pass','pass:android','--out',$dest,"$temp\aligned.apk")
@@ -42,8 +45,11 @@ try {
     $companion=Join-Path $work 'companion'
     New-Item -ItemType Directory -Path $companion -Force | Out-Null
     Copy-Item -LiteralPath $dest -Destination "$companion\Studio.apk" -Force
-    $hash=Get-FileHash $dest
-    @{versionName=$version;versionCode=$code;sha256=$hash.Hash.ToLowerInvariant()} | ConvertTo-Json | Set-Content -LiteralPath "$companion\android.json" -Encoding ascii
+    # Windows PowerShell launched from pwsh can inherit a module path without Get-FileHash.
+    $sha=[System.Security.Cryptography.SHA256]::Create()
+    try { $hash=[BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($dest))).Replace('-','').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+    @{versionName=$version;versionCode=$code;sha256=$hash} | ConvertTo-Json | Set-Content -LiteralPath "$companion\android.json" -Encoding ascii
     $hash
 } finally {
     [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass=$old

@@ -5,6 +5,7 @@ export interface Vault {
   save(key:string,value:unknown):Promise<void>;
   clear(prefix:string):Promise<void>;
 }
+export type AndroidUpdate={versionName:string;versionCode:number;sha256:string;size:number;preview?:boolean};
 export interface Bridge {
   state(): Promise<DeviceState>;
   change(input: DeviceChange): Promise<DeviceState>;
@@ -12,7 +13,8 @@ export interface Bridge {
   vault?: Vault;
   desktop?: boolean;
   version?: {code:number; name:string};
-  install?(id:string,sha256:string):Promise<void>;
+  checkGithub?(beta:boolean):Promise<Partial<AndroidUpdate>>;
+  install?(id:string,sha256:string,github?:AndroidUpdate):Promise<void>;
   preview?(html:string):Promise<void>;
   copy?(text:string):Promise<void>;
 }
@@ -25,6 +27,7 @@ export interface Card extends CardFields {
 }
 export interface Location { peer:string; task:string; session?:string }
 export interface Prefs {
+  betaUpdates?:boolean;
   theme:"dark"|"system"|"light"; size:"标准"|"偏大"|"大号"; compact:boolean; resume:boolean; cache:boolean;
   showTools:boolean; preview:boolean; favorites:string[]; last?:Location;
 }
