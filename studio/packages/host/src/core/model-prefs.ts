@@ -40,7 +40,13 @@ export function writeModelPrefs(store: Store, profiles: readonly Pick<ModelProfi
     if (o.fast !== undefined && typeof o.fast !== "boolean") throw new HostError("bad_request", "fast must be true or false");
     if (o.fast !== undefined && profile.runtime !== "codex") throw new HostError("bad_request", "默认开启 Fast 只适用于 Codex 渠道。");
     if (o.continuousMode !== undefined && (typeof o.continuousMode !== "boolean" || profile.runtime !== "codex")) throw new HostError("bad_request", "持续模式只适用于 Codex 渠道，请使用布尔值。");
+    if (o.failover !== undefined && (profile.runtime !== "codex" || typeof o.failover !== "boolean")) throw new HostError("bad_request", "故障转移仅支持 Codex 渠道，请使用布尔值。");
+    if (o.fallbackProfiles !== undefined && (profile.runtime !== "codex" || !Array.isArray(o.fallbackProfiles) || o.fallbackProfiles.length > 200 || o.fallbackProfiles.some(id => typeof id !== "string" || !id.trim() || id === profileId))) throw new HostError("bad_request", "请指定有效的 Codex 备用渠道列表。");
+    // A removed channel may still appear in another channel's saved preferences.
+    const backups = Array.isArray(o.fallbackProfiles) ? [...new Set(o.fallbackProfiles as string[])].filter(id => profiles.some(p => p.id === id && p.runtime === "codex")) : [];
     const prefs: ModelPrefs = {
+      ...(o.failover === true ? { failover: true } : {}),
+      ...(backups.length ? { fallbackProfiles: backups } : {}),
       ...(Array.isArray(o.order) && o.order.length ? { order: [...new Set(o.order as string[])] } : {}),
       ...(Array.isArray(o.hidden) && o.hidden.length ? { hidden: [...new Set(o.hidden as string[])] } : {}),
       ...(text(o.model, "model") ? { model: text(o.model, "model")! } : {}),

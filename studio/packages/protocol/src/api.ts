@@ -186,6 +186,9 @@ export interface ModelPrefs {
   fast?: boolean;
   /** Offer the continuous Goal control alongside reasoning effort. Never starts a goal on its own. */
   continuousMode?: boolean;
+  /** Codex only. Ordered, explicitly authorized backup channels. */
+  failover?: boolean;
+  fallbackProfiles?: string[];
 }
 
 /** A saved combination for one-click switching: a profile plus its model, effort and permissions. */

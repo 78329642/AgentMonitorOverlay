@@ -10,6 +10,7 @@ import { codexRetry, firstLineOf, type CodexRateWindow, type CodexTurnError } fr
 import { addUsage, describePlan, describeReview, describeTool, type CodexItem, type CodexReview } from "./describe.js";
 import { turnKey, type CodexCore, type ThreadLike } from "./state.js";
 import type { CodexTurnCharges } from "./turn-charges.js";
+import { modelFailure } from "./failover.js";
 
 // What a Codex app-server's notifications become in Studio (stage 16 split out of codex-runtime.ts): turns, items
 // (messages, reasoning, tools, compaction, reviews, subagents), token usage, retries and notices. Approvals and
@@ -137,6 +138,10 @@ export class CodexEvents {
         if (!s) return;
         const st = this.core.sessionState(s.id);
         const turnId = turnKey(st, n.params.turn as { id: string; rootTurnId?: string | null });
+        const attempt = st.failover;
+        delete st.failover;
+        const eligible = attempt?.turnId === turnId && st.activeTurnId === turnId && !st.reviewTurns.has(turnId) && !st.compacting &&
+          !n.params.turn.items?.some(item => item.type !== "userMessage");
         if (st.activeTurnId === turnId || st.activeTurnId === n.params.turn.id) st.activeTurnId = null;
         st.unconfirmedActive = false;
         st.turnEvents++;
@@ -155,6 +160,8 @@ export class CodexEvents {
         }
         const awaitingAnswer = s.kind !== "sub" && this.asks.openAsync(s.id).length > 0;
         if (turn.status === "failed") {
+          const reason = eligible && !awaitingAnswer && s.status === "running" && modelFailure(turn.error);
+          if (reason && attempt?.next(reason)) return;
           this.core.appendItem(s.id, { type: "error", message: turn.error?.message ?? "turn failed" }, { method: n.method, turnId });
           this.core.setStatus(s.id, "error");
         } else if (awaitingAnswer) {
@@ -267,7 +274,8 @@ export class CodexEvents {
         if (!s) return;
         // A retry shows in the running status line (and goes away when the model answers), not as a row.
         if (n.params.willRetry) this.setRetry(s.id, n.params.turnId, codexRetry(n.params.error as CodexTurnError));
-        else this.core.appendItem(s.id, { type: "error", message: n.params.error.message }, { method: n.method, turnId: n.params.turnId });
+        else if (this.core.sessionState(s.id).failover?.turnId !== n.params.turnId || !modelFailure(n.params.error as CodexTurnError))
+          this.core.appendItem(s.id, { type: "error", message: n.params.error.message }, { method: n.method, turnId: n.params.turnId });
         return;
       }
       case "thread/compacted": {
@@ -400,6 +408,7 @@ export class CodexEvents {
     const st = this.core.sessionState(s.id);
     const raw = { method, itemId: item.id, turnId };
     const done = method === "item/completed";
+    if (item.type !== "userMessage") delete st.failover;
     const review = st.reviewTurns.has(turnId);
     // The model answered: a retry it was making is over.
     if (item.type !== "userMessage" && st.retrying === turnId) this.setRetry(s.id, turnId, null);
@@ -409,6 +418,14 @@ export class CodexEvents {
         if (!done || review) return;
         // Shown when it was sent (a steer, or a message sent again): the echo settles that row (立即发送, 2026-11-02).
         const clientId = (item as { clientId?: unknown }).clientId;
+        if (st.failover) {
+          if (st.failover.clientId !== clientId || st.failover.turnId) delete st.failover;
+          else {
+            st.failover.turnId = turnId;
+            // The first attempt already recorded the message and acknowledged delivery.
+            if (st.failover.retry) return;
+          }
+        }
         const sent = typeof clientId === "string" ? st.sent.get(clientId) : undefined;
         if (sent) {
           st.sent.delete(clientId as string);
@@ -582,6 +599,7 @@ export class CodexEvents {
     const s = this.core.findByThread(threadId);
     if (!s) return;
     const st = this.core.sessionState(s.id);
+    delete st.failover;
     if (st.callFirstAt === null) st.callFirstAt = Date.now();
   }
 }

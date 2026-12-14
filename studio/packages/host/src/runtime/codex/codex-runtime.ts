@@ -22,6 +22,10 @@ import type { CodexServerHandle } from "./server-manager.js";
 import { codexUsage, reviewTarget, STANDARD_TIER, toModelOption, type CodexModel, type CodexSkill, type GetAccountRateLimitsResponse } from "./account.js";
 import { CodexAsks } from "./asks.js";
 import { CodexEvents } from "./events.js";
+import { composeHandoffContext } from "@amo-studio/protocol";
+import { buildHandoffDigest } from "../../features/sessions/handoff.js";
+import { applyModelPrefs, fillDefaults, readModelPrefs } from "../../core/model-prefs.js";
+import { fallbackQueue, startWithFailover } from "./failover.js";
 import { newSessionState, type CodexCore, type SessionState } from "./state.js";
 import type { SessionGoal, SessionGoalState, SessionGoalUpdate } from "@amo-studio/protocol";
 import { RpcError } from "./rpc-client.js";
@@ -399,6 +403,7 @@ export class CodexRuntime extends RuntimeBase {
   }
 
   private async sendUnlocked(sessionId: Id, text: string, images: readonly Attachment[], extra: readonly codex.v2.UserInput[], options: SendOptions, again?: Id): Promise<{ mode: "start" | "steer" }> {
+    if (this.state.get(sessionId)?.failover?.preparing) throw Object.assign(new Error("正在切换备用渠道，请稍后再发。"), { code: "conflict" });
     let session = this.writable(sessionId);
     if (!options.beforeDispatch) this.assertExecutionReady(sessionId, options.purpose, options.confirmedEarly);
     this.checkGoalPurpose(session, options.purpose);
@@ -481,6 +486,7 @@ export class CodexRuntime extends RuntimeBase {
     const setDelivery = (itemId: Id, delivery: UserDelivery | undefined) => this.updateItem(itemId, (it) => (it.type === "user" ? withDelivery(it, delivery) : it));
     let row = again;
     if (st.activeTurnId) {
+      delete st.failover;
       // Studio's row from the start; Codex echoes the id back with the message once it read it (events.ts).
       const clientId = randomUUID();
       if (row) setDelivery(row, "waiting");
@@ -530,6 +536,7 @@ export class CodexRuntime extends RuntimeBase {
     try {
       const tier = await this.serviceTier(session);
       const purpose = options.purpose ?? "work";
+      const prefs = readModelPrefs(this.store)[session.profileId];
       const startTurn = async (threadId: Id) => {
         checkDispatch();
         await this.verifyDeliveryTools(handle, this.requireSession(sessionId), threadId, purpose);
@@ -539,9 +546,70 @@ export class CodexRuntime extends RuntimeBase {
         if (row) setDelivery(row, undefined);
         queueMessagePurpose(this.store, sessionId, purpose, false, !!row && isBotConversationInput(this.store.getItem(row)));
         const outbound = bot ? [...input, { type: "text" as const, text: bot.text, text_elements: [] }] : input;
-        const started = await handle.client.request("turn/start", { threadId, input: outbound, ...(clientId ? { clientUserMessageId: clientId } : {}), ...this.turnOptions(this.requireSession(sessionId), purpose), ...tier });
+        const current = this.requireSession(sessionId);
+        const queue = prefs?.failover && purpose === "work" && this.canFailover(current) ? fallbackQueue(this.options.profiles, prefs, current.profileId) : [];
+        const send = (key?: string) => handle.client.request("turn/start", { threadId, input: outbound, ...(key ? { clientUserMessageId: key } : {}), ...this.turnOptions(current, purpose), ...tier });
+        if (!queue.length) {
+          await send(clientId);
+        } else {
+          // Never consult a backup's own chain. Only the original channel's explicit list is authorized for this input.
+          let expected = current;
+          const beforeSeq = this.store.lastItemSeq(sessionId);
+          const valid = () => {
+            const latest = this.writable(sessionId);
+            if (!this.stillBound(expected, st) || st.activeTurnId || !this.canFailover(latest) || !isDeepStrictEqual(latest.options, expected.options)
+                || latest.taskId !== current.taskId || latest.cwd !== current.cwd || latest.workspaceId !== current.workspaceId) throw new Error("会话已变化，已取消故障转移。");
+            this.assertExecutionReady(sessionId, purpose, options.confirmedEarly);
+            options.beforeDispatch?.();
+          };
+          const allowed = () => fallbackQueue(this.options.profiles, readModelPrefs(this.store)[current.profileId], current.profileId);
+          await startWithFailover(st, clientId, send, reason => {
+            if (!queue.some(p => allowed().some(t => t.id === p.id))) return;
+            return async key => {
+              if (st.failover) st.failover.preparing = true;
+              while (queue.length) {
+                const candidate = queue.shift()!;
+                const target = allowed().find(t => t.id === candidate.id);
+                if (!target) continue;
+                const check = () => {
+                  if (st.failover?.clientId !== key || !allowed().some(t => isDeepStrictEqual(t, target))) throw new Error("故障转移已取消。");
+                  valid();
+                };
+                check();
+                const source = this.profile(expected.profileId);
+                this.appendItem(sessionId, { type: "notice", level: "warning", message: `故障转移：${source.label} ${reason}，正在尝试 ${target.label}。` }, { method: "turn/failover" });
+                let ready;
+                try {
+                  ready = await this.prepareBackup(expected, target, check);
+                } catch (err) {
+                  check();
+                  if (!queue.length) throw err;
+                  this.appendItem(sessionId, { type: "notice", level: "warning", message: `${target.label} 启动失败，继续尝试下一渠道。` }, { method: "turn/failover" });
+                  continue;
+                }
+                check();
+                const history = this.store.listItems(sessionId).filter(i => i.seq <= beforeSeq && i.id !== row && (i.type !== "user" || !i.delivery));
+                const digest = buildHandoffDigest(history, {
+                  sessionId, fromRuntime: "codex", fromLabel: this.profile(current.profileId).label, fromModel: current.options.model,
+                  toRuntime: "codex", toLabel: target.label, toModel: ready.options.model, cwd: ready.cwd, isolatedCwd: !!current.cwd,
+                });
+                const context = digest.initialRequest || digest.recentTurns || digest.editedFiles ? digest.text : "";
+                const retryInput = context ? [{ type: "text" as const, text: composeHandoffContext(text, context), text_elements: [] }, ...outbound.slice(text ? 1 : 0)] : outbound;
+                expected = this.updateSession(sessionId, { profileId: target.id, runtimeRef: ready.threadId, options: ready.options });
+                if (st.failover) st.failover.preparing = false;
+                queueMessagePurpose(this.store, sessionId, purpose, false);
+                return ready.handle.client.request("turn/start", { threadId: ready.threadId, input: retryInput, clientUserMessageId: key, ...this.turnOptions(expected, purpose), ...ready.tier });
+              }
+              throw new Error("没有可用的备用渠道。");
+            };
+          }, err => {
+            if (!this.stillBound(expected, st) || st.activeTurnId || this.requireSession(sessionId).status !== "running") return;
+            this.appendItem(sessionId, { type: "error", message: String(err) }, { method: "turn/failover" });
+            this.setStatus(sessionId, "error");
+            void this.afterTurn(sessionId);
+          });
+        }
         bot?.delivered();
-        return started;
       };
       try {
         await startTurn(session.runtimeRef!);
@@ -581,6 +649,52 @@ export class CodexRuntime extends RuntimeBase {
       throw err;
     }
     return { mode: "start" };
+  }
+
+  private canFailover(s: Session): boolean {
+    return s.kind === "main" && s.writer === "workbench" && !s.archivedAt && !s.goal && !s.pendingHandoff && !s.botLeadTerm &&
+      !this.leadTask(s.taskId) && !taskExecutor(this.store, s.taskId) && !isBotTask(this.store, s.taskId) &&
+      !this.store.getKv(SESSION_WORKTREE_SWITCH_PREFIX + s.id);
+  }
+
+  /** Prepare the target before moving the Studio session. The old binding survives startup failures. */
+  private async prepareBackup(source: Session, target: ModelProfile, check: () => void) {
+    const handle = await this.handleFor(target.id);
+    const prefs = readModelPrefs(this.store)[target.id];
+    const choices = applyModelPrefs(await this.choices(target.id), prefs);
+    const defaults = fillDefaults({}, choices, prefs);
+    const model = choices.models.find(m => m.id === defaults.model) ?? choices.models.find(m => m.isDefault) ?? choices.models[0];
+    // An automatic handoff may not adopt a more permissive default from the backup.
+    const options: SessionOptions = { ...defaults, model: model?.id ?? target.model ?? undefined, permission: source.options.permission ?? CODEX_DEFAULT_PERMISSION, mcp: source.options.mcp };
+    const cwd = source.cwd ?? this.store.getWorkspace(source.workspaceId)?.path;
+    if (!cwd) throw new Error("找不到会话所属的项目目录。");
+    const lead = await this.leadConfig(handle, source.taskId, cwd, source.workspaceId);
+    const permissions = this.permissions(options, source.taskId);
+    const token = planeSelfTestOwner(this.store, source.taskId) ? undefined : this.options.identities?.tokenFor(source.id);
+    const params = this.threadParams(target, token);
+    const developerInstructions = botSessionPrompt(this.store, source.id) ?? this.startInstructions(source);
+    check();
+    const started = await handle.client.request("thread/start", {
+      cwd, ...permissions, ...params, config: { ...params.config, ...lead.config },
+      ...(options.model ? { model: options.model } : {}), ...(developerInstructions ? { developerInstructions } : {}),
+    });
+    const threadId = started.thread.id;
+    try {
+      check();
+      if (lead.config && permissions.sandbox === "read-only" && permissions.approvalPolicy === "never") {
+        if (!isDeepStrictEqual(started.sandbox, { type: "readOnly", networkAccess: false }) || started.approvalPolicy !== "never") throw new Error("备用渠道未确认只读权限。");
+      }
+      const next = { ...source, profileId: target.id, runtimeRef: threadId, options };
+      await this.verifyDeliveryTools(handle, next, threadId, "work");
+      const tier = await this.serviceTier(next);
+      check();
+      if (lead.config && permissions.sandbox === "read-only" && permissions.approvalPolicy === "never") this.store.setKv(`codex-lead-readonly:${source.id}`, threadId);
+      this.rememberThreadPolicy(handle, threadId, lead.policyKey);
+      return { handle, threadId, options, cwd, tier };
+    } catch (err) {
+      void handle.client.request("thread/unsubscribe", { threadId }, { timeoutMs: 5000 }).catch(() => undefined);
+      throw err;
+    }
   }
 
   private async nativeLeadThreadIsEmpty(handle: CodexServerHandle, threadId: Id): Promise<boolean> {
@@ -1002,11 +1116,13 @@ export class CodexRuntime extends RuntimeBase {
   async choices(profileId: Id): Promise<ProfileChoices> {
     const profile = this.profile(profileId);
     let models = await this.profileModels(profile);
+    let effortsPending = false;
     // Third-party Codex servers can return only "none" for a GPT model known to the built-in catalog.
     // Keep the raw caches independent so a failed lookup or later catalog refresh is reversible.
     const builtin = this.options.profiles.find(p => p.id === "codex-default" && p.runtime === "codex");
     if (builtin && builtin.id !== profileId && models.some(m => /^gpt-/i.test(m.id))) {
       const reference = await this.gptReference(builtin);
+      effortsPending = !reference;
       models = models.map(model => {
         if (!/^gpt-/i.test(model.id)) return model;
         const source = reference?.find(m => m.id === model.id);
@@ -1079,6 +1195,13 @@ export class CodexRuntime extends RuntimeBase {
   }
 
   async interrupt(sessionId: Id, options: InterruptOptions = {}): Promise<void> {
+    const pending = this.state.get(sessionId);
+    if (pending?.failover?.preparing && !options.expectedTurnId) {
+      delete pending.failover;
+      if (this.requireSession(sessionId).status === "running") this.setStatus(sessionId, "interrupted");
+      return;
+    }
+    if (pending && (!options.expectedTurnId || pending.activeTurnId === options.expectedTurnId)) delete pending.failover;
     const session = this.requireSession(sessionId);
     // Pause even between native rounds, when there is temporarily no activeTurnId.
     let pauseError: unknown;
@@ -1116,13 +1239,11 @@ export class CodexRuntime extends RuntimeBase {
     // 停止's fallback (2026-11-04, plans/done/message-delivery.md): the app-server is shared by the channel's sessions, so it
     // is not closed; the turn is taken as stopped here, and what the turn had not read becomes 没送到.
     const turnId = st.activeTurnId;
-    let effortsPending = false;
     const grace = this.options.stopGraceMs ?? STOP_GRACE_MS;
     this.armStopGrace(sessionId, grace, () => this.state.get(sessionId)?.activeTurnId === turnId, () => {
       st.activeTurnId = null;
       this.settleTurn(sessionId, false);
       this.appendItem(sessionId, { type: "notice", level: "warning", message: `点了停止 ${Math.round(grace / 1000)} 秒后 Codex 还没停下，Studio 不再等它，把这一轮记成已停止。发一条消息即可接着对话；还不行的话重启 Studio。` });
-      effortsPending = !reference;
       this.setStatus(sessionId, "idle");
     }, "taking it as stopped");
     handle ??= await this.handleFor(session.profileId);

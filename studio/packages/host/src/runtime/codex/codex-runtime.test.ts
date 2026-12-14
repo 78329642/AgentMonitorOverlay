@@ -6,6 +6,8 @@ import { setTaskExecutionNetworkAccess, setTaskExecutionPermission } from "../..
 import { registerPlaneSelfTest } from "../../store/plane-bot.js";
 import { describeReview, CodexRuntime } from "./codex-runtime.js";
 import { FakeServers } from "./fake-servers.test-support.js";
+import { writeModelPrefs } from "../../core/model-prefs.js";
+import { fallbackQueue, modelFailure } from "./failover.js";
 import { CodexRpcClient, RpcError, type ParamsOf } from "./rpc-client.js";
 import { LEAD_MANAGEMENT_TOOLS } from "../../mcp/names.js";
 import { McpIdentities } from "../../mcp/identity.js";
@@ -71,6 +73,79 @@ function blockApprovalLookup() {
 }
 
 describe("CodexRuntime", () => {
+  it("only tries explicitly selected, visible Codex channels in order", () => {
+    const profiles = [...PROFILES, { ...PROFILES[0]!, id: "hidden", hidden: true }, { ...PROFILES[0]!, id: "other" }];
+    const prefs = { failover: true, fallbackProfiles: ["other", "hidden", "p-ds", "gone", "p-default", "other"] };
+    expect(fallbackQueue(profiles, prefs, "p-ds").map(p => p.id)).toEqual(["other", "p-default"]);
+    expect(fallbackQueue(profiles, { ...prefs, failover: false }, "p-ds")).toEqual([]);
+    expect(modelFailure({ message: "401 invalid API key" })).toBeTruthy();
+    expect(modelFailure({ message: "context window exceeded" })).toBeUndefined();
+    expect(modelFailure({ message: "503", codexErrorInfo: "turnInterrupted" })).toBeUndefined();
+    expect(modelFailure({ message: "failed", codexErrorInfo: "serverOverloaded" })).toBeTruthy();
+    expect(() => writeModelPrefs(store, [{ id: "c", runtime: "claude" }], { c: prefs })).toThrow();
+  });
+
+  it("hands off to another provider with history, one user row and the original permissions on RPC rejection", async () => {
+    writeModelPrefs(store, PROFILES, { "p-ds": { failover: true, fallbackProfiles: ["p-default"] }, "p-default": { model: "fake-slow", permission: "full" } });
+    const s = await runtime.startSession({ taskId, topicId: null, profileId: "p-ds", workspace, text: "earlier request", options: { permission: "ask" } });
+    await until(() => !!lastAgent(s.id) && idle(s.id)());
+    const { client } = await servers.ensure("p-ds");
+    const request = client.request.bind(client);
+    vi.spyOn(client, "request").mockImplementation(((method: string, params: never) => {
+      if (method === "turn/start") return Promise.reject(new RpcError("turn/start", -32600, "401 unauthorized"));
+      return request(method as never, params);
+    }) as typeof client.request);
+    await runtime.sendMessage(s.id, "hello", [], { fromPerson: true });
+    await until(() => items(s.id).filter(i => i.type === "agent").length === 2 && idle(s.id)());
+    expect(session(s.id).runtimeRef).not.toBe(s.runtimeRef);
+    expect(session(s.id).profileId).toBe("p-default");
+    expect(session(s.id).options).toMatchObject({ model: "fake-slow", permission: "ask" });
+    expect(items(s.id).filter(i => i.type === "user")).toHaveLength(2);
+    const params = servers.fakes.get("p-default")!.calls.find(c => c.method === "turn/start")?.params;
+    expect(params).toMatchObject({ threadId: session(s.id).runtimeRef, model: "fake-slow" });
+    expect(JSON.stringify(params)).toContain("earlier request");
+    expect(JSON.stringify(params)).toContain("hello");
+  });
+
+  it.each([["[[fail]]", 1], ["already answered", 0]] as const)("bounds cross-channel failover before output for %s", async (text, count) => {
+    writeModelPrefs(store, PROFILES, { "p-ds": { failover: true, fallbackProfiles: ["p-default"] }, "p-default": { failover: true, fallbackProfiles: ["p-ds"] } });
+    for (const profile of PROFILES) {
+      const { client } = await servers.ensure(profile.id);
+      client.prependListener("notification", n => {
+        if (n.method === "turn/completed") Object.assign(n.params.turn, { status: "failed", error: { message: "429 too many requests" } });
+      });
+    }
+    const s = await runtime.startSession({ taskId, topicId: null, profileId: "p-ds", workspace, text });
+    await until(() => session(s.id).status === "error");
+    expect(servers.fakes.get("p-default")!.calls.filter(c => c.method === "turn/start")).toHaveLength(count);
+    expect(servers.fakes.get("p-ds")!.calls.filter(c => c.method === "turn/start")).toHaveLength(1);
+    expect(items(s.id).filter(i => i.type === "user")).toHaveLength(1);
+    expect(items(s.id).filter(i => i.type === "notice" && i.message.includes("故障转移"))).toHaveLength(count);
+  });
+
+  it("cancels a pending handoff when the user stops during backup startup", async () => {
+    writeModelPrefs(store, PROFILES, { "p-ds": { failover: true, fallbackProfiles: ["p-default"] } });
+    const { client } = await servers.ensure("p-ds");
+    client.prependListener("notification", n => {
+      if (n.method === "turn/completed") Object.assign(n.params.turn, { error: { message: "503 service unavailable" } });
+    });
+    const ensure = servers.ensure.bind(servers);
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    let preparing = false;
+    vi.spyOn(servers, "ensure").mockImplementation(async id => {
+      if (id === "p-default") { preparing = true; await wait; }
+      return ensure(id);
+    });
+    const s = await runtime.startSession({ taskId, topicId: null, profileId: "p-ds", workspace, text: "[[fail]]" });
+    await until(() => preparing);
+    await runtime.interrupt(s.id, { person: true });
+    release();
+    await until(() => !!servers.fakes.get("p-default")?.calls.some(c => c.method === "model/list"));
+    expect(session(s.id)).toMatchObject({ profileId: "p-ds", status: "interrupted" });
+    expect(servers.fakes.get("p-default")!.calls.some(c => c.method === "turn/start")).toBe(false);
+  });
+
   it("reports transport delivery only after the app-server echoes the context input", async () => {
     const received = vi.fn();
     runtime.on("message-delivered", received);
@@ -337,6 +412,7 @@ describe("CodexRuntime", () => {
     expect(provisional.effortsPending).toBe(true);
     expect(provisional.models[0]?.efforts).toEqual(["none"]);
     const choices = await runtime.choices("relay");
+    expect(choices.effortsPending).toBeUndefined();
     expect(choices.models).toMatchObject([
       { id: "gpt-astra", isDefault: true, efforts: levels, defaultEffort: "medium" },
       { id: "gpt-luna", efforts: ["medium", "high"], defaultEffort: "high" },
@@ -412,7 +488,6 @@ describe("CodexRuntime", () => {
     expect(String(respond.mock.calls[0]![0])).toBe(requestId);
     expect(respond.mock.calls[0]![1]).toEqual({ decision: "accept" });
     expect(store.getItem(approval.id)).toMatchObject({ state: "accepted" });
-    expect(choices.effortsPending).toBeUndefined();
     await until(() => lastAgent(s.id)?.markdown === "FAKE-RAN" && idle(s.id)(), "one reply observed by app-server");
   });
 

@@ -7,6 +7,8 @@ import type { CodexServerHandle } from "./server-manager.js";
 // its parts (events, asks) use of it.
 
 export interface SessionState {
+  /** Only until first output. A matching native user echo binds the attempt to its turn. */
+  failover?: { clientId: string; turnId?: string; retry: boolean; preparing?: boolean; next: (reason: string) => boolean };
   activeTurnId: string | null;
   /** codex item id -> our item id */
   items: Map<string, Id>;
