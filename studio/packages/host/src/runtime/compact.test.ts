@@ -61,8 +61,22 @@ describe("自动压缩点", () => {
     const task = store.createTask({ title: "t", workspaceId: alpha.id });
     await service.tasks.startSession({ taskId: task.id, topicId: null }, alpha, { profileId: "p-ds" });
     expect(threadConfig("thread/start")).toMatchObject({ model_auto_compact_token_limit: DEFAULT_AUTO_COMPACT_TOKENS });
+    expect(threadConfig("thread/start")).not.toHaveProperty("model_context_window");
     service.config.updateSettings({ autoCompactTokens: null });
     await service.tasks.startSession({ taskId: task.id, topicId: null }, alpha, { profileId: "p-ds" });
+    expect(threadConfig("thread/start")).not.toHaveProperty("model_auto_compact_token_limit");
+    expect(threadConfig("thread/start")).not.toHaveProperty("model_context_window");
+  });
+
+  it("requests headroom for a large Codex compact point unless the channel delegates to the CLI", async () => {
+    const task = store.createTask({ title: "t", workspaceId: alpha.id });
+    const start = () => service.tasks.startSession({ taskId: task.id, topicId: null }, alpha, { profileId: "p-ds" });
+    service.config.updateSettings({ autoCompactTokens: 450_000 });
+    await start();
+    expect(threadConfig("thread/start")).toMatchObject({ model_auto_compact_token_limit: 450_000, model_context_window: 500_000 });
+    service.config.updateSettings({ autoCompactProfiles: { "p-ds": "cli" } });
+    await start();
+    expect(threadConfig("thread/start")).not.toHaveProperty("model_context_window");
     expect(threadConfig("thread/start")).not.toHaveProperty("model_auto_compact_token_limit");
   });
 
@@ -84,6 +98,7 @@ describe("自动压缩点", () => {
     const task = store.createTask({ title: "t", workspaceId: alpha.id });
     await service.tasks.startSession({ taskId: task.id, topicId: null }, alpha, { profileId: "p-ds" });
     expect(threadConfig("thread/start")).toMatchObject({ model_auto_compact_token_limit: 150_000 });
+    expect(threadConfig("thread/start")).not.toHaveProperty("model_context_window");
     const c = await claude.startSession({ taskId: task.id, topicId: null, profileId: "p-claude", workspace: alpha });
     expect((await claude.handoff(c.id)).env).not.toHaveProperty("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
 

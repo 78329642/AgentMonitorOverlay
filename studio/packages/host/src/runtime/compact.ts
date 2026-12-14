@@ -66,5 +66,11 @@ export function claudeAutoCompactEnv(store: Store, profileId: string): Record<st
 /** For a Codex thread's config (thread/start, thread/fork, thread/resume). */
 export function codexAutoCompactConfig(store: Store, profileId: string | undefined): CodexConfig {
   const tokens = readAutoCompact(store, profileId);
-  return tokens === null ? {} : { model_auto_compact_token_limit: tokens };
+  if (tokens === null) return {};
+  // Leave default and small thresholds alone: a compact point should not shrink a normal window.
+  // For larger requests leave 10% for Codex's effective-window reserve and the turn crossing the threshold.
+  return {
+    model_auto_compact_token_limit: tokens,
+    ...(tokens > DEFAULT_AUTO_COMPACT_TOKENS ? { model_context_window: Math.ceil(tokens * 10 / 9) } : {}),
+  };
 }

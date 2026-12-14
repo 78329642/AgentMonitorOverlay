@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ModelProfile, SessionItem, Workspace } from "@amo-studio/protocol";
 import { DEMO_FILE, DEMO_FILE_TEXT, TINY_PNG_BASE64, mockCodexProvider, removeTempDir, startMockModel, type MockModelServer } from "@amo-studio/testkit";
 import { Store } from "../../store/store.js";
+import { writeAutoCompactProfiles } from "../compact.js";
 import { StaticCredentialReader } from "../credentials.js";
 import { CodexRuntime } from "./codex-runtime.js";
 import { CodexServerManager } from "./server-manager.js";
@@ -33,13 +34,18 @@ const hosts: Host[] = [];
 
 function startHost(): Host {
   const store = new Store(dbPath);
+  const provider = mockCodexProvider(mock.baseUrl);
+  const catalog = JSON.parse(readFileSync(provider.catalog, "utf8"));
+  Object.assign(catalog.models[0], { context_window: 272_000, max_context_window: 872_000 });
+  provider.catalog = join(root, "compact.models.json");
+  writeFileSync(provider.catalog, JSON.stringify(catalog));
   const manager = new CodexServerManager({
     dataDir,
     profiles: PROFILES,
     credentials: new StaticCredentialReader({ mock: "mock-key" }),
     cwd: root,
     env: { CODEX_HOME: join(root, "codex-home"), AMO_STUDIO_MCP_TOKEN: "mcp-token-in-server-env" },
-    providers: { "amo-mock": mockCodexProvider(mock.baseUrl) },
+    providers: { "amo-mock": provider },
     portRange: [47930, 47939],
     backoffMs: { first: 200, max: 1000 },
   });
@@ -105,6 +111,7 @@ describe("Codex runtime against the real app-server", () => {
     host = startHost();
     workspace = host.store.addWorkspace({ path: wsDir, name: "workspace" });
     taskId = host.store.createTask({ title: "integration", workspaceId: workspace.id }).id;
+    writeAutoCompactProfiles(host.store, ["codex-mock"], { "codex-mock": 450_000 });
     const s = await host.runtime.startSession({ taskId, topicId: null, profileId: "codex-mock", workspace, text: "hello" });
     mainId = s.id;
     // A new session is idle before its first turn starts, so wait for the reply itself.
@@ -113,6 +120,7 @@ describe("Codex runtime against the real app-server", () => {
     // The turn item ties the items together and records how the turn went and what it used.
     const turn = items(mainId)[0] as Extract<SessionItem, { type: "turn" }>;
     expect(turn).toMatchObject({ state: "completed", usage: { input: expect.any(Number), output: expect.any(Number) } });
+    expect(turn.usage?.contextWindow).toBe(475_000);
     expect(turn.endedAt).toBeTruthy();
     expect(items(mainId).every((i) => i.raw?.turnId === turn.turnId)).toBe(true);
   }, 60_000);
@@ -213,7 +221,8 @@ describe("Codex runtime against the real app-server", () => {
     expect(fork).toMatchObject({ kind: "fork", parentId: mainId });
     expect(host.store.listSessions({ taskId }).filter((s) => s.kind === "fork")).toHaveLength(1);
     await host.runtime.sendMessage(fork.id, "in the fork");
-    await until(() => lastAgent(fork.id)?.markdown === "MOCK: in the fork", "fork reply");
+    await until(() => lastAgent(fork.id)?.markdown === "MOCK: in the fork" && settled(fork.id)(), "fork reply");
+    expect(items(fork.id).filter(i => i.type === "turn").at(-1)?.usage?.contextWindow).toBe(475_000);
     expect(items(fork.id).some((i) => i.type === "notice")).toBe(false);
   }, 60_000);
 
@@ -247,7 +256,8 @@ describe("Codex runtime against the real app-server", () => {
     await until(() => host.manager.handle("codex-mock") !== null, "handle");
     await new Promise((r) => setTimeout(r, 300));
     await host.runtime.sendMessage(mainId, "after crash");
-    await until(() => lastAgent(mainId)?.markdown === "MOCK: after crash", "reply after crash");
+    await until(() => lastAgent(mainId)?.markdown === "MOCK: after crash" && settled(mainId)(), "reply after crash");
+    expect(items(mainId).filter(i => i.type === "turn").at(-1)?.usage?.contextWindow).toBe(475_000);
   }, 90_000);
 
   it("survives a Host restart: data reloads and the adopted server keeps the thread", async () => {
