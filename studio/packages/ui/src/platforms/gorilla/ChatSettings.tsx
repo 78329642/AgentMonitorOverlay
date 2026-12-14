@@ -5,6 +5,7 @@ import { BotAvatar } from "../../bots/BotAvatar.js";
 import { SettingCard, SettingSwitch } from "../../settings/SettingField.js";
 import { teamBoardMessage } from "../../teamtasks/SharedTeamBoard.js";
 import { ProjectPermissions } from "./ProjectPermissions.js";
+import { revealAttention } from "./navigation.js";
 
 export const chatStateLabel: Record<GorillaChatStatus["state"], string> = {
   unpaired: "未配对", setup: "待完成设置", paused: "已暂停", connecting: "连接中", online: "在线接收", reconnect: "重连中", expired: "凭据失效",
@@ -90,7 +91,8 @@ function validateDraft(draft: Draft, candidates: readonly StudioBot[], workspace
   return null;
 }
 
-export function ChatSettings({ link, initialBotId, profiles, workspaces, currentSession, onStatus }: {
+export function ChatSettings({ link, initialBotId, profiles, workspaces, currentSession, onStatus, attentionId }: {
+  attentionId?: string;
   link: HostLink;
   initialBotId?: string;
   profiles: readonly ModelProfile[];
@@ -103,7 +105,7 @@ export function ChatSettings({ link, initialBotId, profiles, workspaces, current
   const [bots, setBots] = useState<StudioBot[]>([]);
   const [code, setCode] = useState("");
   const [replacing, setReplacing] = useState(false);
-  const [page, setPage] = useState<ChatPage>("settings");
+  const [page, setPage] = useState<ChatPage>(attentionId ? "activity" : "settings");
   const [conversation, setConversation] = useState("");
   const [capInput, setCapInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -140,7 +142,7 @@ export function ChatSettings({ link, initialBotId, profiles, workspaces, current
           if (!initializedRef.current) {
             initializedRef.current = true;
             setDraft(draftFromPolicy(value.policy, initialBotId ?? ""));
-            if (value.robot && !value.policy) setPage("profile");
+            if (!attentionId && value.robot && !value.policy) setPage("profile");
           }
         }
       }, (cause) => { if (current) setError(teamBoardMessage(cause)); }).finally(() => { pending = false; });
@@ -161,7 +163,7 @@ export function ChatSettings({ link, initialBotId, profiles, workspaces, current
       window.clearTimeout(debounceRef.current);
       window.clearTimeout(fadeRef.current);
     };
-  }, [link, onStatus, initialBotId, profiles]);
+  }, [link, onStatus, initialBotId, profiles, attentionId]);
 
   async function flushSave(nextDraft: Draft) {
     const issue = validateDraft(nextDraft, candidatesRef.current, workspacesRef.current);
@@ -408,7 +410,7 @@ export function ChatSettings({ link, initialBotId, profiles, workspaces, current
             </div>
             <div className="gc-card">
               {!status.requests.length ? <div className="gc-empty">当前没有待确认的操作</div> : status.requests.map((request) => (
-                <div key={request.id} className="gc-approval">
+                <div key={request.id} className="gc-approval" data-attention-target={request.id === attentionId || undefined} ref={request.id === attentionId ? revealAttention : undefined}>
                   <div className="gc-approval-head">
                     <div className="gc-row-label">
                       <strong>{request.operation === "group-send" ? "主动发送群消息" : GORILLA_CHAT_WRITES[request.operation].name} · {request.target}</strong>

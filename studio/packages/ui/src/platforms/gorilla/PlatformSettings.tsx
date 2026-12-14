@@ -39,6 +39,7 @@ export function GorillaPlatformSettings({ link, teamTasksEnabled, target, onConn
       <div hidden={section !== "board"} role="region" aria-label="团队任务设置">
         <IntakeSettings
           active={section === "board"}
+          attentionId={target?.section === "board" ? target.attentionId : undefined}
           page={boardPage}
           onPage={setBoardPage}
           link={link}
@@ -51,7 +52,7 @@ export function GorillaPlatformSettings({ link, teamTasksEnabled, target, onConn
         />
       </div>
       <div hidden={section !== "chat"}>
-        <ChatSettings link={link} initialBotId={target?.section === "chat" ? target.botId : undefined} profiles={profiles} workspaces={workspaces} currentSession={currentSession} onStatus={setChat} />
+        <ChatSettings link={link} initialBotId={target?.section === "chat" ? target.botId : undefined} attentionId={target?.section === "chat" ? target.attentionId : undefined} profiles={profiles} workspaces={workspaces} currentSession={currentSession} onStatus={setChat} />
       </div>
     </div>
   </div>;

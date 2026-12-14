@@ -24,7 +24,7 @@ export function DecisionDetail({ detail }: { detail?: string }) {
 export function decisionAudienceLabel(decision: DecisionRequest): string {
   if (decision.audience !== "plane-requester") return "需要你在 Studio 决定";
   if (decision.planeDelivery?.state === "posted") return !decision.planeDelivery.confirmed && decision.planeDelivery.sentAt
-    ? "正在核对猩球原单上的提问评论" : "等待 猩球验收人评论回复";
+    ? "正在核对猩球原单上的提问评论" : decision.planeDelivery.allowAllReplies ? "等待猩球原单上的任一成员回复" : "等待被 @ 的人在猩球原单回复";
   if (decision.planeDelivery?.state === "failed") return `猩球提问同步失败：${decision.planeDelivery.error}`;
   return "等待发送到 猩球原单";
 }

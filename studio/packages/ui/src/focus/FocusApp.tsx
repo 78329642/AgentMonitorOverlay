@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { type Session, type StateSnapshot, type Task } from "@amo-studio/protocol";
+import { type Session, type Task } from "@amo-studio/protocol";
 import { BotAvatar } from "../bots/BotAvatar.js";
 import { botChatName, unreadBotHomes, useBots } from "../bots/roster.js";
 import { useHostState } from "../host/useHostState.js";
+import { useGorillaAttention } from "./gorillaAttention.js";
+import { jumpToGorilla } from "../platforms/gorilla/navigation.js";
 import { needsPerson } from "../lib/status.js";
 import { noteFocusJump } from "../lib/focusJump.js";
 import { toggleTheme } from "../lib/theme.js";
 import { hangsUnderOf, interruptedSince, noteSeen, runningSubs, subsByParent, unseenSessions, useSessionSeen, withGrants } from "../lib/sessionSeen.js";
 import { DecisionCard, decisionAudienceLabel, useOpenDecisions } from "../collab/DecisionPanel.js";
 import { planeBotStatus } from "../teamtasks/PlaneBot.js";
-import { planeBotArchiveReason, planeBotNeedsAttention, planeBotTaskIds, usePlaneBotAttention } from "../teamtasks/planeBotAttention.js";
+import { planeBotArchiveReason, planeBotAttentionWord, usePlaneBotAttention, useUnityEnvironmentAlerts } from "../teamtasks/planeBotAttention.js";
 import { usePendingProposals } from "../planning/ProposalsPanel.js";
 import { useTaskPlans } from "../taskplans/TaskPlans.js";
 import { RelayCard, useRelays } from "../relays/Relays.js";
@@ -29,7 +31,8 @@ import { historyRows, readHistory, updateHistory, writeHistory, type Attention, 
 import { relativeTime, SESSION_LOOK } from "../lib/status.js";
 import { FocusSettings, ICON, type SettingItem } from "./FocusSettings.js";
 import { useWindowShape } from "./windowShape.js";
-import { decisionNeedsPerson, replyNeedsPerson } from "./managedAttention.js";
+import { replyNeedsPerson } from "./managedAttention.js";
+import { useFocusPrompts } from "./leadQuestions.js";
 import { focusCanvasTarget } from "../bots/lead-navigation.js";
 import { useLeadAttention } from "./leadAttention.js";
 import "./focus.css";
@@ -49,11 +52,7 @@ export { isToReview, latestSnippet, summary } from "./FocusEntry.js";
 // new is finished work. Left unacknowledged for 5 minutes it gets angry and flies about the screen in a window of its
 // own (app/src/bot-window.ts) until clicked or dealt with; 「Focus 设置」→「机器人动作测试」 plays every mood once.
 
-export function needsMe(state: StateSnapshot): Session[] {
-  return state.sessions
-    .filter((s) => !s.archivedAt && needsPerson(s.status))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-}
+export { needsMe } from "./managedAttention.js";
 
 const NO_LINK = { url: "", token: "" };
 const BOT_REPLY = { label: "有新回复", dot: "var(--primary)", text: "var(--primary)" };
@@ -76,8 +75,8 @@ export function FocusApp() {
   const botsEnabled = settings?.botsEnabled !== false;
   const bots = useBots(host.kind === "ready" ? host.link : NO_LINK);
   const planeJobs = usePlaneBotAttention(host.kind === "ready" && settings?.teamTasksEnabled === true && botsEnabled ? host.link : null);
-  const planeNeeds = planeJobs.filter(planeBotNeedsAttention);
-  const planeWorkers = planeBotTaskIds(planeJobs);
+  useUnityEnvironmentAlerts(planeJobs);
+  const gorilla = useGorillaAttention(host.kind === "ready" ? host.link : null, settings?.teamTasksEnabled === true && botsEnabled);
   // Scheduler proposals belong to the planning feature (设置 → 功能).
   const proposals = settings?.disabledFeatures.includes("planning") ? [] : pending;
   // 拆任务提案 (stage 16): a 主控 waits for the person to accept or dismiss them.
@@ -151,7 +150,9 @@ export function FocusApp() {
 
   const seenHere = useSessionSeen();
   const live = host.kind === "ready" ? host.state : null;
-  const leadReviews = useLeadAttention(host.kind === "ready" ? host.link : NO_LINK, live).filter((item) => !planeWorkers.has(item.task.id));
+  const reviews = useLeadAttention(host.kind === "ready" ? host.link : NO_LINK, live);
+  const { waiting, asks, planeNeeds, planeWorkers, plain, dismiss } = useFocusPrompts(host.kind === "ready" ? host.link : null, live, decisions, planeJobs, reviews);
+  const leadReviews = reviews.filter((item) => !planeWorkers.has(item.task.id));
   // A granted task's sessions: what they had before the grant is not to review here (lib/sessionSeen.ts withGrants).
   const seenData = live ? withGrants(seenHere, live.tasks, live.sessions) : seenHere;
   // 置顶 and which sessions show their subagents (2026-10-21); forgotten once their task or session is gone.
@@ -165,17 +166,16 @@ export function FocusApp() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the ids by content
   useEffect(() => void (liveSessionsId !== null && subsOpen.keepOnly(new Set(liveSessionsId.split("|")))), [liveSessionsId]);
   const subs = live ? subsByParent(live.sessions) : new Map<string, Session[]>();
-  const waiting = live ? needsMe(live).filter((s) => !planeWorkers.has(s.taskId ?? "")) : [];
   const unseen = live ? unseenSessions(live.sessions, seenData).filter((s) => !planeWorkers.has(s.taskId ?? "")) : [];
   const finished = live ? unseen.filter((s) => !waiting.includes(s) && replyNeedsPerson(s, live.tasks, live.sessions)) : [];
   // Seen means reviewed (我知道了, 在工作台打开, or looked at in the workbench) and it leaves at once, open or not
   // (2026-10-26: an entry kept while open looked unreviewed for half an hour after 在工作台打开, then vanished when its
   // title folded it). Opening it here no longer counts as seeing it.
   const list = [...waiting, ...finished];
-  const asks = live ? decisions.filter((d) => !planeWorkers.has(d.taskId ?? "") && decisionNeedsPerson(d, live.tasks) && live.sessions.some((s) => s.id === d.sessionId && !s.archivedAt)) : [];
   const leadKeys = leadReviews.map((item) => `result:${item.resultId}`);
   const planeReviews = planeNeeds.filter((job) => job.state === "review" || !!planeBotArchiveReason(job));
-  const keys = attentionKeys([...waiting, ...finished], asks.map((d) => d.id), [...proposals.map((p) => p.id), ...plans.map((p) => p.id), ...relays.map((r) => r.id), ...canvasAsks.map((q) => q.first.id), ...planeNeeds.map((job) => `plane:${job.id}:${job.state}`), ...leadKeys]);
+  const gorillaKeys = gorilla.map(({ target }) => `gorilla:${target.kind}:${target.id}`);
+  const keys = attentionKeys([...waiting, ...finished], asks.map((d) => d.id), [...proposals.map((p) => p.id), ...plans.map((p) => p.id), ...relays.map((r) => r.id), ...canvasAsks.map((q) => q.first.id), ...planeNeeds.map((job) => `plane:${job.id}:${job.state}`), ...leadKeys, ...gorillaKeys]);
   const keysId = keys.join("|");
   // Forget what was handled, so it alerts again if it comes back.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the keys by content
@@ -191,7 +191,7 @@ export function FocusApp() {
         key: `s:${s.id}`,
         sessionId: s.id,
         taskId: s.taskId ?? null,
-        label: isToReview(s, waiting) ? "完成待审核" : SESSION_LOOK[s.status].label,
+        label: plain.has(s.id) ? "等你回答" : isToReview(s, waiting) ? "完成待审核" : SESSION_LOOK[s.status].label,
       })),
       ...asks.map((d) => ({ key: `d:${d.id}`, sessionId: d.sessionId, taskId: d.taskId ?? null, label: "等你决定" })),
       ...leadReviews.map((item) => ({ key: `result:${item.resultId}`, sessionId: item.sessionId, taskId: item.task.id, label: "待你验收" })),
@@ -208,7 +208,7 @@ export function FocusApp() {
   const reviewKeys = new Set(attentionKeys(toReview, [], [...leadKeys, ...planeReviews.map((job) => `plane:${job.id}:${job.state}`)]));
   // Green when everything new is finished work to look at.
   const calm = alerting && keys.every((k) => seen.has(k) || reviewKeys.has(k));
-  const needs = waiting.length + finished.length + asks.length + proposals.length + plans.length + relays.length + canvasAsks.length + planeNeeds.length + leadReviews.length;
+  const needs = waiting.length + finished.length + asks.length + proposals.length + plans.length + relays.length + canvasAsks.length + planeNeeds.length + leadReviews.length + gorilla.length;
   const reviewCount = toReview.length + leadReviews.length + planeReviews.length;
   const things = needs - reviewCount;
 
@@ -307,6 +307,11 @@ export function FocusApp() {
   for (const [rootId, job] of planeByRoot) {
     const root = botRoot(rootId);
     if (root && (job.state === "planning" || job.state === "starting" || job.state === "executing" || job.state === "sending")) workingRoots.set(rootId, root);
+  }
+  // A child can still be running while its lead is asking the person. Show the action on the topic.
+  for (const prompt of [...waiting, ...asks]) {
+    const root = botRoot(prompt.taskId);
+    if (root) workingRoots.delete(root.id);
   }
   const progressSessions = localSessions.filter((s) => !botRoot(s.taskId));
   const workingSubs = subsByParent(state.sessions.filter((s) => !botRoot(s.taskId)));
@@ -444,10 +449,11 @@ export function FocusApp() {
   for (const item of leadReviews) {
     const term = leadTerm(item.task);
     const bot = term && botsById.get(term.botId);
-    addBotRow(term?.botId ?? item.task.id, <div key={item.resultId} className="focus-entry" data-tone="ok" data-testid="focus-lead-review">
+    addBotRow(term?.botId ?? item.task.id, <div key={item.resultId} className="focus-entry" data-tone="att" data-testid="focus-lead-review">
       <button type="button" className="focus-row" onClick={() => goToLead(item)}>
         <BotAvatar name={term?.name ?? "Bot"} avatar={bot?.avatar ?? term?.avatar} size={32} />
         <span className="focus-row-text"><span className="focus-title">{item.task.title || "未命名目标"}</span><span className="focus-sub">在专题画布查看交付证据</span></span>
+        <StatusWord tone="att" word="待验收" />
       </button>
     </div>);
   }
@@ -455,10 +461,13 @@ export function FocusApp() {
     const questions = job.state === "awaiting-user" ? decisions.filter((d) => d.taskId === (job.rootTaskId ?? job.taskId) && !d.routedToTaskId
       && state.sessions.some((s) => s.id === d.sessionId && !s.archivedAt)) : [];
     const question = questions.find((d) => d.audience !== "plane-requester") ?? questions.find((d) => d.planeDelivery?.state === "failed") ?? questions[0];
-    addBotRow(planeBotId(job), <div key={job.id} className="focus-entry" data-tone="att" data-testid="focus-plane-bot">
+    const word = planeBotAttentionWord(job);
+    const tone = job.state === "failed" && !planeBotArchiveReason(job) ? "bad" : "att";
+    addBotRow(planeBotId(job), <div key={job.id} className="focus-entry" data-tone={tone} data-testid="focus-plane-bot">
       <button type="button" className="focus-row" onClick={() => goToBot(job)}>
         <BotAvatar name={job.botName} avatar={job.botAvatar} size={32} />
         <span className="focus-row-text"><span className="focus-title">{job.botName} · {job.item.number}</span><span className="focus-sub">{question ? decisionAudienceLabel(question) : planeBotStatus(job)} · {job.item.title}</span></span>
+        <StatusWord tone={tone} word={word} />
       </button>
     </div>);
   }
@@ -488,6 +497,7 @@ export function FocusApp() {
       title={title(s)}
       leadRole={task?.lead ? leadRole(task) : undefined}
       open={s.id === openId}
+      plainQuestion={plain.has(s.id)}
       finished={!waiting.includes(s)}
       toReview={isToReview(s, waiting)}
       // Only 我知道了 and 在工作台打开 count as reviewed (2026-10-26).
@@ -496,6 +506,8 @@ export function FocusApp() {
         setFolded(s.id === openId ? s.id : null);
       }}
       onDone={() => {
+        const question = plain.get(s.id);
+        if (question) dismiss(question);
         noteSeen([s.id]);
         setOpen(null);
       }}
@@ -508,6 +520,7 @@ export function FocusApp() {
   }
 
   /** The robot and header count open the first thing that needs the person in the workbench. */
+  const openGorilla = ({ target }: (typeof gorilla)[number]) => jumpToGorilla(link.url, target);
   const openFirst = () => {
     acknowledge();
     const s = list[0];
@@ -516,6 +529,7 @@ export function FocusApp() {
     else if (d) goToDecision(d);
     else if (leadReviews[0]) goToLead(leadReviews[0]);
     else if (planeNeeds[0]) goToBot(planeNeeds[0]);
+    else if (gorilla[0]) openGorilla(gorilla[0]);
     else void window.amo?.openInWorkbench?.({ taskId: "" });
   };
   caught.current = () => (demo ? setDemo(null) : openFirst());
@@ -613,7 +627,7 @@ export function FocusApp() {
                   const running = runningSubs(s.id, workingSubs);
                   const review = !waiting.includes(s) && finished.includes(s);
                   const waitsSubs = s.status !== "running" && running.length > 0 && !needsPerson(s.status);
-                  const look = unreadBotSessions.has(s.id) ? BOT_REPLY : review && isToReview(s, waiting) ? TO_REVIEW : waitsSubs ? WAITING_SUBS : SESSION_LOOK[s.status];
+                  const look = plain.has(s.id) ? SESSION_LOOK["awaiting-answer"] : unreadBotSessions.has(s.id) ? BOT_REPLY : review && isToReview(s, waiting) ? TO_REVIEW : waitsSubs ? WAITING_SUBS : SESSION_LOOK[s.status];
                   const task = taskOf(s);
                   const row = (managedToggle?: ReactNode) => (
                     <PinnedEntry
@@ -632,11 +646,12 @@ export function FocusApp() {
                       onToggleSubs={toggleSubs(s)}
                       onUnpin={() => s.taskId && pins.toggle(s.taskId)}
                       detail={waiting.includes(s)}
+                      {...(plain.has(s.id) ? { onDone: () => { dismiss(plain.get(s.id)!); noteSeen([s.id]); } } : {})}
                       goTo={review || waiting.includes(s) ? goToDeal : goTo}
                     />
                   );
                   const leadBranch = task?.lead ? workingTasks.leads.get(task.id) : undefined;
-                  const ownTone = sessionWord(s.status, { toReview: look === TO_REVIEW, waitsSubs }).tone;
+                  const ownTone = sessionWord(plain.has(s.id) ? "awaiting-answer" : s.status, { toReview: look === TO_REVIEW, waitsSubs }).tone;
                   const pinTone: Tone = ownTone === "wait" && (leadBranch?.managed.length ?? 0) > 0 ? "run" : ownTone;
                   return task?.lead ? renderLead(task, leadBranch, row, pinTone) : row();
                 })}
@@ -646,6 +661,22 @@ export function FocusApp() {
               <div className="focus-group" data-testid="focus-bots">
                 <div className="focus-group-head">机器人</div>
                 {[...botRows.values()].flat()}
+              </div>
+            )}
+            {gorilla.length > 0 && (
+              <div className="focus-group" data-testid="focus-gorilla">
+                <div className="focus-group-head">猩球办公</div>
+                {gorilla.map((item) => (
+                  <div key={`${item.target.kind}:${item.target.id}`} className="focus-entry" data-tone="att">
+                    <button type="button" className="focus-row" onClick={() => openGorilla(item)} title={`${item.title} · ${item.detail}`}>
+                      <StatusWord tone={item.target.kind === "error" ? "bad" : "att"} word={item.word} />
+                      <span className="focus-row-text">
+                        <span className="focus-title">{item.title}</span>
+                        <span className="focus-sub">{item.detail}</span>
+                      </span>
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
             {regularWorking.length > 0 && (

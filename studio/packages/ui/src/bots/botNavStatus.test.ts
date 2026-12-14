@@ -1,12 +1,21 @@
 import type { DecisionRequest, PlaneBotAttention, Session, Task } from "@amo-studio/protocol";
 import { expect, it } from "vitest";
-import { planeBotNeedsAttention } from "../teamtasks/planeBotAttention.js";
+import { planeBotNeedsAttention, unityEnvironmentHint } from "../teamtasks/planeBotAttention.js";
 import { planeBotStatus } from "../teamtasks/PlaneBot.js";
 import { botNavStatuses, botNavTickets, botTicketSummary } from "./botNavStatus.js";
 
 function job(id: string, state: PlaneBotAttention["state"], changes: Partial<PlaneBotAttention> = {}): PlaneBotAttention {
   return { id, state, item: { number: id, title: id }, botName: "公司Codex", botTaskId: "home", botSessionId: null, taskId: null, ...changes };
 }
+
+it("asks for help instead of reporting rework on a Unity environment failure", () => {
+  const issue = job("#13", "executing", { unityEnvironment: { runId: "r", message: "系统可用内存不足，Unity 编译中断。" } });
+  expect(planeBotNeedsAttention(issue)).toBe(true);
+  expect(planeBotStatus(issue)).toContain("环境异常");
+  expect(botNavTickets([issue]).get("home")![0]?.label).toBe("验收环境异常");
+  expect(unityEnvironmentHint(issue.unityEnvironment!.message)).toContain("保存工作");
+  expect(unityEnvironmentHint("另一个 Unity 占用工程")).not.toContain("内存不足");
+});
 
 it("keeps each Bot's active tickets and summarizes mixed execution and queue states", () => {
   const tickets = botNavTickets([job("1", "queued"), job("2", "executing"), job("3", "executing"),
@@ -25,6 +34,16 @@ it("prioritizes the user's next action and distinguishes an external review from
   expect(group(waiting)[0]!.status).toBe("waiting");
   expect(group({ ...waiting, requesterReview: "confirmed" })[0]!.status).toBe("archivable");
   expect(botTicketSummary([])).toBe("");
+});
+
+it("alerts on a system pause but leaves a manual or legacy pause quiet", () => {
+  const manual = job("1", "paused");
+  const system = job("2", "paused", { systemPauseReason: "模型渠道不可用" });
+  expect(planeBotNeedsAttention(manual)).toBe(false);
+  expect(planeBotNeedsAttention(system)).toBe(true);
+  expect(planeBotStatus(system)).toContain("模型渠道不可用");
+  expect(botNavTickets([manual, system]).get("home")?.map((t) => t.status)).toEqual(["help", "paused"]);
+  expect(planeBotNeedsAttention({ ...system, state: "executing" })).toBe(false);
 });
 
 it("treats a posted Plane requester question as waiting externally without raising local attention", () => {

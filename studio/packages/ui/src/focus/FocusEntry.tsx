@@ -55,6 +55,7 @@ export function FocusEntry({
   session,
   title,
   leadRole,
+  plainQuestion,
   open,
   finished,
   toReview,
@@ -67,6 +68,7 @@ export function FocusEntry({
   session: Session;
   title: string;
   leadRole?: string | undefined;
+  plainQuestion?: boolean;
   open: boolean;
   finished: boolean;
   toReview: boolean;
@@ -78,8 +80,9 @@ export function FocusEntry({
   /** Its subagents cut off since the person last looked (2026-10-28): said in red. */
   cut?: number;
 }) {
-  const look = toReview ? TO_REVIEW : SESSION_LOOK[session.status];
-  const word = sessionWord(session.status, { toReview });
+  const status = plainQuestion ? "awaiting-answer" : session.status;
+  const look = toReview ? TO_REVIEW : SESSION_LOOK[status];
+  const word = sessionWord(status, { toReview });
   const leadMeta = leadRole ? (
     <>
       <StatusWord tone={word.tone} word={look.label} />
@@ -119,7 +122,7 @@ export function FocusEntry({
         </button>
         {pin}
       </div>
-      {open && <FocusDetail link={link} session={session} {...(toReview && finished ? { onDone } : {})} />}
+      {open && <FocusDetail link={link} session={session} {...(plainQuestion || (toReview && finished) ? { onDone } : {})} />}
     </div>
   );
 }

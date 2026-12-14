@@ -5,7 +5,7 @@ import { DesktopWorkspace } from "./devices/DesktopWorkspace.js";
 import { transitionOut } from "./shell/motion.js";
 import { useSessionNotifications } from "./lib/sessionNotify.js";
 import { OPEN_SETTINGS_EVENT } from "./mcp/shared.js";
-import { OPEN_GORILLA_SETTINGS, type GorillaSettingsTarget } from "./platforms/gorilla/navigation.js";
+import { OPEN_GORILLA_SETTINGS, listenForGorillaJump, type GorillaSettingsTarget } from "./platforms/gorilla/navigation.js";
 import type { Scope } from "./board/Board.js";
 import { ScopeNav } from "./board/ScopeNav.js";
 import { canvasTopicFor } from "./canvas/topic.js";
@@ -16,7 +16,7 @@ import { useBots } from "./bots/roster.js";
 import { useHostState } from "./host/useHostState.js";
 import { QuickStart } from "./newtask/QuickStart.js";
 import { BellGlyph, NeedsGlyph, RecentGlyph, ShortcutMenu, ThemeShortcut, pendingItems, recentSessions } from "./shell/WorkbenchShortcuts.js";
-import { usePlaneBotAttention } from "./teamtasks/planeBotAttention.js";
+import { usePlaneBotAttention, useUnityEnvironmentAlerts } from "./teamtasks/planeBotAttention.js";
 import { useUnreadMail } from "./collab/useInbox.js";
 import { useOpenDecisions } from "./collab/DecisionPanel.js";
 import { decisionNeedsPerson } from "./focus/managedAttention.js";
@@ -73,6 +73,7 @@ export function App() {
   const availableBots = useBots(host.kind === "ready" ? host.link : NO_LINK, botsEnabled);
   const [leadTopicsBotId, setLeadTopicsBotId] = useState<string>();
   const planeJobs = usePlaneBotAttention(host.kind === "ready" && teamTasksEnabled && botsEnabled ? host.link : null);
+  useUnityEnvironmentAlerts(planeJobs);
   const leadWork = useLeadWorkStatus(host.kind === "ready" ? host.link : NO_LINK, host.kind === "ready" ? host.state : null);
   useTaskbarBadge(host, planeJobs, leadWork.reviews);
   useEffect(() => onHostEvent((event) => {
@@ -173,6 +174,8 @@ export function App() {
     window.addEventListener(OPEN_GORILLA_SETTINGS, openGorilla);
     return () => { window.removeEventListener(OPEN_SETTINGS_EVENT, open); window.removeEventListener(OPEN_GORILLA_SETTINGS, openGorilla); };
   }, []);
+  const hostUrl = host.kind === "ready" ? host.link.url : null;
+  useEffect(() => hostUrl ? listenForGorillaJump(hostUrl) : undefined, [hostUrl]);
   const [quickOpen, setQuickOpen] = useState(false);
 
   // Ctrl N: the quick bar from anywhere; Ctrl Shift N: the draft task page.

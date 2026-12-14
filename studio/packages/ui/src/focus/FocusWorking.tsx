@@ -18,6 +18,7 @@ type GoTo = (sessionId: string, taskId: string | null | undefined) => void;
 
 /** A row's status word: 完成待审核, waiting for its subagents (`ring`), or the session's own status. */
 function rowWord(session: Session, look: StatusLook, ring: boolean) {
+  if (look === SESSION_LOOK["awaiting-answer"]) return sessionWord("awaiting-answer");
   return sessionWord(session.status, { toReview: look === TO_REVIEW, waitsSubs: ring });
 }
 
@@ -266,6 +267,7 @@ export function PinnedEntry({
   onToggleSubs,
   onUnpin,
   detail,
+  onDone,
   goTo,
 }: {
   link: HostLink;
@@ -283,12 +285,13 @@ export function PinnedEntry({
   onUnpin(): void;
   /** It waits for an approval, an answer or a plan: dealt with right here. */
   detail: boolean;
+  onDone?: () => void;
   goTo: GoTo;
 }) {
   return (
     <div className={detail ? "focus-entry open pinned" : "focus-entry pinned"} data-tone={rowWord(session, look, ring).tone} data-testid="focus-pinned">
       <Row session={session} title={title} leadRole={leadRole} managedToggle={managedToggle} avatar={avatar} line={brief ? `${look.label} · ${brief}` : look.label} look={look} ring={ring} subs={subs} subsOpen={subsOpen} onToggleSubs={onToggleSubs} pinned onPin={onUnpin} goTo={goTo} />
-      {detail && <FocusDetail link={link} session={session} />}
+      {detail && <FocusDetail link={link} session={session} {...(onDone ? { onDone } : {})} />}
     </div>
   );
 }

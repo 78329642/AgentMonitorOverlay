@@ -1,13 +1,106 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isCommon, manualAssignment, type BotAutoIntake, type GorillaRobotStatus, type IntakeAssignment, type IntakeCenter, type IntakeCenterView, type IntakeScope, type StudioBot, type Workspace } from "@amo-studio/protocol";
+import { DEFAULT_BOARD_REPLIES, type BoardReplySettings } from "@amo-studio/protocol";
 import { call, type HostLink } from "../../host/client.js";
 import { BotAvatar } from "../../bots/BotAvatar.js";
 import { IconPlus } from "../../chat/icons.js";
 import { SettingSwitch } from "../../settings/SettingField.js";
 import { teamBoardMessage } from "../../teamtasks/SharedTeamBoard.js";
+import { revealAttention } from "./navigation.js";
 import "./intake.css";
 
-type BoardPage = "connection" | "rules" | "dispatch";
+type BoardPage = "connection" | "rules" | "dispatch" | "replies";
+
+function ReplySettings({ link }: { link: HostLink }) {
+  const [settings, setSettings] = useState<BoardReplySettings>();
+  const [editing, setEditing] = useState<{ key: string; value: string }>();
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const pending = useRef<BoardReplySettings | null>(null);
+  const saving = useRef(false);
+  const timer = useRef<number | undefined>(undefined);
+
+  async function flush() {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    if (saving.current || !pending.current) return;
+    saving.current = true;
+    try {
+      while (pending.current) {
+        const next = pending.current;
+        pending.current = null;
+        try {
+          await call(link, "PUT /api/team-board/reply-settings", {}, next);
+          setError("");
+          if (!pending.current) setMessage("已自动保存");
+        } catch (cause) {
+          if (!pending.current) {
+            pending.current = next;
+            setMessage("");
+            setError(teamBoardMessage(cause));
+            return;
+          }
+        }
+        if (timer.current !== undefined) break;
+      }
+    } finally { saving.current = false; }
+  }
+
+  useEffect(() => {
+    let live = true;
+    void call(link, "GET /api/team-board/reply-settings").then((value) => {
+      if (live) setSettings(value);
+    }, (cause) => { if (live) setError(teamBoardMessage(cause)); });
+    return () => { live = false; if (timer.current !== undefined) void flush(); };
+  }, [link]);
+
+  function update(next: BoardReplySettings, delay = false) {
+    setSettings(next);
+    setMessage("正在保存…");
+    setError("");
+    pending.current = next;
+    window.clearTimeout(timer.current);
+    if (delay) timer.current = window.setTimeout(() => void flush(), 350);
+    else void flush();
+  }
+
+  if (!settings) return <p role="status">{error || "正在读取评论设置…"}</p>;
+  return <section className="gc-section" aria-label="自动读取评论">
+    <div className="gc-section-head"><h2>自动读取评论</h2><span>回复范围仅影响新提问。</span></div>
+    <div className="gc-card">
+      <label className="gc-row">
+        <span className="gc-row-label"><strong>提问和回复人</strong><span>{settings.recipient === "all"
+          ? "在原单公开提问，所有人都能回复。忽略机器人评论。"
+          : settings.recipient === "creator" ? "只 @ 工单创建人并读取其回复。" : "只 @ 验收人并读取其回复。"}</span></span>
+        <select className="field" style={{ width: "auto" }} aria-label="提问和回复人" value={settings.recipient}
+          onChange={(event) => update({ ...settings, recipient: event.target.value as BoardReplySettings["recipient"] })}>
+          <option value="reviewer">验收人</option><option value="all">所有人</option><option value="creator">仅工单创建人</option>
+        </select>
+      </label>
+      {(["pollSeconds", "mergeSeconds"] as const).map((key) => {
+        const poll = key === "pollSeconds";
+        const title = poll ? "检查间隔" : "合并回复等待时间";
+        return <label className="gc-row" key={key}>
+          <span className="gc-row-label"><strong>{title}</strong><span>{poll ? "与自动接单共用，可设 5 至 600 秒。" : "从第一条回复起算，可设 0 至 600 秒。填 0 表示不等待。"}</span></span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><input className="field" style={{ width: 86 }} aria-label={title} type="number" required min={poll ? 5 : 0} max={600}
+            value={editing?.key === key ? editing.value : settings[key]} onChange={(event) => {
+              const input = event.currentTarget;
+              setEditing({ key, value: input.value });
+              if (input.validity.valid) update({ ...settings, [key]: input.valueAsNumber }, true);
+            }} onBlur={() => {
+              setEditing(undefined);
+              void flush();
+            }} />秒</span>
+        </label>;
+      })}
+      <div className="gc-sub-band gc-sub-inline">
+        <button type="button" className="btn-ghost small" onClick={() => update(DEFAULT_BOARD_REPLIES)}>恢复默认值</button>
+        <span role="status">{message}</span>
+      </div>
+    </div>
+    {error && <p className="form-error" role="alert">{error} <button className="btn-ghost small" onClick={() => void flush()}>重试</button></p>}
+  </section>;
+}
 type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "warn"; text: string } | { kind: "error"; text: string };
 
 const toggleId = (ids: string[], id: string) => ids.includes(id) ? ids.filter((entry) => entry !== id) : [...ids, id];
@@ -112,7 +205,8 @@ function BotSelect({ ariaLabel, placeholder, value, options, missingLabel, avata
   </select>;
 }
 
-export function IntakeSettings({ link, active, page, onPage, board, teamTasksEnabled, workspaces, connectionPanel }: {
+export function IntakeSettings({ link, active, page, onPage, board, teamTasksEnabled, workspaces, connectionPanel, attentionId }: {
+  attentionId?: string;
   link: HostLink;
   active: boolean;
   page: BoardPage;
@@ -144,8 +238,9 @@ export function IntakeSettings({ link, active, page, onPage, board, teamTasksEna
     async function refresh() {
       if (savingRef.current || queuedRef.current || debounceRef.current !== undefined) return;
       try {
+        const revision = revisionRef.current;
         const next = await call(link, "GET /api/team-board/intake-center");
-        if (!live) return;
+        if (!live || revision !== revisionRef.current || savingRef.current || debounceRef.current !== undefined) return;
         revisionRef.current = next.revision;
         setView(next);
         setDraft(next.settings);
@@ -195,9 +290,11 @@ export function IntakeSettings({ link, active, page, onPage, board, teamTasksEna
         const queued = queuedRef.current;
         queuedRef.current = null;
         savingRef.current = false;
-        void flushSave(queued);
+        await flushSave(queued);
         return;
       }
+      // A newer keyword edit can still be waiting for its debounce when an earlier save returns.
+      if (debounceRef.current !== undefined) return;
       setDraft(next.settings);
       setSaveState({ kind: "saved" });
       window.clearTimeout(fadeRef.current);
@@ -289,7 +386,10 @@ export function IntakeSettings({ link, active, page, onPage, board, teamTasksEna
   }
 
   function updateConditions(scope: IntakeScope, changes: Partial<BotAutoIntake>, immediate = true) {
-    updateScope(scope.id, { conditions: { ...scope.conditions, ...changes } }, immediate);
+    mutate((prev) => ({
+      ...prev,
+      scopes: prev.scopes.map((s) => s.id === scope.id ? { ...s, conditions: { ...s.conditions, ...changes } } : s),
+    }), immediate);
   }
 
   function updateAssignment(scopeId: string, changes: Partial<IntakeAssignment>, immediate = true) {
@@ -346,16 +446,19 @@ export function IntakeSettings({ link, active, page, onPage, board, teamTasksEna
     <nav className="gc-tabs" aria-label="团队任务功能">
       <button type="button" aria-pressed={page === "connection"} onClick={() => onPage("connection")}>看板与连接</button>
       <button type="button" aria-pressed={page === "rules"} onClick={() => onPage("rules")}>自动接单</button>
+      <button type="button" aria-pressed={page === "replies"} onClick={() => onPage("replies")}>读取评论</button>
       <button type="button" aria-pressed={page === "dispatch"} onClick={() => onPage("dispatch")}>
         待分配工单{!!pending.length && <span className="gc-tab-badge">{pending.length}</span>}
       </button>
     </nav>
 
     {view?.warning && <p className="intake-warning" role="alert">{view.warning}</p>}
+    {page === "rules" && view?.persistentError && <p className="intake-warning" role="alert">{view.persistentError}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
 
     <div className="gc-body">
       <div hidden={page !== "connection"}>{connectionPanel}</div>
+      {page === "replies" && <ReplySettings link={link} />}
 
       {page === "rules" && (
         !settings ? <div className="gc-empty">正在读取接单设置…</div> : <section className="gc-section" aria-label="自动接单设置">
@@ -414,7 +517,7 @@ export function IntakeSettings({ link, active, page, onPage, board, teamTasksEna
           </div>
           <div className="gc-card">
             {!pending.length ? <div className="gc-empty">当前没有待分配工单</div> : pending.map((item) => (
-              <div key={item.id} className="gc-row">
+              <div key={item.id} className="gc-row" data-attention-target={item.id === attentionId || undefined} ref={item.id === attentionId ? revealAttention : undefined}>
                 <div className="gc-row-label">
                   <strong>{item.key} {item.title}</strong>
                   <p>{item.reason} · {scopes.filter((s) => s.id === item.scopeId).map(scopeSummary).join("、")}</p>

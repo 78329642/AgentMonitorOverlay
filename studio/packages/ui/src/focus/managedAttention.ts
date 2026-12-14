@@ -1,4 +1,25 @@
-import { isManagedBy, managementRoot, type DecisionRequest, type Session, type Task } from "@amo-studio/protocol";
+import { isManagedBy, managementRoot, type DecisionRequest, type PlaneBotAttention, type Session, type StateSnapshot, type Task } from "@amo-studio/protocol";
+import { needsPerson } from "../lib/status.js";
+import { planeBotNeedsAttention, planeBotTaskIds } from "../teamtasks/planeBotAttention.js";
+
+export function needsMe(state: StateSnapshot): Session[] {
+  return state.sessions
+    .filter((s) => !s.archivedAt && needsPerson(s.status))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/** Session and decision events can precede the work item refresh. Keep the actionable prompt throughout. */
+export function pendingPrompts(state: StateSnapshot | null, decisions: readonly DecisionRequest[], jobs: readonly PlaneBotAttention[]) {
+  const waiting = state ? needsMe(state) : [];
+  const live = new Set(state?.sessions.filter((s) => !s.archivedAt).map((s) => s.id));
+  const workers = planeBotTaskIds(jobs);
+  const asks = state ? decisions.filter((d) => live.has(d.sessionId) && decisionNeedsPerson(d, state.tasks)
+    && !(d.audience === "plane-requester" && workers.has(d.taskId ?? ""))) : [];
+  const local = new Set([...waiting, ...asks].map((item) => item.taskId).filter(Boolean));
+  const planeNeeds = jobs.filter((job) => planeBotNeedsAttention(job) && (job.state !== "awaiting-user"
+    || ![job.rootTaskId ?? job.taskId, ...(job.requestTaskIds ?? [])].some((id) => id && local.has(id))));
+  return { waiting, asks, planeNeeds, planeWorkers: workers };
+}
 
 export function isBotConversation(session: Session, tasks: readonly Task[]): boolean {
   return !!session.botConversation || tasks.some((task) => task.id === session.taskId && !!task.botId);
