@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent, type MouseEvent } from "react";
+import { useEffect, useMemo, useState, type DragEvent, type MouseEvent } from "react";
 import { TASK_COLUMNS, taskProject, type ModelProfile, type ProfileChoices, type Session, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
 import { HostApiError, type HostLink } from "../host/client.js";
 import { copyStatus, type CopyStatus } from "../remote/remote.js";
@@ -6,7 +6,7 @@ import { COLUMN_NAMES, relativeTime, SESSION_LOOK, taskSessions, taskStatus } fr
 import { ArchiveIcon } from "../task/Archived.js";
 import { ArchivedTasks } from "./ArchivedTasks.js";
 import { KindIcon } from "./KindIcon.js";
-import { setGroupByTopic, useGroupByTopic } from "./prefs.js";
+import { setFoldLeadTrees, setGroupByTopic, useFoldLeadTrees, useGroupByTopic } from "./prefs.js";
 import { dutyOfTask, useDuty } from "../duty/duty.js";
 import { useBoardSelection } from "./useBoardSelection.js";
 import { useReviewUnseen } from "./reviewSeen.js";
@@ -20,6 +20,8 @@ import { showError } from "../lib/toast.js";
 import { useStoredIds } from "../lib/storedIds.js";
 import { usePrerequisites, waitingTitles, WAITING_HINT } from "../task/prerequisites.js";
 import { IconChevronDown, IconChevronRight } from "../chat/icons.js";
+import { buildRootLeadSummaries, type LeadBucket, type RootLeadSummary } from "./leadTree.js";
+import { LeadCommandModal, LeadSegBar } from "./LeadCommandModal.js";
 
 /** What the board shows: everything, one topic's tasks, or one project's. Archived tasks are never on the board. */
 export type Scope = { kind: "all" } | { kind: "topic"; id: string } | { kind: "workspace"; id: string };
@@ -103,13 +105,35 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
   const groupOn = useGroupByTopic();
   const canGroup = scope.kind !== "topic";
   const grouped = canGroup && groupOn;
+  // 收拢主控下辖卡 (2026-12-14): fold managed sub-leads and execution cards under their root lead card.
+  const foldLeads = useFoldLeadTrees();
+  const { summaries: leadSummaries, foldedIds } = useMemo(
+    () => buildRootLeadSummaries(visible, tasks, sessions, decisions, mail),
+    [visible, tasks, sessions, decisions, mail],
+  );
+  const hasFoldableLeads = foldedIds.size > 0;
+  const boardVisible = foldLeads && hasFoldableLeads ? visible.filter((t) => !foldedIds.has(t.id)) : visible;
+  const [leadModal, setLeadModal] = useState<{ rootId: string; bucket: LeadBucket | "all" } | null>(null);
+  const activeLeadSummary = leadModal ? (leadSummaries.get(leadModal.rootId) ?? null) : null;
+  const waitingByTask = useMemo(() => {
+    const map = new Map<string, string[]>();
+    if (!activeLeadSummary) return map;
+    for (const item of activeLeadSummary.items) {
+      if (item.task.column === "todo") {
+        const titles = waitingTitles(prerequisites, item.task.id, tasks);
+        if (titles.length) map.set(item.task.id, titles);
+      }
+    }
+    return map;
+  }, [activeLeadSummary, prerequisites, tasks]);
   const collapsedGroups = useStoredIds("amo.boardCollapsedTopicGroups");
   const topicIds = new Set(topics.map((topic) => topic.id));
-  const shown = grouped && collapsedGroups.ids.length ? visible.filter((task) => {
+  const shown = grouped && collapsedGroups.ids.length ? boardVisible.filter((task) => {
     const topicId = task.topicId && topicIds.has(task.topicId) ? task.topicId : null;
     return !collapsedGroups.has(topicGroupKey(task.column, topicId));
-  }) : visible;
-  const choices = useChoicesFor(link, shown.filter((t) => !t.remote).flatMap((t) => taskModelSessions(taskSessions(t, sessions)).map((s) => s.profileId)));
+  }) : boardVisible;
+  const choiceTasks = activeLeadSummary ? [...shown, ...activeLeadSummary.items.map((i) => i.task)] : shown;
+  const choices = useChoicesFor(link, choiceTasks.filter((t) => !t.remote).flatMap((t) => taskModelSessions(taskSessions(t, sessions)).map((s) => s.profileId)));
   const [dragging, setDragging] = useState<readonly Task[]>([]);
   const [over, setOver] = useState<TaskColumn | null>(null);
   const selection = useBoardSelection(`${scope.kind}:${"id" in scope ? scope.id : ""}`, onMove ? shown.filter((t) => !t.remote).map((t) => t.id) : []);
@@ -140,6 +164,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
     if (list.length) onArchive?.(list);
   };
   const card = (task: Task) => {
+    const leadSummary = foldLeads ? (leadSummaries.get(task.id) ?? null) : null;
     const content = <TaskCard
       key={task.id}
       task={task}
@@ -152,6 +177,8 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
       workspaces={workspaces}
       topics={topics}
       selected={selection.selected.has(task.id)}
+      leadSummary={leadSummary}
+      onOpenLeadModal={leadSummary ? (bucket) => setLeadModal({ rootId: task.id, bucket }) : undefined}
       onOpen={(t, event) => {
         if (event.ctrlKey || event.metaKey || event.shiftKey) {
           if (!onMove || t.remote) return;
@@ -159,6 +186,8 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
           if (next.has(t.id)) next.delete(t.id);
           else next.add(t.id);
           selection.setSelected(next);
+        } else if (leadSummary) {
+          setLeadModal({ rootId: t.id, bucket: "all" });
         } else onOpen(t);
       }}
       // A copy of a remote task has the column its own computer gives it.
@@ -184,27 +213,39 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
       decisions={decisions?.get(task.id) ?? 0}
       {...(checklist?.get(task.id) ? { checklist: checklist.get(task.id)! } : {})}
     />;
+    const wrapped = leadSummary ? <div key={task.id} className="lead-deck-wrap">{content}</div> : content;
     return onOpenCanvas && task.topicId && !task.remote && (task.botLead?.kind === "appointed" || task.managerTaskId) ?
       <div key={task.id} className="board-topic-card">
-        {content}
+        {wrapped}
         <button type="button" className="link-btn" aria-label={`在专题画布定位 ${task.title || "未命名任务"}`} onClick={() => onOpenCanvas(task)}>在专题画布定位</button>
-      </div> : content;
+      </div> : wrapped;
   };
 
+  const showTools = canGroup || hasFoldableLeads;
+
   return (
-    <section ref={selection.board} className={canGroup ? "board with-tools" : "board"} aria-label="看板" onPointerDown={selection.onPointerDown} onPointerMove={selection.onPointerMove} onPointerUp={selection.onPointerUp} onPointerCancel={selection.onLostPointerCapture} onLostPointerCapture={selection.onLostPointerCapture}>
+    <section ref={selection.board} className={showTools ? "board with-tools" : "board"} aria-label="看板" onPointerDown={selection.onPointerDown} onPointerMove={selection.onPointerMove} onPointerUp={selection.onPointerUp} onPointerCancel={selection.onLostPointerCapture} onLostPointerCapture={selection.onLostPointerCapture}>
       {selection.box && <div className="board-selection-box" data-testid="board-selection-box" style={{ left: selection.box.x, top: selection.box.y, width: selection.box.width, height: selection.box.height }} />}
-      {canGroup && (
+      {showTools && (
         <div className="board-tools">
-          <label className="board-toggle" title="每一列里，任务按专题分组排列；没归专题的排在最后">
-            <input type="checkbox" checked={groupOn} onChange={(e) => setGroupByTopic(e.target.checked)} data-testid="board-group-topics" />
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg>
-            按专题分组
-          </label>
+          {hasFoldableLeads && (
+            <label className="board-toggle" title="把主控下辖的二级主控和执行卡收拢到总主控卡里，点击总主控打开指挥舱查看">
+              <input type="checkbox" checked={foldLeads} onChange={(e) => setFoldLeadTrees(e.target.checked)} data-testid="board-fold-leads" />
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h10M18 11v7M15 15l3 3 3-3" /></svg>
+              收拢主控下辖卡
+            </label>
+          )}
+          {canGroup && (
+            <label className="board-toggle" title="每一列里，任务按专题分组排列；没归专题的排在最后">
+              <input type="checkbox" checked={groupOn} onChange={(e) => setGroupByTopic(e.target.checked)} data-testid="board-group-topics" />
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg>
+              按专题分组
+            </label>
+          )}
         </div>
       )}
       {TASK_COLUMNS.map((col) => {
-        const cards = visible.filter((t) => t.column === col);
+        const cards = boardVisible.filter((t) => t.column === col);
         const archivable = col === "done" && !!onArchive;
         return (
           <div
@@ -285,6 +326,18 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
           </div>
         );
       })}
+      {activeLeadSummary && leadModal && (
+        <LeadCommandModal
+          summary={activeLeadSummary}
+          initialBucket={leadModal.bucket}
+          profiles={profiles}
+          choices={choices}
+          waitingByTask={waitingByTask}
+          onOpenTask={onOpen}
+          {...(onOpenCanvas ? { onOpenCanvas } : {})}
+          onClose={() => setLeadModal(null)}
+        />
+      )}
     </section>
   );
 }
@@ -307,6 +360,8 @@ function TaskCard({
   decisions = 0,
   checklist,
   waitingOn = [],
+  leadSummary = null,
+  onOpenLeadModal,
 }: {
   task: Task;
   sessions: Session[];
@@ -327,6 +382,9 @@ function TaskCard({
   checklist?: { done: number; total: number };
   /** Not started, its prerequisites not finished (2026-11-17, plans/done/task-dependencies.md): their titles. */
   waitingOn?: string[];
+  /** Aggregated management-tree summary when this card is a root lead with folded descendants (2026-12-14). */
+  leadSummary?: RootLeadSummary | null;
+  onOpenLeadModal?(bucket: LeadBucket | "all"): void;
 }) {
   const status = taskStatus(sessions);
   const unseen = useReviewUnseen(task);
@@ -358,7 +416,7 @@ function TaskCard({
   return (
     <button
       type="button"
-      className={`card${off ? " remote-off" : ""}${selected ? " selected" : ""}${unseen ? " review-unseen" : ""}`}
+      className={`card${off ? " remote-off" : ""}${selected ? " selected" : ""}${unseen ? " review-unseen" : ""}${leadSummary ? " is-root-lead" : ""}${leadSummary && leadSummary.counts.blocked > 0 ? " has-lead-alert" : ""}`}
       aria-pressed={selected}
       onClick={(event) => onOpen(task, event)}
       draggable={draggable}
@@ -414,7 +472,13 @@ function TaskCard({
         {task.title || "未命名任务"}
       </span>
       <span className="card-status">
-        {isMulti && multiSummary ? (
+        {leadSummary ? (
+          <>
+            <span className={`dot lead-tone-${leadSummary.headline.tone}${leadSummary.headline.pulse ? " is-running" : ""}`} aria-hidden="true" />
+            <span className={`lead-headline-text tone-${leadSummary.headline.tone}`}>{leadSummary.headline.text}</span>
+            {leadSummary.headline.pulse && <TaskRunner sessions={sessions} />}
+          </>
+        ) : isMulti && multiSummary ? (
           multiSummary.quietLabel ? (
             <>
               <span className="dot" style={{ background: "var(--muted-dot)" }} />
@@ -465,8 +529,67 @@ function TaskCard({
       ) : (
         <TaskModels sessions={sessions} profiles={profiles} choices={choices} />
       )}
+      {leadSummary && (
+        <>
+          <LeadSegBar counts={leadSummary.counts} height={6} />
+          <span className="lead-agg-pills" data-testid="lead-agg-pills">
+            <span
+              className="lead-agg-pill"
+              role="button"
+              tabIndex={-1}
+              onClick={(e) => { e.stopPropagation(); onOpenLeadModal?.("all"); }}
+            >
+              <strong>{leadSummary.counts.done}/{leadSummary.counts.total}</strong> 完成
+            </span>
+            {leadSummary.counts.doing > 0 && (
+              <span
+                className="lead-agg-pill doing"
+                role="button"
+                tabIndex={-1}
+                onClick={(e) => { e.stopPropagation(); onOpenLeadModal?.("doing"); }}
+              >
+                <span className={`dot${leadSummary.counts.activeRunning > 0 ? " is-running" : ""}`} aria-hidden="true" />
+                {leadSummary.counts.doing} 运行中
+              </span>
+            )}
+            {leadSummary.counts.blocked > 0 && (
+              <span
+                className="lead-agg-pill blocked"
+                role="button"
+                tabIndex={-1}
+                data-testid="lead-pill-blocked"
+                onClick={(e) => { e.stopPropagation(); onOpenLeadModal?.("blocked"); }}
+              >
+                <span className="dot" aria-hidden="true" />
+                {leadSummary.counts.blocked} 阻塞
+              </span>
+            )}
+            {leadSummary.counts.review > 0 && (
+              <span
+                className="lead-agg-pill review"
+                role="button"
+                tabIndex={-1}
+                onClick={(e) => { e.stopPropagation(); onOpenLeadModal?.("review"); }}
+              >
+                {leadSummary.counts.review} 待审
+              </span>
+            )}
+            {leadSummary.counts.todo > 0 && (
+              <span
+                className="lead-agg-pill"
+                role="button"
+                tabIndex={-1}
+                onClick={(e) => { e.stopPropagation(); onOpenLeadModal?.("todo"); }}
+              >
+                {leadSummary.counts.todo} 待办
+              </span>
+            )}
+          </span>
+        </>
+      )}
       <span className="card-footer">
-        <span className="card-meta">{meta}</span>
+        <span className="card-meta">{leadSummary ? `挂靠 ${leadSummary.counts.total} 张执行卡` : meta}</span>
+        {leadSummary && <span className="lead-open-hint">打开指挥舱 →</span>}
         {unseen && <span className="card-review-unseen" data-testid="card-review-unseen" title="进入待审阅后还未打开过，点击任务查看后消失"><span className="dot" aria-hidden="true" />未查看</span>}
       </span>
       {asks && (
