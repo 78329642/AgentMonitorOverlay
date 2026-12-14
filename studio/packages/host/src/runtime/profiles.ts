@@ -134,6 +134,9 @@ export function codexServerSpec(
     const def = providers[profile.provider]!;
     configArgs.push(...configArg("model_provider", profile.provider));
     if (def.catalog) configArgs.push(...configArg("model_catalog_json", (isAbsolute(def.catalog) ? def.catalog : join(assetsDir, def.catalog)).replaceAll("\\", "/")));
+    // Dxx advertises Astra with only "none", then rejects that effort. Codex clamps turn/start
+    // to the discovered levels even when Studio explicitly sends "high". Use the CLI's bundled catalog.
+    else if (URL.parse(def.baseUrl)?.hostname === "gorilla-api.dxxapi.com") configArgs.push("-c", "features.api_key_model_discovery=false");
   }
   if (profile.model) configArgs.push(...configArg("model", profile.model), ...configArg("review_model", profile.model));
   if (profile.reasoningEffort) configArgs.push(...configArg("model_reasoning_effort", profile.reasoningEffort));

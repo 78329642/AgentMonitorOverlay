@@ -52,6 +52,20 @@ describe("codexServerSpec", () => {
     expect(spec.configArgs.join(" ")).not.toContain(SECRET);
   });
 
+  it("uses bundled reasoning levels only on the affected Dxx server, without overriding explicit catalogs", () => {
+    const discovery = (baseUrl: string, profile = RELAY, catalog?: string) => {
+      const providers = { "amo-relay": { ...PROVIDERS["amo-relay"]!, baseUrl, catalog } };
+      return config(codexServerSpec(profile, PROFILES, creds, { providers }).configArgs)["features.api_key_model_discovery"];
+    };
+    const dxx = "https://gorilla-api.dxxapi.com";
+    expect(discovery(dxx)).toBe(false);
+    expect(discovery(dxx + "/v1/")).toBe(false);
+    expect(discovery(dxx, byId("codex-default"))).toBeUndefined();
+    expect(discovery(dxx, RELAY, "relay.models.json")).toBeUndefined();
+    expect(discovery(dxx + ".example")).toBeUndefined();
+    expect(discovery("https://relay.example/")).toBeUndefined();
+  });
+
   it("keeps provider keys and the MCP token out of the agent's command environment", () => {
     const cfg = config(codexServerSpec(RELAY, PROFILES, creds, OPTS).configArgs) as Record<string, unknown>;
     expect(cfg["shell_environment_policy.ignore_default_excludes"]).toBe(false);
