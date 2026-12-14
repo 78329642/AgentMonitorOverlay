@@ -51,10 +51,33 @@ export function loadChoices(link: HostLink, profileId: string): Promise<ProfileC
   if (!p) {
     const refresh = forceRefresh.delete(profileId);
     p = call(link, "GET /api/profiles/:id/choices", { id: profileId }, undefined, refresh ? { refresh: "1" } : {});
-    p.then((c) => writeStoredJson(storedKey(profileId), c), () => cache.delete(profileId));
     cache.set(profileId, p);
+    const request = p;
+    request.then((c) => {
+      if (cache.get(profileId) !== request) return;
+      if (c.effortsPending) void retryEfforts(link, profileId, request);
+      else writeStoredJson(storedKey(profileId), c);
+    }, () => {
+      if (cache.get(profileId) === request) cache.delete(profileId);
+    });
   }
   return p;
+}
+
+// Keep the relay usable while the built-in catalog starts. A settings change supersedes the retry.
+async function retryEfforts(link: HostLink, profileId: string, request: Promise<ProfileChoices>) {
+  for (const delay of [1000, 3000, 10000]) {
+    await new Promise(resolve => setTimeout(resolve, delay));
+    if (cache.get(profileId) !== request) return;
+    const choices = await call(link, "GET /api/profiles/:id/choices", { id: profileId }).catch(() => null);
+    if (cache.get(profileId) !== request) return;
+    if (!choices || choices.effortsPending) continue;
+    cache.set(profileId, Promise.resolve(choices));
+    writeStoredJson(storedKey(profileId), choices);
+    window.dispatchEvent(new Event(CHANGED));
+    return;
+  }
+  cache.delete(profileId);
 }
 
 /** Goes up when 设置 → 模型 changes what the Host answers, so the hooks below ask again. */

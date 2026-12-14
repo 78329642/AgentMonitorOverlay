@@ -160,6 +160,8 @@ export interface PermissionOption {
 /** What a profile offers: its models (with efforts) and its permission settings. */
 export interface ProfileChoices {
   profileId: Id;
+  /** A relay's GPT reference catalog timed out or failed; retry before caching these choices. */
+  effortsPending?: boolean;
   models: ModelOption[];
   /** Hidden from pickers, still available for settings and existing sessions. */
   hiddenModels?: ModelOption[];

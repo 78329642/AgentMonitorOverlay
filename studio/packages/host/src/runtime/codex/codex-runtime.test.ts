@@ -312,7 +312,7 @@ describe("CodexRuntime", () => {
     }));
   });
 
-  it("shares GPT efforts by model while sending the selected effort through the original channel", async () => {
+  it.each(["high", "persistent"])("shares GPT efforts by model while sending %s through the original channel", async effort => {
     const profiles: ModelProfile[] = [
       { ...PROFILES[1]!, id: "codex-default" },
       { ...PROFILES[0]!, id: "relay", custom: true, model: "gpt-astra" },
@@ -333,7 +333,9 @@ describe("CodexRuntime", () => {
       { ...model("gpt-astra", levels, "medium"), serviceTiers: [{ id: "priority", name: "Fast" }] },
       model("gpt-luna", ["medium", "high"], "high"), model("gpt-sol", levels, "medium"), model("other", ["high"], "high"),
     ] } as never);
-    expect((await runtime.choices("relay")).models[0]?.efforts).toEqual(["none"]);
+    const provisional = await runtime.choices("relay");
+    expect(provisional.effortsPending).toBe(true);
+    expect(provisional.models[0]?.efforts).toEqual(["none"]);
     const choices = await runtime.choices("relay");
     expect(choices.models).toMatchObject([
       { id: "gpt-astra", isDefault: true, efforts: levels, defaultEffort: "medium" },
@@ -342,9 +344,9 @@ describe("CodexRuntime", () => {
       { id: "gpt-other", efforts: ["low"] }, { id: "other", efforts: ["low"] },
     ]);
     expect(choices.models[0]?.fast).toBeUndefined();
-    const s = await runtime.startSession({ taskId, topicId: null, profileId: "relay", workspace, text: "test", options: { model: "gpt-astra", effort: "high" } });
+    const s = await runtime.startSession({ taskId, topicId: null, profileId: "relay", workspace, text: "test", options: { model: "gpt-astra", effort } });
     await until(idle(s.id));
-    expect(servers.fakes.get("relay")!.calls.find(c => c.method === "turn/start")?.params).toMatchObject({ model: "gpt-astra", effort: "high" });
+    expect(servers.fakes.get("relay")!.calls.find(c => c.method === "turn/start")?.params).toMatchObject({ model: "gpt-astra", effort });
     expect(servers.fakes.get("codex-default")!.calls.some(c => c.method === "turn/start")).toBe(false);
   });
 
@@ -410,6 +412,7 @@ describe("CodexRuntime", () => {
     expect(String(respond.mock.calls[0]![0])).toBe(requestId);
     expect(respond.mock.calls[0]![1]).toEqual({ decision: "accept" });
     expect(store.getItem(approval.id)).toMatchObject({ state: "accepted" });
+    expect(choices.effortsPending).toBeUndefined();
     await until(() => lastAgent(s.id)?.markdown === "FAKE-RAN" && idle(s.id)(), "one reply observed by app-server");
   });
 

@@ -1009,23 +1009,23 @@ export class CodexRuntime extends RuntimeBase {
       const reference = await this.gptReference(builtin);
       models = models.map(model => {
         if (!/^gpt-/i.test(model.id)) return model;
-        const source = reference.find(m => m.id === model.id);
+        const source = reference?.find(m => m.id === model.id);
         if (!source?.efforts.length) return model;
         const defaultEffort = model.defaultEffort && source.efforts.includes(model.defaultEffort) ? model.defaultEffort : source.defaultEffort;
         return { ...model, efforts: source.efforts, defaultEffort };
       });
     }
-    return { profileId, models, permissions: codexPermissions(), defaultPermission: CODEX_DEFAULT_PERMISSION, source: "cli" };
+    return { profileId, models, ...(effortsPending ? { effortsPending } : {}), permissions: codexPermissions(), defaultPermission: CODEX_DEFAULT_PERMISSION, source: "cli" };
   }
 
-  private async gptReference(builtin: ModelProfile): Promise<ModelOption[]> {
+  private async gptReference(builtin: ModelProfile): Promise<ModelOption[] | null> {
     // A slow optional catalog must not hold the relay open for the full RPC timeout.
     // The shared request can still populate the cache for the next lookup.
     let timer: NodeJS.Timeout | undefined;
     try {
       return await Promise.race([
-        this.profileModels(builtin).catch(() => []),
-        new Promise<ModelOption[]>(resolve => { timer = setTimeout(() => resolve([]), 3000); }),
+        this.profileModels(builtin).catch(() => null),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 3000); }),
       ]);
     } finally {
       clearTimeout(timer);
@@ -1116,11 +1116,13 @@ export class CodexRuntime extends RuntimeBase {
     // 停止's fallback (2026-11-04, plans/done/message-delivery.md): the app-server is shared by the channel's sessions, so it
     // is not closed; the turn is taken as stopped here, and what the turn had not read becomes 没送到.
     const turnId = st.activeTurnId;
+    let effortsPending = false;
     const grace = this.options.stopGraceMs ?? STOP_GRACE_MS;
     this.armStopGrace(sessionId, grace, () => this.state.get(sessionId)?.activeTurnId === turnId, () => {
       st.activeTurnId = null;
       this.settleTurn(sessionId, false);
       this.appendItem(sessionId, { type: "notice", level: "warning", message: `点了停止 ${Math.round(grace / 1000)} 秒后 Codex 还没停下，Studio 不再等它，把这一轮记成已停止。发一条消息即可接着对话；还不行的话重启 Studio。` });
+      effortsPending = !reference;
       this.setStatus(sessionId, "idle");
     }, "taking it as stopped");
     handle ??= await this.handleFor(session.profileId);
