@@ -7,6 +7,7 @@ test("Focus shows unread Bot home replies and clears them when their chats are o
   const studio = await launchStudio({ mockScript: (request) => ({ kind: "text", text: `收到：${request.lastUserText}`, waitMs: 900 }) });
   try {
     const { page, app, api } = studio;
+    await page.getByRole("button", { name: "更多工具", exact: true }).click();
     const opened = app.waitForEvent("window");
     await page.getByRole("button", { name: /^Focus/ }).click();
     const focus = await opened;
@@ -99,6 +100,7 @@ test("Focus groups each Bot's running topic, chat and Plane notices above ordina
     ];
     await app.context().route("**/api/state", (route) => route.fulfill({ json: state }));
     await app.context().route("**/api/team-board/bot-attention", (route) => route.fulfill({ json: notices }));
+    await page.getByRole("button", { name: "更多工具", exact: true }).click();
     const opened = app.waitForEvent("window");
     await page.getByRole("button", { name: /^Focus/ }).click();
     const focus = await opened;
@@ -121,6 +123,24 @@ test("Focus groups each Bot's running topic, chat and Plane notices above ordina
     await working.getByTestId("focus-working-entry").first().getByRole("button", { name: "置顶", exact: true }).click();
     await expect(focus.locator(".focus-list .focus-title").first()).toHaveText(unrelated.title);
     await focus.getByTestId("focus-pinned").getByRole("button", { name: "取消置顶", exact: true }).click();
+    // The live question may arrive before the work item changes from executing to awaiting-user.
+    notices.push({ ...notices[1]!, id: "lead-job", rootTaskId: root.id, state: "executing" });
+    await focus.route("**/api/sessions/lead-session/items*", (route) => route.fulfill({ json: [{
+      id: "q", sessionId: leadSession.id, seq: 1, createdAt: newestTime, type: "question", source: "claude-ask", state: "pending",
+      questions: [{ id: "position", question: "第三张卡片要对齐哪一列？", options: [] }],
+    }] }));
+    state.sessions = state.sessions.map((session) => session.id === leadSession.id ? { ...session, status: "awaiting-answer" }
+      : session.taskId === worker.id ? { ...session, status: "idle" } : session);
+    await focus.reload();
+    await expect(focus.getByTestId("focus-needs")).toHaveText("需要你 3");
+    await expect(botGroup.getByTestId("focus-entry")).toContainText("等你回答");
+    await expect(botGroup.getByTestId("focus-snippet")).toHaveText("第三张卡片要对齐哪一列？");
+    await expect(row).toHaveCount(0);
+    await screenshot(app, "studio", "focus-lead-question", focus, "focus");
+    notices.pop();
+    state.sessions = state.sessions.map((session) => session.id === leadSession.id ? { ...session, status: "running" } : session);
+    await focus.reload();
+    await expect(focus.getByTestId("focus-needs")).toHaveText("需要你 2");
     await row.getByRole("button").click();
     await expect(page.getByRole("button", { name: "画布", exact: true })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("banner")).toContainText(topic.title);
@@ -139,6 +159,7 @@ test("Focus shows avatars for concurrent Bot chats and opens the selected conver
   });
   try {
     const { page, app, api } = studio;
+    await page.getByRole("button", { name: "更多工具", exact: true }).click();
     const opened = app.waitForEvent("window");
     await page.getByRole("button", { name: /^Focus/ }).click();
     const focus = await opened;

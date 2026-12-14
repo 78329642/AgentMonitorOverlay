@@ -42,6 +42,28 @@ test("Studio intake center auto-saves rules and retains them when paused", async
 
     const saved = async () => (await own.api<IntakeCenterView>("GET", "/api/team-board/intake-center")).settings;
     expect((await saved()).enabled).toBe(false);
+    const replies = pages.getByRole("button", { name: "读取评论" });
+    const rules = pages.getByRole("button", { name: "自动接单", exact: true });
+    await replies.click();
+    await expect(team.getByLabel("检查间隔", { exact: true })).toHaveValue("25");
+    await team.getByLabel("检查间隔", { exact: true }).fill("12");
+    await team.getByLabel("合并回复等待时间", { exact: true }).fill("0");
+    await team.getByLabel("提问和回复人", { exact: true }).selectOption("creator");
+    await expect(team.getByRole("button", { name: "保存评论设置" })).toHaveCount(0);
+    await expect.poll(() => own.api("GET", "/api/team-board/reply-settings")).toEqual({ recipient: "creator", pollSeconds: 12, mergeSeconds: 0 });
+    await rules.click();
+    await replies.click();
+    await expect(team.getByLabel("检查间隔", { exact: true })).toHaveValue("12");
+    await expect(team.getByLabel("合并回复等待时间", { exact: true })).toHaveValue("0");
+    await expect(team.getByLabel("提问和回复人", { exact: true })).toHaveValue("creator");
+    await team.getByLabel("提问和回复人", { exact: true }).selectOption({ label: "所有人" });
+    await team.getByLabel("检查间隔", { exact: true }).fill("29");
+    await expect.poll(() => own.api("GET", "/api/team-board/reply-settings")).toEqual({ recipient: "all", pollSeconds: 29, mergeSeconds: 0 });
+    await capture(own, info, "studio-intake-replies-all");
+    await team.getByRole("button", { name: "恢复默认值" }).click();
+    await expect.poll(() => own.api("GET", "/api/team-board/reply-settings")).toEqual({ recipient: "reviewer", pollSeconds: 25, mergeSeconds: 60 });
+    await capture(own, info, "studio-intake-replies");
+    await rules.click();
 
     // 添加接单范围并自动打开 3 步配置抽屉
     await team.getByRole("button", { name: "添加接单范围" }).click();

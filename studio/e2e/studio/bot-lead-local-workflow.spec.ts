@@ -144,6 +144,8 @@ for (const real of [false, true]) {
       await review(childV1.id, false, childReturn);
       await result(upstream.id, "returned");
       await stillWaiting("前置已退回");
+      // 退回会唤醒执行会话，等它结束这一轮再发送修订指令。
+      if (!real) await expect.poll(async () => (await snapshot(own)).sessions.find((s) => s.id === worker.id)?.status, { timeout }).toMatch(/idle|completed/);
       await submit(worker.id, "临时清单修订版", `${evidenceText}lark 四个字母，tern 四个字母。`, "根据本会话已经读取的两行内容，确认每项字母数后提交修订版。沿用原始工具输出，无需再次执行命令。");
       const childV2 = await result(upstream.id, "submitted", childV1.id);
       await stillWaiting("前置修订版待验收");
@@ -193,9 +195,11 @@ for (const real of [false, true]) {
       expect(await pendingRoot()).toBe(rootV2.id);
       await expect.poll(async () => (await snapshot(own)).sessions.find((s) => s.id === rootSession.id)?.status, { timeout }).toMatch(/idle|completed/);
 
+      await page.getByRole("button", { name: "更多工具", exact: true }).click();
       const openingFocus = app.waitForEvent("window");
       await page.getByRole("button", { name: /^Focus/ }).click();
       const focus = await openingFocus;
+      await expect(focus.getByTestId("focus-lead-review").getByTestId("focus-status-word")).toContainText("待验收");
       await focus.getByTestId("focus-lead-review").getByRole("button").click();
       const accept = () => detail.getByRole("button", { name: "验收通过", exact: true });
       await expect(detail).toContainText(rootV2.id);

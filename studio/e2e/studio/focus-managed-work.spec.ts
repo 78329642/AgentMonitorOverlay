@@ -22,6 +22,7 @@ test("Focus folds working tasks under their direct lead, including an idle lead"
     state.sessions = state.sessions.map((session) => ({ ...session, status: "running" }));
     await app.context().route("**/api/state", (route) => route.fulfill({ json: state }));
 
+    await page.getByRole("button", { name: "更多工具", exact: true }).click();
     const opened = app.waitForEvent("window");
     await page.getByRole("button", { name: /^Focus/ }).click();
     const focus = await opened;
@@ -64,6 +65,23 @@ test("Focus folds working tasks under their direct lead, including an idle lead"
     await toggle.click();
     await card.getByRole("button", { name: new RegExp(second.task.title) }).click();
     await expect(page.getByTestId("task-title")).toHaveText(second.task.title);
+
+    // An ordinary final reply carries no native question or decision event.
+    state.tasks = state.tasks.map((task) => task.id === lead.task.id ? { ...task, column: "doing" } : task);
+    state.sessions = state.sessions.map((session) => ({ ...session, status: "idle" }));
+    const reply = { id: "choice", sessionId: lead.session.id, type: "agent", seq: 1, createdAt: new Date().toISOString(), streaming: false, markdown: "过场有两种方案。你希望默认播放哪一种？" };
+    await focus.route(`**/api/sessions/${lead.session.id}/items*`, (route) => route.fulfill({ json: [reply] }));
+    await focus.reload();
+    const prompt = focus.getByTestId("focus-entry").filter({ hasText: lead.task.title });
+    await expect(prompt).toContainText("等你回答");
+    await expect(prompt).toContainText(reply.markdown);
+    await screenshot(app, "studio", "focus-lead-chat-question", focus, "focus");
+    await prompt.getByRole("button", { name: "在工作台打开" }).click();
+    await expect(page.getByTestId("task-title")).toHaveText(lead.task.title);
+    await focus.reload();
+    await expect(prompt).toContainText(reply.markdown);
+    await prompt.getByRole("button", { name: "我知道了" }).click();
+    await expect(prompt).toHaveCount(0);
   } finally {
     await studio.close();
   }
