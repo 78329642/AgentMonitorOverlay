@@ -12,6 +12,7 @@ import { lowerAgentPriority } from "../priority.js";
 import { codexServerSpec, profileGone, type CodexProviderDef } from "../profiles.js";
 import { resolveCodexCommand, type CodexCommand } from "./command.js";
 import { CodexRpcClient } from "./rpc-client.js";
+import { prepareDxxCatalog } from "./dxx-catalog.js";
 import { networkEnv } from "../network.js";
 
 // One `codex app-server` per Codex profile (studio/spikes/RESULTS.md, sections c and d). Port and token persist in
@@ -233,7 +234,7 @@ export class CodexServerManager extends EventEmitter<CodexServerManagerEvents> {
       if (!entry.child) {
         if (!entry.port || !(await portFreeWithin(entry.port, attempt === 1 ? PORT_RELEASE_WAIT_MS : 0))) entry.port = await this.pickPort(entry.profileId);
         signal.throwIfAborted();
-        await this.spawnServer(entry);
+        await this.spawnServer(entry, signal);
         this.persist();
       }
       const child = entry.child;
@@ -272,10 +273,20 @@ export class CodexServerManager extends EventEmitter<CodexServerManagerEvents> {
     return true;
   }
 
-  private async spawnServer(entry: Entry): Promise<void> {
+  private async spawnServer(entry: Entry, signal: AbortSignal): Promise<void> {
     const profile = this.options.profiles.find((p) => p.id === entry.profileId)!;
     const spec = codexServerSpec(profile, this.options.profiles, this.options.credentials, { providers: this.options.providers, mcp: this.options.mcp?.() ?? null, extraMcp: this.extraMcp() });
     const cmd = this.options.codexCommand ?? resolveCodexCommand();
+    if (spec.useDxxCatalog) {
+      try {
+        const catalog = await prepareDxxCatalog(cmd, this.options.dataDir, withoutWindowsApps({ ...withoutHostEnv(process.env), ...cmd.env, ...this.options.env }), signal);
+        if (catalog) spec.configArgs.push("-c", `model_catalog_json=${JSON.stringify(catalog.replaceAll("\\", "/"))}`);
+      } catch {
+        // Older CLIs may not support debug models --bundled.
+        this.emit("log", "无法生成 Dxx 兼容模型目录，沿用 Codex 内置配置。");
+      }
+      signal.throwIfAborted();
+    }
     const tokenFile = this.tokenFile(entry.profileId);
     const args = [...cmd.prefixArgs, "app-server", ...spec.configArgs, "--listen", `ws://127.0.0.1:${entry.port}`, "--ws-auth", "capability-token", "--ws-token-file", tokenFile];
     // Not the Host's own variables (agent-env.ts); cmd.env puts ELECTRON_RUN_AS_NODE back when codex.js needs it.

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { dxxCatalog } from "./codex/dxx-catalog.js";
 import type { ModelProfile } from "@amo-studio/protocol";
 import { StaticCredentialReader, WindowsCredentialReader } from "./credentials.js";
 import { BUILTIN_PROFILES, CredentialMissingError, codexServerSpec, codexThreadParams, type CodexProviderDef } from "./profiles.js";
@@ -55,7 +56,10 @@ describe("codexServerSpec", () => {
   it("uses bundled reasoning levels only on the affected Dxx server, without overriding explicit catalogs", () => {
     const discovery = (baseUrl: string, profile = RELAY, catalog?: string) => {
       const providers = { "amo-relay": { ...PROVIDERS["amo-relay"]!, baseUrl, catalog } };
-      return config(codexServerSpec(profile, PROFILES, creds, { providers }).configArgs)["features.api_key_model_discovery"];
+      const spec = codexServerSpec(profile, PROFILES, creds, { providers });
+      const discovery: unknown = config(spec.configArgs)["features.api_key_model_discovery"];
+      expect(spec.useDxxCatalog).toBe(discovery === false);
+      return discovery;
     };
     const dxx = "https://gorilla-api.dxxapi.com";
     expect(discovery(dxx)).toBe(false);
@@ -64,6 +68,16 @@ describe("codexServerSpec", () => {
     expect(discovery(dxx, RELAY, "relay.models.json")).toBeUndefined();
     expect(discovery(dxx + ".example")).toBeUndefined();
     expect(discovery("https://relay.example/")).toBeUndefined();
+  });
+
+  it("disables only Responses Lite and preserves bundled model capabilities", () => {
+    const astra = { slug: "gpt-6.3-astra", use_responses_lite: true, tool_mode: "code_mode_only", supported_reasoning_levels: [{ effort: "high" }] };
+    const legacy = { slug: "legacy" };
+    const input = { models: [astra, legacy], version: 1 };
+    const output = dxxCatalog(JSON.stringify(input))!;
+    expect(JSON.parse(output)).toEqual({ ...input, models: [{ ...astra, use_responses_lite: false }, legacy] });
+    expect(dxxCatalog(output)).toBeUndefined();
+    expect(() => dxxCatalog('{"models":[]}')).toThrow();
   });
 
   it("keeps provider keys and the MCP token out of the agent's command environment", () => {

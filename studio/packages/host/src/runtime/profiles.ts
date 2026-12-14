@@ -58,6 +58,7 @@ export const BUILTIN_BALANCES: Record<string, { baseUrl: string; config: Balance
 const ASSETS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "assets", "codex");
 
 export interface CodexServerSpec {
+  useDxxCatalog: boolean;
   profileId: string;
   /** `-c key=value` pairs for `codex app-server`. Contains no secrets. */
   configArgs: string[];
@@ -110,6 +111,7 @@ export function codexServerSpec(
   const configArgs: string[] = ["-c", "show_raw_agent_reasoning=true"];
   const env: Record<string, string> = {};
   const missingCredentials: string[] = [];
+  let useDxxCatalog = false;
 
   const used = new Set(profiles.filter((p) => p.runtime === "codex" && p.provider).map((p) => p.provider!));
   if (profile.provider) used.add(profile.provider);
@@ -136,7 +138,10 @@ export function codexServerSpec(
     if (def.catalog) configArgs.push(...configArg("model_catalog_json", (isAbsolute(def.catalog) ? def.catalog : join(assetsDir, def.catalog)).replaceAll("\\", "/")));
     // Dxx advertises Astra with only "none", then rejects that effort. Codex clamps turn/start
     // to the discovered levels even when Studio explicitly sends "high". Use the CLI's bundled catalog.
-    else if (URL.parse(def.baseUrl)?.hostname === "gorilla-api.dxxapi.com") configArgs.push("-c", "features.api_key_model_discovery=false");
+    else if (URL.parse(def.baseUrl)?.hostname === "gorilla-api.dxxapi.com") {
+      useDxxCatalog = true;
+      configArgs.push("-c", "features.api_key_model_discovery=false");
+    }
   }
   if (profile.model) configArgs.push(...configArg("model", profile.model), ...configArg("review_model", profile.model));
   if (profile.reasoningEffort) configArgs.push(...configArg("model_reasoning_effort", profile.reasoningEffort));
@@ -194,7 +199,7 @@ export function codexServerSpec(
   const secrets = [...new Set([...[...used].map((id) => providers[id]!.envKey), AMO_MCP_TOKEN_ENV, ...mcpSecrets])].sort();
   configArgs.push("-c", "shell_environment_policy.ignore_default_excludes=false", "-c", `shell_environment_policy.exclude=[${secrets.map(tomlString).join(",")}]`);
 
-  return { profileId: profile.id, configArgs, env, missingCredentials };
+  return { profileId: profile.id, configArgs, env, missingCredentials, useDxxCatalog };
 }
 
 /** A thread's `config` (thread/start, fork, resume): Codex config keys with JSON values. */
