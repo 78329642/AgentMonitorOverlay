@@ -30,7 +30,7 @@ export interface BotPreferences {
   allowPlaneIntake?: boolean;
   /** Maximum concurrently executing Plane jobs. Older settings use DEFAULT_PLANE_BOT_CONCURRENCY. */
   planeConcurrency?: number;
-  /** Absent: automatic intake is off. */
+  /** Legacy per-Bot rules. The Host reads them until the first Studio intake center save. */
   autoIntake?: BotAutoIntake;
   inactiveDays: 5 | 7 | 14;
   notifications: { approval: boolean; completed: boolean; failed: boolean };

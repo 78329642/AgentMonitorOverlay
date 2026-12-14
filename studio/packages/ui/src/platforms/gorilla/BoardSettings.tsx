@@ -145,9 +145,9 @@ export function BoardSettings({ link, enabled, pendingCard, onConnected, onStatu
     : undefined;
 
   return (
-    <div className="gorilla-settings gorilla-platform-fields" aria-label="团队任务设置">
+    <div className="gorilla-settings gorilla-platform-fields">
         <SettingCard title="团队任务">
-          <SettingField label="在左栏显示团队任务" htmlFor={`${id}-enabled`} hint="关闭后，已保存的连接和原单关联会保留。">
+          <SettingField label="在左栏显示团队任务" htmlFor={`${id}-enabled`} hint="关闭后暂停自动接单，保留连接、分配规则和原单关联。">
             <SettingSwitch id={`${id}-enabled`} testId="feature-teamtasks" checked={shownEnabled === true} disabled={enabled === undefined || toggleBusy} onChange={(next) => void toggle(next)} />
           </SettingField>
           {toggleError && <p className="form-error" role="alert">{toggleError}</p>}

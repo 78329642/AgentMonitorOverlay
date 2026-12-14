@@ -10,6 +10,7 @@
 .gorilla-platform-nav strong { font-size: 13px; }
 .gorilla-platform-nav small { color: var(--text-dim); font-size: 11px; overflow-wrap: anywhere; }
 .gorilla-platform-detail { min-width: 0; padding: 14px; }
+.gorilla-board-tabs { margin-bottom: 16px; font-size: var(--fs-sm); }
 .gorilla-platform-fields, .gorilla-chat-form { display: grid; gap: 12px; min-width: 0; }
 .gorilla-chat-form { padding: 14px 18px; }
 .gorilla-chat-form .field { width: 100%; min-width: 0; }
@@ -96,7 +97,18 @@
   .gorilla-permission-row { grid-template-columns: minmax(0, 1fr); }
   .gorilla-permission-row select.field { width: 100%; }
 }
-@media (max-width: 640px) {
+@container settings-dialog (max-width: 480px) {
+  .settings-body:has(.gorilla-platform) { grid-template-columns: minmax(0, 1fr); grid-template-rows: 20% minmax(0, 1fr); }
+  .settings-body:has(.gorilla-platform) .settings-sidebar { overflow-y: auto; border-right: 0; border-bottom: 1px solid var(--settings-border); }
+  .settings-body:has(.gorilla-platform) .settings-nav { flex: none; }
+  .settings-page-content:has(.gorilla-platform) { padding: 10px; }
+}
+@container settings-page (max-width: 440px) {
+  .gorilla-platform-split[data-section="board"] { display: block; }
+  .gorilla-platform-split[data-section="board"] .gorilla-platform-nav { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--settings-border); }
+  .gorilla-board-tabs { gap: 4px 10px; }
   .gorilla-platform-nav svg { display: none; }
   .gorilla-platform-nav, .gorilla-platform-detail { padding: 6px; }
+  .gorilla-platform .gorilla-robot-identity, .gorilla-platform .gorilla-robot-card-head { flex-wrap: wrap; }
+  .gorilla-platform-fields { grid-template-columns: minmax(0, 1fr); }
 }

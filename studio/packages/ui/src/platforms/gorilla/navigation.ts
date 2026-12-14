@@ -4,6 +4,7 @@ export const OPEN_GORILLA_SETTINGS = "amo:open-gorilla-settings";
 
 export interface GorillaSettingsTarget {
   section: "board" | "chat";
+  boardPage?: "connection" | "rules" | "dispatch";
   pendingCard?: GorillaCardSelection;
   botId?: string;
   onConnected?: (status: GorillaRobotStatus) => void;

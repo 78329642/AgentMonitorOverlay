@@ -8,6 +8,7 @@ import { HostError, textPreview } from "../../core/shared.js";
 import { underIncludingArchived } from "../../store/lead-tree.js";
 import { assertPlaneManagedBase, inPlaneBotWorktree, planeBotWorkerSession, planeGitHead, planeManagedScope, planeProjectPathBlocked, planeSelfTestOwner, planeWorktreeRetentionDays, registerPlaneSharedTree, registerPlaneSharedUnity, usesPlaneLeadTree, usesPlaneSharedCheckout, usesPlaneSharedUnity, type PlaneManagedScope } from "../../store/plane-bot.js";
 import { git, parseNameStatus } from "../gitreview/git.js";
+import type { GorillaCardDetail } from "../gorilla/board.js";
 import { forkGitOptions, resolveLocalBranch, resolveProjectBranch, switchProjectBranch } from "../sessions/fork-worktree.js";
 import { approvedPlanReference, type TeamBoardHost } from "./board.js";
 import type { PlaneBotFeedback } from "./plane-bot-feedback.js";
@@ -1048,9 +1049,10 @@ export class PlaneBotJobs {
     return notices;
   }
 
-  async intake(itemId: string, input: PlaneBotIntake): Promise<PlaneBotJob> {
+  async intake(itemId: string, input: PlaneBotIntake, automatic?: { check(): void; checkCard(detail: GorillaCardDetail): void }): Promise<PlaneBotJob> {
     await this.board.resolveBotTarget(input?.source);
     this.requireTarget(input);
+    automatic?.check();
     if (input.useWorktree !== undefined && typeof input.useWorktree !== "boolean") throw new HostError("bad_request", "请明确是否使用独立工作树。");
     if (typeof input.botId !== "string" || typeof input.workspaceId !== "string" || (input.topicId !== undefined && typeof input.topicId !== "string")) {
       throw new HostError("conflict", "请刷新团队看板并选择 Bot 和本地 Git 项目。");
@@ -1075,8 +1077,10 @@ export class PlaneBotJobs {
     const resolveBranch = input.useWorktree === false ? resolveProjectBranch : resolveLocalBranch;
     const base = startBranch ? await resolveBranch(workspace.path, startBranch) : (await forkGitOptions(workspace.path))?.head;
     if (!base) throw new HostError("bad_request", "请选择已有提交的 Git 项目。");
-    const item = await this.board.planeBotItem(input.source, itemId, input.viewerId);
+    const item = await this.board.planeBotItem(input.source, itemId, input.viewerId, false, automatic?.checkCard);
     this.requireTarget(input);
+    // No awaits between this guard and the transaction. An automatic pass must never reopen a job taken by hand.
+    automatic?.check();
     const other = this.itemJob(input.source, input.viewerId, itemId);
     if (other && (other.archived_at || other.request_id !== existing?.request_id || (!other.declined_at && other.base_commit))) return this.reopenIntake(other);
     const currentWorkspace = this.store.getWorkspace(workspaceId);

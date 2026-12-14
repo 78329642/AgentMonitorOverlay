@@ -29,8 +29,9 @@ export class TeamBoardHost {
     return this.host.store.db.prepare("SELECT * FROM local_team_board_links WHERE task_id = ?").get(taskId) as Link | undefined;
   }
 
-  async planeBotItem(source: string, id: string, viewerId: string, resumingQueue = false): Promise<PlaneWorkItemDetail> {
+  async planeBotItem(source: string, id: string, viewerId: string, resumingQueue = false, checkCard?: (detail: GorillaCardDetail) => void): Promise<PlaneWorkItemDetail> {
     const { detail } = await this.gorilla.readCardForRobot(id, requireGorillaProject(source), viewerId);
+    checkCard?.(detail);
     if (resumingQueue && ["done", "cancelled", "canceled"].includes(detail.card.role)) {
       throw new HostError("conflict", "排队期间猩球原单已完成或取消。可以归档这张工单，或恢复原单后重试。");
     }

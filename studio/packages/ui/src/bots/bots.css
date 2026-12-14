@@ -268,15 +268,6 @@ button.bot-settings-summary-row:hover { color: var(--primary); }
 .bot-settings-memory-card code { color: var(--primary); }
 .bot-settings-card .bot-preference { padding-block: 8px; gap: 10px; font-size: var(--fs-sm); }
 .bot-preference .bot-plane-concurrency { flex: none; width: 6em; font-variant-numeric: tabular-nums; }
-.bot-auto-intake-rules { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 4px 0 10px; overflow-wrap: anywhere; }
-.bot-auto-intake-projects { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; border: 0; min-width: 0; font-size: var(--fs-sm); }
-.bot-auto-intake-projects legend { width: 100%; padding: 0; margin-bottom: 4px; font-weight: 600; }
-.bot-auto-intake-projects legend small { display: block; font-weight: normal; }
-.bot-auto-intake-project { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.bot-auto-intake-field { display: grid; gap: 4px; font-size: var(--fs-sm); font-weight: 600; }
-.bot-auto-intake-field .field { width: 100%; font-weight: normal; }
-.bot-auto-intake-field .form-error { font-weight: normal; }
-.bot-auto-intake-warning { margin: 0; padding: 8px 10px; border: 1px solid var(--attention-border); border-radius: 8px; background: var(--attention-bg); color: var(--attention); font-size: var(--fs-sm); }
 .bot-settings-delete { justify-self: start; color: var(--error); }
 .bot-settings-scheduled { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
 .bot-settings-scheduled > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }

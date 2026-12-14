@@ -1,7 +1,9 @@
-import { gorillaBoardSource, isCommon, type BotAutoIntake, type BotInput } from "@amo-studio/protocol";
-import { leadBotUnavailable } from "../../core/bot-lead-access.js";
+import { gorillaBoardSource, type BotAutoIntake, type IntakeCenterView } from "@amo-studio/protocol";
+import { HostError } from "../../core/shared.js";
+import { intakeCenter, saveIntakeCenter } from "./intake-center.js";
+import { recommendLead } from "./intake-recommend.js";
 import type { FeatureHost } from "../../core/feature.js";
-import { gorillaReviewer, type GorillaTeamBoard } from "../gorilla/board.js";
+import { gorillaReviewer, type GorillaCardDetail, type GorillaTeamBoard } from "../gorilla/board.js";
 import type { PlaneBotJobs } from "./plane-bot-jobs.js";
 import type { TeamBoardPoller } from "./team-board-poller.js";
 
@@ -33,65 +35,77 @@ export function autoIntakeMatches(rules: BotAutoIntake, card: CardFacts): boolea
   return !rules.requesters.length || (!!requester && rules.requesters.some((name) => fold(name) === requester));
 }
 
-/**
- * 自动接单 (2026-12-10): a pass on the shared team-board poller. Cards assigned to the AMO robot and still in 待办 go to the first
- * Bot (in creation order) whose rules match, through the same intake as 「交给 AMO Bot…」 (the user: 和手动接单一样直接开工), so
- * concurrency limits and the queue apply. A card that ever had a local job or task is never taken again, which also holds
- * across Host restarts without a table of its own.
- */
-export class PlaneBotAutoIntake {
-  private readonly checks = new Map<string, { checkedAt: number; message?: string; eventAt?: number }>();
+type Center = ReturnType<typeof intakeCenter>;
+type Target = Pick<Rule, "botId" | "workspaceId">;
 
-  status(botId: string) { return this.checks.get(botId) ?? null; }
-
-  private report(rule: Rule, message: string) {
-    const check = this.checks.get(rule.botId);
-    if (check) this.checks.set(rule.botId, { checkedAt: check.checkedAt, eventAt: Date.now(), message });
+function plan({ settings, bots, revision }: Center) {
+  const { dispatch } = settings;
+  const candidates: Target[] = [], rules: Rule[] = [];
+  const canDispatch = settings.enabled && dispatch.enabled && bots.some((bot) => bot.id === dispatch.dispatcherBotId && bot.canDispatch);
+  for (const bot of bots) {
+    if (!settings.enabled || bot.blocked || !bot.workspaceId) continue;
+    const target = { botId: bot.id, workspaceId: bot.workspaceId };
+    const rule = settings.rules.find((entry) => entry.botId === bot.id);
+    if (rule?.conditions.enabled) rules.push({ ...target, rules: rule.conditions });
+    if (canDispatch && dispatch.candidateBotIds.includes(bot.id)) candidates.push(target);
   }
+  return { rules, revision, candidates, dispatch };
+}
+type Plan = ReturnType<typeof plan>;
 
+export class PlaneBotAutoIntake {
+  private readonly checks = new Map<string, NonNullable<IntakeCenterView["lastCheck"]>>();
+  private lastCheck: IntakeCenterView["lastCheck"] = null;
   private readonly skipped = new Map<string, number>();
-  private signature = "[]";
-  /** Bumped when the rules change, so a round that started under the old rules does not write its skips back. */
+  private signature = "";
   private generation = 0;
-  private projectCache?: { at: number; ids: string[] };
+  private projectCache?: { robotId: string; at: number; ids: string[] };
+  private recommending?: AbortController;
 
   constructor(private readonly host: FeatureHost<"bots">, private readonly gorilla: GorillaTeamBoard, private readonly jobs: PlaneBotJobs,
     private readonly poller: TeamBoardPoller) {
     poller.add("bot-auto-intake", () => this.check());
   }
 
-  /** Changed rules take effect now rather than on the next tick, and cards skipped under the old rules are read again. */
+  view(): IntakeCenterView { return { ...intakeCenter(this.host), lastCheck: this.lastCheck }; }
+
+  save(input: unknown): IntakeCenterView {
+    saveIntakeCenter(this.host, input);
+    this.refresh();
+    return this.view();
+  }
+
+  status(botId: string) { return this.checks.get(botId) ?? null; }
+
+  private report(message: string, targets: Target[] = []) {
+    const eventAt = Date.now();
+    this.lastCheck = { checkedAt: this.lastCheck?.checkedAt ?? eventAt, eventAt, message };
+    for (const { botId } of targets) this.checks.set(botId, this.lastCheck);
+  }
+
   watch(): void {
-    this.signature = JSON.stringify(this.rules());
+    this.refresh(false);
     this.host.on("event", (event) => {
-      if (event.type !== "bots.changed" && event.type !== "settings.updated") return;
-      // A listener that throws would surface in whoever published the event, after their change was already saved.
-      try {
-        const signature = JSON.stringify(this.rules());
-        if (signature === this.signature) return;
-        this.signature = signature;
-        this.generation++;
-        this.skipped.clear();
-        this.checks.clear();
-        if (signature !== "[]") void this.poller.poke();
-      } catch (error) { this.host.log(`auto intake rules: ${String(error)}`); }
+      if (!["bots.changed", "settings.updated", "profiles.updated", "workspace.upserted", "workspace.removed"].includes(event.type)) return;
+      try { this.refresh(); }
+      catch (error) { this.host.log(`auto intake rules: ${String(error)}`); }
     });
   }
 
-  /** Enabled rules of Bots that can take a card now, oldest Bot first. Reads the rows only: this runs on every bots.changed. */
-  private rules(): Rule[] {
-    const store = this.host.store;
-    if (!store.db.isOpen || store.getKv("bots.enabled")?.value === "0") return [];
-    const rows = store.db.prepare(`SELECT id, data FROM studio_bots WHERE json_extract(data, '$.deletedAt') IS NULL
-      AND json_extract(data, '$.preferences.autoIntake.enabled') = 1 ORDER BY rowid`).all() as { id: string; data: string }[];
-    return rows.flatMap((row) => {
-      let bot: BotInput;
-      try { bot = JSON.parse(row.data) as BotInput; } catch { return []; }
-      const rules = bot.preferences?.autoIntake;
-      if (!rules?.enabled || !bot.enabled || bot.preferences?.allowPlaneIntake === false || !bot.workspaceId) return [];
-      const workspace = store.getWorkspace(bot.workspaceId);
-      return workspace && !workspace.archivedAt && !isCommon(workspace) ? [{ botId: row.id, workspaceId: bot.workspaceId, rules }] : [];
-    });
+  private refresh(poke = true) {
+    if (!this.host.store.db.isOpen) return;
+    const current = plan(intakeCenter(this.host));
+    const signature = this.poller.running && (current.rules.length || current.candidates.length) ? current.revision : "";
+    if (signature === this.signature) return;
+    this.signature = signature;
+    this.generation++;
+    this.recommending?.abort();
+    this.recommending = undefined;
+    this.skipped.clear();
+    this.checks.clear();
+    this.lastCheck = null;
+    this.projectCache = undefined;
+    if (signature && poke) void this.poller.poke();
   }
 
   private taken(projectId: string, itemId: string): boolean {
@@ -101,78 +115,115 @@ export class PlaneBotAutoIntake {
       .get(gorillaBoardSource(projectId), itemId, projectId, itemId, projectId, itemId);
   }
 
-  private async projectIds(rules: Rule[], now: number): Promise<string[]> {
-    if (!rules.some((rule) => !rule.rules.projectIds.length)) return [...new Set(rules.flatMap((rule) => rule.rules.projectIds))];
-    if (!this.projectCache || now - this.projectCache.at >= PROJECTS_CACHE_MS) {
-      this.projectCache = { at: now, ids: (await this.gorilla.projects()).projects.map((project) => project.id) };
+  private async projectIds({ rules, dispatch, candidates }: Plan, now: number, robotId: string): Promise<string[]> {
+    if (!rules.some((rule) => !rule.rules.projectIds.length)) {
+      return [...new Set([...rules.flatMap((rule) => rule.rules.projectIds), ...(candidates.length ? dispatch.projectIds : [])])];
+    }
+    if (!this.projectCache || this.projectCache.robotId !== robotId || now - this.projectCache.at >= PROJECTS_CACHE_MS) {
+      this.projectCache = { robotId, at: now, ids: (await this.gorilla.projects()).projects.map((project) => project.id) };
     }
     return this.projectCache.ids;
   }
 
   async check(now = Date.now()): Promise<void> {
-    const rules = this.rules();
-    if (!rules.length) return;
+    if (!this.poller.running) return;
+    const current = plan(intakeCenter(this.host));
+    const { rules, candidates, dispatch } = current;
+    const targets = [...rules, ...candidates];
+    if (!targets.length) return;
     const generation = this.generation;
-    for (const rule of rules) this.checks.set(rule.botId, { ...this.status(rule.botId), checkedAt: now });
+    const active = () => generation === this.generation && this.poller.running;
+    this.lastCheck = { ...this.lastCheck, checkedAt: now };
+    for (const { botId } of targets) this.checks.set(botId, { ...this.status(botId), checkedAt: now });
     const failed = (error: unknown): never => {
-      if (generation === this.generation) for (const rule of rules) this.report(rule, `检查失败：${String(error)}`);
+      if (active()) this.report(`检查失败：${String(error)}`, targets);
       throw error;
     };
     const robot = await this.gorilla.currentRobot().catch(failed);
-    if (!robot || !this.poller.running) {
-      if (!robot) for (const rule of rules) this.report(rule, "未连接猩球机器人。");
-      return;
-    }
-    const skip = (key: string) => { if (generation === this.generation) this.skipped.set(key, now + AUTO_INTAKE_RECHECK_MS); };
+    if (!active()) return;
+    if (!robot) { this.report("未连接猩球机器人。", targets); return; }
+    const skip = (key: string) => { if (active()) this.skipped.set(key, now + AUTO_INTAKE_RECHECK_MS); };
     for (const [key, until] of this.skipped) if (until <= now) this.skipped.delete(key);
     let reads = 0;
-    for (const projectId of await this.projectIds(rules, now).catch(failed)) {
-      const interested = rules.filter(({ rules }) => !rules.projectIds.length || rules.projectIds.includes(projectId));
-      const warn = (message: string) => { if (generation === this.generation) for (const rule of interested) this.report(rule, message); };
-      if (!this.poller.running) return;
+    for (const projectId of await this.projectIds(current, now, robot.id).catch(failed)) {
+      if (!active()) return;
       if (this.skipped.has(projectId)) continue;
+      const interested = rules.filter(({ rules }) => !rules.projectIds.length || rules.projectIds.includes(projectId));
+      const smart = candidates.length > 0 && dispatch.projectIds.includes(projectId);
+      const warn = (message: string) => { if (active()) this.report(message, smart ? [...interested, ...candidates] : interested); };
       let cards: { id: string; role?: string }[];
       try { cards = await this.gorilla.robotCards(projectId); }
       catch (error) { warn(`读取看板失败，5 分钟后重试：${String(error)}`); this.host.log(`auto intake: list ${projectId}: ${String(error)}`); skip(projectId); continue; }
-      for (const card of cards) {
-        const key = `${projectId}:${card.id}`;
-        if ((card.role && card.role !== "todo") || this.skipped.has(key) || this.taken(projectId, card.id)) continue;
-        if (reads++ >= AUTO_INTAKE_READS_PER_ROUND || !this.poller.running) return;
-        const taken = await this.consider(projectId, card.id, robot.id).catch((error: unknown) => { warn(`读取工单失败：${String(error)}`); this.host.log(`auto intake ${card.id}: ${String(error)}`); return false; });
-        // One card per round: intake waits for the Bot to start, and the other passes of the shared poller should not wait
-        // behind several of those. Anything short of a new job waits out the recheck window, so a failing card is not retried every tick.
-        if (taken) return;
+      for (const { id, role } of cards) {
+        if (!active()) return;
+        const key = `${projectId}:${id}`;
+        if ((role && role !== "todo") || this.skipped.has(key) || this.taken(projectId, id)) continue;
+        if (reads++ >= AUTO_INTAKE_READS_PER_ROUND) return;
+        const detail = await this.gorilla.readCardForRobot(id, projectId, robot.id).then((result) => result.detail, (error: unknown) => {
+          warn(`读取工单失败：${String(error)}`); this.host.log(`auto intake ${id}: ${String(error)}`); return null;
+        });
+        if (!active()) return;
+        if (!detail || detail.card.role !== "todo" || detail.card.assignee?.kind !== "robot" || detail.card.assignee.id !== robot.id || this.taken(projectId, id)) {
+          skip(key); continue;
+        }
+        const facts = { projectId, title: detail.card.title, requester: gorillaReviewer(detail)?.name ?? null };
+        const match = interested.find((rule) => autoIntakeMatches(rule.rules, facts));
+        const valid = () => active() && this.gorilla.cachedIdentity()?.id === robot.id && !this.taken(projectId, id) && intakeCenter(this.host).revision === current.revision;
+        if (match) {
+          if (await this.take(detail, robot.id, match, valid, match.rules)) return;
+        } else if (smart && autoIntakeMatches({ ...dispatch, keywords: [] }, facts)) {
+          if (this.recommending) continue;
+          if (!valid()) return;
+          // One recommendation at a time. Keep the shared poller free for the other Bots' pending questions.
+          const controller = this.recommending = new AbortController();
+          this.report(`${detail.card.key} 正在推荐主控`, candidates);
+          skip(key);
+          void recommendLead(this.host, dispatch.dispatcherBotId, candidates.map((bot) => bot.botId), facts.title, controller.signal)
+            .then(async (lead) => {
+              if (!valid()) {
+                if (active()) this.report(`${detail.card.key} 已跳过：${this.taken(projectId, id) ? "工单已接走" : "接单条件已变化"}`, candidates);
+                return;
+              }
+              const target = candidates.find((bot) => bot.botId === lead);
+              if (!target) { this.report(`${detail.card.key} 未能确定主控，保留待办`, candidates); return; }
+              await this.take(detail, robot.id, target, valid);
+            }).catch((error: unknown) => this.host.log(`auto intake dispatch: ${String(error)}`))
+            .finally(() => { if (controller === this.recommending) this.recommending = undefined; });
+          return;
+        } else this.report(`${detail.card.key} 未接单：标题关键词或提单人不匹配`, interested);
         skip(key);
       }
     }
   }
 
-  private async consider(projectId: string, itemId: string, robotId: string): Promise<boolean> {
-    const { detail } = await this.gorilla.readCardForRobot(itemId, projectId, robotId);
+  private async take(detail: GorillaCardDetail, robotId: string, target: Target, valid: () => boolean, rules?: BotAutoIntake): Promise<boolean> {
     const { card } = detail;
-    if (card.role !== "todo" || card.assignee?.kind !== "robot" || card.assignee.id !== robotId) return false;
-    // The requester is the person the delivery goes to for review; the same rule picks whom the Bot's questions go to.
-    const facts = { projectId, title: card.title, requester: gorillaReviewer(detail)?.name ?? null };
-    // Read again after the network wait: the person may have changed the rules or taken the card meanwhile.
-    const match = this.rules().find((rule) => {
-      if (rule.rules.projectIds.length && !rule.rules.projectIds.includes(projectId)) return false;
-      const reason = !autoIntakeMatches(rule.rules, facts) ? "标题关键词或提单人不匹配" : leadBotUnavailable(this.host.store, rule.botId);
-      if (reason) this.report(rule, `${card.key} 未接单：${reason}`);
-      return !reason;
-    });
-    if (!match || this.taken(projectId, itemId) || !this.poller.running) return false;
-    let startBranch: string | undefined, job;
+    if (!valid()) return false;
+    const check = () => {
+      if (!valid()) throw new HostError("conflict", "接单条件已变化或工单已接走。");
+    };
+    const checkCard = (live: GorillaCardDetail) => {
+      const next = live.card;
+      if (next.role !== "todo" || next.assignee?.kind !== "robot" || next.assignee.id !== robotId ||
+          next.title !== card.title || next.description !== card.description || JSON.stringify(gorillaReviewer(live)) !== JSON.stringify(gorillaReviewer(detail))) {
+        throw new HostError("conflict", "工单已变更，等待重新检查。");
+      }
+    };
+    const generation = this.generation;
+    let startBranch: string | undefined;
     try {
-      startBranch = intakeBranch(match.rules, card.description);
-      job = await this.jobs.intake(itemId, { source: gorillaBoardSource(projectId), viewerId: robotId, botId: match.botId, workspaceId: match.workspaceId, startBranch });
+      startBranch = rules ? intakeBranch(rules, card.description) : undefined;
+      const job = await this.jobs.intake(card.id, { source: gorillaBoardSource(card.projectId), viewerId: robotId, botId: target.botId, workspaceId: target.workspaceId, startBranch }, { check, checkCard });
+      if (generation === this.generation && this.poller.running) {
+        const bot = intakeCenter(this.host).bots.find(({ id }) => id === job.botId);
+        this.report(`已接单 ${card.key} · ${rules ? "规则匹配" : "智能分配"} → ${bot?.name ?? job.botId}`, [target]);
+      }
+      this.host.log(`auto intake: ${card.key} → Bot ${job.botId}`);
+      return true;
     } catch (error) {
-      this.report(match, `${card.key} 未接单${startBranch ? `（${startBranch}）` : ""}：${String(error)}`);
-      this.host.log(`auto intake ${itemId}: ${String(error)}`);
+      if (generation === this.generation && this.poller.running) this.report(`${card.key} 未接单${startBranch ? `（${startBranch}）` : ""}：${String(error)}`, [target]);
+      this.host.log(`auto intake ${card.id}: ${String(error)}`);
       return false;
     }
-    this.report(match, job.botId === match.botId ? `已接单 ${card.key}` : `${card.key} 已由其他 Bot 接单`);
-    // A manual intake that won the race keeps its own Bot; the log says who actually has the card.
-    this.host.log(`auto intake: ${card.key} → Bot ${job.botId}${job.botId === match.botId ? "" : " (taken by hand first)"}`);
-    return true;
   }
 }

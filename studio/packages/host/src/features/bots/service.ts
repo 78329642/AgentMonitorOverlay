@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { BOT_AUTO_INTAKE_LIMITS, DEFAULT_BOT_PREFERENCES, GORILLA_PROJECT_ID_PATTERN, GORILLA_SOURCE_PREFIX, TASK_DESCRIPTION_MAX, botMentionNames, defaultBotPermission, inTurn, isCommon, type BotAutoIntake, type BotDestination, type BotGroup, type BotGroupPost, type BotInput, type BotItem, type BotLesson, type BotPeerKind, type BotPeerReplyStage, type BotPeerRequest, type BotPreferences, type BotRequest, type BotSidebarData, type Id, type NewSessionInput, type Session, type SessionItem, type StudioBot, type Task, type TaskResult } from "@amo-studio/protocol";
+import { DEFAULT_BOT_PREFERENCES, GORILLA_SOURCE_PREFIX, TASK_DESCRIPTION_MAX, botMentionNames, defaultBotPermission, inTurn, isCommon, type BotDestination, type BotGroup, type BotGroupPost, type BotInput, type BotItem, type BotLesson, type BotPeerKind, type BotPeerReplyStage, type BotPeerRequest, type BotPreferences, type BotRequest, type BotSidebarData, type Id, type NewSessionInput, type Session, type SessionItem, type StudioBot, type Task, type TaskResult } from "@amo-studio/protocol";
+import { autoIntakeRules } from "./auto-intake.js";
 import { Feature } from "../../core/feature.js";
 import { boundedText, handoffReference, HostError, isRemoteCopy, textPreview } from "../../core/shared.js";
 import { activeManagementTerm, leadBotUnavailable } from "../../core/bot-lead-access.js";
@@ -93,31 +94,6 @@ function botPreferences(value: unknown, previous?: BotPreferences): BotPreferenc
     ...(planeConcurrency !== undefined ? { planeConcurrency } : {}),
     ...autoIntakeRules(data.autoIntake === undefined ? previous?.autoIntake : data.autoIntake), inactiveDays: data.inactiveDays, notifications: {
     approval: data.notifications.approval, completed: data.notifications.completed, failed: data.notifications.failed,
-  } };
-}
-
-function autoIntakeRules(value: unknown): { autoIntake?: BotAutoIntake } {
-  if (value === undefined || value === null) return {};
-  const data = value as Partial<BotAutoIntake>;
-  const words = (list: unknown, max: number, label: string, pattern?: RegExp): string[] => {
-    if (!Array.isArray(list) || list.length > max) throw new HostError("bad_request", `自动接单的${label}最多 ${max} 项。`);
-    const cleaned = [...new Set(list.map((entry) => typeof entry === "string" ? entry.trim() : ""))];
-    if (cleaned.some((entry) => !entry || entry.length > BOT_AUTO_INTAKE_LIMITS.length || /[\u0000-\u001f]/u.test(entry) || (pattern && !pattern.test(entry)))) {
-      throw new HostError("bad_request", `自动接单的${label}格式无效。`);
-    }
-    return cleaned;
-  };
-  if (typeof data !== "object" || typeof data.enabled !== "boolean") throw new HostError("bad_request", "请检查自动接单设置。");
-  if (data.startBranch !== undefined && (typeof data.startBranch !== "string" || !data.startBranch.trim() || data.startBranch.startsWith("amo/review/") || /\s/u.test(data.startBranch))) {
-    throw new HostError("bad_request", "自动接单的起始分支无效。");
-  }
-  return { autoIntake: {
-    enabled: data.enabled,
-    ...(data.startBranch ? { startBranch: data.startBranch } : {}),
-    ...(data.allowCardBranch === true ? { allowCardBranch: true } : {}),
-    projectIds: words(data.projectIds, BOT_AUTO_INTAKE_LIMITS.projects, "项目", GORILLA_PROJECT_ID_PATTERN),
-    keywords: words(data.keywords, BOT_AUTO_INTAKE_LIMITS.keywords, "关键词"),
-    requesters: words(data.requesters, BOT_AUTO_INTAKE_LIMITS.requesters, "提单人"),
   } };
 }
 

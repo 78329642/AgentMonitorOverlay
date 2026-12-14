@@ -427,7 +427,9 @@ test("Bot reception settings show and save message and Plane intake independentl
   await capacity.fill("3");
   await capacity.press("Enter");
   await expect.poll(async () => (await studio!.api<StudioBot[]>("GET", "/api/bots")).find((row) => row.id === bot.id)?.preferences?.planeConcurrency).toBe(3);
-  await expect(settings.getByRole("switch", { name: "自动接单", exact: true })).toBeVisible();
+  const center = settings.getByRole("button", { name: "配置自动接单", exact: true });
+  await expect(center).toBeVisible();
+  await expect(settings.getByRole("switch", { name: "自动接单", exact: true })).toHaveCount(0);
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
   await screenshot(app, "studio", "bots-reception-light", page);
 
@@ -463,7 +465,7 @@ test("Bot reception settings show and save message and Plane intake independentl
   await expect(reception).toBeInViewport({ ratio: 1 });
   await expect(messages).toBeInViewport({ ratio: 1 });
   await expect(intake).toBeInViewport({ ratio: 1 });
-  await expect(settings.getByRole("switch", { name: "自动接单", exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(center).toBeInViewport({ ratio: 1 });
   await screenshot(app, "studio", "bots-reception-narrow", page);
 
   await intake.uncheck();

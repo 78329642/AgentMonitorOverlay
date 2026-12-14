@@ -3,6 +3,7 @@ import type { GorillaChatStatus, GorillaRobotStatus, ModelProfile, Session, Work
 import { IconAgent, IconPlan } from "../../chat/icons.js";
 import type { HostLink } from "../../host/client.js";
 import { BoardSettings } from "./BoardSettings.js";
+import { IntakeSettings } from "./IntakeSettings.js";
 import { ChatSettings, chatStateLabel } from "./ChatSettings.js";
 import type { GorillaSettingsTarget } from "./navigation.js";
 import "./platform-settings.css";
@@ -17,6 +18,7 @@ export function GorillaPlatformSettings({ link, teamTasksEnabled, target, onConn
   currentSession?: Session;
 }) {
   const [section, setSection] = useState(target?.section ?? "board");
+  const [boardPage, setBoardPage] = useState<NonNullable<GorillaSettingsTarget["boardPage"]>>(target?.pendingCard ? "connection" : target?.boardPage ?? "connection");
   const [board, setBoard] = useState<GorillaRobotStatus>();
   const [chat, setChat] = useState<GorillaChatStatus>();
 
@@ -32,11 +34,22 @@ export function GorillaPlatformSettings({ link, teamTasksEnabled, target, onConn
         </button>
       </nav>
       <div className="gorilla-platform-detail">
-        <div hidden={section !== "board"}>
-          <BoardSettings link={link} enabled={teamTasksEnabled} pendingCard={target?.pendingCard} onConnected={onConnected} onStatus={setBoard} />
+        <div hidden={section !== "board"} role="region" aria-label="团队任务设置">
+          <nav className="gorilla-chat-tabs gorilla-board-tabs" aria-label="团队任务功能">
+            <button type="button" aria-pressed={boardPage === "connection"} onClick={() => setBoardPage("connection")}>看板与连接</button>
+            <button type="button" aria-pressed={boardPage === "rules"} onClick={() => setBoardPage("rules")}>自动接单规则</button>
+            <button type="button" aria-pressed={boardPage === "dispatch"} onClick={() => setBoardPage("dispatch")}>智能分配</button>
+          </nav>
+          <div hidden={boardPage !== "connection"}>
+            <BoardSettings link={link} enabled={teamTasksEnabled} pendingCard={target?.pendingCard} onConnected={onConnected} onStatus={setBoard} />
+          </div>
+          <div hidden={boardPage === "connection"}>
+            <IntakeSettings active={section === "board" && boardPage !== "connection"} smart={boardPage === "dispatch"} link={link} board={board}
+              teamTasksEnabled={teamTasksEnabled} initialBotId={target?.section === "board" ? target.botId : undefined} workspaces={workspaces} />
+          </div>
         </div>
         <div hidden={section !== "chat"}>
-          <ChatSettings link={link} initialBotId={target?.botId} profiles={profiles} workspaces={workspaces} currentSession={currentSession} onStatus={setChat} />
+          <ChatSettings link={link} initialBotId={target?.section === "chat" ? target.botId : undefined} profiles={profiles} workspaces={workspaces} currentSession={currentSession} onStatus={setChat} />
         </div>
       </div>
     </div>

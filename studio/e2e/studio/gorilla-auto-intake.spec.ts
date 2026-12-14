@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import type { PlaneBotJob, StudioBot } from "@amo-studio/protocol";
+import type { IntakeCenterView, PlaneBotJob } from "@amo-studio/protocol";
 import { capture, createBot, project } from "../support/bot-lead-local.js";
 import { launchStudio, type Studio } from "../support/studio.js";
 import { gorillaWorkOrders } from "../support/gorilla-work-orders.js";
 
-test("a Bot's auto-intake rules take the matching Gorilla card assigned to the robot", async ({}, info) => {
+test("Studio intake center applies only saved rules and retains them when paused", async ({}, info) => {
   test.setTimeout(120_000);
   const fixture = await gorillaWorkOrders([{ id: "cd_workordertwo", number: "DEMO-20", title: "修复侧栏搜索结果跳动" }]);
   let studio: Studio | undefined;
@@ -21,6 +21,7 @@ test("a Bot's auto-intake rules take the matching Gorilla card assigned to the r
     expect(original).not.toBe(base);
     const bot = await createBot(own, workspace, "自动接单助手");
     await own.api("PUT", "/api/settings", { teamTasksEnabled: true });
+    await own.api("POST", "/api/team-board/gorilla/connect", { key: fixture.token });
 
     await page.getByRole("button", { name: "Bot 选项", exact: true }).click();
     await page.getByRole("menuitem", { name: "打开 Bots 工作台" }).click();
@@ -29,39 +30,40 @@ test("a Bot's auto-intake rules take the matching Gorilla card assigned to the r
     await settings.getByRole("group", { name: "Bot 列表" }).getByRole("button", { name: bot.name, exact: true }).click();
     const tabs = settings.getByRole("navigation", { name: "Bot 设置分区" });
     await tabs.getByRole("button", { name: "接收与接单", exact: true }).click();
-    const auto = settings.getByRole("switch", { name: "自动接单", exact: true });
-    await expect(auto).toBeEnabled();
+    await settings.getByRole("button", { name: "配置自动接单" }).click();
+    const platform = page.getByRole("navigation", { name: "猩球办公平台功能" });
+    await expect(platform.getByRole("button")).toHaveCount(2);
+    await expect(platform.getByRole("button", { name: /团队任务/ })).toHaveAttribute("aria-pressed", "true");
+    const team = page.getByRole("region", { name: "团队任务设置" });
+    const pages = team.getByRole("navigation", { name: "团队任务功能" });
+    await expect(pages.getByRole("button", { name: "自动接单规则" })).toHaveAttribute("aria-pressed", "true");
+    const center = team.getByRole("region", { name: "自动接单设置" });
+    const auto = center.getByRole("switch", { name: "自动接单", exact: true });
     await expect(auto).not.toBeChecked();
-    // Turned on before the robot key is connected, so nothing is taken while the empty rules are shown.
-    await expect(auto).toHaveAccessibleDescription(/连接猩球机器人钥匙/);
     await auto.check();
-    const rules = settings.getByRole("group", { name: "自动接单条件" });
+    const rules = center.getByRole("group", { name: "自动接单条件" });
+    await expect(rules.getByRole("combobox", { name: "接单主控" })).toHaveValue(bot.id);
+    await rules.getByRole("switch", { name: "启用此主控的规则" }).check();
     await expect(rules.getByRole("note")).toContainText("三项都没填");
-    await rules.getByRole("note").scrollIntoViewIfNeeded();
-    await capture(own, info, "bots-auto-intake-unlimited");
-    // The keyword is saved before the key is connected, so no round ever sees rules that would take both cards.
+    const saved = async () => (await own.api<IntakeCenterView>("GET", "/api/team-board/intake-center")).settings;
+    expect((await saved()).enabled).toBe(false);
+    await capture(own, info, "studio-intake-rules");
     const keywords = rules.getByRole("textbox", { name: "标题关键词" });
     await keywords.fill("发布，  说明");
-    await keywords.press("Enter");
     await expect(rules.getByRole("note")).toBeHidden();
-    const saved = async () => (await own.api<StudioBot[]>("GET", "/api/bots")).find(({ id }) => id === bot.id)?.preferences?.autoIntake;
-    await expect.poll(saved).toEqual({ enabled: true, projectIds: [], keywords: ["发布", "说明"], requesters: [] });
-
+    await pages.getByRole("button", { name: "看板与连接" }).click();
+    await expect(team.getByText("工程验收机器人", { exact: true })).toBeVisible();
+    await pages.getByRole("button", { name: "自动接单规则" }).click();
+    await expect(keywords).toHaveValue("发布，  说明");
+    await expect(auto).toBeChecked();
     const branch = rules.getByRole("combobox", { name: "起始分支" });
     await branch.selectOption("release/demo");
-    await expect.poll(async () => (await saved())?.startBranch).toBe("release/demo");
     await rules.getByRole("switch", { name: "允许工单说明指定分支" }).check();
-    await expect.poll(async () => (await saved())?.allowCardBranch).toBe(true);
-    await own.api("POST", "/api/team-board/gorilla/connect", { key: fixture.token });
-    // Reopening the tab reads the robot and its projects again.
-    await tabs.getByRole("button", { name: "概览", exact: true }).click();
-    await tabs.getByRole("button", { name: "接收与接单", exact: true }).click();
     await rules.getByRole("checkbox", { name: "验证项目" }).check();
-    await expect.poll(saved).toEqual({ enabled: true, projectIds: ["pj_workorders"], keywords: ["发布", "说明"], requesters: [], startBranch: "release/demo", allowCardBranch: true });
+    await center.getByRole("button", { name: "保存接单设置" }).click();
+    await expect.poll(async () => (await saved()).rules).toEqual([{ botId: bot.id, conditions: { enabled: true, projectIds: ["pj_workorders"], keywords: ["发布", "说明"], requesters: [], startBranch: "release/demo", allowCardBranch: true } }]);
     await expect(branch).toHaveValue("release/demo");
     await expect(keywords).toHaveValue("发布，说明");
-    await rules.getByRole("textbox", { name: "提单人" }).scrollIntoViewIfNeeded();
-    await capture(own, info, "bots-auto-intake");
 
     // The rule change pokes the shared poller, so the card is taken without waiting for the next 25-second tick.
     const job = (itemId: string) => own.api<PlaneBotJob | null>("GET", `/api/team-board/gorilla/cards/${itemId}/bot`);
@@ -69,17 +71,41 @@ test("a Bot's auto-intake rules take the matching Gorilla card assigned to the r
     const taken = (await job(fixture.itemId))!;
     expect(taken.workspaceId).toBe(workspace.id);
     expect(taken.startBranch).toBe("release/demo");
-    await expect(rules.getByRole("status")).toContainText("最近检查", { timeout: 12000 });
+    await expect(center.getByRole("status")).toContainText("最近检查", { timeout: 12000 });
     await expect.poll(async () => (await job(fixture.itemId))?.baseCommit).toBe(base);
     expect(git("rev-parse", "HEAD")).toBe(original);
     await branch.evaluate((element) => element.scrollIntoView({ block: "center" }));
     await expect(branch).toBeInViewport({ ratio: 1 });
     await expect(rules.getByRole("switch", { name: "允许工单说明指定分支" })).toBeInViewport({ ratio: 1 });
     expect(await rules.evaluate((element) => [element, ...element.querySelectorAll("label, small, select")].filter((node) => node.scrollWidth > node.clientWidth + 1 && node.clientWidth).map((node) => node.textContent))).toEqual([]);
-    await capture(own, info, "bots-auto-intake-branch");
+    await capture(own, info, "studio-intake-branch");
     expect(taken.manualIntake).toBe(true);
     expect(await job("cd_workordertwo")).toBeNull();
     await expect.poll(() => fixture.starts).toEqual(["todo"]);
+    await auto.click();
+    await expect(auto).not.toBeChecked();
+    await expect.poll(async () => (await saved()).enabled).toBe(false);
+    await pages.getByRole("button", { name: "智能分配" }).click();
+    const smart = center.getByRole("switch", { name: "智能分配", exact: true });
+    await expect(smart).not.toBeChecked();
+    await smart.check();
+    await center.getByRole("combobox", { name: "调度机器人" }).selectOption(bot.id);
+    await center.getByRole("checkbox", { name: "验证项目" }).check();
+    await center.getByRole("checkbox", { name: /自动接单助手/ }).check();
+    await center.getByRole("textbox", { name: "提单人" }).fill("工单发起人");
+    await center.getByRole("button", { name: "保存接单设置" }).click();
+    await expect.poll(async () => (await saved()).dispatch).toEqual({ enabled: true, dispatcherBotId: bot.id, projectIds: ["pj_workorders"], requesters: ["工单发起人"], candidateBotIds: [bot.id] });
+    await expect(auto).not.toBeChecked();
+    expect((await saved()).rules[0]?.conditions.startBranch).toBe("release/demo");
+    await expect.poll(() => fixture.starts).toEqual(["todo"]);
+    await capture(own, info, "studio-intake-dispatch");
+    await page.setViewportSize({ width: 375, height: 900 });
+    for (const name of ["智能分配", "自动接单规则"]) {
+      await pages.getByRole("button", { name, exact: true }).click();
+      await expect.poll(() => team.evaluate((panel) => panel.scrollWidth <= panel.clientWidth + 1)).toBe(true);
+    }
+    await expect(branch).toHaveValue("release/demo");
+    await capture(own, info, "studio-intake-narrow");
   } finally {
     await studio?.close();
     await fixture.close();

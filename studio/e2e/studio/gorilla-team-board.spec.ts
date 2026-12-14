@@ -70,6 +70,10 @@ test("猩球平台页集中显示团队任务开关、看板钥匙与聊天配�
     const settings = page.getByRole("dialog", { name: "设置", exact: true });
     const dialog = settings.locator("[aria-label='团队任务设置']");
     const nav = settings.getByRole("navigation", { name: "猩球办公平台功能" });
+    await expect(nav.getByRole("button")).toHaveCount(2);
+    await expect(dialog.getByRole("button", { name: "看板与连接" })).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByRole("button", { name: "自动接单规则" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "智能分配" })).toBeVisible();
     const chatTab = nav.getByRole("button", { name: /机器人聊天/ });
     await expect(chatTab).toBeVisible();
     await expect.poll(async () => (await nav.boundingBox())!.x < (await dialog.boundingBox())!.x).toBe(true);
@@ -106,10 +110,12 @@ test("猩球平台页集中显示团队任务开关、看板钥匙与聊天配�
     const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
     for (const width of [375, 768, 1024]) {
       await page.setViewportSize({ width, height: viewport.height });
+      if (width === 375) await screenshot(app, "studio", "gorilla-team-settings-narrow", page);
       await expect.poll(() => dialog.evaluate((panel) => {
         const bounds = panel.getBoundingClientRect();
-        return bounds.left >= 0 && bounds.right <= innerWidth && [...panel.children].every((part) => part.scrollWidth <= part.clientWidth + 1);
-      })).toBe(true);
+        return { left: Math.min(0, bounds.left), right: Math.max(0, bounds.right - innerWidth),
+          overflow: [...panel.children].filter((part) => part.scrollWidth > part.clientWidth + 1).map((part) => [part.className, part.clientWidth, part.scrollWidth]) };
+      }), { message: `团队任务设置宽度 ${width}px` }).toEqual({ left: 0, right: 0, overflow: [] });
     }
     await page.setViewportSize(viewport);
 

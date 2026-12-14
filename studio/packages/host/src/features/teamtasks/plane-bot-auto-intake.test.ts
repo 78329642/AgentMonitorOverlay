@@ -1,15 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
-import { DEFAULT_BOT_PREFERENCES, type BotAutoIntake, type ModelProfile } from "@amo-studio/protocol";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { DEFAULT_BOT_PREFERENCES, gorillaBoardSource, type BotAutoIntake, type ModelProfile } from "@amo-studio/protocol";
 import { removeTempDir, startFakeAppServer } from "@amo-studio/testkit";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
 import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
 import { HostService } from "../../service.js";
 import { Store } from "../../store/store.js";
 import { GORILLA_BOARD_CREDENTIAL } from "../gorilla/board.js";
+import * as recommendation from "./intake-recommend.js";
 import { AUTO_INTAKE_RECHECK_MS, autoIntakeMatches, intakeBranch } from "./plane-bot-auto-intake.js";
 
 const rules = (change: Partial<BotAutoIntake>): BotAutoIntake => ({ enabled: true, projectIds: [], keywords: [], requesters: [], ...change });
@@ -34,7 +35,7 @@ it("matches a card only when every configured rule holds", () => {
   expect(autoIntakeMatches(rules({ projectIds: ["pj_one"], keywords: ["说明"], requesters: ["别人"] }), card)).toBe(false);
 });
 
-it("takes matching Gorilla cards once, in Bot creation order, and rereads a skipped card only after the recheck window", async () => {
+async function setup() {
   const root = mkdtempSync(join(tmpdir(), "amo-studio-test-auto-intake-"));
   const repoDir = join(root, "repo");
   const store = new Store(join(root, "studio.db"));
@@ -74,78 +75,7 @@ it("takes matching Gorilla cards once, in Bot creation order, and rereads a skip
       comments: [],
     });
   });
-  try {
-    execFileSync("cmd", ["/c", "mkdir", repoDir], { windowsHide: true });
-    const git = (...args: string[]) => execFileSync("git", ["-C", repoDir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args], { windowsHide: true, stdio: "ignore" });
-    git("init", "-q");
-    writeFileSync(join(repoDir, "README.md"), "fixture\n", "utf8");
-    git("add", "README.md");
-    git("commit", "-qm", "initial");
-    git("branch", "release/demo");
-    servers.fakes.set("local", await startFakeAppServer({ script: (ctx) => ctx.agentMessage("已查看。") }));
-    host.config.updateSettings({ teamTasksEnabled: true });
-    await host.teamTasks.gorilla.connect("gbk_test_gorilla_auto_intake_0123456789");
-    const workspace = store.addWorkspace({ name: "AutoRepo", path: repoDir });
-    const intake = vi.spyOn(host.teamTasks.planeBots, "intake");
-    const auto = host.teamTasks.planeAutoIntake;
-    // Rounds are run by hand below; the poke a rule change sends is only counted.
-    const poke = vi.spyOn(host.teamTasks.poller, "poke").mockResolvedValue();
-
-    // Without enabled rules the pass reads nothing from Gorilla.
-    const save = (name: string, autoIntake?: BotAutoIntake, workspaceId: string | null = workspace.id) => host.bots.save({ name, purpose: "接单", memory: "", workspaceId, profileId: "local", enabled: true,
-      preferences: { ...DEFAULT_BOT_PREFERENCES, ...(autoIntake ? { autoIntake } : {}) } });
-    save("没有规则");
-    calls.length = 0;
-    await auto.check();
-    expect(calls).toEqual([]);
-    expect(poke).not.toHaveBeenCalled();
-
-    // Saved rules are cleaned; a Bot without a project of its own never takes cards.
-    expect(() => save("坏规则", rules({ projectIds: ["not-a-project"] }))).toThrow(/项目格式无效/);
-    save("无项目", rules({}), null);
-    const second = save("后建的 Bot", rules({ requesters: ["策划同学"] }));
-    const firstRules = rules({ requesters: ["策划同学"], allowCardBranch: true, startBranch: "missing" });
-    const first = save("先建的 Bot", firstRules);
-    expect(first.preferences?.autoIntake).toEqual(firstRules);
-    // Creation order decides, not the name: the older Bot "后建的 Bot" now only takes release notes.
-    host.bots.save({ changes: { preferences: { ...second.preferences!, autoIntake: rules({ keywords: [" 发布 ", "发布"] }) } }, expectedFiles: {} }, second.id);
-    expect(host.bots.list().find((bot) => bot.id === second.id)?.preferences?.autoIntake?.keywords).toEqual(["发布"]);
-    expect(poke).toHaveBeenCalled();
-
-    const now = Date.now();
-    calls.length = 0;
-    await auto.check(now);
-    // One card per round, so the shared poller's other passes do not wait behind several Bot starts.
-    expect(intake.mock.calls.map(([itemId, input]) => [itemId, input.botId, input.workspaceId])).toEqual([["cd_releasenote", second.id, workspace.id]]);
-    await auto.check(now + 500);
-    expect(intake.mock.calls.map(([itemId, input]) => [itemId, input.botId, input.workspaceId]),
-      JSON.stringify({ first: auto.status(first.id), second: auto.status(second.id), calls })).toEqual([
-      ["cd_releasenote", second.id, workspace.id],
-      ["cd_buttonfix", first.id, workspace.id],
-    ]);
-    // A card already in progress is never read; the unmatched one is read once.
-    expect(intake.mock.calls[1]?.[1].startBranch).toBe("release/demo");
-    expect(auto.status(first.id)?.message).toContain("已接单 #3");
-    expect(calls.filter((call) => call.startsWith("GET tasks/cd_alreadydoing"))).toEqual([]);
-    expect(calls.filter((call) => call === "GET tasks/cd_searchjump")).toHaveLength(1);
-    // The project list is cached instead of being fetched every round.
-    expect(calls.filter((call) => call === "GET projects")).toHaveLength(1);
-
-    // Later rounds (and a restarted Host, since jobs are rows) neither retake cards nor reread the skipped one early,
-    // even if the taken cards were moved back to 待办 on Gorilla.
-    for (const card of cards) if (card.id === "cd_releasenote" || card.id === "cd_buttonfix") card.role = "todo";
-    calls.length = 0;
-    await auto.check(now + 1000);
-    expect(intake).toHaveBeenCalledTimes(2);
-    expect(calls.filter((call) => /^GET tasks\/cd_/u.test(call))).toEqual([]);
-    await auto.check(now + AUTO_INTAKE_RECHECK_MS + 1000);
-    expect(intake).toHaveBeenCalledTimes(2);
-    expect(calls.filter((call) => /^GET tasks\/cd_/u.test(call))).toEqual(["GET tasks/cd_searchjump"]);
-    const missing = save("未找到分支", rules({ startBranch: "missing" }));
-    await auto.check(now + AUTO_INTAKE_RECHECK_MS + 2000);
-    expect(auto.status(missing.id)?.message).toMatch(/#2 未接单.*missing.*不存在/);
-    expect(calls).not.toContain("POST tasks/cd_searchjump/claim");
-  } finally {
+  onTestFinished(async () => {
     host.teamTasks.planeBots.stopRecoveryRetries();
     await host.teamTasks.planeBots.stopWorktreeReclamation();
     host.removeAllListeners("event");
@@ -155,5 +85,206 @@ it("takes matching Gorilla cards once, in Bot creation order, and rereads a skip
     fetchSpy.mockRestore();
     store.close();
     removeTempDir(root);
+  });
+  mkdirSync(repoDir);
+  const git = (...args: string[]) => execFileSync("git", ["-C", repoDir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args], { windowsHide: true, stdio: "ignore" });
+  git("init", "-q");
+  writeFileSync(join(repoDir, "README.md"), "fixture\n", "utf8");
+  git("add", "README.md");
+  git("commit", "-qm", "initial");
+  git("branch", "release/demo");
+  servers.fakes.set("local", await startFakeAppServer({ script: (ctx) => {
+    if (ctx.userText.startsWith('{"title":')) {
+      const { candidates } = JSON.parse(ctx.userText) as { candidates: { id: string }[] };
+      return ctx.agentMessage(JSON.stringify({ leadBotId: candidates[0]?.id ?? null }));
+    }
+    return ctx.agentMessage("已查看。");
+  } }));
+  host.config.updateSettings({ teamTasksEnabled: true });
+  await host.teamTasks.gorilla.connect("gbk_test_gorilla_auto_intake_0123456789");
+  const workspace = store.addWorkspace({ name: "AutoRepo", path: repoDir });
+  const intake = vi.spyOn(host.teamTasks.planeBots, "intake");
+  const auto = host.teamTasks.planeAutoIntake;
+  // Rounds are run by hand below; the poke a rule change sends is only counted.
+  const poke = vi.spyOn(host.teamTasks.poller, "poke").mockResolvedValue();
+  const save = (name: string, autoIntake?: BotAutoIntake, workspaceId: string | null = workspace.id) => host.bots.save({ name, purpose: "接单", memory: "", workspaceId, profileId: "local", enabled: true,
+    preferences: { ...DEFAULT_BOT_PREFERENCES, ...(autoIntake ? { autoIntake } : {}) } });
+  return { host, store, runtime, projectId, robot, cards, calls, workspace, intake, auto, poke, save };
+}
+
+it("takes matching Gorilla cards once, in Bot creation order, and rereads a skipped card only after the recheck window", async () => {
+  const { host, cards, calls, workspace, intake, auto, poke, save } = await setup();
+  // Without enabled rules the pass reads nothing from Gorilla.
+  save("没有规则");
+  calls.length = 0;
+  await auto.check();
+  expect(calls).toEqual([]);
+  expect(poke).not.toHaveBeenCalled();
+
+  // Saved rules are cleaned; a Bot without a project of its own never takes cards.
+  expect(() => save("坏规则", rules({ projectIds: ["not-a-project"] }))).toThrow(/项目格式无效/);
+  save("无项目", rules({}), null);
+  const second = save("后建的 Bot", rules({ requesters: ["策划同学"] }));
+  const firstRules = rules({ requesters: ["策划同学"], allowCardBranch: true, startBranch: "missing" });
+  const first = save("先建的 Bot", firstRules);
+  expect(first.preferences?.autoIntake).toEqual(firstRules);
+  // Creation order decides, not the name: the older Bot "后建的 Bot" now only takes release notes.
+  host.bots.save({ changes: { preferences: { ...second.preferences!, autoIntake: rules({ keywords: [" 发布 ", "发布"] }) } }, expectedFiles: {} }, second.id);
+  expect(host.bots.list().find((bot) => bot.id === second.id)?.preferences?.autoIntake?.keywords).toEqual(["发布"]);
+  expect(poke).toHaveBeenCalled();
+
+  const now = Date.now();
+  calls.length = 0;
+  await auto.check(now);
+  // One card per round, so the shared poller's other passes do not wait behind several Bot starts.
+  expect(intake.mock.calls.map(([itemId, input]) => [itemId, input.botId, input.workspaceId])).toEqual([["cd_releasenote", second.id, workspace.id]]);
+  await auto.check(now + 500);
+  expect(intake.mock.calls.map(([itemId, input]) => [itemId, input.botId, input.workspaceId])).toEqual([
+    ["cd_releasenote", second.id, workspace.id],
+    ["cd_buttonfix", first.id, workspace.id],
+  ]);
+  // A card already in progress is never read; the unmatched one is read once.
+  expect(intake.mock.calls[1]?.[1].startBranch).toBe("release/demo");
+  expect(auto.status(first.id)?.message).toContain("已接单 #3");
+  expect(calls.filter((call) => call.startsWith("GET tasks/cd_alreadydoing"))).toEqual([]);
+  expect(calls.filter((call) => call === "GET tasks/cd_searchjump")).toHaveLength(1);
+  // The project list is cached instead of being fetched every round.
+  expect(calls.filter((call) => call === "GET projects")).toHaveLength(1);
+
+  // Later rounds (and a restarted Host, since jobs are rows) neither retake cards nor reread the skipped one early,
+  // even if the taken cards were moved back to 待办 on Gorilla.
+  for (const card of cards) if (card.id === "cd_releasenote" || card.id === "cd_buttonfix") card.role = "todo";
+  calls.length = 0;
+  await auto.check(now + 1000);
+  expect(intake).toHaveBeenCalledTimes(2);
+  expect(calls.filter((call) => /^GET tasks\/cd_/u.test(call))).toEqual([]);
+  await auto.check(now + AUTO_INTAKE_RECHECK_MS + 1000);
+  expect(intake).toHaveBeenCalledTimes(2);
+  expect(calls.filter((call) => /^GET tasks\/cd_/u.test(call))).toEqual(["GET tasks/cd_searchjump"]);
+  const missing = save("未找到分支", rules({ startBranch: "missing" }));
+  await auto.check(now + AUTO_INTAKE_RECHECK_MS + 2000);
+  expect(auto.status(missing.id)?.message).toMatch(/#2 未接单.*missing.*不存在/);
+  expect(calls).not.toContain("POST tasks/cd_searchjump/claim");
+});
+
+it("adopts the previous order, pauses all automatic work, and never reimports old Bot rules after a center save", async () => {
+  const { calls, auto, save, intake } = await setup();
+  const old = save("旧规则", rules({ keywords: ["发布"], allowCardBranch: true, startBranch: "release/demo" }));
+  const first = auto.view();
+  expect(first.settings).toMatchObject({ enabled: true, rules: [{ botId: old.id, conditions: old.preferences?.autoIntake }], dispatch: { enabled: false } });
+  const paused = auto.save({ revision: first.revision, settings: { ...first.settings, enabled: false } });
+  expect(paused.settings.rules).toEqual(first.settings.rules);
+  expect(() => auto.save(first)).toThrow(/已变化/);
+  save("后来的 Bot", rules({}));
+  calls.length = 0;
+  await auto.check();
+  expect(calls).toEqual([]);
+  const latest = auto.view();
+  expect(latest.settings).toEqual(paused.settings);
+  auto.save({ revision: latest.revision, settings: { ...latest.settings, enabled: true } });
+  await auto.check();
+  await auto.check();
+  expect(intake).toHaveBeenCalledTimes(1);
+  expect(intake.mock.calls[0]?.[1]).toMatchObject({ botId: old.id, startBranch: "release/demo" });
+});
+
+it("keeps intake off when saved center data cannot be read, even if a legacy Bot still has a catch-all rule", async () => {
+  const { auto, save, store, calls } = await setup();
+  save("旧规则", rules({}));
+  store.setKv("team-board:intake-center", "{");
+  const view = auto.view();
+  expect(view.warning).toContain("已暂停");
+  expect(view.settings.enabled).toBe(false);
+  expect(view.settings.rules).toEqual([]);
+  calls.length = 0;
+  await auto.check();
+  expect(calls).toEqual([]);
+  expect(auto.save(view).warning).toBeUndefined();
+});
+
+async function smartSetup() {
+  const fixture = await setup();
+  const { save, auto, projectId, runtime } = fixture;
+  const dispatcher = save("调度", undefined, null);
+  const lead = save("修复", rules({ keywords: ["发布"], allowCardBranch: true }));
+  const fallback = save("搜索");
+  const dispatch = { enabled: true, dispatcherBotId: dispatcher.id, projectIds: [projectId], requesters: ["其他同事"], candidateBotIds: [fallback.id] };
+  const current = auto.view();
+  const settings = { ...current.settings, dispatch };
+  const reply = vi.spyOn(runtime, "replyOnly");
+  return { ...fixture, dispatcher, lead, fallback, settings, current, reply };
+}
+
+it("runs rules before the isolated dispatcher and limits the fallback by project, reviewer and candidate", async () => {
+  const { current, settings, auto, lead, fallback, intake, reply, calls, workspace } = await smartSetup();
+  const update = (change: Partial<typeof settings.dispatch>) => auto.save({
+    revision: current.revision, settings: { ...settings, dispatch: { ...settings.dispatch, ...change } },
+  });
+  expect(() => update({ projectIds: [] })).toThrow(/指定/);
+  expect(() => update({ projectIds: ["bad"] })).toThrow(/项目格式/);
+  expect(() => update({ dispatcherBotId: "deleted" })).toThrow(/重新选择/);
+  expect(() => update({ candidateBotIds: [] })).toThrow(/指定/);
+  expect(() => update({ candidateBotIds: ["unknown"] })).toThrow(/重新选择/);
+  update({ requesters: [] });
+  await auto.check();
+  expect(intake.mock.calls[0]?.[1]).toMatchObject({ botId: lead.id, startBranch: "release/demo" });
+  expect(reply).not.toHaveBeenCalled();
+  auto.save({ revision: auto.view().revision, settings: { ...settings, dispatch: { ...settings.dispatch, projectIds: ["pj_unlisted"] } } });
+  await auto.check();
+  expect(reply).not.toHaveBeenCalled();
+  auto.save({ revision: auto.view().revision, settings });
+  await auto.check();
+  await vi.waitFor(() => expect(auto.status(fallback.id)?.message).toContain("智能分配"), { timeout: 10000 });
+  expect(JSON.parse(reply.mock.calls[0]![0].text)).toEqual({ title: "修复搜索跳动", candidates: [{ id: fallback.id, name: fallback.name, purpose: "接单" }] });
+  expect(intake.mock.calls[1]?.[1]).toMatchObject({ botId: fallback.id, startBranch: undefined, workspaceId: workspace.id });
+  await auto.check();
+  expect(reply).toHaveBeenCalledTimes(1);
+  expect(intake).toHaveBeenCalledTimes(2);
+  expect(calls.filter((call) => call.endsWith("/claim"))).toEqual(["POST tasks/cd_releasenote/claim", "POST tasks/cd_searchjump/claim"]);
+});
+
+it.each(["pause", "edit", "manual", "changed card", "disable bot", "stop"])("drops an outstanding recommendation after %s", async (scenario) => {
+  const { current, settings, auto, fallback, lead, host, cards, calls, intake, robot, workspace, projectId, store } = await smartSetup();
+  const saved = auto.save({ revision: current.revision, settings: { ...settings, rules: [] } });
+  let resolve!: (lead: string) => void;
+  const pending = new Promise<string>((done) => { resolve = done; });
+  const recommend = vi.spyOn(recommendation, "recommendLead").mockReturnValue(pending);
+  onTestFinished(() => { recommend.mockRestore(); });
+  await auto.check();
+  await auto.check();
+  expect(recommend).toHaveBeenCalledTimes(1);
+  expect(recommend.mock.calls[0]?.[3]).toBe(cards[1]!.title);
+  if (scenario === "pause") {
+    auto.save({ revision: saved.revision, settings: { ...saved.settings, enabled: false } });
+    expect(recommend.mock.calls[0]?.[4]?.aborted).toBe(true);
+    auto.save({ revision: auto.view().revision, settings: saved.settings });
   }
+  if (scenario === "edit") auto.save({ revision: saved.revision, settings: { ...saved.settings, dispatch: { ...settings.dispatch, requesters: ["其他人"] } } });
+  if (scenario === "disable bot") host.bots.save({ changes: { enabled: false }, expectedFiles: {} }, fallback.id);
+  if (scenario === "manual") await host.teamTasks.planeBots.intake(cards[1]!.id, { source: gorillaBoardSource(projectId), viewerId: robot.id, workspaceId: workspace.id, botId: lead.id });
+  if (scenario === "changed card") cards[1]!.requester = "别人";
+  if (scenario === "stop") host.teamTasks.poller.stop();
+  resolve(fallback.id);
+  await pending;
+  if (scenario === "manual") expect(auto.view().lastCheck?.message).toContain("已接走");
+  if (scenario === "changed card") await vi.waitFor(() => expect(auto.status(fallback.id)?.message).toContain("已变更"), { timeout: 5000 });
+  else expect(intake).toHaveBeenCalledTimes(scenario === "manual" ? 1 : 0);
+  expect(store.db.prepare("SELECT bot_id FROM plane_bot_jobs").all()).toEqual(scenario === "manual" ? [{ bot_id: lead.id }] : []);
+  expect(calls.filter((call) => call.endsWith("/claim"))).toHaveLength(scenario === "manual" ? 1 : 0);
+});
+
+it("rechecks the master switch after git and the final remote read, before persisting any job", async () => {
+  const { auto, host, save, store, calls } = await setup();
+  save("主控", rules({}));
+  const { revision, settings } = auto.view();
+  const read = host.teamTasks.gorilla.readCardForRobot.bind(host.teamTasks.gorilla);
+  const spy = vi.spyOn(host.teamTasks.gorilla, "readCardForRobot").mockImplementation(async (...args) => {
+    const result = await read(...args);
+    if (spy.mock.calls.length === 2) auto.save({ revision, settings: { ...settings, enabled: false } });
+    return result;
+  });
+  await auto.check();
+  expect(spy).toHaveBeenCalledTimes(2);
+  expect(store.db.prepare("SELECT * FROM plane_bot_jobs").all()).toEqual([]);
+  expect(calls.some((call) => call.endsWith("/claim"))).toBe(false);
 });

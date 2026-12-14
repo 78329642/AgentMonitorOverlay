@@ -1,5 +1,5 @@
 import type { DecisionRequest, FileDiff, Session, SessionItem, Task } from "./entities.js";
-import type { BotRequest } from "./bots.js";
+import type { BotAutoIntake, BotRequest } from "./bots.js";
 import type { BotLeadTopicTarget } from "./bot-leads.js";
 import type { TaskWorktreeEvidence } from "./worktree-integrations.js";
 import type { TaskAcceptanceCheck } from "./task-workflow.js";
@@ -166,6 +166,26 @@ export interface GorillaRobotStatus {
   error: string;
 }
 
+export interface IntakeCenter {
+  enabled: boolean;
+  rules: { botId: string; conditions: BotAutoIntake }[];
+  dispatch: {
+    enabled: boolean;
+    dispatcherBotId: string;
+    projectIds: string[];
+    requesters: string[];
+    candidateBotIds: string[];
+  };
+}
+
+export interface IntakeCenterView {
+  revision: string;
+  settings: IntakeCenter;
+  warning?: string;
+  bots: { id: string; name: string; workspaceId: string | null; blocked?: string; canDispatch: boolean }[];
+  lastCheck: { checkedAt: number; message?: string; eventAt?: number } | null;
+}
+
 export interface GorillaCardSelection {
   projectId: string;
   itemId: string;
@@ -194,6 +214,8 @@ export interface TeamBoardHostRoutes {
   "POST /api/team-board/gorilla/cards/:id/bot": { req: PlaneBotIntake; res: PlaneBotJob };
   "POST /api/team-board/gorilla/cards/:id/bot/approve": { req: PlaneBotApproval; res: PlaneBotJob };
   "POST /api/team-board/gorilla/cards/:id/bot/decline": { req: PlaneBotDecision; res: PlaneBotJob };
+  "GET /api/team-board/intake-center": { req: void; res: IntakeCenterView };
+  "PUT /api/team-board/intake-center": { req: Pick<IntakeCenterView, "revision" | "settings">; res: IntakeCenterView };
   "GET /api/team-board/bots/:id/auto-intake": { req: void; res: { checkedAt: number; message?: string; eventAt?: number } | null };
   "GET /api/team-board/bots/:id/jobs": { req: void; res: PlaneBotJob[] };
   "GET /api/team-board/bots/:id/jobs/:jobId": { req: void; res: PlaneBotJob | null };

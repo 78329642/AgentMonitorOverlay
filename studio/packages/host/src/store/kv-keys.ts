@@ -125,6 +125,7 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "plane-bot.shared-tree:", scope: "task", owner: "store/plane-bot.ts", what: "工单批准时给总主控建一棵执行树，主控和下级执行卡都在其中" },
   { key: "plane-bot.self-test:", scope: "task", owner: "store/plane-bot.ts", what: "隔离自测任务所属的 猩球工单任务，用于隔离工具权限和回传证据" },
   { key: "team-board:gorilla-robot", scope: "global", owner: "features/gorilla/board.ts", what: "猩球办公已连接机器人的缓存身份，与本机凭据钥匙摘要绑定" },
+  { key: "team-board:intake-center", scope: "global", owner: "features/teamtasks/intake-center.ts", what: "Studio 自动接单总开关、规则和智能分配范围" },
   { key: "gorilla.chat.config", scope: "global", owner: "features/gorilla/service.ts", what: "猩球聊天机器人身份、权限与启动配置，连接凭据另存" },
   { key: "gorilla.chat.receipt:", scope: "global", owner: "features/gorilla/service.ts", what: "猩球聊天消息与回复记录，用于去重和恢复发送" },
   // 远程

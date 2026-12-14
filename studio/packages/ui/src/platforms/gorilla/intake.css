@@ -1,0 +1,18 @@
+.intake-center { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.intake-form, .intake-options { margin: 0; padding: 0; min-width: 0; border: 0; }
+.intake-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.intake-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; cursor: pointer; font-weight: 600; }
+.intake-row > span { min-width: 0; }
+.intake-header strong { font-size: 15px; }
+.intake-row small, .intake-options small { color: var(--text-dim); font-size: var(--fs-sm); font-weight: 400; line-height: 1.5; }
+.intake-row small { display: block; margin-top: 4px; }
+.intake-status { background: var(--settings-well); padding: 8px 10px; border-radius: 6px; }
+.intake-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-weight: 600; }
+.intake-field .field { font-weight: 400; width: 100%; min-width: 0; text-overflow: ellipsis; }
+.intake-options { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.intake-options legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.intake-options legend small { margin-left: 6px; }
+.intake-options label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.intake-options input { margin: 0; }
+.intake-warning { margin: 0; padding: 8px 10px; border: 1px solid var(--attention-border); border-radius: 8px; background: var(--attention-bg); color: var(--attention); }
+.intake-center .gorilla-save { position: static; margin-top: 0; padding: 10px 0 0; }
