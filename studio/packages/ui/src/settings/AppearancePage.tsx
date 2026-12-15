@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import type { ModelProfile } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
+import { PET_SKINS } from "../focus/petSkin.js";
 import { BOT_STATUS_PRESETS, BOT_STATUS_STYLES } from "../bots/botStatusVisual.js";
 import {
   activeSkin, applySkin, BUILTIN_SKINS, DEFAULT_SKIN_ID, deleteCustomSkin, isBuiltinSkin, newSkinId, normalizeSkin, saveCustomSkin, setActiveSkin,
@@ -119,6 +120,12 @@ function ColorsTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
           <ColorCell label="文字选中" value={status.selection} onChange={(v) => setStatus("selection", v)} />
         </div>
       </Row>
+      <Row title="代码 Diff 增删配色" hint="同时影响聊天里的改动对比、文件预览和 Git Review。">
+        <div className="skin-kv-grid">
+          <ColorCell label="新增行" value={draft.diffColors.add} onChange={(v) => edit("diffColors", { ...draft.diffColors, add: v })} />
+          <ColorCell label="删除行" value={draft.diffColors.del} onChange={(v) => edit("diffColors", { ...draft.diffColors, del: v })} />
+        </div>
+      </Row>
     </>
   );
 }
@@ -155,6 +162,8 @@ function SurfaceTab({ draft, edit, wallpaper, onStatus }: { draft: SkinConfig; e
   const opacityId = useId();
   const blurId = useId();
   const scrimId = useId();
+  const glowId = useId();
+  const focusOpId = useId();
   return (
     <>
       <Row title="背景材质" hint={draft.surfaceBg !== "solid" ? "光晕、点阵和壁纸画在工作台最底层，面板会变成半透明让它透出来。" : undefined}>
@@ -171,11 +180,25 @@ function SurfaceTab({ draft, edit, wallpaper, onStatus }: { draft: SkinConfig; e
           <Range id={scrimId} value={draft.bgScrim} min={0} max={85} onChange={(v) => edit("bgScrim", v)} />
         </Row>
       )}
+      <Row title="泛光强度" htmlFor={glowId} aside={<output>{draft.glowIntensity}%</output>} hint="控制背景品牌光晕、主按钮与聚焦元素的氛围泛光强度；拉到 0% 关闭泛光。">
+        <Range id={glowId} value={draft.glowIntensity} min={0} max={100} step={5} onChange={(v) => edit("glowIntensity", v)} />
+      </Row>
       <Row title="面板层次" hint={draft.panelStyle === "glass" && draft.surfaceBg === "solid" ? "毛玻璃要配合光晕、点阵或壁纸才看得出来。" : undefined}>
         <Seg label="面板层次" value={draft.panelStyle} options={[["flat", "扁平"], ["elevated", "轻投影"], ["glass", "微妙毛玻璃"]]} onChange={(v) => edit("panelStyle", v)} />
       </Row>
       <Row title="边框清晰度">
         <Seg label="边框清晰度" value={draft.borderLevel} options={[["subtle", "极隐"], ["standard", "标准"], ["crisp", "清晰"]]} onChange={(v) => edit("borderLevel", v)} />
+      </Row>
+      <Row title="画布纹理与连线">
+        <Seg label="画布纹理" value={draft.canvasPattern} options={[["dots", "点阵"], ["grid", "细网格"], ["plain", "纯净"]]} onChange={(v) => edit("canvasPattern", v)} />
+        <Seg label="画布连线" value={draft.canvasEdge} options={[["solid", "柔和实线"], ["dashed", "虚线"], ["glow", "霓虹发光"]]} onChange={(v) => edit("canvasEdge", v)} />
+      </Row>
+      <Row title="Focus 悬浮窗质感" htmlFor={focusOpId} aside={<output>{draft.focusOpacity}%</output>}>
+        <Range id={focusOpId} value={draft.focusOpacity} min={65} max={100} step={5} onChange={(v) => edit("focusOpacity", v)} />
+        <label className="skin-switch-row">
+          <span>给 Focus 浮窗加一圈品牌色微光边框</span>
+          <input type="checkbox" className="settings-switch" checked={draft.focusGlow} onChange={(e) => edit("focusGlow", e.target.checked)} />
+        </label>
       </Row>
     </>
   );
@@ -234,6 +257,12 @@ function ReadingTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
       </Row>
       <Row title="代码块风格">
         <Seg label="代码块风格" value={draft.codeStyle} options={[["blended", "柔和融底"], ["card", "独立深底"], ["bordered", "清晰边框"]]} onChange={(v) => edit("codeStyle", v)} />
+      </Row>
+      <Row title="底部输入框风格">
+        <Seg label="底部输入框风格" value={draft.composerStyle} options={[["floating", "悬浮轻影"], ["flat", "贴底柔和"], ["accent", "品牌描边"]]} onChange={(v) => edit("composerStyle", v)} />
+      </Row>
+      <Row title="思考与工具调用行">
+        <Seg label="思考与工具调用行" value={draft.processStyle} options={[["minimal", "极简行"], ["card", "柔和卡片"], ["rail", "左侧竖线"]]} onChange={(v) => edit("processStyle", v)} />
       </Row>
     </>
   );
@@ -340,6 +369,14 @@ function ShapeTab({ draft, edit, cssPaused }: { draft: SkinConfig; edit: Edit; c
       </Row>
       <Row title="过渡动效">
         <Seg label="过渡动效" value={draft.motion} options={[["smooth", "柔和过渡"], ["snappy", "利落无延迟"]]} onChange={(v) => edit("motion", v)} />
+      </Row>
+      <Row title="侧栏选中态与滚动条">
+        <Seg label="侧栏选中态" value={draft.navActiveStyle} options={[["fill", "整块高亮"], ["bar", "左侧竖条"], ["outline", "极简边框"]]} onChange={(v) => edit("navActiveStyle", v)} />
+        <Seg label="滚动条样式" value={draft.scrollbarStyle} options={[["thin", "标准细条"], ["accent", "品牌微亮"], ["hidden", "极简隐藏"]]} onChange={(v) => edit("scrollbarStyle", v)} />
+      </Row>
+      <Row title="Focus 桌宠与工作状态小人" hint="保存并应用皮肤时同步切换本机桌宠与状态小人动画。">
+        <Seg label="桌宠形象" value={draft.petSkin} options={Object.entries(PET_SKINS).map(([k, v]) => [k as SkinConfig["petSkin"], v.replace(/（.*）/, "")] as const)} onChange={(v) => edit("petSkin", v)} />
+        <Seg label="工作状态小人" value={draft.runnerMotion} options={[["system", "小人：跟随系统"], ["on", "小人：始终播放"]]} onChange={(v) => edit("runnerMotion", v)} />
       </Row>
       <Row
         title="附加 CSS"
@@ -462,6 +499,7 @@ function AiSkinPanel({ link, profiles, draft, onApplied, onClose }: {
           light: { ...baseSeed.overrides.light, ...((res.skin.overrides as Record<string, unknown> | undefined)?.light as object | undefined) },
         },
         statusColors: { ...baseSeed.statusColors, ...(res.skin.statusColors as object | undefined) },
+        diffColors: { ...baseSeed.diffColors, ...(res.skin.diffColors as object | undefined) },
         botStatus: {
           ...baseSeed.botStatus,
           ...(res.skin.botStatus as object | undefined),

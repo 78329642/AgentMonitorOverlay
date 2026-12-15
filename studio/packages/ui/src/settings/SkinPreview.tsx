@@ -35,7 +35,8 @@ function backgroundLayer(skin: SkinConfig, mode: SkinMode, wallpaper?: string): 
   const dark = mode === "dark";
   const p = deriveSkin(skin, mode);
   if (skin.surfaceBg === "glow") {
-    return { layer: { background: `radial-gradient(circle at 18% 12%, ${rgba(skin.brand, dark ? 0.28 : 0.16)}, transparent 55%), radial-gradient(circle at 88% 85%, ${rgba(p.link, dark ? 0.22 : 0.12)}, transparent 50%)` }, scrim: {} };
+    const k = Math.max(0.05, skin.glowIntensity / 100);
+    return { layer: { background: `radial-gradient(circle at 18% 12%, ${rgba(skin.brand, +(dark ? 0.46 * k : 0.24 * k).toFixed(2))}, transparent 56%), radial-gradient(circle at 88% 85%, ${rgba(p.link, +(dark ? 0.36 * k : 0.18 * k).toFixed(2))}, transparent 52%)` }, scrim: {} };
   }
   if (skin.surfaceBg === "dots") {
     return { layer: { backgroundImage: `radial-gradient(${rgba(p.accent, dark ? 0.24 : 0.22)} 1px, transparent 1px)`, backgroundSize: "14px 14px" }, scrim: {} };
@@ -66,6 +67,7 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
     "--m-line-strong": p.lineStrong, "--m-selected": p.selected, "--m-bubble": bubble, "--m-bubble-border": p.bubbleBorder,
     "--m-code-bg": p.codeBg, "--m-code-ink": p.codeInk, "--m-code-border": p.codeBorder, "--m-selection": p.selection,
     "--m-shadow": skin.panelStyle === "elevated" ? `0 4px 12px ${p.shadow}` : "none",
+    "--m-glow": skin.glowIntensity > 0 ? `0 0 ${Math.round(8 + (skin.glowIntensity / 100) * 18)}px ${rgba(skin.brand, +(0.14 + (skin.glowIntensity / 100) * 0.36).toFixed(2))}` : "none",
     "--m-blur": skin.panelStyle === "glass" && skin.surfaceBg !== "solid" ? "blur(10px)" : "none",
     "--m-radius": `${skin.radius}px`,
     "--m-gap": skin.density === "compact" ? "6px" : skin.density === "comfortable" ? "13px" : "9px",
@@ -89,13 +91,13 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
         <span className="skin-metric" data-warn={linkRatio < 4.5 || undefined}>链接 {linkRatio.toFixed(1)}:1 {grade(linkRatio, 7)}</span>
         <span className="skin-metric" data-warn={textRatio < 4.5 || undefined}>正文 {textRatio.toFixed(1)}:1 {grade(textRatio, 7)}</span>
       </div>
-      <div className="skin-mock" style={style} aria-hidden="true">
+      <div className="skin-mock" style={style} data-nav-active={skin.navActiveStyle} data-composer={skin.composerStyle} data-process={skin.processStyle} data-canvas-pattern={skin.canvasPattern} data-canvas-edge={skin.canvasEdge} aria-hidden="true">
         <div className="skin-mock-layer" style={bg.layer} />
         <div className="skin-mock-layer" style={bg.scrim} />
         <div className="skin-mock-inner">
           <div className="skin-mock-top">
             <span className="skin-mock-brand"><span className="skin-mock-logo">A</span>AMO Studio</span>
-            <span className="skin-mock-cta">＋ 新任务</span>
+            <span className="skin-mock-cta" style={{ boxShadow: "var(--m-glow)" }}>＋ 新任务</span>
           </div>
           <div className="skin-mock-body" data-side={side}>
             {side === "rail" ? (
@@ -192,11 +194,16 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
             )}
             <div className="skin-mock-chat">
               <div className="skin-mock-user">窗口和显示组件是在哪绑定的？</div>
+              <div className="skin-mock-process">已读取 skin.ts · 3 处变量同步</div>
               <div className="skin-mock-reply">
                 参考文档 <span className="skin-mock-link">Doc/ai/WindowPatterns.md</span>，里面说明了 <span className="skin-mock-code">SettingsDialog</span> 与主题变量的绑定方式。
                 <pre className="skin-mock-pre">applySkin(activeSkin()); // 主窗口与 Focus 一起换</pre>
+                <div className="skin-mock-diff">
+                  <span style={{ color: skin.diffColors.add, background: `color-mix(in srgb, ${skin.diffColors.add} 16%, transparent)` }}>+ applySkin(starlight);</span>
+                  <span style={{ color: skin.diffColors.del, background: `color-mix(in srgb, ${skin.diffColors.del} 16%, transparent)` }}>- legacyTheme();</span>
+                </div>
               </div>
-              <div className="skin-mock-canvas"><span>主控 · 独角鲸</span><span>→</span><span>执行 · 锤头鲨</span></div>
+              <div className="skin-mock-canvas"><span>主控 · 独角鲸</span><i className="skin-mock-edge" /><span>执行 · 锤头鲨</span></div>
               <div className="skin-mock-composer"><span>继续这段会话…</span><span className="skin-mock-send">↑</span></div>
             </div>
           </div>

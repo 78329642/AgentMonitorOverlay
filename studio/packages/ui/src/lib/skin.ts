@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { setRunnerMotion, type RunnerMotion } from "../board/runnerMotion.js";
+import { writePetSkin, type PetSkin } from "../focus/petSkin.js";
 import { readStored, readStoredJson, writeStored, writeStoredJson } from "./stored.js";
 
 // 自定义外观（皮肤，2026-12-10 用户定，方案 plans/done/studio-custom-skin.md，原型 plans/done/studio-appearance-prototype.html）。
@@ -21,6 +23,12 @@ export type SkinMode = "dark" | "light";
 export type SkinBotStatusStyle = "ring" | "badge" | "split" | "bar" | "dock" | "dots" | "pill";
 export type SkinBotWorkingAnim = "spin" | "pulse" | "none";
 export type SkinBotExpandedMulti = "chips" | "dots" | "preview";
+export type SkinCanvasPattern = "dots" | "grid" | "plain";
+export type SkinCanvasEdge = "solid" | "dashed" | "glow";
+export type SkinComposerStyle = "floating" | "flat" | "accent";
+export type SkinProcessStyle = "minimal" | "card" | "rail";
+export type SkinNavActiveStyle = "fill" | "bar" | "outline";
+export type SkinScrollbarStyle = "thin" | "hidden" | "accent";
 
 export interface SkinBotStatusColors {
   help: string;
@@ -66,6 +74,7 @@ export interface SkinConfig {
   base: SkinBaseTone;
   overrides: Record<SkinMode, SkinSurfaceOverrides>;
   statusColors: { running: string; attention: string; completed: string; selection: string };
+  diffColors: { add: string; del: string };
   // 背景与层次
   surfaceBg: SkinSurfaceBg;
   /** 本地壁纸在 IndexedDB 里的 id（skinWallpaper.ts）；JSON 里不放图片本身。 */
@@ -73,8 +82,14 @@ export interface SkinConfig {
   bgOpacity: number; // 0..100
   bgBlur: number; // 0..24 px
   bgScrim: number; // 0..85 %
+  /** 全局氛围泛光强度（0..100 %）：控制品牌光晕与高亮元素微光。 */
+  glowIntensity: number;
   panelStyle: SkinPanelStyle;
   borderLevel: SkinBorderLevel;
+  canvasPattern: SkinCanvasPattern;
+  canvasEdge: SkinCanvasEdge;
+  focusOpacity: number; // 65..100 %
+  focusGlow: boolean;
   // 阅读与对话
   linkMode: "brand" | "custom";
   linkColor: string;
@@ -87,9 +102,15 @@ export interface SkinConfig {
   contrast: "standard" | "high";
   bubble: SkinBubbleStyle;
   codeStyle: SkinCodeStyle;
+  composerStyle: SkinComposerStyle;
+  processStyle: SkinProcessStyle;
   // 机器人状态（折叠态 + 展开态自由定制）
   botStatus: SkinBotStatusConfig;
-  // 形态与进阶
+  // 形态与进阶（含侧栏、滚动条、桌宠与状态小人）
+  navActiveStyle: SkinNavActiveStyle;
+  scrollbarStyle: SkinScrollbarStyle;
+  petSkin: PetSkin;
+  runnerMotion: RunnerMotion;
   radius: number; // 0 / 4 / 7 / 12 / 16
   density: SkinDensity;
   motion: SkinMotion;
@@ -154,12 +175,18 @@ const SHAPE: Omit<SkinConfig, "id" | "name" | "brand" | "base"> = {
   mode: "dark",
   overrides: { dark: { enabled: false }, light: { enabled: false } },
   statusColors: { running: "#34d399", attention: "#f59e0b", completed: "#a78bfa", selection: "#374999" },
+  diffColors: { add: "#34d399", del: "#f87171" },
   surfaceBg: "solid",
   bgOpacity: 45,
   bgBlur: 8,
   bgScrim: 48,
+  glowIntensity: 35,
   panelStyle: "flat",
   borderLevel: "standard",
+  canvasPattern: "dots",
+  canvasEdge: "solid",
+  focusOpacity: 96,
+  focusGlow: false,
   linkMode: "custom",
   linkColor: "#22b8cf",
   linkBrightness: 42,
@@ -170,7 +197,13 @@ const SHAPE: Omit<SkinConfig, "id" | "name" | "brand" | "base"> = {
   contrast: "standard",
   bubble: "tinted",
   codeStyle: "blended",
+  composerStyle: "floating",
+  processStyle: "minimal",
   botStatus: DEFAULT_BOT_STATUS,
+  navActiveStyle: "fill",
+  scrollbarStyle: "thin",
+  petSkin: "robot",
+  runnerMotion: "system",
   radius: 7,
   density: "standard",
   motion: "smooth",
@@ -183,6 +216,7 @@ function preset(patch: Partial<SkinConfig> & Pick<SkinConfig, "id" | "name" | "b
     ...structuredClone(SHAPE),
     ...patch,
     statusColors: { ...SHAPE.statusColors, ...patch.statusColors },
+    diffColors: { ...SHAPE.diffColors, ...patch.diffColors },
     botStatus: {
       ...structuredClone(DEFAULT_BOT_STATUS),
       ...patch.botStatus,
@@ -201,13 +235,22 @@ export const BUILTIN_SKINS: readonly SkinConfig[] = [
     brand: "#5b7cfa",
     base: "black",
     surfaceBg: "glow",
+    glowIntensity: 65,
     panelStyle: "glass",
     borderLevel: "standard",
+    canvasPattern: "dots",
+    canvasEdge: "glow",
+    focusOpacity: 90,
+    focusGlow: true,
     linkMode: "custom",
     linkColor: "#38bdf8",
     linkBrightness: 56,
     bubble: "gradient",
     codeStyle: "card",
+    composerStyle: "accent",
+    processStyle: "rail",
+    navActiveStyle: "bar",
+    scrollbarStyle: "accent",
     radius: 10,
     botStatus: { ...DEFAULT_BOT_STATUS, thickness: 2.4, glow: 35, spinSeconds: 4 },
   }),
@@ -463,7 +506,12 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
     ["--border", ld("line")],
     ["--border-strong", ld("lineStrong")],
     ["--divider", ld("line")],
+    ["--group-bg", `light-dark(${rgba(l.panel, 0.78)}, ${rgba(d.panel, 0.82)})`],
+    ["--group-bar", ld("chip")],
     ["--group-border", ld("lineStrong")],
+    ["--edge", ld("muted")],
+    ["--muted-dot", ld("faint")],
+    ["--shadow", ld("shadow")],
     ["--text", ld("ink")],
     ["--text-dim", ld("muted")],
     ["--text-faint", ld("faint")],
@@ -478,9 +526,23 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
     ["--attention-bg", ld("attentionBg")],
     ["--attention-border", ld("attentionBorder")],
     ["--completed-text", ld("completed")],
+    ["--error", `light-dark(${ensureContrast(skin.diffColors.del, l.panel, 4.5)}, ${ensureContrast(skin.diffColors.del, d.panel, 4.5)})`],
+    ["--error-text", `light-dark(${ensureContrast(skin.diffColors.del, l.panel, 4.5)}, ${ensureContrast(skin.diffColors.del, d.panel, 4.5)})`],
+    ["--error-bg", `light-dark(${mix(l.panel, skin.diffColors.del, 0.14)}, ${mix(d.panel, skin.diffColors.del, 0.16)})`],
+    ["--error-border", `light-dark(${mix(l.panel, skin.diffColors.del, 0.36)}, ${mix(d.panel, skin.diffColors.del, 0.42)})`],
+    ["--chat-error", `light-dark(${ensureContrast(skin.diffColors.del, l.chatHex, 4.5)}, ${ensureContrast(skin.diffColors.del, d.chatHex, 4.5)})`],
+    ["--chat-cmd", ld("link")],
     ["--selection", ld("selection")],
     ["--canvas-bg", ld("canvas")],
     ["--canvas-dot", ld("canvasDot")],
+    ["--nebula-bg", ld("canvas")],
+    ["--nebula-dot", ld("canvasDot")],
+    ["--nebula-card-bg", ld("panel")],
+    ["--nebula-card-hover", ld("raised")],
+    ["--chat-diff-add-mark", `light-dark(${ensureContrast(skin.diffColors.add, l.chatHex, 4.5)}, ${ensureContrast(skin.diffColors.add, d.chatHex, 4.5)})`],
+    ["--chat-diff-add-bg", `light-dark(${mix(l.chatHex, skin.diffColors.add, 0.16)}, ${mix(d.chatHex, skin.diffColors.add, 0.18)})`],
+    ["--chat-diff-del-mark", `light-dark(${ensureContrast(skin.diffColors.del, l.chatHex, 4.5)}, ${ensureContrast(skin.diffColors.del, d.chatHex, 4.5)})`],
+    ["--chat-diff-del-bg", `light-dark(${mix(l.chatHex, skin.diffColors.del, 0.16)}, ${mix(d.chatHex, skin.diffColors.del, 0.2)})`],
     ["--chat-bubble", ld("bubble")],
     ["--chat-label", ld("ink")],
     ["--chat-dim", ld("muted")],
@@ -521,6 +583,35 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
   out.push(`:root[data-skin] .thread-inner { font-size: ${skin.chatFontSize}px; line-height: ${skin.chatLineHeight}; }`);
   if (skin.panelStyle === "elevated") out.push(`:root[data-skin] :is(.card, .canvas-card, .composer-card) { box-shadow: 0 5px 16px ${ld("shadow")}; }`);
   if (skin.panelStyle === "glass" && skin.surfaceBg !== "solid") out.push(`:root[data-skin] :is(.card, .canvas-card, .composer-card, .topbar, .thread-head) { backdrop-filter: blur(10px); }`);
+  // 全局泛光强度（0..100 %）：控制高亮按钮、聚焦输入框与发光边框的氛围微光。
+  if (skin.glowIntensity > 0) {
+    const g = skin.glowIntensity / 100;
+    const blur = Math.round(8 + g * 18);
+    const alphaPct = Math.round(12 + g * 34);
+    out.push(`:root[data-skin] .btn-primary { box-shadow: 0 0 ${blur}px color-mix(in srgb, ${ld("accent")} ${alphaPct}%, transparent); }`);
+    out.push(`:root[data-skin] .composer-card:focus-within { box-shadow: 0 0 ${Math.round(blur * 1.1)}px color-mix(in srgb, ${ld("accent")} ${Math.round(alphaPct * 0.7)}%, transparent); }`);
+  }
+  // 画布纹理 & 连线风格
+  if (skin.canvasPattern === "plain") out.push(`:root[data-skin] .canvas-stage { background-image: none; }`);
+  else if (skin.canvasPattern === "grid") out.push(`:root[data-skin] .canvas-stage { background-image: linear-gradient(to right, ${ld("line")} 1px, transparent 1px), linear-gradient(to bottom, ${ld("line")} 1px, transparent 1px); background-size: 24px 24px; }`);
+  if (skin.canvasEdge === "dashed") out.push(`:root[data-skin] .canvas-edge { stroke-dasharray: 5 4; }`);
+  else if (skin.canvasEdge === "glow") out.push(`:root[data-skin] .canvas-edge { stroke: ${ld("accent")}; filter: drop-shadow(0 0 4px ${ld("accent")}); }`);
+  // 对话输入框 & 思考/工具卡
+  if (skin.composerStyle === "flat") out.push(`:root[data-skin] .composer-card { box-shadow: none; background: ${ld("raised")}; }`);
+  else if (skin.composerStyle === "accent") out.push(`:root[data-skin] .composer-card { border-color: color-mix(in srgb, ${ld("accent")} 48%, ${ld("lineStrong")}); box-shadow: 0 6px 20px color-mix(in srgb, ${ld("accent")} 14%, transparent); }`);
+  if (skin.processStyle === "card") out.push(`:root[data-skin] .pr-row { padding: 5px 8px; border-radius: var(--r-m); background: ${ld("raised")}; border: 1px solid ${ld("line")}; }`);
+  else if (skin.processStyle === "rail") out.push(`:root[data-skin] .pr-row { padding-inline-start: 8px; border-inline-start: 2px solid color-mix(in srgb, ${ld("accent")} 48%, ${ld("line")}); }`);
+  // Focus 悬浮窗质感
+  if (skin.focusOpacity < 100) out.push(`:root[data-skin] .focus-panel { background: color-mix(in srgb, ${ld("panel")} ${skin.focusOpacity}%, transparent); backdrop-filter: blur(12px); }`);
+  if (skin.focusGlow) out.push(`:root[data-skin] .focus-panel { border-color: color-mix(in srgb, ${ld("accent")} 52%, ${ld("lineStrong")}); box-shadow: 0 10px 30px color-mix(in srgb, ${ld("accent")} 22%, rgba(0, 0, 0, 0.45)); }`);
+  // 侧栏选中态、任务状态点、Bots 工作台状态徽章 & 滚动条
+  out.push(`:root[data-skin] .nav-task-dot { background: var(--running); } :root[data-skin] .nav-task-dot[data-status="review"] { background: var(--attention); }`);
+  out.push(`:root[data-skin] :is(.bot-nav-status, .bot-wb-badge)[data-state="review"] { color: ${skin.botStatus.colors.review}; background: color-mix(in srgb, ${skin.botStatus.colors.review} 16%, transparent); }`);
+  out.push(`:root[data-skin] :is(.bot-nav-status, .bot-wb-badge)[data-state="archivable"] { color: ${skin.botStatus.colors.archivable}; background: color-mix(in srgb, ${skin.botStatus.colors.archivable} 16%, transparent); }`);
+  if (skin.navActiveStyle === "bar") out.push(`:root[data-skin] .nav-row[aria-current="true"] { border-inline-start: 2.5px solid var(--primary); }`);
+  else if (skin.navActiveStyle === "outline") out.push(`:root[data-skin] .nav-row[aria-current="true"] { background: transparent; border: 1px solid color-mix(in srgb, var(--primary) 55%, var(--border)); }`);
+  if (skin.scrollbarStyle === "hidden") out.push(`:root[data-skin] * { scrollbar-width: none; }`);
+  else if (skin.scrollbarStyle === "accent") out.push(`:root[data-skin] * { scrollbar-color: color-mix(in srgb, var(--primary) 45%, var(--border-strong)) transparent; }`);
   out.push(...surfaceCss(skin, d, l, wallpaperUrl));
   if (skin.motion === "snappy") out.push(`:root[data-skin] *, :root[data-skin] *::before, :root[data-skin] *::after { transition-duration: 0s !important; animation-duration: 0s !important; }`);
   return out.join("\n");
@@ -532,7 +623,8 @@ function surfaceCss(skin: SkinConfig, d: SkinPalette, l: SkinPalette, wallpaperU
   const pos = "content: \"\"; position: fixed; inset: 0; z-index: -1; pointer-events: none;";
   const out = [":root[data-skin] body.studio-workbench { isolation: isolate; background-color: light-dark(" + SKIN_BASES[skin.base].light.bg + ", " + SKIN_BASES[skin.base].dark.bg + "); }"];
   if (skin.surfaceBg === "glow") {
-    out.push(`${layer} { ${pos} background: radial-gradient(circle at 18% 12%, light-dark(${rgba(skin.brand, 0.16)}, ${rgba(skin.brand, 0.28)}), transparent 55%), radial-gradient(circle at 88% 85%, light-dark(${rgba(l.link, 0.12)}, ${rgba(d.link, 0.22)}), transparent 50%); }`);
+    const k = Math.max(0.05, skin.glowIntensity / 100);
+    out.push(`${layer} { ${pos} background: radial-gradient(circle at 18% 12%, light-dark(${rgba(skin.brand, +(0.24 * k).toFixed(2))}, ${rgba(skin.brand, +(0.46 * k).toFixed(2))}), transparent 56%), radial-gradient(circle at 88% 85%, light-dark(${rgba(l.link, +(0.18 * k).toFixed(2))}, ${rgba(d.link, +(0.36 * k).toFixed(2))}), transparent 52%); }`);
   } else if (skin.surfaceBg === "dots") {
     out.push(`${layer} { ${pos} background-image: radial-gradient(light-dark(${rgba(l.accent, 0.22)}, ${rgba(d.accent, 0.24)}) 1px, transparent 1px); background-size: 14px 14px; }`);
   } else if (skin.surfaceBg === "image" && wallpaperUrl && /^(blob:|data:image\/)/.test(wallpaperUrl)) {
@@ -599,6 +691,7 @@ export function normalizeSkin(raw: unknown): SkinConfig | null {
   const brand = normalizeHex(s.brand);
   if (!brand || typeof s.base !== "string" || !(s.base in SKIN_BASES)) return null;
   const st = (s.statusColors && typeof s.statusColors === "object" ? s.statusColors : {}) as Record<string, unknown>;
+  const df = (s.diffColors && typeof s.diffColors === "object" ? s.diffColors : {}) as Record<string, unknown>;
   const ov = (s.overrides && typeof s.overrides === "object" ? s.overrides : {}) as Record<string, unknown>;
   return {
     id: typeof s.id === "string" && s.id ? s.id.slice(0, 64) : newSkinId(),
@@ -613,13 +706,22 @@ export function normalizeSkin(raw: unknown): SkinConfig | null {
       completed: hex(st.completed, SHAPE.statusColors.completed),
       selection: hex(st.selection, SHAPE.statusColors.selection),
     },
+    diffColors: {
+      add: hex(df.add, SHAPE.diffColors.add),
+      del: hex(df.del, SHAPE.diffColors.del),
+    },
     surfaceBg: oneOf(s.surfaceBg, ["solid", "glow", "dots", "image"], "solid"),
     ...(typeof s.bgImageId === "string" && s.bgImageId ? { bgImageId: s.bgImageId } : {}),
     bgOpacity: num(s.bgOpacity, 0, 100, SHAPE.bgOpacity),
     bgBlur: num(s.bgBlur, 0, 24, SHAPE.bgBlur),
     bgScrim: num(s.bgScrim, 0, 85, SHAPE.bgScrim),
+    glowIntensity: num(s.glowIntensity, 0, 100, SHAPE.glowIntensity),
     panelStyle: oneOf(s.panelStyle, ["flat", "elevated", "glass"], "flat"),
     borderLevel: oneOf(s.borderLevel, ["subtle", "standard", "crisp"], "standard"),
+    canvasPattern: oneOf(s.canvasPattern, ["dots", "grid", "plain"], "dots"),
+    canvasEdge: oneOf(s.canvasEdge, ["solid", "dashed", "glow"], "solid"),
+    focusOpacity: num(s.focusOpacity, 65, 100, SHAPE.focusOpacity),
+    focusGlow: s.focusGlow === true,
     linkMode: oneOf(s.linkMode, ["brand", "custom"], "custom"),
     linkColor: hex(s.linkColor, SHAPE.linkColor),
     linkBrightness: num(s.linkBrightness, 0, 100, SHAPE.linkBrightness),
@@ -631,7 +733,13 @@ export function normalizeSkin(raw: unknown): SkinConfig | null {
     contrast: oneOf(s.contrast, ["standard", "high"], "standard"),
     bubble: oneOf(s.bubble, ["tinted", "neutral", "outline", "gradient"], "tinted"),
     codeStyle: oneOf(s.codeStyle, ["blended", "card", "bordered"], "blended"),
+    composerStyle: oneOf(s.composerStyle, ["floating", "flat", "accent"], "floating"),
+    processStyle: oneOf(s.processStyle, ["minimal", "card", "rail"], "minimal"),
     botStatus: normalizeBotStatus(s.botStatus),
+    navActiveStyle: oneOf(s.navActiveStyle, ["fill", "bar", "outline"], "fill"),
+    scrollbarStyle: oneOf(s.scrollbarStyle, ["thin", "hidden", "accent"], "thin"),
+    petSkin: oneOf(s.petSkin, ["robot", "reader", "mascot"], "robot"),
+    runnerMotion: oneOf(s.runnerMotion, ["system", "on"], "system"),
     radius: num(s.radius, 0, 16, SHAPE.radius),
     density: oneOf(s.density, ["compact", "standard", "comfortable"], "standard"),
     motion: oneOf(s.motion, ["smooth", "snappy"], "smooth"),
@@ -674,6 +782,8 @@ export function setActiveSkin(id: string): void {
   writeStored(ACTIVE_KEY, skin.id === DEFAULT_SKIN_ID ? null : skin.id);
   writeStored(skin.mode === "dark" ? LAST_DARK_KEY : LAST_LIGHT_KEY, skin.id);
   writeStored("amo.theme", skin.mode);
+  writePetSkin(skin.petSkin);
+  setRunnerMotion(skin.runnerMotion);
   applySkin(skin);
   notify();
 }
