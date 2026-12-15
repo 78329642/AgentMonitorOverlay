@@ -89,6 +89,9 @@ const focusMouseSet = new WeakMap<Electron.WebContents, boolean>();
 /** 界面大小 one step (Ctrl + = / - / 0), set up with the IPC handlers. */
 let stepUiScaleRef: (dir: 1 | -1 | 0) => void = () => undefined;
 const prefs = new ShellPrefs(dataDir);
+// HDR 显示 (2026-12-15): must be appended before app.whenReady(). Off by default so SDR monitors never wash out.
+const hdrActive = process.env.AMO_STUDIO_HDR === "1" || (process.env.AMO_STUDIO_HDR !== "0" && prefs.hdr());
+if (hdrActive) app.commandLine.appendSwitch("force-color-profile", "scrgb-linear");
 const reviews = setupReviewWindows({ url: () => (host ? (process.env.AMO_STUDIO_DEV_URL ?? `${host.url}/`) : null), preload: join(here, "preload.cjs"), icon: APP_ICON, testMode });
 // The angry robot that flies about the screen when something waited too long (2026-10-15 evening).
 const bot = setupBotFlight({
@@ -484,6 +487,10 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
     contents.on("did-finish-load", () => contents.setZoomFactor(prefs.uiScale()));
   });
   ipcMain.handle("amo:ui-scale-get", () => prefs.uiScale());
+  ipcMain.handle("amo:hdr-get", () => ({ enabled: prefs.hdr(), active: hdrActive }));
+  ipcMain.handle("amo:hdr-set", (_event, on: unknown) => {
+    prefs.setHdr(on === true);
+  });
   ipcMain.handle("amo:ui-scale-set", (_event, scale: unknown) => {
     if (uiScaleOk(scale)) setUiScale(scale);
   });

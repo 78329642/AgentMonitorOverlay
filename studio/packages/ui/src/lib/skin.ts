@@ -18,6 +18,34 @@ export type SkinMonoPreset = "jetbrains" | "cascadia" | "consolas" | "custom";
 export type SkinDensity = "compact" | "standard" | "comfortable";
 export type SkinMotion = "smooth" | "snappy";
 export type SkinMode = "dark" | "light";
+export type SkinBotStatusStyle = "ring" | "badge" | "split" | "bar" | "dock" | "dots" | "pill";
+export type SkinBotWorkingAnim = "spin" | "pulse" | "none";
+export type SkinBotExpandedMulti = "chips" | "dots" | "preview";
+
+export interface SkinBotStatusColors {
+  help: string;
+  review: string;
+  archivable: string;
+  working: string;
+  queued: string;
+  waiting: string;
+  unread: string;
+}
+
+export interface SkinBotStatusConfig {
+  style: SkinBotStatusStyle;
+  thickness: number; // 1.2..3.8 px
+  gap: number; // 0..3.5 px
+  cutDeg: number; // 0..22 deg
+  glow: number; // 0..100 %
+  maxSegments: number; // 3..8
+  spinSeconds: number; // 1.5..10 s
+  workingAnim: SkinBotWorkingAnim;
+  helpPulse: boolean;
+  expandedMulti: SkinBotExpandedMulti;
+  expandedRing: boolean;
+  colors: SkinBotStatusColors;
+}
 
 /** 某个模式下单独改的分区底色；enabled 关掉时保留填过的颜色，只是不用。 */
 export interface SkinSurfaceOverrides {
@@ -31,6 +59,8 @@ export interface SkinSurfaceOverrides {
 export interface SkinConfig {
   id: string;
   name: string;
+  /** 明暗归入皮肤本身（2026-12-15 用户定）：选皮肤即切深浅，不再在「界面 → 主题」重复设置。 */
+  mode: SkinMode;
   // 配色
   brand: string;
   base: SkinBaseTone;
@@ -57,6 +87,8 @@ export interface SkinConfig {
   contrast: "standard" | "high";
   bubble: SkinBubbleStyle;
   codeStyle: SkinCodeStyle;
+  // 机器人状态（折叠态 + 展开态自由定制）
+  botStatus: SkinBotStatusConfig;
   // 形态与进阶
   radius: number; // 0 / 4 / 7 / 12 / 16
   density: SkinDensity;
@@ -93,8 +125,33 @@ export const SKIN_BRAND_PRESETS: [string, string][] = [["靛蓝", "#5b7cfa"], ["
 export const SKIN_LINK_PRESETS: [string, string][] = [["亮青", "#22b8cf"], ["天蓝", "#4dabf7"], ["薄荷", "#38d9a9"], ["暖金", "#f0b44c"], ["淡紫", "#b197fc"]];
 
 export const DEFAULT_SKIN_ID = "default";
+export const DEFAULT_LIGHT_SKIN_ID = "default-light";
+
+export const DEFAULT_BOT_STATUS: SkinBotStatusConfig = {
+  style: "ring",
+  thickness: 2.2,
+  gap: 1.5,
+  cutDeg: 8,
+  glow: 0,
+  maxSegments: 6,
+  spinSeconds: 5,
+  workingAnim: "spin",
+  helpPulse: false,
+  expandedMulti: "chips",
+  expandedRing: true,
+  colors: {
+    help: "#f59e0b",
+    review: "#a78bfa",
+    archivable: "#5eead4",
+    working: "#34d399",
+    queued: "#7dd3fc",
+    waiting: "#94a3b8",
+    unread: "#ff3b30",
+  },
+};
 
 const SHAPE: Omit<SkinConfig, "id" | "name" | "brand" | "base"> = {
+  mode: "dark",
   overrides: { dark: { enabled: false }, light: { enabled: false } },
   statusColors: { running: "#34d399", attention: "#f59e0b", completed: "#a78bfa", selection: "#374999" },
   surfaceBg: "solid",
@@ -113,6 +170,7 @@ const SHAPE: Omit<SkinConfig, "id" | "name" | "brand" | "base"> = {
   contrast: "standard",
   bubble: "tinted",
   codeStyle: "blended",
+  botStatus: DEFAULT_BOT_STATUS,
   radius: 7,
   density: "standard",
   motion: "smooth",
@@ -125,16 +183,39 @@ function preset(patch: Partial<SkinConfig> & Pick<SkinConfig, "id" | "name" | "b
     ...structuredClone(SHAPE),
     ...patch,
     statusColors: { ...SHAPE.statusColors, ...patch.statusColors },
+    botStatus: {
+      ...structuredClone(DEFAULT_BOT_STATUS),
+      ...patch.botStatus,
+      colors: { ...DEFAULT_BOT_STATUS.colors, ...patch.botStatus?.colors },
+    },
     overrides: { dark: { enabled: false, ...patch.overrides?.dark }, light: { enabled: false, ...patch.overrides?.light } },
   };
 }
 
 export const BUILTIN_SKINS: readonly SkinConfig[] = [
-  preset({ id: DEFAULT_SKIN_ID, name: "AMO 默认", brand: "#5b7cfa", base: "black" }),
-  preset({ id: "paper", name: "纸感编辑部", brand: "#3d6cb9", base: "warm", uiFont: "editorial", linkMode: "brand", radius: 4, borderLevel: "crisp" }),
-  preset({ id: "cyan", name: "深海青", brand: "#1aabbc", base: "cool", surfaceBg: "glow", panelStyle: "glass", linkMode: "brand", linkBrightness: 52, bubble: "gradient" }),
-  preset({ id: "forest", name: "森林苔", brand: "#2ea873", base: "forest", surfaceBg: "dots", linkColor: "#38d9a9", linkBrightness: 40, codeStyle: "card" }),
-  preset({ id: "amber", name: "暖琥珀", brand: "#d98a2b", base: "warm", linkColor: "#f0b44c", linkBrightness: 44, contrast: "high", bubble: "neutral", radius: 12, density: "comfortable", panelStyle: "elevated" }),
+  preset({ id: DEFAULT_SKIN_ID, name: "AMO 暗夜", mode: "dark", brand: "#5b7cfa", base: "black" }),
+  preset({
+    id: "starlight",
+    name: "星夜靛蓝",
+    mode: "dark",
+    brand: "#5b7cfa",
+    base: "black",
+    surfaceBg: "glow",
+    panelStyle: "glass",
+    borderLevel: "standard",
+    linkMode: "custom",
+    linkColor: "#38bdf8",
+    linkBrightness: 56,
+    bubble: "gradient",
+    codeStyle: "card",
+    radius: 10,
+    botStatus: { ...DEFAULT_BOT_STATUS, thickness: 2.4, glow: 35, spinSeconds: 4 },
+  }),
+  preset({ id: DEFAULT_LIGHT_SKIN_ID, name: "AMO 浅灰", mode: "light", brand: "#4361ee", base: "black", linkMode: "brand" }),
+  preset({ id: "paper", name: "纸感编辑部", mode: "light", brand: "#3d6cb9", base: "warm", uiFont: "editorial", linkMode: "brand", radius: 4, borderLevel: "crisp" }),
+  preset({ id: "cyan", name: "深海青", mode: "dark", brand: "#1aabbc", base: "cool", surfaceBg: "glow", panelStyle: "glass", linkMode: "brand", linkBrightness: 52, bubble: "gradient" }),
+  preset({ id: "forest", name: "森林苔", mode: "dark", brand: "#2ea873", base: "forest", surfaceBg: "dots", linkColor: "#38d9a9", linkBrightness: 40, codeStyle: "card" }),
+  preset({ id: "amber", name: "暖琥珀", mode: "dark", brand: "#d98a2b", base: "warm", linkColor: "#f0b44c", linkBrightness: 44, contrast: "high", bubble: "neutral", radius: 12, density: "comfortable", panelStyle: "elevated" }),
 ];
 
 export const isBuiltinSkin = (id: string) => BUILTIN_SKINS.some((s) => s.id === id);
@@ -484,6 +565,33 @@ function normalizeOverrides(v: unknown): SkinSurfaceOverrides {
   return out;
 }
 
+function normalizeBotStatus(v: unknown): SkinBotStatusConfig {
+  const b = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const c = (b.colors && typeof b.colors === "object" ? b.colors : {}) as Record<string, unknown>;
+  return {
+    style: oneOf(b.style, ["ring", "badge", "split", "bar", "dock", "dots", "pill"], DEFAULT_BOT_STATUS.style),
+    thickness: num(b.thickness, 1.2, 3.8, DEFAULT_BOT_STATUS.thickness),
+    gap: num(b.gap, 0, 3.5, DEFAULT_BOT_STATUS.gap),
+    cutDeg: num(b.cutDeg, 0, 22, DEFAULT_BOT_STATUS.cutDeg),
+    glow: num(b.glow, 0, 100, DEFAULT_BOT_STATUS.glow),
+    maxSegments: Math.round(num(b.maxSegments, 3, 8, DEFAULT_BOT_STATUS.maxSegments)),
+    spinSeconds: num(b.spinSeconds, 1.5, 10, DEFAULT_BOT_STATUS.spinSeconds),
+    workingAnim: oneOf(b.workingAnim, ["spin", "pulse", "none"], DEFAULT_BOT_STATUS.workingAnim),
+    helpPulse: b.helpPulse === true,
+    expandedMulti: oneOf(b.expandedMulti, ["chips", "dots", "preview"], DEFAULT_BOT_STATUS.expandedMulti),
+    expandedRing: b.expandedRing !== false,
+    colors: {
+      help: hex(c.help, DEFAULT_BOT_STATUS.colors.help),
+      review: hex(c.review, DEFAULT_BOT_STATUS.colors.review),
+      archivable: hex(c.archivable, DEFAULT_BOT_STATUS.colors.archivable),
+      working: hex(c.working, DEFAULT_BOT_STATUS.colors.working),
+      queued: hex(c.queued, DEFAULT_BOT_STATUS.colors.queued),
+      waiting: hex(c.waiting, DEFAULT_BOT_STATUS.colors.waiting),
+      unread: hex(c.unread, DEFAULT_BOT_STATUS.colors.unread),
+    },
+  };
+}
+
 /** 存着的或导入的皮肤 → 完整的 SkinConfig；没有主色或底色基调不认识时返回 null，其余字段缺了或坏了用默认值。 */
 export function normalizeSkin(raw: unknown): SkinConfig | null {
   if (!raw || typeof raw !== "object") return null;
@@ -495,6 +603,7 @@ export function normalizeSkin(raw: unknown): SkinConfig | null {
   return {
     id: typeof s.id === "string" && s.id ? s.id.slice(0, 64) : newSkinId(),
     name: typeof s.name === "string" && s.name.trim() ? s.name.trim().slice(0, 24) : "我的皮肤",
+    mode: oneOf(s.mode, ["dark", "light"], "dark"),
     brand,
     base: s.base as SkinBaseTone,
     overrides: { dark: normalizeOverrides(ov.dark), light: normalizeOverrides(ov.light) },
@@ -522,6 +631,7 @@ export function normalizeSkin(raw: unknown): SkinConfig | null {
     contrast: oneOf(s.contrast, ["standard", "high"], "standard"),
     bubble: oneOf(s.bubble, ["tinted", "neutral", "outline", "gradient"], "tinted"),
     codeStyle: oneOf(s.codeStyle, ["blended", "card", "bordered"], "blended"),
+    botStatus: normalizeBotStatus(s.botStatus),
     radius: num(s.radius, 0, 16, SHAPE.radius),
     density: oneOf(s.density, ["compact", "standard", "comfortable"], "standard"),
     motion: oneOf(s.motion, ["smooth", "snappy"], "smooth"),
@@ -555,10 +665,30 @@ function notify(): void {
   window.dispatchEvent(new Event(LOCAL_EVENT));
 }
 
+const LAST_DARK_KEY = "amo.skin.lastDark";
+const LAST_LIGHT_KEY = "amo.skin.lastLight";
+const PREVIEW_EVENT = "amo:skin-preview";
+
 export function setActiveSkin(id: string): void {
-  writeStored(ACTIVE_KEY, id === DEFAULT_SKIN_ID ? null : id);
-  applySkin();
+  const skin = allSkins().find((s) => s.id === id) ?? BUILTIN_SKINS[0]!;
+  writeStored(ACTIVE_KEY, skin.id === DEFAULT_SKIN_ID ? null : skin.id);
+  writeStored(skin.mode === "dark" ? LAST_DARK_KEY : LAST_LIGHT_KEY, skin.id);
+  writeStored("amo.theme", skin.mode);
+  applySkin(skin);
   notify();
+}
+
+/** Focus 顶栏太阳按钮一键切明暗时，在最近使用的深色皮肤与浅色皮肤之间切换。 */
+export function toggleSkinMode(): void {
+  const cur = activeSkin();
+  const target: SkinMode = cur.mode === "dark" ? "light" : "dark";
+  const remembered = readStored(target === "dark" ? LAST_DARK_KEY : LAST_LIGHT_KEY);
+  const all = allSkins();
+  const next = (remembered ? all.find((s) => s.id === remembered && s.mode === target) : undefined)
+    ?? all.find((s) => s.id === (target === "dark" ? DEFAULT_SKIN_ID : DEFAULT_LIGHT_SKIN_ID))
+    ?? all.find((s) => s.mode === target)
+    ?? BUILTIN_SKINS[0]!;
+  setActiveSkin(next.id);
 }
 
 /** 存一套自己的皮肤（同 id 覆盖）；内置的 id 不收。 */
@@ -623,6 +753,7 @@ function styleEl(id: string): HTMLStyleElement {
 export function applySkin(skin: SkinConfig = activeSkin()): void {
   current = skin;
   const root = document.documentElement;
+  root.dataset.theme = skin.mode;
   const url = wallpaperUrlFor(skin.bgImageId);
   if (skin.surfaceBg === "image" && skin.bgImageId && !url) wallpaperLoader?.(skin.bgImageId);
   const css = compileSkinCss(skin, url);
@@ -631,6 +762,7 @@ export function applySkin(skin: SkinConfig = activeSkin()): void {
   styleEl(STYLE_ID).textContent = css;
   // 附加 CSS 放在自己的 <style> 里，在皮肤变量后面；暂停时整段不写。
   styleEl(CUSTOM_STYLE_ID).textContent = css && skin.customCssEnabled && !customCssPaused() ? skin.customCss : "";
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(PREVIEW_EVENT));
 }
 
 /** 另一个窗口换了皮肤或改了皮肤，这个窗口跟上；再装上暂停附加 CSS 的快捷键。 */
@@ -654,6 +786,22 @@ export function followSkinChanges(onRescue?: (paused: boolean) => void): () => v
     window.removeEventListener("storage", onStorage);
     window.removeEventListener("keydown", onKey, true);
   };
+}
+
+/** 当前窗口正在展示的皮肤（包含编辑器「同步到当前窗口」时的草稿预览），供侧栏机器人状态等组件实时响应。 */
+export function useActiveSkin(): SkinConfig {
+  const read = () => current ?? activeSkin();
+  const [skin, setSkin] = useState(read);
+  useEffect(() => {
+    const follow = () => setSkin(read());
+    window.addEventListener(LOCAL_EVENT, follow);
+    window.addEventListener(PREVIEW_EVENT, follow);
+    return () => {
+      window.removeEventListener(LOCAL_EVENT, follow);
+      window.removeEventListener(PREVIEW_EVENT, follow);
+    };
+  }, []);
+  return skin;
 }
 
 /** 设置里的皮肤列表和当前皮肤，跟着本窗口和别的窗口的改动刷新。 */

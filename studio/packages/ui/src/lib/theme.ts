@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { toggleSkinMode } from "./skin.js";
 import { readStored, writeStored } from "./stored.js";
 
 // UI theme: light (the default: direction A, 纸感编辑部), dark, or following the system. Stored per install (this window profile's localStorage, which the
@@ -25,11 +26,9 @@ export function setThemePref(pref: ThemePref): void {
   window.dispatchEvent(new Event(LOCAL_EVENT));
 }
 
-/** Focus's sun button switches the displayed colour, including while following the system. */
+/** Focus's sun button switches between the last used dark and light skins. */
 export function toggleTheme(): void {
-  const theme = document.documentElement.dataset.theme;
-  const dark = theme === "dark" || (!theme && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  setThemePref(dark ? "light" : "dark");
+  toggleSkinMode();
 }
 
 /** Keep the settings selection in step with choices made in Focus or this window. */

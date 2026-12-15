@@ -101,6 +101,11 @@ declare global {
         set(scale: number): Promise<void>;
         onChange(cb: (scale: number) => void): () => void;
       };
+      /** HDR 显示 (2026-12-15): scRGB linear color profile for Windows HDR displays (Electron). */
+      hdr?: {
+        get(): Promise<{ enabled: boolean; active: boolean }>;
+        set(on: boolean): Promise<void>;
+      };
       /** From Focus: show a task (and session) in the workbench. */
       /** A task (and session); without a task (a topic session) the workbench shows the board; `topicId`: that topic's
        * canvas (画布审阅, 2026-10-27), opening the question `calloutId`. */

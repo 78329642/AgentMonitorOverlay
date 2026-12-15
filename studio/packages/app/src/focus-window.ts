@@ -107,6 +107,8 @@ interface PrefsData {
   main?: { bounds: Rect; maximized: boolean };
   /** 界面大小 (2026-10-15): the zoom of every Studio page. */
   uiScale?: number;
+  /** HDR 显示 (2026-12-15): pass --force-color-profile=scrgb-linear before app.whenReady() on Windows HDR monitors. */
+  hdr?: boolean;
 }
 
 /** Shell preferences that belong to this machine's windows rather than to the Host: Focus on/off and window places. */
@@ -153,6 +155,14 @@ export class ShellPrefs {
 
   setUiScale(scale: number): void {
     this.save({ uiScale: scale });
+  }
+
+  hdr(): boolean {
+    return this.data.hdr === true;
+  }
+
+  setHdr(on: boolean): void {
+    this.save({ hdr: on });
   }
 
   private save(patch: PrefsData): void {

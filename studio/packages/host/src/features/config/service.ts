@@ -4,6 +4,7 @@ import { PLANE_WORKTREE_RETENTION_DAYS, parseRemoteProfileId, AUTO_COMPACT_MAX, 
 import { MAX_ROUTING_GROUPS, ROUTING_PROMPT_MAX, supportsIsolatedReply } from "@amo-studio/protocol";
 import { checkRoutingConfig, enabledRouteBots, readRoutingConfig, routeBot, ROUTING_CONFIG_KEY } from "./routing.js";
 import { generateRoutingGroup } from "./routing-ai.js";
+import { generateSkinConfig } from "./skin-ai.js";
 import { localClaudeHome, localClaudeSignedIn } from "../../runtime/claude/claude-login.js";
 import { readAutoCompact, readAutoCompactProfiles, writeAutoCompact, writeAutoCompactProfiles } from "../../runtime/compact.js";
 import { readShellHelp, SHELL_HELP_KEY } from "../../runtime/agent-env.js";
@@ -96,6 +97,23 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad"> {
       catch { /* Channels whose catalog cannot be read are omitted from the model's choices. */ }
     }));
     return this.wrap(() => generateRoutingGroup({ prompt, target, behaviors: config.behaviors, bots: enabledRouteBots(this.store), profiles: usable, catalogs, generator, replyOnly }));
+  }
+
+  /** Generate a custom appearance skin with one isolated model reply. */
+  async generateSkin(raw: unknown) {
+    const input = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+    const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
+    if (!prompt || prompt.length > 600) throw new HostError("bad_request", "请描述你想要的皮肤风格，最多 600 字。");
+    const mode = input.mode === "refine" ? "refine" : "new";
+    const currentSkin = input.currentSkin && typeof input.currentSkin === "object" ? (input.currentSkin as Record<string, unknown>) : undefined;
+    const profileId = typeof input.profileId === "string" ? input.profileId : undefined;
+    const usable = this.profiles.filter((p) => !p.hidden && !p.unavailable && !parseRemoteProfileId(p.id) && p.runtime !== "remote");
+    const generator = usable.find((p) => supportsIsolatedReply(p.runtime) && (profileId === undefined || p.id === profileId));
+    const replyOnly = this.runtime.replyOnly?.bind(this.runtime);
+    if (!generator || !replyOnly) throw new HostError("bad_request", "请先配置可用的 Codex 或 Claude 渠道，再使用 AI 自动配置皮肤。");
+    let catalog: ProfileChoices | undefined;
+    try { catalog = await this.choices(generator.id); } catch { /* fall back to default model */ }
+    return this.wrap(() => generateSkinConfig({ prompt, mode, currentSkin, generator, catalog, replyOnly }));
   }
 
   /**

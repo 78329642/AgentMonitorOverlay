@@ -29,6 +29,19 @@ import type { ViewPackRoutes } from "./viewpacks.js";
 import type { SessionGoal, SessionGoalState, SessionGoalUpdate } from "./goals.js";
 import type { RoutingConfig, RoutingGenerateInput, RoutingGenerateResult } from "./routing.js";
 
+export interface SkinGenerateInput {
+  prompt: string;
+  mode: "new" | "refine";
+  currentSkin?: Record<string, unknown>;
+  profileId?: Id;
+}
+
+export interface SkinGenerateResult {
+  skin: Record<string, unknown>;
+  summary: string;
+  generatedBy: { profileId: Id; model: string | null };
+}
+
 export const HOST_DEFAULT_PORT = 47900;
 
 /**
@@ -82,6 +95,8 @@ export interface NewSessionInput {
 /** Either file a personal task for later, or start its first session in the selected project. */
 export type NewTaskInput = {
   title?: string; description?: string; workspaceId?: Id | null; topicId?: Id | null; managerTaskId?: Id | null;
+  /** World coordinates picked on this topic's canvas, for the card's centre when work starts. */
+  canvasCenter?: Point;
   column?: TaskColumn; lead?: boolean; leadMode?: "local"; routingGroupId?: Id | null; firstSession?: NewSessionInput;
   /** Start a local task with this Bot's saved settings. Requires firstSession. */
   executorBotId?: Id;
@@ -95,8 +110,6 @@ export type NewTaskInput = {
   leadBranch?: string;
 };
 
-  /** World coordinates picked on this topic's canvas, for the card's centre when work starts. */
-  canvasCenter?: Point;
 /** 接续已有会话 (2026-11-05): a Claude session started outside Studio, as GET /api/claude/outside-sessions lists it. */
 export interface OutsideSession {
   /** Claude Code's session id. */
@@ -769,8 +782,10 @@ export interface HostRoutes
   "GET /api/attachments/:id": { req: void; res: Blob };
   /** `commonDir`: moves the common space to this folder (created if missing; it must not be a registered project). */
   "PUT /api/settings": { req: { network?: NetworkSettings; commonDir?: string; devUiDir?: string | null; presets?: SessionPreset[]; disabledFeatures?: OptionalFeature[]; experimentalFeatures?: ExperimentalFeature[]; teamTasksEnabled?: boolean; planeWorktreeRetentionDays?: PlaneWorktreeRetentionDays | null; worktrees?: WorktreeSettings; botsEnabled?: boolean; confirmBotHomeReset?: boolean; shellHelp?: boolean; scratchpadShortcut?: string; modelPrefs?: Record<string, ModelPrefs | null>; scratchpadSafeNewlines?: boolean; quotaDisplay?: Record<string, QuotaDisplay | null>; quickModels?: QuickModel[]; autoCompactTokens?: number | null; autoCompactProfiles?: Record<string, AutoCompactChoice | null>; projectGroups?: Array<Omit<ProjectGroup, "id"> & { id?: Id }>; topicGroups?: Array<Omit<TopicGroup, "id"> & { id?: Id }>; subsessionNotes?: SubsessionNote[]; routingConfig?: RoutingConfig }; res: StudioSettings };
-  /** AI-assisted generation of a lead routing group from a natural-language description (2026-12-05). */
+    /** AI-assisted generation of a lead routing group from a natural-language description (2026-12-05). */
   "POST /api/routing/generate": { req: RoutingGenerateInput; res: RoutingGenerateResult };
+  /** AI-assisted generation of a custom appearance skin from a natural-language description (2026-12-15). */
+  "POST /api/skin/generate": { req: SkinGenerateInput; res: SkinGenerateResult };
   /** Models (with reasoning efforts) and permission settings of a profile, asked from its CLI. */
   "GET /api/profiles/:id/choices": { req: void; res: ProfileChoices };
   "GET /api/credentials": { req: void; res: CredentialStatus[] };

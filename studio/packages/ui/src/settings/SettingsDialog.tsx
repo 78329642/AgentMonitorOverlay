@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { isCommon, type StateSnapshot, type StudioSettings } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink } from "../host/client.js";
-import { setThemePref, THEME_LABELS, useThemePref, type ThemePref } from "../lib/theme.js";
 import { ModelsPage } from "./ModelsPage.js";
 import { NetworkPage } from "./NetworkPage.js";
 import { SubsessionPage } from "./SubsessionPage.js";
@@ -20,7 +19,7 @@ import { DevicesPage } from "../devices/DevicesPage.js";
 import { VersionDot } from "./ToolVersions.js";
 import { DutyPage } from "./DutyPage.js";
 import { McpPage } from "./McpPage.js";
-import { AppearancePage, SkinQuickRow } from "./AppearancePage.js";
+import { AppearancePage } from "./AppearancePage.js";
 import { FolderAccessSection } from "./FolderAccessSection.js";
 import { setScrollOnSend, setTranscriptView, TRANSCRIPT_VIEW_HINTS, TRANSCRIPT_VIEW_LABELS, useScrollOnSend, useTranscriptView, type TranscriptView } from "../chat/prefs.js";
 import { setRunnerMotion, useRunnerMotion } from "../board/runnerMotion.js";
@@ -56,8 +55,8 @@ type SettingsLayout = "form" | "wide" | "split" | "stats" | "editor";
 
 /** Stable page ids keep links from the rest of Studio opening the right group. */
 const PAGES = [
-  { id: "ui", group: "general", layout: "form", label: "界面", keywords: "主题 深色 浅色 外观 大小 缩放 Focus 皮肤 桌宠 对话 工作步骤 工作状态 小人 动画 发送 跳到最新 建议 输入 Enter 回车 换行 快捷键 排队 插话 后续消息 放进待办" },
-  { id: "appearance", group: "general", layout: "editor", label: "外观皮肤", keywords: "皮肤 主题 外观 配色 颜色 主色 底色 侧栏 画布 状态色 壁纸 背景 光晕 点阵 毛玻璃 投影 边框 字体 字号 行距 对比度 链接 气泡 代码块 圆角 密度 动效 CSS 导入 导出" },
+  { id: "ui", group: "general", layout: "form", label: "界面", keywords: "外观 HDR 亮度 scRGB Focus 桌宠 对话 工作步骤 工作状态 小人 动画 发送 跳到最新 建议 输入 Enter 回车 换行 快捷键 排队 插话 后续消息 放进待办" },
+  { id: "appearance", group: "general", layout: "editor", label: "外观皮肤", keywords: "皮肤 主题 深色 浅色 外观 配色 颜色 主色 底色 侧栏 画布 状态色 机器人状态 分段环 壁纸 背景 光晕 点阵 毛玻璃 投影 边框 字体 字号 行距 对比度 链接 气泡 代码块 圆角 密度 动效 CSS 导入 导出" },
   { id: "common", group: "general", layout: "form", label: "项目与目录", keywords: "默认 公共 工作 文件夹 访问 权限 沙箱" },
   { id: "scratchpad", group: "general", layout: "form", label: "便签", keywords: "随手记 快捷键" },
   { id: "models", group: "models", layout: "split", label: "模型与渠道", keywords: "渠道 Claude GPT Codex DeepSeek Pi Antigravity 登录 账号 密钥 API Key 常用预设 型号 排序 隐藏 压缩 Fast 持续模式 Goal 目标" },
@@ -85,7 +84,7 @@ export type SettingsPage = (typeof PAGES)[number]["id"];
 /** 页头说明 (2026-11-23 设置整理): the paragraph each page opened with, moved word for word under the page's title. */
 const INTROS: Partial<Record<SettingsPage, string>> = {
   scratchpad: "便签是独立的小程序，跟 Studio 一起安装。Studio 重启不会关掉它，它的设置也在它自己那里（托盘图标右键 → 设置…）。",
-  appearance: "一套皮肤同时管深色和浅色：选一套预设或自己调，保存后 Studio 的各个窗口一起换。只存在这台电脑上。",
+  appearance: "深色和浅色作为不同皮肤管理：选一套预设或自由组合配色、背景、阅读与机器人状态，保存后 Studio 各窗口同步生效。",
   subsession: "设置 AI 开子会话时的默认选项，以及如何使用每个模型。",
   routing: "配置主控派发子任务时，各类行为由哪个模型负责。Bots、新建主控和升级主控可直接引用派工组。",
   "prompt-templates": "管理全局和各项目的常用提示词。在输入框中输入 /，选择「提示词模板…」即可粘入。",
@@ -344,8 +343,8 @@ export function SettingsDialog({ link, state, settings, page: startPage, startBo
                   )}
                   {page === "network" && <NetworkPage link={link} value={settings?.network} />}
                   {page === "bots" && <BotsPage link={link} state={state} settings={settings} startBotId={startBotId} onOpenChat={onOpenBotChat} />}
-                  {page === "ui" && <UiPage link={link} onOpenSkins={() => open("appearance")} />}
-                  {page === "appearance" && <AppearancePage />}
+                  {page === "ui" && <UiPage link={link} />}
+                  {page === "appearance" && <AppearancePage link={link} profiles={state.profiles} />}
 
                   {page === "models" && <ModelsPage link={link} settings={settings} />}
                   {page === "subsession" && <SubsessionPage link={link} settings={settings} />}
@@ -420,49 +419,17 @@ export function SettingsDialog({ link, state, settings, page: startPage, startBo
   );
 }
 
-const THEME_SUBS: Record<ThemePref, string> = {
-  system: "自动匹配系统外观",
-  light: "纸感暖白 · 橄榄绿",
-  dark: "暖炭黑 · 嫩芽绿",
-};
-
 const PET_SUBS: Record<PetSkin, string> = {
   robot: "经典极客风格",
   reader: "橙发像素伴读",
   mascot: "窗口图标同步切换",
 };
 
-function ThemePreview({ pref }: { pref: ThemePref }) {
-  const mini = (cls: "dark" | "light") => (
-    <div className={`theme-mini theme-mini-${cls}`} aria-hidden="true">
-      <div className="tm-nav">
-        <div className="tm-bar accent" />
-        <div className="tm-bar" />
-        <div className="tm-bar" />
-      </div>
-      <div className="tm-main">
-        <div className="tm-bar accent" />
-        <div className="tm-card" />
-      </div>
-    </div>
-  );
-  if (pref === "system") {
-    return (
-      <div className="theme-mini-sys" aria-hidden="true">
-        {mini("light")}
-        {mini("dark")}
-      </div>
-    );
-  }
-  return mini(pref);
-}
-
 /**
  * 设置 → 界面: grouped into 外观 / 对话 / 输入 cards. Everything here is kept on this machine except 建议的下一句
  * (the Host's chat settings).
  */
-function UiPage({ link, onOpenSkins }: { link: HostLink; onOpenSkins: () => void }) {
-  const theme = useThemePref();
+function UiPage({ link }: { link: HostLink }) {
   const view = useTranscriptView();
   const runnerMotion = useRunnerMotion();
   const runningGroup = useRunningGroupPref();
@@ -483,31 +450,7 @@ function UiPage({ link, onOpenSkins }: { link: HostLink; onOpenSkins: () => void
   return (
     <>
       <SettingCard title="外观" ariaLabel="外观" extra={<span className="settings-pill">仅影响本机 Studio 与 Focus</span>}>
-        <SettingField label="主题" hint="只影响这台电脑上的 Studio；Focus 悬浮窗会一起切换。" stack>
-          <div role="radiogroup" aria-label="主题" className="settings-visual-grid">
-            {(Object.keys(THEME_LABELS) as ThemePref[]).map((p) => (
-              <button
-                key={p}
-                type="button"
-                role="radio"
-                className="settings-visual-card"
-                aria-label={THEME_LABELS[p]}
-                aria-checked={theme === p}
-                aria-pressed={theme === p}
-                onClick={() => setThemePref(p)}
-              >
-                <span className="settings-visual-check" aria-hidden="true"><IconCheck /></span>
-                <div className="settings-visual-stage"><ThemePreview pref={p} /></div>
-                <span className="settings-visual-title" aria-hidden="true">{THEME_LABELS[p]}</span>
-                <span className="settings-visual-sub" aria-hidden="true">{THEME_SUBS[p]}</span>
-              </button>
-            ))}
-          </div>
-        </SettingField>
-        <SettingField label="皮肤" hint="配色、背景、字体和圆角的整套风格，深浅两种主题都跟着变。" stack>
-          <SkinQuickRow onCustomize={onOpenSkins} />
-        </SettingField>
-        {window.amo?.uiScale && <UiScaleRow />}
+        {window.amo?.hdr && <HdrDisplayRow />}
         <SettingField label="工作状态小人" htmlFor={runnerMotionId} hint="会话、看板和画布共用。选择「始终播放」后，即使系统关闭动画，小人也会跑动。">
           <select id={runnerMotionId} className="field" value={runnerMotion} onChange={(event) => setRunnerMotion(event.target.value === "on" ? "on" : "system")}>
             <option value="system">跟随系统</option>
@@ -712,59 +655,37 @@ function DefaultFolderSection() {
   );
 }
 
-const UI_SCALE_LABELS: Array<[number, string]> = [
-  [0.9, "小"],
-  [1, "标准"],
-  [1.1, "大"],
-  [1.25, "较大"],
-  [1.4, "特大"],
-];
-
-/** 界面大小 (2026-10-15): text and icons of every Studio window, Focus too, together. */
-function UiScaleRow() {
-  const [scale, setScale] = useState<number | null>(null);
+/** Focus 桌宠 (2026-10-15 evening): who pops up on Focus when something needs the person, and flies about when ignored. */
+function HdrDisplayRow() {
+  const id = useId();
+  const [state, setState] = useState<{ enabled: boolean; active: boolean } | null>(null);
   useEffect(() => {
-    const api = window.amo?.uiScale;
-    if (!api) return;
-    void api.get().then(setScale);
-    return api.onChange(setScale);
+    void window.amo?.hdr?.get().then(setState);
   }, []);
+  const pendingRestart = state !== null && state.enabled !== state.active;
   return (
     <SettingField
-      label="界面大小"
-      badge={
-        <span className="settings-kbd-group" aria-hidden="true">
-          <span className="settings-kbd">Ctrl +</span>
-          <span className="settings-kbd">Ctrl -</span>
-          <span className="settings-kbd">Ctrl 0</span>
-        </span>
-      }
-      hint="文字和图标一起放大缩小，所有 Studio 窗口（含 Focus）一起变。快捷键：Ctrl + = 放大，Ctrl + - 缩小，Ctrl + 0 恢复标准。"
-      stack
+      label="HDR 显示（scRGB）"
+      htmlFor={id}
+      badge={pendingRestart ? <span className="settings-pill">重启 Studio 后生效</span> : undefined}
+      hint="仅在 Windows 已开启系统 HDR 且觉得窗口偏暗时打开；在普通 SDR 屏幕上请保持关闭，以免画面过曝。切换后需要重启 Studio 生效。"
     >
-      <div role="radiogroup" aria-label="界面大小" className="chips settings-seg full">
-        {UI_SCALE_LABELS.map(([s, label]) => (
-          <button
-            key={s}
-            type="button"
-            role="radio"
-            className="chip"
-            aria-checked={scale !== null && Math.abs(scale - s) < 0.001}
-            aria-pressed={scale !== null && Math.abs(scale - s) < 0.001}
-            onClick={() => {
-              setScale(s);
-              void window.amo?.uiScale?.set(s);
-            }}
-          >
-            {label} {Math.round(s * 100)}%
-          </button>
-        ))}
-      </div>
+      <input
+        id={id}
+        type="checkbox"
+        className="settings-switch"
+        checked={state?.enabled ?? false}
+        disabled={state === null}
+        onChange={(e) => {
+          const next = e.target.checked;
+          setState((cur) => (cur ? { ...cur, enabled: next } : { enabled: next, active: false }));
+          void window.amo?.hdr?.set(next);
+        }}
+      />
     </SettingField>
   );
 }
 
-/** Focus 桌宠 (2026-10-15 evening): who pops up on Focus when something needs the person, and flies about when ignored. */
 function PetSkinRow() {
   const skin = usePetSkin();
   return (

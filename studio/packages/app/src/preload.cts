@@ -86,6 +86,11 @@ electron.contextBridge.exposeInMainWorld("amo", {
       return () => electron.ipcRenderer.removeListener("amo:ui-scale-changed", listener);
     },
   },
+  /** HDR 显示 (2026-12-15): scRGB linear color profile for Windows HDR displays; takes effect after restart. */
+  hdr: {
+    get: (): Promise<{ enabled: boolean; active: boolean }> => electron.ipcRenderer.invoke("amo:hdr-get"),
+    set: (on: boolean): Promise<void> => electron.ipcRenderer.invoke("amo:hdr-set", on),
+  },
   /** First-run setup window of the portable build only (the handlers exist only while it is open). */
   setup: {
     info: (): Promise<unknown> => electron.ipcRenderer.invoke("amo:setup-info"),

@@ -1,8 +1,11 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import type { ModelProfile } from "@amo-studio/protocol";
+import { call, type HostLink } from "../host/client.js";
+import { BOT_STATUS_PRESETS, BOT_STATUS_STYLES } from "../bots/botStatusVisual.js";
 import {
   activeSkin, applySkin, BUILTIN_SKINS, DEFAULT_SKIN_ID, deleteCustomSkin, isBuiltinSkin, newSkinId, normalizeSkin, saveCustomSkin, setActiveSkin,
   setCustomCssPaused, SKIN_BASES, SKIN_BRAND_PRESETS, SKIN_CODE_FONTS, SKIN_LINK_PRESETS, SKIN_UI_FONTS, useSkins,
-  type SkinConfig, type SkinMode, type SkinSurfaceOverrides,
+  type SkinBotStatusColors, type SkinBotStatusConfig, type SkinConfig, type SkinSurfaceOverrides,
 } from "../lib/skin.js";
 import { compressWallpaper, loadWallpaper, pruneWallpapers, putWallpaper } from "../lib/skinWallpaper.js";
 import { SettingsPageActions } from "./PageActions.js";
@@ -13,9 +16,9 @@ import "./appearance.css";
 // 右栏同时预览深色和浅色。改动先只在这一页（和打开「同步到当前窗口」时的这个窗口），点「保存并应用」才存下来；
 // 改内置预设保存时另存为一套自己的皮肤。
 
-type TabId = "colors" | "surface" | "reading" | "shape";
-const TABS: [TabId, string][] = [["colors", "配色"], ["surface", "背景层次"], ["reading", "阅读对话"], ["shape", "形态进阶"]];
-type PreviewMode = "both" | SkinMode;
+type TabId = "colors" | "surface" | "reading" | "bots" | "shape";
+const TABS: [TabId, string][] = [["colors", "配色"], ["surface", "背景层次"], ["reading", "阅读对话"], ["bots", "机器人状态"], ["shape", "形态进阶"]];
+type PreviewSide = "rail" | "expanded";
 
 const sameSkin = (a: SkinConfig, b: SkinConfig | undefined) => !!b && JSON.stringify(a) === JSON.stringify(b);
 
@@ -76,7 +79,7 @@ type Edit = <K extends keyof SkinConfig>(key: K, value: SkinConfig[K]) => void;
 
 function ColorsTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
   const nameId = useId();
-  const [mode, setMode] = useState<SkinMode>("dark");
+  const mode = draft.mode;
   const ov = draft.overrides[mode];
   const base = SKIN_BASES[draft.base][mode];
   const setOv = (patch: Partial<SkinSurfaceOverrides>) => edit("overrides", { ...draft.overrides, [mode]: { ...ov, ...patch } });
@@ -87,15 +90,18 @@ function ColorsTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
       <Row title="皮肤名称" htmlFor={nameId}>
         <input id={nameId} className="field" maxLength={24} value={draft.name} onChange={(e) => edit("name", e.target.value)} />
       </Row>
-      <Row title="品牌主色" hint="按钮、选中项和强调色都从它推出来，深浅两种背景上都保证看得清。">
+      <Row title="明暗风格" hint="深色和浅色各自作为独立皮肤，选中皮肤即切换明暗。">
+        <Seg label="明暗风格" value={draft.mode} options={[["dark", "深色皮肤"], ["light", "浅色皮肤"]]} onChange={(v) => edit("mode", v)} />
+      </Row>
+      <Row title="品牌主色" hint="按钮、选中项和强调色都从它推出来，自动保证文字可读对比度。">
         <Swatches label="品牌主色" value={draft.brand} presets={SKIN_BRAND_PRESETS} onChange={(v) => edit("brand", v)} />
       </Row>
       <Row title="底色基调">
         <Seg label="底色基调" value={draft.base} options={Object.entries(SKIN_BASES).map(([k, b]) => [k as SkinConfig["base"], b.label] as const)} onChange={(v) => edit("base", v)} />
       </Row>
-      <Row title="分区底色" aside={<Seg label="分区底色的模式" value={mode} options={[["dark", "深色"], ["light", "浅色"]]} onChange={setMode} />}>
+      <Row title="分区底色">
         <label className="skin-switch-row">
-          <span>单独设置{mode === "dark" ? "深色" : "浅色"}下的分区底色（不勾时按底色基调自动推导）</span>
+          <span>单独设置分区底色（不勾时按底色基调自动推导）</span>
           <input type="checkbox" className="settings-switch" checked={ov.enabled} onChange={(e) => setOv({ enabled: e.target.checked })} />
         </label>
         <div className="skin-kv-grid" data-off={!ov.enabled || undefined}>
@@ -233,6 +239,95 @@ function ReadingTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
   );
 }
 
+const BOT_COLOR_ITEMS: ReadonlyArray<[keyof SkinBotStatusColors, string]> = [
+  ["help", "需要你"], ["review", "待验收"], ["archivable", "待归档"],
+  ["working", "工作中"], ["queued", "排队中"], ["waiting", "等发起人"], ["unread", "未读红点"],
+];
+
+function BotsTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
+  const bs = draft.botStatus;
+  const thickId = useId();
+  const gapId = useId();
+  const cutId = useId();
+  const glowId = useId();
+  const maxId = useId();
+  const speedId = useId();
+  const patch = (next: Partial<SkinBotStatusConfig>) => edit("botStatus", { ...bs, ...next, colors: { ...bs.colors, ...next.colors } });
+  const setColor = (k: keyof SkinBotStatusColors, v: string) => patch({ colors: { ...bs.colors, [k]: v } });
+  return (
+    <>
+      <Row title="灵感预设" hint="一键切换组合方案，之后可继续自由调整任意滑块与颜色。">
+        <div className="skin-bot-presets">
+          {BOT_STATUS_PRESETS.map((p) => (
+            <button key={p.id} type="button" className="skin-bot-preset" onClick={() => patch(p.patch)}>
+              <strong>{p.name}</strong>
+              <span>{p.desc}</span>
+            </button>
+          ))}
+        </div>
+      </Row>
+      <Row title="折叠态指示形态">
+        <div className="skin-bot-styles" role="radiogroup" aria-label="折叠态指示形态">
+          {BOT_STATUS_STYLES.map((s) => (
+            <button key={s.id} type="button" role="radio" className="chip" aria-checked={bs.style === s.id} onClick={() => patch({ style: s.id })}>
+              {s.name}
+            </button>
+          ))}
+        </div>
+      </Row>
+      <Row title="几何与发光">
+        <div className="skin-slider-grid">
+          <div className="skin-slider-cell">
+            <div className="skin-row-title"><label htmlFor={thickId}>粗细</label><output>{bs.thickness.toFixed(1)}px</output></div>
+            <Range id={thickId} value={bs.thickness} min={1.2} max={3.8} step={0.2} onChange={(v) => patch({ thickness: v })} />
+          </div>
+          <div className="skin-slider-cell">
+            <div className="skin-row-title"><label htmlFor={gapId}>离头像间隙</label><output>{bs.gap.toFixed(1)}px</output></div>
+            <Range id={gapId} value={bs.gap} min={0} max={3.5} step={0.5} onChange={(v) => patch({ gap: v })} />
+          </div>
+          <div className="skin-slider-cell">
+            <div className="skin-row-title"><label htmlFor={cutId}>分段切口</label><output>{bs.cutDeg}°</output></div>
+            <Range id={cutId} value={bs.cutDeg} min={0} max={22} step={2} onChange={(v) => patch({ cutDeg: v })} />
+          </div>
+          <div className="skin-slider-cell">
+            <div className="skin-row-title"><label htmlFor={glowId}>发光强度</label><output>{bs.glow}%</output></div>
+            <Range id={glowId} value={bs.glow} min={0} max={100} step={5} onChange={(v) => patch({ glow: v })} />
+          </div>
+          <div className="skin-slider-cell">
+            <div className="skin-row-title"><label htmlFor={maxId}>最多分段数</label><output>{bs.maxSegments} 段</output></div>
+            <Range id={maxId} value={bs.maxSegments} min={3} max={8} step={1} onChange={(v) => patch({ maxSegments: v })} />
+          </div>
+          <div className="skin-slider-cell">
+            <div className="skin-row-title"><label htmlFor={speedId}>旋转周期</label><output>{bs.spinSeconds.toFixed(1)}s</output></div>
+            <Range id={speedId} value={bs.spinSeconds} min={1.5} max={10} step={0.5} onChange={(v) => patch({ spinSeconds: v })} />
+          </div>
+        </div>
+      </Row>
+      <Row title="动效表达">
+        <Seg label="工作中动效" value={bs.workingAnim} options={[["spin", "工作中：旋转"], ["pulse", "工作中：呼吸"], ["none", "工作中：静止"]]} onChange={(v) => patch({ workingAnim: v })} />
+        <label className="skin-switch-row">
+          <span>「需要你」状态开启柔和呼吸提醒</span>
+          <input type="checkbox" className="settings-switch" checked={bs.helpPulse} onChange={(e) => patch({ helpPulse: e.target.checked })} />
+        </label>
+      </Row>
+      <Row title="展开态多聊天汇总">
+        <Seg label="展开态多聊天汇总" value={bs.expandedMulti} options={[["chips", "彩色计数芯片"], ["dots", "极简圆点"], ["preview", "仅保留预览"]]} onChange={(v) => patch({ expandedMulti: v })} />
+        <label className="skin-switch-row">
+          <span>展开态头像同步显示外环</span>
+          <input type="checkbox" className="settings-switch" checked={bs.expandedRing} onChange={(e) => patch({ expandedRing: e.target.checked })} />
+        </label>
+      </Row>
+      <Row title="各状态独立配色">
+        <div className="skin-kv-grid">
+          {BOT_COLOR_ITEMS.map(([k, label]) => (
+            <ColorCell key={k} label={label} value={bs.colors[k]} onChange={(v) => setColor(k, v)} />
+          ))}
+        </div>
+      </Row>
+    </>
+  );
+}
+
 function ShapeTab({ draft, edit, cssPaused }: { draft: SkinConfig; edit: Edit; cssPaused: boolean }) {
   const cssId = useId();
   return (
@@ -284,7 +379,7 @@ function SkinLibrary({ skins, activeId, selectedId, onPick }: { skins: SkinConfi
           <SkinSwatch skin={s} />
           <span className="skin-card-name">
             <span>{s.name}</span>
-            <span className="skin-tag" data-active={s.id === activeId || undefined}>{s.id === activeId ? "使用中" : isBuiltinSkin(s.id) ? "预设" : "自定义"}</span>
+            <span className="skin-tag" data-active={s.id === activeId || undefined}>{s.id === activeId ? "使用中" : s.mode === "dark" ? "深色" : "浅色"}</span>
           </span>
         </button>
       ))}
@@ -315,17 +410,131 @@ function ImportExport({ draft, onImport, onClose }: { draft: SkinConfig; onImpor
   );
 }
 
+const AI_SKIN_PROMPTS: readonly [string, string][] = [
+  ["京都夜雨", "午夜京都雨巷感，深邃暗蓝底色配柔和靛紫光晕、毛玻璃面板、机器人用微发光分段环"],
+  ["极简雪纸", "极简苹果浅色纸感风，干净利落 4px 圆角、高对比度正文、机器人用极简底座灯条"],
+  ["抹茶书房", "护眼暗绿抹茶书房，低饱和暖白正文、柔和衬线标题、机器人用主标加卫星点"],
+  ["赛博霓虹", "纯黑 OLED 赛博霓虹风，青蓝与玫红高对比撞色、渐变气泡、机器人用强发光双通道状态"],
+];
+
+/** AI 自动配置皮肤面板：一句自然语言生成全新皮肤或在当前皮肤上微调。 */
+function AiSkinPanel({ link, profiles, draft, onApplied, onClose }: {
+  link: HostLink;
+  profiles: readonly ModelProfile[];
+  draft: SkinConfig;
+  onApplied: (skin: SkinConfig, mode: "new" | "refine", summary: string) => void;
+  onClose: () => void;
+}) {
+  const usable = useMemo(
+    () => profiles.filter((p) => !p.hidden && !p.unavailable && (p.runtime === "codex" || p.runtime === "claude")),
+    [profiles],
+  );
+  const [prompt, setPrompt] = useState("");
+  const [mode, setMode] = useState<"new" | "refine">("new");
+  const [profileId, setProfileId] = useState(() => usable[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inputId = useId();
+
+  useEffect(() => {
+    if (!usable.some((p) => p.id === profileId)) setProfileId(usable[0]?.id ?? "");
+  }, [usable, profileId]);
+
+  async function run() {
+    const text = prompt.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { id: _id, bgImageId: _img, customCss: _css, customCssEnabled: _en, ...cleanDraft } = draft;
+      const res = await call(link, "POST /api/skin/generate", {}, {
+        prompt: text,
+        mode,
+        ...(mode === "refine" ? { currentSkin: cleanDraft } : {}),
+        ...(profileId ? { profileId } : {}),
+      });
+      const baseSeed = mode === "refine" ? draft : { ...draft, id: newSkinId(), bgImageId: undefined, customCss: "", customCssEnabled: false };
+      const merged = {
+        ...baseSeed,
+        ...res.skin,
+        overrides: {
+          dark: { ...baseSeed.overrides.dark, ...((res.skin.overrides as Record<string, unknown> | undefined)?.dark as object | undefined) },
+          light: { ...baseSeed.overrides.light, ...((res.skin.overrides as Record<string, unknown> | undefined)?.light as object | undefined) },
+        },
+        statusColors: { ...baseSeed.statusColors, ...(res.skin.statusColors as object | undefined) },
+        botStatus: {
+          ...baseSeed.botStatus,
+          ...(res.skin.botStatus as object | undefined),
+          colors: { ...baseSeed.botStatus.colors, ...((res.skin.botStatus as Record<string, unknown> | undefined)?.colors as object | undefined) },
+        },
+        id: mode === "refine" ? draft.id : newSkinId(),
+      };
+      const normalized = normalizeSkin(merged);
+      if (!normalized) {
+        setError("生成的皮肤数据缺少必要配色，请重试。");
+        return;
+      }
+      onApplied(normalized, mode, res.summary);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "AI 生成皮肤失败，请重试。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="skin-ai" aria-label="AI 自动配置皮肤">
+      <div className="skin-row-title">
+        <label htmlFor={inputId}>AI 自动配置皮肤</label>
+        <button type="button" className="btn-ghost small" onClick={onClose}>收起</button>
+      </div>
+      <div className="skin-ai-chips">
+        {AI_SKIN_PROMPTS.map(([label, text]) => (
+          <button key={label} type="button" className="chip" disabled={busy} onClick={() => setPrompt(text)}>{label}</button>
+        ))}
+      </div>
+      <div className="skin-ai-input">
+        <input
+          id={inputId}
+          className="field"
+          maxLength={600}
+          disabled={busy}
+          placeholder="描述想要的氛围、明暗、主色或机器人状态风格，回车即可生成…"
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) void run(); }}
+        />
+        <button type="button" className="btn-primary small" disabled={busy || !prompt.trim() || !usable.length} onClick={() => void run()}>
+          {busy ? "AI 正在配色…" : "生成皮肤"}
+        </button>
+      </div>
+      <div className="skin-ai-foot">
+        <Seg label="AI 生成模式" value={mode} options={[["new", "全新生成"], ["refine", "微调当前皮肤"]]} onChange={setMode} />
+        {usable.length > 0 ? (
+          <select className="field skin-ai-profile" aria-label="生成模型渠道" value={profileId} disabled={busy} onChange={(e) => setProfileId(e.target.value)}>
+            {usable.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        ) : (
+          <span className="settings-hint">暂无可用的 Codex / Claude 渠道</span>
+        )}
+      </div>
+      {error && <p className="settings-hint skin-ai-error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
 /** 设置 → 外观皮肤。 */
-export function AppearancePage() {
+export function AppearancePage({ link, profiles = [] }: { link?: HostLink; profiles?: readonly ModelProfile[] } = {}) {
   const { skins, activeId, cssPaused } = useSkins();
   const [selectedId, setSelectedId] = useState<string | null>(activeId);
   const [draft, setDraft] = useState<SkinConfig>(() => structuredClone(activeSkin()));
   const [tab, setTab] = useState<TabId>("colors");
-  const [previewMode, setPreviewMode] = useState<PreviewMode>("both");
+  const [previewSide, setPreviewSide] = useState<PreviewSide>("rail");
   const [live, setLive] = useState(true);
+  const [aiOpen, setAiOpen] = useState(false);
   const [ioOpen, setIoOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [status, setStatus] = useState("选一套皮肤，或在下面四个分页里细调；点「保存并应用」后生效。");
+  const [status, setStatus] = useState("选一套皮肤，或在下面五个分页里自由调整；点「保存并应用」后生效。");
   const source = useMemo(() => skins.find((s) => s.id === selectedId), [skins, selectedId]);
   const dirty = !sameSkin(draft, source);
   const builtin = selectedId !== null && isBuiltinSkin(selectedId);
@@ -408,7 +617,23 @@ export function AppearancePage() {
     return null;
   }
 
-  const modes: SkinMode[] = previewMode === "both" ? ["dark", "light"] : [previewMode];
+  function randomize() {
+    const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)]!;
+    const style = pick(BOT_STATUS_STYLES).id;
+    setConfirmDelete(false);
+    setDraft((d) => ({
+      ...d,
+      brand: pick(SKIN_BRAND_PRESETS)[1],
+      base: pick(Object.keys(SKIN_BASES) as SkinConfig["base"][]),
+      surfaceBg: pick(["solid", "glow", "dots"] as const),
+      panelStyle: pick(["flat", "elevated", "glass"] as const),
+      bubble: pick(["tinted", "neutral", "outline", "gradient"] as const),
+      radius: pick([0, 4, 7, 12, 16]),
+      botStatus: { ...d.botStatus, style, glow: pick([0, 25, 55, 80]) },
+    }));
+    setStatus("已生成一组随机灵感配色与状态样式，不满意可点「撤销修改」。");
+  }
+
   return (
     <div className="skin-page" data-testid="skin-page">
       <SettingsPageActions>
@@ -416,10 +641,26 @@ export function AppearancePage() {
           <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />
           同步到当前窗口
         </label>
+        {link && <button type="button" className="btn-primary small" aria-expanded={aiOpen} onClick={() => setAiOpen((v) => !v)}>AI 自动配置</button>}
+        <button type="button" className="btn-ghost small" onClick={randomize}>随机灵感</button>
         <button type="button" className="btn-ghost small" aria-expanded={ioOpen} onClick={() => setIoOpen((v) => !v)}>导入 / 导出</button>
         <button type="button" className="btn-ghost small" onClick={() => { setSelectedId(null); setDraft({ ...structuredClone(draft), id: newSkinId(), name: "我的皮肤" }); setTab("colors"); setStatus("以当前设置为起点新建皮肤，改好后保存。"); }}>新建皮肤</button>
       </SettingsPageActions>
 
+      {aiOpen && link && (
+        <AiSkinPanel
+          link={link}
+          profiles={profiles}
+          draft={draft}
+          onClose={() => setAiOpen(false)}
+          onApplied={(skin, mode, summary) => {
+            setConfirmDelete(false);
+            if (mode === "new") setSelectedId(null);
+            setDraft(skin);
+            setStatus(`${summary} 点「保存并应用」即可留存。`);
+          }}
+        />
+      )}
       <SkinLibrary skins={skins} activeId={activeId} selectedId={selectedId} onPick={(s) => load(s)} />
       {ioOpen && <ImportExport key={draft.id} draft={draft} onImport={importSkin} onClose={() => setIoOpen(false)} />}
 
@@ -438,6 +679,7 @@ export function AppearancePage() {
             {tab === "colors" && <ColorsTab draft={draft} edit={edit} />}
             {tab === "surface" && <SurfaceTab draft={draft} edit={edit} wallpaper={wallpaper} onStatus={setStatus} />}
             {tab === "reading" && <ReadingTab draft={draft} edit={edit} />}
+            {tab === "bots" && <BotsTab draft={draft} edit={edit} />}
             {tab === "shape" && <ShapeTab draft={draft} edit={edit} cssPaused={cssPaused} />}
           </div>
         </section>
@@ -445,10 +687,10 @@ export function AppearancePage() {
         <section className="skin-panel" aria-label="实时预览">
           <div className="skin-panel-head">
             <h3>实时预览</h3>
-            <Seg label="预览模式" value={previewMode} options={[["both", "深浅对比"], ["dark", "仅深色"], ["light", "仅浅色"]]} onChange={setPreviewMode} />
+            <Seg label="预览侧栏形态" value={previewSide} options={[["rail", "折叠侧栏"], ["expanded", "展开侧栏"]]} onChange={setPreviewSide} />
           </div>
           <div className="skin-previews">
-            {modes.map((m) => <SkinPreview key={m} skin={draft} mode={m} wallpaper={wallpaper} />)}
+            <SkinPreview skin={draft} side={previewSide} wallpaper={wallpaper} />
           </div>
         </section>
       </div>

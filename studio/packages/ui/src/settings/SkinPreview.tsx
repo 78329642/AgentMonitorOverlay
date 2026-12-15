@@ -1,15 +1,35 @@
 import type { CSSProperties } from "react";
+import { botMascotUrl } from "../bots/BotAvatar.js";
+import { BOT_SHORT_LABELS, botStatusRingBackground } from "../bots/botStatusVisual.js";
+import { BOT_NAV_STATUS_LABELS, type ActiveBotStatus } from "../bots/botNavStatus.js";
 import { contrastRatio, deriveSkin, rgba, SKIN_CODE_FONTS, SKIN_UI_FONTS, type SkinConfig, type SkinMode } from "../lib/skin.js";
 
-// 外观皮肤页右栏的缩略工作台（2026-12-10，照 plans/done/studio-appearance-prototype.html）：顶栏、侧栏、任务卡、画布格、
-// 对话（气泡、文件链接、行内代码、代码块、输入框），颜色全部来自 deriveSkin，和写进窗口的是同一份。
+// 外观皮肤页右栏的实时工作台预览（2026-12-15 升级：深浅归入皮肤本身，单一大预览，内置折叠/展开机器人侧栏联动预览）。
 
-/** 没选壁纸时「自定义壁纸」预览用的抽象底图。 */
 const SAMPLE_WALLPAPER = "data:image/svg+xml;utf8," + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500"><defs><radialGradient id="a" cx="20%" cy="20%" r="60%"><stop offset="0%" stop-color="#4f6ef7" stop-opacity=".75"/><stop offset="100%" stop-color="#0a0d18" stop-opacity="0"/></radialGradient><radialGradient id="b" cx="85%" cy="80%" r="55%"><stop offset="0%" stop-color="#1aabbc" stop-opacity=".65"/><stop offset="100%" stop-color="#0a0d18" stop-opacity="0"/></radialGradient></defs><rect width="800" height="500" fill="#141a2e"/><rect width="800" height="500" fill="url(#a)"/><rect width="800" height="500" fill="url(#b)"/></svg>',
 );
 
 const grade = (r: number, aaa: number) => (r >= aaa ? "AAA" : r >= 4.5 ? "AA" : "偏低");
+
+const PREVIEW_BOTS: ReadonlyArray<{ id: "N1" | "H1" | "S2" | "J1" | "A1"; name: string; preview: string; unread?: boolean; paused?: boolean; selected?: boolean; chats: readonly ActiveBotStatus[] }> = [
+  { id: "N1", name: "独角鲸", preview: "#142 等你确认，另有 3 聊并发", unread: true, chats: ["help", "review", "working", "working"] },
+  { id: "H1", name: "锤头鲨", preview: "3 个页面任务并行中", chats: ["working", "working", "working", "queued"] },
+  { id: "S2", name: "海马", preview: "回归已完成，请验收", unread: true, chats: ["review"] },
+  { id: "J1", name: "水母", preview: "已暂停接单", paused: true, chats: [] },
+  { id: "A1", name: "海豹", preview: "随时待命", selected: true, chats: [] },
+];
+
+const PRIO: Record<ActiveBotStatus, number> = { help: 7, review: 6, archivable: 5, working: 4, queued: 3, waiting: 2 };
+
+function summarizePreviewBot(chats: readonly ActiveBotStatus[], maxSegs: number) {
+  const counts = new Map<ActiveBotStatus, number>();
+  for (const s of chats) counts.set(s, (counts.get(s) ?? 0) + 1);
+  const entries = [...counts.entries()].map(([status, count]) => ({ status, count })).sort((a, b) => PRIO[b.status] - PRIO[a.status]);
+  const segments = [...chats].sort((a, b) => PRIO[b] - PRIO[a]).slice(0, maxSegs);
+  const human = chats.filter((s) => s === "help" || s === "review" || s === "archivable").length;
+  return { primary: entries[0]?.status, entries, segments, total: chats.length, human, auto: chats.length - human };
+}
 
 function backgroundLayer(skin: SkinConfig, mode: SkinMode, wallpaper?: string): { layer: CSSProperties; scrim: CSSProperties } {
   const dark = mode === "dark";
@@ -30,9 +50,10 @@ function backgroundLayer(skin: SkinConfig, mode: SkinMode, wallpaper?: string): 
   return { layer: {}, scrim: {} };
 }
 
-/** 一种模式（深或浅）的缩略工作台，带链接和正文的对比度徽章。 */
-export function SkinPreview({ skin, mode, wallpaper }: { skin: SkinConfig; mode: SkinMode; wallpaper?: string }) {
+/** 实时缩略工作台预览：跟随皮肤自带的明暗模式，支持切换折叠态 (48px) / 展开态机器人侧栏。 */
+export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }: { skin: SkinConfig; mode?: SkinMode; side?: "rail" | "expanded"; wallpaper?: string }) {
   const p = deriveSkin(skin, mode);
+  const bs = skin.botStatus;
   const linkRatio = contrastRatio(p.link, p.chatHex);
   const textRatio = contrastRatio(p.reply, p.chatHex);
   const bubble = skin.bubble === "gradient" ? `linear-gradient(135deg, ${p.bubble}, ${p.bubbleTo})` : p.bubble;
@@ -51,15 +72,20 @@ export function SkinPreview({ skin, mode, wallpaper }: { skin: SkinConfig; mode:
     "--m-font": ui,
     "--m-display": skin.uiFont === "editorial" ? '"Noto Serif SC Variable", "Songti SC", "SimSun", serif' : ui,
     "--m-code": code,
-    "--m-size": `${Math.max(11, skin.chatFontSize - 2)}px`,
+    "--m-size": `${Math.max(11, skin.chatFontSize - 1)}px`,
     "--m-lh": String(skin.chatLineHeight),
+    "--m-spin": `${bs.spinSeconds}s`,
     colorScheme: mode,
   } as CSSProperties;
   const bg = backgroundLayer(skin, mode, wallpaper);
+  const glowPx = bs.glow > 0 ? Math.round(bs.glow / 14) : 0;
+  const tall = bs.style === "pill" || bs.style === "dots";
+  const allowAnim = skin.motion !== "snappy";
+
   return (
     <div className="skin-preview-set" data-mode={mode}>
       <div className="skin-preview-head">
-        <h4>{mode === "dark" ? "深色模式" : "浅色模式"}</h4>
+        <h4>{mode === "dark" ? "深色皮肤预览" : "浅色皮肤预览"}</h4>
         <span className="skin-metric" data-warn={linkRatio < 4.5 || undefined}>链接 {linkRatio.toFixed(1)}:1 {grade(linkRatio, 7)}</span>
         <span className="skin-metric" data-warn={textRatio < 4.5 || undefined}>正文 {textRatio.toFixed(1)}:1 {grade(textRatio, 7)}</span>
       </div>
@@ -71,26 +97,106 @@ export function SkinPreview({ skin, mode, wallpaper }: { skin: SkinConfig; mode:
             <span className="skin-mock-brand"><span className="skin-mock-logo">A</span>AMO Studio</span>
             <span className="skin-mock-cta">＋ 新任务</span>
           </div>
-          <div className="skin-mock-body">
-            <div className="skin-mock-side">
-              <div className="skin-mock-nav is-active"><span>全部任务</span><span>6</span></div>
-              <div className="skin-mock-nav"><span>最近会话</span><span>3</span></div>
-              <div className="skin-mock-task">
-                <strong>窗口交互优化</strong>
-                <div className="skin-mock-states">
-                  <span><i style={{ background: skin.statusColors.running }} />运行</span>
-                  <span><i style={{ background: skin.statusColors.attention }} />待确认</span>
-                  <span><i style={{ background: skin.statusColors.completed }} />完成</span>
-                </div>
+          <div className="skin-mock-body" data-side={side}>
+            {side === "rail" ? (
+              <div className="skin-mock-rail">
+                {PREVIEW_BOTS.map((bot) => {
+                  const info = summarizePreviewBot(bot.chats, bs.maxSegments);
+                  const state = bot.paused ? "paused" : (info.primary ?? "idle");
+                  const hasWorking = info.segments.includes("working");
+                  const animCls = !allowAnim ? "" : hasWorking && bs.workingAnim === "spin" ? "is-spin" : hasWorking && bs.workingAnim === "pulse" ? "is-pulse" : state === "help" && bs.helpPulse ? "is-pulse" : "";
+                  const primaryCol = state === "paused" || state === "idle" ? "var(--m-muted)" : bs.colors[state];
+                  const glowFilter = glowPx && state !== "paused" && state !== "idle" ? `drop-shadow(0 0 ${glowPx}px ${primaryCol})` : undefined;
+                  const ringSize = 24 + (bs.gap + bs.thickness) * 2;
+                  const ringBg = botStatusRingBackground(info.segments, bs, !bot.paused, !!bot.unread);
+                  const mask = `radial-gradient(farthest-side, transparent calc(100% - ${bs.thickness + 0.3}px), #000 calc(100% - ${bs.thickness}px))`;
+                  return (
+                    <div key={bot.id} className={`skin-m-rail-btn${bot.selected ? " is-sel" : ""}${tall ? " is-tall" : ""}${bot.paused ? " is-paused" : ""}`}>
+                      {bs.style === "ring" && ringBg && (
+                        ringBg === "paused"
+                          ? <span className="skin-m-ring is-paused" style={{ width: ringSize, height: ringSize }} />
+                          : <span className={`skin-m-ring ${animCls}`} style={{ width: ringSize, height: ringSize, background: ringBg, WebkitMask: mask, mask, filter: glowFilter }} />
+                      )}
+                      {bs.style === "badge" && state !== "idle" && <>
+                        <span className={`skin-m-badge ${state === "help" && bs.helpPulse && allowAnim ? "is-pulse" : ""}`} style={{ background: primaryCol, filter: glowFilter }} />
+                        {info.entries.length > 1 && <span className="skin-m-sats">{info.entries.slice(1, 3).map((e) => <i key={e.status} style={{ background: bs.colors[e.status] }} />)}</span>}
+                      </>}
+                      {bs.style === "split" && state !== "idle" && <>
+                        {info.human > 0 && <span className={`skin-m-split-h ${state === "help" && bs.helpPulse && allowAnim ? "is-pulse" : ""}`} style={{ background: primaryCol, filter: glowFilter }}>{info.human}</span>}
+                        {info.auto > 0 && <span className={`skin-m-split-a ${allowAnim && hasWorking && bs.workingAnim === "spin" ? "is-spin" : ""}`} style={{ borderColor: hasWorking ? bs.colors.working : bs.colors.queued }} />}
+                      </>}
+                      {bs.style === "bar" && state !== "idle" && (
+                        <span className="skin-m-bars" style={{ filter: glowFilter }}>
+                          {(bot.paused ? [{ c: "var(--m-muted)", h: 6 }] : info.entries.slice(0, 4).map((e, i) => ({ c: bs.colors[e.status], h: i === 0 ? 10 : 5 }))).map((g, i) => (
+                            <i key={i} style={{ width: Math.max(2, Math.round(bs.thickness)), height: g.h, background: g.c }} />
+                          ))}
+                        </span>
+                      )}
+                      {bs.style === "dock" && state !== "idle" && (
+                        <span className={`skin-m-dock ${animCls}`} style={{ height: Math.max(2, bs.thickness), filter: glowFilter }}>
+                          {(bot.paused ? ["var(--m-muted)"] : info.segments.slice(0, 4).map((st) => bs.colors[st])).map((c, i) => <i key={i} style={{ background: c }} />)}
+                        </span>
+                      )}
+                      <span className={`skin-m-av${tall || bs.style === "dock" ? " is-sm" : ""}`}><img src={botMascotUrl(bot.id)} alt="" /></span>
+                      {bs.style === "dots" && state !== "idle" && (
+                        <span className="skin-m-dots">{(bot.paused ? ["var(--m-muted)"] : info.segments.slice(0, 4).map((st) => bs.colors[st])).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
+                      )}
+                      {bs.style === "pill" && state !== "idle" && (
+                        <span className="skin-m-pill" style={{ color: primaryCol, background: `color-mix(in srgb, ${primaryCol} 18%, transparent)` }}>
+                          {bot.paused ? "暂停" : (info.total > 1 ? `${BOT_SHORT_LABELS[state]}+${info.total - 1}` : BOT_SHORT_LABELS[state])}
+                        </span>
+                      )}
+                      {bot.unread && !(bs.style === "split" && info.human > 0) && <span className="skin-m-unread" style={{ background: bs.colors.unread }} />}
+                    </div>
+                  );
+                })}
               </div>
-              <div className="skin-mock-canvas"><span>主控</span><span>执行</span></div>
-            </div>
+            ) : (
+              <div className="skin-mock-side">
+                <div className="skin-mock-nav is-active"><span>全部任务</span><span>6</span></div>
+                <div className="skin-mock-side-label">Bots</div>
+                {PREVIEW_BOTS.map((bot) => {
+                  const info = summarizePreviewBot(bot.chats, bs.maxSegments);
+                  const state = bot.paused ? "paused" : (info.primary ?? "idle");
+                  const ringBg = botStatusRingBackground(info.segments, bs, !bot.paused, !!bot.unread);
+                  const col = state === "idle" || state === "paused" ? "var(--m-muted)" : bs.colors[state];
+                  return (
+                    <div key={bot.id} className={`skin-m-bot${bot.selected ? " is-sel" : ""}${bot.paused ? " is-paused" : ""}`}>
+                      <span className="skin-m-bot-av">
+                        {bs.expandedRing && ringBg && ringBg !== "paused" && (
+                          <span className="skin-m-bot-ring" style={{ inset: -Math.max(1.5, bs.gap + 0.8), padding: Math.min(2.4, bs.thickness), background: ringBg }} />
+                        )}
+                        <span className="skin-m-av is-lg"><img src={botMascotUrl(bot.id)} alt="" /></span>
+                      </span>
+                      <span className="skin-m-bot-copy">
+                        <span className="skin-m-bot-top">
+                          <strong>{bot.name}</strong>
+                          <span className="skin-m-bot-state" style={state === "idle" ? undefined : { color: col, background: `color-mix(in srgb, ${col} 15%, transparent)` }}>{BOT_NAV_STATUS_LABELS[state]}</span>
+                        </span>
+                        {info.total > 1 && bs.expandedMulti === "chips" ? (
+                          <span className="skin-m-bot-chips">
+                            {info.entries.map((e) => <span key={e.status} style={{ color: bs.colors[e.status], background: `color-mix(in srgb, ${bs.colors[e.status]} 16%, transparent)` }}><i style={{ background: bs.colors[e.status] }} />{e.count} {BOT_NAV_STATUS_LABELS[e.status]}</span>)}
+                          </span>
+                        ) : info.total > 1 && bs.expandedMulti === "dots" ? (
+                          <span className="skin-m-bot-chips">
+                            {info.entries.map((e) => <span key={e.status}><i style={{ background: bs.colors[e.status] }} />{e.count}</span>)}
+                          </span>
+                        ) : (
+                          <span className="skin-m-bot-prev">{bot.preview}</span>
+                        )}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             <div className="skin-mock-chat">
               <div className="skin-mock-user">窗口和显示组件是在哪绑定的？</div>
               <div className="skin-mock-reply">
                 参考文档 <span className="skin-mock-link">Doc/ai/WindowPatterns.md</span>，里面说明了 <span className="skin-mock-code">SettingsDialog</span> 与主题变量的绑定方式。
                 <pre className="skin-mock-pre">applySkin(activeSkin()); // 主窗口与 Focus 一起换</pre>
               </div>
+              <div className="skin-mock-canvas"><span>主控 · 独角鲸</span><span>→</span><span>执行 · 锤头鲨</span></div>
               <div className="skin-mock-composer"><span>继续这段会话…</span><span className="skin-mock-send">↑</span></div>
             </div>
           </div>
@@ -100,10 +206,16 @@ export function SkinPreview({ skin, mode, wallpaper }: { skin: SkinConfig; mode:
   );
 }
 
-/** 皮肤库卡片上的小色样：对话底、侧栏、主色条、链接条（深色）。 */
+/** 皮肤库卡片上的小色样：按皮肤自身的明暗模式展示，一眼区分深浅皮肤。 */
 export function SkinSwatch({ skin }: { skin: SkinConfig }) {
-  const p = deriveSkin(skin, "dark");
-  const style = { "--sw-bg": p.chatHex, "--sw-side": deriveSkin({ ...skin, surfaceBg: "solid" }, "dark").nav, "--sw-accent": p.accent, "--sw-link": p.link } as CSSProperties;
+  const p = deriveSkin(skin, skin.mode);
+  const style = {
+    "--sw-bg": p.chatHex,
+    "--sw-side": deriveSkin({ ...skin, surfaceBg: "solid" }, skin.mode).nav,
+    "--sw-accent": p.accent,
+    "--sw-link": p.link,
+    "--sw-line": skin.mode === "dark" ? "rgba(255, 255, 255, 0.12)" : "rgba(15, 23, 42, 0.12)",
+  } as CSSProperties;
   return (
     <span className="skin-swatch" style={style} aria-hidden="true">
       <span className="skin-swatch-side"><i /><i /></span>

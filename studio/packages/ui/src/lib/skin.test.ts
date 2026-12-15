@@ -90,8 +90,31 @@ describe("normalizeSkin", () => {
     expect(s.chatFontSize).toBe(14);
     expect(s.bubble).toBe("tinted");
     expect(s.name).toBe("我的皮肤");
+    expect(s.mode).toBe("dark");
+    expect(s.botStatus.style).toBe("ring");
+    expect(s.botStatus.maxSegments).toBe(6);
     expect(s.statusColors.running).toBe("#34d399");
     expect(s.id).toMatch(/^skin-/);
+  });
+
+  it("includes starlight indigo preset and normalizes custom botStatus config", () => {
+    const starlight = builtin("starlight");
+    expect(starlight.name).toBe("星夜靛蓝");
+    expect(starlight.mode).toBe("dark");
+    expect(builtin("default-light").mode).toBe("light");
+    const s = normalizeSkin({
+      brand: "#5b7cfa",
+      base: "black",
+      mode: "light",
+      botStatus: { style: "split", thickness: 99, glow: -10, maxSegments: 12, colors: { working: "#22D3EE", help: "bad" } },
+    })!;
+    expect(s.mode).toBe("light");
+    expect(s.botStatus.style).toBe("split");
+    expect(s.botStatus.thickness).toBe(3.8);
+    expect(s.botStatus.glow).toBe(0);
+    expect(s.botStatus.maxSegments).toBe(8);
+    expect(s.botStatus.colors.working).toBe("#22d3ee");
+    expect(s.botStatus.colors.help).toBe("#f59e0b");
   });
 
   it("reads stored custom skins, dropping broken ones and built-in ids", () => {
