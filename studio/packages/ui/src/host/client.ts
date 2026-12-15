@@ -106,6 +106,7 @@ declare global {
         get(): Promise<{ enabled: boolean; active: boolean }>;
         set(on: boolean): Promise<void>;
       };
+      setWindowBg?(hex: string): void;
       /** From Focus: show a task (and session) in the workbench. */
       /** A task (and session); without a task (a topic session) the workbench shows the board; `topicId`: that topic's
        * canvas (画布审阅, 2026-10-27), opening the question `calloutId`. */

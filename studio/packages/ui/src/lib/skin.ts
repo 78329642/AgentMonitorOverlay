@@ -864,6 +864,10 @@ export function applySkin(skin: SkinConfig = activeSkin()): void {
   current = skin;
   const root = document.documentElement;
   root.dataset.theme = skin.mode;
+  if (typeof window !== "undefined") {
+    const solidBg = deriveSkin(skin, skin.mode).bgSolid;
+    (window as Window & { amo?: { setWindowBg?: (hex: string) => void } }).amo?.setWindowBg?.(solidBg);
+  }
   const url = wallpaperUrlFor(skin.bgImageId);
   if (skin.surfaceBg === "image" && skin.bgImageId && !url) wallpaperLoader?.(skin.bgImageId);
   const css = compileSkinCss(skin, url);

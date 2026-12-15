@@ -491,6 +491,9 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
   ipcMain.handle("amo:hdr-set", (_event, on: unknown) => {
     prefs.setHdr(on === true);
   });
+  ipcMain.on("amo:window-bg", (_event, hex: unknown) => {
+    if (typeof hex === "string") prefs.setWindowBg(hex);
+  });
   ipcMain.handle("amo:ui-scale-set", (_event, scale: unknown) => {
     if (uiScaleOk(scale)) setUiScale(scale);
   });
@@ -821,7 +824,7 @@ function createMainWindow(conn: HostConnection): BrowserWindow {
     title: "AMO Studio",
     icon: APP_ICON,
     // Before the page paints: the light (editorial) theme is the default.
-    backgroundColor: "#efede8",
+    backgroundColor: prefs.windowBg(),
     // No system title bar: the page's top bar is the title bar and draws the window buttons in its own style
     // (AMO_STUDIO_NATIVE_FRAME=1 keeps the system's, to compare the resize flicker).
     ...(nativeFrame ? {} : { titleBarStyle: "hidden" as const }),

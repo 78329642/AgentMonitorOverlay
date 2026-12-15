@@ -91,6 +91,8 @@ electron.contextBridge.exposeInMainWorld("amo", {
     get: (): Promise<{ enabled: boolean; active: boolean }> => electron.ipcRenderer.invoke("amo:hdr-get"),
     set: (on: boolean): Promise<void> => electron.ipcRenderer.invoke("amo:hdr-set", on),
   },
+  /** Syncs the active skin's solid background colour for flicker-free BrowserWindow startup. */
+  setWindowBg: (hex: string): void => electron.ipcRenderer.send("amo:window-bg", hex),
   /** First-run setup window of the portable build only (the handlers exist only while it is open). */
   setup: {
     info: (): Promise<unknown> => electron.ipcRenderer.invoke("amo:setup-info"),

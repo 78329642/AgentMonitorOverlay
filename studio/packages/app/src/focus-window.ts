@@ -109,6 +109,8 @@ interface PrefsData {
   uiScale?: number;
   /** HDR 显示 (2026-12-15): pass --force-color-profile=scrgb-linear before app.whenReady() on Windows HDR monitors. */
   hdr?: boolean;
+  /** 当前皮肤的主底色 (2026-12-15): used as BrowserWindow backgroundColor to prevent cold-start white flash. */
+  windowBg?: string;
 }
 
 /** Shell preferences that belong to this machine's windows rather than to the Host: Focus on/off and window places. */
@@ -163,6 +165,14 @@ export class ShellPrefs {
 
   setHdr(on: boolean): void {
     this.save({ hdr: on });
+  }
+
+  windowBg(): string {
+    return typeof this.data.windowBg === "string" && /^#[0-9a-fA-F]{6}$/.test(this.data.windowBg) ? this.data.windowBg : "#040405";
+  }
+
+  setWindowBg(hex: string): void {
+    if (/^#[0-9a-fA-F]{6}$/.test(hex) && this.data.windowBg !== hex) this.save({ windowBg: hex });
   }
 
   private save(patch: PrefsData): void {
