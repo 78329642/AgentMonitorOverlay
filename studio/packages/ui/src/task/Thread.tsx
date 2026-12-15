@@ -26,6 +26,7 @@ import { AttachmentInput } from "../attach/AttachmentInput.js";
 import type { ResourceInputHandle } from "../attach/ResourceInput.js";
 import { resourceMessage } from "../attach/inlineResources.js";
 import { splitFileRefItems } from "../attach/refs.js";
+import { historyText } from "./historyText.js";
 import { splitMentionRefs } from "../attach/mentions.js";
 import { sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
 import { AttachLink } from "../attach/MessageAttachments.js";
@@ -196,6 +197,43 @@ export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = 
   );
   const view = useTranscriptView();
   const input = useRef<ResourceInputHandle>(null);
+  const recall = useRef<{ sessionId: string; shown: string; index: number; entries: Extract<SessionItem, { type: "user" }>[] } | null>(null);
+  useEffect(() => {
+    if (recall.current?.sessionId !== sessionId || recall.current.shown !== draft) recall.current = null;
+  }, [sessionId, draft]);
+  function browseInput(key: "ArrowUp" | "ArrowDown") {
+    const field = input.current;
+    if (!sessionId || !field || field.selectionStart !== field.selectionEnd) return false;
+    const active = recall.current?.sessionId === sessionId && recall.current.shown === draft ? recall.current : null;
+    // Only an empty composer can start browsing. Editing a recalled entry ends it.
+    if (!active && (draft !== "" || key === "ArrowDown")) return false;
+    if (field.selectionStart !== draft.length && draft.includes("\n")) return false;
+    // Freeze the order while browsing, even if another message arrives.
+    // A manually started session's opening prompt can predate the inbox's fromPerson flag.
+    const opening = !active && !session?.startedBy && items.find(item => item.type === "user");
+    const entries = active?.entries ?? items.filter((item): item is Extract<SessionItem, { type: "user" }> =>
+      item.sessionId === sessionId && item.type === "user" && (item.fromPerson || (item === opening && item.raw?.method !== "user/inbox")) &&
+      !item.delegationReport && !item.botLetter && !item.relayFromSessionId && !item.answersDecisionId && !item.queuedFromDevice &&
+      item.messagePurpose !== "notification" && !item.queueCancelled && item.delivery !== "expired");
+    const step = key === "ArrowUp" ? -1 : 1;
+    let index = (active?.index ?? entries.length) + step;
+    let shown = "";
+    while (entries[index]) {
+      const entry = entries[index]!;
+      const text = historyText(entry.text);
+      shown = text === null ? "" : restoreMessageDraft(text, entry.images ?? []);
+      if (shown.trim()) break;
+      index += step;
+    }
+    if (index < 0) return !!active;
+    field.setSelectionRange(0, draft.length);
+    field.insert(shown);
+    recall.current = entries[index] ? { sessionId, entries, index, shown } : null;
+    // A recalled trailing @name or /command isn't a request for completions.
+    mentions.track({ selectionStart: null });
+    slash.track({ selectionStart: null });
+    return true;
+  }
   const attach = useAttachments(link, { text: draft, insert: (text) => input.current?.insert(text) });
   // 找文件: the selector, opened with Ctrl+P or from the @ list (with what was typed after @).
   const [finding, setFinding] = useState<{ query: string } | null>(null);
@@ -971,8 +1009,9 @@ ${d}` : restored));
                 attach={attach}
                 aria-label="输入消息"
                 value={draft}
-                onChange={setDraft}
+                onChange={(text) => { recall.current = null; setDraft(text); }}
                 onSelect={(selection) => {
+                  if (recall.current && selection.selectionStart === recall.current.shown.length) return;
                   mentions.track(selection);
                   slash.track(selection);
                 }}
@@ -986,6 +1025,11 @@ ${d}` : restored));
                 onKeyDown={(e) => {
                   if (slash.onKeyDown(e)) return;
                   if (mentions.onKeyDown(e)) return;
+                  if (!readOnly && !goalMode && !isRevising && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey &&
+                      (e.key === "ArrowUp" || e.key === "ArrowDown") && browseInput(e.key)) {
+                    e.preventDefault();
+                    return;
+                  }
                   if (goalMode && !isRevising && !goal.draft.busy && e.key === "Escape" && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     setGoalMode(false);

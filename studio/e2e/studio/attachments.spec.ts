@@ -30,6 +30,63 @@ async function openTask(s: Studio, dir: string, text = "hello") {
 const composer = (page: Page) => page.getByLabel("输入消息");
 const lastAgent = (page: Page) => page.getByTestId("msg-agent").last();
 
+test("composer recalls only the author's text and skips automatic context", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  const { session } = await openTask(studio, studio.workspace("alpha"), "第一条");
+  const send = async (text: string) => {
+    await studio!.api("POST", `/api/sessions/${session.id}/messages`, { text });
+    await expect(lastAgent(page)).toContainText(`MOCK: ${text.split("\n")[0]}`, { timeout: 30_000 });
+  };
+  await send("看看 @任务甲\n\n提到的任务：\n- @任务甲：task-a\n\n【AMO：你的任务有变化】\n- 更新");
+  await send("【引用的批注】\n【批注1】针对你回复中的这段：\n> 引用\n我的批注：备注");
+  const field = composer(page);
+  await field.press("ArrowUp");
+  await expect(field).toHaveText("看看 @任务甲");
+  await field.press("ArrowUp");
+  await expect(field).toHaveText("第一条");
+  await field.press("ArrowDown");
+  await field.press("ArrowDown");
+  await expect(field).toHaveText("");
+});
+
+test("composer recalls inputs only when empty or browsing unedited history", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  await openTask(studio, studio.workspace("alpha"), "第一条");
+  const field = composer(page);
+  await field.fill("第二条");
+  await field.press("Enter");
+  await expect(lastAgent(page)).toContainText("MOCK: 第二条", { timeout: 30_000 });
+  await field.fill("未发送的草稿");
+  await field.press("ArrowUp");
+  await expect(field).toHaveText("未发送的草稿");
+  await field.fill("");
+  for (const expected of ["第二条", "第一条", "第一条"]) {
+    await field.press("ArrowUp");
+    await expect(field).toHaveText(expected);
+  }
+  await field.press("ArrowDown");
+  await expect(field).toHaveText("第二条");
+  await screenshot(studio.app, "studio", "composer-history", page);
+  await field.press("ArrowDown");
+  await expect(field).toHaveText("");
+  await field.press("ArrowUp");
+  await page.keyboard.insertText("修改");
+  for (const key of ["ArrowUp", "ArrowDown"]) {
+    await field.press(key);
+    await expect(field).toHaveText("第二条修改");
+  }
+  await field.press("End");
+  await field.press("Shift+Enter");
+  await page.keyboard.insertText("下一行");
+  await field.press("ArrowUp");
+  await expect(field).toContainText("下一行");
+  await field.fill("");
+  await field.press("ArrowUp");
+  await expect(field).toHaveText("第二条");
+});
+
 /** Pastes an in-memory PNG into the composer (or `into`), the way Ctrl+V with a screenshot does. */
 async function pasteImage(page: Page, name = "截图.png", into = composer(page)) {
   await into.evaluate(
