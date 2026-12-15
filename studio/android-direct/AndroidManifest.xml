@@ -1,8 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.amo.studio.direct" android:versionCode="4" android:versionName="0.3.1">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
   <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+  <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <application android:icon="@drawable/studio" android:label="Studio 远程" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="false" android:allowBackup="false" android:enableOnBackInvokedCallback="false">
+    <service android:name=".FocusService" android:exported="false" android:foregroundServiceType="connectedDevice" />
     <provider android:name=".UpdateProvider" android:authorities="dev.amo.studio.direct.update" android:exported="false" android:grantUriPermissions="true" />
     <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:launchMode="singleTask" android:configChanges="screenSize|smallestScreenSize|orientation|keyboardHidden">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

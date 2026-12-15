@@ -75,6 +75,35 @@ public final class MainActivity extends Activity {
         setContentView(frame);
         load(getIntent());
     }
+    private boolean resumed, paired;
+    @Override protected void onResume() {
+        super.onResume();
+        resumed=true;
+        syncNotifications();
+    }
+    @Override protected void onPause() {
+        resumed=false;
+        super.onPause();
+    }
+    private void syncNotifications() {
+        Intent service=new Intent(this,FocusService.class);
+        if(!paired) return;
+        if(!resumed) return;
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0) {
+            stopService(service);
+            if(!getPreferences(0).getBoolean("asked",false)) {
+                getPreferences(0).edit().putBoolean("asked",true).apply();
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},42);
+            }
+            return;
+        }
+        if(getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) startForegroundService(service);
+        else stopService(service);
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants) {
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if(code==42) syncNotifications();
+    }
     private void load(Intent i) {
         pageId++;
         String s = i.getDataString();
@@ -140,7 +169,19 @@ public final class MainActivity extends Activity {
                         String text=input.getString("text");
                         runOnUiThread(()->getSystemService(android.content.ClipboardManager.class)
                             .setPrimaryClip(android.content.ClipData.newPlainText("Studio",text)));
-                    } else result=devices.request(input).toString();
+                    } else {
+                        JSONObject reply=devices.request(input);
+                        if(reply.has("peers") && !"command".equals(op)) {
+                            boolean any=reply.getJSONArray("peers").length()>0;
+                            runOnUiThread(()->{
+                                boolean changed=paired!=any;
+                                paired=any;
+                                if(!any) stopService(new Intent(MainActivity.this,FocusService.class));
+                                else if(changed) syncNotifications();
+                            });
+                        }
+                        result=reply.toString();
+                    }
                 }
                 catch (Devices.Rejected e) { error = e.getMessage(); }
                 catch (javax.net.ssl.SSLException e) { error = "电脑证书不符或无效，已阻止连接。请重新配对"; }

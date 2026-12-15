@@ -100,6 +100,7 @@
         { "label": "手机项目与专题", "path": "studio/packages/ui/src/devices/Directory.tsx", "anchor": "export function Directory" },
         { "label": "手机型号与强度", "path": "studio/packages/ui/src/devices/ModelPicker.tsx", "anchor": "export function ModelPicker" },
         { "label": "渠道范围与档位校验", "path": "studio/packages/host/src/features/devices/models.ts", "anchor": "export function verified" },
+        { "label": "Android 任务系统通知", "path": "studio/android-direct/src/dev/amo/studio/direct/FocusService.java", "anchor": "public final class FocusService" },
         { "label": "手机入口", "path": "studio/android-direct/src/dev/amo/studio/direct/MainActivity.java", "anchor": "public final class MainActivity" }
       ],
       "related": ["tool.desktopDevices", "studio.archivedCopies"],
