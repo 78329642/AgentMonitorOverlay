@@ -33,7 +33,7 @@ export type DeviceChange =
   | { op: "pair"; address: string; pin?: string; code: string; name: string };
 
 export type RemoteAction =
-  | { op: "list"; edition?: 2; directory?: boolean }
+  | { op: "list"; edition?: 2; directory?: boolean; focus?: boolean }
   | { op:"models";profileId:string;sessionId?:string }
   | { op:"setModel";sessionId:string;profileId:string;previousProfileId:string;options:DeviceTuning;requestId:string }
   | { op: "desk"; command: DeskCommand; requestId?: string }
@@ -57,6 +57,7 @@ export interface DeviceCatalog {
   topics: (DeviceOption & { workspaceIds: string[]; explicit?:string[] })[];
 }
 export interface DeviceSession {
+  endedAt?: string | null;
   id: string; title: string; name: string; status: SessionStatus; updatedAt: string;
   taskId?: string; profileId?: string; workspaceId?: string; kind?: SessionKind; parentId?: string; archived?: boolean;
   topicId?:string; botId?:string; tuning?:DeviceTuning;

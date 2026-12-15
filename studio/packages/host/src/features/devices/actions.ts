@@ -25,7 +25,7 @@ export const actionSchema = z.discriminatedUnion("op", [
   deskSchema,
   z.object({ op:z.literal("models"),profileId:id,sessionId:id.optional() }),
   z.object({ op:z.literal("setModel"),sessionId:id,profileId:id,previousProfileId:id,options:tuningSchema,requestId }),
-  z.object({ op:z.literal("list"), edition, directory:z.boolean().optional() }),
+  z.object({ op:z.literal("list"), edition, directory:z.boolean().optional(), focus:z.boolean().optional() }),
   z.object({ op:z.literal("history"), sessionId:id, before:z.int().positive().optional(), after:z.int().nonnegative().optional(), edition }),
   z.object({ op:z.literal("image"), sessionId:id, itemId:id, index:z.int().nonnegative() }),
   z.object({ op:z.literal("document"), sessionId:id, itemId:id, index:z.int().nonnegative(), offset, sha256 }),
@@ -54,8 +54,9 @@ export async function operate(host: DirectHost, grant: DeviceGrant, name: string
   if (action.op==="list") {
     const full=action.edition===2&&!!action.directory;
     const sessions=host.store.listSessions();
-    return {...base,catalog:action.edition===2?options:undefined,sessions:list(host,permitted,action.edition===2,full,sessions),
-      directory:full?directory(host,permitted,sessions):undefined};
+    const focus=full&&!!action.focus;
+    return {...base,catalog:action.edition===2&&!focus?options:undefined,sessions:list(host,permitted,action.edition===2,full,sessions,focus),
+      directory:full?directory(host,permitted,sessions,focus):undefined};
   }
   if(action.op==="models"){
     if(!rights.some(r=>r==="create"||r==="manage"||r==="configureBots")) throw new DeviceError("未授权选择型号");

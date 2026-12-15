@@ -244,6 +244,10 @@ it("requires PC confirmation, dynamically includes new and empty projects, taskl
   await expect(devices.configure(edit)).rejects.toThrow("确认");
   await expect(devices.configure({...edit,grant:{...grant,mode:"selected",rights:["dispatch"]}})).rejects.toThrow("我的设备");
   const old=await list();
+  const focus=await command({op:"list",edition:2,directory:true,focus:true});
+  expect(focus.sessions?.map(s=>s.id)).toEqual(old.sessions?.map(s=>s.id));
+  expect(focus.catalog).toBeUndefined();
+  expect(focus.sessions?.some(s=>s.snippet||s.tuning)).toBe(false);
   expect(old.directory?.personal).toBe(false);
   await devices.configure({...edit,personalConfirmed:true});
   const p=store.addWorkspace({name:"项目",path:"also-project"});

@@ -52,13 +52,13 @@ export function scope(host:DirectHost,grant:DeviceGrant) {
   return {personal,enabled,workspaces,models,project,model,options,canSee,canSeeTask,tasks,bots};
 }
 export type Access=ReturnType<typeof scope>;
-export function directory(host:DirectHost, access:Access, sessions:Session[]):DirectDirectory {
+export function directory(host:DirectHost, access:Access, sessions:Session[], focus=false):DirectDirectory {
   const {personal,enabled,bots,tasks,canSee,canSeeTask,options}=access;
   const taskIndex=new Map(tasks.map(t=>[t.id,t]));
   const known=new Set(sessions.map(s=>s.taskId));
   const visible=new Set(sessions.filter(s=>s.taskId&&canSee(s,taskIndex.get(s.taskId))).map(s=>s.taskId));
   // Bound uploaded images in the periodic poll. The individual bot page also serves its own avatar.
-  let pngBudget=256*1024;
+  let pngBudget=focus?0:256*1024;
   return {
     personal,botsEnabled:enabled,
     tasks:tasks.filter(t=>!t.botId&&canSeeTask(t)&&(personal||!known.has(t.id)||visible.has(t.id))).map(t=>{
@@ -66,7 +66,7 @@ export function directory(host:DirectHost, access:Access, sessions:Session[]):Di
       return {id:t.id,title:(t.title||t.firstMessage||"未命名任务").slice(0,180),workspaceId:t.workspaceId,
         topicId:t.topicId&&options.topics.some(topic=>topic.id===t.topicId)?t.topicId:undefined,
         archived:!!t.archivedAt,column:t.column,updatedAt:t.updatedAt,lead:personal&&!!t.lead,
-        managerId:personal?t.managerTaskId??undefined:undefined,description:personal?t.description?.slice(0,600):undefined,
+        managerId:personal?t.managerTaskId??undefined:undefined,description:personal&&!focus?t.description?.slice(0,600):undefined,
         holder:personal&&b?{id:b.id,name:b.name}:undefined};
     }),
     bots:bots.map(b=>{
@@ -85,7 +85,7 @@ export function directory(host:DirectHost, access:Access, sessions:Session[]):Di
     groups:enabled?host.bots.groups().map(g=>({id:g.id,name:g.name,memberIds:g.memberIds})):[],
   };
 }
-export function list(host:DirectHost, access:Access, extended:boolean, withDirectory:boolean, sessions:Session[]) {
+export function list(host:DirectHost, access:Access, extended:boolean, withDirectory:boolean, sessions:Session[], focus=false) {
   const tasks=new Map(access.tasks.map(t=>[t.id,t]));
   const topics=new Map(access.options.topics.map(t=>[t.id,t]));
   const filtered=sessions.filter(s=>{
@@ -103,6 +103,8 @@ export function list(host:DirectHost, access:Access, extended:boolean, withDirec
     if(!extended)return base;
     const parent=s.parentId||s.startedBy;
     const waiting=!archived(s)&&pending.get(s.id)?.type;
+    if(focus)return {...base,endedAt:s.endedAt,taskId:s.taskId??undefined,kind:s.kind,archived:archived(s)||!!t?.archivedAt,
+      waiting:waiting==="approval"||waiting==="question"?waiting:undefined};
     const preview=last.get(s.id)?.text;
     return {...base,tuning:{model:s.options.model,effort:s.options.effort,fast:s.options.fast},taskId:s.taskId||"topic:"+s.topicId,topicId:topic?.id,botId:t?.botId,profileId:s.profileId,workspaceId:s.workspaceId,kind:s.kind,
       parentId:parent&&ids.has(parent)?parent:undefined,archived:archived(s),
