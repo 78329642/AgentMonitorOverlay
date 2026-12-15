@@ -40,9 +40,11 @@ function usedKeys(): Map<string, string[]> {
     for (const m of text.matchAll(/\b[A-Z_]*KEY[A-Z_]* = "([\w.:-]+)"/g)) add(m[1]!, file);
     for (const m of text.matchAll(/\b(?:get|set|delete)Kv\("([^"]+)"/g)) add(m[1]!, file);
     for (const key of templatedKvKeys(relative(SRC, file).replaceAll("\\", "/"), text)) add(key, file);
-    for (const m of text.matchAll(/\blistKv\(([A-Z_]+_PREFIX)\)/g)) {
-      const declared = [...text.matchAll(/\bconst (\w+_PREFIX) = "([\w.:-]+)"/g)].find((row) => row[1] === m[1]);
-      if (declared) add(declared[2]!, file);
+    // A named key can be passed directly or concatenated with a task/session id, regardless of its casing.
+    const constants = new Map([...text.matchAll(/\bconst (\w+) = "([\w.:-]+)"/g)].map(m => [m[1], m[2]]));
+    for (const m of text.matchAll(/\b(?:get|set|delete|list)Kv\((\w+)\s*[+,)]/g)) {
+      const key = constants.get(m[1]);
+      if (key) add(key, file);
     }
   }
   // The prefixes kv-keys.ts itself hands out (MCP_SESSION_PREFIX…), for the files that import them.
