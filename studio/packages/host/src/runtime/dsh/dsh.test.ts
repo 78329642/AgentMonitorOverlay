@@ -38,7 +38,7 @@ describe("DSH models and permissions", () => {
 
   it("gives a channel's own model names to DSH as its catalog, and to the pickers (2026-10-19)", () => {
     const yaml = catalogPatchYaml("中转", ["deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-pro"], "deepseek/deepseek-v4-pro");
-    expect(yaml).toContain('- id: llm-deepseek\n  config:\n    models:\n      - id: "deepseek/deepseek-v4.1-flash"\n      - id: "deepseek/deepseek-v4-pro"\n');
+    expect(yaml).toContain('- id: llm-deepseek\n  config:\n    models:\n      - id: "deepseek/deepseek-v4.1-flash"\n        inputModalities: [text, image]\n      - id: "deepseek/deepseek-v4-pro"\n');
     expect(yaml).toContain('- id: acp\n  config:\n    provider: deepseek-official\n    model: "deepseek/deepseek-v4-pro"\n');
     expect(channelModels(["a/x", "a/y"], "deepseek-official/a/y", CONFIG)).toEqual([
       { id: "deepseek-official/a/x", label: "a/x", efforts: ["off", "low", "high", "max"], defaultEffort: "high" },

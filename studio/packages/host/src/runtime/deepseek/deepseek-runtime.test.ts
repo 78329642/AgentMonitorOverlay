@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { removeTempDir, startMockAnthropic, type ClaudeMockScript, type ClaudeMockServer } from "@amo-studio/testkit";
+import { removeTempDir, startMockAnthropic, TINY_PNG_BASE64, type ClaudeMockScript, type ClaudeMockServer } from "@amo-studio/testkit";
 import type { ModelProfile, Session } from "@amo-studio/protocol";
 import { Store } from "../../store/store.js";
 import { amoToolsFor } from "../../mcp/tools.js";
@@ -10,6 +10,7 @@ import { json } from "../../mcp/tool-kit.js";
 import { HostService } from "../../service.js";
 import { DeepSeekRuntime } from "./deepseek-runtime.js";
 import { deepSeekClient } from "./api.js";
+import { visionFiles } from "./vision-files.js";
 import { DEEPSEEK_MAX_OUTPUT_DEFAULT, DEEPSEEK_MAX_OUTPUT_KEY } from "./settings.js";
 
 const profiles: ModelProfile[] = [{ id: "dsh-deepseek", label: "DeepSeek", runtime: "deepseek", provider: null, model: "deepseek-flash" }];
@@ -51,6 +52,69 @@ beforeEach(async () => {
   runtime = new DeepSeekRuntime(store, profiles, { credentials: { read: () => "test-key" }, client: (key) => deepSeekClient(key, mock.baseUrl), tools: (sessionId) => deliveryHost ? amoToolsFor(deliveryHost, { sessionId }) : [], skills: { home: join(root, "home"), env: {} } });
 });
 afterEach(async () => { vi.restoreAllMocks(); await runtime.closeAll(); await mock.close(); store.close(); removeTempDir(root); });
+
+function testImage() {
+  const path = join(workspace.path, "sample.png"), bytes = Buffer.from(TINY_PNG_BASE64, "base64");
+  writeFileSync(path, bytes);
+  return { id: "image-1", name: "sample.png", mime: "image/png", size: bytes.length, path, createdAt: new Date().toISOString() };
+}
+
+it("keeps native images for Flash, strips historical pixels for Pro and lets Pro revisit a prior image", async () => {
+  const s = await start("");
+  const image = testImage();
+  await runtime.sendMessage(s.id, "原图", [image]); await ended(s);
+  expect(mock.requests).toHaveLength(1);
+  expect(mock.requests[0]).toMatchObject({ images: 1, stream: true });
+  const row = store.listItems(s.id).find((item) => item.type === "user")!;
+  await runtime.setOptions(s.id, { model: "deepseek-v4-pro" });
+  script = (req) => !req.stream ? { kind: "text", text: "红色按钮" } : req.afterToolOutput ? { kind: "text", text: req.lastTool!.result } : { kind: "tool_use", name: "view_image", input: { images: [`${row.id}#1`, "sample.png"], question: "对比之前和现在的按钮颜色" } };
+  await runtime.sendMessage(s.id, "对比", [image], { skillText: "看看按钮" }); await ended(s);
+  expect(mock.requests.map((req) => [req.body.model, req.images, req.stream])).toEqual([
+    ["deepseek-flash", 1, true], ["deepseek-flash", 1, false], ["deepseek-v4-pro", 0, true], ["deepseek-flash", 2, false], ["deepseek-v4-pro", 0, true],
+  ]);
+  expect(mock.requests[1]!.lastUserText).toBe("看看按钮");
+  expect(mock.requests[1]!.tools).toHaveLength(0);
+  expect(mock.requests[2]!.lastUserText).toContain("红色按钮");
+  expect(mock.requests[3]!.lastUserText).toContain("之前和现在");
+  expect(JSON.stringify(mock.requests.filter((r) => r.body.model === "deepseek-v4-pro"))).not.toContain(TINY_PNG_BASE64);
+  expect(store.getKv(`deepseek:history:${s.id}`)?.value).toContain(TINY_PNG_BASE64);
+  expect(replies(s).at(-1)).toContain("红色按钮");
+});
+
+it("keeps the previous history after a failed vision call and resends the same image row", async () => {
+  const s = await start("之前的对话", { model: "deepseek-v4-pro" }); await ended(s);
+  const old = store.getKv(`deepseek:history:${s.id}`)?.value;
+  script = () => ({ kind: "error", status: 429, type: "rate_limit_error", message: "private test-key" });
+  const image = testImage();
+  await runtime.sendMessage(s.id, "看图", [image]); await ended(s);
+  expect(store.getKv(`deepseek:history:${s.id}`)?.value).toBe(old);
+  const row = store.listItems(s.id).find((i) => i.type === "user" && i.text === "看图")!;
+  expect(row).toMatchObject({ delivery: "unsent", deliveryReason: expect.stringContaining("429") });
+  expect(JSON.stringify(store.listItems(s.id))).not.toContain("test-key");
+  await expect(runtime.resend(s.id, row.id, [])).rejects.toThrow(/图片不完整/);
+  script = (req) => ({ kind: "text", text: req.stream ? "重发成功" : "图片描述" });
+  await runtime.resend(s.id, row.id, [image]); await ended(s);
+  expect(replies(s).at(-1)).toBe("重发成功");
+  expect(store.listItems(s.id).filter((i) => i.type === "user" && i.text === "看图")).toHaveLength(1);
+});
+
+it("limits follow-ups to sent images of the same session and genuine workspace images, including junctions", async () => {
+  const s = await start(""), other = await start("");
+  const image = testImage();
+  await runtime.sendMessage(s.id, "原图", [image]); await ended(s);
+  const row = store.listItems(s.id).find((i) => i.type === "user")!;
+  expect(() => visionFiles(store, other, [`${row.id}#1`])).toThrow(/会话/);
+  expect(() => visionFiles(store, s, [`${row.id}#1`], "https://changed.example")).toThrow(/当前渠道/);
+  expect(() => visionFiles(store, s, [`${row.id}#2`])).toThrow(/会话/);
+  expect(visionFiles(store, s, [`${row.id}#1`])).toHaveLength(1);
+  if (row.type === "user") store.replaceItem({ ...row, delivery: "unsent" });
+  expect(() => visionFiles(store, s, [`${row.id}#1`])).toThrow(/会话/);
+  writeFileSync(join(root, "home", "outside.png"), Buffer.from(TINY_PNG_BASE64, "base64"));
+  symlinkSync(join(root, "home"), join(workspace.path, "junction"), "junction");
+  writeFileSync(join(workspace.path, "fake.png"), "not an image");
+  for (const ref of ["../home/outside.png", "junction/outside.png", "fake.png", "https://example.org/img.png", "sample.png:stream.png"]) expect(() => visionFiles(store, s, [ref])).toThrow();
+  expect(visionFiles(store, s, ["sample.png"])).toEqual([{ mimeType: "image/png", data: TINY_PNG_BASE64 }]);
+});
 
 it("uses the HTTP API without an installed DSH, streams thinking and text, and persists usage", async () => {
   const s = await start(); await ended(s);
@@ -140,7 +204,7 @@ it.each([["off", { thinking: { type: "disabled" } }], ["high", { output_config: 
 
 it("read-only omits write and shell tools and rejects a model's fabricated write", async () => {
   script = (req) => {
-    expect(req.tools).toEqual(["read", "ls"]);
+    expect(req.tools).toEqual(["read", "ls", "view_image"]);
     return req.afterToolOutput ? { kind: "text", text: req.lastTool!.result } : { kind: "tool_use", name: "write", input: { path: "forbidden.txt", content: "bad" } };
   };
   const s = await start(); await ended(s);
@@ -157,7 +221,7 @@ it("lets a coordinator call AMO management tools with the filesystem kept read-o
   });
   store.updateTask(task.id, { lead: true });
   script = (req) => {
-    expect(req.tools).toEqual(["read", "ls", "mcp__amo__task_plan_propose"]);
+    expect(req.tools).toEqual(["read", "ls", "mcp__amo__task_plan_propose", "view_image"]);
     return req.afterToolOutput ? { kind: "text", text: req.lastTool!.result } : { kind: "tool_use", name: "mcp__amo__task_plan_propose", input: {} };
   };
   const s = await start("派工", { permission: "full-access" });

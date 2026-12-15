@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AMO_CHANNEL_KEYS, BALANCE_TEMPLATES, CHANNEL_KIND_LABEL, type BalanceConfig, type BalanceTemplate, type ChannelBalance, type ChannelInput, type ChannelKind, type ModelChannel } from "@amo-studio/protocol";
+import { AMO_CHANNEL_KEYS, BALANCE_TEMPLATES, CHANNEL_KIND_LABEL, DEEPSEEK_MESSAGES_URL, type BalanceConfig, type BalanceTemplate, type ChannelBalance, type ChannelInput, type ChannelKind, type ModelChannel, type VisionFallback } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink } from "../host/client.js";
 import { balanceText } from "../lib/balance.js";
 import { Modal } from "../lib/Modal.js";
@@ -22,6 +22,7 @@ type Draft = {
   model: string;
   /** DSH: the site's model names, one per line. */
   models: string;
+  visionFallback: VisionFallback | null;
   smallModel: string;
   claudeAuth: "bearer" | "x-api-key";
   key: string;
@@ -45,6 +46,7 @@ function draftOf(c: ModelChannel | null, kind: ChannelKind): Draft {
     baseUrl: c?.baseUrl ?? "",
     model: c?.model ?? "",
     models: (c?.models ?? []).join("\n"),
+    visionFallback: c?.visionFallback ?? null,
     smallModel: c?.smallModel ?? "",
     claudeAuth: c?.claudeAuth ?? "bearer",
     key: "",
@@ -81,7 +83,7 @@ function balanceOf(d: Draft): BalanceConfig | null {
   return out;
 }
 
-export function ChannelDialog({ link, channel, kind = "claude", onClose, onSaved }: { link: HostLink; channel: ModelChannel | null; kind?: ChannelKind; onClose(): void; onSaved(c: ModelChannel, note?: string): void }) {
+export function ChannelDialog({ link, channel, channels, officialVision, kind = "claude", onClose, onSaved }: { link: HostLink; channel: ModelChannel | null; channels: ModelChannel[]; officialVision: boolean; kind?: ChannelKind; onClose(): void; onSaved(c: ModelChannel, note?: string): void }) {
   const [d, setD] = useState<Draft>(() => draftOf(channel, kind));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +95,11 @@ export function ChannelDialog({ link, channel, kind = "claude", onClose, onSaved
   const editing = !!channel;
   const amoKeys = AMO_CHANNEL_KEYS.filter((k) => k.kind === d.kind);
   const keyFromLabel = AMO_CHANNEL_KEYS.find((k) => k.id === d.keyFrom)?.label;
+  const visionChoices = [
+    ...(officialVision ? [{ id: "dsh-deepseek", label: "DeepSeek 官方 API", baseUrl: DEEPSEEK_MESSAGES_URL }] : []),
+    ...channels.filter((c) => c.kind === "dsh" && c.id !== channel?.id && c.keySaved),
+  ];
+  const fallback = visionChoices.find((c) => c.id === d.visionFallback?.profileId && c.baseUrl === d.visionFallback.baseUrl);
 
   async function save() {
     setBusy(true);
@@ -102,7 +109,7 @@ export function ChannelDialog({ link, channel, kind = "claude", onClose, onSaved
       baseUrl: d.baseUrl,
       // DSH: the list's first name is the default; empty = DSH's built-in models.
       model: d.kind === "dsh" ? null : d.model.trim() || null,
-      ...(d.kind === "dsh" ? { models: modelLines(d.models) } : {}),
+      ...(d.kind === "dsh" ? { models: modelLines(d.models), visionFallback: fallback ? d.visionFallback : null } : {}),
       balance: balanceOf(d),
       ...(d.kind === "claude" || d.kind === "antigravity" ? { smallModel: d.smallModel.trim() || null, claudeAuth: d.claudeAuth } : {}),
       ...(d.key.trim() ? { key: d.key.trim() } : { keyFrom: d.keyFrom }),
@@ -187,7 +194,7 @@ export function ChannelDialog({ link, channel, kind = "claude", onClose, onSaved
         </label>
         <label className="channel-field">
           <span>网址</span>
-          <input className="field mono" value={d.baseUrl} spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value })} placeholder={PLACEHOLDER[d.kind]} aria-label="渠道网址" data-testid="channel-url" />
+          <input className="field mono" value={d.baseUrl} spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value, visionFallback: null })} placeholder={PLACEHOLDER[d.kind]} aria-label="渠道网址" data-testid="channel-url" />
         </label>
         <label className="channel-field">
           <span>API Key</span>
@@ -253,7 +260,20 @@ export function ChannelDialog({ link, channel, kind = "claude", onClose, onSaved
               </div>
             )}
             <span className="settings-hint" data-testid="channel-dsh-hint">
-              DSH 用 Anthropic 接口连 DeepSeek：网址要填第三方的 Anthropic 兼容地址（不是 /v1 的 OpenAI 接口）。第三方的模型名和官方不一样时（比如 deepseek/deepseek-v4-pro），在上面列出来，DSH 就按这些名字发请求。
+              请填写 Anthropic 兼容地址。DSH 按上面的型号名称发送请求。首次看图会自动判断型号能力，未知型号可能用测试图探测并产生少量费用。
+            </span>
+            <label className="channel-field">
+              <span>备用看图渠道</span>
+              <select className="field" aria-label="备用看图渠道" data-testid="channel-vision-fallback" value={fallback?.id ?? ""} onChange={(e) => {
+                const selected = visionChoices.find((c) => c.id === e.target.value);
+                set({ visionFallback: selected ? { profileId: selected.id, baseUrl: selected.baseUrl } : null });
+              }}>
+                <option value="">仅使用当前渠道（默认）</option>
+                {visionChoices.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+              </select>
+            </label>
+            <span className="settings-hint" style={{ overflowWrap: "anywhere" }} data-testid="channel-vision-hint">
+              {fallback ? `保存即允许在本渠道没有视觉型号时，将原图和看图问题发送给「${fallback.label}」（${fallback.baseUrl}），由该渠道计费。` : "能看图的型号直接接收原图。纯文本型号优先请同渠道的 Flash 看图，按调用计费。图片不会发往其他渠道。"}
             </span>
           </>
         )}

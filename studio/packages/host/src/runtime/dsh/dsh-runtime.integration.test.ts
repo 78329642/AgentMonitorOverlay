@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CredentialStatus, DshStatus, ModelProfile, ProfileChoices, Session, SessionItem, StateSnapshot, Task, Workspace } from "@amo-studio/protocol";
-import { fakeAcpAgent, removeTempDir, TINY_PNG_BASE64 } from "@amo-studio/testkit";
+import { fakeAcpAgent, removeTempDir, startMockAnthropic, TINY_PNG_BASE64 } from "@amo-studio/testkit";
 import { startHost, type RunningHost } from "../../host-process.js";
 import { bindLeadFixture, startLeadFixture } from "../../features/botleads/lead.test-support.js";
 import { amoToolsFor } from "../../mcp/tools.js";
@@ -90,6 +90,7 @@ beforeEach(() => {
 const DSH_HOME = process.env.DSH_HOME;
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const h of running.splice(0)) await h.shutdown();
   if (DSH_HOME === undefined) delete process.env.DSH_HOME;
   else process.env.DSH_HOME = DSH_HOME;
@@ -625,18 +626,22 @@ describe("DSH runtime", () => {
     await expect(call(host, "POST", `/api/sessions/${s.id}/terminal`, { launch: false })).rejects.toThrow(/不能在终端打开/);
   });
 
-  it("sends images when the session's model takes them; another model is refused by name; switching models restarts the process on the new one (2026-10-26)", async () => {
+  it("uses Flash for an API-key DSH text model, then sends images natively after switching to Flash", async () => {
+    const original = globalThis.fetch;
+    const vision = vi.fn(async () => Response.json({ content: [{ type: "text", text: "小图测试" }] }));
+    vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => String(url).startsWith("https://api.deepseek.com/") ? vision() : original(url, init));
     const host = await boot();
     const upload = async () => {
       const res = await fetch(`${host.info.url}/api/attachments?name=shot.png&type=image/png`, { method: "POST", headers: { authorization: `Bearer ${host.token}`, "content-type": "image/png" }, body: Buffer.from(TINY_PNG_BASE64, "base64") });
       return ((await res.json()) as { id: string }).id;
     };
-    // DSH's default model here takes no images: refused with its name, nothing shown or sent.
+    // The default model here is text-only. Its key works with Flash on the same endpoint.
     const s = await start(host, "hi");
     await idle(host, s.id);
-    const before = (await items(host, s.id)).length;
-    await expect(call(host, "POST", `/api/sessions/${s.id}/messages`, { text: "看图", attachments: [await upload()] })).rejects.toThrow(/deepseek-v4-flash 不收图片.*DeepSeek-V4.1-Flash/);
-    expect((await items(host, s.id)).length).toBe(before);
+    await call(host, "POST", `/api/sessions/${s.id}/messages`, { text: "辅助看图", attachments: [await upload()] });
+    await idle(host, s.id);
+    expect(replies(await items(host, s.id)).at(-1)).toContain("小图测试");
+    expect(vision).toHaveBeenCalledTimes(1);
 
     // Switched to V4.1-Flash: the process starts again on it, DSH offers images, the picture goes with the text.
     await call(host, "PATCH", `/api/sessions/${s.id}/options`, { model: "deepseek-official/deepseek-flash" });
@@ -652,6 +657,149 @@ describe("DSH runtime", () => {
       firstSession: { profileId: "dsh-deepseek", text: "第一句带图", options: { model: "deepseek-official/deepseek-flash" }, attachments: [await upload()] },
     });
     await until(() => items(host, f.id), (l) => replies(l).some((r) => r.includes("第一句带图 [1 张图 image/png]")));
+    expect(vision).toHaveBeenCalledTimes(1);
+  });
+
+  it("discovers image aliases on first use, queues after a model change, and lets Pro inspect an attachment again over MCP", async () => {
+    const original = globalThis.fetch;
+    const list = vi.fn(async () => Response.json({ data: [{ id: "aliased", input_modalities: ["image", "text"] }, { id: "relay/deepseek-flash" }] }));
+    const messages = vi.fn(async (_body: Record<string, unknown>) => Response.json({ content: [{ type: "text", text: "顶部有红色按钮" }] }));
+    vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
+      if (!String(url).startsWith("https://relay.example/")) return original(url, init);
+      expect(new Headers(init?.headers).get("x-api-key")).toBe("sk-relay");
+      expect(init?.redirect).toBe("error");
+      if (String(url).endsWith("/v1/models")) return list();
+      expect(String(url)).toBe("https://relay.example/anthropic/v1/messages");
+      return messages(JSON.parse(String(init?.body)));
+    });
+    const host = await boot();
+    const ws = await call<Workspace>(host, "POST", "/api/workspaces", { path: join(root, "ws") });
+    const channel = await call<{ id: string }>(host, "POST", "/api/channels", { kind: "dsh", label: "中转", baseUrl: "https://relay.example/anthropic", key: "sk-relay", models: ["relay/deepseek-v4-pro", "aliased", "relay/deepseek-flash"] });
+    const { session } = await call<{ session: Session }>(host, "POST", "/api/tasks", { title: "识图", workspaceId: ws.id, firstSession: { profileId: channel.id, options: { model: "deepseek-official/aliased" }, text: "普通消息" } });
+    const id = session.id, path = `/api/sessions/${id}`;
+    const send = (text: string, attachments: string[] = []) => call(host, "POST", path + "/messages", { text, attachments });
+    const image = () => host.service.attachments.save(Buffer.from(TINY_PNG_BASE64, "base64"), { mime: "image/png" }).id;
+    await idle(host, id);
+    expect(list).not.toHaveBeenCalled();
+    expect(messages).not.toHaveBeenCalled();
+    await send("直接看图", [image()]);
+    await idle(host, id);
+    expect(replies(await items(host, id)).at(-1)).toContain("直接看图 [1 张图 image/png]");
+    expect(messages).not.toHaveBeenCalled();
+    await send("[[slow]]");
+    await until(() => items(host, id), (rows) => rows.some((row) => row.type === "tool" && row.status === "running"));
+    await send("对比按钮", [image(), image()]);
+    await call(host, "PATCH", path + "/options", { model: "deepseek-official/relay/deepseek-v4-pro" });
+    await call(host, "POST", path + "/interrupt");
+    const rows = await until(() => items(host, id), (rows) => replies(rows).some((r) => r.includes("顶部有红色按钮")));
+    await idle(host, id);
+    const row = userRow(rows, "对比按钮")!;
+    expect(row.images).toHaveLength(2);
+    expect(row.delivery).toBeUndefined();
+    expect(replies(rows).at(-1)).toContain(`${row.id}#2`);
+    expect(replies(rows).at(-1)).not.toContain("张图 image/png");
+    expect(messages).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model: "relay/deepseek-flash", messages: [{ role: "user", content: [expect.objectContaining({ type: "image" }), expect.objectContaining({ type: "image" }), { type: "text", text: "对比按钮" }] }] }));
+    await send(`[[mcp: view_image {"images":["${row.id}#2"],"question":"第二张按钮在哪"}]]`);
+    await idle(host, id);
+    expect(replies(await items(host, id)).at(-1)).toMatch(/MCP RESULT .*顶部有红色按钮/s);
+    expect(messages).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(messages.mock.calls[1])).toContain("第二张按钮在哪");
+    expect(JSON.stringify(messages.mock.calls[1])).not.toContain("对比按钮");
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it.runIf(process.env.AMO_TEST_DSH_VISION === "1")("uses installed DSH with a loopback Messages relay and a disposable key", async () => {
+    let requested = false;
+    const relay = await startMockAnthropic({ port: 47987, script: (req) => {
+      const tool = req.tools.find((name) => name.endsWith("view_image"));
+      if (!requested && tool && req.stream && req.body.model === "relay/deepseek-v4-pro") {
+        requested = true;
+        return { kind: "tool_use", name: tool, input: { images: ["screenshot.png"], question: "看一下本地截图" } };
+      }
+      return { kind: "text", text: req.stream ? "模拟主模型回复" : req.lastUserText.includes("本地截图") ? "真实工具返回" : "模拟视觉观察" };
+    } });
+    try {
+      const host = await boot({ dshAgent: undefined, dshFolderAccess: null, claudeConfigFile: join(root, "empty.json"), localClaudeHome: join(root, "claude"), codexEnv: { CODEX_HOME: join(root, "codex") }, dshEnv: { ...process.env, AMO_STUDIO_DSH_DESKTOP: process.env.AMO_TEST_DSH_DIR, DEEPSEEK_API_KEY: "test-only", DEEPSEEK_BASE_URL: relay.baseUrl } });
+      host.service.store.setKv("mcp:global", JSON.stringify({ loadLocal: false }));
+      writeFileSync(join(root, "ws", "screenshot.png"), Buffer.from(TINY_PNG_BASE64, "base64"));
+      const ws = await call<Workspace>(host, "POST", "/api/workspaces", { path: join(root, "ws") });
+      const channel = await call<{ id: string }>(host, "POST", "/api/channels", { kind: "dsh", label: "本地模拟渠道", baseUrl: relay.baseUrl, key: "test-only", models: ["relay/deepseek-v4-pro", "relay/deepseek-flash"] });
+      const image = host.service.attachments.save(Buffer.from(TINY_PNG_BASE64, "base64"), { mime: "image/png" }).id;
+      const { session } = await call<{ session: Session }>(host, "POST", "/api/tasks", { title: "本地验证", workspaceId: ws.id, firstSession: { profileId: channel.id, options: { model: "deepseek-official/relay/deepseek-flash", permission: "read-only" }, text: "看图", attachments: [image] } });
+      await until(() => status(host, session.id), (s) => s === "idle" || s === "error", 30_000);
+      expect(relay.requests.some((req) => req.stream && req.images === 1 && req.body.model === "relay/deepseek-flash")).toBe(true);
+      expect(relay.requests.some((req) => req.tools.some((name) => name.endsWith("view_image")))).toBe(true);
+      await call(host, "PATCH", `/api/sessions/${session.id}/options`, { model: "deepseek-official/relay/deepseek-v4-pro" });
+      await call(host, "POST", `/api/sessions/${session.id}/messages`, { text: "辅助看图", attachments: [image] });
+      await until(() => status(host, session.id), (s) => s === "idle" || s === "error", 30_000);
+      expect(relay.requests.some((req) => !req.stream && req.images === 1 && req.body.model === "relay/deepseek-flash")).toBe(true);
+      expect(relay.requests.some((req) => req.stream && req.body.model === "relay/deepseek-v4-pro" && JSON.stringify(req.body.messages).includes("模拟视觉观察") && !JSON.stringify(req.body.messages).includes(TINY_PNG_BASE64))).toBe(true);
+      expect(relay.requests.some((req) => req.stream && req.body.model === "relay/deepseek-v4-pro" && JSON.stringify(req.body.messages).includes("真实工具返回"))).toBe(true);
+      expect(await status(host, session.id)).toBe("idle");
+    } finally { await relay.close(); }
+  }, 90_000);
+
+  it("keeps a failed Pro attachment for retry, and only uses the selected fallback until revoked", async () => {
+    const original = globalThis.fetch;
+    const sent: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (!String(url).startsWith("https://")) return original(url, init);
+      if (String(url).endsWith("/models")) return Response.json({ data: [{ id: "deepseek-v4-pro", input_modalities: ["text"] }] });
+      sent.push(String(url));
+      expect(new Headers(init?.headers).get("x-api-key")).toBe("test-backup");
+      expect(String(init?.body)).not.toContain("不能外传的上下文");
+      return Response.json({ content: [{ type: "text", text: "备用看图成功" }] });
+    });
+    const host = await boot();
+    const ws = await call<Workspace>(host, "POST", "/api/workspaces", { path: join(root, "ws") });
+    const source = host.service.channels.create({ kind: "dsh", label: "文本", baseUrl: "https://pro.example", key: "test-pro", models: ["deepseek-v4-pro"] });
+    const backup = host.service.channels.create({ kind: "dsh", label: "视觉", baseUrl: "https://vision.example", key: "test-backup", models: ["deepseek-flash"] });
+    const { session } = await call<{ session: Session }>(host, "POST", "/api/tasks", { title: "备用", workspaceId: ws.id, firstSession: { profileId: source.id, text: "准备" } });
+    const id = session.id, path = `/api/sessions/${id}`;
+    await idle(host, id);
+    const image = host.service.attachments.save(Buffer.from(TINY_PNG_BASE64, "base64"), { mime: "image/png" });
+    const send = () => call(host, "POST", path + "/messages", { text: "不能外传的上下文", attachments: [image.id] });
+    await expect(send()).rejects.toThrow(/没有找到可用的视觉型号/);
+    expect(sent).toHaveLength(0);
+    const row = userRow(await items(host, id), "不能外传的上下文")!;
+    expect(row.delivery).toBe("unsent");
+    await host.service.channels.update(source.id, { visionFallback: { profileId: backup.id, baseUrl: backup.baseUrl } });
+    await call(host, "POST", path + `/items/${row.id}/resend`);
+    await idle(host, id);
+    expect(sent).toEqual(["https://vision.example/v1/messages"]);
+    expect(replies(await items(host, id)).at(-1)).toContain("备用看图成功");
+    await host.service.channels.update(source.id, { visionFallback: null });
+    await expect(send()).rejects.toThrow(/没有找到可用的视觉型号/);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("stops the helper before prompt dispatch, preserves the attachment and allows another message", async () => {
+    const original = globalThis.fetch;
+    let aborted = false, started = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (!String(url).startsWith("https://relay.example/")) return original(url, init);
+      if (String(url).endsWith("/models")) return Response.json({ data: ["deepseek-v4-pro", "deepseek-flash"] });
+      return new Promise<Response>((_, reject) => {
+        started = true;
+        init!.signal!.addEventListener("abort", () => { aborted = true; reject(init!.signal!.reason); }, { once: true });
+      });
+    });
+    const host = await boot();
+    const ws = await call<Workspace>(host, "POST", "/api/workspaces", { path: join(root, "ws") });
+    const source = host.service.channels.create({ kind: "dsh", label: "文本", baseUrl: "https://relay.example", key: "test-key", models: ["deepseek-v4-pro", "deepseek-flash"] });
+    const { session } = await call<{ session: Session }>(host, "POST", "/api/tasks", { title: "停止", workspaceId: ws.id, firstSession: { profileId: source.id, text: "准备" } });
+    const id = session.id, path = `/api/sessions/${id}`;
+    await idle(host, id);
+    const image = host.service.attachments.save(Buffer.from(TINY_PNG_BASE64, "base64"), { mime: "image/png" });
+    const pending = expect(call(host, "POST", path + "/messages", { text: "看图中止", attachments: [image.id] })).rejects.toThrow(/已停止看图/);
+    await until(() => started, Boolean);
+    await call(host, "POST", path + "/interrupt");
+    await pending;
+    expect(aborted).toBe(true);
+    expect(userRow(await items(host, id), "看图中止")).toMatchObject({ delivery: "unsent", images: [{ id: image.id }] });
+    await call(host, "POST", path + "/messages", { text: "下一句" });
+    await idle(host, id);
+    expect(replies(await items(host, id))).toEqual(["MOCK-DSH: 准备", "MOCK-DSH: 下一句"]);
   });
 
   it("runs a third-party DeepSeek channel: its address, its own key and its model (2026-10-19)", async () => {

@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { Session, StateSnapshot, Task, Workspace } from "@amo-studio/protocol";
-import { TINY_PNG_BASE64 } from "@amo-studio/testkit";
+import { startMockAnthropic, TINY_PNG_BASE64 } from "@amo-studio/testkit";
 import { pickDraftProject } from "../support/newtask.js";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
@@ -64,6 +64,56 @@ async function dropFiles(page: Page, paths: string[]) {
     input.remove();
   });
 }
+
+test("third-party DeepSeek routes pasted screenshots automatically and saves an explicit backup only on request", async () => {
+  const relay = await startMockAnthropic({ port: 47986, script: () => ({ kind: "text", text: "按钮文字被截断" }) });
+  try {
+    studio = await launchStudio({ dsh: true });
+    const { page, app } = studio;
+    const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("vision") });
+    const backup = await studio.api<{ id: string }>("POST", "/api/channels", { kind: "dsh", label: "备用视觉服务", baseUrl: "https://vision.example/anthropic", key: "test-backup", models: ["deepseek-flash"] });
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "设置" });
+    await selectSettingsPage(settings, "模型与渠道");
+    await settings.getByTestId("channel-add-dsh").click();
+    const form = page.getByTestId("channel-dialog");
+    await form.getByTestId("channel-label").fill("项目 DeepSeek");
+    await form.getByTestId("channel-url").fill(relay.baseUrl);
+    await form.getByTestId("channel-key").fill("test-only");
+    await form.getByTestId("channel-models").fill("relay/deepseek-v4-pro\nrelay/deepseek-flash");
+    const select = form.getByTestId("channel-vision-fallback");
+    await expect(select).toHaveValue("");
+    await expect(form.getByTestId("channel-vision-hint")).toContainText("不会发往其他渠道");
+    await screenshot(app, "studio", "deepseek-vision-default", page);
+    await select.selectOption(backup.id);
+    await expect(form.getByTestId("channel-vision-hint")).toContainText("https://vision.example/anthropic");
+    await screenshot(app, "studio", "deepseek-vision-consent", page);
+    await form.getByTestId("channel-save").click();
+    await expect(form).toHaveCount(0);
+    await expect(settings.getByTestId("channel-page").getByTestId("channel-title")).toHaveText("项目 DeepSeek");
+    await settings.getByTestId("channel-edit").click();
+    await expect(select).toHaveValue(backup.id);
+    await select.selectOption("");
+    await form.getByTestId("channel-save").click();
+    await expect(form).toHaveCount(0);
+    await settings.getByRole("button", { name: "关闭设置", exact: true }).click();
+    const channel = (await studio.api<{ id: string; label: string; visionFallback?: unknown }[]>("GET", "/api/channels")).find((c) => c.label === "项目 DeepSeek")!;
+    expect(channel.visionFallback).toBeUndefined();
+    const { session } = await studio.api<{ session: Session }>("POST", "/api/tasks", { title: "截图验收", workspaceId: ws.id, firstSession: { profileId: channel.id, text: "准备看图" } });
+    await page.getByTestId("task-card").filter({ hasText: "截图验收" }).click();
+    await expect(lastAgent(page)).toContainText("准备看图");
+    for (const [text, reply] of [["检查按钮", "按钮文字被截断"], ["直接看图", "1 张图 image/png"]] as const) {
+      await composer(page).fill(text);
+      await pasteImage(page);
+      await expect(composer(page).locator(".resource-image")).toHaveAttribute("data-state", "ready");
+      await composer(page).press("Enter");
+      await expect(lastAgent(page)).toContainText(reply, { timeout: 20_000 });
+      await expect(page.getByTestId("msg-user").last().getByTestId("msg-images").locator("img")).toHaveCount(1);
+      if (text === "检查按钮") await studio.api("PATCH", `/api/sessions/${session.id}/options`, { model: "deepseek-official/relay/deepseek-flash" });
+    }
+    expect(relay.requests.map((req) => [req.body.model, req.images])).toEqual([["relay/deepseek-flash", 1]]);
+  } finally { await relay.close(); }
+});
 
 test("pastes an image, sends it with the message, and shows it in the transcript", async () => {
   studio = await launchStudio();

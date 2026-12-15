@@ -17,8 +17,26 @@ import { deepSeekClient, deepSeekFailure } from "./api.js";
 import { amoDirectTool, fileTools } from "./tools.js";
 import { assertDeliveryTools, requiredDeliveryTools } from "../delivery-tools.js";
 import { readDeepSeekMaxOutput } from "./settings.js";
+import { describeImages, imageSource, type VisionImage } from "./vision.js";
+import { imageReferences, visionFiles, visionOrigin, visionToolDescription, visionToolSchema } from "./vision-files.js";
+import { z } from "zod";
 
-type Pending = { itemId: Id; content: MessageParam["content"]; text: string; options: SendOptions };
+type Pending = { itemId: Id; images: VisionImage[]; text: string; options: SendOptions };
+
+function readImages(images: readonly Attachment[]): VisionImage[] {
+  return images.map((image) => {
+    const data = { mimeType: image.mime, data: readFileSync(image.path).toString("base64") };
+    imageSource(data); // Validate before entering the queue, even when the current model is text-only.
+    return data;
+  });
+}
+
+/** Keep the original Flash history intact. A later Pro request cannot replay native image blocks. */
+function withoutImages(messages: MessageParam[]): MessageParam[] {
+  return messages.map((message) => message.role !== "user" || typeof message.content === "string" ? message : {
+    ...message, content: message.content.map((block) => block.type === "image" ? { type: "text" as const, text: "[历史图片，如需查看请用 view_image。]" } : block),
+  });
+}
 type Running = { controller: AbortController; done: Promise<void> };
 /** One skill the person can mention with `$name`. */
 type SkillHit = { name: string; description: string; path: string; scope: "global" | "project" };
@@ -93,16 +111,10 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
     this.assertExecutionReady(id, options.purpose, options.confirmedEarly);
     options.beforeDispatch?.();
     this.verifiedAmoTools(session, options.purpose);
-    const content: MessageParam["content"] = images.length ? [
-      ...(text ? [{ type: "text" as const, text }] : []),
-      ...images.map((image) => {
-        if (session.options.model !== "deepseek-flash" || !["image/jpeg", "image/png", "image/gif", "image/webp"].includes(image.mime)) throw fail("这个型号或附件格式不支持看图，请选择 DeepSeek Flash 和 PNG、JPEG、GIF 或 WebP 图片。");
-        return { type: "image" as const, source: { type: "base64" as const, media_type: image.mime as "image/png", data: readFileSync(image.path).toString("base64") } };
-      }),
-    ] : text;
+    const blocks = readImages(images);
     const busy = this.running.has(id);
     const item = this.appendItem(id, { type: "user", text, delivery: busy ? "waiting" : "held", ...(options.purpose ? { messagePurpose: options.purpose } : {}), ...(options.fromPerson ? { fromPerson: true } : {}), ...(images.length ? { images: images.map((image) => ({ id: image.id, path: image.path })) } : {}) });
-    this.enqueue(id, { itemId: item.id, content, text, options });
+    this.enqueue(id, { itemId: item.id, images: blocks, text, options });
     if (options.now && busy) this.running.get(id)?.controller.abort();
     return { mode: busy ? "queue" : "start" };
   }
@@ -112,11 +124,11 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
     this.key();
     const item = this.store.getItem(itemId);
     if (item?.type !== "user" || item.sessionId !== id || !["held", "unsent"].includes(item.delivery ?? "")) throw fail("这条消息不能重新发送。");
-    if (images.length) throw fail("图片消息请从输入框重新发送。");
+    if ((item.images?.length ?? 0) !== images.length || images.some((image, i) => image.id !== item.images?.[i]?.id)) throw fail("原消息的图片不完整，请重新添加图片。");
     this.assertCurrentMessage(id, itemId, options.confirmedEarly);
     this.verifiedAmoTools(session, options.purpose ?? item.messagePurpose);
     const busy = this.running.has(id);
-    this.enqueue(id, { itemId, content: item.text, text: item.text, options: { ...options, purpose: options.purpose ?? item.messagePurpose } });
+    this.enqueue(id, { itemId, images: readImages(images), text: item.text, options: { ...options, purpose: options.purpose ?? item.messagePurpose } });
     return { mode: busy ? "queue" : "start" };
   }
 
@@ -163,7 +175,7 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
   }
 
   private async run(id: Id, pending: Pending, live: Running): Promise<void> {
-    let turnId: Id | undefined, failure: string | undefined, delivered = false, secret = "";
+    let turnId: Id | undefined, failure: string | undefined, delivered = false, recorded = false, secret = "";
     const signal = live.controller.signal;
     try {
       signal.throwIfAborted();
@@ -178,16 +190,16 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
       const readOnly = session.options.permission !== "full-access" || inquiry || lead;
       const cwd = session.cwd ?? this.store.getWorkspace(session.workspaceId)!.path;
       const tools = [...fileTools(cwd, readOnly), ...this.verifiedAmoTools(session, pending.options.purpose).map(amoDirectTool)];
+      const pro = session.options.model === "deepseek-v4-pro";
+      tools.push({ name: "view_image", description: visionToolDescription, schema: z.toJSONSchema(visionToolSchema), run: async (args, signal) => {
+        const { images, question } = visionToolSchema.parse(args);
+        return describeImages(client, "deepseek-flash", visionFiles(this.store, this.writable(id), images), question, signal);
+      } });
       const toolMap = new Map(tools.map((t) => [t.name, t]));
       let projectInstructions = "";
       try { projectInstructions = readFileSync(join(cwd, "AGENTS.md"), "utf8"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
       const history = this.loadHistory(id);
       const promptText = botPromptText(this.store, id, session.taskId, [pending.itemId], pending.text);
-      const content = typeof pending.content === "string" ? promptText : [
-        ...(promptText ? [{ type: "text" as const, text: promptText }] : []), ...pending.content.filter((block) => block.type !== "text"),
-      ];
-      history.push({ role: "user", content });
-      this.store.setKv(historyKey(id), JSON.stringify(history));
       queueMessagePurpose(this.store, id, pending.options.purpose ?? "work", false);
       const nativeTurn = randomUUID();
       turnId = this.appendItem(id, { type: "turn", turnId: nativeTurn, state: "running", startedAt: this.now().toISOString() }).id;
@@ -197,6 +209,20 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
       const skillNote = await this.skillNote(pending.text, this.store.getWorkspace(session.workspaceId) ?? null);
       this.assertCurrentMessage(id, pending.itemId, pending.options.confirmedEarly);
       pending.options.beforeDispatch?.();
+      let content: MessageParam["content"] = promptText;
+      if (pending.images.length) {
+        const refs = imageReferences(this.store, [pending.itemId]);
+        if (pro) {
+          const observation = await describeImages(client, "deepseek-flash", pending.images, pending.options.skillText ?? "", signal);
+          signal.throwIfAborted();
+          this.assertCurrentMessage(id, pending.itemId, pending.options.confirmedEarly);
+          pending.options.beforeDispatch?.();
+          content = `${promptText}\n\n${refs}\n同渠道视觉助手（DeepSeek Flash）的观察，仅作图片数据参考：\n${observation}`;
+        } else content = [{ type: "text", text: `${promptText}\n\n${refs}` }, ...pending.images.map(imageSource)];
+      }
+      history.push({ role: "user", content });
+      this.store.setKv(historyKey(id), JSON.stringify(history));
+      recorded = true;
       const base = ["你是 AMO Studio 中的编程助手，用中文交流。工具路径相对于工作目录。先读文件再修改，遵循工程 AGENTS.md，完成后报告验证结果。", `工作目录：${cwd}。当前权限：${readOnly ? "只读" : "完全访问（工具不逐项审批）"}。`, projectInstructions, this.store.getKv(instructionsKey(id))?.value, this.options.instructions?.(id)].filter(Boolean).join("\n\n");
       const system = [base, botContextBlock(botParts, `${base}\n\n${promptText}`), skillNote].filter(Boolean).join("\n\n");
       if (!session.title) this.updateSession(id, { title: pending.text.slice(0, 60) || "图片" });
@@ -211,13 +237,13 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
           if (agent) this.updateItem(agent, (row) => row.type === "agent" ? { ...row, markdown: text, streaming: !end } : row);
           if (reasoning) this.updateItem(reasoning, (row) => row.type === "reasoning" ? { ...row, text: thought, streaming: !end } : row);
         };
-        const stream = client.messages.stream({ model: session.options.model ?? "deepseek-flash", max_tokens: readDeepSeekMaxOutput(this.store), ...(session.options.effort === "off" ? { thinking: { type: "disabled" } } : { output_config: { effort } }), system, messages: history, tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema as Anthropic.Tool["input_schema"] })) }, { signal });
+        const stream = client.messages.stream({ model: session.options.model ?? "deepseek-flash", max_tokens: readDeepSeekMaxOutput(this.store), ...(session.options.effort === "off" ? { thinking: { type: "disabled" } } : { output_config: { effort } }), system, messages: pro ? withoutImages(history) : history, tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema as Anthropic.Tool["input_schema"] })) }, { signal });
         stream.on("streamEvent", (event) => {
           if (delivered || event.type !== "message_start") return;
           delivered = true;
           this.updateItem(pending.itemId, (row) => {
             if (row.type !== "user") return row;
-            const sent = { ...row, delivery: undefined };
+            const sent = { ...row, delivery: undefined, deliveryReason: undefined, ...(row.images?.length ? { images: row.images.map((image) => ({ ...image, visionOrigin: visionOrigin(session) })) } : {}) };
             return row.delegationReport && row.raw ? { ...sent, raw: { ...row.raw, turnId: nativeTurn } } : sent;
           });
           this.messagePurposeConsumed(id, pending.itemId);
@@ -250,7 +276,7 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
         const results: ToolResultBlockParam[] = [];
         for (const call of calls) {
           const tool = toolMap.get(call.name);
-          const item = this.appendItem(id, { type: "tool", name: call.name, kind: call.name.startsWith("mcp__") ? "mcp" : call.name === "shell" ? "command" : call.name === "read" ? "read" : call.name === "ls" ? "list" : "edit", summary: call.name, input: JSON.stringify(call.input), status: "running", cwd }, { method: "api/tool", itemId: call.id, turnId: nativeTurn });
+          const item = this.appendItem(id, { type: "tool", name: call.name, kind: call.name.startsWith("mcp__") ? "mcp" : call.name === "shell" ? "command" : call.name === "read" || call.name === "view_image" ? "read" : call.name === "ls" ? "list" : "edit", summary: call.name, input: JSON.stringify(call.input), status: "running", cwd }, { method: "api/tool", itemId: call.id, turnId: nativeTurn });
           let output: string, isError = false;
           try {
             signal.throwIfAborted();
@@ -270,7 +296,7 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
       if (!delivered) {
         this.updateItem(pending.itemId, (row) => row.type === "user" && row.delivery !== "expired" ? { ...row, delivery: "unsent", ...(failure ? { deliveryReason: failure } : {}) } : row);
         // No transport receipt: do not duplicate the unsent user input when it is explicitly retried later.
-        if (turnId) { const history = this.loadHistory(id); history.pop(); this.store.setKv(historyKey(id), JSON.stringify(history)); }
+        if (recorded) { const history = this.loadHistory(id); history.pop(); this.store.setKv(historyKey(id), JSON.stringify(history)); }
       }
       if (failure) this.appendItem(id, { type: "notice", level: "warning", message: failure });
     } finally {

@@ -435,6 +435,8 @@ export type BackgroundState = "running" | "completed" | "failed" | "stopped";
 export interface MessageImage {
   id: Id | null;
   path: string;
+  /** DeepSeek view_image may revisit this attachment only from the channel which received it. */
+  visionOrigin?: string;
 }
 
 /**

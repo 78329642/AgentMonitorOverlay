@@ -51,6 +51,7 @@ import { dataRoutes } from "./datamgmt/routes.js";
 import { worktreeRoutes } from "./worktrees/routes.js";
 import { channelsRoutes } from "./channels/routes.js";
 import { dshRoutes } from "./dsh/routes.js";
+import { dshTools } from "./dsh/mcp.js";
 import { maintenanceRoutes } from "./maintenance/routes.js";
 import { deviceRoutes } from "./devices/routes.js";
 import { statsRoutes } from "./stats/routes.js";
@@ -80,7 +81,7 @@ export const FEATURES: readonly HostFeature[] = [
   { name: "config", routes: configRoutes },
   { name: "claudeaccounts", routes: claudeAccountsRoutes },
   { name: "channels", routes: channelsRoutes },
-  { name: "dsh", routes: dshRoutes },
+  { name: "dsh", routes: dshRoutes, tools: dshTools },
   { name: "tasks", routes: tasksRoutes, tools: tasksTools },
   { name: "topics", routes: topicsRoutes, tools: topicsTools },
   { name: "sessions", routes: sessionsRoutes, tools: sessionsTools },

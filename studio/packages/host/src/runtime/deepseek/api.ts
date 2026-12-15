@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { DEEPSEEK_MESSAGES_URL } from "@amo-studio/protocol";
 
-export const DEEPSEEK_API = "https://api.deepseek.com/anthropic";
+export const DEEPSEEK_API = DEEPSEEK_MESSAGES_URL;
 
 export function deepSeekFailure(error: unknown, key: string): string {
   const message = error instanceof Error ? error.message : "DeepSeek 请求失败";

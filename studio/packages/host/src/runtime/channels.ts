@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { AMO_CHANNEL_KEYS, CHANNEL_ICON_MAX_BYTES, CHANNEL_MODELS_MAX, type BalanceConfig, type BalanceTemplate, type ChannelInput, type ChannelKind, type ModelChannel, type ModelOption, type ModelProfile } from "@amo-studio/protocol";
+import { AMO_CHANNEL_KEYS, CHANNEL_ICON_MAX_BYTES, CHANNEL_MODELS_MAX, DEEPSEEK_MESSAGES_URL, type BalanceConfig, type BalanceTemplate, type ChannelInput, type ChannelKind, type ModelChannel, type ModelOption, type ModelProfile, type VisionFallback } from "@amo-studio/protocol";
 import type { ClaudeProviderDef } from "./claude/claude-env.js";
 import { CLAUDE_BUILTIN_MODELS, CLAUDE_EFFORTS } from "./choices.js";
 import type { CredentialReader, CredentialStore } from "./credentials.js";
@@ -28,6 +28,7 @@ interface StoredChannel {
   model: string | null;
   /** DSH: the site's own model names. */
   models?: string[];
+  visionFallback?: VisionFallback;
   smallModel?: string | null;
   claudeAuth?: "bearer" | "x-api-key";
   keyFrom: string | null;
@@ -223,6 +224,7 @@ export class ChannelRegistry {
       channel.claudeAuth = input.claudeAuth === "x-api-key" ? "x-api-key" : "bearer";
     }
     if (kind === "dsh") channel.models = modelList(input.models);
+    if (input.visionFallback) channel.visionFallback = this.checkVisionFallback(channel, input.visionFallback);
     this.checkLabel(channel.label, id);
     this.applySecrets(channel, input);
     this.save([...this.stored(), channel]);
@@ -246,11 +248,19 @@ export class ChannelRegistry {
       if (input.claudeAuth !== undefined) c.claudeAuth = input.claudeAuth === "x-api-key" ? "x-api-key" : "bearer";
     }
     if (c.kind === "dsh" && input.models !== undefined) c.models = modelList(input.models);
+    if (input.visionFallback !== undefined) {
+      if (input.visionFallback === null) delete c.visionFallback;
+      else c.visionFallback = this.checkVisionFallback(c, input.visionFallback);
+    } else if (c.baseUrl !== before.baseUrl) delete c.visionFallback;
     if (input.balance !== undefined) c.balance = balanceConfig(input.balance);
     this.checkLabel(c.label, id);
     const keyBefore = this.keyOf(before);
     this.applySecrets(c, input);
-    this.save(this.stored().map((x) => (x.id === id ? c : x)));
+    this.save(this.stored().map((x) => {
+      if (x.id === id) return c;
+      if (x.visionFallback?.profileId === id && c.baseUrl !== before.baseUrl) delete x.visionFallback;
+      return x;
+    }));
     const routingChanged = c.baseUrl !== before.baseUrl || c.model !== before.model || String(c.models ?? []) !== String(before.models ?? []) || c.label !== before.label || c.keyFrom !== before.keyFrom || this.keyOf(c) !== keyBefore;
     return { channel: this.view(c), routingChanged };
   }
@@ -263,7 +273,9 @@ export class ChannelRegistry {
       store.remove(keyId(c.id));
       store.remove(accessId(c.id));
     }
-    this.save(this.stored().filter((x) => x.id !== id));
+    const remaining = this.stored().filter((x) => x.id !== id);
+    for (const x of remaining) if (x.visionFallback?.profileId === id) delete x.visionFallback;
+    this.save(remaining);
   }
 
   setHidden(profileId: string, hidden: boolean): void {
@@ -350,6 +362,15 @@ export class ChannelRegistry {
     if (taken) throw new ChannelError("conflict", `已经有叫「${label}」的渠道`);
   }
 
+  private checkVisionFallback(source: StoredChannel, input: VisionFallback): VisionFallback {
+    const target = this.profiles.find((p) => p.id === input.profileId);
+    const baseUrl = target?.id === "dsh-deepseek" ? DEEPSEEK_MESSAGES_URL : target?.custom && target.runtime === "dsh" ? this.dshProviders[target.id]?.baseUrl : undefined;
+    if (source.kind !== "dsh" || !target || target.id === source.id || !baseUrl || input.baseUrl !== baseUrl || !target.credentialId || !this.read(target.credentialId)) {
+      throw new ChannelError("bad_request", "备用看图渠道不可用或网址已更改，请重新选择已保存 API Key 的 DeepSeek 渠道。");
+    }
+    return { profileId: target.id, baseUrl };
+  }
+
   private amoKey(from: string): string {
     if (!AMO_CHANNEL_KEYS.some((k) => k.id === from)) throw new ChannelError("bad_request", `不能沿用 ${from} 这个 Key`);
     return from;
@@ -402,6 +423,7 @@ export class ChannelRegistry {
       model: c.model,
       ...(usesClaudeCode(c.kind) ? { smallModel: c.smallModel ?? null, claudeAuth: c.claudeAuth ?? "bearer" } : {}),
       ...(c.kind === "dsh" ? { models: c.models ?? [] } : {}),
+      ...(c.visionFallback ? { visionFallback: c.visionFallback } : {}),
       keySaved: !!this.keyOf(c),
       keyFrom: c.keyFrom,
       balance: c.balance,
@@ -440,7 +462,7 @@ export class ChannelRegistry {
         // DSH talks to the channel's address with its key. Its models: the site's own names when the channel lists
         // them (DSH gets them as its catalog), else DSH's built-in ones; both as `deepseek-official/<name>`.
         const models = c.models ?? [];
-        dshProviders[c.id] = { baseUrl: c.baseUrl, ...(models.length ? { models } : {}) };
+        dshProviders[c.id] = { baseUrl: c.baseUrl, ...(models.length ? { models } : {}), ...(c.visionFallback ? { visionFallback: c.visionFallback } : {}) };
         const first = c.model ?? models[0];
         const model = first ? dshRouteModel(first) : null;
         next.push({ id: c.id, label: c.label, runtime: "dsh", provider: c.id, model, credentialId, ...flags });

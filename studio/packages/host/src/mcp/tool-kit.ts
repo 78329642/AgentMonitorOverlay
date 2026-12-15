@@ -78,6 +78,8 @@ export async function writeAsync(caller: McpCaller | null, run: (caller: McpCall
 
 /** What a feature's tools get: the service, the caller (null: reading only), the read model and the caller's own task and topic. */
 export interface ToolContext {
+  /** DSH may list tools during startup, before it has a bound session. Never sufficient for invocation. */
+  discoveringVision?: boolean;
   service: HostService;
   caller: McpCaller | null;
   model: ReadModel;

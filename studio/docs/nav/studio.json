@@ -503,11 +503,15 @@
     {
       "id": "runtime.dsh",
       "label": "DSH runtime（DeepSeek Harness，ACP）",
-      "aliases": ["DSH", "DeepSeek", "DshRuntime", "ACP", "Dxx-DS", "DeepSeek Harness"],
+      "aliases": ["DSH", "DeepSeek", "DshRuntime", "ACP", "Dxx-DS", "DeepSeek Harness", "第三方 DeepSeek", "视觉助手", "看图", "view_image"],
       "category": "runtime",
       "purpose": "DeepSeek 可选 API 直连（只需 Key）或 DSH（桌面版、源码克隆）。直连由 Studio 管理历史、流式输出和工具，旧会话保持原 runtime；DSH 经 ACP 运行，原生子 agent 从日志读出，挂成子会话。",
       "anchors": [
         { "label": "DshRuntime", "path": "studio/packages/host/src/runtime/dsh/dsh-runtime.ts", "anchor": "export class DshRuntime" },
+        { "label": "图片能力探测、缓存和视觉助手", "path": "studio/packages/host/src/runtime/deepseek/vision.ts", "anchor": "export class DeepSeekVision" },
+        { "label": "会话图片引用和工作目录限制", "path": "studio/packages/host/src/runtime/deepseek/vision-files.ts", "anchor": "export function visionFiles" },
+        { "label": "DSH 的 view_image 工具", "path": "studio/packages/host/src/features/dsh/mcp.ts", "anchor": "export function dshTools" },
+        { "label": "备用看图渠道授权", "path": "studio/packages/host/src/runtime/channels.ts", "anchor": "private checkVisionFallback" },
         { "label": "API 直连", "path": "studio/packages/host/src/runtime/deepseek/deepseek-runtime.ts", "anchor": "export class DeepSeekRuntime" },
         { "label": "ACP 连接", "path": "studio/packages/host/src/runtime/acp/connection.ts", "anchor": "export class AcpConnection" },
         { "label": "子 agent", "path": "studio/packages/host/src/runtime/dsh/subagents.ts", "anchor": "export class DshSubagents" },
@@ -515,7 +519,7 @@
         { "label": "设置 → DSH", "path": "studio/packages/host/src/features/dsh/service.ts", "anchor": "export class DshFeature" }
       ],
       "related": ["runtime.common", "studio.channels"],
-      "next": ["studio/plans/done/deepseek-api-direct.md", "studio/plans/done/stage-17-dsh.md"]
+      "next": ["studio/plans/done/deepseek-vision.md", "studio/plans/done/deepseek-api-direct.md", "studio/plans/done/stage-17-dsh.md"]
     },
     {
       "id": "runtime.pi",

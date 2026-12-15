@@ -103,7 +103,8 @@ const ACCOUNT_MODELS = SIGNED_IN
 const MODELS = patchedModels() ?? [...BUILTIN_MODELS, ...ACCOUNT_MODELS];
 const DEFAULT_NAME = patchedDefault();
 const DEFAULT_MODEL = MODELS.find((m) => JSON.stringify([PROVIDER, DEFAULT_NAME]) === m.value) ?? MODELS[0]!;
-const TAKES_IMAGES = IMAGE_MODELS.has((JSON.parse(DEFAULT_MODEL.value) as string[])[1]!);
+const declaredImages = [...patchText().matchAll(/^\s*- id: (".*")\s*\n\s*inputModalities: \[text, image\]/gm)].map((m) => JSON.parse(m[1]!) as string);
+const TAKES_IMAGES = patchedModels() ? declaredImages.includes(DEFAULT_MODEL.name) : IMAGE_MODELS.has((JSON.parse(DEFAULT_MODEL.value) as string[])[1]!);
 const EFFORTS = ["off", "low", "high", "max"];
 
 function load(): Record<string, Stored> {

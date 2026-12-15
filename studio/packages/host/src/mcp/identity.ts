@@ -15,14 +15,22 @@ const byToken = (token: string) => MCP_TOKEN_PREFIX + token;
 const bySession = (sessionId: Id) => MCP_SESSION_PREFIX + sessionId;
 
 export class McpIdentities {
+  // DSH caches tools/list during session/new, before the new Studio session id exists. Only discovery is allowed then.
+  private readonly pendingVision = new Set<string>();
   constructor(private readonly store: Store) {}
 
   /** A new token, not yet tied to a session (a thread is started before Studio knows its session id). */
-  issue(bot = false): string {
-    return `${bot ? botTokenPrefix : ""}${randomBytes(24).toString("hex")}`;
+  issue(bot = false, vision = false): string {
+    const token = `${bot ? botTokenPrefix : ""}${randomBytes(24).toString("hex")}`;
+    if (!bot && vision) this.pendingVision.add(token);
+    return token;
   }
 
+  discoversVision(token?: string): boolean { return !!token && this.pendingVision.has(token); }
+  finishDiscovery(token?: string): void { if (token) this.pendingVision.delete(token); }
+
   bind(token: string, sessionId: Id): void {
+    this.finishDiscovery(token);
     this.store.setKv(byToken(token), sessionId);
     this.store.setKv(bySession(sessionId), token);
   }

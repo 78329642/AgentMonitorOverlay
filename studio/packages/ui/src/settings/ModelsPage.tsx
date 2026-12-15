@@ -16,7 +16,7 @@ import { reloadProfileChoices } from "../lib/choices.js";
 const ADD_HINT = {
   codex: "添加一个用 Codex 跑的第三方接口（OpenAI 兼容）",
   claude: "添加一个用 Claude Code 跑的第三方接口（Anthropic 兼容）",
-  dsh: "添加一个用 DSH 跑的第三方 DeepSeek（要 Anthropic 兼容的地址，模型名和官方一致）",
+  dsh: "添加一个用 DSH 跑的第三方 DeepSeek，支持 Anthropic 兼容地址和渠道自定义型号",
   antigravity: "添加一个用 Anthropic CLI（Claude Code）跑的第三方反重力接口",
 } as const;
 
@@ -134,6 +134,8 @@ export function ModelsPage({ link, settings }: { link: HostLink; settings: Studi
       {dialog && (
         <ChannelDialog
           link={link}
+          channels={channels}
+          officialVision={builtin.some((p) => p.id === "dsh-deepseek" && list?.some((key) => key.id === p.credentialId && key.saved))}
           channel={dialog.channel}
           kind={dialog.kind}
           onClose={() => setDialog(null)}

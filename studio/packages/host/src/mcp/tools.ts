@@ -53,8 +53,9 @@ export function amoInstructions(service: HostService): string {
 }
 
 /** Every AMO tool for one caller (null: reading only): the features' tools, reading ones first; none of a feature turned off. */
-export function amoToolsFor(service: HostService, caller: McpCaller | null, botOnly = false): AmoTool[] {
+export function amoToolsFor(service: HostService, caller: McpCaller | null, botOnly = false, discoveringVision = false): AmoTool[] {
   const ctx = toolContext(service, caller);
+  ctx.discoveringVision = discoveringVision;
   const off = new Set<string>(service.config.disabledFeatures());
   const bot = botOnly || isBotCaller(service, caller);
   const session = caller && service.store.getSession(caller.sessionId);

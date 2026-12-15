@@ -14,16 +14,16 @@ import { recordRole, roleCard } from "../features/guide/role.js";
 // tools without asking, so writes requiring approval stay hidden unless a lead may manage them directly.
 
 /** `connecting`: the request is the client's `initialize`, the one that reads the instructions. */
-export function createAmoMcpServer(service: HostService, caller: McpCaller | null = null, connecting = false, botOnly = false): McpServer {
+export function createAmoMcpServer(service: HostService, caller: McpCaller | null = null, connecting = false, botOnly = false, discoveringVision = false): McpServer {
   const session = caller ? service.store.getSession(caller.sessionId) : null;
   const dsh = session?.runtime === "dsh";
   const lead = isLeadCaller(service, caller);
   const instructions = botOnly || isBotCaller(service, caller) ? BOT_MCP_INSTRUCTIONS : dsh && caller ? dshInstructions(service, caller.sessionId, connecting) : amoInstructions(service);
   const server = new McpServer({ name: AMO_MCP_NAME, version: "0.5.0" }, { instructions });
   const prompted = new Set<string>(PROMPTED_WRITE_TOOLS);
-  for (const t of amoToolsFor(service, caller, botOnly)) {
+  for (const t of amoToolsFor(service, caller, botOnly, discoveringVision)) {
     if (dsh && prompted.has(t.name) && !(lead && t.autoApprove)) continue;
-    const annotations = { readOnlyHint: t.readOnly, destructiveHint: false, openWorldHint: false };
+    const annotations = { readOnlyHint: t.readOnly, destructiveHint: false, openWorldHint: t.name === "view_image" };
     server.registerTool(t.name, { title: t.title, description: t.description, inputSchema: t.inputSchema, annotations }, (args: Record<string, unknown>) => t.run(args));
   }
   return server;
@@ -49,7 +49,7 @@ export async function handleMcpRequest(service: HostService, req: IncomingMessag
   const token = Array.isArray(header) ? header[0] : header;
   const sessionId = identities?.sessionFor(token) ?? null;
   const connecting = !!body && typeof body === "object" && (body as { method?: unknown }).method === "initialize";
-  const server = createAmoMcpServer(service, sessionId ? { sessionId } : null, connecting, McpIdentities.isBotToken(token));
+  const server = createAmoMcpServer(service, sessionId ? { sessionId } : null, connecting, McpIdentities.isBotToken(token), identities?.discoversVision(token));
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     void transport.close();

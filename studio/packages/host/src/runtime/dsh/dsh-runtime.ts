@@ -48,8 +48,11 @@ import { grantFailurePath, windowsFolderAccess, type FolderAccess, type FolderAc
 import { shellHelpEnv, withoutHostEnv } from "../agent-env.js";
 import { agentNetworkEnv } from "../network.js";
 import { acpServer, type McpLaunch, type McpSource } from "../mcp-launch.js";
-import type { SessionGoalState, SessionGoalUpdate } from "@amo-studio/protocol";
+import type { SessionGoalState, SessionGoalUpdate, VisionFallback } from "@amo-studio/protocol";
 import { DshGoalBridge, DSH_GOAL_BRIDGE_ENV, DSH_GOAL_CAPABILITIES, DSH_GOAL_NOTE, dshGoalState } from "./goal-bridge.js";
+import { DeepSeekVision, knownImageInput, visionError, visionId, type VisionChannel } from "../deepseek/vision.js";
+import { imageReferences, visionFiles, visionOrigin, visionToolSchema } from "../deepseek/vision-files.js";
+import { DEEPSEEK_API } from "../deepseek/api.js";
 
 // DeepSeek sessions on a DeepSeek Harness source clone (stage 17, plans/done/stage-17-dsh.md). Each session runs its own
 // `node <clone>/apps/cli/lib/bin.js --profile acp` in its workspace: DSH's sandbox follows the process's working
@@ -62,6 +65,7 @@ import { DshGoalBridge, DSH_GOAL_BRIDGE_ENV, DSH_GOAL_CAPABILITIES, DSH_GOAL_NOT
 /** A third-party DeepSeek endpoint DSH can be pointed at (an Anthropic Messages root, like https://api.deepseek.com/anthropic). */
 export interface DshProviderDef {
   baseUrl?: string;
+  visionFallback?: VisionFallback;
   /**
    * The site's own model names (2026-10-19): given to DSH as its catalog (a `--patch` overlay), since DSH sends a
    * model's catalog id as is and a relay may know DeepSeek's models by other names (`deepseek/deepseek-v4-pro`).
@@ -165,6 +169,13 @@ interface Live {
   killedOnStop?: boolean;
   /** DSH said at initialize that this process takes images (for `model`, its ACP agent's default). */
   images: boolean;
+  /** A channel edit must never send images to a different endpoint from the running agent. */
+  visionChannel?: string;
+  visionRequest?: AbortController;
+  /** ACP's selected model is per session. The global picker cache may be from another session. */
+  initialModel?: string;
+  /** Whether the last catalog we gave to this process declared this model image-capable. */
+  declaredImages?: boolean;
   /** The session's model when the process started (its ACP agent's default); undefined = DSH's own default. */
   model: string | undefined;
   transcript: DshTranscript;
@@ -187,6 +198,7 @@ interface QueuedMessage {
   itemId: Id;
   text: string;
   images: ImageBlock[];
+  question?: string;
 }
 
 /** An ACP inline image (prompt content). */
@@ -250,6 +262,8 @@ const AUTO_STALL_MS = 10 * 60_000;
 const AUTO_STOP_MS = 3000;
 
 export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
+  private readonly vision = new DeepSeekVision();
+  private readonly channelIds = new WeakMap<AcpConnection, { id: string; declaredImages: boolean }>();
   private readonly live = new Map<Id, Live>();
   private readonly goalBridges = new WeakMap<AcpConnection, DshGoalBridge>();
   private readonly goalMutations = new Map<Id, Promise<unknown>>();
@@ -400,10 +414,11 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     const cwd = input.cwd ?? input.workspace.path;
     const extra = bot || readOnly || taskExecutionPermission(this.store, input.taskId) || taskExecutor(this.store, input.taskId) ? { list: [], key: "" } : this.extraMcp({ workspaceId: input.workspace.id, cwd, ...(options.mcp ? { mcp: options.mcp } : {}) });
     input.beforeStart?.();
-    const token = this.options.identities?.issue(bot);
     const conn = this.spawn(cwd, profile, permission, `new-${Date.now()}`, options.model);
+    const token = this.options.identities?.issue(bot, this.channelIds.has(conn));
     let session: Session;
     let image = false;
+    let initialModel: string | undefined;
     let amoMcp: HttpMcpLaunch | null = null;
     try {
       image = (await this.initialize(conn)).image;
@@ -411,6 +426,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       amoMcp = this.amoMcpLaunch(token);
       const created = await conn.request<{ sessionId: string; configOptions?: ConfigOption[] }>("session/new", { cwd, mcpServers: [...this.mcpServers(amoMcp), ...extra.list] });
       this.remember(created.configOptions, profile);
+      initialModel = selectedModel(created.configOptions);
       session = this.createSession({
         id: input.leadSessionId ?? input.chatSessionId,
         taskId: input.taskId,
@@ -425,6 +441,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
         options,
       }, [input.developerInstructions, input.supplementalInstructions].filter(Boolean).join("\n\n") || undefined);
     } catch (err) {
+      this.options.identities?.finishDiscovery(token);
       conn.kill();
       throw this.explain(err);
     }
@@ -433,6 +450,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     if (readOnly) this.store.setKv(`dsh-lead-readonly:${session.id}`, session.runtimeRef!);
     if (permission === "read-only") this.store.setKv(`dsh-session-readonly:${session.id}`, session.runtimeRef!);
     const live = this.adopt(session, conn, {}, permission, image, options.model, amoMcp);
+    live.initialModel = initialModel;
     live.mcpKey = extra.key;
     await this.applyOptions(session.id, live);
     if (input.text) await this.sendMessage(session.id, input.text, [], { purpose: input.firstMessagePurpose, beforeDispatch: input.beforeDispatch, confirmedEarly: input.confirmedEarly });
@@ -463,19 +481,22 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     const sessionId = session.id;
     this.assertExecutionReady(sessionId, options.purpose, options.confirmedEarly);
     let live = await this.ensureLive(session, options.purpose ?? "work", options.confirmedEarly);
-    if (blocks.length) live = await this.takesImages(session, live);
+    if (blocks.length && !live.inflight) {
+      options.beforeDispatch?.();
+      live = await this.takesImages(session, live);
+    }
     options.beforeDispatch?.();
     this.checkGoalPurpose(this.requireSession(session.id), options.purpose);
     if (live.inflight) {
       const itemId = item("queue", live, "waiting");
-      live.queue.push({ itemId, text, images: blocks });
+      live.queue.push({ itemId, text, images: blocks, question: blocks.length ? options.skillText : undefined });
       if (options.now === true) await this.sendNow(sessionId, itemId);
       return { mode: "queue" };
     }
     // DSH going on by itself: that turn ends here; DSH takes the message in when its step is done.
     if (live.auto) this.endAuto(sessionId, live, "end_turn", true);
     const itemId = item("start", live, "held");
-    await this.prompt(sessionId, live, text, blocks, [itemId], options.beforeDispatch, options.confirmedEarly);
+    await this.prompt(sessionId, live, text, blocks, [itemId], options.beforeDispatch, options.confirmedEarly, options.skillText);
     return { mode: "start" };
   }
 
@@ -499,6 +520,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     const it = this.store.getItem(itemId);
     if (it?.type !== "user" || it.sessionId !== sessionId) throw Object.assign(new Error(`message ${itemId} not found`), { code: "not_found" });
     if (it.delivery !== "unsent" && it.delivery !== "held") return { mode: this.live.get(sessionId)?.inflight ? "queue" : "start" };
+    if ((it.images?.length ?? 0) !== images.length || images.some((image, i) => image.id !== it.images?.[i]?.id)) throw visionError("原消息的图片不完整，请重新添加图片。");
     return this.deliver(session, imageBlocks(images), it.text, options, (_mode, _live, delivery) => {
       this.assertCurrentMessage(sessionId, itemId);
       this.updateItem(itemId, (x) => (x.type === "user" ? withDelivery(x, delivery) : x));
@@ -517,24 +539,96 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     if (session.goal?.status === "active" && (purpose === "inquiry" || purpose === "notification")) throw Object.assign(new Error("Goal 正在持续执行，请先暂停，再处理只读询问或通知。"), { code: "bad_request" });
   }
 
-  /**
-   * A message with pictures: DSH tells at initialize whether its ACP agent takes images, for the model the agent
-   * starts on. When the session switched models since its process started, the process starts again on the new one
-   * (between turns); a model that takes none is refused with its name.
-   */
-  private async takesImages(session: Session, live: Live): Promise<Live> {
-    const model = session.options.model;
-    if ((model ?? "") !== (live.model ?? "") && !live.inflight && !live.auto) {
-      await this.release(session.id);
-      live = await this.ensureLive(this.requireSession(session.id));
-    }
-    if (live.images) return live;
+  /** Never substitute the built-in key or endpoint for a relay, or an API key for a desktop sign-in. */
+  private imageChannel(profile: ModelProfile, explicitApi = false): VisionChannel | undefined {
+    if ((!explicitApi && this.usesAccount(profile)) || !profile.credentialId) return;
+    const key = this.options.credentials.read(profile.credentialId);
+    if (!key) return;
+    if (!profile.custom) return { id: profile.id, key, baseUrl: DEEPSEEK_API, models: ["deepseek-flash", "deepseek-v4-pro"] };
+    const provider = profile.provider && this.options.providers?.[profile.provider];
+    if (!provider || !provider.baseUrl) return;
+    return { id: profile.id, key, baseUrl: provider.baseUrl, models: provider.models ?? ["deepseek-flash", "deepseek-v4-pro"], implicitModels: !provider.models };
+  }
+
+  private fallbackFor(session: Session): VisionChannel | undefined {
+    const source = this.profile(session.profileId);
+    const grant = source.custom && source.provider && this.options.providers?.[source.provider]?.visionFallback;
+    if (!grant || grant.profileId === source.id) return;
+    const target = this.options.profiles.find((p) => p.id === grant.profileId && (p.id === "dsh-deepseek" || p.custom && p.runtime === "dsh"));
+    const fallback = target && this.imageChannel(target, true);
+    return fallback?.baseUrl === grant.baseUrl ? fallback : undefined;
+  }
+
+  private visionOptions(session: Session, live: Live, followUp = false) {
+    const fallback = this.fallbackFor(session);
+    return { fallback, followUp, validate: () => {
+      this.checkImageSession(session, live);
+      const current = this.fallbackFor(session);
+      if (fallback && (!current || visionId(current) !== visionId(fallback))) throw visionError("备用看图渠道已更改，请重新发送图片。");
+    } };
+  }
+
+  private imageTarget(session: Session, live: Live) {
     const profile = this.profile(session.profileId);
-    const config = this.cachedOptions(profile);
-    const models = config ? this.modelsOf(profile, config) : [];
-    const name = (model ? models.find((m) => m.id === model) : models.find((m) => m.isDefault))?.label ?? model ?? "这个型号";
-    const switched = (model ?? "") !== (live.model ?? "") ? "（刚换了型号的话，等这一轮做完再发）" : "";
-    throw Object.assign(new Error(`${name} 不收图片（DSH 说这个型号不支持图片输入）${switched}；换成能看图的型号，例如 DeepSeek-V4.1-Flash，再发`), { code: "bad_request" });
+    const channel = this.imageChannel(profile);
+    if ((channel && visionId(channel)) !== live.visionChannel) throw visionError("当前渠道配置已变更，请在本轮结束后重新发送图片。");
+    const route = session.options.model && this.routeAllowed(profile, session.options.model) ? session.options.model : live.initialModel ?? profile.model;
+    const model = (route ?? "").replace(/^deepseek-official\//, "");
+    const own = this.ownModels(profile);
+    if (own && !own.includes(model)) throw visionError("当前型号已不在渠道列表中，请重新选择型号后发送图片。");
+    return { channel, model };
+  }
+
+  /** Only refresh this idle agent when its handshake was for another model or a newly discovered alias. */
+  private async takesImages(session: Session, live: Live): Promise<Live> {
+    const profile = this.profile(session.profileId);
+    const channel = this.imageChannel(profile);
+    const changed = (channel && visionId(channel)) !== live.visionChannel;
+    if (changed && (live.auto || session.goal?.status === "active")) throw visionError("渠道配置已变更，请先暂停 Goal 再发送图片。");
+    if (changed) {
+      await this.release(session.id);
+      live = await this.ensureLive(this.writable(session.id));
+    }
+    const { model } = this.imageTarget(session, live);
+    if (profile.custom && channel && model) {
+      if (live.visionRequest) throw visionError("正在处理另一张图片，请稍后重试。");
+      const controller = live.visionRequest = new AbortController();
+      try { await this.vision.supports(channel, model, controller.signal); controller.signal.throwIfAborted(); }
+      catch (error) { if (controller.signal.aborted) throw visionError("已停止图片检测。"); throw error; }
+      finally { if (live.visionRequest === controller) live.visionRequest = undefined; }
+      this.checkImageSession(session, live);
+    }
+    const discovered = channel && this.ownModels(profile) && !live.images && !live.declaredImages && this.vision.cached(channel, model) === true;
+    if ((session.options.model !== live.model || discovered) && !live.inflight && !live.auto && session.goal?.status !== "active") {
+      await this.release(session.id);
+      live = await this.ensureLive(this.writable(session.id));
+    }
+    this.checkImageSession(session, live);
+    if (!channel && (!live.images || live.model !== session.options.model)) throw visionError(`${model || "这个型号"} 不收图片，请换成能看图的型号，例如 DeepSeek-V4.1-Flash，再发。`);
+    return live;
+  }
+
+  private checkImageSession(session: Session, live: Live): void {
+    const current = this.writable(session.id);
+    if (this.closing || this.live.get(session.id) !== live || !live.conn.alive || session.options.model !== current.options.model || current.profileId !== session.profileId || session.cwd !== current.cwd || session.workspaceId !== current.workspaceId) throw visionError("看图期间会话或型号已变更，请重新发送。");
+    this.imageTarget(current, live);
+  }
+
+  /** Also used for a focused follow-up or a screenshot the agent saved inside its workspace. */
+  async viewImage(sessionId: Id, args: Record<string, unknown>): Promise<string> {
+    const session = this.writable(sessionId), live = this.live.get(sessionId);
+    if (session.runtime !== "dsh" || !live || (!live.inflight && !live.auto) || live.visionRequest || isBotTask(this.store, session.taskId)) throw visionError("只能在当前 DSH 会话工作时查看图片。");
+    const { channel, model } = this.imageTarget(session, live);
+    if (!channel || !model) throw visionError("当前登录方式没有可用的同渠道视觉助手。");
+    const input = visionToolSchema.parse(args);
+    this.assertExecutionReady(sessionId, currentMessagePurpose(this.store, sessionId));
+    const images = visionFiles(this.store, session, input.images, channel.baseUrl);
+    const controller = live.visionRequest = new AbortController();
+    try {
+      const result = await this.vision.describe(channel, model, images, input.question, controller.signal, this.visionOptions(session, live, true));
+      this.checkImageSession(session, live);
+      return result;
+    } finally { if (live.visionRequest === controller) live.visionRequest = undefined; }
   }
 
   async choices(profileId: Id): Promise<ProfileChoices> {
@@ -607,6 +701,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
 
   async interrupt(sessionId: Id, options: { expectedTurnId?: string } = {}): Promise<void> {
     if (options.expectedTurnId && this.live.get(sessionId)?.transcript.turnRef().turnId !== options.expectedTurnId) return;
+    this.live.get(sessionId)?.visionRequest?.abort();
     // Goal pause is independent of ACP's prompt queue and cancels DSH's native continuation authority.
     if (!options.expectedTurnId) {
       try { await this.pauseNativeGoal(sessionId); } catch (error) { this.emit("log", `DSH Goal pause failed during stop: ${String(error)}`); }
@@ -757,7 +852,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       // A third-party channel: its address. (DSH reads it from the launch environment, which outranks a project's .env.)
       const baseUrl = profile?.provider ? this.options.providers?.[profile.provider]?.baseUrl : undefined;
       if (baseUrl) env[DSH_BASE_URL_ENV] = baseUrl;
-      patch = profile ? (this.catalogPatch(profile) ?? (usable ? this.modelPatch(usable) : null)) : null;
+      patch = profile ? (this.catalogPatch(profile, usable) ?? (usable ? this.modelPatch(usable) : null)) : null;
     }
     let command: string;
     let args: string[];
@@ -779,6 +874,8 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     rotateLog(logFile);
     const conn = new AcpConnection({ command, args, cwd, env, logFile }, (method, params) => this.onRequest(method, params));
     this.goalBridges.set(conn, goalBridge);
+    const channel = profile && this.imageChannel(profile);
+    if (channel) this.channelIds.set(conn, { id: visionId(channel), declaredImages: this.vision.cached(channel, (usable ?? profile?.model ?? "").replace(/^deepseek-official\//, "")) === true });
     conn.on("exit", () => goalBridge.close());
     return conn;
   }
@@ -810,6 +907,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       const extra = this.extraMcp(session.id);
       const conn = this.spawn(cwd, this.profile(session.profileId), permission, session.id, session.options.model);
       let image = false;
+      let initialModel: string | undefined;
       let active = session;
       let amoMcp: HttpMcpLaunch | null = null;
       try {
@@ -820,16 +918,19 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
         if (!session.runtimeRef) {
           const created = await conn.request<{ sessionId: string; configOptions?: ConfigOption[] }>("session/new", { cwd, mcpServers: [...this.mcpServers(amoMcp), ...extra.list] });
           this.remember(created.configOptions, this.profile(session.profileId));
+          initialModel = selectedModel(created.configOptions);
           active = this.updateSession(session.id, { runtimeRef: created.sessionId });
         } else {
           const resumed = await conn.request<{ configOptions?: ConfigOption[] }>("session/resume", { sessionId: session.runtimeRef, cwd, mcpServers: [...this.mcpServers(amoMcp), ...extra.list] });
           this.remember(resumed.configOptions, this.profile(session.profileId));
+          initialModel = selectedModel(resumed.configOptions);
         }
       } catch (err) {
         conn.kill();
         throw this.explain(err);
       }
       const live = this.adopt(active, conn, {}, permission, image, active.options.model, amoMcp);
+      live.initialModel = initialModel;
       live.mcpKey = extra.key;
       await this.applyOptions(active.id, live);
       return live;
@@ -841,6 +942,9 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
   private adopt(session: Session, conn: AcpConnection, applied: Live["applied"], permission: DshPermissionMode, images: boolean, model: string | undefined, amoMcp: HttpMcpLaunch | null): Live {
     const live: Live = { conn, acpId: session.runtimeRef!, permission, applied, inflight: false, turnSeq: 0, queue: [], images, model, transcript: new DshTranscript(this.makeCore(), session.id, this.folderOf(session.id), this.subagents), waiting: new Map(), idleTimer: null, measuredAt: 0, auto: null, mcpKey: "", amoMcp };
     this.live.set(session.id, live);
+    const channel = this.channelIds.get(conn);
+    live.visionChannel = channel?.id;
+    live.declaredImages = channel?.declaredImages;
     this.goalBridges.get(conn)?.bind(live.acpId, conn.pid);
     this.pollGoal(session.id, live);
     conn.on("notification", (method, params) => {
@@ -860,6 +964,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       if ((live.inflight || live.auto) && Date.now() - live.measuredAt >= MEASURE_EVERY_MS) this.measure(live, live.transcript.turnItemId());
     });
     conn.on("exit", (code) => {
+      live.visionRequest?.abort();
       if (live.goalTimer) clearTimeout(live.goalTimer);
       if (this.live.get(session.id) === live) this.live.delete(session.id);
       this.goalProcessStopped(session.id);
@@ -1043,6 +1148,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     const live = this.live.get(sessionId);
     if (!live) return;
     this.live.delete(sessionId);
+    live.visionRequest?.abort();
     if (live.idleTimer) clearTimeout(live.idleTimer);
     if (live.goalTimer) clearTimeout(live.goalTimer);
     for (const w of live.waiting.values()) this.settleWaiting(sessionId, live, w, "cancelled");
@@ -1099,7 +1205,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     return { revert: () => { if (this.store.getKv(key)?.value === value) this.store.deleteKv(key); } };
   }
 
-  private async prompt(sessionId: Id, live: Live, text: string, images: readonly ImageBlock[] = [], sent: readonly Id[] = [], beforeDispatch?: () => void, confirmedEarly?: readonly Id[]): Promise<void> {
+  private async prompt(sessionId: Id, live: Live, text: string, images: readonly ImageBlock[] = [], sent: readonly Id[] = [], beforeDispatch?: () => void, confirmedEarly?: readonly Id[], question?: string): Promise<void> {
     live.inflight = true;
     live.turnSeq++;
     live.killedOnStop = false;
@@ -1107,6 +1213,9 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     await this.applyOptions(sessionId, live).catch((err: unknown) => this.emit("log", `dsh set options failed for ${sessionId}: ${String(err)}`));
     // Role or archive may have changed while the CLI was applying options. Check again with no await before prompt.
     let botParts: readonly string[] | undefined;
+    let imageNote = "";
+    let imageRefs = "";
+    let origin: string | undefined;
     try {
       const purpose = mergeMessagePurposes(sent.map((id) => {
         const row = this.store.getItem(id);
@@ -1114,6 +1223,36 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       }));
       await this.verifyDeliveryTools(this.writable(sessionId), live, purpose, true);
       botParts = await this.botContextParts(sessionId);
+      if (images.length) {
+        const session = this.writable(sessionId);
+        for (const id of sent) this.assertCurrentMessage(sessionId, id, confirmedEarly);
+        beforeDispatch?.();
+        this.checkImageSession(session, live);
+        const { channel, model } = this.imageTarget(session, live);
+        if (channel) origin = visionOrigin(session, channel.baseUrl);
+        if (session.options.model && this.routeAllowed(this.profile(session.profileId), session.options.model) && live.applied.model !== session.options.model) throw visionError("DSH 未完成型号切换，图片未发送，请重试。");
+        const native = live.images && live.model === session.options.model && (!channel || this.vision.cached(channel, model) !== false);
+        if (native && channel && live.amoMcp && !isBotTask(this.store, session.taskId)) {
+          // When the person later switches to Pro, the native history no longer contains image pixels.
+          imageRefs = `${imageReferences(this.store, sent)}\n\n`;
+        }
+        if (!native) {
+          if (!channel || !model) throw visionError("当前型号无法接收图片，请换用支持看图的型号。");
+          const controller = live.visionRequest = new AbortController();
+          this.setStatus(sessionId, "running");
+          try {
+            const observation = await this.vision.describe(channel, model, images, question ?? "", controller.signal, this.visionOptions(session, live));
+            controller.signal.throwIfAborted();
+            this.checkImageSession(session, live);
+            const refs = live.amoMcp && !isBotTask(this.store, session.taskId) ? imageReferences(this.store, sent) : "";
+            imageNote = `\n\n${refs}\n${observation}`;
+            images = [];
+          } catch (error) {
+            if (controller.signal.aborted) throw visionError("已停止看图，原消息可重新发送。");
+            throw error;
+          } finally { if (live.visionRequest === controller) live.visionRequest = undefined; }
+        }
+      }
       const current = this.writable(sessionId);
       for (const id of sent) this.assertCurrentMessage(sessionId, id, confirmedEarly);
       beforeDispatch?.();
@@ -1128,6 +1267,8 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       }
     } catch (err) {
       live.inflight = false;
+      this.unsent(live);
+      this.armIdle(sessionId, live);
       const reason = err instanceof Error ? err.message : String(err);
       let failed = false;
       for (const id of sent) this.updateItem(id, (row) => {
@@ -1138,7 +1279,11 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       this.setStatus(sessionId, failed ? "error" : "idle");
       throw err;
     }
-    for (const id of sent) this.updateItem(id, (it) => (it.type === "user" ? withDelivery(it, undefined) : it));
+    for (const id of sent) this.updateItem(id, (it) => {
+      if (it.type !== "user") return it;
+      const delivered = withDelivery(it, undefined);
+      return origin && it.images?.length ? { ...delivered, images: it.images.map((image) => ({ ...image, visionOrigin: origin })) } : delivered;
+    });
     for (const id of sent) this.messagePurposeConsumed(sessionId, id);
     live.transcript.openTurn();
     for (const id of sent.filter(tracksInboxTurn)) {
@@ -1155,7 +1300,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     const bot = due ? botBlock : undefined;
     this.setStatus(sessionId, "running");
     live.conn
-      .request<{ stopReason?: string }>("session/prompt", { sessionId: live.acpId, prompt: [...(text ? [{ type: "text", text }] : []), ...(bot ? [{ type: "text", text: bot }] : []), ...images] }, 0)
+      .request<{ stopReason?: string }>("session/prompt", { sessionId: live.acpId, prompt: [...(imageRefs ? [{ type: "text", text: imageRefs }] : []), ...(text ? [{ type: "text", text }] : []), ...(imageNote ? [{ type: "text", text: imageNote }] : []), ...(bot ? [{ type: "text", text: bot }] : []), ...images] }, 0)
       .then(
         (r) => this.endTurn(sessionId, live, r.stopReason ?? "end_turn"),
         (err: unknown) => { due?.revert(); return this.endTurn(sessionId, live, "error", this.explain(err).message); },
@@ -1165,6 +1310,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
   }
 
   private async endTurn(sessionId: Id, live: Live, stopReason: string, error?: string): Promise<void> {
+    live.visionRequest?.abort();
     // The Host is closing: the turn is cut off, not failed — the next start settles it (and its waiting messages were
     // marked 没送到 by release).
     if (this.closing) return;
@@ -1202,7 +1348,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
         const fresh = await this.ensureLive(session, first?.type === "user" ? first.messagePurpose ?? "work" : "work");
         fresh.queue.push(...queued);
         const next = takeQueue(fresh)!;
-        await this.prompt(sessionId, fresh, next.text, next.images, next.items);
+        await this.promptQueued(sessionId, fresh, next);
       } catch (err) {
         // The new process did not come up: the messages are 没送到 and the session says why.
         for (const q of queued) this.updateItem(q.itemId, (it) => (it.type === "user" && it.delivery === "waiting" ? withDelivery(it, "unsent") : it));
@@ -1213,13 +1359,28 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     }
     if (live.queue.length && live.conn.alive && this.live.get(sessionId) === live) {
       const next = takeQueue(live)!;
-      await this.prompt(sessionId, live, next.text, next.images, next.items);
+      await this.promptQueued(sessionId, live, next);
       return;
     }
     // The process went (or was replaced) with messages still waiting: never read.
     this.unsent(live);
     this.setStatus(sessionId, "idle");
     this.armIdle(sessionId, live);
+  }
+
+  private async promptQueued(sessionId: Id, live: Live, next: NonNullable<ReturnType<typeof takeQueue>>): Promise<void> {
+    try {
+      if (next.images.length) {
+        for (const id of next.items) this.assertCurrentMessage(sessionId, id);
+        live = await this.takesImages(this.writable(sessionId), live);
+      }
+      await this.prompt(sessionId, live, next.text, next.images, next.items, undefined, undefined, next.question);
+    } catch (error) {
+      const reason = this.explain(error).message;
+      for (const id of next.items) this.updateItem(id, (it) => it.type === "user" && it.delivery === "waiting" ? { ...withDelivery(it, "unsent"), deliveryReason: reason } : it);
+      this.appendItem(sessionId, { type: "error", message: reason }, { method: "session/prompt" });
+      this.setStatus(sessionId, "error");
+    }
   }
 
   /** Messages waiting for the turn that this process will never send: 没送到 (重新发送 sends them again). */
@@ -1474,15 +1635,18 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
   }
 
   /** A channel's catalog as a DSH patch file (written fresh for each process), or null when it has none. */
-  private catalogPatch(profile: ModelProfile): string | null {
+  private catalogPatch(profile: ModelProfile, selected?: string): string | null {
     const models = this.ownModels(profile);
     if (!models) return null;
-    const own = profile.model?.replace(/^deepseek-official\//, "");
+    const own = (selected ?? profile.model)?.replace(/^deepseek-official\//, "");
     const first = own && models.includes(own) ? own : models[0]!;
+    const channel = this.imageChannel(profile);
+    const yaml = catalogPatchYaml(profile.label, models, first, (name) => channel ? this.vision.cached(channel, name) : knownImageInput(name));
     const dir = join(this.options.dir, "patches");
     mkdirSync(dir, { recursive: true });
-    const file = join(dir, `${profile.provider}.yml`);
-    writeFileSync(file, catalogPatchYaml(profile.label, models, first));
+    // Concurrent sessions on the same channel can start on different models.
+    const file = join(dir, `${profile.provider}-${createHash("sha256").update(yaml).digest("hex").slice(0, 16)}.yml`);
+    writeFileSync(file, yaml);
     return file;
   }
 
@@ -1564,6 +1728,11 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
 
 }
 
+function selectedModel(options?: ConfigOption[]): string | undefined {
+  const value = options?.find((c) => c.id === DSH_MODEL_OPTION)?.currentValue;
+  return value ? dshModelId(value) : undefined;
+}
+
 /** Images as ACP inline blocks, read now (a missing file fails the send before anything is shown or queued). */
 function imageBlocks(images: readonly Attachment[]): ImageBlock[] {
   return images.map((a) => ({ type: "image", mimeType: a.mime, data: readFileSync(a.path).toString("base64") }));
@@ -1593,10 +1762,10 @@ export function dshModelValue(id: string, config: readonly ConfigOption[] | null
 }
 
 /** Messages queued during a turn, as one: their texts one after another, all their images, and their rows. */
-function takeQueue(live: Live): { text: string; images: ImageBlock[]; items: Id[] } | null {
+function takeQueue(live: Live): { text: string; images: ImageBlock[]; items: Id[]; question: string } | null {
   const queued = live.queue.splice(0);
   if (!queued.length) return null;
-  return { text: queued.map((q) => q.text).filter(Boolean).join("\n\n"), images: queued.flatMap((q) => q.images), items: queued.map((q) => q.itemId) };
+  return { text: queued.map((q) => q.text).filter(Boolean).join("\n\n"), images: queued.flatMap((q) => q.images), items: queued.map((q) => q.itemId), question: queued.map((q) => q.question).filter(Boolean).join("\n\n") };
 }
 
 /** The DSH patch that starts its ACP agent on `provider`/`model` (names JSON-quoted, which YAML reads as strings). */
@@ -1615,13 +1784,13 @@ export function modelPatchYaml(provider: string, model: string): string {
  * The DSH patch that makes a channel's model names DSH's catalog on its DeepSeek route (`llm-deepseek` has no config
  * of its own to lose) and `first` the ACP agent's default. Names are JSON-quoted, which YAML reads as strings.
  */
-export function catalogPatchYaml(label: string, models: readonly string[], first: string): string {
+export function catalogPatchYaml(label: string, models: readonly string[], first: string, supports = knownImageInput): string {
   return [
     `# Written by AMO Studio for the channel ${JSON.stringify(label)}: the site's own model names. Rewritten on every start.`,
     "- id: llm-deepseek",
     "  config:",
     "    models:",
-    ...models.map((m) => `      - id: ${JSON.stringify(m)}`),
+    ...models.flatMap((m) => [`      - id: ${JSON.stringify(m)}`, ...(supports(m) ? ["        inputModalities: [text, image]"] : [])]),
     "- id: acp",
     "  config:",
     "    provider: deepseek-official",

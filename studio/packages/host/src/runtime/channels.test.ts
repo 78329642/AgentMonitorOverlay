@@ -27,6 +27,25 @@ function registry(secrets: Record<string, string> = {}) {
 }
 
 describe("ChannelRegistry", () => {
+  it("pins a DeepSeek vision grant to an existing API-key channel and revokes it on address change or removal", () => {
+    const { r, store } = registry();
+    const source = r.create({ kind: "dsh", label: "文本", baseUrl: "https://text.example", key: "text-key" });
+    const target = r.create({ kind: "dsh", label: "视觉", baseUrl: "https://vision.example", key: "vision-key" });
+    const grant = { profileId: target.id, baseUrl: target.baseUrl };
+    expect(r.get(source.id).visionFallback).toBeUndefined();
+    expect(() => r.update(source.id, { visionFallback: { ...grant, baseUrl: "https://wrong.example" } })).toThrow(/重新选择/);
+    expect(() => r.update(target.id, { visionFallback: grant })).toThrow(/重新选择/);
+    r.update(source.id, { visionFallback: grant });
+    expect(r.dshProviders[source.id]?.visionFallback).toEqual(grant);
+    expect(store.getKv("modelChannels")).not.toEqual(expect.objectContaining({ value: expect.stringContaining("vision-key") }));
+    r.update(target.id, { baseUrl: "https://moved.example" });
+    expect(r.get(source.id).visionFallback).toBeUndefined();
+    expect(r.dshProviders[source.id]?.visionFallback).toBeUndefined();
+    r.update(source.id, { visionFallback: { ...grant, baseUrl: "https://moved.example" } });
+    r.remove(target.id);
+    expect(r.get(source.id).visionFallback).toBeUndefined();
+  });
+
   it("adds a Codex channel to the very profile list and provider table the runtimes hold", () => {
     const { r, codexProviders, credentials } = registry();
     const list = r.profiles;

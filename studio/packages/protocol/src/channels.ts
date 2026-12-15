@@ -9,6 +9,10 @@ import type { Id, ModelProfile, Timestamp } from "./entities.js";
 /** `dsh` (2026-10-19): a third-party DeepSeek endpoint run by DeepSeek Harness (its Anthropic-compatible address). */
 export type ChannelKind = "claude" | "codex" | "dsh" | "antigravity";
 
+/** The explicit fallback is pinned to the address the person approved. A renamed/reused id cannot redirect pictures. */
+export interface VisionFallback { profileId: Id; baseUrl: string }
+export const DEEPSEEK_MESSAGES_URL = "https://api.deepseek.com/anthropic";
+
 export const CHANNEL_KIND_LABEL: Record<ChannelKind, string> = { claude: "第三方 Claude", codex: "第三方 Codex", dsh: "第三方 DeepSeek", antigravity: "第三方反重力" };
 
 /**
@@ -63,6 +67,7 @@ export interface ModelChannel {
    * DSH's built-in catalog, whose names a relay may not know; the first is the default when `model` is empty.
    */
   models?: string[];
+  visionFallback?: VisionFallback;
   /** Claude: the model for background and quick work (ANTHROPIC_DEFAULT_HAIKU_MODEL); null = the CLI's default. */
   smallModel?: string | null;
   /** Claude: how the key is sent. "bearer" (ANTHROPIC_AUTH_TOKEN, most relays) or "x-api-key" (ANTHROPIC_API_KEY). */
@@ -105,6 +110,7 @@ export interface ChannelInput {
   model?: string | null;
   /** DSH: the site's model names; [] = DSH's built-in ones. */
   models?: string[];
+  visionFallback?: VisionFallback | null;
   smallModel?: string | null;
   claudeAuth?: "bearer" | "x-api-key";
   key?: string;
