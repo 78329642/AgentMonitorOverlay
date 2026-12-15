@@ -27,6 +27,7 @@ const botStatusColorsSchema = z.object({
 }).partial();
 
 const botStatusSchema = z.object({
+  frame: z.enum(["circle", "squircle", "double", "none"]).optional(),
   style: z.enum(["ring", "badge", "split", "bar", "dock", "dots", "pill"]).optional(),
   thickness: z.number().min(1.2).max(3.8).optional(),
   gap: z.number().min(0).max(3.5).optional(),
@@ -61,6 +62,7 @@ const skinPayloadSchema = z.object({
     del: hexColor.optional(),
   }).optional(),
   surfaceBg: z.enum(["solid", "glow", "dots"]).optional(),
+  brightness: z.number().min(85).max(135).optional(),
   glowIntensity: z.number().min(0).max(100).optional(),
   panelStyle: z.enum(["flat", "elevated", "glass"]).optional(),
   borderLevel: z.enum(["subtle", "standard", "crisp"]).optional(),
@@ -101,7 +103,7 @@ const instructions = [
   '- base: 底色基调，只能是 "black" | "carbon" | "cool" | "warm" | "forest"。',
   '- overrides: 可选，仅在用户明确指定特定底色时提供 { dark?: { enabled, nav, chat, canvas, dot }, light?: { enabled, nav, chat, canvas, dot } }。',
   '- statusColors: { running, attention, completed, selection }，全部为 6 位十六进制色，保证与主色协调且清晰可辨。',
-  '- surfaceBg: "solid" | "glow" | "dots"（想要氛围光感选 glow，网格极客感选 dots，极简选 solid）；glowIntensity: 0..100（全局氛围泛光强度）。',
+  '- surfaceBg: "solid" | "glow" | "dots"（想要氛围光感选 glow，网格极客感选 dots，极简选 solid）；brightness: 85..135（整体亮度百分比，默认 100）；glowIntensity: 0..100（全局多层 Bloom 泛光强度）。',
   '- panelStyle: "flat" | "elevated" | "glass"（配合 glow/dots 时推荐 glass 或 elevated）。',
   '- borderLevel: "subtle" | "standard" | "crisp"。',
   '- linkMode: "brand" | "custom"；linkColor: 6位十六进制；linkBrightness: 0..100。',
@@ -112,7 +114,7 @@ const instructions = [
   '- canvasPattern: "dots" | "grid" | "plain"；canvasEdge: "solid" | "dashed" | "glow"；focusOpacity: 65..100；focusGlow: boolean。',
   '- navActiveStyle: "fill" | "bar" | "outline"；scrollbarStyle: "thin" | "hidden" | "accent"；petSkin: "robot" | "reader" | "mascot"；runnerMotion: "system" | "on"。',
   '- radius: 0 | 4 | 7 | 10 | 12 | 16；density: "compact" | "standard" | "comfortable"；motion: "smooth" | "snappy"。',
-  '- botStatus: 机器人状态配置 { style: "ring"|"badge"|"split"|"bar"|"dock"|"dots"|"pill", thickness: 1.2..3.8, gap: 0..3.5, cutDeg: 0..22, glow: 0..100, maxSegments: 3..8, spinSeconds: 1.5..10, workingAnim: "spin"|"pulse"|"none", helpPulse: boolean, expandedMulti: "chips"|"dots"|"preview", expandedRing: boolean, colors: { help, review, archivable, working, queued, waiting, unread } }。',
+  '- botStatus: 机器人状态配置 { frame: "circle"|"squircle"|"double"|"none"（常驻头像框风格）, style: "ring"|"badge"|"split"|"bar"|"dock"|"dots"|"pill", thickness: 1.2..3.8, gap: 0..3.5, cutDeg: 0..22, glow: 0..100, maxSegments: 3..8, spinSeconds: 1.5..10, workingAnim: "spin"|"pulse"|"none", helpPulse: boolean, expandedMulti: "chips"|"dots"|"preview", expandedRing: boolean, colors: { help, review, archivable, working, queued, waiting, unread } }。',
   '- summary: 一句 35 字以内的中文设计说明（概括这套皮肤的氛围、配色与机器人状态特点）。',
   "审美原则：配色有层次、不刺眼，深色皮肤底色沉稳通透，浅色皮肤柔和耐看；当传入 currentSkin（微调模式）时，仅修改用户要求调整的维度，其余尽量保留。",
 ].join("\n");

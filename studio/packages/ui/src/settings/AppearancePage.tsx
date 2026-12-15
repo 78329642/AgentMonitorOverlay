@@ -162,6 +162,7 @@ function SurfaceTab({ draft, edit, wallpaper, onStatus }: { draft: SkinConfig; e
   const opacityId = useId();
   const blurId = useId();
   const scrimId = useId();
+  const brightId = useId();
   const glowId = useId();
   const focusOpId = useId();
   return (
@@ -180,7 +181,10 @@ function SurfaceTab({ draft, edit, wallpaper, onStatus }: { draft: SkinConfig; e
           <Range id={scrimId} value={draft.bgScrim} min={0} max={85} onChange={(v) => edit("bgScrim", v)} />
         </Row>
       )}
-      <Row title="泛光强度" htmlFor={glowId} aside={<output>{draft.glowIntensity}%</output>} hint="控制背景品牌光晕、主按钮与聚焦元素的氛围泛光强度；拉到 0% 关闭泛光。">
+      <Row title="整体亮度" htmlFor={brightId} aside={<output>{draft.brightness}%</output>} hint="在 HDR 或偏暗屏幕上觉得不够亮时，直接向右拉高即可实时提亮整窗，无需重启。">
+        <Range id={brightId} value={draft.brightness} min={85} max={135} step={5} onChange={(v) => edit("brightness", v)} />
+      </Row>
+      <Row title="泛光强度" htmlFor={glowId} aside={<output>{draft.glowIntensity}%</output>} hint="控制背景品牌光晕、主按钮、选中项、气泡与状态环的多层 Bloom 泛光；拉到 0% 关闭泛光。">
         <Range id={glowId} value={draft.glowIntensity} min={0} max={100} step={5} onChange={(v) => edit("glowIntensity", v)} />
       </Row>
       <Row title="面板层次" hint={draft.panelStyle === "glass" && draft.surfaceBg === "solid" ? "毛玻璃要配合光晕、点阵或壁纸才看得出来。" : undefined}>
@@ -294,6 +298,9 @@ function BotsTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
             </button>
           ))}
         </div>
+      </Row>
+      <Row title="头像框风格" hint="给机器人头像加上常驻底座框（折叠态与展开态同步），有状态时边框自然着色。">
+        <Seg label="头像框风格" value={bs.frame} options={[["circle", "精致圆框"], ["squircle", "圆角方框"], ["double", "双层底座"], ["none", "无框"]]} onChange={(v) => patch({ frame: v })} />
       </Row>
       <Row title="折叠态指示形态">
         <div className="skin-bot-styles" role="radiogroup" aria-label="折叠态指示形态">

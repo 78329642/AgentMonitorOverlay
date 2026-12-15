@@ -21,6 +21,7 @@ export type SkinDensity = "compact" | "standard" | "comfortable";
 export type SkinMotion = "smooth" | "snappy";
 export type SkinMode = "dark" | "light";
 export type SkinBotStatusStyle = "ring" | "badge" | "split" | "bar" | "dock" | "dots" | "pill";
+export type SkinBotFrameStyle = "circle" | "squircle" | "double" | "none";
 export type SkinBotWorkingAnim = "spin" | "pulse" | "none";
 export type SkinBotExpandedMulti = "chips" | "dots" | "preview";
 export type SkinCanvasPattern = "dots" | "grid" | "plain";
@@ -41,6 +42,7 @@ export interface SkinBotStatusColors {
 }
 
 export interface SkinBotStatusConfig {
+  frame: SkinBotFrameStyle;
   style: SkinBotStatusStyle;
   thickness: number; // 1.2..3.8 px
   gap: number; // 0..3.5 px
@@ -82,7 +84,9 @@ export interface SkinConfig {
   bgOpacity: number; // 0..100
   bgBlur: number; // 0..24 px
   bgScrim: number; // 0..85 %
-  /** 全局氛围泛光强度（0..100 %）：控制品牌光晕与高亮元素微光。 */
+  /** 全局界面亮度（85..135 %）：在 HDR 或偏暗屏幕上直接提亮整窗画面。 */
+  brightness: number;
+  /** 全局氛围泛光强度（0..100 %）：多层 Bloom 泛光，覆盖光晕、按钮、选中项、气泡与状态环。 */
   glowIntensity: number;
   panelStyle: SkinPanelStyle;
   borderLevel: SkinBorderLevel;
@@ -149,17 +153,18 @@ export const DEFAULT_SKIN_ID = "default";
 export const DEFAULT_LIGHT_SKIN_ID = "default-light";
 
 export const DEFAULT_BOT_STATUS: SkinBotStatusConfig = {
-  style: "ring",
-  thickness: 2.2,
-  gap: 1.5,
-  cutDeg: 8,
+  frame: "circle",
+  style: "badge",
+  thickness: 1.8,
+  gap: 2,
+  cutDeg: 10,
   glow: 0,
   maxSegments: 6,
   spinSeconds: 5,
-  workingAnim: "spin",
+  workingAnim: "pulse",
   helpPulse: false,
-  expandedMulti: "chips",
-  expandedRing: true,
+  expandedMulti: "dots",
+  expandedRing: false,
   colors: {
     help: "#f59e0b",
     review: "#a78bfa",
@@ -180,6 +185,7 @@ const SHAPE: Omit<SkinConfig, "id" | "name" | "brand" | "base"> = {
   bgOpacity: 45,
   bgBlur: 8,
   bgScrim: 48,
+  brightness: 100,
   glowIntensity: 35,
   panelStyle: "flat",
   borderLevel: "standard",
@@ -235,7 +241,8 @@ export const BUILTIN_SKINS: readonly SkinConfig[] = [
     brand: "#5b7cfa",
     base: "black",
     surfaceBg: "glow",
-    glowIntensity: 65,
+    brightness: 108,
+    glowIntensity: 75,
     panelStyle: "glass",
     borderLevel: "standard",
     canvasPattern: "dots",
@@ -252,7 +259,7 @@ export const BUILTIN_SKINS: readonly SkinConfig[] = [
     navActiveStyle: "bar",
     scrollbarStyle: "accent",
     radius: 10,
-    botStatus: { ...DEFAULT_BOT_STATUS, thickness: 2.4, glow: 35, spinSeconds: 4 },
+    botStatus: { ...DEFAULT_BOT_STATUS },
   }),
   preset({ id: DEFAULT_LIGHT_SKIN_ID, name: "AMO 浅灰", mode: "light", brand: "#4361ee", base: "black", linkMode: "brand" }),
   preset({ id: "paper", name: "纸感编辑部", mode: "light", brand: "#3d6cb9", base: "warm", uiFont: "editorial", linkMode: "brand", radius: 4, borderLevel: "crisp" }),
@@ -375,15 +382,17 @@ export function deriveSkin(skin: SkinConfig, mode: SkinMode): SkinPalette {
   const canvas = pick(ov.canvas, base.canvas);
   const canvasDot = pick(ov.dot, base.dot);
 
-  const accent = ensureContrast(skin.brand, base.panel, 4.5);
+  const lift = Math.max(-0.15, Math.min(0.35, (skin.brightness - 100) / 100));
+  const liftColor = (c: string) => (lift > 0 ? mix(c, "#ffffff", lift * 0.45) : lift < 0 ? mix(c, "#000000", -lift * 0.35) : c);
+  const accent = liftColor(ensureContrast(skin.brand, base.panel, 4.5));
   const linkBase = skin.linkMode === "custom" ? skin.linkColor : skin.brand;
-  const link = mix(ensureContrast(linkBase, chatHex, 4.5), toward, skin.linkBrightness * 0.0065);
+  const link = liftColor(mix(ensureContrast(linkBase, chatHex, 4.5), toward, skin.linkBrightness * 0.0065));
   const ctaInk = contrastRatio(skin.brand, "#ffffff") >= 3 ? "#ffffff" : "#111318";
   const high = skin.contrast === "high";
-  const ink = dark ? (high ? "#ffffff" : "#f1f3f7") : high ? "#0d0f14" : "#1b2028";
-  const reply = dark ? (high ? "#f5f7fa" : "#dcdde2") : high ? "#111318" : "#22262e";
-  const muted = dark ? (high ? "#bac2d0" : "#969eab") : high ? "#3d434f" : "#555c6a";
-  const faint = dark ? (high ? "#8a93a3" : "#6c727e") : high ? "#5c6370" : "#767d8a";
+  const ink = dark ? liftColor(high ? "#ffffff" : "#f1f3f7") : high ? "#0d0f14" : "#1b2028";
+  const reply = dark ? liftColor(high ? "#f5f7fa" : "#dcdde2") : high ? "#111318" : "#22262e";
+  const muted = dark ? liftColor(high ? "#bac2d0" : "#969eab") : high ? "#3d434f" : "#555c6a";
+  const faint = dark ? liftColor(high ? "#8a93a3" : "#6c727e") : high ? "#5c6370" : "#767d8a";
 
   const borderStep = skin.borderLevel === "subtle" ? (dark ? 0.08 : 0.07) : skin.borderLevel === "crisp" ? (dark ? 0.24 : 0.22) : dark ? 0.14 : 0.13;
   const line = mix(base.panel, toward, borderStep);
@@ -486,6 +495,8 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
   if (skin.id === DEFAULT_SKIN_ID) return "";
   const d = deriveSkin(skin, "dark");
   const l = deriveSkin(skin, "light");
+  const dPanel = SKIN_BASES[skin.base].dark.panel;
+  const lPanel = SKIN_BASES[skin.base].light.panel;
   const ld = (k: keyof SkinPalette) => (l[k] === d[k] ? l[k] : `light-dark(${l[k]}, ${d[k]})`);
   const density = DENSITY[skin.density];
   const r = skin.radius;
@@ -506,7 +517,7 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
     ["--border", ld("line")],
     ["--border-strong", ld("lineStrong")],
     ["--divider", ld("line")],
-    ["--group-bg", `light-dark(${rgba(l.panel, 0.78)}, ${rgba(d.panel, 0.82)})`],
+    ["--group-bg", `light-dark(${rgba(lPanel, 0.78)}, ${rgba(dPanel, 0.82)})`],
     ["--group-bar", ld("chip")],
     ["--group-border", ld("lineStrong")],
     ["--edge", ld("muted")],
@@ -526,10 +537,10 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
     ["--attention-bg", ld("attentionBg")],
     ["--attention-border", ld("attentionBorder")],
     ["--completed-text", ld("completed")],
-    ["--error", `light-dark(${ensureContrast(skin.diffColors.del, l.panel, 4.5)}, ${ensureContrast(skin.diffColors.del, d.panel, 4.5)})`],
-    ["--error-text", `light-dark(${ensureContrast(skin.diffColors.del, l.panel, 4.5)}, ${ensureContrast(skin.diffColors.del, d.panel, 4.5)})`],
-    ["--error-bg", `light-dark(${mix(l.panel, skin.diffColors.del, 0.14)}, ${mix(d.panel, skin.diffColors.del, 0.16)})`],
-    ["--error-border", `light-dark(${mix(l.panel, skin.diffColors.del, 0.36)}, ${mix(d.panel, skin.diffColors.del, 0.42)})`],
+    ["--error", `light-dark(${ensureContrast(skin.diffColors.del, lPanel, 4.5)}, ${ensureContrast(skin.diffColors.del, dPanel, 4.5)})`],
+    ["--error-text", `light-dark(${ensureContrast(skin.diffColors.del, lPanel, 4.5)}, ${ensureContrast(skin.diffColors.del, dPanel, 4.5)})`],
+    ["--error-bg", `light-dark(${mix(lPanel, skin.diffColors.del, 0.14)}, ${mix(dPanel, skin.diffColors.del, 0.16)})`],
+    ["--error-border", `light-dark(${mix(lPanel, skin.diffColors.del, 0.36)}, ${mix(dPanel, skin.diffColors.del, 0.42)})`],
     ["--chat-error", `light-dark(${ensureContrast(skin.diffColors.del, l.chatHex, 4.5)}, ${ensureContrast(skin.diffColors.del, d.chatHex, 4.5)})`],
     ["--chat-cmd", ld("link")],
     ["--selection", ld("selection")],
@@ -583,13 +594,15 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
   out.push(`:root[data-skin] .thread-inner { font-size: ${skin.chatFontSize}px; line-height: ${skin.chatLineHeight}; }`);
   if (skin.panelStyle === "elevated") out.push(`:root[data-skin] :is(.card, .canvas-card, .composer-card) { box-shadow: 0 5px 16px ${ld("shadow")}; }`);
   if (skin.panelStyle === "glass" && skin.surfaceBg !== "solid") out.push(`:root[data-skin] :is(.card, .canvas-card, .composer-card, .topbar, .thread-head) { backdrop-filter: blur(10px); }`);
-  // 全局泛光强度（0..100 %）：控制高亮按钮、聚焦输入框与发光边框的氛围微光。
+  // 精致紧致辉光（0..100 %）：顶部 1px 玻璃高光 + 克制外晕，不再给 body 加 filter 破坏 fixed 层级或洗灰黑底。
   if (skin.glowIntensity > 0) {
     const g = skin.glowIntensity / 100;
-    const blur = Math.round(8 + g * 18);
-    const alphaPct = Math.round(12 + g * 34);
-    out.push(`:root[data-skin] .btn-primary { box-shadow: 0 0 ${blur}px color-mix(in srgb, ${ld("accent")} ${alphaPct}%, transparent); }`);
-    out.push(`:root[data-skin] .composer-card:focus-within { box-shadow: 0 0 ${Math.round(blur * 1.1)}px color-mix(in srgb, ${ld("accent")} ${Math.round(alphaPct * 0.7)}%, transparent); }`);
+    const r = Math.round(6 + g * 14);
+    const a = Math.round(18 + g * 38);
+    const crispGlow = `inset 0 1px 0 rgba(255, 255, 255, ${(0.12 + g * 0.16).toFixed(2)}), 0 0 ${r}px color-mix(in srgb, ${ld("accent")} ${a}%, transparent)`;
+    out.push(`:root[data-skin] .btn-primary { box-shadow: ${crispGlow}; }`);
+    out.push(`:root[data-skin] :is(.nav-row[aria-current="true"], .nav-rail-btn[aria-current="true"]) { box-shadow: 0 0 ${Math.round(r * 0.75)}px color-mix(in srgb, ${ld("accent")} ${Math.round(a * 0.65)}%, transparent); }`);
+    out.push(`:root[data-skin] .composer-card:focus-within { box-shadow: ${crispGlow}; }`);
   }
   // 画布纹理 & 连线风格
   if (skin.canvasPattern === "plain") out.push(`:root[data-skin] .canvas-stage { background-image: none; }`);
@@ -623,8 +636,8 @@ function surfaceCss(skin: SkinConfig, d: SkinPalette, l: SkinPalette, wallpaperU
   const pos = "content: \"\"; position: fixed; inset: 0; z-index: -1; pointer-events: none;";
   const out = [":root[data-skin] body.studio-workbench { isolation: isolate; background-color: light-dark(" + SKIN_BASES[skin.base].light.bg + ", " + SKIN_BASES[skin.base].dark.bg + "); }"];
   if (skin.surfaceBg === "glow") {
-    const k = Math.max(0.05, skin.glowIntensity / 100);
-    out.push(`${layer} { ${pos} background: radial-gradient(circle at 18% 12%, light-dark(${rgba(skin.brand, +(0.24 * k).toFixed(2))}, ${rgba(skin.brand, +(0.46 * k).toFixed(2))}), transparent 56%), radial-gradient(circle at 88% 85%, light-dark(${rgba(l.link, +(0.18 * k).toFixed(2))}, ${rgba(d.link, +(0.36 * k).toFixed(2))}), transparent 52%); }`);
+    const k = Math.max(0.08, skin.glowIntensity / 100);
+    out.push(`${layer} { ${pos} background: radial-gradient(circle at 16% 10%, light-dark(${rgba(skin.brand, +(0.34 * k).toFixed(2))}, ${rgba(skin.brand, +(0.68 * k).toFixed(2))}), transparent 58%), radial-gradient(circle at 86% 84%, light-dark(${rgba(l.link, +(0.26 * k).toFixed(2))}, ${rgba(d.link, +(0.54 * k).toFixed(2))}), transparent 54%); }`);
   } else if (skin.surfaceBg === "dots") {
     out.push(`${layer} { ${pos} background-image: radial-gradient(light-dark(${rgba(l.accent, 0.22)}, ${rgba(d.accent, 0.24)}) 1px, transparent 1px); background-size: 14px 14px; }`);
   } else if (skin.surfaceBg === "image" && wallpaperUrl && /^(blob:|data:image\/)/.test(wallpaperUrl)) {
@@ -661,6 +674,7 @@ function normalizeBotStatus(v: unknown): SkinBotStatusConfig {
   const b = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const c = (b.colors && typeof b.colors === "object" ? b.colors : {}) as Record<string, unknown>;
   return {
+    frame: oneOf(b.frame, ["circle", "squircle", "double", "none"], DEFAULT_BOT_STATUS.frame),
     style: oneOf(b.style, ["ring", "badge", "split", "bar", "dock", "dots", "pill"], DEFAULT_BOT_STATUS.style),
     thickness: num(b.thickness, 1.2, 3.8, DEFAULT_BOT_STATUS.thickness),
     gap: num(b.gap, 0, 3.5, DEFAULT_BOT_STATUS.gap),
@@ -715,6 +729,7 @@ export function normalizeSkin(raw: unknown): SkinConfig | null {
     bgOpacity: num(s.bgOpacity, 0, 100, SHAPE.bgOpacity),
     bgBlur: num(s.bgBlur, 0, 24, SHAPE.bgBlur),
     bgScrim: num(s.bgScrim, 0, 85, SHAPE.bgScrim),
+    brightness: num(s.brightness, 85, 135, SHAPE.brightness),
     glowIntensity: num(s.glowIntensity, 0, 100, SHAPE.glowIntensity),
     panelStyle: oneOf(s.panelStyle, ["flat", "elevated", "glass"], "flat"),
     borderLevel: oneOf(s.borderLevel, ["subtle", "standard", "crisp"], "standard"),

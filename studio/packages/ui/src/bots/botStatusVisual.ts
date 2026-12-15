@@ -54,6 +54,26 @@ export function botStatusCssVars(bs: SkinBotStatusConfig = DEFAULT_BOT_STATUS): 
   } as CSSProperties;
 }
 
+/** 机器人状态环的克制微光：严格控制在按钮安全区内（blur <= 3px），绝不溢出一刀切平，也不把细环糊成一团。 */
+export function botStatusRingBloom(glowPct: number): { bloom?: CSSProperties; coreFilter?: string } {
+  if (glowPct <= 0) return {};
+  const g = Math.min(1, glowPct / 100);
+  const blurPx = (1.2 + g * 1.8).toFixed(1);
+  const opacity = +(0.18 + g * 0.3).toFixed(2);
+  return {
+    bloom: { filter: `blur(${blurPx}px)`, opacity },
+    coreFilter: `brightness(${(1.02 + g * 0.14).toFixed(2)})`,
+  };
+}
+
+/** 非环形指示器（角标 / 灯条 / 左缘条）的柔和辉光滤镜。 */
+export function botStatusGlowFilter(glowPct: number, color: string): string | undefined {
+  if (glowPct <= 0) return undefined;
+  const g = Math.min(1, glowPct / 100);
+  const r = (2.5 + g * 5.5).toFixed(1);
+  return `brightness(${(1.05 + g * 0.3).toFixed(2)}) drop-shadow(0 0 ${r}px ${color})`;
+}
+
 /** 根据活跃分段和皮肤切口角度生成 conic-gradient 背景。 */
 export function botStatusRingBackground(segments: readonly ActiveBotStatus[], bs: SkinBotStatusConfig, enabled: boolean, hasNewReply: boolean): string | null {
   if (!enabled) return "paused";

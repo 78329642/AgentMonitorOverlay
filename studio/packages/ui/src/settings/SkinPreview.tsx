@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { botMascotUrl } from "../bots/BotAvatar.js";
-import { BOT_SHORT_LABELS, botStatusRingBackground } from "../bots/botStatusVisual.js";
+import { BOT_SHORT_LABELS, botStatusGlowFilter, botStatusRingBackground, botStatusRingBloom } from "../bots/botStatusVisual.js";
 import { BOT_NAV_STATUS_LABELS, type ActiveBotStatus } from "../bots/botNavStatus.js";
 import { contrastRatio, deriveSkin, rgba, SKIN_CODE_FONTS, SKIN_UI_FONTS, type SkinConfig, type SkinMode } from "../lib/skin.js";
 
@@ -35,8 +35,8 @@ function backgroundLayer(skin: SkinConfig, mode: SkinMode, wallpaper?: string): 
   const dark = mode === "dark";
   const p = deriveSkin(skin, mode);
   if (skin.surfaceBg === "glow") {
-    const k = Math.max(0.05, skin.glowIntensity / 100);
-    return { layer: { background: `radial-gradient(circle at 18% 12%, ${rgba(skin.brand, +(dark ? 0.46 * k : 0.24 * k).toFixed(2))}, transparent 56%), radial-gradient(circle at 88% 85%, ${rgba(p.link, +(dark ? 0.36 * k : 0.18 * k).toFixed(2))}, transparent 52%)` }, scrim: {} };
+    const k = Math.max(0.08, skin.glowIntensity / 100);
+    return { layer: { background: `radial-gradient(circle at 16% 10%, ${rgba(skin.brand, +(dark ? 0.68 * k : 0.34 * k).toFixed(2))}, transparent 58%), radial-gradient(circle at 86% 84%, ${rgba(p.link, +(dark ? 0.54 * k : 0.26 * k).toFixed(2))}, transparent 54%)` }, scrim: {} };
   }
   if (skin.surfaceBg === "dots") {
     return { layer: { backgroundImage: `radial-gradient(${rgba(p.accent, dark ? 0.24 : 0.22)} 1px, transparent 1px)`, backgroundSize: "14px 14px" }, scrim: {} };
@@ -67,7 +67,7 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
     "--m-line-strong": p.lineStrong, "--m-selected": p.selected, "--m-bubble": bubble, "--m-bubble-border": p.bubbleBorder,
     "--m-code-bg": p.codeBg, "--m-code-ink": p.codeInk, "--m-code-border": p.codeBorder, "--m-selection": p.selection,
     "--m-shadow": skin.panelStyle === "elevated" ? `0 4px 12px ${p.shadow}` : "none",
-    "--m-glow": skin.glowIntensity > 0 ? `0 0 ${Math.round(8 + (skin.glowIntensity / 100) * 18)}px ${rgba(skin.brand, +(0.14 + (skin.glowIntensity / 100) * 0.36).toFixed(2))}` : "none",
+    "--m-glow": skin.glowIntensity > 0 ? `inset 0 1px 0 rgba(255,255,255,0.2), 0 0 ${Math.round(6 + (skin.glowIntensity / 100) * 14)}px ${rgba(skin.brand, +(0.22 + (skin.glowIntensity / 100) * 0.42).toFixed(2))}` : "none",
     "--m-blur": skin.panelStyle === "glass" && skin.surfaceBg !== "solid" ? "blur(10px)" : "none",
     "--m-radius": `${skin.radius}px`,
     "--m-gap": skin.density === "compact" ? "6px" : skin.density === "comfortable" ? "13px" : "9px",
@@ -80,7 +80,6 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
     colorScheme: mode,
   } as CSSProperties;
   const bg = backgroundLayer(skin, mode, wallpaper);
-  const glowPx = bs.glow > 0 ? Math.round(bs.glow / 14) : 0;
   const tall = bs.style === "pill" || bs.style === "dots";
   const allowAnim = skin.motion !== "snappy";
 
@@ -108,7 +107,8 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
                   const hasWorking = info.segments.includes("working");
                   const animCls = !allowAnim ? "" : hasWorking && bs.workingAnim === "spin" ? "is-spin" : hasWorking && bs.workingAnim === "pulse" ? "is-pulse" : state === "help" && bs.helpPulse ? "is-pulse" : "";
                   const primaryCol = state === "paused" || state === "idle" ? "var(--m-muted)" : bs.colors[state];
-                  const glowFilter = glowPx && state !== "paused" && state !== "idle" ? `drop-shadow(0 0 ${glowPx}px ${primaryCol})` : undefined;
+                  const glowFilter = state !== "paused" && state !== "idle" ? botStatusGlowFilter(bs.glow, primaryCol) : undefined;
+                  const ringBloom = state !== "paused" && state !== "idle" ? botStatusRingBloom(bs.glow) : {};
                   const ringSize = 24 + (bs.gap + bs.thickness) * 2;
                   const ringBg = botStatusRingBackground(info.segments, bs, !bot.paused, !!bot.unread);
                   const mask = `radial-gradient(farthest-side, transparent calc(100% - ${bs.thickness + 0.3}px), #000 calc(100% - ${bs.thickness}px))`;
@@ -117,7 +117,10 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
                       {bs.style === "ring" && ringBg && (
                         ringBg === "paused"
                           ? <span className="skin-m-ring is-paused" style={{ width: ringSize, height: ringSize }} />
-                          : <span className={`skin-m-ring ${animCls}`} style={{ width: ringSize, height: ringSize, background: ringBg, WebkitMask: mask, mask, filter: glowFilter }} />
+                          : <span className="skin-m-ring-glow">
+                              {ringBloom.bloom && <span className={`skin-m-ring-bloom ${animCls}`} style={{ width: ringSize + 2, height: ringSize + 2, background: ringBg, WebkitMask: mask, mask, ...ringBloom.bloom }} />}
+                              <span className={`skin-m-ring ${animCls}`} style={{ width: ringSize, height: ringSize, background: ringBg, WebkitMask: mask, mask, filter: ringBloom.coreFilter }} />
+                            </span>
                       )}
                       {bs.style === "badge" && state !== "idle" && <>
                         <span className={`skin-m-badge ${state === "help" && bs.helpPulse && allowAnim ? "is-pulse" : ""}`} style={{ background: primaryCol, filter: glowFilter }} />
@@ -139,7 +142,10 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
                           {(bot.paused ? ["var(--m-muted)"] : info.segments.slice(0, 4).map((st) => bs.colors[st])).map((c, i) => <i key={i} style={{ background: c }} />)}
                         </span>
                       )}
-                      <span className={`skin-m-av${tall || bs.style === "dock" ? " is-sm" : ""}`}><img src={botMascotUrl(bot.id)} alt="" /></span>
+                      <span className="skin-m-frame" data-frame={bs.frame} data-active={state !== "idle" && state !== "paused" ? "true" : undefined}
+                        style={state !== "idle" && state !== "paused" ? ({ "--m-frame-accent": primaryCol } as CSSProperties) : undefined}>
+                        <span className={`skin-m-av${tall || bs.style === "dock" ? " is-sm" : ""}`}><img src={botMascotUrl(bot.id)} alt="" /></span>
+                      </span>
                       {bs.style === "dots" && state !== "idle" && (
                         <span className="skin-m-dots">{(bot.paused ? ["var(--m-muted)"] : info.segments.slice(0, 4).map((st) => bs.colors[st])).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
                       )}
@@ -165,10 +171,19 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
                   return (
                     <div key={bot.id} className={`skin-m-bot${bot.selected ? " is-sel" : ""}${bot.paused ? " is-paused" : ""}`}>
                       <span className="skin-m-bot-av">
-                        {bs.expandedRing && ringBg && ringBg !== "paused" && (
-                          <span className="skin-m-bot-ring" style={{ inset: -Math.max(1.5, bs.gap + 0.8), padding: Math.min(2.4, bs.thickness), background: ringBg }} />
-                        )}
-                        <span className="skin-m-av is-lg"><img src={botMascotUrl(bot.id)} alt="" /></span>
+                        {bs.expandedRing && ringBg && ringBg !== "paused" && (() => {
+                          const eb = state !== "idle" && state !== "paused" ? botStatusRingBloom(bs.glow) : {};
+                          return (
+                            <span className="skin-m-bot-ring-glow" style={{ inset: -Math.max(1.5, bs.gap + 0.8) }}>
+                              {eb.bloom && <span className="skin-m-bot-ring skin-m-bot-ring-bloom" style={{ padding: Math.min(3.2, bs.thickness + 0.8), background: ringBg, ...eb.bloom }} />}
+                              <span className="skin-m-bot-ring" style={{ padding: Math.min(2.4, bs.thickness), background: ringBg, filter: eb.coreFilter }} />
+                            </span>
+                          );
+                        })()}
+                        <span className="skin-m-frame is-exp" data-frame={bs.frame} data-active={state !== "idle" && state !== "paused" ? "true" : undefined}
+                          style={state !== "idle" && state !== "paused" ? ({ "--m-frame-accent": col } as CSSProperties) : undefined}>
+                          <span className="skin-m-av is-lg"><img src={botMascotUrl(bot.id)} alt="" /></span>
+                        </span>
                       </span>
                       <span className="skin-m-bot-copy">
                         <span className="skin-m-bot-top">
@@ -193,7 +208,7 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
               </div>
             )}
             <div className="skin-mock-chat">
-              <div className="skin-mock-user">窗口和显示组件是在哪绑定的？</div>
+              <div className="skin-mock-user" style={{ boxShadow: "var(--m-glow)" }}>窗口和显示组件是在哪绑定的？</div>
               <div className="skin-mock-process">已读取 skin.ts · 3 处变量同步</div>
               <div className="skin-mock-reply">
                 参考文档 <span className="skin-mock-link">Doc/ai/WindowPatterns.md</span>，里面说明了 <span className="skin-mock-code">SettingsDialog</span> 与主题变量的绑定方式。

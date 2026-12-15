@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { inTurn, isCommon, type BotSidebarData, type DecisionRequest, type ModelProfile, type PlaneBotAttention, type Session, type StudioBot, type Task, type Workspace } from "@amo-studio/protocol";
 import { call, copyText, type HostLink } from "../host/client.js";
@@ -21,7 +21,7 @@ import { BotEntityDialog, type BotEntity, type BotEntityEdit } from "./BotEntity
 import { BOT_SORTS, BotNavMenu, type BotFilters, type BotMenuAnchor, type BotSort } from "./BotNavMenu.js";
 import { groupMembers, unreadBotHomes, useBotGroups, useBots } from "./roster.js";
 import { BOT_NAV_STATUS_LABELS, botNavStatusDetails, botNavTickets, botTicketSummary, type BotNavStatusDetail } from "./botNavStatus.js";
-import { BOT_SHORT_LABELS, botStatusCssVars, botStatusRingBackground } from "./botStatusVisual.js";
+import { BOT_SHORT_LABELS, botStatusCssVars, botStatusGlowFilter, botStatusRingBackground, botStatusRingBloom } from "./botStatusVisual.js";
 
 const FOLD_KEY = "amo.bots.folded";
 const FILTER_KEY = "amo.bots.filters";
@@ -221,9 +221,9 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
           ? statusDetail.entries.map(({ status: st, count }) => `${count} ${statusLabels[st]}`).join(" · ")
           : statusLabels[state];
         const hasWorking = bot.enabled && statusDetail.segments.includes("working");
-        const glowPx = bs.glow > 0 ? Math.round(bs.glow / 14) : 0;
         const primaryCol = !bot.enabled || state === "idle" || state === "paused" ? "var(--text-faint)" : state === "unread" ? bs.colors.unread : bs.colors[state];
-        const glowFilter = glowPx && bot.enabled && state !== "idle" ? `drop-shadow(0 0 ${glowPx}px ${primaryCol})` : undefined;
+        const glowFilter = bot.enabled && state !== "idle" && state !== "paused" ? botStatusGlowFilter(bs.glow, primaryCol) : undefined;
+        const ringBloom = bot.enabled && state !== "idle" && state !== "paused" ? botStatusRingBloom(bs.glow) : {};
         const tall = bs.style === "pill" || bs.style === "dots";
         const ringSize = 24 + (bs.gap + bs.thickness) * 2;
         const ringMask = `radial-gradient(farthest-side, transparent calc(100% - ${bs.thickness + 0.3}px), #000 calc(100% - ${bs.thickness}px))`;
@@ -235,13 +235,18 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
           title={`${bot.name} · ${multiTip}${hasNewReply && state !== "unread" ? " · 有新回复" : ""}`}
           aria-current={nav.botId === bot.id || (!!bot.taskId && nav.taskId === bot.taskId) || undefined}
           onClick={() => { markRead(`bot:${bot.id}`); openHome(bot, home); }}>
-          {bs.style === "ring" && ringBg && <span className="bot-status-ring" aria-hidden="true"
-            data-anim={animAttr}
-            data-paused={!bot.enabled || undefined}
-            style={ringBg === "paused" ? { width: ringSize, height: ringSize } : { width: ringSize, height: ringSize, background: ringBg, WebkitMask: ringMask, mask: ringMask, filter: glowFilter }} />}
-          {bs.style === "badge" && state !== "idle" && <>
-            <span className="bot-rail-badge" aria-hidden="true" data-anim={state === "help" && bs.helpPulse ? "pulse" : undefined} style={{ background: primaryCol, filter: glowFilter }} />
-            {bot.enabled && statusDetail.entries.length > 1 && <span className="bot-rail-sats" aria-hidden="true">{statusDetail.entries.slice(1, 3).map((e) => <i key={e.status} style={{ background: bs.colors[e.status] }} />)}</span>}
+          {bs.style === "ring" && ringBg && <span className="bot-status-ring-glow" aria-hidden="true">
+            {ringBg !== "paused" && ringBloom.bloom && <span className="bot-status-ring-bloom"
+              data-anim={animAttr}
+              style={{ width: ringSize, height: ringSize, background: ringBg, WebkitMask: ringMask, mask: ringMask, ...ringBloom.bloom }} />}
+            <span className="bot-status-ring"
+              data-anim={animAttr}
+              data-paused={!bot.enabled || undefined}
+              style={ringBg === "paused" ? { width: ringSize, height: ringSize } : { width: ringSize, height: ringSize, background: ringBg, WebkitMask: ringMask, mask: ringMask, filter: ringBloom.coreFilter }} />
+          </span>}
+          {bs.style === "badge" && bot.enabled && state !== "idle" && <>
+            <span className="bot-rail-badge" aria-hidden="true" data-anim={hasWorking && bs.workingAnim === "pulse" ? "pulse" : state === "help" && bs.helpPulse ? "pulse" : undefined} style={{ background: primaryCol, filter: glowFilter }} />
+            {statusDetail.entries.length > 1 && <span className="bot-rail-sats" aria-hidden="true">{statusDetail.entries.slice(1, 3).map((e) => <i key={e.status} style={{ background: bs.colors[e.status] }} />)}</span>}
           </>}
           {bs.style === "split" && state !== "idle" && <>
             {bot.enabled && humanCount > 0 && <span className="bot-rail-split-h" aria-hidden="true" data-anim={state === "help" && bs.helpPulse ? "pulse" : undefined} style={{ background: primaryCol, filter: glowFilter }}>{humanCount}</span>}
@@ -255,7 +260,10 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
           {bs.style === "dock" && state !== "idle" && <span className="bot-rail-dock" aria-hidden="true" data-anim={animAttr} style={{ height: Math.max(2, bs.thickness), filter: glowFilter }}>
             {(!bot.enabled ? ["var(--text-faint)"] : statusDetail.segments.length ? statusDetail.segments.slice(0, 4).map((st) => bs.colors[st]) : [primaryCol]).map((c, i) => <i key={i} style={{ background: c }} />)}
           </span>}
-          <BotAvatar name={bot.name} avatar={bot.avatar} size={tall || bs.style === "dock" ? 21 : 24} />
+          <span className="bot-avatar-frame" data-frame={bs.frame} data-active={bot.enabled && state !== "idle" ? "true" : undefined}
+            style={bot.enabled && state !== "idle" ? ({ "--bot-frame-accent": primaryCol } as CSSProperties) : undefined}>
+            <BotAvatar name={bot.name} avatar={bot.avatar} size={tall || bs.style === "dock" ? 20 : 22} />
+          </span>
           {bs.style === "dots" && state !== "idle" && <span className="bot-rail-dots" aria-hidden="true">
             {(!bot.enabled ? ["var(--text-faint)"] : statusDetail.segments.length ? statusDetail.segments.slice(0, 4).map((st) => bs.colors[st]) : [primaryCol]).map((c, i) => <i key={i} style={{ background: c }} />)}
           </span>}
@@ -319,6 +327,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
             ? statusDetail.entries.map(({ status: st, count }) => `${count} ${statusLabels[st]}`).join(" · ")
             : label;
           const ringBg = botStatusRingBackground(statusDetail.segments, bs, bot.enabled, hasNewReply);
+          const expBloom = bot.enabled && status !== "idle" && status !== "paused" ? botStatusRingBloom(bs.glow) : {};
           const tooltip = [bot.name, multiTip, bot.enabled && status === "archivable" && "可以归档工单专题", timestamp, manual && "拖动或 Alt + ↑ / ↓ 调整顺序"].filter(Boolean).join(" · ");
           return <div className="bot-nav-item" key={bot.id} data-bot-id={bot.id} data-paused={!bot.enabled || undefined} data-tickets={!!summary || undefined}
             data-drop={dragTarget?.id === bot.id ? dragTarget.after ? "after" : "before" : undefined}>
@@ -354,8 +363,16 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
                 if (next) move(bot.id, next, after);
               }}>
               <span className="bot-avatar-ring-wrap">
-                {bs.expandedRing && ringBg && ringBg !== "paused" && <span className="bot-avatar-ring" aria-hidden="true" style={{ inset: -Math.max(1.5, bs.gap + 0.8), padding: Math.min(2.4, bs.thickness), background: ringBg }} />}
-                <BotAvatar name={bot.name} avatar={bot.avatar} size={28} />
+                {bs.expandedRing && ringBg && ringBg !== "paused" && (
+                  <span className="bot-avatar-ring-glow" aria-hidden="true" style={{ inset: -Math.max(1.5, bs.gap + 0.8) }}>
+                    {expBloom.bloom && <span className="bot-avatar-ring bot-avatar-ring-bloom" style={{ padding: Math.min(3.2, bs.thickness + 0.8), background: ringBg, ...expBloom.bloom }} />}
+                    <span className="bot-avatar-ring" style={{ padding: Math.min(2.4, bs.thickness), background: ringBg, filter: expBloom.coreFilter }} />
+                  </span>
+                )}
+                <span className="bot-avatar-frame is-expanded" data-frame={bs.frame} data-active={bot.enabled && status !== "idle" ? "true" : undefined}
+                  style={bot.enabled && status !== "idle" ? ({ "--bot-frame-accent": status === "unread" ? bs.colors.unread : status === "paused" ? "var(--text-faint)" : bs.colors[status] } as CSSProperties) : undefined}>
+                  <BotAvatar name={bot.name} avatar={bot.avatar} size={26} />
+                </span>
               </span>
               <span className="bot-nav-copy">
                 <span className="bot-nav-title"><strong>{bot.name}</strong>

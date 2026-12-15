@@ -167,7 +167,7 @@
 .fold-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
 .scope-nav.collapsed { flex-basis: 48px; align-items: center; gap: 5px; padding: 12px 0 0; }
 .scope-nav.collapsed .spacer { flex: 1; }
-.nav-rail-bots { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.nav-rail-bots { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; min-height: 0; padding-block: 4px; overflow-y: auto; scrollbar-width: none; }
 .nav-rail-foot { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 6px; }
 .nav-rail-bottom { width: 100%; justify-content: center; }
 .nav-rail-fold { width: 34px; height: 30px; }
@@ -207,25 +207,57 @@
 }
 .nav-rail-bots .nav-rail-dot { top: 2px; right: 2px; width: 9px; height: 9px; background: #ff3b30; box-shadow: 0 0 0 2px var(--bg-nav); z-index: 2; }
 .nav-rail-bots .nav-rail-btn[aria-current="true"] .nav-rail-dot { box-shadow: 0 0 0 2px var(--selected); }
-.nav-rail-bots .nav-rail-btn[data-paused] .bot-avatar { filter: grayscale(0.8); opacity: 0.6; }
+.nav-rail-bots .nav-rail-btn[data-paused] .bot-avatar { filter: grayscale(0.8); opacity: 0.55; }
+/* 常驻精致头像框（2026-12-15）：承托亮天蓝底动物头像，空闲沉稳、有状态时边框自然着色。 */
+.nav-rail-bots .bot-avatar-frame {
+  position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center;
+  padding: 2px; border-radius: 50%;
+  background: var(--panel-raised);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 92%, var(--text) 8%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: border-color 160ms ease-out, background-color 160ms ease-out, box-shadow 160ms ease-out;
+}
+.nav-rail-bots .bot-avatar-frame[data-active] {
+  border-color: color-mix(in srgb, var(--bot-frame-accent) 78%, var(--border-strong));
+  background: color-mix(in srgb, var(--bot-frame-accent) 14%, var(--panel-raised));
+}
+.nav-rail-bots .bot-avatar-frame[data-frame="squircle"] { border-radius: 8px; }
+.nav-rail-bots .bot-avatar-frame[data-frame="squircle"] .bot-avatar { border-radius: 5.5px; }
+.nav-rail-bots .bot-avatar-frame[data-frame="double"] {
+  padding: 2.5px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45), 0 0 0 1px color-mix(in srgb, var(--border-strong) 75%, transparent);
+}
+.nav-rail-bots .bot-avatar-frame[data-frame="double"][data-active] {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45), 0 0 0 1px color-mix(in srgb, var(--bot-frame-accent) 55%, transparent);
+}
+.nav-rail-bots .bot-avatar-frame[data-frame="none"] { padding: 0; border: 0; background: transparent; box-shadow: none; }
+.nav-rail-bots .bot-avatar-frame .bot-avatar { box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.22); }
 /* V2 segmented status ring + skin-customizable indicators (2026-12-15): one arc/segment per active chat/ticket. */
 .nav-rail-bots .nav-rail-btn.is-bot-tall { height: 42px; width: 40px; flex-direction: column; justify-content: flex-start; padding-top: 2px; gap: 2px; }
+/* Dual-layer Bloom ring: blurred conic-gradient halo underneath + crisp bright core on top. */
+.nav-rail-bots .bot-status-ring-glow { position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center; pointer-events: none; }
+.nav-rail-bots .bot-status-ring-bloom {
+  position: absolute; border-radius: 50%; pointer-events: none; mix-blend-mode: screen;
+}
 .nav-rail-bots .bot-status-ring {
-  position: absolute; width: 30px; height: 30px; border-radius: 50%; pointer-events: none;
+  position: relative; width: 30px; height: 30px; border-radius: 50%; pointer-events: none;
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.3px), #000 calc(100% - 2px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 2.3px), #000 calc(100% - 2px));
 }
 .nav-rail-bots .bot-status-ring[data-paused] {
   -webkit-mask: none; mask: none; border: 1.5px dashed var(--text-faint); opacity: 0.7;
 }
-.nav-rail-bots .bot-rail-badge { position: absolute; right: 1px; bottom: 1px; width: 11px; height: 11px; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg-nav); pointer-events: none; z-index: 3; }
-.nav-rail-bots .bot-rail-sats { position: absolute; left: 2px; bottom: 2px; display: flex; gap: 1.5px; pointer-events: none; z-index: 3; }
-.nav-rail-bots .bot-rail-sats i { width: 4.5px; height: 4.5px; border-radius: 50%; box-shadow: 0 0 0 1.2px var(--bg-nav); display: block; }
+.nav-rail-bots .bot-rail-badge { position: absolute; right: 3px; bottom: 3px; width: 7.5px; height: 7.5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg-nav); pointer-events: none; z-index: 3; }
+.nav-rail-bots .nav-rail-btn[aria-current="true"] .bot-rail-badge { box-shadow: 0 0 0 2px var(--selected); }
+.nav-rail-bots .nav-rail-btn:hover .bot-rail-badge { box-shadow: 0 0 0 2px var(--chip); }
+.nav-rail-bots .bot-rail-sats { position: absolute; right: 12px; bottom: 3px; display: flex; gap: 2px; pointer-events: none; z-index: 3; }
+.nav-rail-bots .bot-rail-sats i { width: 5px; height: 5px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--bg-nav); display: block; }
+.nav-rail-bots .nav-rail-btn[aria-current="true"] .bot-rail-sats i { box-shadow: 0 0 0 1.5px var(--selected); }
 .nav-rail-bots .bot-rail-split-h { position: absolute; top: 1px; right: 1px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 99px; color: #09090b; font: 800 8.5px/13px var(--font-code); text-align: center; box-shadow: 0 0 0 1.5px var(--bg-nav); pointer-events: none; z-index: 4; }
 .nav-rail-bots .bot-rail-split-a { position: absolute; bottom: 1px; right: 1px; width: 9.5px; height: 9.5px; border-radius: 50%; border: 1.7px solid; border-top-color: transparent !important; box-shadow: 0 0 0 1.5px var(--bg-nav); pointer-events: none; z-index: 3; }
-.nav-rail-bots .bot-rail-bars { position: absolute; left: -6px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; pointer-events: none; }
-.nav-rail-bots .bot-rail-bars i { display: block; border-radius: 0 2px 2px 0; }
-.nav-rail-bots .bot-rail-dock { position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); width: 22px; border-radius: 99px; display: flex; gap: 1.5px; overflow: hidden; pointer-events: none; }
+.nav-rail-bots .bot-rail-bars { position: absolute; left: -7px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; pointer-events: none; }
+.nav-rail-bots .bot-rail-bars i { display: block; border-radius: 0 3px 3px 0; }
+.nav-rail-bots .bot-rail-dock { position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); width: 14px; border-radius: 99px; display: flex; gap: 2px; overflow: hidden; pointer-events: none; }
 .nav-rail-bots .bot-rail-dock i { flex: 1; height: 100%; border-radius: 99px; display: block; }
 .nav-rail-bots .bot-rail-dots { display: inline-flex; gap: 2px; pointer-events: none; }
 .nav-rail-bots .bot-rail-dots i { width: 4.5px; height: 4.5px; border-radius: 50%; display: block; }

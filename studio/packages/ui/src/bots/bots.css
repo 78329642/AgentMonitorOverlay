@@ -23,9 +23,32 @@
 .bot-nav-profile[draggable="true"] { cursor: grab; }
 .bot-nav-profile[draggable="true"]:active { cursor: grabbing; }
 .bot-nav-profile > .bot-avatar-ring-wrap { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; margin-inline: 2px; }
-.bot-nav-profile > .bot-avatar-ring-wrap > .bot-avatar { border-radius: var(--r-m); }
+.bot-nav-profile .bot-avatar-frame {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  padding: 2px; border-radius: calc(var(--r-m) + 2px);
+  background: var(--panel-raised);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 92%, var(--text) 8%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.28);
+  transition: border-color 160ms ease-out, background-color 160ms ease-out, box-shadow 160ms ease-out;
+}
+.bot-nav-profile .bot-avatar-frame[data-active] {
+  border-color: color-mix(in srgb, var(--bot-frame-accent) 78%, var(--border-strong));
+  background: color-mix(in srgb, var(--bot-frame-accent) 14%, var(--panel-raised));
+}
+.bot-nav-profile .bot-avatar-frame .bot-avatar { border-radius: var(--r-m); box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2); }
+.bot-nav-profile .bot-avatar-frame[data-frame="circle"] { border-radius: 50%; }
+.bot-nav-profile .bot-avatar-frame[data-frame="circle"] .bot-avatar { border-radius: 50%; }
+.bot-nav-profile .bot-avatar-frame[data-frame="double"] {
+  padding: 2.5px; border-radius: calc(var(--r-m) + 2px);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 0 1px color-mix(in srgb, var(--border-strong) 75%, transparent);
+}
+.bot-nav-profile .bot-avatar-frame[data-frame="double"][data-active] {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 0 1px color-mix(in srgb, var(--bot-frame-accent) 55%, transparent);
+}
+.bot-nav-profile .bot-avatar-frame[data-frame="none"] { padding: 0; border: 0; background: transparent; box-shadow: none; }
+.bot-avatar-ring-glow { position: absolute; inset: -3px; pointer-events: none; }
 .bot-avatar-ring {
-  position: absolute; inset: -3px; padding: 1.8px; border-radius: calc(var(--r-m) + 2px); pointer-events: none;
+  position: absolute; inset: 0; padding: 1.8px; border-radius: calc(var(--r-m) + 2px); pointer-events: none;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
 }

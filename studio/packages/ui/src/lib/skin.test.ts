@@ -91,7 +91,7 @@ describe("normalizeSkin", () => {
     expect(s.bubble).toBe("tinted");
     expect(s.name).toBe("我的皮肤");
     expect(s.mode).toBe("dark");
-    expect(s.botStatus.style).toBe("ring");
+    expect(s.botStatus.style).toBe("badge");
     expect(s.botStatus.maxSegments).toBe(6);
     expect(s.statusColors.running).toBe("#34d399");
     expect(s.id).toMatch(/^skin-/);
@@ -101,6 +101,8 @@ describe("normalizeSkin", () => {
     const starlight = builtin("starlight");
     expect(starlight.name).toBe("星夜靛蓝");
     expect(starlight.mode).toBe("dark");
+    expect(compileSkinCss(starlight)).not.toContain("NaN");
+    expect(compileSkinCss(builtin("cyan"))).not.toContain("NaN");
     expect(builtin("default-light").mode).toBe("light");
     const s = normalizeSkin({
       brand: "#5b7cfa",
