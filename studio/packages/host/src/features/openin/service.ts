@@ -129,8 +129,8 @@ export class OpenInFeature extends Feature {
   previewMedia(pathIn: unknown, workspaceId: unknown): { path: string; mime: string; size: number } {
     const path = this.resolve(pathIn, workspaceId);
     const ext = extname(path).toLowerCase();
-    const mime = PREVIEW_IMAGE_TYPES[ext] ?? PREVIEW_VIDEO_TYPES[ext];
-    if (!mime) throw new HostError("bad_request", "only images and videos are served");
+    const mime = PREVIEW_IMAGE_TYPES[ext] ?? PREVIEW_VIDEO_TYPES[ext] ?? ([".blend", ".fbx", ".obj"].includes(ext) ? "application/octet-stream" : undefined);
+    if (!mime) throw new HostError("bad_request", "only images, videos and models are served");
     const info = statSync(path, { throwIfNoEntry: false });
     if (!info?.isFile()) throw new HostError("not_found", `${path} is not a file`);
     return { path, mime, size: info.size };

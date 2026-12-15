@@ -203,6 +203,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     if (!existsSync(file.path)) return fail(res, 404, "not_found", "file not found");
     const headers = { "content-type": file.mime, "cache-control": file.options.fresh ? "no-store" : "private, max-age=31536000, immutable", ...(file.options.cors ? { "access-control-allow-origin": "*" } : {}) };
     const size = file.options.rangeSize;
+    if (file.options.data) return res.writeHead(200, headers).end(file.options.data);
     if (size !== undefined) {
       // No validator is provided for live previews, so a conditional range gets a fresh full response.
       const range = fileRange(req.headers["if-range"] ? undefined : req.headers.range, size);

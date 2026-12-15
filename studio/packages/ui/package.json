@@ -21,12 +21,14 @@
     "react-dom": "19.3.0",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
-    "shiki": "4.4.3"
+    "shiki": "4.4.3",
+    "three": "^0.180.0"
   },
   "devDependencies": {
     "@types/qrcode": "^1.5.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@types/three": "^0.180.0",
     "@vitejs/plugin-react": "6.1.2",
     "vite": "8.2.2"
   }

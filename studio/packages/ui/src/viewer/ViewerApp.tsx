@@ -5,7 +5,7 @@ import { useHostState } from "../host/useHostState.js";
 import { isWebPage, openInEditor, revealInExplorer, type FileRef } from "../lib/openin.js";
 import { showToast } from "../lib/toast.js";
 import { useFitWidth } from "../lib/fitWidth.js";
-import { FileContent, isHtmlText, isImage, isMarkdownText, isVideo, RenderedToggle, useTextFile } from "../files/FilePreview.js";
+import { FileContent, isHtmlText, isImage, isMarkdownText, isModel, isVideo, RenderedToggle, useTextFile } from "../files/FilePreview.js";
 import { useVsCode } from "../files/FileLinks.js";
 import { fileName, folderOf } from "../files/paths.js";
 import { ReviewPage } from "../gitreview/ReviewApp.js";
@@ -105,7 +105,7 @@ function ViewerPage({ link, state, target }: { link: HostLink; state: StateSnaps
   const [pinned, setPinned] = useState(false);
   // Every open is a fresh read, including the same path after the agent saved another edit.
   const readVersion = `${reload}:${target.nonce ?? ""}`;
-  const media = isImage(file.path) || isVideo(file.path);
+  const media = isImage(file.path) || isVideo(file.path) || isModel(file.path);
   const loaded = useTextFile(link, file, !media, readVersion, isWebPage(file.path));
   const absolute = !media && loaded.state === "ok" ? loaded.file.path : file.path;
   const markdown = isMarkdownText(file.path, loaded);

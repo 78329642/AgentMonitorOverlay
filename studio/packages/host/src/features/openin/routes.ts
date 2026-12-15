@@ -1,4 +1,5 @@
 import { statSync } from "node:fs";
+import { blendPreview } from "./blend.js";
 import type { HostService } from "../../service.js";
 import { FileReply, route, type Route } from "../../http/route.js";
 
@@ -16,8 +17,10 @@ export function openInRoutes(service: HostService): Route[] {
     route("GET /api/fs/text", ({ query }) => service.openIn.readText(query.get("path"), query.get("workspaceId"), query.get("preview") === "html")),
     route(
       "GET /api/fs/raw",
-      ({ query }) => {
+      async ({ query }) => {
         const f = service.openIn.previewMedia(query.get("path"), query.get("workspaceId"));
+        if (/\.blend$/i.test(f.path)) return new FileReply(f.path, "model/gltf-binary", { fresh: true, data: await blendPreview(f.path) });
+        if (f.mime === "application/octet-stream") return new FileReply(f.path, f.mime, { fresh: true });
         if (f.mime.startsWith("video/")) return new FileReply(f.path, f.mime, { rangeSize: f.size, fresh: true });
         // Read whole unless huge: a stream the viewer stopped reading was seen to keep the file open (2026-10-29).
         return new FileReply(f.path, f.mime, { whole: f.size <= WHOLE_MAX });

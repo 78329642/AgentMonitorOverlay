@@ -79,7 +79,7 @@ export class FileReply {
      * into memory and sent, no file left open (a remote task's copy, deleted when archived). `rangeSize`: stream a
      * file of this size with byte ranges for seeking. `cors`: allow reads from a page's sandboxed frame.
      */
-    readonly options: { fresh?: boolean; whole?: boolean; cors?: boolean; rangeSize?: number } = {},
+    readonly options: { fresh?: boolean; whole?: boolean; cors?: boolean; rangeSize?: number; data?: Buffer } = {},
   ) {}
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { PREVIEW_IMAGE_TYPES, PREVIEW_VIDEO_TYPES, type FileDiff, type TextFile } from "@amo-studio/protocol";
 import { copyText, HostApiError, type HostLink } from "../host/client.js";
 import { CodeTokens } from "../lib/CodeTokens.js";
@@ -51,6 +51,9 @@ export const isImage = (path: string) => {
   const dot = path.lastIndexOf(".");
   return dot >= 0 && !!PREVIEW_IMAGE_TYPES[path.slice(dot).toLowerCase()];
 };
+
+export const isModel = (path: string) => /\.(blend|fbx|obj)$/i.test(path);
+const ModelPreview = lazy(() => import("./ModelPreview.js"));
 
 export const isVideo = (path: string) => {
   const dot = path.lastIndexOf(".");
@@ -113,6 +116,10 @@ export function FileContent({
     const url = `${rawFileUrl(link, file)}&v=${encodeURIComponent(reload)}`;
     return <ImageZoom key={url} image={{ url, name: fileName(file.path) }} />;
   }
+  if (videoActive !== undefined && isModel(file.path)) {
+    const src = `${rawFileUrl(link, file)}&v=${encodeURIComponent(reload)}`;
+    return <Suspense fallback={<div className="fp-empty">加载模型…</div>}><ModelPreview key={src} src={src} path={file.path} /></Suspense>;
+  }
   if (videoActive !== undefined && isVideo(file.path)) {
     const src = `${rawFileUrl(link, file)}&v=${encodeURIComponent(reload)}`;
     return <VideoPreview key={src} src={src} name={fileName(file.path)} active={videoActive} />;
@@ -169,7 +176,7 @@ export function FilePreview({ link, file, line, endLine, column, diff, onClose, 
   const [reload, setReload] = useState(0);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const media = isImage(file.path) || isVideo(file.path);
+  const media = isImage(file.path) || isVideo(file.path) || isModel(file.path);
   const loaded = useTextFile(link, file, mode === "file" && !media, reload);
   const [rendered, setRendered] = useState(!line);
 
