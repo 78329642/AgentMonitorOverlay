@@ -324,7 +324,8 @@ it("claims and submits a Gorilla ticket, and recovers, bounds, and confirms its 
     }
 
     // 5. Verify delivery writeback & done feedback
-    const receipt = await host.teamTasks.board.finishPlaneBotItem(job.rootTaskId!, source, "rb_fixture", itemId, "res-1", "交付摘要内容", () => true, false);
+    const receipt = await host.teamTasks.board.finishPlaneBotItem({ taskId: job.rootTaskId!, source, viewerId: "rb_fixture", itemId,
+      resultId: "res-1", summary: "交付摘要内容", current: () => true, reconcile: false, beforeSubmit: vi.fn() });
     expect(receipt).toBe("gorilla-review-1");
     expect(submittedSummary).toBe("交付摘要内容");
     expect(role).toBe("review");

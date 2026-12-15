@@ -103,17 +103,18 @@ function prepare(writeback?: "lost-receipt", projectSubdir?: string, legacy = tr
   const writes: string[] = [];
   const writeTargets = new Map<string, string>();
   let receiptVisible = false;
-  vi.spyOn(GorillaTeamBoard.prototype, "submitCardForRobot").mockImplementation(async (id, _, robotId, resultId, text, reconcile) => {
+  vi.spyOn(GorillaTeamBoard.prototype, "submitCardForRobot").mockImplementation(async ({ itemId: id, robotId, resultId, summary, reconcile, beforeSubmit }) => {
     card(id, robotId);
     const receipt = commentIds.get(resultId);
     if (reconcile && receipt && receiptVisible) return receipt;
     if (!writeback || receipt) throw new HostError("runtime_error", "提交后的回执暂时不可用。");
+    beforeSubmit();
     boardCall("submit", id);
     writes.push(resultId);
     const count = [...writeTargets.values()].filter((target) => target === id).length + 1;
     writeTargets.set(resultId, id);
     commentIds.set(resultId, count > 1 ? `board-comment-${count}` : "board-comment");
-    comments.set(resultId, text);
+    comments.set(resultId, summary);
     if (!receiptVisible) throw new HostError("runtime_error", "连接在原单提交后断开。");
     return commentIds.get(resultId)!;
   });
@@ -578,16 +579,29 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
   await expect(jobs.verifiedUnityChecks(b.rootTaskId, b.resultId, docId)).resolves.toEqual(verifiedChecks);
   expect(git("rev-parse", "HEAD")).toBe(base);
   const finish = vi.spyOn(board, "finishPlaneBotItem").mockResolvedValue("unity-review-comment");
+  const attemptKey = `plane-bot.writeback-attempt:${b.rootTaskId}`;
+  const recordingPaths: string[] = [];
+  jobs.writebackRetryDelaysMs = [30, 30];
+  finish.mockImplementationOnce(async ({ recording }) => {
+    recordingPaths.push(recording!.media().path);
+    throw new HostError("runtime_error", "模拟上传回执丢失");
+  }).mockImplementationOnce(async ({ beforeSubmit }) => {
+    beforeSubmit();
+    throw new HostError("runtime_error", "模拟摘要回执丢失");
+  });
   git("switch", "-c", "feature-in-progress");
   await jobs.originalReview(b.rootTaskId, { action: "integrate", resultId: b.resultId, commit: b.commit });
   await vi.waitFor(async () => expect(await jobs.forTask(b.rootTaskId)).toMatchObject({ state: "sent", requesterReview: "waiting" }), later);
-  expect(finish).toHaveBeenCalledTimes(1);
+  expect(recordingPaths).toEqual([join(launches[1]!, "runtime.mp4")]);
+  expect(finish.mock.calls.map(([delivery]) => delivery.reconcile)).toEqual([false, false, true]);
+  expect(finish.mock.calls[2]![0].recording).toMatchObject({ runId: legacyReceipt.runId, size: Buffer.byteLength("second isolated video fixture") });
+  expect(store.getKv(attemptKey)).toBeUndefined();
   expect(git("rev-parse", "HEAD")).toBe(base);
   expect(git("branch", "--show-current")).toBe("feature-in-progress");
   const landing = git("rev-parse", "main");
   expect(git("diff", "--name-only", landing, b.commit!)).toBe("JellybeanUnity/Assets/MagicWarrior/Tests/Probe.cs");
   expect((await jobs.forTask(b.rootTaskId))?.originalReview).toMatchObject({ state: "integrated", commit: b.commit, integrationCommit: landing });
-  expect(finish.mock.calls.flat().join(" ")).toContain(landing);
+  expect(finish.mock.calls[0]![0].summary).toContain(landing);
   git("switch", "main");
   vi.spyOn(board, "readPlaneBotFeedback").mockResolvedValue({ status: "confirmed", commentId: "requester-confirmed-unity" });
   host.teamTasks.planeFeedback.refresh();
@@ -1039,7 +1053,7 @@ it("accepts independent Plane jobs for one Bot, keeps overflow in order, and fil
   const finish = vi.spyOn(board, "finishPlaneBotItem").mockResolvedValue("delivery-comment");
   host.orchestration.reviewByUser(rootId, result.id, true, "工程验收通过");
   await vi.waitFor(async () => expect(await jobs.forItem(itemId)).toMatchObject({ state: "sent", requesterReview: "waiting" }), waitOptions);
-  const comment = finish.mock.calls[0]![5];
+  const comment = finish.mock.calls[0]![0].summary;
   expect(comment).toContain("【已验证】项目文件可读取\n在执行目录读取 fixture.txt，内容符合预期。");
   expect(comment).toContain("内容已截断");
   expect(comment.length).toBeLessThanOrEqual(40_100);
@@ -1817,6 +1831,7 @@ it("reconciles a lost submission receipt after Host restarts before its schedule
   await vi.waitFor(() => {
     expect(writes).toEqual([result.id]);
     expect(store.getKv(`plane-bot.writeback-retry:${taskId}`)?.value).toBe(JSON.stringify({ resultId: result.id, attempts: 0 }));
+    expect(JSON.parse(store.getKv(`plane-bot.writeback-attempt:${taskId}`)!.value)).toEqual({ resultId: result.id, submitStarted: true });
   }, waitOptions);
   await close();
   revealReceipt();
@@ -1831,6 +1846,7 @@ it("reconciles a lost submission receipt after Host restarts before its schedule
   expect(writes).toEqual([result.id]);
   expect(comments.size).toBe(1);
   expect(restarted.store.getKv(`plane-bot.writeback-retry:${taskId}`)).toBeUndefined();
+  expect(restarted.store.getKv(`plane-bot.writeback-attempt:${taskId}`)).toBeUndefined();
 }, 25_000);
 
 it("limits unattended receipt checks after a lasting submission failure", async () => {

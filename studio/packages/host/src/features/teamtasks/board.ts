@@ -3,9 +3,10 @@ import { DEFAULT_BOARD_REPLIES } from "@amo-studio/protocol";
 import type { FeatureHost } from "../../core/feature.js";
 import { HostError, textPage } from "../../core/shared.js";
 import { planeManagedMemberVersion, planeManagedScope } from "../../store/plane-bot.js";
-import { gorillaCardUrl, gorillaQuestionComment, gorillaQuestionConfirming, gorillaQuestionReply, gorillaReviewer, toWorkItemDetail, type GorillaCardDetail, type GorillaTeamBoard } from "../gorilla/board.js";
+import { gorillaCardUrl, gorillaQuestionComment, gorillaQuestionConfirming, gorillaQuestionReply, gorillaReviewer, toWorkItemDetail, type GorillaCardDetail, type GorillaDelivery, type GorillaTeamBoard } from "../gorilla/board.js";
 
 type Link = { task_id: string; server: string; account: string; ticket_id: string; plane_context: string | null };
+type PlaneBotDeliveryRequest = GorillaDelivery & { taskId: string; source: string; viewerId: string; itemId: string; current: () => boolean };
 type PlaneContext = Pick<PlaneWorkItemDetail, "number" | "title" | "creator" | "creatorAvatarUrl">;
 export type GorillaQuestionProgress = Pick<NonNullable<DecisionRequest["planeDelivery"]>, "allowAllReplies" | "reviewerId" | "reviewerName" | "confirmed" | "sentAt" | "reposted">;
 
@@ -111,7 +112,7 @@ export class TeamBoardHost {
     return this.gorilla.readArchiveStates(requireGorillaProject(source), viewerId, itemIds);
   }
 
-  async finishPlaneBotItem(taskId: string, source: string, viewerId: string, itemId: string, resultId: string, text: string, current: () => boolean, reconcile = false): Promise<string> {
+  async finishPlaneBotItem({ taskId, source, viewerId, itemId, current, ...delivery }: PlaneBotDeliveryRequest): Promise<string> {
     const project = requireGorillaProject(source);
     const check = () => {
       const link = this.link(taskId);
@@ -119,7 +120,7 @@ export class TeamBoardHost {
       if (!current()) throw new HostError("conflict", "这份交付已变更，请重新验收。");
     };
     check();
-    const receipt = await this.gorilla.submitCardForRobot(itemId, project, viewerId, resultId, text, reconcile);
+    const receipt = await this.gorilla.submitCardForRobot({ ...delivery, itemId, projectId: project, robotId: viewerId, check });
     check();
     return receipt;
   }

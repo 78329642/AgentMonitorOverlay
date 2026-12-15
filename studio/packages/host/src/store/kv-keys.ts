@@ -121,6 +121,7 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "plane-bot.intake-retries", scope: "global", owner: "features/teamtasks/plane-bot-jobs.ts", what: "未创建执行根的 Plane 接单恢复次数，按原请求隔离" },
   { key: "plane-bot.ticket-chat-archive-repaired", scope: "global", owner: "features/teamtasks/plane-bot-jobs.ts", what: "历史猩球工单聊天已完成补归档" },
   { key: "plane-bot.writeback-retry:", scope: "task", owner: "features/teamtasks/plane-bot-jobs.ts", what: "当前人工验收版本的回写恢复次数，重启后保留" },
+  { key: "plane-bot.writeback-attempt:", scope: "task", owner: "features/teamtasks/plane-bot-jobs.ts", what: "当前回写的验收版本、录像运行 ID、文件大小和摘要提交阶段，成功后移除" },
   { key: "plane-bot.original-review:", scope: "task", owner: "features/teamtasks/plane-original-review.ts", what: "Plane 原工程验收版本、实测记录及接入恢复凭据" },
   { key: "plane-unity.runs", scope: "global", owner: "features/teamtasks/plane-unity-review.ts", what: "同一项目跨工单的 Unity 验收队列、占用和录像记录" },
   { key: "plane-bot.shared-unity:", scope: "task", owner: "store/plane-bot.ts", what: "新 Unity 工单启用单执行树、受限执行与共享验收" },

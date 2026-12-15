@@ -8,7 +8,7 @@ import { HostError, textPreview } from "../../core/shared.js";
 import { underIncludingArchived } from "../../store/lead-tree.js";
 import { assertPlaneManagedBase, inPlaneBotWorktree, planeBotWorkerSession, planeGitHead, planeManagedScope, planeProjectPathBlocked, planeSelfTestOwner, planeWorktreeRetentionDays, registerPlaneSharedTree, registerPlaneSharedUnity, usesPlaneLeadTree, usesPlaneSharedCheckout, usesPlaneSharedUnity, type PlaneManagedScope } from "../../store/plane-bot.js";
 import { git, parseNameStatus } from "../gitreview/git.js";
-import type { GorillaCardDetail } from "../gorilla/board.js";
+import { GORILLA_SUMMARY_LIMIT, type GorillaCardDetail } from "../gorilla/board.js";
 import { forkGitOptions, resolveLocalBranch, resolveProjectBranch, switchProjectBranch } from "../sessions/fork-worktree.js";
 import { approvedPlanReference, type TeamBoardHost } from "./board.js";
 import type { PlaneBotFeedback } from "./plane-bot-feedback.js";
@@ -37,6 +37,7 @@ type JobRow = {
 };
 type ApprovalRow = { plan_hash: string; operation_id: string; plan: string; base_commit: string; workspace_id: string; project_path: string; target: string };
 type WritebackRow = { result_id: string; comment_id: string | null; started_at: string; sent_at: string | null };
+type WritebackAttempt = { resultId: string; runId?: string; size?: number; submitStarted: boolean };
 type Item = Pick<PlaneWorkItemDetail, "id" | "number" | "title" | "creator" | "creatorAvatarUrl"> & { scopeHash?: string };
 type WorkerQuestions = Pick<PlaneBotJob, "decisions" | "requests" | "requestTaskIds"> & { awaitingSession?: boolean };
 type WorkerProgress = WorkerQuestions & {
@@ -57,6 +58,7 @@ const GORILLA_JOB_SOURCES = GORILLA_SOURCE_PREFIX + "*";
 const DELIVERY_INSTRUCTION = "提问后结束本轮，等答复送回当前会话再继续。交付时向用户说明本轮改动、可直接验收的工程目录和验证步骤，退回后沿原单修改。";
 const REQUESTER_QUESTION_INSTRUCTION = "只有原单本身没写清的事才用 decision_request 的 audience: \"plane-requester\" 提交可以公开在原单的问题和选项，比如需求有歧义、缺规格、缺 Figma 文件链接或素材。Studio 会在原单评论并按接单设置决定向谁提问，符合范围的回复会自动送回当前会话；detail 留在 Studio。原单已经给了、只是要在这台电脑上操作的事，用默认的本地 decision_request 问用户。一次只在原单问一个问题。" + DELIVERY_INSTRUCTION;
 const writebackRetryKey = (taskId: string) => `plane-bot.writeback-retry:${taskId}`;
+const writebackAttemptKey = (taskId: string) => `plane-bot.writeback-attempt:${taskId}`;
 const writebackTimerKey = (jobId: string, resultId: string) => `${jobId}:${resultId}`;
 const failedLeadTurn = (turn: Extract<SessionItem, { type: "turn" }>) => turn.state === "failed" || turn.state === "interrupted";
 const turnRecoveryRecord = (turn: Extract<SessionItem, { type: "turn" }>) => failedLeadTurn(turn)
@@ -2249,15 +2251,27 @@ export class PlaneBotJobs {
     const result = this.accepted(job);
     const taskId = this.currentTaskId(job);
     if (!result || result.id === job.sent_result_id || !taskId) return;
-    const fresh = this.store.db.prepare("INSERT OR IGNORE INTO plane_bot_writebacks (job_id, result_id, started_at) VALUES (?, ?, ?)")
-      .run(job.id, result.id, new Date().toISOString()).changes > 0;
-    this.store.db.prepare("UPDATE plane_bot_jobs SET error = NULL WHERE id = ?").run(job.id);
-    this.changed(job.item_id, job.task_id, job.root_task_id);
     const scope = this.originalScope(job);
     const original = scope ? this.originalReviews.view(scope, result.id) : undefined;
+    const attemptKey = writebackAttemptKey(taskId);
+    const attempt = this.host.transaction((): WritebackAttempt => {
+      const fresh = this.store.db.prepare("INSERT OR IGNORE INTO plane_bot_writebacks (job_id, result_id, started_at) VALUES (?, ?, ?)")
+        .run(job.id, result.id, new Date().toISOString()).changes > 0;
+      this.store.db.prepare("UPDATE plane_bot_jobs SET error = NULL WHERE id = ?").run(job.id);
+      const saved = this.store.getKv(attemptKey)?.value;
+      const previous = saved && JSON.parse(saved) as WritebackAttempt;
+      if (!fresh && previous && previous.resultId === result.id) return previous;
+      const run = original?.commit && original.resultId === result.id
+        ? this.unityReviews.latestRun(job.id, taskId, result.id, original.commit) : undefined;
+      // 旧版仅保留回写行，沿用原来的对账方式。新版单独记录是否已经开始提交摘要。
+      const pending = { resultId: result.id, runId: run?.state === "ready" && run.video ? run.id : undefined, submitStarted: !fresh };
+      this.store.setKv(attemptKey, JSON.stringify(pending));
+      return pending;
+    });
+    this.changed(job.item_id, job.task_id, job.root_task_id);
     const evidence = original?.state === "integrated" ? original.evidence : undefined;
     const integrated = evidence ? `已接入本地提交 ${original?.integrationCommit ?? original?.commit}\n环境：${evidence.environment}\n已测：${evidence.tested}\n未测：${evidence.untested || "无记录"}${evidence.artifacts ? `\n证据：${evidence.artifacts}` : ""}` : "";
-    const text = deliveryText(["AMO Studio · 人工验收通过", `交付摘要\n${result.summary}`, `验证记录\n${result.verification}`, acceptanceSection(result), integrated], 40_100);
+    const text = deliveryText(["AMO Studio · 人工验收通过", `交付摘要\n${result.summary}`, `验证记录\n${result.verification}`, acceptanceSection(result), integrated], GORILLA_SUMMARY_LIMIT);
     const currentResult = () => {
       const current = this.findJob(job.id);
       return !!current && this.accepted(current)?.id === result.id;
@@ -2265,7 +2279,22 @@ export class PlaneBotJobs {
     const key = writebackRetryKey(taskId);
     let comment: string;
     try {
-      comment = await this.board.finishPlaneBotItem(taskId, job.source, job.viewer_id, job.item_id, result.id, text, currentResult, !fresh);
+      const { runId, size } = attempt;
+      const recording = runId ? { runId, size, media: () => {
+        const file = this.unityReviews.media(taskId, runId, "video");
+        if (size !== undefined && size !== file.size) throw new HostError("conflict", "本机验收录屏大小已变更，请核对后重试。");
+        if (size === undefined) {
+          attempt.size = file.size;
+          this.store.setKv(attemptKey, JSON.stringify(attempt));
+        }
+        return file;
+      } } : undefined;
+      comment = await this.board.finishPlaneBotItem({ taskId, source: job.source, viewerId: job.viewer_id, itemId: job.item_id,
+        resultId: result.id, summary: text, current: currentResult, recording, reconcile: attempt.submitStarted,
+        beforeSubmit: () => {
+          attempt.submitStarted = true;
+          this.store.setKv(attemptKey, JSON.stringify(attempt));
+        } });
     } catch (error) {
       if (!this.recoveryRetriesStopped && this.store.db.isOpen && currentResult() && this.writebackRetryDelaysMs.length &&
         error instanceof HostError && error.code === "runtime_error") {
@@ -2277,6 +2306,7 @@ export class PlaneBotJobs {
       throw error;
     }
     this.host.transaction(() => {
+      this.store.deleteKv(attemptKey);
       if (this.writebackRetryCount(result) !== undefined) this.store.deleteKv(key);
       this.store.db.prepare("UPDATE plane_bot_writebacks SET comment_id = ?, sent_at = ? WHERE job_id = ? AND result_id = ?").run(comment, new Date().toISOString(), job.id, result.id);
       this.store.db.prepare("UPDATE plane_bot_jobs SET sent_result_id = ?, comment_id = ?, error = NULL WHERE id = ?").run(result.id, comment, job.id);

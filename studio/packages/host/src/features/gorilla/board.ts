@@ -1,15 +1,26 @@
 import { DEFAULT_BOARD_REPLIES, type BoardReplySettings } from "@amo-studio/protocol";
 import { createHash } from "node:crypto";
+import { openAsBlob } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { z } from "zod";
 import { GORILLA_BOARD_ORIGIN, GORILLA_ITEM_ID_PATTERN, GORILLA_PROJECT_ID_PATTERN, MAX_ATTACHMENT_BYTES, type GorillaBoardProject, type GorillaBoardReference, type GorillaRobotStatus, type PlaneBotOriginalArchiveReason, type PlaneContextQuery, type PlaneItemContext, type PlaneWorkItemDetail } from "@amo-studio/protocol";
 import { Feature } from "../../core/feature.js";
-import { HostError, textPage } from "../../core/shared.js";
+import { HostError, textPage, textPreview } from "../../core/shared.js";
 
 export const GORILLA_BOARD_CREDENTIAL = "gorilla-team-board";
 const ROBOT_CACHE_KEY = "team-board:gorilla-robot";
 const TIMEOUT = 12_000;
+const MAX_RECORDING_BYTES = 100 * 1024 * 1024;
+export const GORILLA_SUMMARY_LIMIT = 40_100;
+export type GorillaDelivery = {
+  resultId: string;
+  summary: string;
+  recording?: { runId: string; size?: number; media: () => { path: string; size: number } };
+  reconcile: boolean;
+  beforeSubmit: () => void;
+};
+type CardSubmission = GorillaDelivery & { itemId: string; projectId: string; robotId: string; check: () => void };
 
 const projectSchema = z.object({ id: z.string(), name: z.string() });
 const projectListSchema = z.union([
@@ -243,7 +254,8 @@ export class GorillaTeamBoard extends Feature {
     }
   }
 
-  private async agentFetch(key: string, path: string, accept: string, method: "GET" | "POST" = "GET", body?: Record<string, unknown>): Promise<Response> {
+  private async agentFetch(key: string, path: string, accept: string, method: "GET" | "POST" = "GET", body?: Record<string, unknown> | Blob): Promise<Response> {
+    const video = body instanceof Blob;
     const url = new URL(path, `${gorillaOrigin()}/ai/api/board/agent/`);
     try {
       const response = await fetch(url, {
@@ -251,11 +263,11 @@ export class GorillaTeamBoard extends Feature {
         headers: {
           authorization: `Bearer ${key}`,
           accept,
-          ...(method === "POST" ? { "content-type": "application/json" } : {}),
+          ...(method === "POST" ? { "content-type": video ? "video/mp4" : "application/json" } : {}),
         },
-        ...(method === "POST" ? { body: JSON.stringify(body ?? {}) } : {}),
+        ...(method === "POST" ? { body: video ? body : JSON.stringify(body ?? {}) } : {}),
         redirect: "error",
-        signal: AbortSignal.timeout(TIMEOUT),
+        signal: AbortSignal.timeout(video ? 300_000 : TIMEOUT),
       });
       if (response.status === 401) throw new HostError("bad_request", "猩球办公钥匙无效或已收回，请更新钥匙。");
       if (response.status === 403) throw new HostError("read_only", "猩球办公机器人没有这张工单的操作权限。");
@@ -395,12 +407,42 @@ export class GorillaTeamBoard extends Feature {
     return toWorkItemDetail(current);
   }
 
-  async submitCardForRobot(itemId: string, projectId: string, robotId: string, resultId: string, summary: string, reconcile = false): Promise<string> {
+  async submitCardForRobot({ itemId, projectId, robotId, resultId, summary, reconcile, recording, check, beforeSubmit }: CardSubmission): Promise<string> {
     const key = this.key();
     if (!key) throw new HostError("bad_request", "请先在「团队任务设置」连接猩球机器人钥匙。");
+    const checkCurrent = () => {
+      check();
+      if (this.key() !== key) throw new HostError("conflict", "猩球办公钥匙已更换，请切回接单时的机器人后重试。");
+    };
     const { detail } = await this.readCardForRobot(itemId, projectId, robotId);
-    if (reconcile && (detail.card.role === "review" || detail.card.role === "done")) return `gorilla-submit:${resultId}`;
-    const reply = await this.agentRequest(key, `tasks/${encodeURIComponent(itemId)}/submit`, z.unknown(), "POST", { summary });
+    checkCurrent();
+    const reviewed = detail.card.role === "review" || detail.card.role === "done";
+    if (reviewed && !reconcile) throw new HostError("conflict", "原单已在待验收或完成列，AMO 尚未提交本版交付，请核对原单。");
+    if (recording) {
+      // 提交可能已成功但回执丢失。先查本轮附件，重试时不依赖仍有本机录像。
+      const name = `AMO-Unity-${recording.runId}.mp4`;
+      const attached = detail.files?.find(file => file.name === name);
+      if (attached && (!attached.size || recording.size !== undefined && attached.size !== recording.size)) {
+        throw new HostError("conflict", "原单中同名录屏的大小与本版不符，请核对附件。");
+      }
+      const oversized = recording.size !== undefined && recording.size > MAX_RECORDING_BYTES;
+      if (reviewed && !attached && !oversized) throw new HostError("conflict", "原单已在待验收或完成列，但没有本版验收录屏，请核对附件。");
+      const file = !attached && !oversized ? recording.media() : undefined;
+      if (oversized || file && file.size > MAX_RECORDING_BYTES) {
+        summary = "验收录屏超过 100 MB，未上传，请在 AMO 共享 Unity 验收中查看。\n\n" + summary;
+      } else if (file) {
+        const video = await openAsBlob(file.path).catch(() => null);
+        if (!video || !video.size || video.size !== file.size) throw new HostError("conflict", "验收录屏已变更或无法读取，请检查后重试。");
+        checkCurrent();
+        const response = await this.agentFetch(key, `tasks/${encodeURIComponent(itemId)}/files?name=${encodeURIComponent(name)}`, "application/json", "POST", video);
+        await response.body?.cancel();
+      }
+    }
+    if (reviewed) return `gorilla-submit:${resultId}`;
+    checkCurrent();
+    beforeSubmit();
+    const reply = await this.agentRequest(key, `tasks/${encodeURIComponent(itemId)}/submit`, z.unknown(), "POST", { summary: textPreview(summary, GORILLA_SUMMARY_LIMIT) });
+    checkCurrent();
     if (reply && typeof reply === "object" && "id" in reply && typeof (reply as { id?: unknown }).id === "string") {
       return (reply as { id: string }).id;
     }
