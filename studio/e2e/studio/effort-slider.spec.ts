@@ -5,6 +5,7 @@ import type { Session, StateSnapshot, Workspace } from "@amo-studio/protocol";
 import { launchStudio, screenshot } from "../support/studio.js";
 
 function launchUltraStudio(persistent = true, fast = true) {
+  let slept = false;
   const catalog = JSON.parse(readFileSync(MOCK_MODEL_CATALOG, "utf8"));
   if (!fast) {
     catalog.models[0].service_tiers = [];
@@ -14,8 +15,43 @@ function launchUltraStudio(persistent = true, fast = true) {
   const path = test.info().outputPath("ultra.json");
   writeFileSync(path, JSON.stringify(catalog));
   return launchStudio({ env: { AMO_STUDIO_TEST_CATALOG: path.replaceAll("\\", "/") },
-    mockScript: request => request.lastUserText === "ready" ? { kind: "text", text: "READY" } : { kind: "text", text: "Working ".repeat(80), chunks: 30, delayMs: 100 } });
+    mockScript: request => {
+      if (request.lastUserText === "ready") return { kind: "text", text: "READY" };
+      if (request.lastUserText === "等待后继续" && !slept) {
+        slept = true;
+        return { kind: "function_call", namespace: "clock", name: "sleep", arguments: { duration_ms: 6000 } };
+      }
+      return { kind: "text", text: "Working ".repeat(80), chunks: 30, delayMs: 100 };
+    } });
 }
+
+test("GPT persistent timer counts down sleep, resumes elapsed time and hides on completion", async () => {
+  const studio = await launchUltraStudio();
+  const { page } = studio;
+  try {
+    await studio.api("PUT", "/api/settings", { modelPrefs: { "codex-mock": { continuousMode: true } } });
+    const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("timer") });
+    await studio.api("POST", "/api/tasks", { title: "持续模式计时", workspaceId: ws.id,
+      firstSession: { profileId: "codex-mock", text: "等待后继续", options: { effort: "persistent", permission: "ask" } } });
+    await page.getByTestId("task-card").filter({ hasText: "持续模式计时" }).click();
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    const timer = page.getByTestId("persistent-timer");
+    await expect(timer).toContainText(/休眠中[1-6]秒/, { timeout: 15000 });
+    const initial = Number((await timer.locator("span").innerText()).replace("秒", ""));
+    await page.locator(".composer-dock").screenshot({ path: "screenshots/studio/persistent-sleep.png" });
+    await expect.poll(async () => Number((await timer.locator("span").innerText()).replace("秒", ""))).toBeLessThan(initial);
+    await expect(timer).toContainText("休眠中");
+    await expect(timer).toContainText(/处理中([6-9]|\d{2})秒/, { timeout: 10000 });
+    await page.locator(".composer-dock").screenshot({ path: "screenshots/studio/persistent-working.png" });
+    await expect(timer).toHaveCount(0, { timeout: 10000 });
+    const input = page.getByLabel("输入消息");
+    await input.fill("再工作一轮");
+    await input.press("Enter");
+    await expect(timer).toContainText("处理中");
+    await page.getByRole("button", { name: "打断", exact: true }).click();
+    await expect(timer).toHaveCount(0);
+  } finally { await studio.close(); }
+});
 
 test("the effort picker hides unavailable Fast without shifting the heading", async () => {
   const studio = await launchUltraStudio(false, false);
@@ -221,6 +257,7 @@ test("GPT /goal stays independent of persistent reasoning and sends a native Goa
     await expect(page.getByTestId("goal-bar")).toContainText("检查当前进度");
     await expect(trigger).toHaveText("Ultra");
     await expect.poll(() => mock!.requests.length).toBeGreaterThan(before);
+    await expect(page.getByTestId("persistent-timer")).toHaveCount(0);
     const state = await studio.api<StateSnapshot>("GET", "/api/state");
     expect(state.sessions.find(s => s.id === id)?.options).toMatchObject({ effort: "ultra", permission: "ask" });
     // Codex 0.177.3 sends max to the Responses provider for Ultra. Goal should match the regular Ultra turn.

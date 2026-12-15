@@ -123,7 +123,8 @@ export class CodexEvents {
         st.turnEvents++;
         st.notices.clear();
         st.callFirstAt = null;
-        const id = this.openTurn(s.id, turnId, n.params.turn.startedAt);
+        // Effort changes during generation apply to the next turn.
+        const id = this.openTurn(s.id, turnId, n.params.turn.startedAt, s.options.effort === "persistent");
         this.turnCharges?.start(s.id, id, s.profileId);
         this.core.setStatus(s.id, "running");
         const queued = this.serverNotices.get(handle.profileId);
@@ -570,11 +571,11 @@ export class CodexEvents {
     return found?.id;
   }
 
-  private openTurn(sessionId: Id, turnId: string, startedAt: number | null | undefined): Id {
+  private openTurn(sessionId: Id, turnId: string, startedAt: number | null | undefined, persistent = false): Id {
     const existing = this.turnItemId(sessionId, turnId);
     if (existing) return existing;
     const started = startedAt ? new Date(startedAt * 1000) : this.core.now();
-    const item = this.core.appendItem(sessionId, { type: "turn", turnId, state: "running", startedAt: started.toISOString() }, { method: "turn/started", turnId });
+    const item = this.core.appendItem(sessionId, { type: "turn", turnId, state: "running", startedAt: started.toISOString(), persistent }, { method: "turn/started", turnId });
     this.core.sessionState(sessionId).turns.set(turnId, item.id);
     return item.id;
   }

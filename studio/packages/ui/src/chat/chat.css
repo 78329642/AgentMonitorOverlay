@@ -396,6 +396,14 @@
 /* ---- composer -------------------------------------------------------------------------------------------------- */
 
 .composer-dock { padding: 4px 24px 12px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.persistent-timer-row { display: flex; justify-content: center; width: 100%; max-width: var(--chat-width); }
+.persistent-timer { display: flex; align-items: center; gap: 8px; width: fit-content; padding: 6px 12px; border: 1px solid var(--chat-hairline); border-radius: 20px; background: color-mix(in srgb, var(--chat-label) 7%, var(--chat-input-bg)); color: var(--chat-label); font-size: 12px; line-height: 20px; font-weight: 500; }
+.persistent-timer :is(svg, span) { color: var(--chat-dim); font-variant-numeric: tabular-nums; }
+.persistent-trace { stroke: light-dark(#7845c4, #bf94ff); stroke-linecap: round; stroke-dasharray: 32 68; }
+@media (prefers-reduced-motion: no-preference) {
+  .persistent-trace { animation: persistent-flow 1.7s linear infinite; }
+}
+@keyframes persistent-flow { to { stroke-dashoffset: -100; } }
 .queued-message { box-sizing: border-box; width: 100%; max-width: var(--chat-width); display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--chat-input-border); border-radius: var(--r-l); background: var(--chat-input-bg); color: var(--chat-label); }
 .queued-message-icon { color: var(--chat-caption); }
 .queued-message-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
