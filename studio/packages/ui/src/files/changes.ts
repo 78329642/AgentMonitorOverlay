@@ -15,6 +15,30 @@ const isRawAddition = (change: FileDiff["change"], lines: readonly string[]) => 
 
 export { recordedFileEdits as recordedEdits };
 
+/** Shell output is evidence, never a patch. Only associate a printed basename when unambiguous. */
+export function sessionReviewChanges(items: readonly SessionItem[]) {
+  const files = recordedChanges(items).map(file => ({ ...file, scripts: [] as { id: string; createdAt: string; command: string }[] }));
+  const paths = new Map<string, typeof files[number] | null>();
+  for (const file of files) {
+    const path = keyOf(file.path);
+    for (const key of new Set([path, path.split("/").pop()!])) paths.set(key, paths.has(key) ? null : file);
+  }
+  for (const item of items) {
+    if (item.type !== "tool" || item.name !== "shell" || item.status !== "completed" || !item.detail || item.exitCode) continue;
+    const command = item.input || item.summary;
+    if (!/\b(?:write_bytes|write_text|writeFileSync|writeFile|WriteAllText|WriteAllBytes|WriteAllLines)\s*\(|\b(?:Set-Content|Add-Content|Out-File)\b/i.test(command)) continue;
+    const source = keyOf(command);
+    const seen = new Set<string>();
+    for (const line of item.detail.split("\n")) {
+      const file = paths.get(keyOf(line.trim()));
+      if (!file || seen.has(file.path) || !source.includes(keyOf(file.path).split("/").pop()!)) continue;
+      seen.add(file.path);
+      file.scripts.push({ id: item.id, createdAt: item.createdAt, command });
+    }
+  }
+  return files;
+}
+
 /** Keep the original patches so multiple edits to the same lines can be read in order. */
 export function recordedChanges(items: readonly SessionItem[]) {
   return groupRecordedChanges(items.flatMap(recordedFileEdits));

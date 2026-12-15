@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { composeGitReviewMessage, type GitChangedFile, type GitReviewComment, type Workspace } from "@amo-studio/protocol";
 import { call, copyText, HostApiError, type HostLink } from "../host/client.js";
 import { buildTranscript, segmentMembers } from "../chat/turns.js";
-import { groupRecordedChanges, recordedChanges } from "../files/changes.js";
+import { groupRecordedChanges, recordedChanges, sessionReviewChanges } from "../files/changes.js";
 import { fileName } from "../files/paths.js";
 import { readStored, writeStored } from "../lib/stored.js";
 import { showToast } from "../lib/toast.js";
@@ -25,7 +25,7 @@ const LIST_LAYOUT_KEY = "amo.gitreview.recorded.layout";
 export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelivery, file, nonce }: { link: HostLink; workspace: Workspace; file: string | null; nonce: string } & (
   { sessionId: string; turnItemId?: string; planeDelivery?: never } | { planeDelivery: NonNullable<ReviewTarget["planeDelivery"]>; sessionId?: never; turnItemId?: never }
 )) {
-  const [files, setFiles] = useState<ReturnType<typeof recordedChanges> | null>(null);
+  const [files, setFiles] = useState<ReturnType<typeof sessionReviewChanges> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(file);
   const [layout, setLayout] = useState<DiffLayout>("unified");
@@ -51,13 +51,14 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
     const load = planeTask && planeResult
       ? call(link, "GET /api/team-board/local/:id/bot/review-files/:resultId", { id: planeTask, resultId: planeResult }, undefined, { workspace: workspace.id }).then(groupRecordedChanges)
       : call(link, "GET /api/sessions/:id/items", { id: sessionId! }).then((items) => {
+        if (!turnItemId) return sessionReviewChanges(items);
         const members = turnItemId ? buildTranscript(items, false).map(segmentMembers).find((items) => items.some((item) => item.id === turnItemId)) : items;
         if (!members) throw new Error("找不到这一轮的记录。");
         return recordedChanges(members);
       });
     load.then((changes) => {
       if (!live) return;
-      setFiles(changes);
+      setFiles(changes.map(change => ({ scripts: [], ...change })));
       setSelected((current) => changes.some((f) => f.path === current) ? current : changes[0]?.path ?? null);
     }).catch((err: unknown) => {
       if (!live) return;
@@ -159,7 +160,7 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
           {shown && (
             <div className="gr-file-head" data-testid="review-file-head">
               <code title={shown.path}>{fileName(shown.path)}</code>
-              <span className="gr-dim">{turnItemId ? label : `记录了 ${shown.edits} 次改动`}</span>
+              <span className="gr-dim">{turnItemId ? label : shown.scripts.length ? `${shown.edits} 次补丁 · ${shown.scripts.length} 次相关脚本` : `记录了 ${shown.edits} 次改动`}</span>
               <span className="spacer" />
               <span className="add">+{shown.added}</span>
               <span className="del">−{shown.removed}</span>
@@ -170,6 +171,12 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
           )}
           <div className="gr-scroll-wrap"><div className="gr-scroll" ref={scroller}>
             {error && <div className="gr-notice" role="alert">{error}</div>}
+            {shown?.scripts.map(script => (
+              <details key={script.id} style={{ padding: "8px 12px" }}>
+                <summary style={{ cursor: "pointer" }}>{new Date(script.createdAt).toLocaleString("zh-CN")} 的写入脚本输出了此文件名，未保存差异。增删行数仅统计补丁。</summary>
+                <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{script.command}</pre>
+              </details>
+            ))}
             {!files && !error && <div className="gr-notice">正在读取{label}…</div>}
             {files && !shown && <div className="gr-notice">{planeResult ? "这份专题交付没有已记录的文件改动。" : turnItemId ? "这一轮没有这个文件的改动记录。" : "当前会话没有已记录的文件改动。"}</div>}
             {shown && !rows.length && <div className="gr-notice">已记录文件改动，但没有保存差异内容。</div>}

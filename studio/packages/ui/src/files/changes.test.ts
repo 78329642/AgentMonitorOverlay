@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { SessionItem } from "@amo-studio/protocol";
-import { diffRows, recordedChanges, turnChanges } from "./changes.js";
+import { diffRows, recordedChanges, sessionReviewChanges, turnChanges } from "./changes.js";
+
+it("关联输出文件名的写入脚本，不重复计数或猜测同名文件", () => {
+  const edit = tool({ files: ["A.cs", "src/B.cs", "test/B.cs"].map(path => ({ path, change: "update", added: 31, removed: 0 })) });
+  const script = { name: "shell", input: "files = ['A.cs','B.cs']; p.write_bytes(data)", detail: "A.cs\r\nA.cs\r\nB.cs\r\n" };
+  const files = sessionReviewChanges([edit, tool(script), tool({ ...script, status: "failed" }), tool({ ...script, input: "ls A.cs" })]);
+  expect(files.map(f => f.scripts.length)).toEqual([1, 0, 0]);
+  expect(files[0]).toMatchObject({ edits: 1, added: 31, removed: 0 });
+});
 
 const base = { sessionId: "s", createdAt: "2026-10-14T00:00:00Z" };
 let seq = 0;

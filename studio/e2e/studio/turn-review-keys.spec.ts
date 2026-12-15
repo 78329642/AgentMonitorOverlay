@@ -70,6 +70,9 @@ test("会话改动切换平铺和工作树，按目录顺序切换文件并展�
     id: "edit", sessionId: "recorded", seq: 1, createdAt: "2026-12-14T00:00:00Z",
     type: "tool", name: "edit", kind: "edit", summary: "改动棋盘", status: "completed",
     files: paths.map((path) => ({ path, change: "update", added: 1, removed: 1, diff: "@@ -1 +1 @@\n-old\n+" + path })),
+  }, {
+    id: "script", sessionId: "recorded", seq: 2, createdAt: "2026-12-14T00:01:00Z",
+    type: "tool", name: "shell", summary: "p = Path('Assets/Scripts/Views/BoardView.cs')\np.write_bytes(data)\nprint(p.name)", status: "completed", detail: "BoardView.cs\r\n",
   }];
   await app.context().route("**/api/sessions/recorded/items*", (route) => route.fulfill({ json: items }));
   await page.evaluate(() => localStorage.setItem("amo.theme", "dark"));
@@ -94,6 +97,9 @@ test("会话改动切换平铺和工作树，按目录顺序切换文件并展�
   await expect(review.getByTestId("diff-lines")).toContainText(paths[3]!);
   await review.keyboard.press("ArrowUp");
   await expect(selected).toHaveAttribute("title", paths[2]!);
+  await expect(review.getByTestId("review-file-head")).toContainText("1 次补丁 · 1 次相关脚本");
+  await review.locator("details summary").click();
+  await expect(review.getByText(/p\.write_bytes/)).toBeVisible();
   await screenshot(app, "studio", "session-review-tree", review, "review");
   await flat.click();
   await expect(list.getByTestId("review-folder")).toHaveCount(0);
