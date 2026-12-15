@@ -1,3 +1,4 @@
+import { renderInline } from "../../lib/markdown.js";
 import { createContext, useContext, useState } from "react";
 import { IconChevronDown, IconChevronRight, IconSparkle } from "../icons.js";
 import { answersSummary, answerText, formValueText, type QuestionItem } from "./flow.js";
@@ -28,7 +29,7 @@ function PendingRow({ item }: { item: QuestionItem }) {
     <div className="q-pending" data-testid="question-record" data-state="pending">
       <IconSparkle />
       <span className="q-pending-text">
-        {item.source === "mcp-form" ? `等你填写：${item.message || "表单"}` : `等你回答${count > 1 ? ` ${count} 个问题` : ""}：${item.questions?.[0]?.question ?? ""}`}
+        {item.source === "mcp-form" ? <>等你填写：{renderInline(item.message || "表单")}</> : <>等你回答{count > 1 ? ` ${count} 个问题` : ""}：{renderInline(item.questions?.[0]?.question ?? "")}</>}
       </span>
       {open ? (
         <span className="q-pending-hint">在弹出的卡片里回答</span>
@@ -72,7 +73,7 @@ function SettledRecord({ item }: { item: QuestionItem }) {
                   <div key={q.id}>
                     <dt>
                       {q.header && <span className="q-reply-header">{q.header}</span>}
-                      {q.question}
+                      {renderInline(q.question)}
                     </dt>
                     <dd>{item.answers ? answerText(item.answers.find((a) => a.id === q.id)) : "—"}</dd>
                   </div>

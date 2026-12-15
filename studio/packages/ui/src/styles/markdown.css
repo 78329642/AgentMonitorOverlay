@@ -12,3 +12,4 @@
 .md-table th, .md-table td { border: 1px solid var(--border); padding: 5px 10px; text-align: left; vertical-align: top; }
 .md-table th { background: var(--panel-raised); font-weight: 600; }
 a.md-link { cursor: pointer; }
+a.md-link[href] > svg:first-child { vertical-align: -2px; margin-right: 3px; color: var(--chat-file-icon, currentColor); }

@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Session, Task, Workspace } from "@amo-studio/protocol";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
@@ -55,6 +57,40 @@ test("renders tables, nested lists, code with copy, and opens links outside the 
   await reply.getByRole("link", { name: "掉落表规范" }).click();
   await expect.poll(() => app.evaluate(() => (globalThis as { __amoOpenedUrls?: string[] }).__amoOpenedUrls ?? [])).toEqual(["https://example.com/drop-tables"]);
   await screenshot(app, "stage-2", "S2-01-markdown", page);
+});
+
+test("opens a web link inside a bold sentence in an agent reply", async () => {
+  const url = "https://example.org/oauth/v1/device/verify?flow_id=sample_flow&user_code=TEST-1234";
+  const text = `参考文档：[策划案.md](design.md)\n\n我找到了[飞书策划原稿](https://example.org/doc)，目前缺少文档只读权限。\n\n**麻烦点一下[飞书只读授权](${url})，授权后告诉我。** 我再去看原始视频。\n\n目前还没有修改代码和资源。`;
+  studio = await launchStudio({ transcriptView: "compact", mockScript: () => ({ kind: "text", text }) });
+  const { page, app } = studio;
+  const path = studio.workspace("alpha");
+  writeFileSync(join(path, "design.md"), "# 策划案");
+  const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path });
+  await studio.api("POST", "/api/tasks", {
+    title: "文档权限检查",
+    workspaceId: ws.id,
+    firstSession: { profileId: "codex-mock", text: "帮我看一下策划文档里的视频。" },
+  });
+  await page.getByTestId("task-card").first().click();
+  const reply = page.getByTestId("msg-agent").last();
+  await expect(reply.getByRole("link", { name: "飞书策划原稿" })).toBeVisible({ timeout: 30_000 });
+  const link = reply.locator("strong").getByRole("link", { name: "飞书只读授权" });
+  await expect(link).toHaveAttribute("href", url);
+  // Previously received replies must work after a UI refresh, without asking the agent to send another link.
+  await page.reload();
+  await expect(reply.getByRole("link", { name: "飞书策划原稿" }).locator("svg:first-child")).toBeVisible({ timeout: 30_000 });
+  await expect(link.locator("svg:first-child")).toBeVisible();
+  const file = reply.getByTestId("file-link");
+  await expect(file).toBeVisible();
+  const color = await file.evaluate((el) => getComputedStyle(el).color);
+  await expect(link).toHaveCSS("color", color);
+  await expect(reply.getByRole("link", { name: "飞书策划原稿" })).toHaveCSS("color", color);
+  await expect(link.locator("svg")).toHaveCSS("color", await file.locator("svg").evaluate((el) => getComputedStyle(el).color));
+  await expect(reply).not.toContainText("flow_id=");
+  await screenshot(app, "studio", "chat-bold-web-link", page);
+  await link.click();
+  await expect.poll(() => app.evaluate(() => (globalThis as { __amoOpenedUrls?: string[] }).__amoOpenedUrls ?? [])).toEqual([url]);
 });
 
 test("Ctrl+F finds text in the conversation", async () => {

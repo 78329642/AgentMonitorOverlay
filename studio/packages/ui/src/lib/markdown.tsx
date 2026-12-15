@@ -1,6 +1,7 @@
 import { createContext, Fragment, memo, useContext, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { copyText } from "../host/client.js";
 import { languageForFence } from "./highlight.js";
+import { IconGlobe } from "../chat/icons.js";
 import { CodeTokens } from "./CodeTokens.js";
 import { useWorkerHighlight } from "./useWorkerHighlight.js";
 
@@ -300,6 +301,7 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
         if (safe) void window.amo?.openExternal?.(href);
       }}
     >
+      {safe && <IconGlobe />}
       {children}
     </a>
   );
@@ -320,8 +322,8 @@ export function renderInline(text: string): ReactNode[] {
     if (m.index > last) out.push(renderPlainFilePaths(text.slice(last, m.index)));
     const token = m[0];
     if (m[1]) out.push(<InlineCode key={key++} text={token.slice(1, -1)} />);
-    else if (m[2]) out.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
-    else if (m[3]) out.push(<em key={key++}>{token.slice(1, -1)}</em>);
+    else if (m[2]) out.push(<strong key={key++}>{renderInline(token.slice(2, -2))}</strong>);
+    else if (m[3]) out.push(<em key={key++}>{renderInline(token.slice(1, -1))}</em>);
     else if (m[4]) {
       const image = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token)!;
       out.push(<InlineImage key={key++} alt={image[1]!} src={image[2]!} />);

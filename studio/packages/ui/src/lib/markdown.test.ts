@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { parseBlocks, type Block } from "./markdown.js";
+import { renderToStaticMarkup } from "react-dom/server";
+import { parseBlocks, renderInline, type Block } from "./markdown.js";
+
+it("keeps authorization links clickable inside emphasis and preserves query parameters", () => {
+  for (const marker of ["", "*", "**"]) {
+    const html = renderToStaticMarkup(renderInline(`${marker}点击[只读授权](https://example.org/verify?flow_id=test&user_code=DEMO)，授权后告诉我。${marker}`));
+    expect(html).toContain('href="https://example.org/verify?flow_id=test&amp;user_code=DEMO"');
+    expect(html).toContain("</svg>只读授权</a>，授权后告诉我。");
+  }
+});
 
 const kinds = (blocks: Block[]) => blocks.map((b) => b.kind);
 /** The source slice a block covers must be exactly its markdown, so annotations can anchor to it. */

@@ -1,3 +1,4 @@
+import { renderInline } from "../../lib/markdown.js";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { fieldDefault, formContent, type FormField, type QuestionReply } from "@amo-studio/protocol";
 import { call, type HostLink } from "../../host/client.js";
@@ -73,7 +74,7 @@ function CardHead({ eyebrow, title, minimized, onMinimize, onClose, busy, intera
           {origin && <span className="qc-kind" data-testid="question-origin">{origin}</span>}
           <span className="qc-kind" data-testid="question-kind" data-kind={interaction} title={INTERACTION[interaction].hint}>{INTERACTION[interaction].label}</span>
         </div>
-        <h2 className="qc-title">{title}</h2>
+        <h2 className="qc-title">{renderInline(title)}</h2>
       </div>
       <div className="qc-head-actions">
         <button type="button" className="icon-btn" aria-label={minimized ? "展开问题卡片" : "收起问题卡片"} title={minimized ? "展开" : "收起"} aria-expanded={!minimized} onClick={onMinimize}>
@@ -134,7 +135,7 @@ export function PromptCard({ link, sessionId, item, onClose, eyebrow, onReply, a
     if (e.key === "Escape") {
       e.preventDefault();
       onClose();
-    } else if (e.key === "Enter" && !e.shiftKey && !busy) {
+    } else if (e.key === "Enter" && !e.shiftKey && !busy && !(e.target as HTMLElement).closest("a")) {
       e.preventDefault();
       run(advance(flow, questions));
     } else if (!inText && /^[1-9]$/.test(e.key) && !busy) {
@@ -288,7 +289,7 @@ function FormCard({ link, sessionId, item, onClose }: CardProps) {
       aria-label="填写表单"
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
-        else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(e.target as HTMLElement).matches("textarea, button")) {
+        else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(e.target as HTMLElement).closest("textarea, button, a")) {
           e.preventDefault();
           submit();
         }
