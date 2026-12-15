@@ -8,12 +8,24 @@
  */
 
 /* Buttons, the text field and the form's error line (were in shell/shell.css) */
-.btn-primary { height: var(--ctl); padding: 0 var(--ctl-px); border-radius: var(--r-btn); border: 1px solid var(--primary); background: var(--primary); color: var(--on-primary); font-weight: 600; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
+.btn-primary {
+  height: var(--ctl); padding: 0 var(--ctl-px); border-radius: var(--r-btn); border: 1px solid var(--primary);
+  background: var(--primary); color: var(--on-primary); font-weight: 600; font-size: var(--fs-sm);
+  cursor: pointer; white-space: nowrap; box-shadow: 0 1px 2px var(--shadow-soft);
+}
 .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
-.btn-primary:disabled { opacity: 0.5; cursor: default; }
-.btn-ghost:hover:not(:disabled) { background: var(--panel-raised); }
-.btn-ghost { height: var(--ctl); padding: 0 var(--ctl-px); border-radius: var(--r-btn); border: 1px solid var(--border-strong); background: var(--panel); color: var(--text); cursor: pointer; font-size: var(--fs-sm); white-space: nowrap; }
-.field { height: var(--ctl); padding: 0 10px; border-radius: var(--r-btn); border: 1px solid var(--border-strong); background: var(--panel); color: var(--text); font-size: var(--fs-sm); min-width: 0; }
+.btn-primary:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
+.btn-ghost {
+  height: var(--ctl); padding: 0 var(--ctl-px); border-radius: var(--r-btn); border: 1px solid var(--border);
+  background: var(--panel); color: var(--text); cursor: pointer; font-size: var(--fs-sm); font-weight: 500; white-space: nowrap;
+}
+.btn-ghost:hover:not(:disabled) { background: var(--panel-raised); border-color: var(--border-strong); }
+.field {
+  height: var(--ctl); padding: 0 10px; border-radius: var(--r-btn); border: 1px solid var(--border);
+  background: var(--panel); color: var(--text); font-size: var(--fs-sm); min-width: 0;
+}
+.field:hover:not(:disabled):not(:focus) { border-color: var(--border-strong); }
+.field:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 20%, transparent); }
 .form-error { color: var(--error-text); font-size: 12px; }
 
 /* Button variants and link buttons (were in task/task.css) */
@@ -27,8 +39,8 @@
 .ctx-menu .menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 
 /* Menus: the right-click and ⋯ menus (lib/ContextMenu.tsx) and ActionMenu (were in review/review.css) */
-.ctx-menu { position: fixed; z-index: 50; min-width: 150px; padding: 4px; border-radius: var(--r-l); border: 1px solid var(--border-strong); background: var(--menu-bg); box-shadow: 0 14px 36px var(--shadow); display: flex; flex-direction: column; }
-.ctx-menu button { text-align: left; padding: 7px 10px; border: none; border-radius: 6px; background: transparent; color: var(--text); font-size: 13px; cursor: pointer; }
+.ctx-menu { position: fixed; z-index: 50; min-width: 160px; padding: 5px; border-radius: calc(var(--r-l)); border: 1px solid var(--border-strong); background: var(--menu-bg); box-shadow: 0 14px 36px var(--shadow), 0 2px 8px var(--shadow-soft); display: flex; flex-direction: column; gap: 1px; }
+.ctx-menu button { text-align: left; padding: 7px 10px; border: none; border-radius: var(--r-m); background: transparent; color: var(--text); font-size: 13px; cursor: pointer; }
 .ctx-menu button:hover { background: var(--menu-hover); }
 .ctx-menu button:disabled { color: var(--text-dim); cursor: default; background: transparent; }
 /* Risky items (归档…): deep red words, filled deep red under the pointer or keyboard focus. */
@@ -51,8 +63,8 @@
 .action-menu button:disabled .menu-key { opacity: 0.5; }
 
 /* Dialogs (lib/Modal.tsx) and the danger buttons (were in settings/settings.css) */
-.modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); display: flex; align-items: flex-start; justify-content: center; padding-top: 80px; z-index: 50; }
-.modal { width: 560px; max-width: calc(100vw - 40px); max-height: calc(100vh - 120px); overflow: auto; border-radius: calc(var(--r-l) + 4px); border: 1px solid var(--border-strong); background: var(--panel); box-shadow: 0 14px 36px var(--shadow); padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 16px; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(6, 8, 12, 0.45); backdrop-filter: blur(2px); display: flex; align-items: flex-start; justify-content: center; padding-top: 80px; z-index: 50; }
+.modal { width: 560px; max-width: calc(100vw - 40px); max-height: calc(100vh - 120px); overflow: auto; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--panel); box-shadow: 0 20px 48px var(--shadow), 0 4px 12px var(--shadow-soft); padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 16px; }
 /* Focus goes into the dialog when it opens (lib/Modal.tsx); no ring around the whole box. */
 .modal:focus { outline: none; }
 .modal-head { display: flex; align-items: center; }
@@ -67,3 +79,24 @@
 .btn-danger:disabled { opacity: 0.6; cursor: default; }
 .btn-ghost.danger { color: var(--error); }
 .btn-ghost.danger:hover:not(:disabled) { border-color: var(--error); }
+
+/* Smooth control transitions (2026-12-15, plans/ui-unification.md) */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.btn-primary, .btn-ghost, .btn-danger, .link-btn, .field, .ctx-menu button) {
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  }
+}
+
+/* Shared modern surface primitives for unified pages (2026-12-15, plans/ui-unification.md) */
+.ui-section { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.ui-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 0 2px; }
+.ui-section-head h2, .ui-section-head h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.ui-section-head span { font-size: 12px; color: var(--text-dim); }
+.ui-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-l); overflow: hidden; min-width: 0; }
+.ui-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 16px; border-bottom: 1px solid var(--divider); min-height: 48px; }
+.ui-row:last-child { border-bottom: 0; }
+.ui-seg { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 9px; background: var(--chip); }
+.ui-seg button { border: 1px solid transparent; background: transparent; color: var(--text-dim); padding: 4px 10px; border-radius: 6px; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.ui-seg button:hover:not(:disabled) { color: var(--text); }
+.ui-seg button[aria-pressed="true"], .ui-seg button[aria-selected="true"] { border-color: var(--border); background: var(--panel); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px var(--shadow-soft); }
+.ui-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-raised); color: var(--text-dim); font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }

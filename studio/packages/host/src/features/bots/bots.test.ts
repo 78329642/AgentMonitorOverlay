@@ -618,6 +618,28 @@ it("keeps a running read-only Bot home intact and applies saved access to the ne
   expect(store.getKv(`codex-lead-readonly:${home.id}`)).toBeFalsy();
 }, 10000);
 
+it("reloads a legacy Bot home in place and refuses to send until external MCP tools are disabled", async () => {
+  const { host, servers, store, runtime } = start();
+  const bot = host.bots.save({ ...input, permission: "full-auto" });
+  const home = await host.bots.home(bot.id);
+  await host.sessions.sendMessage(home.id, "First", [], [], { fromPerson: true });
+  await vi.waitFor(() => expect(store.getSession(home.id)?.status).toBe("idle"));
+  host.bots.save({ ...input, permission: "read-only" }, bot.id);
+  const tools = vi.spyOn(runtime as unknown as { hasOnlyAmoTools(): Promise<boolean> }, "hasOnlyAmoTools");
+  tools.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+  await expect(host.sessions.sendMessage(home.id, "Blocked", [], [], { fromPerson: true })).rejects.toThrow("非 AMO");
+  const calls = servers.fakes.get("mock")!.calls;
+  expect(calls.filter(c => c.method === "turn/start")).toHaveLength(1);
+  expect(store.getKv(`codex-lead-readonly:${home.id}`)).toBeFalsy();
+  expect(store.getSession(home.id)?.options.permission).toBe("full-auto");
+  tools.mockResolvedValueOnce(false);
+  await host.sessions.sendMessage(home.id, "Retry", [], [], { fromPerson: true });
+  expect(calls.filter(c => c.method === "thread/start")).toHaveLength(1);
+  expect(calls.filter(c => c.method === "thread/resume").at(-1)?.params).toMatchObject({ threadId: home.runtimeRef, sandbox: "read-only", config: { "features.plugins": false } });
+  expect(calls.filter(c => c.method === "turn/start").at(-1)?.params).toMatchObject({ threadId: home.runtimeRef, sandboxPolicy: { type: "readOnly" } });
+  expect(store.getSession(home.id)).toMatchObject({ runtimeRef: home.runtimeRef, options: { permission: "read-only" } });
+});
+
 it("refreshes the Codex home project and permission on the same thread without migrating forks or history", async () => {
   const { host, servers, store, root } = start();
   const bot = host.bots.save({ ...input, permission: "workspace-write", fast: false });
@@ -646,6 +668,7 @@ it("refreshes the Codex home project and permission on the same thread without m
   host.bots.save({ ...input, permission: null }, bot.id);
   await host.bots.request(bot.id, { id: "lower-permission", text: "Review again" });
   await vi.waitFor(() => expect(host.bots.requests(null).find(r => r.id === "lower-permission")?.status).toBe("completed"));
+  expect(store.getSession(fresh.id)).toMatchObject({ runtimeRef: fresh.runtimeRef, options: { permission: "read-only" } });
   expect(last("turn/start")).toMatchObject({ threadId: fresh.runtimeRef, cwd: store.getWorkspace(home.workspaceId)!.path, sandboxPolicy: { type: "readOnly" } });
   expect(store.getSession(home.id)).toMatchObject({ workspaceId: project.id, options: { permission: "full-auto" } });
   const readOnly = await host.tasks.addSession(fresh.taskId!, { profileId: "mock", options: { permission: "full-auto" } });

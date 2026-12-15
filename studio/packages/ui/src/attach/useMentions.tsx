@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { absolutePath, type ProjectFile, type Session, type Task, type Workspace } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { mentionAt, withoutMention } from "../newtask/draft.js";
@@ -298,10 +298,16 @@ export function MentionBackdrop({ text, names, scrollTop }: { text: string; name
 
 /** The grouped list above the composer; `inline`: in the flow (the quick bar). */
 export function MentionList({ mentions, inline = false }: { mentions: ComposerMentions; inline?: boolean }) {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!mentions.open || !list.current) return;
+    if (mentions.highlight === 0) list.current.scrollTop = 0;
+    else list.current.querySelector(".hl")?.scrollIntoView({ block: "nearest" });
+  }, [mentions.open, mentions.highlight]);
   if (!mentions.open) return null;
   let index = 0;
   return (
-    <div className={inline ? "suggest inline mention-list" : "suggest mention-list"} role="listbox" aria-label="提及" data-testid="suggest">
+    <div ref={list} className={inline ? "suggest inline mention-list" : "suggest mention-list"} role="listbox" aria-label="提及" data-testid="suggest">
       {mentions.groups.map((g) => (
         <Fragment key={g.kind}>
           {g.heading && <div className="suggest-h">{g.heading}</div>}

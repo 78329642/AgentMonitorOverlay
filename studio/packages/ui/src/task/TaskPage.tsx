@@ -15,6 +15,7 @@ import { sessionModelName, useProfileChoices } from "../lib/choices.js";
 import { SessionTree } from "./SessionTree.js";
 import { Thread } from "./Thread.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
+import { BotReviewCapsule } from "../bots/BotChangesView.js";
 import { HolderTag, LeadHolderTag, RouteDeclineMark } from "./HolderTag.js";
 import { executionHolder } from "./holder.js";
 import { useBots } from "../bots/roster.js";
@@ -73,7 +74,7 @@ import { planeBotNeedsAttention } from "../teamtasks/planeBotAttention.js";
 import { PlaneBotConversation } from "../teamtasks/PlaneBotConversation.js";
 import { TaskWorkspaceDialog } from "./TaskWorkspaceDialog.js";
 import { LeadAppointment, openLeadReceipt, type LeadSeed } from "../bots/LeadAppointment.js";
-import { MessageLeadAction } from "../bots/LeadConversation.js";
+import { MessageLeadReceipt } from "../bots/LeadConversation.js";
 import { LeadRun, localLeadSession } from "../bots/LeadWorkflow.js";
 import type { LeadAttentionTarget } from "../bots/lead-navigation.js";
 
@@ -729,13 +730,22 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
           {session && session.cwd && !copy && <WorktreeBar link={link} session={session} onArchiveSession={() => void archive(session.id)} />}
           <FileLinks link={link} workspaceId={session?.workspaceId ?? task.workspaceId} sessionId={session?.id ?? null} cwd={session?.cwd} onPreview={setPreview} onError={showError} {...(copy ? { remoteTask: task.id } : {})}>
             <Thread
+              reviewCapsule={session && !copy && (
+                <BotReviewCapsule
+                  link={link}
+                  session={session}
+                  items={items[0]?.sessionId === session.id ? items : []}
+                  workspaces={workspaces}
+                  botWorkspaceId={chatBot ? chatBot.workspaceId : ownerBot?.workspaceId ?? task.workspaceId}
+                />
+              )}
               leadReadOnly={leadReadOnly}
               lockPermission={localLead}
               link={link}
               {...(ownerBot && proposalChatId ? { turnAction: (turnId: string | undefined, latest: boolean) => <BotTopicProposalCards key={`${proposalChatId}:${turnId ?? "latest"}`}
                 link={link} bot={ownerBot} rows={topicProposals} turnId={turnId} latest={latest} onOpenTopic={(proposal) => openCanvas(proposal.topicId!, proposal.taskId!)} onChanged={reloadTopicProposals} /> } : {})}
               {...(!copy && botsEnabled && !task.archivedAt && !session?.archivedAt ? { leadDirectory: directory,
-                ...(ownerBot ? { messageAction: (item) => item.fromPerson && !item.botLetter && !item.queueCancelled && item.sessionId === session?.id ? <MessageLeadAction key={item.id} directory={directory} bot={ownerBot} item={item} conversation={items} /> : null } : {}),
+                ...(ownerBot ? { messageAction: (item) => item.fromPerson && !item.botLetter && !item.queueCancelled && item.sessionId === session?.id ? <MessageLeadReceipt key={item.id} directory={directory} item={item} /> : null } : {}),
               } : {})}
               {...(!copy && botsEnabled && !task.archivedAt && ownerBot?.enabled && session?.kind === "main" && !session.parentId && !session.archivedAt ? { localTicketBot: ownerBot } : {})}
               bots={bots}

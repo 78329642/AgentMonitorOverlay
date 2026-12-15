@@ -246,8 +246,20 @@
 
 /* Reply jumps (S2-06) */
 .thread-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.thread-reply-tools {
+  position: absolute; top: 8px; right: 14px; z-index: 7; display: flex; align-items: center; gap: 8px;
+}
+.thread-reply-tools .bot-review-popover { width: min(410px, 100cqw - 28px); }
+@container (max-width: 760px) {
+  .thread-col:has(.thread-reply-tools .bot-review-capsule) > .bot-chat-head { justify-content: flex-start; right: 300px; }
+}
+@container (max-width: 460px) {
+  .thread-col:has(> .bot-chat-head) .thread-reply-tools:has(.bot-review-capsule) { top: 44px; }
+  .thread-col:has(> .bot-chat-head) .thread-reply-tools:has(.bot-review-capsule) ~ .thread { padding-top: 82px; scroll-padding-top: 82px; }
+  .thread-col:has(.thread-reply-tools .bot-review-capsule) > .bot-chat-head { right: 0; justify-content: center; }
+}
 .reply-nav {
-  position: absolute; top: 8px; right: 14px; z-index: 5; display: flex; align-items: center; gap: 2px;
+  display: flex; align-items: center; gap: 2px;
   padding: 2px; border-radius: 8px; border: 1px solid var(--border); background: var(--overlay);
 }
 .reply-nav button { width: 26px; height: 24px; border: none; border-radius: 6px; background: transparent; color: var(--text-dim); cursor: pointer; }
@@ -403,7 +415,7 @@
 
 /* The session's bar (2026-10-15): name, the model as a quiet chip, the writer when it is not the usual 仅工作台, then
    icon buttons — the outside-Studio openers as one group, 分支 with the git-branch glyph, ⋯. */
-.thread-head { flex-wrap: nowrap; flex: none; gap: 6px 8px; padding: 5px 14px; min-height: 40px; box-sizing: border-box; }
+.thread-head { position: relative; z-index: 6; flex-wrap: nowrap; flex: none; gap: 6px 8px; padding: 5px 14px; min-height: 40px; box-sizing: border-box; }
 .thread-session-picker {
   flex: none; height: 26px; padding: 0 7px 0 6px; border: 1px solid var(--border); border-radius: var(--r-btn);
   background: var(--panel-raised); color: var(--text); font-size: 12px;
@@ -447,7 +459,7 @@
 }
 /* A Bot chat has no bar: the avatar and name float over the top of the thread as a frosted capsule, and the messages
    scroll under it. */
-.thread-head.bot-chat-head { position: absolute; top: 8px; left: 0; right: 0; z-index: 3; justify-content: center; min-height: 0;
+.thread-head.bot-chat-head { position: absolute; top: 8px; left: 0; right: 0; z-index: 6; justify-content: center; align-items: center; gap: 8px; min-height: 0;
   padding: 0 12px; border: 0; background: none; pointer-events: none; }
 .bot-chat-head .bot-chat-identity { box-sizing: border-box; max-width: 100%; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 999px;
   background: color-mix(in srgb, var(--panel) 78%, transparent); backdrop-filter: blur(16px) saturate(1.6);

@@ -1,38 +1,73 @@
 import { useEffect, useRef, useState } from "react";
-import type { Session, StudioBot, Workspace } from "@amo-studio/protocol";
+import { isCommon, projectWorkspaces, type BotRecipient, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
 import { AttachmentInput } from "../attach/AttachmentInput.js";
 import { ComposerAddMenu } from "../attach/ComposerAddMenu.js";
+import { FileSelector } from "../attach/FileSelector.js";
+import { PromptTemplateDialog } from "../attach/PromptTemplateDialog.js";
+import { MentionList, useComposerMentions } from "../attach/useMentions.js";
+import { sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
+import type { MentionPick } from "../attach/mentions.js";
 import { resourceMessage } from "../attach/inlineResources.js";
 import type { ResourceInputHandle } from "../attach/ResourceInput.js";
 import { useAttachments } from "../attach/useAttachments.js";
-import { IconArrowUp } from "../chat/icons.js";
+import { IconArrowUp, IconChevronDown } from "../chat/icons.js";
 import { SlashMenu, useSlashCommands } from "../chat/cli/SlashMenu.js";
 import { chatEnterAction, useEnterMode, useNewlineShortcut } from "../chat/inputPrefs.js";
 import { call, type HostLink } from "../host/client.js";
+import { Markdown } from "../lib/markdown.js";
+import { markFileMessage } from "../marks/open.js";
 import { readStored, readStoredJson, writeStored, writeStoredJson } from "../lib/stored.js";
 import { BotAvatar } from "./BotAvatar.js";
+import { isLongPurpose, summarizePurpose } from "./purpose.js";
 import { LocalBotTicket, ticketDraftText } from "./LocalBotTicket.js";
 import "./BotWorkspaceChat.css";
 
-interface SendAttempt { id: string; text: string; attachments?: string[] }
+interface SendAttempt { id: string; text: string; attachments?: string[]; recipients?: BotRecipient[] }
 const draftSent = "amo:bot-draft-sent";
 
+function readPicks(key: string): ReadonlyMap<string, MentionPick> {
+  const saved = readStoredJson(key);
+  const picks = new Map<string, MentionPick>();
+  if (saved && typeof saved === "object") {
+    for (const [name, pick] of Object.entries(saved)) {
+      if (typeof pick?.id !== "string") continue;
+      if (pick.kind === "task" || pick.kind === "bot" || pick.kind === "session" || (pick.kind === "project" && typeof pick.path === "string")) picks.set(name, pick);
+    }
+  }
+  return picks;
+}
+
 export function BotChatEmpty({ bot }: { bot: StudioBot }) {
+  const [expanded, setExpanded] = useState(false);
+  const purpose = bot.purpose.trim();
+  const long = isLongPurpose(purpose);
+  const showFull = long && expanded;
   return <div className="bot-chat-empty" data-testid="bot-chat-empty">
-    <BotAvatar name={bot.name} avatar={bot.avatar} size={48} />
+    <BotAvatar name={bot.name} avatar={bot.avatar} size={56} />
     <h3>开始与 {bot.name} 聊天</h3>
-    {bot.purpose && <p>{bot.purpose}</p>}
+    {purpose && !showFull && <p className="bot-chat-summary">{long ? summarizePurpose(purpose, bot.name) : purpose}</p>}
+    {long && <button type="button" className="bot-chat-purpose-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? "收起职责" : "查看完整职责"}<IconChevronDown />
+    </button>}
+    {showFull && <section className="bot-chat-purpose" aria-label="完整职责说明"><Markdown source={purpose} /></section>}
   </div>;
 }
 
-export function BotWorkspaceChat({ link, bot, onOpen, online = true, initialText = "", workspaces, onOpenTask }: {
-  link: HostLink; bot: StudioBot; onOpen(session: Session): void; online?: boolean; initialText?: string;
-  workspaces: readonly Workspace[]; onOpenTask(taskId: string): void;
+export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initialText = "", state, onOpenTask }: {
+  link: HostLink; bot: StudioBot; bots: readonly StudioBot[]; onOpen(bot: StudioBot, session: Session): void; online?: boolean; initialText?: string;
+  state: StateSnapshot; onOpenTask(taskId: string): void;
 }) {
+  const { tasks, sessions, workspaces } = state;
+  const projects = projectWorkspaces(workspaces);
+  const workspaceId = bot.workspaceId ?? workspaces.find(isCommon)?.id ?? null;
   const scope = JSON.stringify([bot.id, initialText]);
   const draftKey = `amo.botChat.draft.${scope}`;
   const attemptKey = `amo.botChat.send.${scope}`;
   const [text, setText] = useState(() => readStored(draftKey) ?? initialText);
+  const picksKey = draftKey + ".mentions";
+  const destinationsKey = draftKey + ".destinations";
+  const [picks, setPicks] = useState(() => readPicks(picksKey));
+  const [finding, setFinding] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -47,19 +82,39 @@ export function BotWorkspaceChat({ link, bot, onOpen, online = true, initialText
   const blocked = !bot.enabled ? "这个 Bot 已暂停" : !online ? "Host 已断开连接" : "";
   const disabled = sending || !!blocked;
   const canSend = !disabled && !!text.trim() && !attach.uploading && !attach.failed;
+  function savePicks(next: ReadonlyMap<string, MentionPick>) {
+    setPicks(next);
+    if (next.size) writeStoredJson(picksKey, Object.fromEntries(next));
+    else writeStored(picksKey, null);
+  }
   function writeDraft(value: string) {
     setText(value);
     writeStored(draftKey, value === initialText ? null : value);
+    if (error) setError("");
+    if (picks.size) {
+      const remaining = new Map([...picks].filter(([name]) => value.includes("@" + name)));
+      if (remaining.size !== picks.size) savePicks(remaining);
+    }
   }
+  const availableBots = bots.filter((other) => other.enabled && other.id !== bot.id);
+  const mentions = useComposerMentions({
+    link, text, setText: writeDraft, tasks, sessions, projects, projectsAlways: true, workspaceId, current: null,
+    bots: availableBots, picks: { value: picks, set: savePicks },
+    onFile: (path) => attach.addFiles([path]), onMark: (ref) => attach.addRefs([ref]), onFind: setFinding, inlineFiles: true,
+  });
+  const targets = useBotRecipients(link, availableBots, mentions.bots(text), sending, { destinationsKey });
   const slash = useSlashCommands({ link, session: null, draft: { profileId: bot.profileId, workspaceId: bot.workspaceId }, text, setText: writeDraft,
-    actions: disabled ? [] : [{ name: "开工单", description: "创建本地工单", select: () => setTicket({ clearDraft: /^\s*\/开?工?单?\s*$/u.test(text) ? text : undefined }) }],
+    actions: disabled ? [] : [{ name: "开工单", description: "创建本地工单", select: () => setTicket({ clearDraft: /^\s*\/开?工?单?\s*$/u.test(text) ? text : undefined }) }, ...mentions.actions],
     onComplete: (caret) => requestAnimationFrame(() => field.current?.setSelectionRange(caret, caret)) });
 
   useEffect(() => {
     active.current = true;
     const clearDraft = (event: Event) => {
       const sent = (event as CustomEvent<{ key: string; text: string }>).detail;
-      if (sent.key === draftKey) setText((current) => current === sent.text ? "" : current);
+      if (sent.key === draftKey && sent.text === field.current?.value) {
+        setText("");
+        setPicks(new Map());
+      }
     };
     window.addEventListener(draftSent, clearDraft);
     field.current?.focus();
@@ -73,25 +128,47 @@ export function BotWorkspaceChat({ link, bot, onOpen, online = true, initialText
     if (!canSend || inFlight.current) return;
     const converted = ticketDraftText(text);
     if (converted) { setTicket({ text: converted, clearDraft: text }); return; }
+    const { recipients } = targets;
+    if (recipients.length && !attach.empty) { setError("Bot 提及目前只支持文字，请将附件另发。"); return; }
+    const request = targets.requestText(text);
+    if (recipients.length && !request) { setError("请输入要交给 Bot 的事。"); return; }
+    if (recipients.length !== targets.input.botMentions.length) { setError("提及的 Bot 已不可用，请移除后重试。"); return; }
     inFlight.current = true;
     setSending(true);
     setError("");
     try {
-      const { text: content, ids } = resourceMessage(text.trim(), attach.images);
+      const body = recipients.length === 1 ? request : text.trim();
+      const { text: content, ids } = resourceMessage(mentions.preview(body), attach.images);
       const saved = currentAttempt.current ?? (readStoredJson(attemptKey) as Partial<SendAttempt> | undefined);
       const id = saved?.text === content && typeof saved.id === "string" && JSON.stringify(saved.attachments ?? []) === JSON.stringify(ids)
-        ? saved.id : crypto.randomUUID();
-      const attempt: SendAttempt = { id, text: content, ...(ids.length ? { attachments: ids } : {}) };
+        && JSON.stringify(saved.recipients ?? []) === JSON.stringify(recipients) ? saved.id : crypto.randomUUID();
+      const attempt: SendAttempt = { id, text: content, ...(ids.length ? { attachments: ids } : {}), ...(recipients.length ? { recipients } : {}) };
       currentAttempt.current = attempt;
       writeStoredJson(attemptKey, attempt);
-      const session = await call(link, "POST /api/bots/:id/chat", { id: bot.id }, attempt);
+      // A direct @ request belongs to the recipient. Opening a draft must never create a blank source session.
+      let owner = bot;
+      let session: Session;
+      if (recipients.length) {
+        const first = await sendBotRequests(link, id, recipients, content);
+        const target = bots.find((item) => item.id === first?.botId);
+        if (!target || !first?.sessionId) throw new Error(first?.result || "Bot 请求未送达。");
+        const chats = await call(link, "GET /api/bots/:id/chats", { id: target.id });
+        const chat = chats.find((item) => item.id === first.sessionId);
+        if (!chat) throw new Error("已发送，暂时无法打开目标聊天。");
+        owner = target;
+        session = chat;
+      } else {
+        session = await call(link, "POST /api/bots/:id/chat", { id: bot.id }, attempt);
+      }
       if ((readStored(draftKey) ?? initialText) === text) {
         writeStored(draftKey, null);
+        writeStored(picksKey, null);
+        writeStored(destinationsKey, null);
         window.dispatchEvent(new CustomEvent(draftSent, { detail: { key: draftKey, text } }));
       }
       currentAttempt.current = null;
       if ((readStoredJson(attemptKey) as Partial<SendAttempt> | undefined)?.id === attempt.id) writeStored(attemptKey, null);
-      if (active.current) onOpen(session);
+      if (active.current) onOpen(owner, session);
     } catch (reason) {
       if (active.current) setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -105,7 +182,7 @@ export function BotWorkspaceChat({ link, bot, onOpen, online = true, initialText
 
   return <section className="bot-chat-start" aria-label={`${bot.name}的新聊天`}>
     <div className="bot-chat-start-content"><BotChatEmpty bot={bot} /></div>
-    <form className="bot-chat-start-form" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+    <form className="composer-dock bot-chat-start-form" onSubmit={(event) => { event.preventDefault(); void send(); }}>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className={`composer-card bot-chat-start-composer${dragging && !disabled ? " dropping" : ""}`}
         onDragOver={(event) => { if (!disabled && attach.onDragOver(event)) setDragging(true); }}
@@ -115,26 +192,49 @@ export function BotWorkspaceChat({ link, bot, onOpen, online = true, initialText
           if (!disabled && !event.defaultPrevented) attach.onDrop(event);
         }}>
         <div className="chat-input">
+          {targets.menu}
           <AttachmentInput ref={field} attach={attach} aria-label="聊天消息" placeholder={blocked || `给 ${bot.name} 发消息`} rows={2}
-            disabled={disabled} value={text} onChange={writeDraft} onSelect={slash.track} skills={slash.skills} onOpenSkill={slash.openSkill} onKeyDown={(event) => {
-              if (slash.onKeyDown(event)) return;
+            disabled={disabled} value={text} onChange={writeDraft} onSelect={(selection) => { mentions.track(selection); slash.track(selection); }}
+            mentions={mentions.names} {...targets.input} skills={slash.skills} onOpenSkill={slash.openSkill} onKeyDown={(event) => {
+              if (slash.onKeyDown(event) || mentions.onKeyDown(event)) return;
+              if (workspaceId && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "p") {
+                event.preventDefault();
+                setFinding("");
+                return;
+              }
               if (event.nativeEvent.isComposing || !chatEnterAction(event, enterMode, newline, text.includes("\n"))) return;
               event.preventDefault();
               if (!event.repeat) void send();
             }} />
         </div>
+        <MentionList mentions={mentions} />
         <SlashMenu slash={slash} />
-        <div className="bot-chat-start-tools">
-          <ComposerAddMenu attach={attach} fileInputId="bot-chat-attach-input" disabled={disabled} goal={{ detail: "进入聊天后开启" }} onOpenTicket={() => setTicket({})} />
-          <button type="submit" className="btn-primary bot-chat-start-send" aria-label="发送消息" title="发送消息"
-            disabled={!canSend}><IconArrowUp /></button>
+        <div className="chat-bar">
+          <div className="status-line">
+            <ComposerAddMenu attach={attach} fileInputId="bot-chat-attach-input" disabled={disabled} goal={{ detail: "当前会话暂不支持" }} onOpenTicket={() => setTicket({})}
+              references={{ field, mentions, ...(workspaceId ? { find: () => setFinding("") } : {}) }} />
+          </div>
+          <div className="chat-send-actions">
+            <span className="composer-hint">{sending ? "正在发送…" : attach.uploading ? "图片上传中…" : attach.failed ? "请移除上传失败的图片" : targets.recipients.length ? "仅发送给提及的 Bot" : ""}</span>
+            <button type="submit" className="round-btn send" aria-label="发送消息" title="发送消息" disabled={!canSend}><IconArrowUp /></button>
+          </div>
         </div>
       </div>
     </form>
+    {finding !== null && workspaceId && <FileSelector link={link} workspaceId={workspaceId} initialQuery={finding}
+      onPick={(path) => attach.addFiles([path])} onMark={(path) => markFileMessage(link, path)}
+      onClose={() => { setFinding(null); requestAnimationFrame(() => field.current?.focus()); }} />}
+    {mentions.askingTemplate && <PromptTemplateDialog link={link} workspaceId={workspaceId} projects={projects} onDone={(body) => {
+      const caret = mentions.finishTemplate(body);
+      requestAnimationFrame(() => {
+        field.current?.focus();
+        if (caret !== null) field.current?.setSelectionRange(caret, caret);
+      });
+    }} />}
     {ticket && <LocalBotTicket directory={{ link, workspaces, onTask: onOpenTask }} bot={bot} workspaceId={bot.workspaceId} seed={ticket}
       onClose={() => setTicket(undefined)} onCreated={() => {
         if (ticket.clearDraft !== undefined && (readStored(draftKey) ?? initialText) === ticket.clearDraft) {
-          setText(""); writeStored(draftKey, null);
+          setText(""); writeStored(draftKey, null); savePicks(new Map());
         }
       }} />}
   </section>;

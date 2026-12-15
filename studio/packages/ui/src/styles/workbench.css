@@ -77,9 +77,13 @@
 .studio-workbench [data-column="doing"] .column-name { color: var(--primary); }
 .studio-workbench [data-column="review"] .column-name { color: var(--attention); }
 .studio-workbench [data-column="done"] .column-name { color: var(--completed-text); }
-.studio-workbench .card:hover { border-color: var(--primary); background: var(--tint); }
+.studio-workbench .card:hover {
+  border-color: color-mix(in srgb, var(--primary) 48%, var(--border-strong));
+  background: var(--panel-raised);
+  box-shadow: 0 4px 12px var(--shadow-soft);
+}
 @media (prefers-reduced-motion: no-preference) {
-  .studio-workbench :is(.card, .nav-row, .canvas-card) { transition: background-color 150ms ease-out, border-color 150ms ease-out; }
+  .studio-workbench :is(.card, .nav-row, .canvas-card) { transition: background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out; }
 }
 
 .studio-workbench :is(.brand:has(.wb-brand-mark) .brand-name, .wb-nav-link, .wb-search-tools button, .wb-search-tools input, .board-toggle, .wb-shortcuts) { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
@@ -99,11 +103,12 @@
 .topbar .search-box { width: 200px; margin-right: 4px; }
 .topbar :is(.wb-bell, .wb-theme, .tb-more) { width: 30px; padding: 0; justify-content: center; border-color: transparent; }
 .wb-theme svg { width: 16px; height: 16px; }
-.studio-workbench .board-tools { position: relative; height: calc(var(--fs-cap) * var(--lh)); }
-.studio-workbench .board-toggle { position: relative; }
+.studio-workbench .board-tools { position: relative; min-height: var(--ctl); }
+.studio-workbench .board-toggle { position: relative; height: 28px; border-radius: 999px; background: var(--panel); padding: 0 11px; }
 /* Keep the original checkbox and its keyboard behaviour; the whole label is its hit area. */
 .studio-workbench .board-toggle input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.studio-workbench .board-toggle:has(:checked) { color: var(--primary); border-color: var(--primary); }
+.studio-workbench .board-toggle:hover { border-color: var(--border-strong); color: var(--text); }
+.studio-workbench .board-toggle:has(:checked) { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 48%, var(--border)); background: var(--selected); font-weight: 600; }
 .studio-workbench .board-toggle:has(:focus-visible), .studio-workbench .board .card:focus { outline: 2px solid var(--primary); outline-offset: -2px; }
 .wb-shortcuts { position: fixed; inset: auto; width: min(302px, calc(100vw - 24px)); max-height: 60vh; overflow: auto; margin: 0; padding: 7px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); color: var(--text); box-shadow: 0 8px 24px var(--shadow-soft); }
 .wb-shortcuts.beside { position-area: right span-bottom; align-self: start; justify-self: start; margin-left: 19px; }

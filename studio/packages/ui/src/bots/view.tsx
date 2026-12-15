@@ -20,6 +20,7 @@ import type { LeadCanvasOpen } from "./LeadAppointment.js";
 import { leadCanvasView } from "./lead-navigation.js";
 import { onHostEvent, onHostReconnect } from "../host/events.js";
 import { BotChatEmpty, BotWorkspaceChat } from "./BotWorkspaceChat.js";
+import { isLongPurpose, summarizePurpose } from "./purpose.js";
 import { botConversationView } from "./BotWorkspace.js";
 import { Markdown } from "../lib/markdown.js";
 import { IconClock, IconOpenWindow, IconPeople, IconPlus, IconRead, IconSearch, IconX } from "../chat/icons.js";
@@ -35,34 +36,6 @@ const EFFORT_LABELS: Record<string, string> = {
   high: "高推理",
   xhigh: "极高推理",
 };
-
-function isLongPurpose(purpose: string): boolean {
-  const trimmed = purpose.trim();
-  return trimmed.length > 90 || /\r?\n/.test(trimmed) || /(^|\n)\s*(#{1,6}\s|[-*]\s|\|)/.test(trimmed);
-}
-
-/** 从超长或含 Markdown 语法的职责说明里提取干净的 1-2 行纯文本摘要，避免 Hero 被原始 Markdown 撑爆。 */
-function summarizePurpose(purpose: string, botName: string): string {
-  const cleaned = purpose
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line && !/^\|?[-:\s|]+\|?$/.test(line))
-    .map((line) => line
-      .replace(/^#{1,6}\s+/, "")
-      .replace(/^[-*+]\s+/, "")
-      .replace(/^\d+\.\s+/, "")
-      .replace(/`([^`]+)`/g, "$1")
-      .replace(/\*\*([^*]+)\*\*/g, "$1")
-      .replace(/\*([^*]+)\*/g, "$1")
-      .replace(/\|/g, " ")
-      .replace(/\s+/g, " ")
-      .trim())
-    .filter((line) => line && line !== botName);
-  const first = cleaned[0] ?? purpose.trim();
-  const body = first.startsWith(`${botName} `) ? first.slice(botName.length + 1).trim() : first;
-  return body || purpose.trim();
-}
 
 function botModelLabel(bot: StudioBot, profiles: readonly ModelProfile[]): string {
   const profile = profiles.find((item) => item.id === bot.profileId);
@@ -89,20 +62,21 @@ export const botsView: ViewDef<"bots"> = {
   render: (view, { link, state, data, online, setView }) => {
     const openChat = (taskId: string, sessionId?: string, botId?: string) => setView({ kind: "task", taskId, ...(sessionId ? { sessionId } : {}), back: { ...view, ...(botId ? { botId } : {}) }, ...(botId ? { botWorkspace: botId } : {}), nav: Date.now() });
     if (view.chat && view.botId) return <BotConversationStart key={`${view.botId}:${view.chat}:${view.nav ?? 0}`} link={link} botId={view.botId}
-      tasks={state.tasks} workspaces={state.workspaces} mode={view.chat} initialText={view.initialText} online={online} onOpen={(bot, session) => setView(botConversationView(bot, session))} onOpenTask={openChat} />;
+      state={state} mode={view.chat} initialText={view.initialText} online={online} onOpen={(bot, session) => setView(botConversationView(bot, session))} onOpenTask={openChat} />;
     return view.groupId ? <BotGroupPage link={link} id={view.groupId} onOpen={openChat} onBack={() => setView({ kind: "bots" })} />
       : <BotsWorkbench link={link} state={state} decisions={data.openDecisions} botId={view.botId} online={online} onCanvas={(topicId, taskId, attention) => setView(leadCanvasView(topicId, taskId, attention, view))}
         onPick={(botId) => setView({ kind: "bots", botId })} onNewChat={(botId) => setView({ kind: "bots", botId, chat: "new", nav: Date.now() })} onGroup={(groupId) => setView({ kind: "bots", groupId })} onOpen={openChat} />;
   },
 };
 
-function BotConversationStart({ link, botId, tasks, workspaces, mode, initialText, online, onOpen, onOpenTask }: {
-  link: HostLink; botId: string; tasks: StateSnapshot["tasks"]; workspaces: StateSnapshot["workspaces"]; mode: "empty-home" | "new"; initialText?: string; online?: boolean;
+function BotConversationStart({ link, botId, state, mode, initialText, online, onOpen, onOpenTask }: {
+  link: HostLink; botId: string; state: StateSnapshot; mode: "empty-home" | "new"; initialText?: string; online?: boolean;
   onOpen(bot: StudioBot, session: Session): void;
   onOpenTask(taskId: string): void;
 }) {
-  const bot = useBots(link).find((item) => item.id === botId);
-  const archivedTaskId = tasks.find((task) => task.id === bot?.taskId && task.archivedAt)?.id;
+  const bots = useBots(link);
+  const bot = bots.find((item) => item.id === botId);
+  const archivedTaskId = state.tasks.find((task) => task.id === bot?.taskId && task.archivedAt)?.id;
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [restoring, setRestoring] = useState(false);
@@ -145,7 +119,7 @@ function BotConversationStart({ link, botId, tasks, workspaces, mode, initialTex
       </div>
     </div>
   </div>;
-  return <BotWorkspaceChat link={link} bot={bot} online={online} initialText={initialText} workspaces={workspaces} onOpenTask={onOpenTask} onOpen={(session) => onOpen(bot, session)} />;
+  return <BotWorkspaceChat link={link} bot={bot} bots={bots} online={online} initialText={initialText} state={state} onOpenTask={onOpenTask} onOpen={onOpen} />;
 }
 
 function openSettings(page: "bots" | "duty") {

@@ -7,7 +7,7 @@ import { launchStudio, type Studio } from "../support/studio.js";
 let studio: Studio | undefined;
 test.afterEach(async () => { await studio?.close(); studio = undefined; });
 
-test("a Bot chat routes a real user message by task id across same-name topics, projects and roots", async ({}, info) => {
+test("a Bot chat restores a historical message receipt by task id across same-name topics, projects and roots", async ({}, info) => {
   studio = await launchStudio();
   const own = studio;
   const { page } = own;
@@ -29,26 +29,18 @@ test("a Bot chat routes a real user message by task id across same-name topics, 
   await workbench(page);
   await page.getByRole("button", { name: "打开主聊天", exact: true }).click();
   const row = page.locator(".msg-user-row").filter({ hasText: input });
-  await row.getByText("安排这条请求", { exact: true }).click();
-  await expect(row.getByRole("button", { name: "让路由助手带队", exact: true })).toHaveCount(0);
-  await row.getByRole("button", { name: "交给已有主控", exact: true }).click();
-  const form = page.getByTestId("lead-appointment");
-  await expect(form.getByRole("button", { name: "建立独立主控任务", exact: true })).toHaveCount(0);
-  const target = form.getByRole("combobox", { name: "收件目标", exact: true });
-  await expect(target).toHaveValue("");
-  const choices = await target.locator("option").allTextContents();
-  expect(choices.filter((value) => value.includes("路由项目甲"))).toHaveLength(1);
-  expect(choices.filter((value) => value.includes("路由项目乙"))).toHaveLength(2);
-  expect(new Set(choices).size).toBe(choices.length);
-  await target.selectOption(selected.taskId);
-  const reopen = form.getByRole("checkbox", { name: "重开这项工作", exact: true });
-  const needsReopen = await reopen.isVisible();
-  if (needsReopen) await reopen.check();
-  const post = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/bot-leads/appointments" && response.request().method() === "POST");
-  await form.getByRole("button", { name: needsReopen ? "确认重开并追加" : "发送给主控", exact: true }).click();
-  const response = await post;
-  expect(response.ok(), await response.text()).toBe(true);
-  const receipt = await response.json() as BotLeadOperationReceipt;
+  await expect(row).toBeVisible();
+  await expect(row.getByText("安排这条请求")).toHaveCount(0);
+  await expect(row.locator(".lead-message-action")).toHaveCount(0);
+  const message = (await items(own, home.id)).find((item) => item.type === "user" && item.text === input)!;
+  const state = (await leadState(own, selected.taskId)).state;
+  if (state?.kind !== "appointed") throw new Error("Expected an active lead");
+  const { termId, generation } = state.term;
+  const receipt = await own.api<BotLeadOperationReceipt>("POST", "/api/bot-leads/appointments", {
+    operationId: "historical-route", source: { kind: "user-message", sessionId: home.id, messageId: message.id },
+    intent: "continue", taskId: selected.taskId, expectedTerm: { termId, generation }, text: input, purpose: "work",
+  });
+  await page.evaluate(([key, id]) => localStorage.setItem(key, id), [`amo.lead-operation:message:${home.id}:${message.id}`, receipt.operationId] as const);
   expect(receipt).toMatchObject({ taskId: selected.taskId, topicId: selected.topicId, action: "continue" });
   const operation = () => own.api<BotLeadOperationView>("GET", `/api/bot-leads/operations/${receipt.operationId}`);
   await expect.poll(async () => (await operation()).delivery?.stage, { timeout: 30_000 }).toBe("processed");
@@ -68,7 +60,7 @@ test("a Bot chat routes a real user message by task id across same-name topics, 
   expect(await own.api("GET", selectedCanvas)).toEqual(moved);
   await page.getByRole("button", { name: "返回原对话", exact: true }).click();
   await expect(row.getByTestId("lead-acceptance")).toContainText("路由项目乙");
-  await evidence(info, "explicit-target", { receipt, choices, delivery, layout: moved });
+  await evidence(info, "explicit-target", { receipt, delivery, layout: moved });
 });
 
 test("concurrent canvas drags preserve both formally appointed cards and merge separate moves", async ({}, info) => {

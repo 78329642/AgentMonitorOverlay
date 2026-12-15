@@ -19,7 +19,7 @@ import { BotCreation, type BotCreationEntry } from "./BotCreation.js";
 import { BotEntityDialog, type BotEntity, type BotEntityEdit } from "./BotEntityDialog.js";
 import { BOT_SORTS, BotNavMenu, type BotFilters, type BotMenuAnchor, type BotSort } from "./BotNavMenu.js";
 import { groupMembers, unreadBotHomes, useBotGroups, useBots } from "./roster.js";
-import { BOT_NAV_STATUS_LABELS, botNavStatuses, botNavTickets, botTicketSummary } from "./botNavStatus.js";
+import { BOT_NAV_STATUS_LABELS, botNavStatusDetails, botNavTickets, botTicketSummary, type ActiveBotStatus, type BotNavStatusDetail } from "./botNavStatus.js";
 
 const FOLD_KEY = "amo.bots.folded";
 const FILTER_KEY = "amo.bots.filters";
@@ -30,6 +30,32 @@ const byName = new Intl.Collator("zh-CN", { numeric: true });
 const isActive = (session: Session) => inTurn(session.status) || needsPerson(session.status);
 const compareRecent = (a: string, b: string) => b.localeCompare(a);
 const normalizeSearch = (value: string) => value.normalize("NFKC").trim().toLowerCase();
+
+const EMPTY_STATUS_DETAIL: BotNavStatusDetail = { primary: "idle", entries: [], segments: [], total: 0 };
+const ringColorVar: Record<ActiveBotStatus, string> = {
+  help: "var(--bot-ring-help)",
+  review: "var(--bot-ring-review)",
+  archivable: "var(--bot-ring-archivable)",
+  working: "var(--bot-ring-working)",
+  queued: "var(--bot-ring-queued)",
+  waiting: "var(--bot-ring-waiting)",
+};
+
+function botStatusRingBackground(segments: readonly ActiveBotStatus[], enabled: boolean, hasNewReply: boolean): string | null {
+  if (!enabled) return "paused";
+  if (!segments.length) return hasNewReply ? "var(--bot-ring-unread)" : null;
+  if (segments.length === 1) return ringColorVar[segments[0]!];
+  const gap = 8;
+  const slice = 360 / segments.length;
+  const stops: string[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    const start = i * slice;
+    const end = (i + 1) * slice - gap;
+    stops.push(`${ringColorVar[segments[i]!]} ${start}deg ${end}deg`);
+    stops.push(`transparent ${end}deg ${(i + 1) * slice}deg`);
+  }
+  return `conic-gradient(${stops.join(", ")})`;
+}
 
 const statusLabels = { ...BOT_NAV_STATUS_LABELS, unread: "有新回复" };
 type SidebarStatus = keyof typeof statusLabels;
@@ -91,14 +117,14 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
   const searchBox = useRef<HTMLInputElement>(null);
   const [detail] = useLiveResource({
     initial: EMPTY_SIDEBAR,
-    load: live && !folded ? () => call(link, "GET /api/bots/sidebar") : null,
+    load: live && (rail || !folded) ? () => call(link, "GET /api/bots/sidebar") : null,
     reloadOn: (event) => event.type === "bots.changed" || event.type === "data.purged" ||
       (event.type === "task.upserted" && !event.task.botId) ||
       (event.type === "session.upserted" && bots.some((bot) => bot.taskId && bot.taskId === event.session.taskId)) ||
       (event.type === "item.appended" && event.item.type === "agent" && event.item.streaming === false && sessions.some((session) =>
         session.id === event.item.sessionId && !!session.taskId && bots.some((bot) => bot.taskId === session.taskId))),
     reloadDelay: 250,
-  }, [link, live, folded]);
+  }, [link, live, folded, rail]);
   useEffect(() => { if (search && !folded) searchBox.current?.focus(); }, [search, folded]);
 
   const byTask = useMemo(() => {
@@ -116,14 +142,15 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
   const unseenReplies = useMemo(() => new Set(unreadBotHomes(bots, tasksById, unseenSessions(sessions, seen)).map(({ session }) => session.id)), [bots, tasksById, sessions, seen]);
   const unreadHome = (bot: StudioBot) => bot.homeSessionId && unseenReplies.has(bot.homeSessionId) ? bot.homeSessionId : null;
   const ticketsByTask = useMemo(() => botNavTickets(nav.planeJobs), [nav.planeJobs]);
-  const statuses = botNavStatuses(tasks, sessions, detail.workers, nav.decisions, nav.leadWork, nav.planeJobs, ticketsByTask);
+  const statusDetails = botNavStatusDetails(tasks, sessions, detail.workers, nav.decisions, nav.leadWork, nav.planeJobs, ticketsByTask);
   const term = normalizeSearch(query);
   const rows = bots.map((bot) => {
     const chats = bot.taskId ? byTask.get(bot.taskId) ?? [] : [];
     const home = chats.find((session) => session.id === bot.homeSessionId);
     const hasNewReply = !!unreadHome(bot);
-    const status: SidebarStatus = statuses.get(bot.id) ?? (hasNewReply ? "unread" : "idle");
-    return { bot, home, stamp: chats[0]?.updatedAt ?? "", status, hasNewReply, active: bot.enabled && status !== "idle", preview: detail.previews[bot.id] || bot.purpose };
+    const statusDetail = statusDetails.get(bot.id) ?? EMPTY_STATUS_DETAIL;
+    const status: SidebarStatus = statusDetail.primary !== "idle" ? statusDetail.primary : (hasNewReply ? "unread" : "idle");
+    return { bot, home, stamp: chats[0]?.updatedAt ?? "", status, statusDetail, hasNewReply, active: bot.enabled && status !== "idle", preview: detail.previews[bot.id] || bot.purpose };
   });
   const sorted = sort === "manual" ? navOrder(rows, order.ids, [], ({ bot }) => bot.id) : rows.sort((a, b) => {
     const names = byName.compare(a.bot.name, b.bot.name);
@@ -207,14 +234,25 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
   if (rail) return avatars.length ? <>
     <div className="nav-rail-sep" aria-hidden="true" />
     <div className="nav-rail-bots" role="group" aria-label="机器人聊天">
-      {avatars.map(({ bot, home, status, hasNewReply }) => (
-        <button type="button" key={bot.id} className="nav-rail-btn" aria-label={bot.name}
-          title={`${bot.name} · ${statusLabels[bot.enabled ? status : "paused"]}`} aria-current={nav.botId === bot.id || (!!bot.taskId && nav.taskId === bot.taskId) || undefined}
+      {avatars.map(({ bot, home, status, statusDetail, hasNewReply }) => {
+        const state: SidebarStatus = bot.enabled ? status : "paused";
+        const ringBg = botStatusRingBackground(statusDetail.segments, bot.enabled, hasNewReply);
+        const multiTip = bot.enabled && statusDetail.total > 1
+          ? statusDetail.entries.map(({ status: st, count }) => `${count} ${statusLabels[st]}`).join(" · ")
+          : statusLabels[state];
+        return <button type="button" key={bot.id} className="nav-rail-btn" aria-label={bot.name}
+          data-state={state} data-paused={!bot.enabled || undefined}
+          title={`${bot.name} · ${multiTip}${hasNewReply && state !== "unread" ? " · 有新回复" : ""}`}
+          aria-current={nav.botId === bot.id || (!!bot.taskId && nav.taskId === bot.taskId) || undefined}
           onClick={() => { markRead(`bot:${bot.id}`); openHome(bot, home); }}>
+          {ringBg && <span className="bot-status-ring" aria-hidden="true"
+            data-working={bot.enabled && statusDetail.segments.includes("working") ? "true" : undefined}
+            data-paused={!bot.enabled || undefined}
+            style={ringBg === "paused" ? undefined : { background: ringBg }} />}
           <BotAvatar name={bot.name} avatar={bot.avatar} size={24} />
           {hasNewReply && <span className="nav-rail-dot attention" aria-label="有新回复" />}
-        </button>
-      ))}
+        </button>;
+      })}
     </div>
   </> : null;
 
@@ -250,7 +288,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
             <span className="bot-nav-preview" title={members.map((bot) => bot.name).join("、")}>{members.map((bot) => bot.name).join("、") || "群组暂无成员"}</span></span>
           {unread.has(`group:${group.id}`) && <span className="bot-unread-dot" role="img" aria-label="未读" />}
         </button>)}
-        {shown.map(({ bot, home, preview, stamp, status, hasNewReply }) => {
+        {shown.map(({ bot, home, preview, stamp, status, statusDetail, hasNewReply }) => {
           const tickets = bot.taskId ? ticketsByTask.get(bot.taskId) ?? [] : [];
           const summary = botTicketSummary(tickets);
           const listId = `bot-nav-tickets-${bot.id}`;
@@ -265,7 +303,11 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
           const statusId = `bot-nav-status-${bot.id}`;
           const label = statusLabels[bot.enabled ? status : "paused"];
           const timestamp = stamp ? relativeTime(stamp) : "";
-          const tooltip = [bot.name, label, bot.enabled && status === "archivable" && "可以归档工单专题", timestamp, manual && "拖动或 Alt + ↑ / ↓ 调整顺序"].filter(Boolean).join(" · ");
+          const multiTip = bot.enabled && statusDetail.total > 1
+            ? statusDetail.entries.map(({ status: st, count }) => `${count} ${statusLabels[st]}`).join(" · ")
+            : label;
+          const ringBg = botStatusRingBackground(statusDetail.segments, bot.enabled, hasNewReply);
+          const tooltip = [bot.name, multiTip, bot.enabled && status === "archivable" && "可以归档工单专题", timestamp, manual && "拖动或 Alt + ↑ / ↓ 调整顺序"].filter(Boolean).join(" · ");
           return <div className="bot-nav-item" key={bot.id} data-bot-id={bot.id} data-paused={!bot.enabled || undefined} data-tickets={!!summary || undefined}
             data-drop={dragTarget?.id === bot.id ? dragTarget.after ? "after" : "before" : undefined}>
             <button type="button" className="nav-row bot-nav-profile" aria-label={bot.name} aria-describedby={statusId} aria-current={selected || undefined} draggable={manual}
@@ -299,7 +341,10 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
                 const next = shown[shown.findIndex((entry) => entry.bot.id === bot.id) + (after ? 1 : -1)]?.bot.id;
                 if (next) move(bot.id, next, after);
               }}>
-              <BotAvatar name={bot.name} avatar={bot.avatar} size={28} />
+              <span className="bot-avatar-ring-wrap">
+                {ringBg && ringBg !== "paused" && <span className="bot-avatar-ring" aria-hidden="true" style={{ background: ringBg }} />}
+                <BotAvatar name={bot.name} avatar={bot.avatar} size={28} />
+              </span>
               <span className="bot-nav-copy">
                 <span className="bot-nav-title"><strong>{bot.name}</strong>
                   {(unread.has(`bot:${bot.id}`) || (hasNewReply && (!bot.enabled || status !== "unread"))) && <span className="bot-unread-dot" role="img" aria-label="未读" />}
@@ -307,9 +352,15 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
                     {bot.enabled && <svg viewBox="0 0 16 16" aria-hidden="true"><path d={statusPaths[status]} /></svg>}{label}
                   </span>
                 </span>
-                {bot.enabled && !summary && <span className="bot-nav-secondary"><span className="bot-nav-preview" title={preview}>{preview}</span>
-                  {stamp && <time dateTime={stamp}>{timestamp}</time>}
-                </span>}
+                {bot.enabled && !summary && (statusDetail.total > 1
+                  ? <span className="bot-nav-multi-status" aria-label={multiTip}>
+                      {statusDetail.entries.map(({ status: st, count }) => <span key={st} className="bot-nav-chip" data-state={st}>
+                        <i aria-hidden="true" />{count} {statusLabels[st]}
+                      </span>)}
+                    </span>
+                  : <span className="bot-nav-secondary"><span className="bot-nav-preview" title={preview}>{preview}</span>
+                      {stamp && <time dateTime={stamp}>{timestamp}</time>}
+                    </span>)}
               </span>
             </button>
             {summary && <button type="button" className="bot-nav-ticket-summary" aria-label={`${bot.name} · ${summary}`} aria-controls={listId} aria-expanded={expanded}

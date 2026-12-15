@@ -1,10 +1,12 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { isCommon, planeTicketChatJobId, supportsBotMemory, type BotRequest, type BotSidebarData, type Session, type StudioBot } from "@amo-studio/protocol";
 import { IconAgent, IconChevronDown, IconClock, IconCopy, IconPause, IconPlan, IconPlus, IconSearch, IconSparkle, IconWorktree } from "../chat/icons.js";
 import { useDuty } from "../duty/duty.js";
 import { call, copyText } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
+import { useSessionItems } from "../host/useSessionItems.js";
+import { openReview } from "../gitreview/open.js";
 import { ActionMenu } from "../lib/ActionMenu.js";
 import { Modal } from "../lib/Modal.js";
 import { needsPerson, relativeTime } from "../lib/status.js";
@@ -15,6 +17,8 @@ import type { View, ViewContext } from "../shell/views.js";
 import { ArchiveIcon } from "../task/Archived.js";
 import { PlaneBotJobs } from "../teamtasks/PlaneBotJobs.js";
 import { BotAvatar } from "./BotAvatar.js";
+import { BotChangesView, useBotReviewSeen, useGitWorkspaces } from "./BotChangesView.js";
+import { buildBotReviewSummary, markBotReviewSeen } from "./botReviewChanges.js";
 import { BotHeldCards } from "./BotHeldCards.js";
 import { BotItemList, useBotItems } from "./BotItems.js";
 import { BotLessonSection } from "./BotLessons.js";
@@ -26,19 +30,21 @@ import type { LeadCanvasOpen } from "./LeadAppointment.js";
 import { botChatName, useBots } from "./roster.js";
 import "./BotWorkspace.css";
 
-type Panel = "home" | "tickets" | "connectors" | "chats" | "files";
+type Panel = "home" | "tickets" | "connectors" | "chats" | "files" | "changes";
 const TABS: readonly { id: Panel; label: string }[] = [
-  { id: "home", label: "主页" }, { id: "tickets", label: "工单" }, { id: "connectors", label: "连接器" }, { id: "chats", label: "聊天" }, { id: "files", label: "文件" },
+  { id: "home", label: "主页" }, { id: "tickets", label: "工单" }, { id: "connectors", label: "连接器" }, { id: "chats", label: "聊天" }, { id: "files", label: "文件" }, { id: "changes", label: "改动" },
 ];
 const EMPTY_REQUESTS: readonly BotRequest[] = [];
 
-function PanelIcon({ name }: { name: Panel | "settings" | "panel" | "share" }) {
+function PanelIcon({ name }: { name: Panel | "settings" | "panel" | "share" | "git" }) {
   const paths = {
     home: "M2.5 7 8 2.5 13.5 7v6.5H9.8V9H6.2v4.5H2.5z",
     tickets: "M3 3h10v10H3zM5.5 6h5M5.5 8h5M5.5 10h3",
     connectors: "M5.5 2.5V6m5-3.5V6M4 6h8v1.5a4 4 0 0 1-8 0zm4 5.5v2",
     chats: "M2.5 3.5h9v6h-6l-3 2zm10.5 2v5.8h-2v2l-3-2",
     files: "M5.5 3.5h4l3 3V14h-7zm4 0v3h3m-5-5h-4v9",
+    changes: "M4 2.5h5.5L13 6v7.5H4zM9.5 2.5V6H13M6.5 9.5h3M8 8v3",
+    git: "M4.5 5.5v5M11.5 5.5c0 3-7 2-7 5M3 4a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M10 4a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M3 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0",
     settings: "M6.5 2.3h3l.4 1.6 1 .6 1.6-.5 1.5 2.6-1.2 1.1v1.1l1.2 1.1-1.5 2.6-1.6-.5-1 .6-.4 1.6h-3l-.4-1.6-1-.6-1.6.5L2 9.9l1.2-1.1V7.7L2 6.6 3.5 4l1.6.5 1-.6zM8 6.4A1.85 1.85 0 1 1 8 10.1 1.85 1.85 0 0 1 8 6.4z",
     panel: "M2 3h12v10H2zm8 0v10m0-6H2",
     share: "M5.2 7.3 10 4.7M5.2 8.7l4.8 2.6M5.2 8a1.7 1.7 0 1 1-3.4 0 1.7 1.7 0 0 1 3.4 0zm8-4.2a1.7 1.7 0 1 1-3.4 0 1.7 1.7 0 0 1 3.4 0zm0 8.4a1.7 1.7 0 1 1-3.4 0 1.7 1.7 0 0 1 3.4 0z",
@@ -69,6 +75,39 @@ export function BotWorkspace({ bot, context, selectedSession, onCanvas, children
   const chats = sessions.filter((session) => session.taskId === bot.taskId && !!bot.taskId && session.kind === "main" && !session.parentId)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const home = chats.find((session) => bot.homeSessionId === session.id);
+  const activeSession = (selectedSession ? chats.find((session) => session.id === selectedSession) : null) ?? home ?? null;
+  const { items: activeSessionItems } = useSessionItems(link, activeSession?.id ?? null);
+  const lastSeenTurn = useBotReviewSeen(activeSession?.id);
+  const reviewSummary = useMemo(
+    () =>
+      buildBotReviewSummary(activeSessionItems, workspaces, {
+        sessionWorkspaceId: activeSession?.workspaceId,
+        botWorkspaceId: bot.workspaceId,
+        lastReviewedTurnId: lastSeenTurn,
+      }),
+    [activeSessionItems, workspaces, activeSession?.workspaceId, bot.workspaceId, lastSeenTurn],
+  );
+  const gitWorkspaces = useGitWorkspaces(link, reviewSummary.candidateWorkspaces);
+  const canQuickGit = !!activeSession && (!!activeSession.cwd || gitWorkspaces.length > 0);
+  function openChangesPanel() {
+    setTab("changes");
+    setSettings(undefined);
+    expand(true);
+  }
+  function handleRailGit() {
+    if (!activeSession) return;
+    if (activeSession.cwd && activeSession.workspaceId) {
+      if (reviewSummary.latestTurn) markBotReviewSeen(activeSession.id, reviewSummary.latestTurn.turnItemId);
+      openReview({ workspaceId: activeSession.workspaceId, sessionId: activeSession.id, worktreeSessionId: activeSession.id });
+      return;
+    }
+    if (gitWorkspaces.length === 1) {
+      if (reviewSummary.latestTurn) markBotReviewSeen(activeSession.id, reviewSummary.latestTurn.turnItemId);
+      openReview({ workspaceId: gitWorkspaces[0]!.id, sessionId: activeSession.id });
+      return;
+    }
+    openChangesPanel();
+  }
   const workspace = bot.workspaceId ? workspaces.find((item) => item.id === bot.workspaceId) : workspaces.find(isCommon);
   const schedules = duty?.items.filter((item) => item.action.kind === "bot" && item.action.botId === bot.id) ?? [];
   const inspection = schedules.find((entry) => entry.action.kind === "bot" && entry.action.job !== "memory");
@@ -113,64 +152,140 @@ export function BotWorkspace({ bot, context, selectedSession, onCanvas, children
   return <div className="bot-workspace" data-expanded={expanded} data-testid="bot-workspace">
     <div className="bot-workspace-conversation">{children}</div>
     {!expanded && <div className="bot-workspace-rail">
-      <button type="button" ref={collapsed} className="bot-workspace-icon" aria-label="展开 Bot 侧栏" aria-expanded={false} onClick={() => { expand(true); requestAnimationFrame(() => heading.current?.focus()); }}><PanelIcon name="panel" /></button>
+      <button type="button" ref={collapsed} className="bot-workspace-icon" aria-label="展开 Bot 侧栏" aria-expanded={false} title="展开 Bot 侧栏" onClick={() => { expand(true); requestAnimationFrame(() => heading.current?.focus()); }}><PanelIcon name="panel" /></button>
+      {(reviewSummary.all.fileCount > 0 || canQuickGit) && (
+        <button
+          type="button"
+          className="bot-workspace-icon bot-workspace-rail-btn"
+          aria-label="机器人改动"
+          title={reviewSummary.latest.fileCount > 0 ? `机器人改动（最近一轮 ${reviewSummary.latest.fileCount} 个文件）` : "查看机器人改动"}
+          onClick={openChangesPanel}
+          data-testid="bot-rail-changes"
+        >
+          <PanelIcon name="changes" />
+          {reviewSummary.latest.fileCount > 0 && <span className="bot-workspace-rail-badge">{reviewSummary.latest.fileCount > 99 ? "99+" : reviewSummary.latest.fileCount}</span>}
+        </button>
+      )}
+      {canQuickGit && (
+        <button
+          type="button"
+          className="bot-workspace-icon"
+          aria-label="Git Review"
+          title={gitWorkspaces.length === 1 ? `Git Review（${gitWorkspaces[0]!.name}）` : "Git Review"}
+          onClick={handleRailGit}
+          data-testid="bot-rail-git"
+        >
+          <PanelIcon name="git" />
+        </button>
+      )}
     </div>}
     {expanded && <aside className="bot-workspace-panel" id={id} aria-label={`${bot.name} 的 Bot 侧栏`}>
       <nav className="bot-workspace-tabs" aria-label="Bot 页面">
         {TABS.filter(({ id }) => id !== "tickets" || teamTasksEnabled).map(({ id, label }) => <button type="button" key={id} aria-current={tab === id ? "page" : undefined}
-          onClick={() => { setTab(id); setSettings(undefined); }}><PanelIcon name={id} /><span>{label}</span></button>)}
+          data-testid={`bot-tab-${id}`}
+          onClick={() => { setTab(id); setSettings(undefined); }}><PanelIcon name={id} /><span>{label}</span>{id === "changes" && reviewSummary.hasUnreviewed && <span className="bot-workspace-tab-dot" aria-hidden="true" />}</button>)}
         <button className="bot-workspace-icon" ref={heading} type="button" aria-label="收起 Bot 侧栏" aria-controls={id} aria-expanded onClick={() => { expand(false); requestAnimationFrame(() => collapsed.current?.focus()); }}><PanelIcon name="panel" /></button>
       </nav>
       <div className="bot-workspace-page" data-page={settings ? "settings" : tab}>
         {tab === "home" && (settings
           ? <BotWorkspaceSettings bot={bot} link={link} state={state} initialSection={settings} onBack={() => setSettings(undefined)} onDeleted={() => setView({ kind: "bots" })}
             onOpenChat={openSession} onOpenConnectors={() => { setSettings(undefined); setTab("connectors"); }} onShare={() => setSharing(true)} />
-          : <div className="bot-workspace-home">
-            <BotWorkspaceIdentity bot={bot} online={online} onSettings={() => showSettings()} onShare={() => setSharing(true)} link={link} />
-            <section className="bot-workspace-activity" aria-label="Bot 事项">
-              {items && !(items.length || pending.length || requests.length || workers.length) && <div className="bot-workspace-empty">
-                <IconPlan /><strong>还没有事项</strong><p>当 {bot.name} 为你接手任务时，可以在这里查看进度和待处理项。</p>
-              </div>}
-              <BotItemList link={link} bot={bot} items={items ?? []} reload={reloadItems} onOpenChat={(sessionId) => {
-                const chat = chats.find((session) => session.id === sessionId);
-                if (chat) openSession(chat);
-                else showToast({ text: "这个聊天已经不在了。", error: true });
-              }} />
-              {pending.map((chat) => <button key={chat.id} type="button" className="bot-workspace-line" onClick={() => openSession(chat)}>
-                <IconPlan /><span>{botChatName(chat, bot.homeSessionId)}</span><small>待你处理</small>
-              </button>)}
-              {workers.map((worker) => <button key={worker.id} type="button" className="bot-workspace-line" onClick={() => openTask(worker.id)}>
-                <IconWorktree /><span>{worker.title}</span><small>工作者</small>
-              </button>)}
-              {!!requests.length && <details className="bot-workspace-section" open={historyOpen} onToggle={(event) => setHistoryOpen(event.currentTarget.open)}>
-                <summary><IconChevronDown />请求记录 <span>{requests.length}</span></summary>
-                {historyOpen && <BotRequestList rows={requests} bots={bots} onOpen={openTask} leadDirectory={directory} onChanged={reloadRequests} />}
-              </details>}
-            </section>
+          : <div className="bot-workspace-home bot-bento-grid">
+            <div className="bot-bento-tile span-2 hero">
+              <BotWorkspaceIdentity bot={bot} online={online} memoryOn={memorySupported && !!memory?.enabled} onSettings={() => showSettings()} onShare={() => setSharing(true)} link={link} />
+            </div>
+
+            {!!((items && items.length) || pending.length || workers.length || (items && !requests.length)) && (
+              <section className="bot-bento-tile span-2 bot-workspace-activity" aria-label="Bot 事项">
+                {items && !(items.length || pending.length || requests.length || workers.length) && <div className="bot-workspace-empty">
+                  <IconPlan /><strong>还没有事项</strong><p>当 {bot.name} 为你接手任务时，可以在这里查看进度和待处理项。</p>
+                </div>}
+                <BotItemList link={link} bot={bot} items={items ?? []} reload={reloadItems} onOpenChat={(sessionId) => {
+                  const chat = chats.find((session) => session.id === sessionId);
+                  if (chat) openSession(chat);
+                  else showToast({ text: "这个聊天已经不在了。", error: true });
+                }} />
+                {pending.map((chat) => <button key={chat.id} type="button" className="bot-workspace-line" onClick={() => openSession(chat)}>
+                  <IconPlan /><span>{botChatName(chat, bot.homeSessionId)}</span><small>待你处理</small>
+                </button>)}
+                {workers.map((worker) => <button key={worker.id} type="button" className="bot-workspace-line" onClick={() => openTask(worker.id)}>
+                  <IconWorktree /><span>{worker.title}</span><small>工作者</small>
+                </button>)}
+              </section>
+            )}
+
+            <button type="button" className="bot-bento-tile clickable" aria-expanded={historyOpen} onClick={() => requests.length && setHistoryOpen((open) => !open)}>
+              <div className="bot-bento-kicker">
+                <span>请求记录</span>
+                {!!requests.length && <span className="bot-bento-pill is-indigo">{historyOpen ? "收起" : "查看"}</span>}
+              </div>
+              <div className="bot-bento-metric">{requests.length}</div>
+              <div className="bot-bento-sub">{requests.length ? "点击展开历史请求" : "暂无请求记录"}</div>
+            </button>
+
+            <button type="button" className="bot-bento-tile clickable" onClick={() => showSettings("automation")}>
+              <div className="bot-bento-kicker">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><IconClock />自动化</span>
+                <span className={`bot-bento-pill${inspection?.enabled || memory?.enabled ? " is-online" : ""}`}>
+                  {inspection?.enabled || memory?.enabled ? "已开启" : "未启用"}
+                </span>
+              </div>
+              <div className="bot-bento-sub" style={{ color: "var(--text)", fontWeight: 600 }}>
+                巡视：{inspection?.enabled ? scheduleText(inspection.schedule) : "未启用"}
+              </div>
+              <div className="bot-bento-sub">
+                记忆：{!memorySupported ? "当前渠道不可用" : memory?.enabled ? scheduleText(memory.schedule) : "未启用"}
+              </div>
+            </button>
+
+            {historyOpen && !!requests.length && (
+              <div className="bot-bento-tile span-2">
+                <div className="bot-bento-kicker"><span>请求记录</span><span>{requests.length} 条</span></div>
+                <BotRequestList rows={requests} bots={bots} onOpen={openTask} leadDirectory={directory} onChanged={reloadRequests} />
+              </div>
+            )}
+
             <BotHeldCards link={link} bot={bot} tasks={tasks} workspaces={workspaces} onOpen={openTask} />
             <BotLessonSection link={link} bot={bot} workspaces={workspaces} />
-            <details className="bot-workspace-section" open>
-              <summary><IconChevronDown />自动化</summary>
-              <button className="bot-workspace-line" type="button" onClick={() => showSettings("automation")}>
-                <IconClock /><span>巡视</span><small>{inspection?.enabled ? scheduleText(inspection.schedule) : "未启用"}</small>
-              </button>
-              <button className="bot-workspace-line" type="button" onClick={() => showSettings("automation")}><IconPlan /><span>整理记忆</span><small>{!memorySupported ? "当前渠道不可用" : memory?.enabled ? scheduleText(memory.schedule) : "未启用"}</small></button>
-            </details>
-            <BotSuggestionSection link={link} bot={bot} onAdopt={newChat}>
-              <button type="button" className="bot-workspace-line" disabled={!bot.enabled} onClick={() => newChat("介绍你能帮我做哪些事，以及开始前需要我提供什么。")}><IconSparkle /><span>了解 {bot.name} 能帮你做什么</span></button>
-              {workspace && !isCommon(workspace) && <button type="button" className="bot-workspace-line" disabled={!bot.enabled}
-                onClick={() => newChat(`请检查「${workspace.name}」最近的改动，列出需要我关注的问题。`)}><IconSearch /><span>检查「{workspace.name}」最近的改动</span></button>}
-            </BotSuggestionSection>
+
+            <div className="bot-bento-tile span-2">
+              <BotSuggestionSection link={link} bot={bot} onAdopt={newChat}>
+                <button type="button" className="bot-workspace-line" disabled={!bot.enabled} onClick={() => newChat("介绍你能帮我做哪些事，以及开始前需要我提供什么。")}><IconSparkle /><span>了解 {bot.name} 能帮你做什么</span></button>
+                {workspace && !isCommon(workspace) && <button type="button" className="bot-workspace-line" disabled={!bot.enabled}
+                  onClick={() => newChat(`请检查「${workspace.name}」最近的改动，列出需要我关注的问题。`)}><IconSearch /><span>检查「{workspace.name}」最近的改动</span></button>}
+              </BotSuggestionSection>
+            </div>
           </div>)}
         {tab === "tickets" && teamTasksEnabled && <div className="bot-workspace-tickets"><PlaneBotJobs link={link} botId={bot.id} onOpen={openTask} showEmpty /></div>}
-        {tab === "connectors" && <div className="bot-workspace-connectors">
-          <button type="button" className="btn-ghost small" onClick={() => openGorillaSettings({ section: "chat", botId: bot.id })}>猩球办公设置</button>
+        {tab === "connectors" && <div className="bot-workspace-connectors bot-bento-grid">
+          <div className="bot-bento-tile span-2 hero">
+            <div className="bot-bento-kicker">
+              <span>团队协作连接器</span>
+              <span className="bot-bento-pill is-indigo">猩球办公</span>
+            </div>
+            <div style={{ fontSize: "13px", fontWeight: 650 }}>猩球办公看板与聊天机器人</div>
+            <div className="bot-bento-sub" style={{ whiteSpace: "normal" }}>统一管理团队看板接单范围、聊天机器人配对与消息同步。</div>
+            <div>
+              <button type="button" className="btn-primary small" onClick={() => openGorillaSettings({ section: "chat", botId: bot.id })}>猩球办公设置</button>
+            </div>
+          </div>
+          <div className="bot-bento-tile">
+            <div className="bot-bento-kicker"><span>默认项目</span></div>
+            <div style={{ fontSize: "12.5px", fontWeight: 600 }}>{workspace && !isCommon(workspace) ? workspace.name : "未固定"}</div>
+            <div className="bot-bento-sub">{workspace && !isCommon(workspace) ? "接单默认提示项目" : "按工单范围匹配"}</div>
+          </div>
+          <div className="bot-bento-tile">
+            <div className="bot-bento-kicker"><span>当前状态</span></div>
+            <div style={{ fontSize: "12.5px", fontWeight: 600 }}>{bot.enabled ? "可接收请求" : "已暂停"}</div>
+            <div className="bot-bento-sub">{online === false ? "Host 未连接" : "本机在线"}</div>
+          </div>
         </div>}
         {tab === "chats" && <BotWorkspaceChats bot={bot} chats={chats} previews={sidebar.chatPreviews} requests={requests} workers={workers} selected={selectedSession}
           link={link} actionsDisabled={online === false || tasks.some((task) => task.id === bot.taskId && !!task.archivedAt)}
           newDisabled={!bot.enabled || online === false} onHome={openHome} onOpen={openSession}
           onWorker={(taskId) => openTask(taskId, sessions.find((session) => session.taskId === taskId && session.kind === "main" && !session.parentId)?.id)} onNew={() => newChat()} />}
         {tab === "files" && <BotWorkspaceFiles link={link} bot={bot} />}
+        {tab === "changes" && <BotChangesView link={link} session={activeSession} summary={reviewSummary} workspaces={workspaces} variant="panel" />}
       </div>
     </aside>}
     {sharing && <Modal portal label="分享 Bot" className="bot-dialog" backdropClassName="bot-backdrop" onClose={() => setSharing(false)}>
@@ -188,8 +303,8 @@ function toastError(error: unknown) {
   showToast({ text: error instanceof Error ? error.message : String(error), error: true });
 }
 
-function BotWorkspaceIdentity({ bot, online, onSettings, onShare, link }: {
-  bot: StudioBot; online?: boolean; onSettings(): void; onShare(): void; link: ViewContext["link"];
+function BotWorkspaceIdentity({ bot, online, memoryOn, onSettings, onShare, link }: {
+  bot: StudioBot; online?: boolean; memoryOn?: boolean; onSettings(): void; onShare(): void; link: ViewContext["link"];
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number }>();
@@ -206,7 +321,16 @@ function BotWorkspaceIdentity({ bot, online, onSettings, onShare, link }: {
   }
   return <header className="bot-workspace-identity">
     <BotAvatar name={bot.name} avatar={bot.avatar} size={36} />
-    <div><h2>{bot.name}{!bot.enabled && <small>已暂停</small>}</h2><p title={bot.purpose}>{bot.purpose}</p></div>
+    <div>
+      <h2>{bot.name}{!bot.enabled && <small>已暂停</small>}</h2>
+      <p title={bot.purpose}>{bot.purpose}</p>
+      <div className="bot-workspace-identity-status">
+        <span className={`bot-bento-pill${bot.enabled && online !== false ? " is-online" : ""}`}>
+          {bot.enabled && online !== false && <span className="bot-bento-pulse" aria-hidden="true" />}
+          {!bot.enabled ? "已暂停" : online === false ? "离线" : memoryOn ? "待命中 · 记忆已开启" : "待命中"}
+        </span>
+      </div>
+    </div>
     <button type="button" className="bot-workspace-icon" title="Bot 设置" aria-label="Bot 设置" onClick={onSettings}><PanelIcon name="settings" /></button>
     <button type="button" className="bot-workspace-icon bot-workspace-more" ref={trigger} aria-label="Bot 更多操作" aria-haspopup="menu" aria-expanded={!!at} onClick={(event) => {
       const bounds = event.currentTarget.getBoundingClientRect();
@@ -275,21 +399,25 @@ function BotWorkspaceChats({ bot, chats, previews, requests, workers, selected, 
   const archived = chatRows.filter((chat) => chat.archivedAt);
   const workerRows = workers.filter((task) => matches(task.title, task.description ?? ""));
   const menuChat = menu && chatRows.find((chat) => chat.id === menu.id);
-  return <section className="bot-workspace-chats" aria-label="Bot 聊天列表">
-    <div className="bot-workspace-chat-tools">
-      <label className="bot-search-box"><IconSearch /><input type="search" aria-label="搜索聊天和工作者" placeholder="搜索聊天和工作者" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <button className="btn-ghost small" type="button" disabled={newDisabled} onClick={onNew}><IconPlus />新建聊天</button>
-    </div>
-    <div className="bot-workspace-chat-rows">
+  return <section className="bot-workspace-chats bot-bento-grid" aria-label="Bot 聊天列表">
+    <div className="bot-bento-tile span-2">
+      <div className="bot-workspace-chat-tools">
+        <label className="bot-search-box"><IconSearch /><input type="search" aria-label="搜索聊天和工作者" placeholder="搜索聊天和工作者" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <button className="btn-primary small" type="button" disabled={newDisabled} onClick={onNew}><IconPlus />新建聊天</button>
+      </div>
       {showHome && row("主聊天", <PanelIcon name="home" />, onHome, !!home && selected === home.id, home?.updatedAt)}
-      {chatRows.filter((chat) => !chat.archivedAt).map(chatRow)}
-      {workerRows.map((task) => <div key={task.id}>{row(task.title, <IconWorktree />, () => onWorker(task.id), false, task.updatedAt)}</div>)}
-      {!showHome && !chatRows.length && !workerRows.length && <p className="settings-hint">没有匹配的聊天或工作者。</p>}
     </div>
-    {!!archived.length && <details className="bot-workspace-section" open={term ? true : undefined}>
-      <summary><IconChevronDown />已归档</summary>
-      <div className="bot-workspace-chat-rows">{archived.map(chatRow)}</div>
-    </details>}
+    <div className="bot-bento-tile span-2">
+      <div className="bot-workspace-chat-rows">
+        {chatRows.filter((chat) => !chat.archivedAt).map(chatRow)}
+        {workerRows.map((task) => <div key={task.id}>{row(task.title, <IconWorktree />, () => onWorker(task.id), false, task.updatedAt)}</div>)}
+        {!showHome && !chatRows.length && !workerRows.length && <p className="settings-hint">没有匹配的聊天或工作者。</p>}
+      </div>
+      {!!archived.length && <details className="bot-workspace-section" open={term ? true : undefined}>
+        <summary><IconChevronDown />已归档 <span>{archived.length}</span></summary>
+        <div className="bot-workspace-chat-rows">{archived.map(chatRow)}</div>
+      </details>}
+    </div>
     {menu && menuChat && createPortal(<ActionMenu label="聊天操作" at={menu} trigger={menu.trigger} onClose={closeMenu} focus groups={[[{
       label: menuChat.archivedAt ? "恢复" : "归档", icon: <ArchiveIcon />, disabled: actionsDisabled || changing,
       run: () => void changeArchive(menuChat),

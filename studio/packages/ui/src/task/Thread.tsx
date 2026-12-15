@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type SetStateAction } from "react";
 import { readComposerDraft, writeSessionDraft } from "./sessionDraft.js";
-import { splitAnnotationRefs, splitHandoffContext, splitRoleUpdate, type Annotation, type ApprovalDecision, type BotDestination, type DecisionRequest, type ModelProfile, type Session, type SessionItem, type SessionPreset, type SlashCommand, type SubsessionNote, type SubsessionSetup, type Task, type Workspace } from "@amo-studio/protocol";
+import { splitAnnotationRefs, splitHandoffContext, splitRoleUpdate, type Annotation, type ApprovalDecision, type DecisionRequest, type ModelProfile, type Session, type SessionItem, type SessionPreset, type SlashCommand, type SubsessionNote, type SubsessionSetup, type Task, type Workspace } from "@amo-studio/protocol";
 import { call, copyText, HostApiError, type HostLink } from "../host/client.js";
 import { SessionOptionsBar } from "../chat/SessionOptionsBar.js";
 import { SessionGoalBar, useSessionGoal } from "../chat/SessionGoal.js";
@@ -26,7 +26,8 @@ import { AttachmentInput } from "../attach/AttachmentInput.js";
 import type { ResourceInputHandle } from "../attach/ResourceInput.js";
 import { resourceMessage } from "../attach/inlineResources.js";
 import { splitFileRefItems } from "../attach/refs.js";
-import { mentionSpans, splitMentionRefs } from "../attach/mentions.js";
+import { splitMentionRefs } from "../attach/mentions.js";
+import { sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
 import { AttachLink } from "../attach/MessageAttachments.js";
 import { MentionList, useComposerMentions } from "../attach/useMentions.js";
 import { FileSelector } from "../attach/FileSelector.js";
@@ -95,6 +96,7 @@ interface ThreadProps {
   botBlock?: string;
   emptyBot?: StudioBot;
   botChat?: boolean;
+  reviewCapsule?: ReactNode;
   composerNotice?: ReactNode;
   session: Session | null;
   /** The task was filed with this sentence (放进待办): shown while it has no session; its first session starts with it. */
@@ -150,7 +152,7 @@ interface ThreadProps {
 
 
 /** Conversation of one session plus its composer. */
-export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = false, composerNotice, presets, session, firstMessage, profile, profiles = [], subsessionNotes = [], tasks = [], sessions = [], projects, items, annotations, annotationRefs, model, busy, onApprove, onJump, onSend, onInterrupt, onDelivery, onSaveAnnotation, onEditAnnotation, onDeleteAnnotation, onBookmark, initialScroll, atPassage = false, onError, decisions = [], remote, leadDirectory, leadReadOnly, lockPermission, messageAction, turnAction, localTicketBot }: ThreadProps) {
+export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = false, reviewCapsule, composerNotice, presets, session, firstMessage, profile, profiles = [], subsessionNotes = [], tasks = [], sessions = [], projects, items, annotations, annotationRefs, model, busy, onApprove, onJump, onSend, onInterrupt, onDelivery, onSaveAnnotation, onEditAnnotation, onDeleteAnnotation, onBookmark, initialScroll, atPassage = false, onError, decisions = [], remote, leadDirectory, leadReadOnly, lockPermission, messageAction, turnAction, localTicketBot }: ThreadProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
@@ -231,11 +233,7 @@ export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = 
   };
   const botSend = useRef<{ key: string; id: string } | undefined>(undefined);
   const [sendingBot, setSendingBot] = useState(false);
-  const [botDestinations, setBotDestinations] = useState<Record<string, string>>({});
-  const [botMenu, setBotMenu] = useState<{ id: string; x: number; y: number } | null>(null);
-  const [delegateBot, setDelegateBot] = useState(true);
   const canDelegateBot = session?.kind === "main" && !bots.some((bot) => bot.taskId && bot.taskId === session.taskId);
-  const [botChats, setBotChats] = useState<Session[]>([]);
   const mentions = useComposerMentions({
     link,
     text: draft,
@@ -252,23 +250,7 @@ export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = 
     commit: !composer.goal,
     ...(projects ? { projects } : {}),
   });
-  const pickedBots = mentions.bots(draft);
-  const pickedIds = new Set(pickedBots.map((bot) => bot.id));
-  const selectedBots = availableBots.filter((bot) => pickedIds.has(bot.id));
-  const selectedBot = selectedBots.find((bot) => bot.id === botMenu?.id);
-  const selectedBotId = selectedBot?.id;
-  useEffect(() => {
-    setBotMenu(null);
-    setBotDestinations({});
-    setDelegateBot(true);
-  }, [sessionId, pickedBots.length === 0]);
-  useEffect(() => {
-    setBotChats([]);
-    if (!selectedBotId) return;
-    let current = true;
-    void call(link, "GET /api/bots/:id/chats", { id: selectedBotId }).then((rows) => { if (current) setBotChats(rows.filter((chat) => !chat.archivedAt)); }).catch(() => {});
-    return () => { current = false; };
-  }, [link, selectedBotId, sessionId]);
+  const botTargets = useBotRecipients(link, availableBots, mentions.bots(draft), sendingBot, { sessionId, canDelegate: canDelegateBot });
   // `/` opens commands and skills; `$` completes skill mentions at the caret.
   const ticketActions = localTicketBot && !botBlock && session?.writer === "workbench" ? [{ name: "开工单", description: "创建本地工单", select: () => openTicket({}, /^\s*\/开?工?单?\s*$/u.test(draft) ? draft : undefined) }, ...mentions.actions] : mentions.actions;
   const goal = useSessionGoal(link, session);
@@ -606,21 +588,15 @@ export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = 
     }
     const converted = canOpenTicket && !isRevising ? ticketDraftText(text) : null;
     if (converted) { openTicket({ text: converted }, draft); return; }
-    const bots = mentions.bots(text);
-    if (bots.length && sessionId && !remote) {
+    const { recipients, delegated } = botTargets;
+    if (recipients.length && sessionId && !remote) {
       if (sendingBot) return;
       if (!attach.empty || mentions.setups(text).length) {
         onError?.("Bot 提及目前只支持文字，请将附件或子会话设置另发。");
         return;
       }
-      const request = mentionSpans(text, bots.map((bot) => bot.name)).filter((p) => !p.mention).map((p) => p.text).join("").trim();
+      const request = botTargets.requestText(text);
       if (!request) { onError?.("请输入要交给 Bot 的事。"); return; }
-      const recipients = bots.map((bot) => {
-        const target = botDestinations[bot.id] ?? "home";
-        const destination: BotDestination = target === "home" || target === "new" ? target : { sessionId: target };
-        return { botId: bot.id, destination };
-      });
-      const delegated = canDelegateBot && delegateBot;
       const key = JSON.stringify([sessionId, text, recipients, delegated]);
       if (botSend.current?.key !== key) botSend.current = { key, id: crypto.randomUUID() };
       setSendingBot(true);
@@ -628,11 +604,7 @@ export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = 
         const id = botSend.current.id;
         if (delegated && recipients.length > 1) await call(link, "POST /api/bot-mentions", {}, { id, sourceSessionId: sessionId, text, recipients });
         else if (delegated) await call(link, "POST /api/bots/:id/mentions", { id: recipients[0]!.botId }, { id, sourceSessionId: sessionId, text, destination: recipients[0]!.destination });
-        else {
-          for (const [i, target] of recipients.entries()) {
-            await call(link, "POST /api/bots/:id/requests", { id: target.botId }, { id: `${id}-${i}`, sourceSessionId: sessionId, text: recipients.length > 1 ? text : request, destination: target.destination });
-          }
-        }
+        else await sendBotRequests(link, id, recipients, recipients.length > 1 ? text : request, sessionId);
         botSend.current = undefined;
         setDraft((current) => current.trim() === text ? "" : current);
         botRequests.refresh();
@@ -745,7 +717,10 @@ ${d}` : restored));
     <>
       <div className="thread-wrap" data-dragging={dragging || undefined} {...dropTarget}>
         <SessionDecisions decisions={decisions} openId={!readOnly && !nativeQuestionOpen ? decision?.id ?? null : null} onOpen={readOnly ? undefined : openDecision} />
-        <ReplyNav scroller={scroller} itemCount={items.length} />
+        <div className="thread-reply-tools">
+          {reviewCapsule}
+          <ReplyNav scroller={scroller} itemCount={items.length} />
+        </div>
         {/* Ctrl+F finds in the conversation on the page (folded steps are not searched). */}
         <FindBar active={!!session} container={scroller} within=".thread-inner" />
         <div
@@ -989,14 +964,7 @@ ${d}` : restored));
             </div> : goal.draft.note && <div className="goal-inline-error form-error" role="alert" data-testid="goal-error">{goal.draft.note}</div>)}
             {annotationRefs && annotationRefs.list.length > 0 && !isRevising && <AnnotationRefChips refs={annotationRefs} annotations={annotations} />}
             <div className="chat-input">
-              {botMenu && selectedBot && <ContextMenu at={botMenu} label="Bot 发送设置" className="bot-send-menu" onClose={() => setBotMenu(null)}>
-                {canDelegateBot && <label><input autoFocus type="checkbox" checked={delegateBot} onChange={(e) => setDelegateBot(e.target.checked)} disabled={sendingBot} />由当前 AI 转交</label>}
-                <label><span>目标聊天</span>
-                <select className="field" value={botDestinations[selectedBot.id] ?? "home"} onChange={(e) => setBotDestinations({ ...botDestinations, [selectedBot.id]: e.target.value })} disabled={sendingBot}>
-                  <option value="home">主聊天</option><option value="new">新建聊天</option>
-                  {botChats.filter((chat) => chat.id !== selectedBot.homeSessionId).map((chat) => <option key={chat.id} value={chat.id}>{chat.title || "未命名聊天"}</option>)}
-                </select>
-                </label></ContextMenu>}
+              {botTargets.menu}
               <AttachmentInput
                 key={sessionId ?? "empty"}
                 ref={input}
@@ -1009,8 +977,7 @@ ${d}` : restored));
                   slash.track(selection);
                 }}
                 mentions={mentions.names}
-                botMentions={selectedBots.map(({ id, name, avatar }) => ({ id, name, avatar }))}
-                onBotSettings={setBotMenu}
+                {...botTargets.input}
                 skills={slash.skills}
                 onOpenSkill={slash.openSkill}
                 disabled={readOnly || (goalMode && goal.draft.busy)}
@@ -1068,6 +1035,7 @@ ${d}` : restored));
             <SlashMenu slash={slash} />
             <div className="chat-bar">
               <SessionOptionsBar choices={choices}
+                references={botChat && !isRemote ? { field: input, mentions, find: () => setFinding({ query: "" }) } : undefined}
                 goal={isRemote ? undefined : {
                   detail: !canGoal ? "当前会话暂不支持" : goalMode ? "取消目标模式，保留输入内容" : goal.goal ? "用下一条消息更新目标" : "把下一条消息设为目标",
                   action: canGoal && !isRevising && !goal.draft.busy ? () => {

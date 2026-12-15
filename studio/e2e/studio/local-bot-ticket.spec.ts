@@ -109,6 +109,7 @@ test("Bot slash, draft conversion and message selection open the shared work ord
   await chat.fill("修复窗口尺寸，并保留现场截图。");
   await chat.press("Enter");
   const message = page.getByTestId("msg-user").filter({ hasText: "修复窗口尺寸，并保留现场截图。" });
+  await message.locator("xpath=ancestor::*[contains(@class,'msg-user-row')]").screenshot({ path: "screenshots/studio/bot-chat-message.png" });
   await message.getByText("修复窗口尺寸，并保留现场截图。").click({ button: "right" });
   await page.getByRole("menuitem", { name: "用这段内容开工单" }).click();
   await expect(dialog.getByRole("textbox", { name: "需求与验收条件" })).toContainText("修复窗口尺寸，并保留现场截图。");

@@ -352,10 +352,14 @@ export class CodexRuntime extends RuntimeBase {
     return result;
   }
 
-  private async verifyLeadTools(handle: CodexServerHandle, threadId: Id): Promise<void> {
+  private async hasOnlyAmoTools(handle: CodexServerHandle, threadId: Id): Promise<boolean> {
     const inventory = await handle.client.request("mcpServerStatus/list", { threadId, detail: "toolsAndAuthOnly", limit: 100 }, { timeoutMs: 10000 });
-    if (inventory.nextCursor || inventory.data.some((server) => server.name !== AMO_MCP_SERVER_NAME && server.runtimeStatus !== "disabled")) {
-      throw Object.assign(new Error("原线程仍有非 AMO 的 MCP 工具，无法确认主控的只读限制。"), { code: "conflict" });
+    return !inventory.nextCursor && inventory.data.every(server => server.name === AMO_MCP_SERVER_NAME || server.runtimeStatus === "disabled");
+  }
+
+  private async verifyLeadTools(handle: CodexServerHandle, threadId: Id): Promise<void> {
+    if (!await this.hasOnlyAmoTools(handle, threadId)) {
+      throw Object.assign(new Error("无法确认原线程已停用所有非 AMO 的 MCP 工具，消息未发送。"), { code: "conflict" });
     }
   }
 
@@ -1686,14 +1690,27 @@ export class CodexRuntime extends RuntimeBase {
     if (!change) return session;
     const { id, runtimeRef } = session;
     if (runtimeRef && change.options.permission !== session.options.permission && this.restrictedTask(session.taskId, change.options)) {
-      // A read-only thread needs native confirmation, not just a new permission in the session row.
+      // Updating sandbox settings alone leaves the old thread's MCP servers running.
+      const recheck = () => {
+        const current = this.writable(id);
+        if (current.runtimeRef !== runtimeRef || current.profileId !== session.profileId || this.sessionState(id).activeTurnId || !isDeepStrictEqual(codexHomeChange(this.store, current), change)) {
+          throw Object.assign(new Error("Bot 主聊天配置已变化，请重新发送消息。"), { code: "conflict" });
+        }
+        if (current.goal?.status === "active") throw Object.assign(new Error("请先暂停 Goal，再切换 Bot 主聊天权限。"), { code: "conflict" });
+      };
       const { approvalPolicy, approvalsReviewer, sandboxPolicy } = this.turnOptions({ ...session, ...change });
-      await this.verifyLeadTools(handle, runtimeRef);
-      await handle.client.updateThreadSettings({ threadId: runtimeRef, approvalPolicy, approvalsReviewer, sandboxPolicy });
-      const current = this.writable(id);
-      if (current.runtimeRef !== runtimeRef || current.profileId !== session.profileId || this.sessionState(id).activeTurnId || !isDeepStrictEqual(codexHomeChange(this.store, current), change)) {
-        throw Object.assign(new Error("Bot 主聊天配置已变化，请重新发送消息。"), { code: "conflict" });
+      if (await this.hasOnlyAmoTools(handle, runtimeRef)) {
+        // A new thread has no persisted rollout yet and cannot be resumed.
+        recheck();
+        await handle.client.updateThreadSettings({ threadId: runtimeRef, approvalPolicy, approvalsReviewer, sandboxPolicy });
+      } else {
+        const before = await handle.client.request("thread/resume", { threadId: runtimeRef, excludeTurns: true }, { timeoutMs: 10000 });
+        await this.readGoal(handle, session);
+        const restricted = await this.leadConfig(handle, session.taskId, before.cwd, change.workspaceId);
+        const config = { ...this.identityConfig(id).config, ...restricted.config };
+        await this.reloadRestrictedThread(handle, runtimeRef, before, config, sandboxPolicy, recheck);
       }
+      recheck();
       this.store.setKv(`codex-lead-readonly:${id}`, runtimeRef);
     }
     return this.updateSession(id, change);

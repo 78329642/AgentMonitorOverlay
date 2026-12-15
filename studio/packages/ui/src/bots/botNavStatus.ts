@@ -6,7 +6,16 @@ import { planeBotArchiveReason, planeBotNeedsReplan, planeBotTaskIds } from "../
 
 export const BOT_NAV_STATUS_LABELS = { idle: "空闲", working: "工作中", help: "需要你", review: "待验收", archivable: "待归档", waiting: "等发起人", queued: "排队中", paused: "已暂停" } as const;
 export type BotNavStatus = keyof typeof BOT_NAV_STATUS_LABELS;
+export type ActiveBotStatus = Exclude<BotNavStatus, "idle" | "paused">;
+export type BotNavStatusEntry = { status: ActiveBotStatus; count: number };
+export type BotNavStatusDetail = {
+  primary: BotNavStatus;
+  entries: readonly BotNavStatusEntry[];
+  segments: readonly ActiveBotStatus[];
+  total: number;
+};
 const priority: Record<BotNavStatus, number> = { idle: 0, paused: 1, waiting: 2, queued: 3, working: 4, archivable: 5, review: 6, help: 7 };
+const MAX_RING_SEGMENTS = 6;
 
 type TicketStatus = Exclude<BotNavStatus, "idle">;
 const jobLabels: Partial<Record<PlaneBotAttention["state"], [TicketStatus, string]>> = {
@@ -48,48 +57,131 @@ export function botTicketSummary(tickets: readonly BotNavTicket[], compact = fal
   return compact ? `${tickets.length} 单 · ${count} ${summaryLabels[first.status]}` : `${tickets.length} 张工单 · ${count} 张${summaryLabels[first.status]}`;
 }
 
-export function botNavStatuses(tasks: readonly Task[], sessions: readonly Session[], workers: BotSidebarData["workers"], decisions: readonly DecisionRequest[], leadWork: ReturnType<typeof useLeadWorkStatus>, planeJobs: readonly PlaneBotAttention[], tickets: ReadonlyMap<Id, readonly BotNavTicket[]>) {
-  const states = new Map<Id, BotNavStatus>();
-  function show(botId: Id | undefined, status: BotNavStatus) {
-    if (botId && priority[status] > priority[states.get(botId) ?? "idle"]) states.set(botId, status);
+function buildRingSegments(entries: readonly BotNavStatusEntry[], total: number): ActiveBotStatus[] {
+  if (total <= 0) return [];
+  if (total <= MAX_RING_SEGMENTS) {
+    const segs: ActiveBotStatus[] = [];
+    for (const { status, count } of entries) {
+      for (let i = 0; i < count; i++) segs.push(status);
+    }
+    return segs;
+  }
+  // 活跃会话超过 6 个时按比例压缩到 6 段，且保证每种存在的活跃状态至少显示 1 段。
+  const base = entries.slice(0, MAX_RING_SEGMENTS).map(({ status, count }) => ({ status, count, slots: 1 }));
+  let left = MAX_RING_SEGMENTS - base.length;
+  while (left > 0) {
+    let pick = base[0]!;
+    for (const item of base) {
+      if (item.count / item.slots > pick.count / pick.slots) pick = item;
+    }
+    pick.slots++;
+    left--;
+  }
+  const segs: ActiveBotStatus[] = [];
+  for (const { status, slots } of base) {
+    for (let i = 0; i < slots; i++) segs.push(status);
+  }
+  return segs;
+}
+
+/** 汇总每个机器人所有活跃聊天（主聊天会话、带队任务、工单、Worker）的状态分布，供折叠态分段环与展开态芯片组共用。 */
+export function botNavStatusDetails(tasks: readonly Task[], sessions: readonly Session[], workers: BotSidebarData["workers"], decisions: readonly DecisionRequest[], leadWork: ReturnType<typeof useLeadWorkStatus>, planeJobs: readonly PlaneBotAttention[], tickets: ReadonlyMap<Id, readonly BotNavTicket[]>) {
+  const perBot = new Map<Id, Map<string, BotNavStatus>>();
+  function record(botId: Id | undefined, slot: string, status: BotNavStatus) {
+    if (!botId) return;
+    let slots = perBot.get(botId);
+    if (!slots) {
+      slots = new Map();
+      perBot.set(botId, slots);
+    }
+    if (priority[status] > priority[slots.get(slot) ?? "idle"]) slots.set(slot, status);
   }
 
   const local = new Map(tasks.filter((task) => !task.archivedAt && !task.remote).map((task) => [task.id, task]));
   const owners = new Map<Id, Id>();
+  const homeTaskBot = new Map<Id, Id>();
   const leadReviewIds = new Set(leadWork.reviews.map(({ task }) => task.id));
   const planeTasks = planeBotTaskIds(planeJobs);
+  const planeTaskSlot = new Map<Id, string>();
+  for (const job of planeJobs) {
+    const slot = `ticket:${job.id}`;
+    if (job.taskId) planeTaskSlot.set(job.taskId, slot);
+    if (job.rootTaskId) planeTaskSlot.set(job.rootTaskId, slot);
+  }
+
   for (const worker of workers) {
     const task = local.get(worker.taskId);
     if (!task) continue;
     owners.set(task.id, worker.botId);
-    if (!planeTasks.has(task.id) && task.column === "doing") show(worker.botId, "working");
+    if (!planeTasks.has(task.id) && task.column === "doing") record(worker.botId, `task:${task.id}`, "working");
   }
   for (const task of local.values()) {
-    if (task.botId) owners.set(task.id, task.botId);
+    if (task.botId) {
+      owners.set(task.id, task.botId);
+      homeTaskBot.set(task.id, task.botId);
+    }
     const lead = task.botLead;
     if (lead?.kind !== "appointed") continue;
     const { botId, runState } = lead.term;
     owners.set(task.id, botId);
     if (planeTasks.has(task.id)) continue;
-    if (leadReviewIds.has(task.id)) show(botId, "review");
-    else if (runState === "failed" || runState === "needs-reconciliation") show(botId, "help");
-    else if (runState !== "paused" && (task.column === "doing" || runState === "pending" || runState === "starting" || runState === "running" || leadWork.unfinished.has(task.id))) show(botId, "working");
+    if (leadReviewIds.has(task.id)) record(botId, `task:${task.id}`, "review");
+    else if (runState === "failed" || runState === "needs-reconciliation") record(botId, `task:${task.id}`, "help");
+    else if (runState !== "paused" && (task.column === "doing" || runState === "pending" || runState === "starting" || runState === "running" || leadWork.unfinished.has(task.id))) record(botId, `task:${task.id}`, "working");
   }
 
   const roots = workflowRoots(tasks);
   const owner = (taskId: Id) => owners.get(taskId) ?? owners.get(roots.get(taskId) ?? "");
+  const slotFor = (taskId: Id, sessionId?: Id) => {
+    const rootId = roots.get(taskId);
+    const ticketSlot = planeTaskSlot.get(taskId) ?? (rootId ? planeTaskSlot.get(rootId) : undefined);
+    if (ticketSlot) return ticketSlot;
+    if (homeTaskBot.has(taskId) && sessionId) return `session:${sessionId}`;
+    return `task:${rootId ?? taskId}`;
+  };
+
   const liveSessions = new Set<Id>();
   for (const session of sessions) {
     if (!session.taskId || session.archivedAt || !local.has(session.taskId) || session.writer === "terminal-handoff" || session.writer === "archived") continue;
     liveSessions.add(session.id);
-    if (needsPerson(session.status)) show(owner(session.taskId), "help");
-    else if (session.status === "running") show(owners.get(session.taskId), "working");
+    if (needsPerson(session.status)) record(owner(session.taskId), slotFor(session.taskId, session.id), "help");
+    else if (session.status === "running") record(owners.get(session.taskId), slotFor(session.taskId, session.id), "working");
   }
   for (const decision of decisions) {
     if (decision.audience === "plane-requester" && decision.planeDelivery?.state === "posted") continue;
-    if (decision.taskId && liveSessions.has(decision.sessionId)) show(owner(decision.taskId), "help");
+    if (decision.taskId && liveSessions.has(decision.sessionId)) record(owner(decision.taskId), slotFor(decision.taskId, decision.sessionId), "help");
   }
 
-  for (const [taskId, rows] of tickets) show(local.get(taskId)?.botId, rows[0]!.status);
+  for (const [taskId, rows] of tickets) {
+    const botId = local.get(taskId)?.botId;
+    for (const row of rows) record(botId, `ticket:${row.job.id}`, row.status);
+  }
+
+  const details = new Map<Id, BotNavStatusDetail>();
+  for (const [botId, slots] of perBot) {
+    let primary: BotNavStatus = "idle";
+    const counts = new Map<ActiveBotStatus, number>();
+    let total = 0;
+    for (const status of slots.values()) {
+      if (priority[status] > priority[primary]) primary = status;
+      if (status !== "idle" && status !== "paused") {
+        counts.set(status, (counts.get(status) ?? 0) + 1);
+        total++;
+      }
+    }
+    const entries: BotNavStatusEntry[] = [...counts.entries()]
+      .map(([status, count]) => ({ status, count }))
+      .sort((a, b) => priority[b.status] - priority[a.status]);
+    details.set(botId, { primary, entries, segments: buildRingSegments(entries, total), total });
+  }
+  return details;
+}
+
+export function botNavStatuses(tasks: readonly Task[], sessions: readonly Session[], workers: BotSidebarData["workers"], decisions: readonly DecisionRequest[], leadWork: ReturnType<typeof useLeadWorkStatus>, planeJobs: readonly PlaneBotAttention[], tickets: ReadonlyMap<Id, readonly BotNavTicket[]>) {
+  const details = botNavStatusDetails(tasks, sessions, workers, decisions, leadWork, planeJobs, tickets);
+  const states = new Map<Id, BotNavStatus>();
+  for (const [botId, detail] of details) {
+    if (detail.primary !== "idle") states.set(botId, detail.primary);
+  }
   return states;
 }

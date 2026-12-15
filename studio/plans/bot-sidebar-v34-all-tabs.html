@@ -1,0 +1,790 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AMO Studio · Bot 侧栏（V3 Bento + V4 悬浮磨砂与靛青微光 · 全 6 栏位）</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :root {
+    --font-sans: "Inter", "IBM Plex Sans", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  [data-theme="dark"] {
+    --stage-bg: #07090f;
+    --stage-bar: rgba(13, 16, 25, 0.86);
+    --bg: #0c0f19;
+    --glass: rgba(255, 255, 255, 0.042);
+    --glass-2: rgba(255, 255, 255, 0.08);
+    --card: rgba(23, 27, 40, 0.78);
+    --card-solid: #151926;
+    --card-2: rgba(255, 255, 255, 0.06);
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(129, 140, 248, 0.34);
+    --divider: rgba(255, 255, 255, 0.07);
+    --text: #f1f5f9;
+    --text-2: #cbd5e1;
+    --muted: #8e9bb0;
+    --indigo: #818cf8;
+    --indigo-solid: #6366f1;
+    --cyan: #38bdf8;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+    --rose: #f87171;
+    --glow-a: rgba(129, 140, 248, 0.16);
+    --glow-b: rgba(56, 189, 248, 0.09);
+    --shadow: 0 24px 56px rgba(0, 0, 0, 0.56);
+  }
+
+  [data-theme="light"] {
+    --stage-bg: #eef1f7;
+    --stage-bar: rgba(255, 255, 255, 0.88);
+    --bg: #f4f6fc;
+    --glass: rgba(255, 255, 255, 0.78);
+    --glass-2: rgba(255, 255, 255, 0.96);
+    --card: rgba(255, 255, 255, 0.88);
+    --card-solid: #ffffff;
+    --card-2: #edf1f8;
+    --border: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(79, 70, 229, 0.32);
+    --divider: rgba(15, 23, 42, 0.07);
+    --text: #0f172a;
+    --text-2: #334155;
+    --muted: #526077;
+    --indigo: #4f46e5;
+    --indigo-solid: #4f46e5;
+    --cyan: #0284c7;
+    --emerald: #059669;
+    --amber: #b45309;
+    --rose: #dc2626;
+    --glow-a: rgba(99, 102, 241, 0.11);
+    --glow-b: rgba(14, 165, 233, 0.08);
+    --shadow: 0 18px 42px rgba(30, 41, 59, 0.12);
+  }
+
+  html, body {
+    margin: 0; min-height: 100%; background: var(--stage-bg); color: var(--text);
+    font-family: var(--font-sans); font-size: 13px; -webkit-font-smoothing: antialiased;
+  }
+  button, input { font-family: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+  svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  }
+
+  /* 顶部舞台控制条 */
+  .stage-bar {
+    position: sticky; top: 0; z-index: 40;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 22px; background: var(--stage-bar); backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--border);
+  }
+  .stage-title { display: flex; align-items: center; gap: 10px; }
+  .stage-title h1 { margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; }
+  .stage-chip {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    background: color-mix(in srgb, var(--indigo) 16%, transparent); color: var(--indigo); font-weight: 600;
+  }
+  .stage-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .seg {
+    display: inline-flex; padding: 3px; border-radius: 10px;
+    background: var(--card-2); border: 1px solid var(--border); gap: 2px;
+  }
+  .seg button {
+    border: 0; background: transparent; color: var(--muted); padding: 4px 10px;
+    border-radius: 7px; font-size: 12px; font-weight: 500;
+    transition: background 150ms var(--ease), color 150ms var(--ease);
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed="true"] { background: var(--card-solid); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.18); }
+
+  /* 舞台容器 */
+  .stage {
+    max-width: 1460px; margin: 0 auto; padding: 24px 20px 56px;
+  }
+  .stage[data-layout="single"] {
+    display: flex; justify-content: center;
+  }
+  .stage[data-layout="grid"] {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr)); gap: 24px; align-items: start;
+  }
+  .slot { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .slot-caption {
+    display: flex; align-items: center; justify-content: space-between; padding: 0 4px;
+    font-size: 12px; color: var(--muted);
+  }
+  .slot-caption strong { color: var(--text); font-size: 13px; }
+
+  /* =================================================================
+     V3 + V4 融合侧栏外壳：克制靛青环境微光 + 悬浮磨砂顶栏 + Bento 磁贴
+     ================================================================= */
+  .sidebar {
+    width: 100%; max-width: 420px; height: 780px; margin: 0 auto;
+    display: flex; flex-direction: column; overflow: hidden; position: relative;
+    border-radius: 18px; border: 1px solid var(--border); box-shadow: var(--shadow);
+    background:
+      radial-gradient(280px 170px at 88% 2%, var(--glow-a), transparent 72%),
+      radial-gradient(220px 150px at 8% 18%, var(--glow-b), transparent 72%),
+      var(--bg);
+  }
+
+  /* V4 悬浮磨砂顶栏 */
+  .float-nav {
+    margin: 10px 12px 6px; padding: 4px; border-radius: 12px;
+    background: var(--glass); border: 1px solid var(--border);
+    backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4);
+    display: flex; align-items: center; gap: 2px; flex: none;
+  }
+  .nav-tabs { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .nav-tabs::-webkit-scrollbar { display: none; }
+  .nav-btn {
+    flex: none; border: 0; background: transparent; color: var(--muted);
+    font-size: 11.5px; font-weight: 500; padding: 5px 8px; border-radius: 8px;
+    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+    transition: background 150ms var(--ease), color 150ms var(--ease);
+  }
+  .nav-btn:hover { color: var(--text); background: var(--glass); }
+  .nav-btn.active {
+    background: var(--glass-2); color: var(--text); font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 1px 3px rgba(0,0,0,0.16);
+  }
+  .nav-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--indigo); }
+  .icon-btn {
+    width: 28px; height: 28px; flex: none; border-radius: 8px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); display: grid; place-items: center;
+    transition: background 140ms var(--ease), color 140ms var(--ease);
+  }
+  .icon-btn:hover { background: var(--glass-2); color: var(--text); }
+
+  /* 滚动区与 Bento 网格 */
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 6px 12px 16px; }
+  .bento { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .tile {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  }
+  .tile.span-2 { grid-column: span 2; }
+  .tile.hero {
+    background: linear-gradient(140deg, color-mix(in srgb, var(--indigo) 14%, var(--card)), var(--card) 68%);
+    border-color: var(--border-strong);
+  }
+  .tile.clickable { cursor: pointer; transition: border-color 150ms var(--ease), background 150ms var(--ease); }
+  .tile.clickable:hover { border-color: var(--border-strong); background: var(--glass-2); }
+
+  .tile-kicker {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: 11px; font-weight: 600; color: var(--muted);
+  }
+  .metric { font-size: 21px; font-weight: 700; line-height: 1.1; }
+  .sub { font-size: 11px; color: var(--muted); }
+  .body-text { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--muted); }
+
+  /* 通用组件 */
+  .ring { padding: 2px; border-radius: 50%; background: linear-gradient(135deg, var(--indigo), var(--cyan)); flex: none; }
+  .avatar {
+    width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--card-solid); color: var(--text); font-weight: 700; font-size: 13px;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600;
+    padding: 2px 8px; border-radius: 999px; width: fit-content;
+  }
+  .pill.green { background: color-mix(in srgb, var(--emerald) 15%, transparent); color: var(--emerald); }
+  .pill.indigo { background: color-mix(in srgb, var(--indigo) 16%, transparent); color: var(--indigo); }
+  .pill.amber { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
+  .pill.muted { background: var(--card-2); color: var(--muted); }
+  .pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 7px var(--emerald); }
+
+  .progress { height: 4px; border-radius: 99px; background: var(--card-2); overflow: hidden; }
+  .progress > i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--indigo), var(--cyan)); }
+
+  .btn-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .btn-primary {
+    border: 0; border-radius: 9px; padding: 5px 12px; font-size: 11.5px; font-weight: 600;
+    background: linear-gradient(135deg, var(--indigo-solid), color-mix(in srgb, var(--cyan) 75%, var(--indigo-solid)));
+    color: #fff; display: inline-flex; align-items: center; gap: 5px;
+    transition: opacity 150ms var(--ease);
+  }
+  .btn-primary:hover { opacity: 0.9; }
+  .btn-ghost {
+    border: 1px solid var(--border); border-radius: 9px; padding: 4px 10px; font-size: 11.5px; font-weight: 500;
+    background: var(--glass); color: var(--text-2); display: inline-flex; align-items: center; gap: 5px;
+    transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+  }
+  .btn-ghost:hover { background: var(--glass-2); color: var(--text); border-color: var(--border-strong); }
+
+  .filter-bar { display: flex; gap: 4px; flex-wrap: wrap; }
+  .filter-pill {
+    border: 1px solid transparent; background: var(--card-2); color: var(--muted);
+    font-size: 11px; font-weight: 500; padding: 3px 9px; border-radius: 999px;
+    transition: all 140ms var(--ease);
+  }
+  .filter-pill:hover { color: var(--text); }
+  .filter-pill.active {
+    background: color-mix(in srgb, var(--indigo) 18%, transparent);
+    border-color: color-mix(in srgb, var(--indigo) 35%, transparent);
+    color: var(--indigo); font-weight: 600;
+  }
+
+  .inner-box {
+    background: var(--glass); border: 1px solid var(--divider); border-radius: 11px;
+    padding: 9px 10px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .inner-box + .inner-box { margin-top: 2px; }
+
+  .search-row { display: flex; align-items: center; gap: 6px; }
+  .search-box {
+    flex: 1; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px;
+    border-radius: 10px; background: var(--glass); border: 1px solid var(--border); color: var(--muted);
+  }
+  .search-box input {
+    border: 0; background: transparent; outline: none; width: 100%; font-size: 12px; color: var(--text);
+  }
+
+  .list-row {
+    width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 8px;
+    border: 1px solid transparent; border-radius: 10px; background: transparent; text-align: left;
+    transition: background 140ms var(--ease), border-color 140ms var(--ease);
+  }
+  .list-row:hover { background: var(--glass-2); }
+  .list-row.active { background: color-mix(in srgb, var(--indigo) 12%, var(--glass)); border-color: var(--border-strong); }
+  .list-row-main { flex: 1; min-width: 0; }
+  .list-row-title { display: block; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list-row-sub { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 改动 Diff 行 */
+  .stat { display: inline-flex; gap: 4px; font-family: var(--font-mono); font-size: 11px; }
+  .stat .add { color: var(--emerald); }
+  .stat .del { color: var(--rose); }
+  .badge-ch {
+    width: 17px; height: 17px; border-radius: 5px; display: grid; place-items: center;
+    font-family: var(--font-mono); font-size: 10px; font-weight: 700; flex: none;
+  }
+  .badge-ch.M { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
+  .badge-ch.A { background: color-mix(in srgb, var(--emerald) 16%, transparent); color: var(--emerald); }
+  .mini-diff {
+    margin-top: 2px; padding: 7px 9px; border-radius: 9px; background: var(--bg);
+    border: 1px solid var(--divider); font-family: var(--font-mono); font-size: 10.5px; line-height: 1.55;
+    overflow-x: auto;
+  }
+  .mini-diff .d-add { color: var(--emerald); background: color-mix(in srgb, var(--emerald) 10%, transparent); padding: 0 4px; border-radius: 3px; }
+  .mini-diff .d-del { color: var(--rose); background: color-mix(in srgb, var(--rose) 10%, transparent); padding: 0 4px; border-radius: 3px; }
+  .mini-diff .d-ctx { color: var(--muted); padding: 0 4px; }
+
+  .sticky-foot {
+    flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 12px; border-top: 1px solid var(--divider);
+    background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(12px);
+  }
+
+  .code-preview {
+    padding: 9px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--divider);
+    font-size: 11.5px; line-height: 1.6; color: var(--text-2); white-space: pre-wrap;
+  }
+
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(10px);
+    padding: 8px 14px; border-radius: 999px; background: var(--card-solid); color: var(--text);
+    border: 1px solid var(--border-strong); box-shadow: var(--shadow); font-size: 12px;
+    opacity: 0; pointer-events: none; transition: all 180ms var(--ease); z-index: 90;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+  <header class="stage-bar">
+    <div class="stage-title">
+      <h1>Bot 侧栏 · 全 6 栏位融合设计</h1>
+      <span class="stage-chip">V3 Bento + V4 悬浮磨砂与靛青微光</span>
+    </div>
+    <div class="stage-controls">
+      <div class="seg" role="group" aria-label="视图模式">
+        <button type="button" data-layout-btn="single" aria-pressed="true">单栏交互体验</button>
+        <button type="button" data-layout-btn="grid" aria-pressed="false">6 栏全景平铺</button>
+      </div>
+      <div class="seg" role="group" aria-label="主题">
+        <button type="button" data-theme-btn="dark" aria-pressed="true">深色</button>
+        <button type="button" data-theme-btn="light" aria-pressed="false">浅色</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage" id="stage" data-layout="single"></main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+  const TABS = [
+    { id: "home", label: "主页" },
+    { id: "tickets", label: "工单" },
+    { id: "connectors", label: "连接器" },
+    { id: "chats", label: "聊天" },
+    { id: "files", label: "文件" },
+    { id: "changes", label: "改动", dot: true },
+  ];
+
+  let layout = "single";
+  let activeTab = "home";
+  let toastTimer = null;
+
+  function toast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  function navHtml(currentId, interactive) {
+    return `
+      <nav class="float-nav" aria-label="Bot 侧栏导航">
+        <div class="nav-tabs">
+          ${TABS.map((t) => `
+            <button type="button" class="nav-btn${t.id === currentId ? " active" : ""}" ${interactive ? `data-switch="${t.id}"` : ""}>
+              <span>${t.label}</span>
+              ${t.dot ? `<span class="nav-dot" aria-hidden="true"></span>` : ""}
+            </button>
+          `).join("")}
+        </div>
+        <button type="button" class="icon-btn" title="收起侧栏" data-toast="收起 Bot 侧栏">
+          <svg width="14" height="14" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M10 3v10"/></svg>
+        </button>
+      </nav>
+    `;
+  }
+
+  function renderHome() {
+    return `
+      <div class="scroll"><div class="bento">
+        <div class="tile span-2 hero">
+          <div style="display:flex;align-items:center;gap:11px">
+            <div class="ring"><div class="avatar">魅</div></div>
+            <div style="flex:1;min-width:0">
+              <div style="font-size:14px;font-weight:700">魅魔工程Ceo</div>
+              <div class="sub" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Unity 玩法与 UI 工程主控 · 负责拆卡与交付</div>
+              <span class="pill green" style="margin-top:5px"><span class="pulse"></span>工作中 · 记忆已开启</span>
+            </div>
+            <button type="button" class="icon-btn" title="Bot 设置" data-toast="打开 Bot 设置">
+              <svg width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M12.1 3.9l-1 1M4.9 11.1l-1 1"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="tile span-2">
+          <div class="tile-kicker">
+            <span style="color:var(--indigo)">进行中事项 · #1</span>
+            <span class="mono">2 天前 · 14 条记录</span>
+          </div>
+          <div style="font-size:13px;font-weight:650">MergeGame 奖励进度与末格图标修复</div>
+          <div class="progress"><i style="width:74%"></i></div>
+          <p class="body-text">完成标准：第 10 关填满奖励条后保留图标、移除礼盒，PlayMode 实测与截图对照通过。</p>
+          <div class="btn-row">
+            <button type="button" class="btn-primary" data-toast="打开 #1 对话">打开聊天</button>
+            <button type="button" class="btn-ghost" data-toast="已标完成">标完成</button>
+            <button type="button" class="btn-ghost" data-toast="已取消">取消</button>
+          </div>
+        </div>
+
+        <div class="tile clickable" data-toast="展开 11 条请求记录">
+          <div class="tile-kicker"><span>请求记录</span><span class="pill indigo">近 7 天</span></div>
+          <div class="metric mono">11</div>
+          <div class="sub">全部已处理 · 0 待回复</div>
+        </div>
+
+        <div class="tile clickable" data-toast="打开自动化配置">
+          <div class="tile-kicker"><span>自动化</span><span class="pill green">运行中</span></div>
+          <div style="font-size:12.5px;font-weight:650;color:var(--emerald)">整理记忆 03:00</div>
+          <div class="sub">巡视：每日 09:30</div>
+        </div>
+
+        <div class="tile span-2">
+          <div class="tile-kicker"><span>AI 巡视建议</span><span class="mono">4 条待看</span></div>
+          <div class="filter-bar">
+            <button type="button" class="filter-pill active">全部 4</button>
+            <button type="button" class="filter-pill">Unity 2</button>
+            <button type="button" class="filter-pill">界面 2</button>
+          </div>
+          <div class="inner-box">
+            <div style="display:flex;justify-content:space-between;gap:6px;font-size:12px;font-weight:600">
+              <span>补齐 MergeGame 末关 PlayMode 回归</span>
+              <span class="sub">3 小时前</span>
+            </div>
+            <p class="body-text">当前只验证了临时预览，建议在共享验收树跑一轮完整 PlayMode 录像。</p>
+            <div class="btn-row">
+              <button type="button" class="btn-primary" style="padding:4px 10px" data-toast="已预填采纳建议到新聊天">采纳</button>
+              <button type="button" class="btn-ghost" style="padding:3px 9px" data-toast="已忽略该建议">忽略</button>
+              <span class="mono sub" style="margin-left:auto">2 个文件</span>
+            </div>
+          </div>
+        </div>
+      </div></div>
+    `;
+  }
+
+  function renderTickets() {
+    return `
+      <div class="scroll"><div class="bento">
+        <div class="tile">
+          <div class="tile-kicker"><span>执行中工单</span><span class="pill indigo">活跃</span></div>
+          <div class="metric mono">2</div>
+          <div class="sub">JellybeanUnity · 独立工作树</div>
+        </div>
+        <div class="tile">
+          <div class="tile-kicker"><span>等待验收</span><span class="pill amber">待处理</span></div>
+          <div class="metric mono" style="color:var(--amber)">1</div>
+          <div class="sub">已通知发起人</div>
+        </div>
+
+        <div class="tile span-2">
+          <div class="tile-kicker">
+            <span>工单列表</span>
+            <div class="filter-bar">
+              <button type="button" class="filter-pill active">进行中 2</button>
+              <button type="button" class="filter-pill">全部 6</button>
+              <button type="button" class="filter-pill">已归档 4</button>
+            </div>
+          </div>
+
+          <div class="inner-box">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+              <strong style="font-size:12.5px">替换体力礼包UI</strong>
+              <span class="pill amber">等待验收</span>
+            </div>
+            <div class="sub mono">猩球 · #13 · JellybeanUnity · feat/stamina-ui</div>
+            <div class="btn-row" style="margin-top:3px">
+              <button type="button" class="btn-primary" style="padding:4px 10px" data-toast="打开工单 #13 详情">查看工单</button>
+              <button type="button" class="btn-ghost" style="padding:3px 9px" data-toast="打开 #13 专题画布">专题画布</button>
+              <button type="button" class="btn-ghost" style="padding:3px 9px" data-toast="查看 #13 实际改动">看改动</button>
+            </div>
+          </div>
+
+          <div class="inner-box">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+              <strong style="font-size:12.5px">合成玩法第 10 关奖励规则调整</strong>
+              <span class="pill indigo">执行中</span>
+            </div>
+            <div class="sub mono">猩球 · #18 · JellybeanUnity · 3 个子任务</div>
+            <div class="progress" style="margin:2px 0"><i style="width:66%"></i></div>
+            <div class="btn-row" style="margin-top:2px">
+              <button type="button" class="btn-ghost" style="padding:3px 9px" data-toast="打开 #18 专题画布">专题画布</button>
+              <button type="button" class="btn-ghost" style="padding:3px 9px" data-toast="进入 #18 主控会话">主控聊天</button>
+            </div>
+          </div>
+        </div>
+      </div></div>
+    `;
+  }
+
+  function renderConnectors() {
+    return `
+      <div class="scroll"><div class="bento">
+        <div class="tile span-2 hero">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <div style="display:flex;align-items:center;gap:10px">
+              <div class="avatar" style="border-radius:11px;background:color-mix(in srgb,var(--indigo) 18%,var(--card-solid));color:var(--indigo)">猩</div>
+              <div>
+                <div style="font-size:13.5px;font-weight:700">猩球办公</div>
+                <div class="sub">团队看板接单 · 聊天机器人双向同步</div>
+              </div>
+            </div>
+            <span class="pill green"><span class="pulse"></span>已连接</span>
+          </div>
+          <div class="btn-row" style="margin-top:2px">
+            <button type="button" class="btn-primary" data-toast="打开 平台接入 → 猩球办公设置">猩球办公设置</button>
+            <button type="button" class="btn-ghost" data-toast="立即同步看板状态">立即同步</button>
+          </div>
+        </div>
+
+        <div class="tile">
+          <div class="tile-kicker"><span>自动接单</span><span class="pill green">已开启</span></div>
+          <div style="font-size:12.5px;font-weight:650">JellybeanUnity</div>
+          <div class="sub">基准分支：跟随开发分支</div>
+        </div>
+
+        <div class="tile">
+          <div class="tile-kicker"><span>执行并发</span><span class="pill muted">上限</span></div>
+          <div class="metric mono">2</div>
+          <div class="sub">当前排队 0 · 运行中 1</div>
+        </div>
+
+        <div class="tile span-2">
+          <div class="tile-kicker"><span>已绑定的接收通道</span><span class="mono">2 项</span></div>
+          <div class="inner-box">
+            <div style="display:flex;justify-content:space-between;font-size:12px">
+              <strong>看板工单轮询</strong><span style="color:var(--emerald)">正常 · 12 秒前</span>
+            </div>
+            <div class="sub">自动接单范围：标题含 UI / MergeGame / 活动</div>
+          </div>
+          <div class="inner-box">
+            <div style="display:flex;justify-content:space-between;font-size:12px">
+              <strong>猩球单聊 / 群聊配对</strong><span style="color:var(--emerald)">已配对</span>
+            </div>
+            <div class="sub">支持直接转派工单、汇报进度与接收打回意见</div>
+          </div>
+        </div>
+      </div></div>
+    `;
+  }
+
+  function renderChats() {
+    return `
+      <div class="scroll"><div class="bento">
+        <div class="tile span-2" style="gap:10px">
+          <div class="search-row">
+            <label class="search-box">
+              <svg width="13" height="13" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+              <input type="search" placeholder="搜索聊天和工作者" aria-label="搜索聊天和工作者" />
+            </label>
+            <button type="button" class="btn-primary" style="height:32px;padding:0 11px" data-toast="创建新的 Bot 聊天">+ 新建</button>
+          </div>
+
+          <button type="button" class="list-row active" data-toast="切换到主聊天">
+            <svg width="14" height="14" viewBox="0 0 16 16" style="color:var(--indigo)"><path d="M2.5 7 8 2.5 13.5 7v6.5H9.8V9H6.2v4.5H2.5z"/></svg>
+            <span class="list-row-main">
+              <span class="list-row-title">主聊天 · 53 轮</span>
+              <span class="list-row-sub">中段预览已确认能同时看到两个已领取节点…</span>
+            </span>
+            <span class="mono sub">刚刚</span>
+          </button>
+        </div>
+
+        <div class="tile span-2">
+          <div class="tile-kicker"><span>最近会话</span><span class="mono">3 条</span></div>
+          <button type="button" class="list-row" data-toast="打开聊天：体力礼包 UI 走查">
+            <svg width="14" height="14" viewBox="0 0 16 16" style="color:var(--muted)"><path d="M2.5 3.5h9v6h-6l-3 2zm10.5 2v5.8h-2v2l-3-2"/></svg>
+            <span class="list-row-main">
+              <span class="list-row-title">体力礼包 UI 走查</span>
+              <span class="list-row-sub">已生成前后对比截图并回写猩球 #13</span>
+            </span>
+            <span class="mono sub">2 小时前</span>
+          </button>
+          <button type="button" class="list-row" data-toast="打开聊天：图集压缩策略核对">
+            <svg width="14" height="14" viewBox="0 0 16 16" style="color:var(--muted)"><path d="M2.5 3.5h9v6h-6l-3 2zm10.5 2v5.8h-2v2l-3-2"/></svg>
+            <span class="list-row-main">
+              <span class="list-row-title">图集压缩策略核对</span>
+              <span class="list-row-sub">MergeBoard.spriteatlasv2 移除了冗余引用</span>
+            </span>
+            <span class="mono sub">昨天</span>
+          </button>
+        </div>
+
+        <div class="tile span-2">
+          <div class="tile-kicker"><span>名下工作者任务</span><span class="mono">2 项</span></div>
+          <button type="button" class="list-row" data-toast="打开工作者任务：MergeGameMainView 绑定">
+            <svg width="14" height="14" viewBox="0 0 16 16" style="color:var(--cyan)"><circle cx="4.5" cy="4" r="1.5"/><circle cx="11.5" cy="4" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><path d="M4.5 5.5v5M11.5 5.5c0 3-7 2-7 5"/></svg>
+            <span class="list-row-main">
+              <span class="list-row-title">MergeGameMainView 绑定与动画</span>
+              <span class="list-row-sub">JellybeanUnity · 进行中</span>
+            </span>
+            <span class="pill indigo">执行中</span>
+          </button>
+        </div>
+      </div></div>
+    `;
+  }
+
+  function renderFiles() {
+    return `
+      <div class="scroll"><div class="bento">
+        <div class="tile span-2" style="gap:8px">
+          <div class="search-row">
+            <label class="search-box">
+              <svg width="13" height="13" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+              <input type="search" placeholder="搜索文件名或笔记内容" aria-label="搜索文件" />
+            </label>
+            <button type="button" class="icon-btn" title="在资源管理器中打开" data-toast="打开 Bot 资料目录">
+              <svg width="14" height="14" viewBox="0 0 16 16"><path d="M6 3.5h6.5V10M12.5 3.5 6 10"/></svg>
+            </button>
+          </div>
+          <div class="filter-bar">
+            <button type="button" class="filter-pill active">按文件名</button>
+            <button type="button" class="filter-pill">搜正文</button>
+          </div>
+        </div>
+
+        <div class="tile clickable" data-toast="预览 SOUL.md">
+          <div class="tile-kicker"><span>职责定义</span><span class="pill indigo">核心</span></div>
+          <div class="mono" style="font-size:12.5px;font-weight:650">SOUL.md</div>
+          <div class="sub">2.4 KB · 刚刚读取</div>
+        </div>
+
+        <div class="tile clickable" data-toast="预览 MEMORY.md">
+          <div class="tile-kicker"><span>长期记忆</span><span class="pill green">已同步</span></div>
+          <div class="mono" style="font-size:12.5px;font-weight:650">MEMORY.md</div>
+          <div class="sub">6.1 KB · 03:00 整理</div>
+        </div>
+
+        <div class="tile span-2">
+          <div class="tile-kicker"><span>工程笔记 · projects/</span><span class="mono">2 份</span></div>
+          <button type="button" class="list-row active" data-toast="已选中 JellybeanUnity.md">
+            <svg width="14" height="14" viewBox="0 0 16 16" style="color:var(--indigo)"><path d="M4 2.5h5.5L13 6v7.5H4z"/><path d="M9.5 2.5V6H13"/></svg>
+            <span class="list-row-main">
+              <span class="list-row-title mono">JellybeanUnity.md</span>
+              <span class="list-row-sub">WindowPatterns 绑定规范、MergeGame 验收口径</span>
+            </span>
+          </button>
+          <div class="code-preview"># JellybeanUnity 工程笔记
+- 弹窗绑定统一沿用 WindowPatterns.md
+- MergeGame 末格保留图标、对勾置顶，移除礼盒
+- 实际入账由服务端处理，客户端只做表现预演</div>
+        </div>
+      </div></div>
+    `;
+  }
+
+  function renderChanges() {
+    return `
+      <div class="scroll"><div class="bento">
+        <div class="tile span-2" style="gap:8px">
+          <div class="tile-kicker">
+            <span>改动范围</span>
+            <span class="mono" style="color:var(--indigo)">第 53 轮 · +142 -38</span>
+          </div>
+          <div class="filter-bar">
+            <button type="button" class="filter-pill active">最近一轮 3</button>
+            <button type="button" class="filter-pill">自上次审阅 5</button>
+            <button type="button" class="filter-pill">全部 14</button>
+          </div>
+        </div>
+
+        <div class="tile span-2">
+          <div class="tile-kicker">
+            <span>JellybeanUnity</span>
+            <button type="button" class="filter-pill active" style="padding:1px 8px" data-toast="打开 JellybeanUnity 的 Git Diff">Git Diff →</button>
+          </div>
+
+          <div class="inner-box" style="gap:6px">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="badge-ch M">M</span>
+              <div class="list-row-main">
+                <span class="list-row-title mono">MergeGameMainView.cs</span>
+                <span class="list-row-sub">Assets/Scripts/MergeGame</span>
+              </div>
+              <span class="stat"><span class="add">+86</span><span class="del">-24</span></span>
+            </div>
+            <div class="mini-diff">
+              <div class="d-ctx">  private void RefreshRewardTrack(int cleared) {</div>
+              <div class="d-del">-   int levelIndex = cleared % MaxLevel;</div>
+              <div class="d-add">+   int levelIndex = Math.Min(cleared, MaxLevel);</div>
+              <div class="d-add">+   rewardBar.SetFilled(cleared &gt;= MaxLevel, keepIcon: true);</div>
+            </div>
+          </div>
+
+          <button type="button" class="list-row" data-toast="在 Review 中打开 MergeGameMainView.prefab">
+            <span class="badge-ch M">M</span>
+            <span class="list-row-main">
+              <span class="list-row-title mono">MergeGameMainView.prefab</span>
+              <span class="list-row-sub">Assets/Prefabs/UI</span>
+            </span>
+            <span class="stat"><span class="add">+44</span><span class="del">-14</span></span>
+          </button>
+        </div>
+
+        <div class="tile span-2">
+          <div class="tile-kicker"><span>其他文件</span><span class="mono">1 个</span></div>
+          <button type="button" class="list-row" data-toast="在 Review 中打开 JellybeanUnity.md">
+            <span class="badge-ch A">A</span>
+            <span class="list-row-main">
+              <span class="list-row-title mono">JellybeanUnity.md</span>
+              <span class="list-row-sub">Bot 记忆与笔记/projects</span>
+            </span>
+            <span class="stat"><span class="add">+12</span></span>
+          </button>
+        </div>
+      </div></div>
+      <div class="sticky-foot">
+        <button type="button" class="btn-ghost" data-toast="打开 JellybeanUnity 的 Git Review">Git Review</button>
+        <button type="button" class="btn-primary" data-toast="打开本轮 AMO Reviewer（批注直回当前聊天）">打开本轮 Review →</button>
+      </div>
+    `;
+  }
+
+  const RENDERERS = {
+    home: renderHome,
+    tickets: renderTickets,
+    connectors: renderConnectors,
+    chats: renderChats,
+    files: renderFiles,
+    changes: renderChanges,
+  };
+
+  function bindEvents(root) {
+    root.querySelectorAll("[data-switch]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeTab = btn.dataset.switch;
+        render();
+      });
+    });
+    root.querySelectorAll("[data-toast]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toast(el.dataset.toast);
+      });
+    });
+    root.querySelectorAll(".filter-bar").forEach((bar) => {
+      const pills = bar.querySelectorAll(".filter-pill");
+      pills.forEach((pill) => {
+        if (pill.dataset.toast) return;
+        pill.addEventListener("click", () => {
+          pills.forEach((p) => p.classList.remove("active"));
+          pill.classList.add("active");
+        });
+      });
+    });
+  }
+
+  function render() {
+    const stage = document.getElementById("stage");
+    stage.dataset.layout = layout;
+    if (layout === "single") {
+      stage.innerHTML = `
+        <section class="slot">
+          <aside class="sidebar" aria-label="Bot 侧栏交互原型">
+            ${navHtml(activeTab, true)}
+            ${RENDERERS[activeTab]()}
+          </aside>
+        </section>
+      `;
+    } else {
+      stage.innerHTML = TABS.map((t) => `
+        <section class="slot">
+          <div class="slot-caption">
+            <strong>${t.label}</strong>
+            <span>${t.id === "changes" ? "方案 B 新增栏位" : "已有栏位统一风格"}</span>
+          </div>
+          <aside class="sidebar" aria-label="${t.label} 栏位预览">
+            ${navHtml(t.id, false)}
+            ${RENDERERS[t.id]()}
+          </aside>
+        </section>
+      `).join("");
+    }
+    bindEvents(stage);
+  }
+
+  document.querySelectorAll("[data-layout-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      layout = btn.dataset.layoutBtn;
+      document.querySelectorAll("[data-layout-btn]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      render();
+    });
+  });
+
+  document.querySelectorAll("[data-theme-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.documentElement.dataset.theme = btn.dataset.themeBtn;
+      document.querySelectorAll("[data-theme-btn]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+    });
+  });
+
+  render();
+</script>
+</body>
+</html>

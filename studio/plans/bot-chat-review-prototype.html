@@ -1,0 +1,890 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AMO Studio · Bot 聊天 Review 交互原型</title>
+<style>
+  :root {
+    --r-s: 5px;
+    --r-m: 8px;
+    --r-l: 12px;
+    --r-pill: 999px;
+    --font-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  [data-theme="dark"] {
+    --bg: #0b0c0f;
+    --panel: #111318;
+    --panel-raised: #171a21;
+    --panel-glass: rgba(20, 23, 30, 0.84);
+    --chip: #1c2029;
+    --chip-hover: #252a36;
+    --border: rgba(255, 255, 255, 0.11);
+    --divider: rgba(255, 255, 255, 0.08);
+    --text: #eef1f6;
+    --text-muted: #a6b0c0;
+    --text-dim: #7c8596;
+    --primary: #3b82f6;
+    --primary-hover: #2563eb;
+    --primary-soft: rgba(59, 130, 246, 0.16);
+    --added: #34d399;
+    --added-bg: rgba(52, 211, 153, 0.12);
+    --removed: #f87171;
+    --removed-bg: rgba(248, 113, 113, 0.12);
+    --warn: #fbbf24;
+    --shadow-float: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 8px 28px rgba(0, 0, 0, 0.55);
+    --shadow-pill: 0 0 0 0.5px rgba(255, 255, 255, 0.11), 0 2px 10px rgba(0, 0, 0, 0.36);
+  }
+
+  [data-theme="light"] {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --panel-raised: #f8f9fb;
+    --panel-glass: rgba(255, 255, 255, 0.9);
+    --chip: #eef1f5;
+    --chip-hover: #e2e7ef;
+    --border: #d8dee8;
+    --divider: #e5e9f0;
+    --text: #0f172a;
+    --text-muted: #334155;
+    --text-dim: #526074;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --primary-soft: rgba(37, 99, 235, 0.1);
+    --added: #059669;
+    --added-bg: rgba(5, 150, 105, 0.1);
+    --removed: #dc2626;
+    --removed-bg: rgba(220, 38, 38, 0.1);
+    --warn: #b45309;
+    --shadow-float: 0 0 0 1px rgba(15, 23, 42, 0.08), 0 12px 32px rgba(15, 23, 42, 0.14);
+    --shadow-pill: 0 0 0 1px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  }
+
+  /* Prototype switcher bar */
+  .proto-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--divider);
+    font-size: 12px;
+  }
+  .proto-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .proto-label { color: var(--text-dim); font-weight: 600; margin-right: 4px; }
+  .seg {
+    display: inline-flex; padding: 2px; border-radius: var(--r-m);
+    background: var(--chip); border: 1px solid var(--divider); gap: 2px;
+  }
+  .seg button {
+    border: 0; background: transparent; color: var(--text-dim); padding: 4px 10px;
+    border-radius: 6px; font-size: 12px; font-weight: 500;
+    transition: background 160ms var(--ease), color 160ms var(--ease);
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed="true"] { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.16); }
+  .proto-hint { color: var(--text-dim); font-size: 11px; }
+
+  /* App window shell */
+  .app-shell {
+    display: flex; flex-direction: column; height: calc(100vh - 45px); min-height: 620px;
+  }
+  .topbar {
+    height: 40px; flex: none; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--divider);
+  }
+  .topbar-left, .topbar-right { display: flex; align-items: center; gap: 8px; }
+  .brand { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; font-size: 13px; }
+  .brand-mark { width: 18px; height: 18px; border-radius: 5px; background: var(--primary); color: #fff; display: grid; place-items: center; font-size: 10px; font-weight: 800; }
+  .crumb { color: var(--text-muted); font-size: 12px; padding: 2px 6px; border-radius: var(--r-s); }
+  .top-pill { padding: 3px 9px; border-radius: var(--r-s); color: var(--text-dim); font-size: 12px; background: var(--chip); }
+  .search-fake {
+    display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; width: 190px;
+    border-radius: var(--r-m); border: 1px solid var(--divider); background: var(--bg);
+    color: var(--text-dim); font-size: 12px;
+  }
+  .search-fake kbd { margin-left: auto; font-family: var(--font-mono); font-size: 10px; opacity: 0.8; }
+  .btn-primary {
+    display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border: 0;
+    border-radius: var(--r-m); background: var(--primary); color: #fff; font-size: 12px; font-weight: 600;
+    transition: background 150ms var(--ease);
+  }
+  .btn-primary:hover { background: var(--primary-hover); }
+
+  /* Main body */
+  .main { display: flex; flex: 1; min-height: 0; }
+
+  /* Left icon nav */
+  .left-nav {
+    width: 44px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 10px 0; background: var(--panel); border-right: 1px solid var(--divider);
+  }
+  .nav-ico {
+    width: 30px; height: 30px; border-radius: var(--r-m); display: grid; place-items: center;
+    color: var(--text-dim); border: 1px solid transparent; background: transparent;
+  }
+  .nav-ico.active { background: var(--chip); border-color: var(--border); color: var(--text); }
+  .nav-sep { width: 22px; height: 1px; background: var(--divider); margin: 2px 0; }
+  .bot-dot {
+    width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 11px; font-weight: 700; color: #fff; position: relative;
+  }
+  .bot-dot.selected { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--primary); }
+
+  /* Bot workspace */
+  .bot-workspace { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; }
+  .conversation {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; background: var(--bg);
+  }
+
+  /* Floating header bar (mirrors real .thread-head.bot-chat-head) */
+  .bot-chat-head {
+    position: absolute; top: 10px; left: 14px; right: 14px; z-index: 10;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px;
+    pointer-events: none;
+  }
+  .head-left { display: flex; align-items: center; gap: 6px; pointer-events: none; }
+  .head-center { display: flex; align-items: center; justify-content: center; gap: 8px; pointer-events: auto; }
+  .head-right { display: flex; align-items: center; justify-content: flex-end; gap: 6px; pointer-events: auto; }
+
+  .capsule {
+    display: inline-flex; align-items: center; gap: 6px; height: 30px;
+    padding: 0 11px; border-radius: var(--r-pill); border: 0;
+    background: var(--panel-glass); backdrop-filter: blur(16px) saturate(1.5);
+    box-shadow: var(--shadow-pill); color: var(--text); font-size: 12px; font-weight: 600;
+    transition: background 160ms var(--ease), box-shadow 160ms var(--ease), color 160ms var(--ease);
+  }
+  .capsule.identity { padding: 3px 11px 3px 4px; cursor: default; }
+  .avatar-sm {
+    width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+    display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700;
+  }
+
+  /* Review trigger capsule */
+  .review-capsule {
+    cursor: pointer; font-weight: 500; padding: 0 10px; gap: 6px;
+  }
+  .review-capsule:hover, .review-capsule[aria-expanded="true"] {
+    background: var(--chip-hover);
+    box-shadow: 0 0 0 1px var(--primary), 0 4px 16px rgba(0, 0, 0, 0.25);
+  }
+  .review-capsule .unread-dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--primary);
+    box-shadow: 0 0 0 2px var(--primary-soft);
+  }
+  .review-capsule .count { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .diff-stat { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .diff-stat .add { color: var(--added); }
+  .diff-stat .del { color: var(--removed); }
+
+  .turn-nav {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px;
+    border-radius: var(--r-pill); background: var(--panel-glass); box-shadow: var(--shadow-pill);
+    color: var(--text-dim); font-size: 11px; font-variant-numeric: tabular-nums;
+  }
+
+  /* Review Popover (Scheme A) */
+  .popover-wrap { position: relative; }
+  .review-popover {
+    position: absolute; top: 38px; right: 0; width: 410px; max-width: calc(100vw - 90px);
+    border-radius: var(--r-l); background: var(--panel); box-shadow: var(--shadow-float);
+    border: 1px solid var(--border); overflow: hidden; z-index: 30;
+    transform-origin: top right;
+    transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+  }
+  .review-popover[hidden] { display: none; }
+
+  .pop-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 12px 8px; border-bottom: 1px solid var(--divider);
+  }
+  .pop-title { display: flex; align-items: center; gap: 6px; font-weight: 650; font-size: 13px; }
+  .pop-sub { font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
+  .scope-tabs {
+    display: flex; gap: 4px; padding: 8px 12px; background: var(--panel-raised); border-bottom: 1px solid var(--divider);
+  }
+  .scope-tab {
+    flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    padding: 5px 6px; border-radius: 6px; border: 1px solid transparent; background: transparent;
+    color: var(--text-dim); font-size: 11.5px; font-weight: 500;
+    transition: background 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+  }
+  .scope-tab:hover { color: var(--text); background: var(--chip); }
+  .scope-tab[aria-selected="true"] {
+    background: var(--panel); color: var(--text); border-color: var(--border); font-weight: 600;
+  }
+  .scope-tab .badge {
+    padding: 0 5px; border-radius: var(--r-pill); background: var(--chip); color: var(--text-dim);
+    font-size: 10.5px; font-variant-numeric: tabular-nums;
+  }
+  .scope-tab[aria-selected="true"] .badge { background: var(--primary-soft); color: var(--primary); }
+
+  .file-groups { max-height: 280px; overflow: auto; padding: 6px 0; }
+  .project-group-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 12px 4px; font-size: 11px; color: var(--text-dim); font-weight: 600;
+  }
+  .project-tag { display: inline-flex; align-items: center; gap: 5px; }
+  .project-git-link {
+    border: 0; background: transparent; color: var(--primary); font-size: 11px; font-weight: 500;
+    padding: 2px 5px; border-radius: 4px;
+  }
+  .project-git-link:hover { background: var(--primary-soft); }
+
+  .file-row {
+    width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 12px;
+    border: 0; background: transparent; text-align: left;
+    transition: background 140ms var(--ease);
+  }
+  .file-row:hover { background: var(--chip); }
+  .file-row.selected { background: var(--primary-soft); }
+  .file-status {
+    width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center;
+    font-family: var(--font-mono); font-size: 10px; font-weight: 700; flex: none;
+  }
+  .file-status.M { background: rgba(251, 191, 36, 0.16); color: var(--warn); }
+  .file-status.A { background: var(--added-bg); color: var(--added); }
+  .file-info { flex: 1; min-width: 0; }
+  .file-name { display: block; font-family: var(--font-mono); font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-dir { display: block; font-size: 11px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; flex: none; }
+  .file-turn { font-size: 10px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
+  /* Inline quick diff preview */
+  .mini-diff {
+    margin: 2px 12px 8px; padding: 7px 9px; border-radius: var(--r-m);
+    background: var(--bg); border: 1px solid var(--divider);
+    font-family: var(--font-mono); font-size: 11px; line-height: 1.55;
+  }
+  .mini-diff .line { padding: 0 4px; border-radius: 3px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .mini-diff .line.del { background: var(--removed-bg); color: var(--removed); }
+  .mini-diff .line.add { background: var(--added-bg); color: var(--added); }
+  .mini-diff .line.ctx { color: var(--text-dim); }
+
+  .pop-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 12px; border-top: 1px solid var(--divider); background: var(--panel-raised);
+  }
+  .btn-ghost {
+    display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px;
+    border-radius: var(--r-m); border: 1px solid var(--border); background: var(--panel);
+    color: var(--text); font-size: 12px; font-weight: 500;
+    transition: background 150ms var(--ease), border-color 150ms var(--ease);
+  }
+  .btn-ghost:hover { background: var(--chip); }
+
+  /* Thread messages */
+  .thread {
+    flex: 1; overflow: auto; padding: 54px 24px 16px;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  .thread-inner { width: 100%; max-width: 740px; display: flex; flex-direction: column; gap: 14px; }
+  .msg { color: var(--text); font-size: 13.5px; line-height: 1.7; }
+  .msg p { margin: 0 0 8px; }
+  .msg code {
+    font-family: var(--font-mono); font-size: 12px; padding: 1px 5px;
+    border-radius: 4px; background: var(--chip); border: 1px solid var(--divider);
+  }
+  .tool-line {
+    display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 12px;
+  }
+  /* Existing AMO Studio TurnChanges card (.turn-changes) */
+  .turn-changes {
+    margin-top: 8px; border: 1px solid var(--border); border-radius: 10px;
+    background: var(--panel); overflow: hidden;
+  }
+  .tc-head {
+    display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+    background: var(--panel-raised); border-bottom: 1px solid var(--divider); font-size: 12px;
+  }
+  .tc-title { font-weight: 600; color: var(--text); }
+  .tc-stat { display: inline-flex; gap: 6px; font-family: var(--font-mono); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .tc-stat .add, .tc-row-stat .add { color: var(--added); }
+  .tc-stat .del, .tc-row-stat .del { color: var(--removed); }
+  .tc-spacer { flex: 1; }
+  .tc-review {
+    border: 0; background: transparent; color: var(--text-dim); font-size: 12px; padding: 2px 6px;
+    border-radius: var(--r-s); transition: color 150ms var(--ease), background 150ms var(--ease);
+  }
+  .tc-review:hover { color: var(--text); background: var(--chip); }
+  .tc-row {
+    width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 12px;
+    border: 0; border-top: 1px solid var(--divider); background: transparent; text-align: left;
+    font-size: 12px; transition: background 140ms var(--ease);
+  }
+  .tc-row:first-of-type { border-top: 0; }
+  .tc-row:hover { background: var(--chip); }
+  .tc-row svg { color: var(--text-dim); }
+  .tc-name { font-family: var(--font-mono); font-weight: 600; color: var(--text); flex: none; }
+  .tc-dir {
+    flex: 1; min-width: 0; color: var(--text-dim); font-size: 11.5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left;
+  }
+  .tc-tag {
+    flex: none; font-size: 10.5px; padding: 0 5px; border-radius: 4px;
+    background: var(--added-bg); color: var(--added);
+  }
+  .tc-row-stat {
+    flex: none; display: inline-flex; gap: 6px; font-family: var(--font-mono);
+    font-size: 11.5px; font-variant-numeric: tabular-nums;
+  }
+
+  /* Composer footer */
+  .composer-wrap {
+    flex: none; display: flex; flex-direction: column; align-items: center;
+    padding: 6px 24px 10px; gap: 8px;
+  }
+  .composer-inner { width: 100%; max-width: 740px; display: flex; flex-direction: column; gap: 8px; }
+  .status-line { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 12px; }
+  .ticket-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 12px; border-radius: var(--r-l); border: 1px solid var(--border); background: var(--panel);
+  }
+  .ticket-card strong { display: block; font-size: 13px; }
+  .ticket-card small { color: var(--text-dim); font-size: 11.5px; }
+  .composer-box {
+    border: 1px solid var(--border); border-radius: var(--r-l); background: var(--panel);
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .composer-placeholder { color: var(--text-dim); font-size: 13px; min-height: 28px; }
+  .composer-actions { display: flex; align-items: center; justify-content: space-between; }
+  .composer-left, .composer-right { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 12px; }
+  .meta-line { text-align: center; color: var(--text-dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+  /* Right rail (collapsed Bot panel) */
+  .bot-workspace-rail {
+    width: 38px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px;
+    padding-top: 8px; border-left: 1px solid var(--divider); background: var(--panel);
+  }
+  .rail-btn {
+    width: 28px; height: 28px; border-radius: var(--r-m); border: 1px solid transparent;
+    background: transparent; color: var(--text-dim); display: grid; place-items: center; position: relative;
+    transition: background 150ms var(--ease), color 150ms var(--ease);
+  }
+  .rail-btn:hover, .rail-btn.active { background: var(--chip); color: var(--text); }
+  .rail-badge {
+    position: absolute; top: -2px; right: -2px; min-width: 14px; height: 14px; padding: 0 3px;
+    border-radius: var(--r-pill); background: var(--primary); color: #fff;
+    font-size: 9.5px; font-weight: 700; display: grid; place-items: center; font-variant-numeric: tabular-nums;
+  }
+
+  /* Expanded Bot panel (Scheme B) */
+  .bot-panel {
+    width: 360px; flex: none; display: flex; flex-direction: column;
+    border-left: 1px solid var(--divider); background: var(--panel);
+  }
+  .bot-panel[hidden], .bot-workspace-rail[hidden] { display: none; }
+  .panel-tabs {
+    display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--divider);
+  }
+  .panel-tab {
+    padding: 4px 8px; height: 28px; border-radius: var(--r-m); border: 1px solid transparent;
+    background: transparent; color: var(--text-dim); font-size: 12px; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .panel-tab:hover { background: var(--chip); color: var(--text); }
+  .panel-tab[aria-current="page"] { background: var(--chip); border-color: var(--border); color: var(--text); font-weight: 600; }
+  .panel-tab .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--primary); }
+  .panel-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(12px);
+    padding: 8px 14px; border-radius: var(--r-pill); background: var(--panel); color: var(--text);
+    border: 1px solid var(--border); box-shadow: var(--shadow-float); font-size: 12px;
+    opacity: 0; pointer-events: none; transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+    z-index: 100; display: inline-flex; align-items: center; gap: 8px;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 820px) {
+    .bot-panel { position: absolute; right: 0; top: 0; bottom: 0; z-index: 25; box-shadow: var(--shadow-float); }
+    .search-fake, .proto-hint { display: none; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- Prototype Controls -->
+  <div class="proto-bar">
+    <div class="proto-group">
+      <span class="proto-label">交互方案</span>
+      <div class="seg" role="group" aria-label="布局方案">
+        <button type="button" data-mode="a" aria-pressed="true">方案 A · 悬浮胶囊 + 右轨（推荐）</button>
+        <button type="button" data-mode="b" aria-pressed="false">方案 B · 右侧 Bot 栏「改动」Tab</button>
+      </div>
+      <div class="seg" role="group" aria-label="主题">
+        <button type="button" data-theme-btn="dark" aria-pressed="true">深色</button>
+        <button type="button" data-theme-btn="light" aria-pressed="false">浅色</button>
+      </div>
+    </div>
+    <span class="proto-hint">可点击体验：右上角改动胶囊 · 轮次范围切换 · 点击文件看微型 Diff · 多项目 Git Review</span>
+  </div>
+
+  <div class="app-shell">
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand"><span class="brand-mark">A</span> AMO Studio</span>
+        <span class="crumb">JellybeanUnity</span>
+        <span class="top-pill">看板</span>
+        <span class="top-pill">画布</span>
+      </div>
+      <div class="topbar-right">
+        <span class="search-fake">
+          <svg width="13" height="13" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+          搜索任务或会话
+          <kbd>Ctrl K</kbd>
+        </span>
+        <button type="button" class="btn-primary">+ 新任务</button>
+      </div>
+    </header>
+
+    <div class="main">
+      <!-- Left App Rail -->
+      <nav class="left-nav" aria-label="主导航">
+        <div class="nav-ico"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></div>
+        <div class="nav-ico"><svg width="15" height="15" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M6 2.5v11"/></svg></div>
+        <div class="nav-ico active"><svg width="15" height="15" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="2"/></svg></div>
+        <div class="nav-sep"></div>
+        <div class="bot-dot selected" style="background:linear-gradient(135deg,#3b82f6,#8b5cf6)">魅</div>
+        <div class="bot-dot" style="background:linear-gradient(135deg,#10b981,#0d9488)">测</div>
+        <div class="bot-dot" style="background:linear-gradient(135deg,#f59e0b,#ea580c)">审</div>
+      </nav>
+
+      <!-- Bot Workspace -->
+      <div class="bot-workspace">
+        <section class="conversation" aria-label="Bot 对话">
+          <!-- Floating Header -->
+          <div class="bot-chat-head">
+            <div class="head-left"></div>
+            <div class="head-center">
+              <div class="capsule identity">
+                <span class="avatar-sm">魅</span>
+                <span>魅魔工程Ceo</span>
+              </div>
+            </div>
+            <div class="head-right">
+              <!-- Scheme A: Floating Review Capsule + Popover -->
+              <div class="popover-wrap" id="capsule-wrap">
+                <button type="button" class="capsule review-capsule" id="review-trigger" aria-expanded="false" aria-haspopup="dialog" title="查看本次 Bot 聊天改动并打开 Review">
+                  <span class="unread-dot" id="unread-dot" aria-hidden="true"></span>
+                  <svg width="14" height="14" viewBox="0 0 16 16"><path d="M4 2.5h5.5L13 6v7.5H4z"/><path d="M9.5 2.5V6H13"/><path d="M6.5 9.5h3M8 8v3"/></svg>
+                  <span class="count" id="capsule-count">3 个文件</span>
+                  <span class="diff-stat"><span class="add">+142</span><span class="del">-38</span></span>
+                  <svg width="12" height="12" viewBox="0 0 16 16" style="opacity:.7"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>
+                </button>
+
+                <div class="review-popover" id="review-popover" role="dialog" aria-label="Bot 改动速览" hidden>
+                  <div class="pop-head">
+                    <div class="pop-title">
+                      <svg width="14" height="14" viewBox="0 0 16 16"><path d="M4 2.5h5.5L13 6v7.5H4z"/><path d="M9.5 2.5V6H13"/></svg>
+                      <span>机器人改动</span>
+                    </div>
+                    <span class="pop-sub" id="pop-summary">第 53 轮 · 2 个项目</span>
+                  </div>
+                  <div class="scope-tabs" role="tablist" aria-label="改动范围">
+                    <button type="button" class="scope-tab" role="tab" data-scope="latest" aria-selected="true">最近一轮 <span class="badge">3</span></button>
+                    <button type="button" class="scope-tab" role="tab" data-scope="unreviewed" aria-selected="false">自上次审阅 <span class="badge">5</span></button>
+                    <button type="button" class="scope-tab" role="tab" data-scope="all" aria-selected="false">全部 53 轮 <span class="badge">14</span></button>
+                  </div>
+                  <div class="file-groups" id="popover-files"></div>
+                  <div class="pop-foot">
+                    <button type="button" class="btn-ghost" id="btn-git-review">
+                      <svg width="13" height="13" viewBox="0 0 16 16"><circle cx="4.5" cy="4" r="1.5"/><circle cx="11.5" cy="4" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><path d="M4.5 5.5v5M11.5 5.5c0 3-7 2-7 5"/></svg>
+                      Git Review
+                    </button>
+                    <button type="button" class="btn-primary" id="btn-open-turn-review">
+                      打开会话 Review
+                      <svg width="13" height="13" viewBox="0 0 16 16"><path d="M6 3.5h6.5V10M12.5 3.5 6 10"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="turn-nav" aria-label="轮次导航">↑ 61 / 61 ↓</div>
+            </div>
+          </div>
+
+          <!-- Thread Content (reproducing user's screenshot) -->
+          <div class="thread">
+            <div class="thread-inner">
+              <div class="msg">
+                <p>我会按你的最新规则把奖励进度和可玩关卡分开。第 10 次通关填满奖励条，之后继续玩第 10 关，不重置、不再弹关卡奖。项目里实际入账由服务端处理，我会单独标明这部分的验证范围。</p>
+                <p>这次只改 <code>MergeGameMainView.cs</code> 和 <code>MergeGameMainView.prefab</code>，沿用 <code>WindowPatterns.md</code> 的绑定方式，保留已有的 <code>boardArea</code> 改动。</p>
+                <div class="tool-line">
+                  <svg width="13" height="13" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 6.5 7 8 5 9.5M8.5 9.5h2.5"/></svg>
+                  执行了命令并已读取文件
+                </div>
+              </div>
+
+              <div class="msg">
+                <p>临时预览发现两个具体问题。Treasure 的完成动画会隐藏奖励图标，末格还会叠上礼盒。我会在 MergeGame 的副本里保留图标、把对勾放到顶部，并移除礼盒。原 Treasure 资源保持不变。</p>
+                <p>中段预览已确认能同时看到两个已领取节点、当前奖励和后续奖励。当前编辑器设置是「脚本变化后停止运行并重新编译」，直接写回会结束你正在玩的这一局。我会先在临时目录完成编译检查和末关预览。</p>
+
+                <!-- Native AMO Studio TurnChanges card -->
+                <div class="turn-changes" id="inline-turn-card">
+                  <div class="tc-head">
+                    <span class="tc-title">改动了 3 个文件</span>
+                    <span class="tc-stat"><span class="add">+142</span><span class="del">-38</span></span>
+                    <span class="tc-spacer"></span>
+                    <button type="button" class="tc-review" id="inline-turn-review">在 Review 里看</button>
+                  </div>
+                  <button type="button" class="tc-row" data-inline-file="Assets/Scripts/MergeGame/MergeGameMainView.cs">
+                    <svg width="13" height="13" viewBox="0 0 16 16"><path d="M4 2.5h5.5L13 6v7.5H4z"/><path d="M9.5 2.5V6H13"/></svg>
+                    <span class="tc-name">MergeGameMainView.cs</span>
+                    <span class="tc-dir">JellybeanUnity/Assets/Scripts/MergeGame</span>
+                    <span class="tc-row-stat"><span class="add">+86</span><span class="del">-24</span></span>
+                  </button>
+                  <button type="button" class="tc-row" data-inline-file="Assets/Prefabs/UI/MergeGameMainView.prefab">
+                    <svg width="13" height="13" viewBox="0 0 16 16"><path d="M4 2.5h5.5L13 6v7.5H4z"/><path d="M9.5 2.5V6H13"/></svg>
+                    <span class="tc-name">MergeGameMainView.prefab</span>
+                    <span class="tc-dir">JellybeanUnity/Assets/Prefabs/UI</span>
+                    <span class="tc-row-stat"><span class="add">+44</span><span class="del">-14</span></span>
+                  </button>
+                  <button type="button" class="tc-row" data-inline-file="projects/JellybeanUnity.md">
+                    <svg width="13" height="13" viewBox="0 0 16 16"><path d="M4 2.5h5.5L13 6v7.5H4z"/><path d="M9.5 2.5V6H13"/></svg>
+                    <span class="tc-name">JellybeanUnity.md</span>
+                    <span class="tc-dir">Bot 记忆与笔记/projects</span>
+                    <span class="tc-tag">新文件</span>
+                    <span class="tc-row-stat"><span class="add">+12</span></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Composer -->
+          <div class="composer-wrap">
+            <div class="composer-inner">
+              <div class="status-line">
+                <svg width="13" height="13" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.2"/></svg>
+                已完成本轮修改 · 用时 8分54秒 · 34 tok/s
+              </div>
+              <div class="ticket-card">
+                <div>
+                  <strong>替换体力礼包UI</strong>
+                  <small>猩球 · #13 已通知发起人，等待验收</small>
+                </div>
+                <button type="button" class="btn-ghost">查看工单</button>
+              </div>
+              <div class="composer-box">
+                <div class="composer-placeholder">继续推进这个会话，Ctrl+Enter 发送，Enter 或 Shift+Enter 换行，输入 / 看命令</div>
+                <div class="composer-actions">
+                  <div class="composer-left">
+                    <span>+</span><span>@</span>
+                  </div>
+                  <div class="composer-right">
+                    <span>本轮结束后发出</span>
+                    <button type="button" class="btn-primary" style="padding:4px 9px">发送</button>
+                  </div>
+                </div>
+              </div>
+              <div class="meta-line">53 轮 524 步 · 用量 87.8M · 缓存命中 98% · 上下文 430k / 828k · 52% · 正常</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Scheme A: Collapsed Right Rail with Review Shortcut -->
+        <aside class="bot-workspace-rail" id="right-rail" aria-label="Bot 快捷轨">
+          <button type="button" class="rail-btn" id="rail-expand" title="展开 Bot 侧栏">
+            <svg width="15" height="15" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M10 3v10"/></svg>
+          </button>
+          <button type="button" class="rail-btn" id="rail-review" title="机器人改动（3 个文件）">
+            <svg width="15" height="15" viewBox="0 0 16 16"><path d="M4 2.5h5.5L13 6v7.5H4z"/><path d="M9.5 2.5V6H13"/><path d="M6.5 9.5h3M8 8v3"/></svg>
+            <span class="rail-badge">3</span>
+          </button>
+          <button type="button" class="rail-btn" id="rail-git" title="Git Review（JellybeanUnity）">
+            <svg width="15" height="15" viewBox="0 0 16 16"><circle cx="4.5" cy="4" r="1.5"/><circle cx="11.5" cy="4" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><path d="M4.5 5.5v5M11.5 5.5c0 3-7 2-7 5"/></svg>
+          </button>
+        </aside>
+
+        <!-- Scheme B: Expanded Bot Panel with dedicated Changes Tab -->
+        <aside class="bot-panel" id="bot-panel" aria-label="Bot 侧栏" hidden>
+          <nav class="panel-tabs">
+            <button type="button" class="panel-tab">主页</button>
+            <button type="button" class="panel-tab">工单</button>
+            <button type="button" class="panel-tab">聊天</button>
+            <button type="button" class="panel-tab">文件</button>
+            <button type="button" class="panel-tab" aria-current="page">改动 <span class="dot"></span></button>
+            <button type="button" class="rail-btn" id="panel-collapse" style="margin-left:auto" title="收起侧栏">
+              <svg width="14" height="14" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M10 3v10"/></svg>
+            </button>
+          </nav>
+          <div class="panel-body">
+            <div class="scope-tabs" role="tablist" aria-label="侧栏改动范围">
+              <button type="button" class="scope-tab" role="tab" data-scope="latest" aria-selected="true">最近一轮 <span class="badge">3</span></button>
+              <button type="button" class="scope-tab" role="tab" data-scope="unreviewed" aria-selected="false">未审阅 <span class="badge">5</span></button>
+              <button type="button" class="scope-tab" role="tab" data-scope="all" aria-selected="false">全部 <span class="badge">14</span></button>
+            </div>
+            <div class="file-groups" id="panel-files" style="max-height:none;flex:1"></div>
+            <div class="pop-foot">
+              <button type="button" class="btn-ghost" id="panel-git-btn">Git Review</button>
+              <button type="button" class="btn-primary" id="panel-open-btn">在 Reviewer 中打开</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+  const DATA = {
+    latest: {
+      summary: "第 53 轮 · 2 个项目",
+      count: 3, add: 142, del: 38,
+      groups: [
+        {
+          project: "JellybeanUnity", branch: "feat/merge-reward", isGit: true,
+          files: [
+            { path: "Assets/Scripts/MergeGame/MergeGameMainView.cs", status: "M", add: 86, del: 24, turn: "第 53 轮",
+              snippet: [
+                { t: "ctx", s: "  private void RefreshRewardTrack(int cleared) {" },
+                { t: "del", s: "-   int levelIndex = cleared % MaxLevel;" },
+                { t: "add", s: "+   int levelIndex = Math.Min(cleared, MaxLevel);" },
+                { t: "add", s: "+   rewardBar.SetFilled(cleared >= MaxLevel, keepIcon: true);" }
+              ] },
+            { path: "Assets/Prefabs/UI/MergeGameMainView.prefab", status: "M", add: 44, del: 14, turn: "第 53 轮",
+              snippet: [
+                { t: "del", s: "-   m_IsActive: 1  # GiftBoxOverlay" },
+                { t: "add", s: "+   m_IsActive: 0  # Remove gift box on final slot" }
+              ] }
+          ]
+        },
+        {
+          project: "Bot 记忆与笔记", branch: "本地资料", isGit: false,
+          files: [
+            { path: "projects/JellybeanUnity.md", status: "A", add: 12, del: 0, turn: "第 53 轮",
+              snippet: [
+                { t: "add", s: "+ - MergeGame 末格保留图标、对勾置顶，服务端控制实际入账。" }
+              ] }
+          ]
+        }
+      ]
+    },
+    unreviewed: {
+      summary: "第 51–53 轮（自上次审阅） · 2 个项目",
+      count: 5, add: 214, del: 51,
+      groups: [
+        {
+          project: "JellybeanUnity", branch: "feat/merge-reward", isGit: true,
+          files: [
+            { path: "Assets/Scripts/MergeGame/MergeGameMainView.cs", status: "M", add: 112, del: 31, turn: "第 51, 53 轮",
+              snippet: [
+                { t: "del", s: "-   int levelIndex = cleared % MaxLevel;" },
+                { t: "add", s: "+   int levelIndex = Math.Min(cleared, MaxLevel);" }
+              ] },
+            { path: "Assets/Prefabs/UI/MergeGameMainView.prefab", status: "M", add: 44, del: 14, turn: "第 53 轮",
+              snippet: [{ t: "add", s: "+   m_IsActive: 0  # Remove gift box on final slot" }] },
+            { path: "Assets/Scripts/MergeGame/MergeRewardConfig.cs", status: "M", add: 34, del: 6, turn: "第 52 轮",
+              snippet: [{ t: "add", s: "+   public bool ShowFinalPopup => false;" }] },
+            { path: "Assets/Tests/PlayMode/MergeRewardTests.cs", status: "A", add: 12, del: 0, turn: "第 52 轮",
+              snippet: [{ t: "add", s: "+   [UnityTest] public IEnumerator FinalLevel_DoesNotReset()" }] }
+          ]
+        },
+        {
+          project: "Bot 记忆与笔记", branch: "本地资料", isGit: false,
+          files: [
+            { path: "projects/JellybeanUnity.md", status: "A", add: 12, del: 0, turn: "第 53 轮",
+              snippet: [{ t: "add", s: "+ - MergeGame 末格保留图标、对勾置顶。" }] }
+          ]
+        }
+      ]
+    },
+    all: {
+      summary: "全部 53 轮累计 · 2 个项目",
+      count: 14, add: 628, del: 194,
+      groups: [
+        {
+          project: "JellybeanUnity", branch: "feat/merge-reward", isGit: true,
+          files: [
+            { path: "Assets/Scripts/MergeGame/MergeGameMainView.cs", status: "M", add: 240, del: 82, turn: "6 轮",
+              snippet: [{ t: "add", s: "+   rewardBar.SetFilled(cleared >= MaxLevel, keepIcon: true);" }] },
+            { path: "Assets/Prefabs/UI/MergeGameMainView.prefab", status: "M", add: 168, del: 64, turn: "4 轮",
+              snippet: [{ t: "add", s: "+   m_IsActive: 0" }] },
+            { path: "Assets/Scripts/Shop/StaminaPackDialog.cs", status: "M", add: 142, del: 38, turn: "第 38 轮（早先需求）",
+              snippet: [{ t: "ctx", s: "  // 早先「替换体力礼包UI」相关改动" }] },
+            { path: "… 另外 10 个历史文件（点击打开完整 Review 查看）", status: "M", add: 66, del: 10, turn: "第 1–49 轮", snippet: [] }
+          ]
+        }
+      ]
+    }
+  };
+
+  let currentScope = "latest";
+  let selectedPath = "Assets/Scripts/MergeGame/MergeGameMainView.cs";
+  let popoverOpen = false;
+  let toastTimer = null;
+
+  const popover = document.getElementById("review-popover");
+  const trigger = document.getElementById("review-trigger");
+  const railReview = document.getElementById("rail-review");
+
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  function splitPath(p) {
+    const idx = p.lastIndexOf("/");
+    return idx === -1 ? { name: p, dir: "" } : { name: p.slice(idx + 1), dir: p.slice(0, idx) };
+  }
+
+  function renderFileList(container) {
+    const d = DATA[currentScope];
+    container.innerHTML = "";
+    d.groups.forEach((g) => {
+      const head = document.createElement("div");
+      head.className = "project-group-head";
+      head.innerHTML = `
+        <span class="project-tag">
+          <span>${g.project}</span>
+          <span style="font-weight:400;opacity:.75">· ${g.branch}</span>
+        </span>
+        ${g.isGit ? `<button type="button" class="project-git-link" data-git="${g.project}">Git Diff →</button>` : ""}
+      `;
+      container.appendChild(head);
+
+      g.files.forEach((f) => {
+        const { name, dir } = splitPath(f.path);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "file-row" + (selectedPath === f.path ? " selected" : "");
+        btn.innerHTML = `
+          <span class="file-status ${f.status}">${f.status}</span>
+          <span class="file-info">
+            <span class="file-name">${name}</span>
+            ${dir ? `<span class="file-dir">${dir}</span>` : ""}
+          </span>
+          <span class="file-meta">
+            <span class="diff-stat"><span class="add">+${f.add}</span><span class="del">-${f.del}</span></span>
+            <span class="file-turn">${f.turn}</span>
+          </span>
+        `;
+        btn.addEventListener("click", () => {
+          selectedPath = selectedPath === f.path ? "" : f.path;
+          renderAll();
+        });
+        container.appendChild(btn);
+
+        if (selectedPath === f.path && f.snippet.length) {
+          const diff = document.createElement("div");
+          diff.className = "mini-diff";
+          diff.innerHTML = f.snippet.map((l) => `<div class="line ${l.t}">${l.s.replace(/</g, "&lt;")}</div>`).join("");
+          container.appendChild(diff);
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-git]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        showToast(`已打开 ${btn.dataset.git} 的 Git Review（批注将发回「魅魔工程Ceo」当前聊天）`);
+      });
+    });
+  }
+
+  function renderAll() {
+    const d = DATA[currentScope];
+    document.getElementById("pop-summary").textContent = d.summary;
+    document.querySelectorAll(".scope-tab").forEach((tab) => {
+      tab.setAttribute("aria-selected", String(tab.dataset.scope === currentScope));
+    });
+    renderFileList(document.getElementById("popover-files"));
+    renderFileList(document.getElementById("panel-files"));
+  }
+
+  function setPopover(open) {
+    popoverOpen = open;
+    popover.hidden = !open;
+    trigger.setAttribute("aria-expanded", String(open));
+    railReview.classList.toggle("active", open);
+    if (open) document.getElementById("unread-dot").style.display = "none";
+  }
+
+  trigger.addEventListener("click", () => setPopover(!popoverOpen));
+  railReview.addEventListener("click", () => setPopover(!popoverOpen));
+  document.getElementById("inline-turn-review").addEventListener("click", () => {
+    showToast("已打开本轮 AMO Reviewer（第 53 轮 · 批注将发回「魅魔工程Ceo」）");
+  });
+  document.querySelectorAll("[data-inline-file]").forEach((row) => {
+    row.addEventListener("click", () => {
+      const f = row.dataset.inlineFile;
+      showToast(`快速预览本轮改动：${f}（Ctrl+点击在编辑器打开）`);
+    });
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!popoverOpen) return;
+    if (!e.target.closest("#capsule-wrap") && !e.target.closest("#rail-review")) {
+      setPopover(false);
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && popoverOpen) setPopover(false);
+  });
+
+  document.querySelectorAll(".scope-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      currentScope = tab.dataset.scope;
+      renderAll();
+    });
+  });
+
+  function openTurnReviewToast() {
+    const label = currentScope === "latest" ? "最近一轮（第 53 轮）" : currentScope === "unreviewed" ? "自上次审阅" : "全部 53 轮";
+    showToast(`已打开 AMO Reviewer · ${label}（批注将直接发回「魅魔工程Ceo」）`);
+    setPopover(false);
+  }
+  document.getElementById("btn-open-turn-review").addEventListener("click", openTurnReviewToast);
+  document.getElementById("panel-open-btn").addEventListener("click", openTurnReviewToast);
+  document.getElementById("btn-git-review").addEventListener("click", () => {
+    showToast("已打开 JellybeanUnity 的 Git Review（批注将发回「魅魔工程Ceo」）");
+    setPopover(false);
+  });
+  document.getElementById("panel-git-btn").addEventListener("click", () => {
+    showToast("已打开 JellybeanUnity 的 Git Review（批注将发回「魅魔工程Ceo」）");
+  });
+  document.getElementById("rail-git").addEventListener("click", () => {
+    showToast("已打开 JellybeanUnity 的 Git Review");
+  });
+
+  // Switch between Scheme A and B
+  function setMode(mode) {
+    const isB = mode === "b";
+    document.getElementById("bot-panel").hidden = !isB;
+    document.getElementById("right-rail").hidden = isB;
+    document.getElementById("capsule-wrap").hidden = isB;
+    if (isB) setPopover(false);
+    document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+  }
+  document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  document.getElementById("rail-expand").addEventListener("click", () => setMode("b"));
+  document.getElementById("panel-collapse").addEventListener("click", () => setMode("a"));
+
+  // Theme switcher
+  document.querySelectorAll("[data-theme-btn]").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.documentElement.setAttribute("data-theme", b.dataset.themeBtn);
+      document.querySelectorAll("[data-theme-btn]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    });
+  });
+
+  renderAll();
+</script>
+</body>
+</html>

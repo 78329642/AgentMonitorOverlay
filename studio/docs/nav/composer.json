@@ -11,13 +11,16 @@
         { "label": "编辑器和选择区", "path": "studio/packages/ui/src/attach/ResourceInput.tsx", "anchor": "export function ResourceInput" },
         { "label": "上传和粘贴接入", "path": "studio/packages/ui/src/attach/AttachmentInput.tsx", "anchor": "export function AttachmentInput" },
         { "label": "输入框添加菜单", "path": "studio/packages/ui/src/attach/ComposerAddMenu.tsx", "anchor": "export function ComposerAddMenu" },
+        { "label": "Bot 新聊天的首条消息与职责摘要", "path": "studio/packages/ui/src/bots/BotWorkspaceChat.tsx", "anchor": "export function BotWorkspaceChat" },
+        { "label": "@ 提及、文件搜索与提示词模板", "path": "studio/packages/ui/src/attach/useMentions.tsx", "anchor": "export function useComposerMentions" },
+        { "label": "提及 Bot 的目标聊天与直接发送", "path": "studio/packages/ui/src/attach/useBotRecipients.tsx", "anchor": "export function useBotRecipients" },
         { "label": "绘图面板与 PNG 导出", "path": "studio/packages/ui/src/attach/SketchDialog.tsx", "anchor": "export function SketchDialog" },
         { "label": "资源发送格式", "path": "studio/packages/ui/src/attach/inlineResources.ts", "anchor": "export function resourceMessage" },
         { "label": "消息气泡行内显示", "path": "studio/packages/ui/src/attach/InlineMessage.tsx", "anchor": "export function inlineMessage" },
         { "label": "对话图片在独立查看器打开", "path": "studio/packages/ui/src/attach/MessageAttachments.tsx", "anchor": "export function MessageImages" }
       ],
-      "related": ["ui.chat", "studio.files", "studio.sessions", "runtime.goals"],
-      "next": ["studio/e2e/studio/composer-tools.spec.ts", "studio/e2e/studio/inline-resources.spec.ts", "studio/packages/ui/src/attach/useAttachments.ts"]
+      "related": ["ui.chat", "studio.files", "studio.sessions", "studio.bots", "runtime.goals"],
+      "next": ["studio/e2e/studio/composer-tools.spec.ts", "studio/e2e/studio/bot-new-chat-composer.spec.ts", "studio/e2e/studio/inline-resources.spec.ts", "studio/packages/ui/src/attach/useAttachments.ts"]
     }
   ]
 }

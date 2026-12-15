@@ -32,6 +32,7 @@ export function SessionOptionsBar({
   lockPermission = false,
   onSwitchSession,
   onOpenTicket,
+  references,
   goal,
   choices,
   continuous,
@@ -48,6 +49,7 @@ export function SessionOptionsBar({
   lockPermission?: boolean;
   onSwitchSession?(sessionId: string): void;
   goal: ComponentProps<typeof ComposerAddMenu>["goal"];
+  references?: ComponentProps<typeof ComposerAddMenu>["references"];
   choices: ProfileChoices | null;
   continuous?: boolean;
   onOpenTicket?(): void;
@@ -295,7 +297,7 @@ export function SessionOptionsBar({
       )}
       <div className="status-line" title={botChat ? undefined : optionsSummary(choices, { ...session.options, model: model?.id ?? session.options.model })}>
         <ComposerAddMenu key={session.id} attach={attach} fileInputId="attach-input" disabled={composerDisabled} remote={session.runtime === "remote"} onOpenTicket={onOpenTicket}
-          goal={goal} />
+          goal={goal} references={references} />
         {botChat && session.pendingHandoff && <span className="seg-btn seg-btn-handoff" title={`下次发送消息时将从 ${session.pendingHandoff.fromLabel} 自动交接上下文`}>
           <Mark profile={profile} small /><span>{label.main}</span><span className="seg-handoff-pill" data-testid="pending-handoff-badge">待交接</span>
         </span>}

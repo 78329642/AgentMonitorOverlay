@@ -2,7 +2,7 @@ import type { DecisionRequest, PlaneBotAttention, Session, Task } from "@amo-stu
 import { expect, it } from "vitest";
 import { planeBotNeedsAttention, unityEnvironmentHint } from "../teamtasks/planeBotAttention.js";
 import { planeBotStatus } from "../teamtasks/PlaneBot.js";
-import { botNavStatuses, botNavTickets, botTicketSummary } from "./botNavStatus.js";
+import { botNavStatusDetails, botNavStatuses, botNavTickets, botTicketSummary } from "./botNavStatus.js";
 
 function job(id: string, state: PlaneBotAttention["state"], changes: Partial<PlaneBotAttention> = {}): PlaneBotAttention {
   return { id, state, item: { number: id, title: id }, botName: "公司Codex", botTaskId: "home", botSessionId: null, taskId: null, ...changes };
@@ -68,4 +68,33 @@ it("treats a posted Plane requester question as waiting externally without raisi
   expect(botNavStatuses(tasks, sessions, [], [postedDecision], leadWork, [posted], tickets).get("b-1")).toBe("waiting");
   const failedDecision: DecisionRequest = { ...postedDecision, planeDelivery: { state: "failed", error: "网络断开" } };
   expect(botNavStatuses(tasks, sessions, [], [failedDecision], leadWork, [job("1", "awaiting-user", { rootTaskId: "t-root" })], botNavTickets([job("1", "awaiting-user", { rootTaskId: "t-root" })])).get("b-1")).toBe("help");
+});
+
+it("aggregates multiple concurrent chat and ticket states per Bot and caps ring segments at 6", () => {
+  const now = "2026-12-15T00:00:00.000Z";
+  const tasks: Task[] = [
+    { id: "home", title: "Bot", description: "", workspaceId: "ws", topicId: null, column: "todo", createdAt: now, updatedAt: now, archivedAt: null, botId: "b-1" },
+  ];
+  const sessions: Session[] = [
+    { id: "s-1", taskId: "home", topicId: null, parentId: null, kind: "main", runtime: "codex", profileId: "p", workspaceId: "ws", title: "", status: "running", writer: "workbench", runtimeRef: "r1", options: {}, createdAt: now, updatedAt: now, archivedAt: null },
+    { id: "s-2", taskId: "home", topicId: null, parentId: null, kind: "main", runtime: "codex", profileId: "p", workspaceId: "ws", title: "", status: "awaiting-answer", writer: "workbench", runtimeRef: "r2", options: {}, createdAt: now, updatedAt: now, archivedAt: null },
+  ];
+  const jobs = [job("1", "review"), job("2", "executing")];
+  const leadWork = { reviews: [], unfinished: new Set<string>() };
+  const details = botNavStatusDetails(tasks, sessions, [], [], leadWork, jobs, botNavTickets(jobs));
+  const botDetail = details.get("b-1")!;
+  expect(botDetail.primary).toBe("help");
+  expect(botDetail.total).toBe(4);
+  expect(botDetail.entries).toEqual([
+    { status: "help", count: 1 },
+    { status: "review", count: 1 },
+    { status: "working", count: 2 },
+  ]);
+  expect(botDetail.segments).toEqual(["help", "review", "working", "working"]);
+
+  const manyJobs = [job("1", "awaiting-user"), job("2", "review"), job("3", "executing"), job("4", "executing"), job("5", "executing"), job("6", "executing"), job("7", "queued")];
+  const capped = botNavStatusDetails(tasks, [], [], [], leadWork, manyJobs, botNavTickets(manyJobs)).get("b-1")!;
+  expect(capped.total).toBe(7);
+  expect(capped.segments).toHaveLength(6);
+  expect(new Set(capped.segments)).toEqual(new Set(["help", "review", "working", "queued"]));
 });

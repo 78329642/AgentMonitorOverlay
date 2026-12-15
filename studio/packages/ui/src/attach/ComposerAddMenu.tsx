@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { AtSign, FileSearch, NotebookText } from "lucide-react";
 import { createPortal } from "react-dom";
 import { ContextMenu } from "../lib/ContextMenu.js";
 import { pickFolder } from "../lib/profiles.js";
@@ -6,6 +7,8 @@ import { ComposerToolIcon } from "./ComposerToolIcon.js";
 import { IconPaperclip } from "./icons.js";
 import { SketchDialog } from "./SketchDialog.js";
 import type { AttachmentsState } from "./useAttachments.js";
+import type { ResourceInputHandle } from "./ResourceInput.js";
+import type { ComposerMentions } from "./useMentions.js";
 import "./composer-tools.css";
 
 interface Props {
@@ -15,10 +18,11 @@ interface Props {
   remote?: boolean;
   goal?: { action?: () => void; detail: string };
   onOpenTicket?(): void;
+  references?: { field: RefObject<ResourceInputHandle | null>; mentions: ComposerMentions; find?: () => void };
   attachmentsOnly?: boolean;
 }
 
-export function ComposerAddMenu({ attach, fileInputId, disabled, remote, goal, onOpenTicket, attachmentsOnly }: Props) {
+export function ComposerAddMenu({ attach, fileInputId, disabled, remote, goal, onOpenTicket, attachmentsOnly, references }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -76,13 +80,21 @@ export function ComposerAddMenu({ attach, fileInputId, disabled, remote, goal, o
   const anchor = menu ? trigger.current?.getBoundingClientRect() : undefined;
   const above = !!anchor && anchor.top >= 190;
   return <>
-    <button ref={trigger} type="button" className="round-btn attach composer-add" aria-label="添加" title={attachmentsOnly ? "添加文件或绘图" : "添加文件、绘图或目标"} aria-haspopup="menu" aria-expanded={!!menu} disabled={disabled || folderOpen}
-      onClick={() => { setFolderError(""); setMenu(menu ? null : "add"); }} onKeyDown={(event) => {
+    <button ref={trigger} type="button" className="round-btn attach composer-add" aria-label="添加" title={references ? "添加文件、绘图、提示词模板等" : attachmentsOnly ? "添加文件或绘图" : "添加文件、绘图或目标"} aria-haspopup="menu" aria-expanded={!!menu} disabled={disabled || folderOpen}
+      onClick={() => { references?.mentions.track({ selectionStart: null }); setFolderError(""); setMenu(menu ? null : "add"); }} onKeyDown={(event) => {
         if (event.key !== "ArrowDown" || menu) return;
         event.preventDefault();
         setFolderError("");
         setMenu("add");
       }}><ComposerToolIcon name="plus" /></button>
+    {references && <button type="button" className="round-btn attach composer-mention" aria-label="提及" aria-haspopup="listbox" aria-expanded={references.mentions.open} title="提及 Bot、项目、任务、会话或文件（@）" disabled={disabled} onClick={() => {
+      const field = references.field.current;
+      if (!field) return;
+      field.focus();
+      const before = field.value.slice(0, field.selectionStart);
+      if (/(^|\s)@$/.test(before)) return;
+      field.insert(before && !/\s$/u.test(before) ? " @" : "@");
+    }}><AtSign size={17} aria-hidden="true" /></button>}
     <input ref={picker} type="file" multiple hidden data-testid={fileInputId} onChange={(event) => {
       if (writable.current) attach.addDropped([...(event.currentTarget.files ?? [])]);
       event.currentTarget.value = "";
@@ -96,7 +108,12 @@ export function ComposerAddMenu({ attach, fileInputId, disabled, remote, goal, o
         {menu === "add" ? <>
           <div className="composer-add-heading">添加</div>
           <button type="button" role="menuitem" aria-haspopup="menu" onClick={() => setMenu("files")}><IconPaperclip /><span>文件和文件夹</span><ComposerToolIcon name="next" size={13} /></button>
+          {references?.find && <button type="button" role="menuitem" onClick={() => { setMenu(null); references.find?.(); }}><FileSearch size={17} aria-hidden="true" /><span>找项目文件</span><small>Ctrl+P</small></button>}
           <button type="button" role="menuitem" onClick={() => { setMenu(null); setDrawing(true); }}><ComposerToolIcon name="pen" /><span>绘图</span><small>绘制草图</small></button>
+          {references && <button type="button" role="menuitem" onClick={() => {
+            setMenu(null);
+            references.mentions.askTemplate(references.field.current?.selectionStart ?? 0);
+          }}><NotebookText size={17} aria-hidden="true" /><span>提示词模板</span><small>插入到光标处</small></button>}
           {!attachmentsOnly && <button type="button" role="menuitem" disabled={!goal?.action} title={goal?.detail ?? "远程会话暂不支持 Goal"} onClick={() => { setMenu(null); goal?.action?.(); }}>
             <ComposerToolIcon name="goal" /><span>目标模式</span><small>{goal?.detail ?? "远程会话暂不支持"}</small>
           </button>}

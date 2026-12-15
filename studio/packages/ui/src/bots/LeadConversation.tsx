@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 import type { BotLeadOperationReceipt, BotLeadOperationView, BotRequest, Id, Session, SessionItem, StudioBot } from "@amo-studio/protocol";
 import { call, HostApiError } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
-import { readStored, writeStored } from "../lib/stored.js";
+import { readStored } from "../lib/stored.js";
 import { Modal } from "../lib/Modal.js";
 import { decisionNeedsPerson } from "../focus/managedAttention.js";
 import { useTaskFlow } from "../canvas/useTaskFlow.js";
@@ -83,34 +83,13 @@ export function RequestLeadActions({ directory, row, onChanged }: { directory: L
   </>;
 }
 
-export function MessageLeadAction({ directory, bot, item, conversation }: { directory: LeadDirectory; bot: StudioBot; item: Extract<SessionItem, { type: "user" }>; conversation: readonly SessionItem[] }) {
-  const source = { kind: "user-message", sessionId: item.sessionId, messageId: item.id } as const;
-  const storageKey = operationKey(source)!;
-  const [id, setId] = useState(() => readStored(storageKey));
-  const [saved, setSaved] = useState<BotLeadOperationReceipt>();
-  const [seed, setSeed] = useState<LeadSeed>();
+export function MessageLeadReceipt({ directory, item }: { directory: LeadDirectory; item: Extract<SessionItem, { type: "user" }> }) {
+  const [id] = useState(() => readStored(operationKey({ kind: "user-message", sessionId: item.sessionId, messageId: item.id })!));
   const [operation] = useLiveResource<BotLeadOperationView | null>({
-    load: id && !saved ? () => call(directory.link, "GET /api/bot-leads/operations/:id", { id }) : null,
+    load: id ? () => call(directory.link, "GET /api/bot-leads/operations/:id", { id }) : null,
     initial: null, reset: true,
-  }, [directory.link.url, directory.link.token, id, saved?.operationId]);
-  const receipt = saved ?? operation?.receipt;
-  const command = /(?:来带|带队|你来负责|交给你安排)/u.test(item.text) && item.text.trim().length <= 32;
-  const select = () => {
-    const prior = command ? conversation.findLast((other) => other.type === "user" && other.fromPerson && !other.botLetter && !other.queueCancelled && other.sessionId === item.sessionId && other.seq < item.seq) : undefined;
-    const conclusion = prior && conversation.findLast((other) => other.type === "agent" && !other.streaming && other.sessionId === item.sessionId && other.seq > prior.seq && other.seq < item.seq);
-    const text = [item.text, prior?.type === "user" && `上文目标\n${prior.text}`, conclusion?.type === "agent" && `相关结论\n${conclusion.markdown}`].filter(Boolean).join("\n\n");
-    setSeed({ source, text: text.slice(0, 20000), intent: "continue" });
-  };
-  return <div className="lead-message-action">
-    {receipt ? <CurrentAcceptance directory={directory} receipt={receipt} />
-      : bot.enabled && <details open={command ? true : undefined}><summary className="link-btn">安排这条请求</summary><div className="lead-chat-tools">
-        <button type="button" className="btn-ghost small" onClick={select}>交给已有主控</button>
-      </div></details>}
-    {seed && <LeadAppointment directory={directory} seed={seed} onClose={() => { setSeed(undefined); setId(readStored(storageKey)); }} onReceipt={(result) => {
-      writeStored(storageKey, result.operationId); setId(result.operationId); setSaved(result);
-      setSeed(undefined);
-    }} />}
-  </div>;
+  }, [directory.link.url, directory.link.token, id]);
+  return operation?.receipt ? <div className="lead-message-action"><CurrentAcceptance directory={directory} receipt={operation.receipt} /></div> : null;
 }
 
 export function BotLeadTopicsDialog({ directory, bot, sessions, canAppoint, onClose }: { directory: LeadDirectory; bot: StudioBot; sessions: readonly Session[]; canAppoint: boolean; onClose(): void }) {

@@ -153,7 +153,7 @@ export function mentionGroups(input: {
     return { kind: "file", id: f.path, name: f.path.slice(slash + 1), hint: slash > 0 ? f.path.slice(0, slash) : "" };
   });
   const groups: MentionGroup[] = [
-    { kind: "bot", heading: "Bots", options: (input.bots ?? []).filter((bot) => contains(bot.name, q)).slice(0, PER_GROUP).map((bot) => ({ kind: "bot", id: bot.id, name: bot.name, avatar: bot.avatar, hint: bot.purpose.split("\n")[0]!.slice(0, 64) })) },
+    { kind: "bot", heading: "Bots", options: (input.bots ?? []).filter((bot) => contains(bot.name, q)).map((bot) => ({ kind: "bot", id: bot.id, name: bot.name, avatar: bot.avatar, hint: bot.purpose.split("\n")[0]!.slice(0, 64) })) },
     { kind: "task", heading: "任务", options: tasks },
     { kind: "session", heading: "会话", options: sessions },
     { kind: "project", heading: "项目", options: projects },

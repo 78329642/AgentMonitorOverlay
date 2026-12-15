@@ -1,0 +1,1942 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AMO Studio · 机器人边栏 5 版设计方案</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :root {
+    --stage-bg: #090b10;
+    --stage-surface: #12151e;
+    --stage-border: rgba(255, 255, 255, 0.08);
+    --stage-text: #eef1f6;
+    --stage-muted: #8b95a7;
+    --stage-accent: #4c8dff;
+    --font-sans: "Inter", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  [data-theme="light"] {
+    --stage-bg: #eef1f6;
+    --stage-surface: #ffffff;
+    --stage-border: rgba(15, 23, 42, 0.1);
+    --stage-text: #0f172a;
+    --stage-muted: #475569;
+    --stage-accent: #2563eb;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: var(--stage-bg);
+    color: var(--stage-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 200ms ease, color 200ms ease;
+  }
+
+  /* 顶部展示控制台 */
+  .gallery-bar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 24px;
+    background: color-mix(in srgb, var(--stage-surface) 88%, transparent);
+    backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--stage-border);
+  }
+  .gallery-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .gallery-brand h1 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .gallery-brand span {
+    font-size: 12px;
+    color: var(--stage-muted);
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--stage-border);
+  }
+  .gallery-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .seg-group {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--stage-text) 6%, transparent);
+    border: 1px solid var(--stage-border);
+    gap: 2px;
+  }
+  .seg-btn {
+    border: 0;
+    background: transparent;
+    color: var(--stage-muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background-color 160ms ease, color 160ms ease;
+  }
+  .seg-btn:hover { color: var(--stage-text); }
+  .seg-btn[aria-pressed="true"] {
+    background: var(--stage-surface);
+    color: var(--stage-text);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.18);
+  }
+  .theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--stage-border);
+    background: var(--stage-surface);
+    color: var(--stage-text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: border-color 160ms ease, background-color 160ms ease;
+  }
+  .theme-toggle:hover { border-color: var(--stage-accent); }
+
+  /* 主网格舞台 */
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(410px, 1fr));
+    gap: 28px;
+    padding: 28px 24px 64px;
+    max-width: 2240px;
+    margin: 0 auto;
+    align-items: start;
+  }
+  .gallery-grid[data-focus] {
+    grid-template-columns: minmax(380px, 440px);
+    justify-content: center;
+  }
+  .gallery-grid[data-focus] .variant-slot { display: none; }
+  .gallery-grid[data-focus="v1"] .variant-slot[data-id="v1"],
+  .gallery-grid[data-focus="v2"] .variant-slot[data-id="v2"],
+  .gallery-grid[data-focus="v3"] .variant-slot[data-id="v3"],
+  .gallery-grid[data-focus="v4"] .variant-slot[data-id="v4"],
+  .gallery-grid[data-focus="v5"] .variant-slot[data-id="v5"] {
+    display: flex;
+  }
+
+  .variant-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .variant-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 4px;
+  }
+  .variant-meta-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .variant-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 650;
+  }
+  .variant-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--stage-accent) 16%, transparent);
+    color: var(--stage-accent);
+  }
+  .variant-tag {
+    font-size: 11px;
+    color: var(--stage-muted);
+  }
+  .variant-desc {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--stage-muted);
+  }
+
+  /* 通用侧栏外壳尺寸 */
+  .sidebar-frame {
+    width: 100%;
+    max-width: 420px;
+    height: 840px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+    margin: 0 auto;
+    user-select: none;
+  }
+  .sidebar-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .sidebar-scroll::-webkit-scrollbar { width: 5px; }
+  .sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(128,128,128,0.28); border-radius: 99px; }
+
+  /* 通用图标 & 交互辅助 */
+  svg.ico { width: 15px; height: 15px; flex: none; display: inline-block; }
+  svg.ico-sm { width: 13px; height: 13px; flex: none; display: inline-block; }
+  button { font-family: inherit; }
+  button:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--stage-accent);
+    outline-offset: 2px;
+  }
+  .bot-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    flex: none;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(145deg, #dce5f2, #b8c7dc);
+    position: relative;
+    overflow: hidden;
+  }
+  .bot-avatar svg { width: 32px; height: 32px; }
+  .hidden { display: none !important; }
+  .mono { font-family: var(--font-mono); }
+
+  /* 采纳/忽略反馈 Toast */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    padding: 9px 16px;
+    border-radius: 10px;
+    background: #181c26;
+    color: #f8fafc;
+    border: 1px solid rgba(255,255,255,0.14);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.4);
+    font-size: 12.5px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease, transform 180ms ease;
+    z-index: 100;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* =====================================================================
+     V1: Apple macOS Inspector (苹果原生检视器)
+     ===================================================================== */
+  .v1 {
+    --bg: #16171a;
+    --surface: #1e2025;
+    --surface-2: #262930;
+    --border: rgba(255,255,255,0.08);
+    --divider: rgba(255,255,255,0.06);
+    --text: #f5f5f7;
+    --muted: #98989f;
+    --accent: #0a84ff;
+    --accent-soft: rgba(10,132,255,0.16);
+    --green: #30d158;
+    --amber: #ff9f0a;
+    border-radius: 16px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+  }
+  [data-theme="light"] .v1 {
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --surface-2: #eceef2;
+    --border: rgba(0,0,0,0.08);
+    --divider: rgba(0,0,0,0.06);
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --accent: #007aff;
+    --accent-soft: rgba(0,122,255,0.12);
+    --green: #248a3d;
+    --amber: #c96a00;
+    box-shadow: 0 16px 40px rgba(15,23,42,0.1);
+  }
+  .v1-nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--divider);
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
+    backdrop-filter: blur(20px);
+  }
+  .v1-seg {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    padding: 2px;
+    border-radius: 9px;
+    background: var(--surface-2);
+    gap: 2px;
+  }
+  .v1-seg button {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 5px 4px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background-color 160ms ease, color 160ms ease;
+    white-space: nowrap;
+  }
+  .v1-seg button:hover { color: var(--text); }
+  .v1-seg button.active {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+  }
+  .v1-icon-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+  .v1-icon-btn:hover { background: var(--surface-2); color: var(--text); }
+
+  .v1-body { padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+  .v1-body > * { flex: none; }
+  .v1-hero {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 12px;
+    border-radius: 13px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .v1-hero-info { flex: 1; min-width: 0; }
+  .v1-hero-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .v1-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; }
+  .v1-hero-sub { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .v1-hero-actions { display: flex; gap: 2px; }
+
+  .v1-sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.01em;
+  }
+  .v1-count {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 99px;
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .v1-focus-card {
+    background: var(--surface);
+    border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
+    border-radius: 13px;
+    padding: 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+  .v1-card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .v1-card-title { font-size: 13px; font-weight: 600; line-height: 1.4; }
+  .v1-card-title .id { color: var(--accent); font-family: var(--font-mono); margin-right: 4px; }
+  .v1-pill {
+    flex: none;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .v1-criteria {
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--muted);
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: var(--bg);
+  }
+  .v1-criteria strong { color: var(--text); font-weight: 600; margin-right: 6px; }
+  .v1-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .v1-actions { display: flex; gap: 6px; padding-top: 2px; }
+  .v1-btn {
+    border: 0;
+    border-radius: 8px;
+    padding: 6px 11px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 150ms ease, opacity 150ms ease;
+  }
+  .v1-btn-primary { background: var(--accent); color: #fff; }
+  .v1-btn-primary:hover { opacity: 0.9; }
+  .v1-btn-soft { background: var(--accent-soft); color: var(--accent); }
+  .v1-btn-soft:hover { background: var(--accent); color: #fff; }
+  .v1-btn-ghost { background: var(--surface-2); color: var(--text); }
+  .v1-btn-ghost:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
+
+  .v1-group {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    overflow: hidden;
+  }
+  .v1-row {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 10px 12px;
+    font-size: 12.5px;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 150ms ease;
+  }
+  .v1-row + .v1-row { border-top: 1px solid var(--divider); }
+  .v1-row:hover { background: var(--surface-2); }
+  .v1-row-val { margin-left: auto; font-size: 11.5px; color: var(--muted); }
+  .v1-row-val.on { color: var(--green); font-weight: 500; }
+
+  .v1-auto-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .v1-auto-tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--text);
+    transition: border-color 150ms ease;
+  }
+  .v1-auto-tile:hover { border-color: var(--accent); }
+  .v1-auto-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+  .v1-auto-sub { font-size: 11px; color: var(--muted); }
+  .v1-switch { width: 26px; height: 15px; border-radius: 99px; background: var(--surface-2); position: relative; }
+  .v1-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--muted); }
+  .v1-switch.on { background: var(--green); }
+  .v1-switch.on::after { left: 13px; background: #fff; }
+
+  .v1-sug-card {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .v1-sug-card + .v1-sug-card { border-top: 1px solid var(--divider); }
+  .v1-sug-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
+  .v1-sug-head svg { color: var(--accent); }
+  .v1-sug-head time { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted); }
+  .v1-sug-body {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .v1-sug-card.expanded .v1-sug-body { -webkit-line-clamp: unset; }
+  .v1-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .v1-chip {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--muted);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .v1-sug-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+  .v1-expand-btn { border: 0; background: transparent; color: var(--accent); font-size: 11.5px; cursor: pointer; padding: 0; }
+
+  /* =====================================================================
+     V2: Linear Precision (极简工程流)
+     ===================================================================== */
+  .v2 {
+    --bg: #0c0d10;
+    --surface: #13151a;
+    --hover: #1a1d24;
+    --border: rgba(255,255,255,0.08);
+    --text: #ededef;
+    --muted: #8a8f98;
+    --accent: #5e6ad2;
+    --amber: #f2b705;
+    --green: #46a758;
+    border-radius: 12px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    box-shadow: 0 20px 50px rgba(0,0,0,0.55);
+  }
+  [data-theme="light"] .v2 {
+    --bg: #ffffff;
+    --surface: #f8f9fb;
+    --hover: #f1f3f7;
+    --border: #e5e7eb;
+    --text: #111827;
+    --muted: #6b7280;
+    --accent: #4f46e5;
+    --amber: #d97706;
+    --green: #16a34a;
+    box-shadow: 0 16px 40px rgba(15,23,42,0.09);
+  }
+  .v2-tabs {
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    height: 40px;
+    border-bottom: 1px solid var(--border);
+    gap: 14px;
+  }
+  .v2-tab {
+    position: relative;
+    height: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: color 150ms ease;
+  }
+  .v2-tab:hover { color: var(--text); }
+  .v2-tab.active { color: var(--text); }
+  .v2-tab.active::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: var(--accent);
+  }
+  .v2-collapse { margin-left: auto; border: 0; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 4px; border-radius: 6px; }
+  .v2-collapse:hover { background: var(--hover); color: var(--text); }
+
+  .v2-header {
+    padding: 14px 16px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .v2-id-row { display: flex; align-items: center; gap: 10px; }
+  .v2-id-row .bot-avatar { width: 32px; height: 32px; border-radius: 8px; }
+  .v2-id-title { font-size: 13.5px; font-weight: 600; }
+  .v2-id-sub { font-size: 11.5px; color: var(--muted); }
+  .v2-kpi-strip {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+  }
+  .v2-kpi-strip b { color: var(--text); font-weight: 600; }
+  .v2-kpi-sep { opacity: 0.3; }
+
+  .v2-section { border-bottom: 1px solid var(--border); }
+  .v2-sec-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 16px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--surface);
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+  .v2-task {
+    padding: 12px 16px;
+    border-left: 2px solid var(--amber);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .v2-task-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
+  .v2-task-id { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+  .v2-status-dot { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--amber); flex: none; }
+  .v2-task-time { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted); }
+  .v2-task-desc { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  .v2-task-bar { display: flex; align-items: center; gap: 6px; padding-top: 2px; }
+  .v2-cmd {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 11.5px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+  .v2-cmd:hover { background: var(--hover); border-color: color-mix(in srgb, var(--text) 24%, transparent); }
+  .v2-cmd.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .v2-cmd.primary:hover { opacity: 0.92; }
+
+  .v2-compact-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 16px;
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+    border: 0;
+    background: transparent;
+    width: 100%;
+    text-align: left;
+    transition: background-color 140ms ease;
+  }
+  .v2-compact-row:hover { background: var(--hover); }
+  .v2-compact-row + .v2-compact-row { border-top: 1px solid var(--border); }
+  .v2-compact-row .right { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+
+  /* 建议紧凑收件箱：一屏可扫 4~5 条 */
+  .v2-inbox-item {
+    border-top: 1px solid var(--border);
+    padding: 10px 16px;
+    cursor: pointer;
+    transition: background-color 140ms ease;
+  }
+  .v2-inbox-item:first-child { border-top: 0; }
+  .v2-inbox-item:hover { background: var(--hover); }
+  .v2-inbox-top { display: flex; align-items: center; gap: 7px; }
+  .v2-inbox-title { font-size: 12.5px; font-weight: 550; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .v2-inbox-quick { display: flex; gap: 4px; flex: none; }
+  .v2-mini-btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: all 140ms ease;
+  }
+  .v2-mini-btn.ok:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .v2-mini-btn.no:hover { background: var(--hover); color: var(--text); }
+  .v2-inbox-preview {
+    margin: 4px 0 0 20px;
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .v2-inbox-detail {
+    display: none;
+    margin: 8px 0 2px 20px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border);
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .v2-inbox-item.open .v2-inbox-preview { display: none; }
+  .v2-inbox-item.open .v2-inbox-detail { display: flex; flex-direction: column; gap: 6px; }
+  .v2-file-line { font-family: var(--font-mono); font-size: 10.5px; color: var(--accent); }
+
+  /* =====================================================================
+     V3: Bento Modular Dashboard (Bento 模块化工作台)
+     ===================================================================== */
+  .v3 {
+    --bg: #111318;
+    --card: #191d26;
+    --card-2: #222734;
+    --border: rgba(255,255,255,0.08);
+    --text: #f3f5f9;
+    --muted: #939db2;
+    --accent: #3b82f6;
+    --teal: #14b8a6;
+    --purple: #8b5cf6;
+    border-radius: 20px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    box-shadow: 0 22px 52px rgba(0,0,0,0.48);
+  }
+  [data-theme="light"] .v3 {
+    --bg: #f1f4f9;
+    --card: #ffffff;
+    --card-2: #eef2f8;
+    --border: rgba(15,23,42,0.08);
+    --text: #0f172a;
+    --muted: #526077;
+    --accent: #2563eb;
+    --teal: #0d9488;
+    --purple: #7c3aed;
+    box-shadow: 0 16px 40px rgba(15,23,42,0.1);
+  }
+  .v3-top {
+    padding: 12px 14px 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .v3-pills { display: flex; gap: 4px; flex: 1; overflow-x: auto; scrollbar-width: none; }
+  .v3-pill-tab {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 99px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+  .v3-pill-tab:hover { background: var(--card-2); color: var(--text); }
+  .v3-pill-tab.active { background: var(--text); color: var(--bg); font-weight: 600; }
+
+  .v3-grid {
+    padding: 6px 14px 18px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .v3-tile {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .v3-tile.span-2 { grid-column: span 2; }
+  .v3-hero-tile {
+    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 18%, var(--card)), var(--card) 65%);
+  }
+  .v3-tile-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .v3-metric { font-size: 22px; font-weight: 700; font-family: var(--font-mono); line-height: 1.1; }
+  .v3-metric-sub { font-size: 11px; color: var(--muted); }
+  .v3-progress {
+    height: 4px;
+    border-radius: 99px;
+    background: var(--card-2);
+    overflow: hidden;
+  }
+  .v3-progress > i { display: block; width: 62%; height: 100%; background: linear-gradient(90deg, var(--accent), var(--teal)); border-radius: 99px; }
+
+  .v3-filter-bar { display: flex; gap: 5px; margin-bottom: 2px; }
+  .v3-filter {
+    border: 0;
+    background: var(--card-2);
+    color: var(--muted);
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 99px;
+    cursor: pointer;
+    transition: all 140ms ease;
+  }
+  .v3-filter.active { background: color-mix(in srgb, var(--purple) 22%, transparent); color: var(--purple); font-weight: 600; }
+
+  .v3-sug-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .v3-sug-box + .v3-sug-box { margin-top: 8px; }
+  .v3-sug-title { font-size: 12.5px; font-weight: 600; display: flex; justify-content: space-between; gap: 6px; }
+  .v3-sug-title time { font-size: 11px; color: var(--muted); font-weight: 400; flex: none; }
+  .v3-sug-text { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+  .v3-sug-actions { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+  .v3-adopt {
+    border: 0;
+    background: var(--accent);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .v3-ignore {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .v3-ignore:hover { color: var(--text); }
+
+  /* =====================================================================
+     V4: AI-Native Spatial Glass (AI 原生空间微光)
+     ===================================================================== */
+  .v4 {
+    --bg: #0b0d17;
+    --glass: rgba(255,255,255,0.045);
+    --glass-2: rgba(255,255,255,0.08);
+    --border: rgba(255,255,255,0.1);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --ai: #818cf8;
+    --cyan: #38bdf8;
+    --emerald: #34d399;
+    border-radius: 20px;
+    background:
+      radial-gradient(280px 180px at 85% 4%, rgba(129,140,248,0.18), transparent 70%),
+      radial-gradient(240px 180px at 10% 25%, rgba(56,189,248,0.12), transparent 70%),
+      var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.58);
+  }
+  [data-theme="light"] .v4 {
+    --bg: #f5f7ff;
+    --glass: rgba(255,255,255,0.78);
+    --glass-2: rgba(255,255,255,0.95);
+    --border: rgba(99,102,241,0.16);
+    --text: #0f172a;
+    --muted: #475569;
+    --ai: #4f46e5;
+    --cyan: #0284c7;
+    --emerald: #059669;
+    background:
+      radial-gradient(280px 180px at 85% 4%, rgba(99,102,241,0.12), transparent 70%),
+      radial-gradient(240px 180px at 10% 25%, rgba(14,165,233,0.1), transparent 70%),
+      var(--bg);
+    box-shadow: 0 18px 42px rgba(79,70,229,0.1);
+  }
+  .v4-float-nav {
+    margin: 10px 12px 6px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--glass);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(16px);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .v4-nav-btn {
+    flex: 1;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    padding: 6px 4px;
+    border-radius: 9px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: all 160ms ease;
+  }
+  .v4-nav-btn:hover { color: var(--text); }
+  .v4-nav-btn.active {
+    background: var(--glass-2);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
+  }
+
+  .v4-body { padding: 8px 14px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .v4-agent-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border-radius: 16px;
+    background: var(--glass);
+    border: 1px solid var(--border);
+  }
+  .v4-ring {
+    padding: 2px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--ai), var(--cyan));
+  }
+  .v4-status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--emerald) 16%, transparent);
+    color: var(--emerald);
+    margin-top: 4px;
+  }
+  .v4-pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+
+  .v4-active-card {
+    position: relative;
+    padding: 14px;
+    border-radius: 16px;
+    background: linear-gradient(160deg, color-mix(in srgb, var(--ai) 12%, var(--glass)), var(--glass));
+    border: 1px solid color-mix(in srgb, var(--ai) 40%, var(--border));
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .v4-kicker {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--ai);
+    font-weight: 600;
+  }
+  .v4-timeline {
+    padding-left: 10px;
+    border-left: 2px solid color-mix(in srgb, var(--ai) 45%, transparent);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--muted);
+  }
+  .v4-cta-row { display: flex; gap: 7px; }
+  .v4-btn-glow {
+    flex: 1;
+    border: 0;
+    border-radius: 10px;
+    padding: 7px 12px;
+    background: linear-gradient(135deg, var(--ai), var(--cyan));
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 160ms ease;
+  }
+  .v4-btn-glow:hover { opacity: 0.9; }
+  .v4-btn-glass {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 7px 11px;
+    background: var(--glass);
+    color: var(--text);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .v4-btn-glass:hover { background: var(--glass-2); }
+
+  .v4-ribbon {
+    display: flex;
+    gap: 8px;
+  }
+  .v4-ribbon-item {
+    flex: 1;
+    padding: 9px 10px;
+    border-radius: 12px;
+    background: var(--glass);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--text);
+  }
+  .v4-ribbon-item small { font-size: 10.5px; color: var(--muted); }
+  .v4-ribbon-item strong { font-size: 12px; font-weight: 600; }
+
+  .v4-insight {
+    padding: 12px;
+    border-radius: 14px;
+    background: var(--glass);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--ai);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .v4-insight-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+
+  /* =====================================================================
+     V5: Swiss Editorial Rail (瑞士理性排版 · 右侧图标导轨)
+     ===================================================================== */
+  .v5 {
+    --bg: #121212;
+    --rail: #0b0b0b;
+    --surface: #1b1b1b;
+    --border: rgba(255,255,255,0.1);
+    --text: #f4f4f0;
+    --muted: #999993;
+    --accent: #f97316;
+    --accent-soft: rgba(249,115,22,0.14);
+    border-radius: 12px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    flex-direction: row !important;
+  }
+  [data-theme="light"] .v5 {
+    --bg: #fafaf8;
+    --rail: #f1f0ec;
+    --surface: #ffffff;
+    --border: rgba(18,18,18,0.12);
+    --text: #141413;
+    --muted: #5c5c56;
+    --accent: #ea580c;
+    --accent-soft: rgba(234,88,12,0.1);
+    box-shadow: 0 16px 40px rgba(15,23,42,0.09);
+  }
+  .v5-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .v5-rail {
+    width: 46px;
+    flex: none;
+    background: var(--rail);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 0;
+    gap: 6px;
+  }
+  .v5-rail-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    position: relative;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  .v5-rail-btn:hover { background: var(--surface); color: var(--text); }
+  .v5-rail-btn.active { background: var(--accent-soft); color: var(--accent); }
+  .v5-rail-btn.active::before {
+    content: "";
+    position: absolute;
+    left: -6px;
+    top: 7px;
+    bottom: 7px;
+    width: 2.5px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .v5-rail-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+
+  .v5-masthead {
+    padding: 16px 18px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .v5-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+  .v5-name { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+  .v5-role { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+
+  .v5-scroll { padding: 16px 18px 22px; display: flex; flex-direction: column; gap: 20px; }
+  .v5-block-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 10px;
+  }
+  .v5-block-title span {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .v5-block-title b { font-family: var(--font-mono); font-size: 11px; color: var(--text); }
+
+  .v5-active-task { display: flex; flex-direction: column; gap: 8px; }
+  .v5-task-num { font-family: var(--font-mono); font-size: 11px; color: var(--accent); font-weight: 600; }
+  .v5-task-h { margin: 0; font-size: 14px; font-weight: 650; line-height: 1.35; }
+  .v5-task-p { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+  .v5-task-actions { display: flex; gap: 8px; margin-top: 2px; }
+  .v5-link-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 0 0 2px;
+    border-bottom: 1.5px solid var(--accent);
+    cursor: pointer;
+  }
+  .v5-flat-btn {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    padding: 3px 9px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .v5-flat-btn:hover { color: var(--text); border-color: var(--text); }
+
+  .v5-kv-list { display: grid; gap: 8px; }
+  .v5-kv {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    padding: 2px 0;
+  }
+  .v5-kv span { color: var(--muted); }
+  .v5-kv strong { font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; }
+
+  .v5-sug-entry {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .v5-sug-entry:first-of-type { padding-top: 0; }
+  .v5-sug-h { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; }
+  .v5-sug-h time { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); font-weight: 400; flex: none; }
+  .v5-sug-p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
+  .v5-sug-path { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); opacity: 0.85; }
+  .v5-sug-bar { display: flex; align-items: center; gap: 12px; margin-top: 2px; }
+  .v5-accept {
+    border: 0;
+    background: var(--accent);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 11px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .v5-dismiss {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    cursor: pointer;
+    padding: 4px 0;
+  }
+  .v5-dismiss:hover { color: var(--text); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 共享 SVG 符号库（严格无 Emoji） -->
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 16 16"><path d="M2.5 7 8 2.5 13.5 7v6.5H9.8V9H6.2v4.5H2.5z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></symbol>
+  <symbol id="i-ticket" viewBox="0 0 16 16"><path d="M3 3h10v10H3zM5.5 6h5M5.5 8.2h5M5.5 10.4h3" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 16 16"><path d="M5.5 2.5V6m5-3.5V6M4 6h8v1.5a4 4 0 0 1-8 0zm4 5.5v2" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h9v6h-6l-3 2zm10.5 2v5.8h-2v2l-3-2" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></symbol>
+  <symbol id="i-file" viewBox="0 0 16 16"><path d="M5 2.5h4.5L13 6v7.5H5zM9.5 2.5V6H13" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 16 16"><path d="M2 3h12v10H2zm8 0v10" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M8 2.2v1.6M8 12.2v1.6M2.2 8h1.6M12.2 8h1.6M3.9 3.9l1.1 1.1M11 11l1.1 1.1M12.1 3.9 11 5M5 11l-1.1 1.1" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1.1" fill="currentColor"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M8 5v3.2l2.2 1.3" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></symbol>
+  <symbol id="i-mem" viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h7M3 11.5h9" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 16 16"><path d="M8 2 9.4 6.6 14 8 9.4 9.4 8 14 6.6 9.4 2 8 6.6 6.6z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.8 3.8l1 1M11.2 11.2l1 1M12.2 3.8l-1 1M4.8 11.2l-1 1" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></symbol>
+  <symbol id="i-mascot" viewBox="0 0 36 36">
+    <ellipse cx="18" cy="21" rx="11" ry="12" fill="#e6e1d6" stroke="#374151" stroke-width="1.4"/>
+    <ellipse cx="18" cy="24" rx="7.5" ry="7.5" fill="#f7f4ec"/>
+    <circle cx="14.5" cy="16" r="1.4" fill="#1f2937"/>
+    <circle cx="21.5" cy="16" r="1.4" fill="#1f2937"/>
+    <ellipse cx="18" cy="18.5" rx="2.6" ry="1.4" fill="#d4a373"/>
+  </symbol>
+</svg>
+
+<header class="gallery-bar">
+  <div class="gallery-brand">
+    <h1>AMO Studio · 机器人边栏 5 版设计方案</h1>
+    <span>ui-ux-pro-max · 可交互对比</span>
+  </div>
+  <div class="gallery-controls">
+    <div class="seg-group" role="group" aria-label="视图模式">
+      <button class="seg-btn" data-view="all" aria-pressed="true">全部 5 版并排</button>
+      <button class="seg-btn" data-view="v1" aria-pressed="false">V1 苹果检视器</button>
+      <button class="seg-btn" data-view="v2" aria-pressed="false">V2 Linear 工程流</button>
+      <button class="seg-btn" data-view="v3" aria-pressed="false">V3 Bento 控制台</button>
+      <button class="seg-btn" data-view="v4" aria-pressed="false">V4 AI 空间微光</button>
+      <button class="seg-btn" data-view="v5" aria-pressed="false">V5 瑞士右侧导轨</button>
+    </div>
+    <button class="theme-toggle" id="themeBtn" type="button">
+      <svg class="ico-sm"><use href="#i-sun"/></svg>
+      <span id="themeLabel">切换浅色</span>
+    </button>
+  </div>
+</header>
+
+<main class="gallery-grid" id="gallery">
+
+  <!-- ==================== V1: Apple macOS Inspector ==================== -->
+  <section class="variant-slot" data-id="v1">
+    <div class="variant-meta">
+      <div class="variant-meta-top">
+        <span class="variant-badge"><span class="variant-num">V1</span> Apple macOS 检视器</span>
+        <span class="variant-tag">契合 #1 苹果改版方向</span>
+      </div>
+      <p class="variant-desc">顶部分段控件 + Inset Grouped 分组卡片；自动化改为双列开关磁贴；建议默认 2 行折叠 + 柔和次级采纳胶囊，彻底消除满屏刺眼蓝块。</p>
+    </div>
+
+    <aside class="sidebar-frame v1" aria-label="V1 苹果检视器边栏">
+      <nav class="v1-nav">
+        <div class="v1-seg" data-tabs>
+          <button class="active" type="button">主页</button>
+          <button type="button">工单</button>
+          <button type="button">连接器</button>
+          <button type="button">聊天</button>
+          <button type="button">文件</button>
+        </div>
+        <button class="v1-icon-btn" type="button" title="收起侧栏" aria-label="收起侧栏"><svg class="ico"><use href="#i-panel"/></svg></button>
+      </nav>
+
+      <div class="sidebar-scroll v1-body">
+        <div class="v1-hero">
+          <div class="bot-avatar"><svg><use href="#i-mascot"/></svg></div>
+          <div class="v1-hero-info">
+            <div class="v1-hero-title">AmoStudio美化大师 <span class="v1-dot" title="在线"></span></div>
+            <div class="v1-hero-sub">负责设计界面 美化界面功能</div>
+          </div>
+          <div class="v1-hero-actions">
+            <button class="v1-icon-btn" type="button" title="设置" aria-label="设置"><svg class="ico"><use href="#i-gear"/></svg></button>
+            <button class="v1-icon-btn" type="button" title="更多" aria-label="更多"><svg class="ico"><use href="#i-more"/></svg></button>
+          </div>
+        </div>
+
+        <div>
+          <div class="v1-sec-head"><span>进行中</span><span class="v1-count">1</span></div>
+          <article class="v1-focus-card">
+            <div class="v1-card-top">
+              <div class="v1-card-title"><span class="id">#1</span>Studio 整体框架重新设计（苹果方向）</div>
+              <span class="v1-pill">进行中</span>
+            </div>
+            <div class="v1-criteria"><strong>完成标准</strong>用户确认原型方向，外框和公共控件按原型落地到 Studio，深浅主题和窄窗口截图与原型一致，e2e 通过。</div>
+            <div class="v1-meta-row">
+              <span>详情 · 14 条记录</span>
+              <span>2 天前</span>
+            </div>
+            <div class="v1-actions">
+              <button class="v1-btn v1-btn-primary" type="button" data-toast="已打开任务 #1 聊天">打开聊天</button>
+              <button class="v1-btn v1-btn-ghost" type="button" data-toast="已标记 #1 完成">标完成</button>
+              <button class="v1-btn v1-btn-ghost" type="button" data-toast="已取消 #1">取消</button>
+            </div>
+          </article>
+        </div>
+
+        <div class="v1-group">
+          <button class="v1-row" type="button" data-toast="展开请求记录（11 条）">
+            <svg class="ico"><use href="#i-ticket"/></svg>
+            <span>请求记录</span>
+            <span class="v1-row-val mono">11</span>
+            <svg class="ico-sm" style="color:var(--muted)"><use href="#i-chev"/></svg>
+          </button>
+        </div>
+
+        <div>
+          <div class="v1-sec-head"><span>自动化</span></div>
+          <div class="v1-auto-grid">
+            <button class="v1-auto-tile" type="button" data-toast="打开巡视设置">
+              <div class="v1-auto-top"><span>巡视</span><span class="v1-switch"></span></div>
+              <span class="v1-auto-sub">未启用</span>
+            </button>
+            <button class="v1-auto-tile" type="button" data-toast="打开整理记忆设置">
+              <div class="v1-auto-top"><span>整理记忆</span><span class="v1-switch on"></span></div>
+              <span class="v1-auto-sub">每天 03:00</span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div class="v1-sec-head"><span>建议</span><span class="v1-count">20</span></div>
+          <div class="v1-group">
+            <article class="v1-sug-card">
+              <div class="v1-sug-head">
+                <svg class="ico-sm"><use href="#i-sparkle"/></svg>
+                <span>Bot 持卡方案先出界面原型</span>
+                <time>3 天前</time>
+              </div>
+              <p class="v1-sug-body">原型已经有了（bot-card-holder-prototype.html，未提交）。bot-card-holder.md 写着「界面要等用户看过原型后再开工」，但工作区里已经有组件在写，建议先核对避免返工。</p>
+              <div class="v1-chips">
+                <span class="v1-chip">studio/plans/bot-card-holder-prototype.html</span>
+                <span class="v1-chip">bot-card-holder.md</span>
+              </div>
+              <div class="v1-sug-foot">
+                <button class="v1-expand-btn" type="button" data-toggle-expand>展开全文</button>
+                <div style="display:flex;gap:6px">
+                  <button class="v1-btn v1-btn-ghost" type="button" data-dismiss>忽略</button>
+                  <button class="v1-btn v1-btn-soft" type="button" data-adopt>采纳</button>
+                </div>
+              </div>
+            </article>
+
+            <article class="v1-sug-card">
+              <div class="v1-sug-head">
+                <svg class="ico-sm"><use href="#i-sparkle"/></svg>
+                <span>苹果改版第 3 步：公共控件还没做成组件</span>
+                <time>3 天前</time>
+              </div>
+              <p class="v1-sug-body">apple-shell/README.md 落地步骤第 3 步要求把三种按钮、分段控件、开关、分组列表、弹出菜单做成组件放进 ui/src/lib，目前各页还是各自写的。</p>
+              <div class="v1-chips">
+                <span class="v1-chip">studio/design/apple-shell/README.md</span>
+                <span class="v1-chip">packages/ui/src/lib</span>
+              </div>
+              <div class="v1-sug-foot">
+                <button class="v1-expand-btn" type="button" data-toggle-expand>展开全文</button>
+                <div style="display:flex;gap:6px">
+                  <button class="v1-btn v1-btn-ghost" type="button" data-dismiss>忽略</button>
+                  <button class="v1-btn v1-btn-soft" type="button" data-adopt>采纳</button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ==================== V2: Linear Precision ==================== -->
+  <section class="variant-slot" data-id="v2">
+    <div class="variant-meta">
+      <div class="variant-meta-top">
+        <span class="variant-badge"><span class="variant-num">V2</span> Linear 极简工程流</span>
+        <span class="variant-tag">最高信息密度 · 扫描效率最优</span>
+      </div>
+      <p class="variant-desc">去卡片化极细分割线 + 单行指标条；建议区改为「手风琴收件箱」，点击才展开正文和路径，一屏可快速扫视 4~5 条建议并一键采纳/忽略。</p>
+    </div>
+
+    <aside class="sidebar-frame v2" aria-label="V2 Linear 工程流边栏">
+      <nav class="v2-tabs" data-tabs>
+        <button class="v2-tab active" type="button">主页</button>
+        <button class="v2-tab" type="button">工单</button>
+        <button class="v2-tab" type="button">连接器</button>
+        <button class="v2-tab" type="button">聊天</button>
+        <button class="v2-tab" type="button">文件</button>
+        <button class="v2-collapse" type="button" title="收起" aria-label="收起"><svg class="ico"><use href="#i-panel"/></svg></button>
+      </nav>
+
+      <div class="v2-header">
+        <div class="v2-id-row">
+          <div class="bot-avatar"><svg><use href="#i-mascot"/></svg></div>
+          <div style="flex:1;min-width:0">
+            <div class="v2-id-title">AmoStudio美化大师</div>
+            <div class="v2-id-sub">负责设计界面 · 美化界面功能</div>
+          </div>
+          <button class="v2-collapse" type="button" aria-label="设置"><svg class="ico-sm"><use href="#i-gear"/></svg></button>
+          <button class="v2-collapse" type="button" aria-label="更多"><svg class="ico-sm"><use href="#i-more"/></svg></button>
+        </div>
+        <div class="v2-kpi-strip">
+          <span><b>1</b> 进行中</span><span class="v2-kpi-sep">/</span>
+          <span><b>11</b> 请求</span><span class="v2-kpi-sep">/</span>
+          <span><b>20</b> 待处理建议</span>
+        </div>
+      </div>
+
+      <div class="sidebar-scroll">
+        <div class="v2-section">
+          <div class="v2-sec-bar"><span>进行中 · ACTIVE</span><span class="mono">01</span></div>
+          <div class="v2-task">
+            <div class="v2-task-head">
+              <span class="v2-status-dot"></span>
+              <span class="v2-task-id">#1</span>
+              <span>Studio 整体框架重新设计（苹果方向）</span>
+              <span class="v2-task-time">2d</span>
+            </div>
+            <p class="v2-task-desc">完成标准：用户确认原型方向，外框和公共控件按原型落地到 Studio，深浅主题和窄窗口截图与原型一致，e2e 通过。</p>
+            <div class="v2-task-bar">
+              <button class="v2-cmd primary" type="button" data-toast="打开任务 #1 聊天">打开聊天</button>
+              <button class="v2-cmd" type="button" data-toast="标记 #1 完成">标完成</button>
+              <button class="v2-cmd" type="button" data-toast="取消 #1">取消</button>
+              <span style="margin-left:auto;font-size:11px;color:var(--muted)" class="mono">14 条记录</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="v2-section">
+          <button class="v2-compact-row" type="button" data-toast="查看 11 条请求记录">
+            <svg class="ico-sm" style="color:var(--muted)"><use href="#i-chev"/></svg>
+            <span>请求记录</span>
+            <span class="right">11</span>
+          </button>
+          <button class="v2-compact-row" type="button" data-toast="配置巡视任务">
+            <svg class="ico-sm" style="color:var(--muted)"><use href="#i-clock"/></svg>
+            <span>自动化 · 巡视</span>
+            <span class="right">未启用</span>
+          </button>
+          <button class="v2-compact-row" type="button" data-toast="配置记忆整理">
+            <svg class="ico-sm" style="color:var(--green)"><use href="#i-mem"/></svg>
+            <span>自动化 · 整理记忆</span>
+            <span class="right" style="color:var(--green)">每天 03:00</span>
+          </button>
+        </div>
+
+        <div class="v2-section" style="border-bottom:0">
+          <div class="v2-sec-bar"><span>建议收件箱 · CLICK TO EXPAND</span><span class="mono">20</span></div>
+
+          <div class="v2-inbox-item open" data-accordion>
+            <div class="v2-inbox-top">
+              <svg class="ico-sm" style="color:var(--accent)"><use href="#i-sparkle"/></svg>
+              <span class="v2-inbox-title">Bot 持卡方案先出界面原型</span>
+              <div class="v2-inbox-quick">
+                <button class="v2-mini-btn ok" type="button" data-adopt>采纳</button>
+                <button class="v2-mini-btn no" type="button" data-dismiss>忽略</button>
+              </div>
+            </div>
+            <p class="v2-inbox-preview">原型已经有了，但工作区已有组件在写，建议先确认原型避免返工。</p>
+            <div class="v2-inbox-detail">
+              <span>原型已经有了（bot-card-holder-prototype.html，未提交）。bot-card-holder.md 写着「界面要等用户看过原型后再开工」，但工作区里已经有 HolderTag.tsx 等在写。</span>
+              <span class="v2-file-line">studio/plans/bot-card-holder-prototype.html</span>
+              <span class="v2-file-line">studio/plans/bot-card-holder.md</span>
+            </div>
+          </div>
+
+          <div class="v2-inbox-item" data-accordion>
+            <div class="v2-inbox-top">
+              <svg class="ico-sm" style="color:var(--accent)"><use href="#i-sparkle"/></svg>
+              <span class="v2-inbox-title">苹果改版第 3 步：公共控件还没做成组件</span>
+              <div class="v2-inbox-quick">
+                <button class="v2-mini-btn ok" type="button" data-adopt>采纳</button>
+                <button class="v2-mini-btn no" type="button" data-dismiss>忽略</button>
+              </div>
+            </div>
+            <p class="v2-inbox-preview">apple-shell/README.md 要求把按钮、分段控件、开关等做成共享组件放入 ui/src/lib。</p>
+            <div class="v2-inbox-detail">
+              <span>apple-shell/README.md 落地步骤第 3 步要求把三种按钮、分段控件、开关、分组列表、弹出菜单做成组件放进 ui/src/lib。</span>
+              <span class="v2-file-line">studio/design/apple-shell/README.md</span>
+              <span class="v2-file-line">studio/packages/ui/src/lib</span>
+            </div>
+          </div>
+
+          <div class="v2-inbox-item" data-accordion>
+            <div class="v2-inbox-top">
+              <svg class="ico-sm" style="color:var(--accent)"><use href="#i-sparkle"/></svg>
+              <span class="v2-inbox-title">新建任务页的权限换成一次点击的控件</span>
+              <div class="v2-inbox-quick">
+                <button class="v2-mini-btn ok" type="button" data-adopt>采纳</button>
+                <button class="v2-mini-btn no" type="button" data-dismiss>忽略</button>
+              </div>
+            </div>
+            <p class="v2-inbox-preview">当前下拉菜单需要两次点击，改为横向 3 档分段按钮能减少新建任务摩擦。</p>
+            <div class="v2-inbox-detail">
+              <span>将权限选择从下拉菜单改为单次点击的 3 档分段控件，并同步支持键盘左右切换。</span>
+              <span class="v2-file-line">studio/packages/ui/src/task/NewTask.tsx</span>
+            </div>
+          </div>
+
+          <div class="v2-inbox-item" data-accordion>
+            <div class="v2-inbox-top">
+              <svg class="ico-sm" style="color:var(--accent)"><use href="#i-sparkle"/></svg>
+              <span class="v2-inbox-title">统一深色模式下的次级文字对比度</span>
+              <div class="v2-inbox-quick">
+                <button class="v2-mini-btn ok" type="button" data-adopt>采纳</button>
+                <button class="v2-mini-btn no" type="button" data-dismiss>忽略</button>
+              </div>
+            </div>
+            <p class="v2-inbox-preview">部分弱提示文本对比度低于 4.5:1，建议收口到统一的 --text-dim Token。</p>
+            <div class="v2-inbox-detail">
+              <span>核查侧栏与设置页中所有 11px 弱提示文字，将暗色对比度提升至 WCAG AA 标准。</span>
+              <span class="v2-file-line">studio/packages/ui/src/tokens.css</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ==================== V3: Bento Modular Dashboard ==================== -->
+  <section class="variant-slot" data-id="v3">
+    <div class="variant-meta">
+      <div class="variant-meta-top">
+        <span class="variant-badge"><span class="variant-num">V3</span> Bento 模块化控制台</span>
+        <span class="variant-tag">仪表盘感 · 2 列磁贴总览</span>
+      </div>
+      <p class="variant-desc">将长列表重构为 2 列 Bento 磁贴：请求记录、巡视、整理记忆以数据卡片一眼呈现；建议区内置分类筛选胶囊，化解 20 条建议的滚动压力。</p>
+    </div>
+
+    <aside class="sidebar-frame v3" aria-label="V3 Bento 控制台边栏">
+      <nav class="v3-top">
+        <div class="v3-pills" data-tabs>
+          <button class="v3-pill-tab active" type="button">主页</button>
+          <button class="v3-pill-tab" type="button">工单</button>
+          <button class="v3-pill-tab" type="button">连接器</button>
+          <button class="v3-pill-tab" type="button">聊天</button>
+          <button class="v3-pill-tab" type="button">文件</button>
+        </div>
+        <button class="v1-icon-btn" type="button" aria-label="收起"><svg class="ico"><use href="#i-panel"/></svg></button>
+      </nav>
+
+      <div class="sidebar-scroll">
+        <div class="v3-grid">
+          <div class="v3-tile span-2 v3-hero-tile">
+            <div style="display:flex;align-items:center;gap:11px">
+              <div class="bot-avatar"><svg><use href="#i-mascot"/></svg></div>
+              <div style="flex:1;min-width:0">
+                <div style="font-size:14.5px;font-weight:700">AmoStudio美化大师</div>
+                <div style="font-size:11.5px;color:var(--muted);margin-top:2px">负责设计界面 · 美化界面功能</div>
+              </div>
+              <button class="v1-icon-btn" type="button" aria-label="设置"><svg class="ico"><use href="#i-gear"/></svg></button>
+            </div>
+          </div>
+
+          <div class="v3-tile span-2">
+            <div class="v3-tile-label">
+              <span style="color:var(--accent)">进行中任务 · #1</span>
+              <span>2 天前 · 14 条记录</span>
+            </div>
+            <div style="font-size:13.5px;font-weight:650">Studio 整体框架重新设计（苹果方向）</div>
+            <div class="v3-progress" aria-label="推进进度"><i></i></div>
+            <p style="margin:0;font-size:11.5px;line-height:1.5;color:var(--muted)">用户确认原型方向，外框和公共控件按原型落地到 Studio，深浅主题和窄窗口截图与原型一致，e2e 通过。</p>
+            <div class="v3-sug-actions">
+              <button class="v3-adopt" type="button" data-toast="打开 #1 聊天">打开聊天</button>
+              <button class="v3-ignore" type="button" data-toast="标完成">标完成</button>
+              <button class="v3-ignore" type="button" data-toast="取消">取消</button>
+            </div>
+          </div>
+
+          <div class="v3-tile" style="cursor:pointer" data-toast="查看 11 条请求记录">
+            <div class="v3-tile-label"><span>请求记录</span><svg class="ico-sm"><use href="#i-ticket"/></svg></div>
+            <div class="v3-metric">11</div>
+            <div class="v3-metric-sub">近 7 天全部已处理</div>
+          </div>
+
+          <div class="v3-tile" style="cursor:pointer" data-toast="打开自动化配置">
+            <div class="v3-tile-label"><span>自动化</span><svg class="ico-sm" style="color:var(--teal)"><use href="#i-clock"/></svg></div>
+            <div style="font-size:12px;font-weight:600;color:var(--teal)">整理记忆 03:00</div>
+            <div class="v3-metric-sub">巡视：未启用</div>
+          </div>
+
+          <div class="v3-tile span-2">
+            <div class="v3-tile-label"><span>AI 巡视建议</span><span class="mono">20 条</span></div>
+            <div class="v3-filter-bar" data-filters>
+              <button class="v3-filter active" type="button">全部 20</button>
+              <button class="v3-filter" type="button">界面规范 9</button>
+              <button class="v3-filter" type="button">组件重构 6</button>
+              <button class="v3-filter" type="button">流程 5</button>
+            </div>
+
+            <div class="v3-sug-box">
+              <div class="v3-sug-title"><span>Bot 持卡方案先出界面原型</span><time>3 天前</time></div>
+              <p class="v3-sug-text">原型已经有了但未提交，工作区已有组件在写，建议先让用户确认原型避免返工。</p>
+              <div class="v3-sug-actions">
+                <button class="v3-adopt" type="button" data-adopt>采纳</button>
+                <button class="v3-ignore" type="button" data-dismiss>忽略</button>
+                <span class="mono" style="margin-left:auto;font-size:10.5px;color:var(--muted)">2 个文件</span>
+              </div>
+            </div>
+
+            <div class="v3-sug-box">
+              <div class="v3-sug-title"><span>苹果改版第 3 步：公共控件组件化</span><time>3 天前</time></div>
+              <p class="v3-sug-text">把按钮、分段控件、开关、分组列表抽进 ui/src/lib，避免各页面重复写样式。</p>
+              <div class="v3-sug-actions">
+                <button class="v3-adopt" type="button" data-adopt>采纳</button>
+                <button class="v3-ignore" type="button" data-dismiss>忽略</button>
+                <span class="mono" style="margin-left:auto;font-size:10.5px;color:var(--muted)">3 个文件</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ==================== V4: AI-Native Spatial Glass ==================== -->
+  <section class="variant-slot" data-id="v4">
+    <div class="variant-meta">
+      <div class="variant-meta-top">
+        <span class="variant-badge"><span class="variant-num">V4</span> AI 原生空间微光</span>
+        <span class="variant-tag">智能体伙伴感 · 层次纵深</span>
+      </div>
+      <p class="variant-desc">悬浮磨砂顶栏 + 克制的靛青环境微光；Bot 头像呼吸在线光环；进行中任务突出「打开聊天」主操作，建议卡以左侧 AI 引导线强化洞察属性。</p>
+    </div>
+
+    <aside class="sidebar-frame v4" aria-label="V4 AI 空间微光边栏">
+      <nav class="v4-float-nav" data-tabs>
+        <button class="v4-nav-btn active" type="button"><svg class="ico-sm"><use href="#i-home"/></svg>主页</button>
+        <button class="v4-nav-btn" type="button">工单</button>
+        <button class="v4-nav-btn" type="button">连接器</button>
+        <button class="v4-nav-btn" type="button">聊天</button>
+        <button class="v4-nav-btn" type="button">文件</button>
+      </nav>
+
+      <div class="sidebar-scroll v4-body">
+        <div class="v4-agent-card">
+          <div class="v4-ring">
+            <div class="bot-avatar"><svg><use href="#i-mascot"/></svg></div>
+          </div>
+          <div style="flex:1;min-width:0">
+            <div style="font-size:14px;font-weight:650">AmoStudio美化大师</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:2px">负责设计界面 · 美化界面功能</div>
+            <span class="v4-status-chip"><span class="v4-pulse"></span>待命中 · 记忆已开启</span>
+          </div>
+          <button class="v1-icon-btn" type="button" aria-label="设置"><svg class="ico"><use href="#i-gear"/></svg></button>
+        </div>
+
+        <article class="v4-active-card">
+          <div class="v4-kicker">
+            <span>正在推进 · #1</span>
+            <span style="color:var(--muted);font-weight:400">2 天前 · 14 条记录</span>
+          </div>
+          <div style="font-size:13.5px;font-weight:650">Studio 整体框架重新设计（苹果方向）</div>
+          <div class="v4-timeline">
+            完成标准：用户确认原型方向，外框和公共控件按原型落地到 Studio，深浅主题和窄窗口截图与原型一致，e2e 通过。
+          </div>
+          <div class="v4-cta-row">
+            <button class="v4-btn-glow" type="button" data-toast="进入任务 #1 对话">打开聊天</button>
+            <button class="v4-btn-glass" type="button" data-toast="标记完成">标完成</button>
+            <button class="v4-btn-glass" type="button" data-toast="已取消">取消</button>
+          </div>
+        </article>
+
+        <div class="v4-ribbon">
+          <button class="v4-ribbon-item" type="button" data-toast="打开 11 条请求记录">
+            <small>请求记录</small>
+            <strong class="mono">11 条</strong>
+          </button>
+          <button class="v4-ribbon-item" type="button" data-toast="打开巡视设置">
+            <small>自动巡视</small>
+            <strong style="color:var(--muted)">未启用</strong>
+          </button>
+          <button class="v4-ribbon-item" type="button" data-toast="打开记忆整理">
+            <small>整理记忆</small>
+            <strong style="color:var(--emerald)">03:00</strong>
+          </button>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:0 2px">
+          <span style="font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:5px">
+            <svg class="ico-sm" style="color:var(--ai)"><use href="#i-sparkle"/></svg>AI 建议洞察
+          </span>
+          <span class="mono" style="font-size:11px;color:var(--muted)">20 条待看</span>
+        </div>
+
+        <article class="v4-insight">
+          <div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:600">
+            <span>Bot 持卡方案先出界面原型</span>
+            <time style="font-size:11px;color:var(--muted);font-weight:400;flex:none">3 天前</time>
+          </div>
+          <p style="margin:0;font-size:12px;line-height:1.55;color:var(--muted)">原型已经有了但未提交，工作区里已有 HolderTag.tsx 等在写，建议先看原型确认再开工。</p>
+          <div class="v4-insight-foot">
+            <span class="mono" style="font-size:10.5px;color:var(--cyan)">bot-card-holder-prototype.html</span>
+            <div style="display:flex;gap:6px">
+              <button class="v4-btn-glass" style="padding:4px 9px;font-size:11.5px" type="button" data-dismiss>忽略</button>
+              <button class="v4-btn-glow" style="flex:none;padding:4px 11px;font-size:11.5px" type="button" data-adopt>采纳</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="v4-insight">
+          <div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:600">
+            <span>苹果改版第 3 步：公共控件还没做成组件</span>
+            <time style="font-size:11px;color:var(--muted);font-weight:400;flex:none">3 天前</time>
+          </div>
+          <p style="margin:0;font-size:12px;line-height:1.55;color:var(--muted)">目前各页开关与分段控件还是各写各的，建议抽进 ui/src/lib 统一换肤与间距。</p>
+          <div class="v4-insight-foot">
+            <span class="mono" style="font-size:10.5px;color:var(--cyan)">packages/ui/src/lib</span>
+            <div style="display:flex;gap:6px">
+              <button class="v4-btn-glass" style="padding:4px 9px;font-size:11.5px" type="button" data-dismiss>忽略</button>
+              <button class="v4-btn-glow" style="flex:none;padding:4px 11px;font-size:11.5px" type="button" data-adopt>采纳</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ==================== V5: Swiss Editorial Rail ==================== -->
+  <section class="variant-slot" data-id="v5">
+    <div class="variant-meta">
+      <div class="variant-meta-top">
+        <span class="variant-badge"><span class="variant-num">V5</span> 瑞士理性排版 · 右侧导轨</span>
+        <span class="variant-tag">彻底释放顶栏 · 极低视觉疲劳</span>
+      </div>
+      <p class="variant-desc">把 5~6 个横向 Tab 移至右侧 46px 竖向图标导轨，窄栏再也不拥挤；主体采用瑞士网格的强字重与细线排版，零多余边框套娃，最适合长时间专注工作。</p>
+    </div>
+
+    <aside class="sidebar-frame v5" aria-label="V5 瑞士理性排版边栏">
+      <div class="v5-main">
+        <header class="v5-masthead">
+          <div>
+            <div class="v5-eyebrow">AGENT WORKSPACE · ONLINE</div>
+            <h2 class="v5-name">AmoStudio美化大师</h2>
+            <p class="v5-role">负责设计界面 · 美化界面功能</p>
+          </div>
+          <div class="bot-avatar"><svg><use href="#i-mascot"/></svg></div>
+        </header>
+
+        <div class="sidebar-scroll v5-scroll">
+          <section>
+            <div class="v5-block-title"><span>IN PROGRESS · 进行中</span><b>01</b></div>
+            <div class="v5-active-task">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span class="v5-task-num">TASK #01</span>
+                <span class="mono" style="font-size:11px;color:var(--muted)">2 天前 · 14 条记录</span>
+              </div>
+              <h3 class="v5-task-h">Studio 整体框架重新设计（苹果方向）</h3>
+              <p class="v5-task-p">完成标准：用户确认原型方向，外框和公共控件按原型落地到 Studio，深浅主题和窄窗口截图与原型一致，e2e 通过。</p>
+              <div class="v5-task-actions">
+                <button class="v5-link-btn" type="button" data-toast="进入任务 #1 聊天">打开聊天 →</button>
+                <button class="v5-flat-btn" type="button" data-toast="标记完成">标完成</button>
+                <button class="v5-flat-btn" type="button" data-toast="取消任务">取消</button>
+              </div>
+            </div>
+          </section>
+
+          <section>
+            <div class="v5-block-title"><span>SYSTEM · 记录与自动化</span><b>3</b></div>
+            <div class="v5-kv-list">
+              <div class="v5-kv"><span>请求记录</span><strong>11 条 ↗</strong></div>
+              <div class="v5-kv"><span>自动巡视</span><strong style="color:var(--muted)">未启用</strong></div>
+              <div class="v5-kv"><span>整理记忆</span><strong style="color:var(--accent)">每天 03:00</strong></div>
+            </div>
+          </section>
+
+          <section>
+            <div class="v5-block-title"><span>SUGGESTIONS · 巡视建议</span><b>20</b></div>
+
+            <article class="v5-sug-entry">
+              <div class="v5-sug-h"><span>Bot 持卡方案先出界面原型</span><time>3D</time></div>
+              <p class="v5-sug-p">原型已有但未提交，工作区已有组件在写。建议先过目原型，避免后续返工。</p>
+              <div class="v5-sug-path">studio/plans/bot-card-holder-prototype.html</div>
+              <div class="v5-sug-bar">
+                <button class="v5-accept" type="button" data-adopt>采纳</button>
+                <button class="v5-dismiss" type="button" data-dismiss>忽略</button>
+              </div>
+            </article>
+
+            <article class="v5-sug-entry">
+              <div class="v5-sug-h"><span>苹果改版第 3 步：公共控件还没做成组件</span><time>3D</time></div>
+              <p class="v5-sug-p">把按钮、分段控件、开关、分组列表抽离到 ui/src/lib，方便后续统一换肤。</p>
+              <div class="v5-sug-path">studio/design/apple-shell/README.md · +2</div>
+              <div class="v5-sug-bar">
+                <button class="v5-accept" type="button" data-adopt>采纳</button>
+                <button class="v5-dismiss" type="button" data-dismiss>忽略</button>
+              </div>
+            </article>
+          </section>
+        </div>
+      </div>
+
+      <nav class="v5-rail" aria-label="页面切换" data-tabs>
+        <button class="v5-rail-btn active" type="button" title="主页" aria-label="主页"><svg class="ico"><use href="#i-home"/></svg></button>
+        <button class="v5-rail-btn" type="button" title="工单" aria-label="工单"><svg class="ico"><use href="#i-ticket"/></svg></button>
+        <button class="v5-rail-btn" type="button" title="连接器" aria-label="连接器"><svg class="ico"><use href="#i-plug"/></svg></button>
+        <button class="v5-rail-btn" type="button" title="聊天" aria-label="聊天"><svg class="ico"><use href="#i-chat"/></svg></button>
+        <button class="v5-rail-btn" type="button" title="文件" aria-label="文件"><svg class="ico"><use href="#i-file"/></svg></button>
+        <div class="v5-rail-bottom">
+          <button class="v5-rail-btn" type="button" title="设置" aria-label="设置" data-toast="打开机器人设置"><svg class="ico"><use href="#i-gear"/></svg></button>
+          <button class="v5-rail-btn" type="button" title="收起侧栏" aria-label="收起侧栏" data-toast="收起侧栏"><svg class="ico"><use href="#i-panel"/></svg></button>
+        </div>
+      </nav>
+    </aside>
+  </section>
+
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+  const root = document.documentElement;
+  const gallery = document.getElementById('gallery');
+  const toastEl = document.getElementById('toast');
+  let toastTimer = null;
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
+  }
+
+  // 视图切换
+  document.querySelectorAll('.seg-btn[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.seg-btn[data-view]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      btn.setAttribute('aria-pressed', 'true');
+      const v = btn.dataset.view;
+      if (v === 'all') gallery.removeAttribute('data-focus');
+      else gallery.setAttribute('data-focus', v);
+    });
+  });
+
+  // 深浅主题切换
+  const themeBtn = document.getElementById('themeBtn');
+  const themeLabel = document.getElementById('themeLabel');
+  themeBtn.addEventListener('click', () => {
+    const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    themeLabel.textContent = next === 'dark' ? '切换浅色' : '切换深色';
+  });
+
+  // 各版内部 Tab 切换演示
+  document.querySelectorAll('[data-tabs]').forEach((group) => {
+    const btns = group.querySelectorAll('button:not(.v2-collapse):not(.v1-icon-btn)');
+    btns.forEach((btn) => {
+      if (btn.closest('.v5-rail-bottom')) return;
+      btn.addEventListener('click', () => {
+        btns.forEach((b) => { if (!b.closest('.v5-rail-bottom')) b.classList.remove('active'); });
+        btn.classList.add('active');
+        const label = btn.textContent.trim() || btn.getAttribute('aria-label') || '页面';
+        showToast('切换到：' + label);
+      });
+    });
+  });
+
+  // V1 展开全文
+  document.querySelectorAll('[data-toggle-expand]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest('.v1-sug-card');
+      const open = card.classList.toggle('expanded');
+      btn.textContent = open ? '收起' : '展开全文';
+    });
+  });
+
+  // V2 手风琴展开
+  document.querySelectorAll('[data-accordion]').forEach((item) => {
+    item.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      item.classList.toggle('open');
+    });
+  });
+
+  // V3 筛选标签
+  document.querySelectorAll('[data-filters] button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      btn.parentElement.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      showToast('筛选：' + btn.textContent.trim());
+    });
+  });
+
+  // 采纳 / 忽略交互
+  document.querySelectorAll('[data-adopt]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const card = btn.closest('article, .v2-inbox-item, .v3-sug-box');
+      showToast('已采纳建议，已预填至新聊天');
+      if (card) { card.style.opacity = '0.45'; btn.textContent = '已采纳'; btn.disabled = true; }
+    });
+  });
+  document.querySelectorAll('[data-dismiss]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const card = btn.closest('article, .v2-inbox-item, .v3-sug-box');
+      if (card) card.remove();
+      showToast('已忽略该建议');
+    });
+  });
+
+  // 通用提示
+  document.querySelectorAll('[data-toast]').forEach((el) => {
+    el.addEventListener('click', () => showToast(el.dataset.toast));
+  });
+</script>
+</body>
+</html>

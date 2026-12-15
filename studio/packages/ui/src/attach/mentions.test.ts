@@ -7,6 +7,13 @@ const session = (id: string, title: string, extra: Partial<Session> = {}) =>
   ({ id, title, taskId: "t1", topicId: null, workspaceId: "w1", kind: "main", archivedAt: null, updatedAt: "2026-10-13T10:00:00Z", ...extra }) as unknown as Session;
 
 describe("@ suggestions", () => {
+  it("lists all available bots even before typing a name", () => {
+    const bots = ["一", "二", "三", "四", "五", "提交Git"].map(name => ({ id: name, name, purpose: "" }));
+    const names = (query: string) => mentionGroups({ query, bots, tasks: [], sessions: [], current: null, files: [] })
+      .find(group => group.kind === "bot")?.options.map(option => option.name);
+    expect(names("")).toEqual(bots.map(bot => bot.name));
+    expect(names("git")).toEqual(["提交Git"]);
+  });
   const current = session("s0", "这里");
   const sessions = [
     current,
