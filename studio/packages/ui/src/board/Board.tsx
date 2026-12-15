@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { TASK_COLUMNS, taskProject, type ModelProfile, type ProfileChoices, type Session, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
 import { HostApiError, type HostLink } from "../host/client.js";
 import { copyStatus, type CopyStatus } from "../remote/remote.js";
@@ -20,8 +20,9 @@ import { showError } from "../lib/toast.js";
 import { useStoredIds } from "../lib/storedIds.js";
 import { usePrerequisites, waitingTitles, WAITING_HINT } from "../task/prerequisites.js";
 import { IconChevronDown, IconChevronRight } from "../chat/icons.js";
-import { buildRootLeadSummaries, type LeadBucket, type RootLeadSummary } from "./leadTree.js";
+import { buildRootLeadSummaries, type RootLeadSummary } from "./leadTree.js";
 import { LeadCommandModal, LeadSegBar } from "./LeadCommandModal.js";
+import { rectFromDom, type RectBox } from "./leadCardMotion.js";
 
 /** What the board shows: everything, one topic's tasks, or one project's. Archived tasks are never on the board. */
 export type Scope = { kind: "all" } | { kind: "topic"; id: string } | { kind: "workspace"; id: string };
@@ -76,7 +77,7 @@ type CardMove = { column: TaskColumn; updatedAt: string; saved?: Task };
 
 const topicGroupKey = (column: TaskColumn, topicId?: string | null) => `${column}:${topicId ?? ""}`;
 
-/** Four columns; the person moves cards (drag a card onto another column), agents never do. Cards carry no buttons. */
+/** Four columns; the person moves cards (drag a card onto another column), agents never do. */
 export function Board({ tasks, sessions, workspaces, topics, profiles, scope, onOpen, onOpenCanvas, onNew, onMove, mail, decisions, checklist, onArchive, link }: BoardProps) {
   const prerequisites = usePrerequisites(link);
   const [moves, setMoves] = useState<ReadonlyMap<string, CardMove>>(new Map());
@@ -113,8 +114,34 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
   );
   const hasFoldableLeads = foldedIds.size > 0;
   const boardVisible = foldLeads && hasFoldableLeads ? visible.filter((t) => !foldedIds.has(t.id)) : visible;
-  const [leadModal, setLeadModal] = useState<{ rootId: string; bucket: LeadBucket | "all" } | null>(null);
-  const activeLeadSummary = leadModal ? (leadSummaries.get(leadModal.rootId) ?? null) : null;
+  const [leadModal, setLeadModal] = useState<{ id: string; sourceRect: RectBox | null; seq: number } | null>(null);
+  const leadModalRef = useRef(leadModal);
+  leadModalRef.current = leadModal;
+  const [recalledLeadId, setRecalledLeadId] = useState<string | null>(null);
+  const recallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (recallTimerRef.current) clearTimeout(recallTimerRef.current);
+  }, []);
+  const openLeadModal = useCallback((taskId: string, sourceRect: RectBox | null) => {
+    setRecalledLeadId((cur) => (cur === taskId ? null : cur));
+    setLeadModal((cur) => ({ id: taskId, sourceRect, seq: (cur?.seq ?? 0) + 1 }));
+  }, []);
+  const activeLeadSeq = leadModal?.seq ?? 0;
+  // Esc 也会清空看板选区，保持回调稳定，避免在同一次按键中重新绑定指挥舱的监听器。
+  const closeLeadModal = useCallback((recalled = false) => {
+    const cur = leadModalRef.current;
+    if (!cur || cur.seq !== activeLeadSeq) return;
+    setLeadModal(null);
+    if (recalled) {
+      const closedId = cur.id;
+      setRecalledLeadId(closedId);
+      if (recallTimerRef.current) clearTimeout(recallTimerRef.current);
+      recallTimerRef.current = setTimeout(() => {
+        setRecalledLeadId((id) => (id === closedId ? null : id));
+      }, 280);
+    }
+  }, [activeLeadSeq]);
+  const activeLeadSummary = leadModal ? leadSummaries.get(leadModal.id) : null;
   const waitingByTask = useMemo(() => {
     const map = new Map<string, string[]>();
     if (!activeLeadSummary) return map;
@@ -178,7 +205,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
       topics={topics}
       selected={selection.selected.has(task.id)}
       leadSummary={leadSummary}
-      onOpenLeadModal={leadSummary ? (bucket) => setLeadModal({ rootId: task.id, bucket }) : undefined}
+      onOpenLeadModal={(sourceRect) => openLeadModal(task.id, sourceRect)}
       onOpen={(t, event) => {
         if (event.ctrlKey || event.metaKey || event.shiftKey) {
           if (!onMove || t.remote) return;
@@ -186,8 +213,6 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
           if (next.has(t.id)) next.delete(t.id);
           else next.add(t.id);
           selection.setSelected(next);
-        } else if (leadSummary) {
-          setLeadModal({ rootId: t.id, bucket: "all" });
         } else onOpen(t);
       }}
       // A copy of a remote task has the column its own computer gives it.
@@ -213,7 +238,9 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
       decisions={decisions?.get(task.id) ?? 0}
       {...(checklist?.get(task.id) ? { checklist: checklist.get(task.id)! } : {})}
     />;
-    const wrapped = leadSummary ? <div key={task.id} className="lead-deck-wrap">{content}</div> : content;
+    const isCommandOpen = leadModal?.id === task.id;
+    const isCommandRecalled = recalledLeadId === task.id;
+    const wrapped = leadSummary ? <div key={task.id} className={`lead-deck-wrap${isCommandOpen ? " is-command-open" : ""}${isCommandRecalled ? " is-command-recalled" : ""}`}>{content}</div> : content;
     return onOpenCanvas && task.topicId && !task.remote && (task.botLead?.kind === "appointed" || task.managerTaskId) ?
       <div key={task.id} className="board-topic-card">
         {wrapped}
@@ -229,7 +256,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
       {showTools && (
         <div className="board-tools">
           {hasFoldableLeads && (
-            <label className="board-toggle" title="把主控下辖的二级主控和执行卡收拢到总主控卡里，点击总主控打开指挥舱查看">
+            <label className="board-toggle" title="把二级主控和执行卡收拢到总主控卡里。点击卡片进入总主控任务，点击「打开指挥舱」查看下辖卡。">
               <input type="checkbox" checked={foldLeads} onChange={(e) => setFoldLeadTrees(e.target.checked)} data-testid="board-fold-leads" />
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h10M18 11v7M15 15l3 3 3-3" /></svg>
               收拢主控下辖卡
@@ -328,14 +355,15 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
       })}
       {activeLeadSummary && leadModal && (
         <LeadCommandModal
+          key={`${activeLeadSummary.root.id}:${leadModal.seq}`}
           summary={activeLeadSummary}
-          initialBucket={leadModal.bucket}
+          sourceRect={leadModal.sourceRect}
           profiles={profiles}
           choices={choices}
           waitingByTask={waitingByTask}
           onOpenTask={onOpen}
           {...(onOpenCanvas ? { onOpenCanvas } : {})}
-          onClose={() => setLeadModal(null)}
+          onClose={closeLeadModal}
         />
       )}
     </section>
@@ -372,10 +400,10 @@ function TaskCard({
   grouped?: boolean;
   workspaces: readonly Workspace[];
   topics: readonly Topic[];
-  onOpen(t: Task, event: MouseEvent<HTMLButtonElement>): void;
+  onOpen(t: Task, event: MouseEvent<HTMLElement>): void;
   selected?: boolean;
   draggable?: boolean;
-  onDragStart?(event: DragEvent<HTMLButtonElement>): void;
+  onDragStart?(event: DragEvent<HTMLElement>): void;
   onDragEnd?(): void;
   mail?: number;
   decisions?: number;
@@ -384,7 +412,7 @@ function TaskCard({
   waitingOn?: string[];
   /** Aggregated management-tree summary when this card is a root lead with folded descendants (2026-12-14). */
   leadSummary?: RootLeadSummary | null;
-  onOpenLeadModal?(bucket: LeadBucket | "all"): void;
+  onOpenLeadModal(sourceRect: RectBox | null): void;
 }) {
   const status = taskStatus(sessions);
   const unseen = useReviewUnseen(task);
@@ -413,11 +441,14 @@ function TaskCard({
   // Collaboration hints are counts in the meta line, not a second status: the dot keeps one status per card.
   const asks = [decisions ? `${decisions} 个待决策` : "", mail ? `${mail} 条留言` : ""].filter(Boolean).join(" · ");
 
+  // 收拢时标题和指挥舱各用一个原生按钮，标题与其余卡面共用卡片的点击处理。
+  const Card = leadSummary ? "div" : "button";
+  const Title = leadSummary ? "button" : "span";
+  const taskButton = { type: "button", "aria-pressed": selected } as const;
   return (
-    <button
-      type="button"
+    <Card
+      {...(leadSummary ? {} : taskButton)}
       className={`card${off ? " remote-off" : ""}${selected ? " selected" : ""}${unseen ? " review-unseen" : ""}${leadSummary ? " is-root-lead" : ""}${leadSummary && leadSummary.counts.blocked > 0 ? " has-lead-alert" : ""}`}
-      aria-pressed={selected}
       onClick={(event) => onOpen(task, event)}
       draggable={draggable}
       onDragStart={(e) => {
@@ -458,7 +489,7 @@ function TaskCard({
           )}
         </span>
       )}
-      <span className="card-title">
+      <Title className="card-title" {...(leadSummary ? taskButton : {})}>
         {task.lead && (
           <span className={`lead-badge${!task.managerTaskId ? " root-lead-badge" : ""}`} title={!task.managerTaskId ? "总主控：管理树的最顶层主控，汇总下辖任务的交付" : "主控：管理明确归属的下辖任务"} data-testid="lead-badge">
             {task.managerTaskId ? "主控" : "总主控"}
@@ -470,7 +501,7 @@ function TaskCard({
           </span>
         )}
         {task.title || "未命名任务"}
-      </span>
+      </Title>
       <span className="card-status">
         {leadSummary ? (
           <>
@@ -533,54 +564,28 @@ function TaskCard({
         <>
           <LeadSegBar counts={leadSummary.counts} height={6} />
           <span className="lead-agg-pills" data-testid="lead-agg-pills">
-            <span
-              className="lead-agg-pill"
-              role="button"
-              tabIndex={-1}
-              onClick={(e) => { e.stopPropagation(); onOpenLeadModal?.("all"); }}
-            >
+            <span className="lead-agg-pill">
               <strong>{leadSummary.counts.done}/{leadSummary.counts.total}</strong> 完成
             </span>
             {leadSummary.counts.doing > 0 && (
-              <span
-                className="lead-agg-pill doing"
-                role="button"
-                tabIndex={-1}
-                onClick={(e) => { e.stopPropagation(); onOpenLeadModal?.("doing"); }}
-              >
+              <span className="lead-agg-pill doing">
                 <span className={`dot${leadSummary.counts.activeRunning > 0 ? " is-running" : ""}`} aria-hidden="true" />
                 {leadSummary.counts.doing} 运行中
               </span>
             )}
             {leadSummary.counts.blocked > 0 && (
-              <span
-                className="lead-agg-pill blocked"
-                role="button"
-                tabIndex={-1}
-                data-testid="lead-pill-blocked"
-                onClick={(e) => { e.stopPropagation(); onOpenLeadModal?.("blocked"); }}
-              >
+              <span className="lead-agg-pill blocked" data-testid="lead-pill-blocked">
                 <span className="dot" aria-hidden="true" />
                 {leadSummary.counts.blocked} 阻塞
               </span>
             )}
             {leadSummary.counts.review > 0 && (
-              <span
-                className="lead-agg-pill review"
-                role="button"
-                tabIndex={-1}
-                onClick={(e) => { e.stopPropagation(); onOpenLeadModal?.("review"); }}
-              >
+              <span className="lead-agg-pill review">
                 {leadSummary.counts.review} 待审
               </span>
             )}
             {leadSummary.counts.todo > 0 && (
-              <span
-                className="lead-agg-pill"
-                role="button"
-                tabIndex={-1}
-                onClick={(e) => { e.stopPropagation(); onOpenLeadModal?.("todo"); }}
-              >
+              <span className="lead-agg-pill">
                 {leadSummary.counts.todo} 待办
               </span>
             )}
@@ -589,8 +594,14 @@ function TaskCard({
       )}
       <span className="card-footer">
         <span className="card-meta">{leadSummary ? `挂靠 ${leadSummary.counts.total} 张执行卡` : meta}</span>
-        {leadSummary && <span className="lead-open-hint">打开指挥舱 →</span>}
         {unseen && <span className="card-review-unseen" data-testid="card-review-unseen" title="进入待审阅后还未打开过，点击任务查看后消失"><span className="dot" aria-hidden="true" />未查看</span>}
+        {leadSummary && (
+          <button type="button" className="lead-open-hint" aria-haspopup="dialog" onClick={(event) => {
+            event.stopPropagation();
+            const cardEl = event.currentTarget.closest('[data-testid="task-card"]');
+            onOpenLeadModal(rectFromDom(cardEl));
+          }}>打开指挥舱 <span aria-hidden="true">→</span></button>
+        )}
       </span>
       {asks && (
         <span className="card-asks" data-testid="card-asks">
@@ -602,6 +613,6 @@ function TaskCard({
           等待前置：{waitingOn.join("、")}
         </span>
       )}
-    </button>
+    </Card>
   );
 }

@@ -70,7 +70,7 @@ export function useBoardSelection(scope: string, movableIds: readonly string[]) 
   return {
     board, selected, box, setSelected: setIds,
     onPointerDown(event: ReactPointerEvent<HTMLElement>) {
-      if (event.button !== 0 || !event.isPrimary || (event.target as Element).closest("button, input, label, a, .board-tools, .column-head, .topic-group-head, .archived-tasks")) return;
+      if (event.button !== 0 || !event.isPrimary || (event.target as Element).closest(".card, button, input, label, a, .board-tools, .column-head, .topic-group-head, .archived-tasks")) return;
       event.preventDefault();
       const base = event.ctrlKey || event.metaKey || event.shiftKey ? selected : new Set<string>();
       gesture.current = { pointer: event.pointerId, start: point(event), client: { x: event.clientX, y: event.clientY }, base };

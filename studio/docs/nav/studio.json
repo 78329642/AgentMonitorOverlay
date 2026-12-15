@@ -87,13 +87,15 @@
     {
       "id": "studio.tasks",
       "label": "任务和看板",
-      "aliases": ["task", "TasksFeature", "看板", "board", "运行中", "奔跑动效", "序列帧", "跑步小人", "框选", "批量拖动", "任务页", "任务名片", "主控派工组", "任务页签", "会话切换", "切换工作区", "当前模型", "型号标签", "待审阅", "未查看", "说明", "交接", "handoff", "worktree"],
+      "aliases": ["task", "TasksFeature", "看板", "board", "总主控卡", "收拢主控下辖卡", "指挥舱", "运行中", "奔跑动效", "序列帧", "跑步小人", "框选", "批量拖动", "任务页", "任务名片", "主控派工组", "任务页签", "会话切换", "切换工作区", "当前模型", "型号标签", "待审阅", "未查看", "说明", "交接", "handoff", "worktree"],
       "category": "host",
       "purpose": "任务（一个项目里的一件事，有自己的会话、看板列、说明、进度、交接）和项目、看板。Studio 从不替人建分支或合并（用户 10 月定）。",
       "anchors": [
         { "label": "TasksFeature", "path": "studio/packages/host/src/features/tasks/service.ts", "anchor": "export class TasksFeature" },
         { "label": "ProjectsFeature", "path": "studio/packages/host/src/features/projects/service.ts", "anchor": "export class ProjectsFeature" },
         { "label": "看板", "path": "studio/packages/ui/src/board/Board.tsx", "anchor": "export function Board" },
+        { "label": "总主控叠卡与打开指挥舱按钮", "path": "studio/packages/ui/src/board/Board.tsx", "anchor": "function TaskCard(" },
+        { "label": "指挥舱执行卡列表与筛选", "path": "studio/packages/ui/src/board/LeadCommandModal.tsx", "anchor": "export function LeadCommandModal" },
         { "label": "看板和画布共用的型号标签", "path": "studio/packages/ui/src/lib/TaskModels.tsx", "anchor": "export function TaskModels" },
         { "label": "任务当前主会话与型号汇总", "path": "studio/packages/ui/src/lib/task-models.ts", "anchor": "export function taskModelSessions" },
         { "label": "运行中人物（Claude、Gemini、DeepSeek 专属奔跑动作）", "path": "studio/packages/ui/src/board/TaskRunner.tsx", "anchor": "export function TaskRunner" },

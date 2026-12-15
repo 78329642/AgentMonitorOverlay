@@ -127,7 +127,7 @@
 
 /* 总主控 V8 叠卡 + V3/V8 指挥舱 (2026-12-14, plans/board-master-lead-cards.md) */
 .lead-deck-wrap { position: relative; padding-bottom: 14px; display: grid; }
-.lead-deck-wrap::before, .lead-deck-wrap::after { content: ""; position: absolute; border-radius: 0 0 6px 6px; pointer-events: none; transition: transform 180ms ease, border-color 180ms ease, background-color 180ms ease; }
+.lead-deck-wrap::before, .lead-deck-wrap::after { content: ""; position: absolute; border-radius: 0 0 6px 6px; pointer-events: none; transition: transform 180ms ease, opacity 180ms ease, border-color 180ms ease, background-color 180ms ease; }
 .lead-deck-wrap::before { left: 7px; right: 7px; bottom: 7px; height: 18px; z-index: 1; background: color-mix(in srgb, var(--primary) 13%, var(--panel-raised)); border: 1px solid color-mix(in srgb, var(--primary) 46%, var(--border-strong)); border-top: 0; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35); }
 .lead-deck-wrap::after { left: 15px; right: 15px; bottom: 0; height: 16px; z-index: 0; background: color-mix(in srgb, var(--primary) 7%, var(--panel)); border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border-strong)); border-top: 0; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28); }
 .lead-deck-wrap:hover::before { transform: translateY(1px); border-color: color-mix(in srgb, var(--primary) 72%, var(--border-strong)); background: color-mix(in srgb, var(--primary) 18%, var(--panel-raised)); }
@@ -140,6 +140,19 @@
 :root[data-theme="light"] .lead-deck-wrap > .card { box-shadow: 0 4px 10px rgba(34, 32, 28, 0.12); }
 :root[data-theme="light"] .lead-deck-wrap::before { background: color-mix(in srgb, var(--primary) 9%, var(--panel-raised)); box-shadow: 0 3px 6px rgba(34, 32, 28, 0.1); }
 :root[data-theme="light"] .lead-deck-wrap::after { background: color-mix(in srgb, var(--primary) 5%, var(--chip)); box-shadow: 0 2px 5px rgba(34, 32, 28, 0.08); }
+/* 指挥舱打开时叠卡底层轻收，回收落位时轻弹反馈 (2026-12-15) */
+@media (prefers-reduced-motion: no-preference) {
+  .lead-deck-wrap.is-command-open::before { transform: translateY(-6px) scaleX(0.96); opacity: 0.28; }
+  .lead-deck-wrap.is-command-open::after { transform: translateY(-11px) scaleX(0.92); opacity: 0.14; }
+  .lead-deck-wrap.is-command-recalled > .card { animation: lead-deck-catch 240ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .lead-deck-wrap.is-command-recalled::before { transition-duration: 240ms; transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  .lead-deck-wrap.is-command-recalled::after { transition-duration: 270ms; transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  @keyframes lead-deck-catch {
+    0% { transform: scale(1); }
+    42% { transform: scale(1.018); }
+    100% { transform: scale(1); }
+  }
+}
 
 .lead-tone-blocked, .dot.bucket-blocked, .dot.tone-blocked { background: var(--error); }
 .lead-tone-doing, .dot.bucket-doing, .dot.tone-doing { background: var(--primary); }
@@ -163,18 +176,25 @@
 .lead-seg.todo { background: var(--border-strong); }
 
 .lead-agg-pills { display: flex; flex-wrap: wrap; gap: 5px; font-family: var(--font-code); font-size: 11px; }
-.lead-agg-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: var(--r-m); border: 1px solid var(--border); background: var(--bg-header); color: var(--text-dim); cursor: pointer; transition: border-color 140ms, background 140ms; }
-.lead-agg-pill:hover { border-color: var(--border-strong); color: var(--text); }
+.lead-agg-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: var(--r-m); border: 1px solid var(--border); background: var(--bg-header); color: var(--text-dim); }
 .lead-agg-pill.doing { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); color: var(--primary); }
 .lead-agg-pill.doing .dot { background: var(--primary); width: 6px; height: 6px; }
 .lead-agg-pill.blocked { background: var(--error-bg); border-color: var(--error-border); color: var(--error-text); font-weight: 600; }
 .lead-agg-pill.blocked .dot { background: var(--error); width: 6px; height: 6px; }
 .lead-agg-pill.review { background: var(--attention-bg); border-color: var(--attention-border); color: var(--attention); }
-.lead-open-hint { margin-left: auto; font-size: 11.5px; font-weight: 600; color: var(--primary); padding: 1px 7px; border-radius: var(--r-btn); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.is-root-lead > .card-title { border: 0; background: none; padding: 0; text-align: left; color: inherit; cursor: pointer; }
+.lead-open-hint { margin-left: auto; border: 0; cursor: pointer; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--primary); padding: 1px 7px; border-radius: var(--r-btn); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.lead-open-hint:hover { background: color-mix(in srgb, var(--primary) 22%, transparent); }
 
-/* 二级指挥舱模态窗 */
-.lead-cmd-backdrop { position: fixed; inset: 0; z-index: 90; background: rgba(6, 8, 12, 0.72); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 20px; }
-.lead-cmd-modal { width: min(1240px, 95vw); height: min(800px, 90vh); background: var(--bg); border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 24px 64px var(--shadow); color: var(--text); }
+/* 二级指挥舱模态窗：分离遮罩、弹窗壳与飞行卡层，确保卡片飞出/回收不被裁切且不重算模糊背景 */
+.lead-cmd-backdrop { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px; }
+.lead-cmd-backdrop.is-closing { pointer-events: none; }
+.lead-cmd-scrim { position: fixed; inset: 0; z-index: 0; background: rgba(6, 8, 12, 0.72); backdrop-filter: blur(3px); }
+.lead-cmd-modal { position: relative; z-index: 1; width: min(1240px, 95vw); height: min(800px, 90vh); background: var(--bg); border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 24px 64px var(--shadow); color: var(--text); }
+.lead-cmd-flight-layer { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.lead-flight-card { box-sizing: border-box; pointer-events: none; contain: layout style paint; will-change: transform, opacity; box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42), 0 3px 10px rgba(0, 0, 0, 0.25); }
+.lead-flight-card .dot.is-running { animation: none; }
+:root[data-theme="light"] .lead-flight-card { box-shadow: 0 12px 26px rgba(34, 32, 28, 0.16), 0 3px 8px rgba(34, 32, 28, 0.1); }
 .lead-cmd-head { padding: 14px 18px 12px; background: var(--bg-header); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; flex: none; }
 .lead-cmd-head-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .lead-cmd-title-group { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }

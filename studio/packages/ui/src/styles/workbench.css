@@ -100,7 +100,7 @@
 .topbar :is(.wb-bell, .wb-theme, .tb-more) { width: 30px; padding: 0; justify-content: center; border-color: transparent; }
 .wb-theme svg { width: 16px; height: 16px; }
 .studio-workbench .board-tools { position: relative; height: calc(var(--fs-cap) * var(--lh)); }
-.studio-workbench .board-toggle { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+.studio-workbench .board-toggle { position: relative; }
 /* Keep the original checkbox and its keyboard behaviour; the whole label is its hit area. */
 .studio-workbench .board-toggle input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .studio-workbench .board-toggle:has(:checked) { color: var(--primary); border-color: var(--primary); }

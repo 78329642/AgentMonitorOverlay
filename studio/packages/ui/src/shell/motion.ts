@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 
-function motionEnabled() {
+export function motionEnabled() {
   return window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
 }
 

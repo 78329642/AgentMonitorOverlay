@@ -1,20 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModelProfile, ProfileChoices, Task } from "@amo-studio/protocol";
 import { relativeTime } from "../lib/status.js";
 import { TaskModels } from "../lib/TaskModels.js";
 import { IconChevronDown, IconChevronRight } from "../chat/icons.js";
 import { LEAD_BUCKET_META, LEAD_BUCKET_ORDER, type LeadBucket, type LeadChildItem, type RootLeadSummary } from "./leadTree.js";
 import { leadCommandViewMode, setLeadCommandViewMode, type LeadCommandViewMode } from "./prefs.js";
+import { playCommandCloseMotion, playCommandOpenMotion, shouldAnimateLeadCommand, type CloseFlightController, type FlightController, type RectBox } from "./leadCardMotion.js";
 
 export interface LeadCommandModalProps {
   summary: RootLeadSummary;
-  initialBucket: LeadBucket | "all";
+  sourceRect?: RectBox | null;
   profiles: readonly ModelProfile[];
   choices: ReadonlyMap<string, ProfileChoices | null>;
   waitingByTask: ReadonlyMap<string, string[]>;
   onOpenTask(task: Task): void;
   onOpenCanvas?(task: Task): void;
-  onClose(): void;
+  onClose(recalled?: boolean): void;
 }
 
 type SortMode = "priority" | "updated";
@@ -38,21 +39,81 @@ export function LeadSegBar({ counts, height = 6 }: { counts: RootLeadSummary["co
  * Secondary command modal for a root lead (2026-12-14): switches seamlessly between
  * V3 (sidebar sub-lead tree + card grid) and V8 (collapsible status swimlanes) via a single toggle or `V`.
  */
-export function LeadCommandModal({ summary, initialBucket, profiles, choices, waitingByTask, onOpenTask, onOpenCanvas, onClose }: LeadCommandModalProps) {
+export function LeadCommandModal({ summary, sourceRect = null, profiles, choices, waitingByTask, onOpenTask, onOpenCanvas, onClose }: LeadCommandModalProps) {
   const [mode, setMode] = useState<LeadCommandViewMode>(leadCommandViewMode);
-  const [bucketFilter, setBucketFilter] = useState<LeadBucket | "all">(initialBucket);
+  const [bucketFilter, setBucketFilter] = useState<LeadBucket | "all">("all");
   const [groupFilter, setGroupFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortMode>("priority");
   const [collapsedLanes, setCollapsedLanes] = useState<ReadonlySet<LeadBucket>>(() => new Set());
+  const [closing, setClosing] = useState(false);
 
-  useEffect(() => {
-    setBucketFilter(initialBucket);
-    setGroupFilter("all");
-    setQuery("");
-  }, [summary.root.id, initialBucket]);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const flightLayerRef = useRef<HTMLDivElement>(null);
+  const openFlightRef = useRef<FlightController | null>(null);
+  const closeFlightRef = useRef<CloseFlightController | null>(null);
+  const closingRef = useRef(false);
+  const sourceRectRef = useRef<RectBox | null>(sourceRect);
+
+  const cancelOpenFlight = useCallback(() => {
+    openFlightRef.current?.cancel();
+    openFlightRef.current = null;
+  }, []);
+
+  const closeImmediate = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    cancelOpenFlight();
+    closeFlightRef.current?.cancel();
+    closeFlightRef.current = null;
+    onClose(false);
+  }, [cancelOpenFlight, onClose]);
+
+  const requestClose = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    cancelOpenFlight();
+    if (!shouldAnimateLeadCommand()) {
+      onClose(false);
+      return;
+    }
+    setClosing(true);
+    const flight = playCommandCloseMotion({
+      scrimEl: scrimRef.current,
+      modalEl: modalRef.current,
+      flightLayerEl: flightLayerRef.current,
+      fallbackSourceRect: sourceRectRef.current,
+      sourceTaskId: summary.root.id,
+    });
+    closeFlightRef.current = flight;
+    void flight.finished.then(() => {
+      if (closeFlightRef.current === flight) {
+        closeFlightRef.current = null;
+        onClose(true);
+      }
+    });
+  }, [cancelOpenFlight, onClose, summary.root.id]);
+
+  useLayoutEffect(() => {
+    const flight = playCommandOpenMotion({
+      scrimEl: scrimRef.current,
+      modalEl: modalRef.current,
+      flightLayerEl: flightLayerRef.current,
+      sourceRect: sourceRectRef.current,
+      sourceTaskId: summary.root.id,
+    });
+    openFlightRef.current = flight;
+    return () => {
+      flight.cancel();
+      if (openFlightRef.current === flight) openFlightRef.current = null;
+      closeFlightRef.current?.cancel();
+      closeFlightRef.current = null;
+    };
+  }, [summary.root.id]);
 
   const switchMode = (next: LeadCommandViewMode) => {
+    cancelOpenFlight();
     setMode(next);
     setLeadCommandViewMode(next);
   };
@@ -61,13 +122,15 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        requestClose();
         return;
       }
+      if (closingRef.current) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
       if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "v" || e.key === "V")) {
         e.preventDefault();
+        cancelOpenFlight();
         setMode((cur) => {
           const next = cur === "v3" ? "v8" : "v3";
           setLeadCommandViewMode(next);
@@ -77,7 +140,7 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [cancelOpenFlight, requestClose]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -101,6 +164,7 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
   const activeSubGroup = mode === "v3" && groupFilter !== "all" ? summary.groups.find((g) => g.id === groupFilter) ?? null : null;
 
   const toggleLane = (bucket: LeadBucket) => {
+    cancelOpenFlight();
     setCollapsedLanes((prev) => {
       const next = new Set(prev);
       if (next.has(bucket)) next.delete(bucket);
@@ -120,7 +184,7 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
         data-testid="lead-exec-card"
         data-task-id={item.task.id}
         onClick={() => {
-          onClose();
+          closeImmediate();
           onOpenTask(item.task);
         }}
       >
@@ -150,8 +214,9 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
   };
 
   return (
-    <div className="lead-cmd-backdrop" data-testid="lead-command-modal" role="dialog" aria-modal="true" aria-label={`总主控指挥舱：${summary.root.title || "未命名任务"}`} onClick={onClose}>
-      <div className="lead-cmd-modal" onClick={(e) => e.stopPropagation()}>
+    <div className={`lead-cmd-backdrop${closing ? " is-closing" : ""}`} data-testid="lead-command-modal" data-motion-state={closing ? "closing" : "open"} role="dialog" aria-modal="true" aria-label={`总主控指挥舱：${summary.root.title || "未命名任务"}`}>
+      <div ref={scrimRef} className="lead-cmd-scrim" onClick={requestClose} />
+      <div ref={modalRef} className="lead-cmd-modal" onClick={(e) => e.stopPropagation()}>
         <header className="lead-cmd-head">
           <div className="lead-cmd-head-top">
             <div className="lead-cmd-title-group">
@@ -197,7 +262,7 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
                   type="button"
                   className="bar-btn"
                   onClick={() => {
-                    onClose();
+                    closeImmediate();
                     onOpenCanvas(summary.root);
                   }}
                 >
@@ -209,13 +274,13 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
                 className="bar-btn primary"
                 data-testid="lead-open-root"
                 onClick={() => {
-                  onClose();
+                  closeImmediate();
                   onOpenTask(summary.root);
                 }}
               >
                 与总主控对话
               </button>
-              <button type="button" className="bar-btn" data-testid="lead-cmd-close" onClick={onClose}>
+              <button type="button" className="bar-btn" data-testid="lead-cmd-close" onClick={requestClose}>
                 关闭
               </button>
             </div>
@@ -229,10 +294,13 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
             className="lead-cmd-search"
             placeholder={`搜索 ${summary.counts.total} 张执行卡标题或分组…`}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              cancelOpenFlight();
+              setQuery(e.target.value);
+            }}
             data-testid="lead-cmd-search"
           />
-          <button type="button" className={`lead-filter-chip${bucketFilter === "all" ? " active" : ""}`} onClick={() => setBucketFilter("all")}>
+          <button type="button" className={`lead-filter-chip${bucketFilter === "all" ? " active" : ""}`} onClick={() => { cancelOpenFlight(); setBucketFilter("all"); }}>
             全部 ({summary.counts.total})
           </button>
           {LEAD_BUCKET_ORDER.map((b) => {
@@ -243,13 +311,13 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
                 type="button"
                 className={`lead-filter-chip bucket-${b}${bucketFilter === b ? " active" : ""}`}
                 data-testid={`lead-filter-${b}`}
-                onClick={() => setBucketFilter(b)}
+                onClick={() => { cancelOpenFlight(); setBucketFilter(b); }}
               >
                 {LEAD_BUCKET_META[b].label} ({count})
               </button>
             );
           })}
-          <select className="lead-cmd-sort" aria-label="排序方式" value={sortBy} onChange={(e) => setSortBy(e.target.value as SortMode)}>
+          <select className="lead-cmd-sort" aria-label="排序方式" value={sortBy} onChange={(e) => { cancelOpenFlight(); setSortBy(e.target.value as SortMode); }}>
             <option value="priority">异常与活跃优先</option>
             <option value="updated">按最近更新</option>
           </select>
@@ -262,7 +330,7 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
               <button
                 type="button"
                 className={`lead-group-btn${groupFilter === "all" ? " active" : ""}`}
-                onClick={() => setGroupFilter("all")}
+                onClick={() => { cancelOpenFlight(); setGroupFilter("all"); }}
               >
                 <div className="lead-group-top">
                   <span className="lead-group-name">
@@ -280,7 +348,7 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
                   type="button"
                   className={`lead-group-btn${groupFilter === g.id ? " active" : ""}`}
                   data-testid={`lead-group-${g.id}`}
-                  onClick={() => setGroupFilter(g.id)}
+                  onClick={() => { cancelOpenFlight(); setGroupFilter(g.id); }}
                 >
                   <div className="lead-group-top">
                     <span className="lead-group-name">
@@ -317,7 +385,7 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
                     type="button"
                     className="bar-btn"
                     onClick={() => {
-                      onClose();
+                      closeImmediate();
                       onOpenTask(activeSubGroup.subLead!);
                     }}
                   >
@@ -325,7 +393,7 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
                   </button>
                 </div>
               )}
-              <div className="lead-v3-grid">
+              <div className="lead-v3-grid" onScroll={cancelOpenFlight}>
                 {filtered.length > 0 ? (
                   filtered.map((item) => renderExecCard(item, groupFilter === "all"))
                 ) : (
@@ -335,7 +403,7 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
             </div>
           </div>
         ) : (
-          <div className="lead-v8-body" data-testid="lead-v8-view">
+          <div className="lead-v8-body" data-testid="lead-v8-view" onScroll={cancelOpenFlight}>
             {LEAD_BUCKET_ORDER.map((bucket) => {
               const items = filtered.filter((i) => i.bucket === bucket);
               if (!items.length) return null;
@@ -361,6 +429,7 @@ export function LeadCommandModal({ summary, initialBucket, profiles, choices, wa
           </div>
         )}
       </div>
+      <div ref={flightLayerRef} className="lead-cmd-flight-layer" aria-hidden="true" />
     </div>
   );
 }
