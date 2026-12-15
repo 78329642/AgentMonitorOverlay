@@ -10,7 +10,7 @@ import { AgentTab } from "./AgentTab.js";
 import { TodoTab } from "../planning/TodoTab.js";
 import { useFeature } from "../lib/features.js";
 import type { HostLink } from "../host/client.js";
-import { addGroup, addLink, arrowBetween, contentBounds, deleteGroup, deleteGroupAndCards, duplicateNote, gridStyle, GROUP_HEADER, groupContents, linkCurve, moveGroup, moveNode, nearestSide, outOfGroup, removeEdge, removeLink, resizeGroup, resizeNode, reverseEdge, reverseLink, setColor, setLinkLabel, sidePoint, updateGroup } from "./geometry.js";
+import { addGroup, addLink, arrowBetween, contentBounds, deleteGroup, deleteGroupAndCards, duplicateNote, edgePanVelocity, gridStyle, GROUP_HEADER, groupContents, linkCurve, moveGroup, moveNode, nearestSide, outOfGroup, removeEdge, removeLink, resizeGroup, resizeNode, reverseEdge, reverseLink, setColor, setLinkLabel, sidePoint, updateGroup } from "./geometry.js";
 import { useCanvas } from "./useCanvas.js";
 import { RefPicker, type RefChoice } from "./RefPicker.js";
 import { CARD_H, CARD_MIN, CARD_W, managementHeight, NOTE_H, NOTE_MIN, NOTE_W, NoteCard, RefCard, refCardSize, TaskCard, taskCardSize } from "./cards.js";
@@ -78,8 +78,7 @@ interface View {
 type Drag =
   | { kind: "pan"; button: number; sx: number; sy: number; vx: number; vy: number }
   | { kind: "marquee"; sx: number; sy: number; start: Point; base: ReadonlySet<Id>; lineBase: ReadonlySet<string>; lines: ReturnType<typeof canvasLinePolylines> }
-  | { kind: "node"; id: Id; ids: readonly Id[]; sx: number; sy: number; base: CanvasDoc; moved: boolean; selectOnClick: boolean }
-  | { kind: "group-move"; id: Id; ids: readonly Id[]; sx: number; sy: number; base: CanvasDoc; moved: boolean; selectOnClick: boolean }
+  | { kind: "node" | "group-move"; id: Id; ids: readonly Id[]; sx: number; sy: number; start: Point; pointer?: Point; base: CanvasDoc; moved: boolean; selectOnClick: boolean }
   | { kind: "group-resize"; id: Id; sx: number; sy: number; base: CanvasDoc; moved: boolean }
   /** A card's bottom-right corner (2026-10-29), from the size it had when the drag began. */
   | { kind: "node-resize"; id: Id; sx: number; sy: number; base: CanvasDoc; moved: boolean; w: number; h: number }
@@ -112,7 +111,7 @@ interface CanvasPageProps {
   workspaces: readonly Workspace[];
   onOpenTask(taskId: Id, sessionId?: Id): void;
   /** "在专题里新建任务": the draft task page with this topic picked. */
-  onNewTask?(): void;
+  onNewTask?(center?: Point): void;
   /** A question to open once the canvas has it (from Focus); `nav` changes with each ask. */
   openCallout?: { id: Id; nav: number };
   focusTask?: { id: Id; nav: number; attention?: LeadAttentionTarget };
@@ -256,7 +255,10 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
     if (next.size !== noteHeights.size || [...next].some(([id, h]) => noteHeights.get(id) !== h)) setNoteHeights(next);
   });
 
-  useEffect(() => saveView(viewKey, view), [view, viewKey]);
+  const movingCards = drag?.kind === "node" || drag?.kind === "group-move";
+  useEffect(() => {
+    if (!movingCards) saveView(viewKey, view);
+  }, [view, viewKey, movingCards]);
 
   // The viewport's size, for the 详情框 to stay inside it (the sidebar's width and the window change it).
   const [area, setArea] = useState({ w: 0, h: 0, pageWidth: 0 });
@@ -452,6 +454,45 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   // be in place before the next pointer event, or a fast drag ends before it is seen.
   useLayoutEffect(() => {
     if (!drag) return;
+    // 鼠标停在边缘时没有新的 mousemove。用同一帧的视角算卡片坐标，松手时也沿用它。
+    let camera = view;
+    let frame: number | undefined;
+    let lastTime = 0;
+    const previewMove = () => {
+      if ((drag.kind !== "node" && drag.kind !== "group-move") || !drag.pointer) return;
+      const at = worldAt(drag.pointer.x, drag.pointer.y, camera);
+      const dx = Math.round(at.x - drag.start.x);
+      const dy = Math.round(at.y - drag.start.y);
+      let next = drag.base;
+      const groups = new Set(drag.base.groups.filter((g) => drag.ids.includes(g.id)).map((g) => g.id));
+      for (const id of groups) next = moveGroup(next, id, dx, dy);
+      // A selected card already carried by a selected group must move only once.
+      for (const node of drag.base.nodes) if (drag.ids.includes(node.id) && (node.groupId === null || !groups.has(node.groupId))) next = moveNode(next, node.id, { x: node.pos.x + dx, y: node.pos.y + dy }, nodeSize(node));
+      setPreview(next);
+    };
+    const panFrame = (now: number) => {
+      frame = undefined;
+      if ((drag.kind !== "node" && drag.kind !== "group-move") || !drag.pointer || !viewport.current) return;
+      const velocity = edgePanVelocity(drag.pointer, viewport.current.getBoundingClientRect());
+      if (!velocity.x && !velocity.y) return;
+      const seconds = Math.max(0, Math.min(now - lastTime, 50)) / 1000;
+      lastTime = now;
+      camera = { ...camera, x: camera.x + velocity.x * seconds, y: camera.y + velocity.y * seconds };
+      setView(camera);
+      previewMove();
+      frame = requestAnimationFrame(panFrame);
+    };
+    const schedulePan = () => {
+      if (frame !== undefined) return;
+      lastTime = performance.now();
+      frame = requestAnimationFrame(panFrame);
+    };
+    const stopPan = () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+    };
+    // A zoom or a task update can rebind these listeners during the same gesture.
+    if ((drag.kind === "node" || drag.kind === "group-move") && drag.pointer) schedulePan();
     const onMove = (e: MouseEvent) => {
       if (drag.kind === "marquee") {
         const at = worldAt(e.clientX, e.clientY);
@@ -478,8 +519,6 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
         setDrawing({ from: drag.from, side: drag.side, at: worldAt(e.clientX, e.clientY) });
         return;
       }
-      const dx = Math.round((e.clientX - drag.sx) / view.k);
-      const dy = Math.round((e.clientY - drag.sy) / view.k);
       // Judge the gesture in screen pixels so zoom does not turn a click's small jitter into a drag.
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 3) return;
       if (!drag.moved) {
@@ -490,13 +529,14 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
       }
       drag.moved = true;
       if (drag.kind === "node" || drag.kind === "group-move") {
-        let next = drag.base;
-        const groups = new Set(drag.base.groups.filter((g) => drag.ids.includes(g.id)).map((g) => g.id));
-        for (const id of groups) next = moveGroup(next, id, dx, dy);
-        // A selected card already carried by a selected group must move only once.
-        for (const node of drag.base.nodes) if (drag.ids.includes(node.id) && (node.groupId === null || !groups.has(node.groupId))) next = moveNode(next, node.id, { x: node.pos.x + dx, y: node.pos.y + dy }, nodeSize(node));
-        setPreview(next);
-      } else if (drag.kind === "node-resize") {
+        drag.pointer = { x: e.clientX, y: e.clientY };
+        previewMove();
+        schedulePan();
+        return;
+      }
+      const dx = Math.round((e.clientX - drag.sx) / view.k);
+      const dy = Math.round((e.clientY - drag.sy) / view.k);
+      if (drag.kind === "node-resize") {
         // The card stays where it is (and in its group); only its size follows the corner, down to its kind's least.
         const min = minSize(drag.base.nodes.find((n) => n.id === drag.id)!);
         setPreview(resizeNode(drag.base, drag.id, { w: Math.max(min.w, drag.w + dx), h: Math.max(min.h, drag.h + dy) }));
@@ -530,6 +570,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
       if (drag.kind !== "pan") {
         // A fast gesture may release before its last mousemove reaches the window listener.
         onMove(e);
+        stopPan();
         if (drag.moved && previewRef.current) persist(previewRef.current, drag.base);
         else if ((drag.kind === "node" || drag.kind === "group-move") && drag.selectOnClick) {
           setSelection({ kind: drag.kind === "node" ? "node" : "group", id: drag.id });
@@ -540,9 +581,10 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
-    const cancel = () => { setDrag(null); setPreview(null); setSelectionBox(null); setDrawing(null); };
+    const cancel = () => { stopPan(); setDrag(null); setPreview(null); setSelectionBox(null); setDrawing(null); };
     window.addEventListener("blur", cancel);
     return () => {
+      stopPan();
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       window.removeEventListener("blur", cancel);
@@ -723,7 +765,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
         ids = [...next];
       }
       // Do not open details on mousedown: the same press must be able to start an unselected card's drag.
-      setDrag({ kind, id, ids, sx: e.clientX, sy: e.clientY, base: doc, moved: false, selectOnClick });
+      setDrag({ kind, id, ids, sx: e.clientX, sy: e.clientY, start: worldAt(e.clientX, e.clientY), base: doc, moved: false, selectOnClick });
     } else {
       setSelection({ kind: "group", id });
       setDrag({ kind, id, sx: e.clientX, sy: e.clientY, base: doc, moved: false });
@@ -731,11 +773,12 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   };
 
   /** A point of the canvas (world coordinates) under the pointer, or the middle of the view. */
-  const worldAt = (clientX?: number, clientY?: number) => {
-    const box = viewport.current?.getBoundingClientRect();
-    const px = clientX !== undefined && box ? clientX - box.left : (box?.width ?? 800) / 2;
-    const py = clientY !== undefined && box ? clientY - box.top : (box?.height ?? 600) / 2;
-    return { x: (px - view.x) / view.k, y: (py - view.y) / view.k };
+  const worldAt = (clientX?: number, clientY?: number, camera = view) => {
+    const el = viewport.current;
+    const box = el?.getBoundingClientRect();
+    const px = clientX !== undefined && el && box ? clientX - box.left - el.clientLeft : (box?.width ?? 800) / 2;
+    const py = clientY !== undefined && el && box ? clientY - box.top - el.clientTop : (box?.height ?? 600) / 2;
+    return { x: (px - camera.x) / camera.k, y: (py - camera.y) / camera.k };
   };
 
   /** New group, in the middle of the view or where the menu was opened. */
@@ -879,7 +922,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
       item("新便签", () => newNote(at), { testId: "menu-new-note" }),
       item("新分组", () => newGroup(at), { testId: "menu-new-group" }),
       item("引用任务…", () => setPicking(true)),
-      ...(onNewTask ? [item("在专题里新建任务", onNewTask)] : []),
+      ...(onNewTask ? [item("在专题里新建任务", () => onNewTask(at))] : []),
       item("查看管理关系异常…", () => setLegacyIssues(true)),
       SEP,
       item("全部显示", fitAll, { testId: "menu-fit" }),
@@ -956,9 +999,11 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   };
 
   const groupMenu = (e: ReactMouseEvent, g: CanvasGroup) => {
+    const at = worldAt(e.clientX, e.clientY);
     setSelection({ kind: "group", id: g.id });
     openMenu(e, "分组", [
       colorOf({ kind: "group", id: g.id }, g.color),
+      ...(onNewTask ? [item("在专题里新建任务", () => onNewTask(at))] : []),
       item("改名", () => setRenaming(g.id)),
       item("居中显示", () => centreOf(g.rect)),
       SEP,
@@ -1440,7 +1485,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
           {!compact && (
           <>
           {onNewTask && (
-            <button type="button" className="btn-primary small" onClick={onNewTask}>
+            <button type="button" className="btn-primary small" onClick={() => onNewTask()}>
               + 在专题里新建任务
             </button>
           )}

@@ -1,5 +1,5 @@
 // Host API: REST requests/responses and the WS event stream. Host listens on 127.0.0.1 only.
-import type { AccountUsage, Annotation, FolderAccessStatus, CanvasDoc, ChecklistItem, ScheduleProposal, DecisionRequest, Id, MailMessage, MailRecipient, ModelProfile, TaskNetworkAccess, TaskNote, TodoItem, Session, SessionItem, SessionOptions, Task, TaskColumn, TaskPlan, PlannedTask, Relay, Timestamp, Topic, TopicDoc, Workspace } from "./entities.js";
+import type { AccountUsage, Annotation, FolderAccessStatus, CanvasDoc, ChecklistItem, ScheduleProposal, DecisionRequest, Id, MailMessage, MailRecipient, ModelProfile, Point, TaskNetworkAccess, TaskNote, TodoItem, Session, SessionItem, SessionOptions, Task, TaskColumn, TaskPlan, PlannedTask, Relay, Timestamp, Topic, TopicDoc, Workspace } from "./entities.js";
 import type { CanvasRoutes } from "./canvas.js";
 import type { TaskManagement } from "./task-management.js";
 import type { TaskResult, TaskWorkflow, TaskWorkflowRoutes } from "./task-workflow.js";
@@ -95,6 +95,8 @@ export type NewTaskInput = {
   leadBranch?: string;
 };
 
+  /** World coordinates picked on this topic's canvas, for the card's centre when work starts. */
+  canvasCenter?: Point;
 /** 接续已有会话 (2026-11-05): a Claude session started outside Studio, as GET /api/claude/outside-sessions lists it. */
 export interface OutsideSession {
   /** Claude Code's session id. */

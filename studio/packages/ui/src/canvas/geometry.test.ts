@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { emptyCanvas, type CanvasDoc } from "@amo-studio/protocol";
-import { contentBounds, deleteGroup, deleteGroupAndCards, duplicateNote, groupContents, groupAt, moveGroup, moveNode, outOfGroup, placeBeside, removeEdge, resizeGroup, resizeNode, reverseEdge, setColor, updateGroup } from "./geometry.js";
+import { contentBounds, deleteGroup, deleteGroupAndCards, duplicateNote, edgePanVelocity, groupContents, groupAt, moveGroup, moveNode, outOfGroup, placeBeside, removeEdge, resizeGroup, resizeNode, reverseEdge, setColor, updateGroup } from "./geometry.js";
+
+describe("edgePanVelocity", () => {
+  const bounds = { left: 150, top: 100, width: 640, height: 400 };
+  it("stays still in the middle and speeds up toward each edge, capped outside", () => {
+    const speed = (x: number, y: number) => edgePanVelocity({ x, y }, bounds);
+    expect(speed(450, 300)).toEqual({ x: 0, y: 0 });
+    expect(speed(150, 100)).toEqual({ x: 720, y: 720 });
+    expect(speed(790, 500)).toEqual({ x: -720, y: -720 });
+    expect(speed(178, 300)).toEqual({ x: 180, y: 0 });
+    expect(speed(450, 472)).toEqual({ x: 0, y: -180 });
+    expect(speed(800, 20)).toEqual({ x: -720, y: 720 });
+  });
+});
 
 describe("placeBeside (详情框)", () => {
   const box = { w: 300, h: 200 };

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { newCanvasRelationIssues, canvasRelationMessage, canvasRelationDiagnostic } from "@amo-studio/protocol";
-import type { BotLeadTerm, BotLeadTermRef, CanvasDoc, CanvasNode, Id, Task } from "@amo-studio/protocol";
-import { addDependency, addGroupAuto, CANVAS_COLORS, CanvasLayoutError, canvasNodeExtent as nodeExtent, canvasOutline, emptyCanvas, isCanvasColor, pruneLinks, isCommon, LAYOUT, placeTask, refsToCard, removeTask, taskManagement, unplaceTask, validateCanvas } from "@amo-studio/protocol";
+import type { BotLeadTerm, BotLeadTermRef, CanvasDoc, CanvasNode, Id, Point, Task } from "@amo-studio/protocol";
+import { addDependency, addGroupAuto, CANVAS_COLORS, CanvasLayoutError, canvasGroupAt, canvasNodeExtent as nodeExtent, canvasOutline, emptyCanvas, isCanvasColor, pruneLinks, isCommon, LAYOUT, placeTask, refsToCard, removeTask, taskCardSize, taskManagement, unplaceTask, validateCanvas } from "@amo-studio/protocol";
 import { newId } from "../../store/store.js";
 import { HostError } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
@@ -20,13 +20,20 @@ function adoptReference(doc: CanvasDoc, taskId: Id): CanvasDoc {
   return { ...next, nodes: next.nodes.map((node) => node.id === reference.id ? { ...node, ...(reference.color ? { color: reference.color } : {}), ...(reference.size ? { size: reference.size } : {}) } : node) };
 }
 
-function fillFormalCards(doc: CanvasDoc, taskIds: ReadonlySet<Id>): CanvasDoc {
+function fillFormalCards(doc: CanvasDoc, taskIds: ReadonlySet<Id>, placement?: { task: Task; center?: Point }): CanvasDoc {
   const placed = formalCardIds(doc);
   let next = doc;
   for (const id of taskIds) {
     if (placed.has(id)) continue;
     const adopted = adoptReference(next, id);
-    next = adopted === next ? placeTask(next, id, null, newId("n")) : adopted;
+    if (adopted !== next) next = adopted;
+    else if (placement?.task.id === id && placement.center) {
+      const { center, task } = placement;
+      const { w, h } = taskCardSize({}, task);
+      const pos = { x: Math.round(center.x - w / 2), y: Math.round(center.y - h / 2) };
+      const groupId = canvasGroupAt(next.groups, center)?.id ?? null;
+      next = { ...next, nodes: [...next.nodes, { id: newId("n"), kind: "task", taskId: id, groupId, pos }] };
+    } else next = placeTask(next, id, null, newId("n"));
   }
   return next;
 }
@@ -243,7 +250,7 @@ export class CanvasFeature extends Feature {
   /** Promotion and splitting need formal cards along their same-topic ancestry. Also repair any appointed branches
    * on this canvas in the same write. Preserve existing layout, style, and ownership.
    */
-  ensureManagementCards(taskId: Id): void {
+  ensureManagementCards(taskId: Id, center?: Point): void {
     const task = this.requireTask(taskId);
     if (!task.topicId || task.archivedAt || task.remote || this.requireTopic(task.topicId).archivedAt) return;
     const tasks = this.topicTasks(task.topicId);
@@ -256,7 +263,7 @@ export class CanvasFeature extends Feature {
       current = parent?.lead ? parent : undefined;
     }
     const doc = this.canvas(task.topicId);
-    const next = fillFormalCards(doc, new Set([...Array.from(chain).reverse(), ...this.managedCardIds(tasks)]));
+    const next = fillFormalCards(doc, new Set([...Array.from(chain).reverse(), ...this.managedCardIds(tasks)]), { task, center });
     if (next !== doc) this.persistCanvas(doc, next);
   }
 
@@ -342,7 +349,7 @@ export class CanvasFeature extends Feature {
    * Shows or hides a task's card on its topic's canvas ("显示在画布上"). Shown, a task not on the canvas yet goes below
    * everything ungrouped; hidden, only its card goes (it stays in the topic, with its dependencies).
    */
-  setTaskOnCanvas(taskId: Id, input: { onCanvas?: unknown }): CanvasDoc {
+  setTaskOnCanvas(taskId: Id, input: { onCanvas?: unknown }, center?: Point): CanvasDoc {
     const task = this.requireTask(taskId);
     if (!task.topicId) throw new HostError("bad_request", "the task is not in a topic, so it has no canvas");
     if (typeof input.onCanvas !== "boolean") throw new HostError("bad_request", "onCanvas must be true or false");
@@ -350,7 +357,7 @@ export class CanvasFeature extends Feature {
     const placed = formalCardIds(doc).has(task.id);
     if (!input.onCanvas && !placed && this.managedCardIds(this.topicTasks(task.topicId)).has(task.id)) cardRequired(task);
     if (placed === input.onCanvas) return doc;
-    return this.mutateCanvas(task.topicId, (doc) => (input.onCanvas ? fillFormalCards(doc, new Set([task.id])) : unplaceTask(doc, task.id)));
+    return this.mutateCanvas(task.topicId, (doc) => (input.onCanvas ? fillFormalCards(doc, new Set([task.id]), { task, center }) : unplaceTask(doc, task.id)));
   }
 
   /** Applies a change to the latest canvas and saves it (one synchronous read-modify-write, so no version race here). */

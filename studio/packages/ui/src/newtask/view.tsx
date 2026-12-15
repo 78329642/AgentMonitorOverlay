@@ -15,6 +15,7 @@ export const newTaskView: ViewDef<"new"> = {
         sessions={state.sessions}
         profiles={state.profiles}
         scope={view.topicId ? { kind: "topic", id: view.topicId } : scope}
+        canvasCenter={view.canvasCenter}
         backLabel={back.label}
         onBack={() => setView(back.view)}
         // The task page returns to the same place; a task only filed goes back there right away.

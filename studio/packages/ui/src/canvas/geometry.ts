@@ -1,18 +1,21 @@
-import { pruneLinks, newCanvasRelationIssues, CanvasRelationError, type CanvasColor, type CanvasDoc, type CanvasGroup, type CanvasLink, type CanvasNode, type CanvasSide, type Id, type Point, type Rect } from "@amo-studio/protocol";
+import { canvasGroupAt as groupAt, pruneLinks, newCanvasRelationIssues, CanvasRelationError, type CanvasColor, type CanvasDoc, type CanvasGroup, type CanvasLink, type CanvasNode, type CanvasSide, type Id, type Point, type Rect } from "@amo-studio/protocol";
 
 // Pure canvas edits used by the canvas page. Membership is structural (node.groupId); positions follow it.
 
 export const GROUP_MIN = { w: 200, h: 140 };
 export const GROUP_HEADER = 30;
 
-export function contains(rect: Rect, p: Point): boolean {
-  return p.x >= rect.x && p.x <= rect.x + rect.w && p.y >= rect.y && p.y <= rect.y + rect.h;
-}
+export { groupAt };
 
-/** The group a point falls into; later groups are drawn on top, so they win. */
-export function groupAt(groups: readonly CanvasGroup[], p: Point): CanvasGroup | null {
-  for (let i = groups.length - 1; i >= 0; i--) if (contains(groups[i]!.rect, p)) return groups[i]!;
-  return null;
+/** View translation in screen pixels per second. A captured drag can go past the viewport into the toolbar. */
+export function edgePanVelocity(pointer: Point, bounds: { left: number; top: number; width: number; height: number }): Point {
+  const axis = (position: number, length: number) => {
+    const band = Math.min(56, length / 2);
+    const distance = Math.max(0, Math.min(position, length - position));
+    if (distance >= band) return 0;
+    return (position < length / 2 ? 1 : -1) * 720 * (1 - distance / band) ** 2;
+  };
+  return { x: axis(pointer.x - bounds.left, bounds.width), y: axis(pointer.y - bounds.top, bounds.height) };
 }
 
 /** Moves a node and re-evaluates which group its centre falls into. */

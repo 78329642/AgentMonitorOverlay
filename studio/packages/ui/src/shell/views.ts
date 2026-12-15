@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { ChecklistItem, DecisionRequest, ExperimentalFeature, MailMessage, OptionalFeature, ScheduleProposal, StateSnapshot, TodoItem } from "@amo-studio/protocol";
+import type { ChecklistItem, DecisionRequest, ExperimentalFeature, MailMessage, OptionalFeature, Point, ScheduleProposal, StateSnapshot, TodoItem } from "@amo-studio/protocol";
 import type { HostLink, Passage } from "../host/client.js";
 import type { Scope } from "../board/Board.js";
 import type { ReadPlace } from "../task/readPlace.js";
@@ -19,7 +19,7 @@ export type View =
   /** 全景 (设置 → 测试功能, 2026-11-01): the topic in scope as a tilted map, one lane per task. */
   | { kind: "panorama" }
   /** `remote` (远程创建, 2026-10-29): opened in 「在别的设备上」 with that device picked. */
-  | { kind: "new"; topicId?: string; back?: View; remote?: { account: string; device: string } }
+  | { kind: "new"; topicId?: string; canvasCenter?: Point; back?: View; remote?: { account: string; device: string } }
   /**
    * `created`: opened right after the task was made (its session list starts folded). `passage`: a bookmarked passage
    * of `sessionId` to scroll to and flash (书签). `scroll`: where its conversation was read (后退 back to it).

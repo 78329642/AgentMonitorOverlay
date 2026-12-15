@@ -193,6 +193,36 @@ describe("主控等待下辖任务返回", () => {
 });
 
 describe("放进待办 (2026-11-05)", () => {
+  it("centres new cards at the picked point, including grouped leads and tasks filed for later", async () => {
+    const topicId = service.topics.createTopic({ title: "指定落点" }).id;
+    const canvas = () => service.canvases.canvas(topicId);
+    service.canvases.saveCanvas(topicId, { ...canvas(), groups: [{ id: "group", title: "组内", workspaceId: null, rect: { x: -500, y: 50, w: 480, h: 320 } }] });
+    const base = { workspaceId: alpha.id, topicId, canvasCenter: { x: -201.25, y: 184.25 } };
+    const { task: filed } = await service.tasks.createTask({ ...base, firstMessage: "稍后开始" });
+    expect(canvas().nodes).toEqual([]);
+    const lead = service.tasks.createTaskRecord({ ...base, title: "带说明的主控", description: "说明", lead: true, leadMode: "local", column: "doing" });
+    expect(canvas().nodes).toMatchObject([{ taskId: lead.id, groupId: "group", pos: { x: -311, y: 100 } }]);
+    service.tasks.updateTask(filed.id, { column: "doing" });
+    expect(canvas().nodes[1]).toMatchObject({ taskId: filed.id, groupId: "group", pos: { x: -311, y: 138 } });
+    // A later start must keep the user's edits and must not reuse the original click.
+    service.canvases.canvasMove(topicId, { target: filed.id, x: -300, y: 200 });
+    service.tasks.updateTask(filed.id, { column: "todo" });
+    service.tasks.updateTask(filed.id, { column: "doing" });
+    expect(canvas().nodes[1]?.pos).toEqual({ x: -300, y: 200 });
+  });
+
+  it("rejects invalid positions and drops a pending position when the topic changes", async () => {
+    const topicId = service.topics.createTopic({ title: "原专题" }).id;
+    const other = service.topics.createTopic({ title: "新专题" }).id;
+    const base = { workspaceId: alpha.id, topicId, title: "移动待办" };
+    await expect(service.tasks.createTask({ ...base, canvasCenter: { x: NaN, y: 50 } })).rejects.toThrow(/画布位置/);
+    const { task } = await service.tasks.createTask({ ...base, canvasCenter: { x: -400, y: 150 } });
+    service.tasks.updateTask(task.id, { topicId: other });
+    service.tasks.updateTask(task.id, { column: "doing" });
+    expect(service.canvases.canvas(topicId).nodes).toEqual([]);
+    expect(service.canvases.canvas(other).nodes).toMatchObject([{ taskId: task.id, pos: { x: 40, y: 40 } }]);
+  });
+
   it("places topic tasks started at creation or from a filed draft without re-adding a removed card on later work", async () => {
     const topicId = service.topics.createTopic({ title: "画布归属" }).id;
     const base = { workspaceId: alpha.id, topicId };

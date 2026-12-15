@@ -1,10 +1,28 @@
 import { newCanvasRelationIssues, canvasRelationMessage } from "./canvas-relations.js";
-import type { CanvasDoc, CanvasGroup, CanvasItem, CanvasNode, Rect, Id } from "./entities.js";
+import type { CanvasDoc, CanvasGroup, CanvasItem, CanvasNode, Point, Rect, Id, Task } from "./entities.js";
 
 // Where things go when an agent (through the AMO MCP) changes the canvas: agents never write coordinates, Studio lays
 // out. Sizes match the workbench canvas (task card 220×92, group header 30).
 
 export const LAYOUT = { card: { w: 220, h: 92 }, header: 30, pad: 12, gap: 16, group: { w: 500, h: 320 }, margin: 40 } as const;
+
+/** Initial placement and rendering must agree on the centre even for taller cards. */
+export const CARD_H_DESC = LAYOUT.card.h + 36;
+export const managementHeight = (task: Task | undefined) => (task?.managerTaskId ? 24 : 0) + (task?.lead ? 40 : 0);
+export function taskCardSize(node: Pick<CanvasNode, "size">, task: Task | undefined) {
+  const management = managementHeight(task);
+  const height = (task?.description ? CARD_H_DESC : LAYOUT.card.h) + management;
+  return { w: node.size?.w ?? LAYOUT.card.w, h: Math.max(node.size?.h ?? height, LAYOUT.card.h + management) };
+}
+
+/** Later groups are drawn on top, so they win both on drop and on creation. */
+export function canvasGroupAt(groups: readonly CanvasGroup[], p: Point): CanvasGroup | null {
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const { rect } = groups[i]!;
+    if (p.x >= rect.x && p.x <= rect.x + rect.w && p.y >= rect.y && p.y <= rect.y + rect.h) return groups[i]!;
+  }
+  return null;
+}
 
 /** How much room a card takes when laying out around it: the size it was dragged to, else its kind's (2026-10-29). */
 export function canvasNodeExtent(n: CanvasNode): { w: number; h: number } {

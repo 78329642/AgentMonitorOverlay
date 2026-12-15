@@ -164,7 +164,7 @@ export type CreateTaskFromDraft = (input: NewTaskInput) => Promise<{ task: Task;
 export const LOCAL_LEAD_MODEL_REQUIRED = "请选择可用的本机模型来启动主控任务。";
 export const supportsLocalLead = (runtime?: ModelProfile["runtime"]): boolean => !!runtime && supportsLeadRuntime(runtime);
 
-export async function submitDraft(link: HostLink, draft: TaskDraft, file: boolean, attachments: readonly string[] = [], resumeFrom?: string, subsessions?: readonly SubsessionSetup[], runtime?: ModelProfile["runtime"], worktree?: WorktreeChoice, create?: CreateTaskFromDraft): Promise<{ task: Task; session: Session | null }> {
+export async function submitDraft(link: HostLink, draft: TaskDraft & Pick<NewTaskInput, "canvasCenter">, file: boolean, attachments: readonly string[] = [], resumeFrom?: string, subsessions?: readonly SubsessionSetup[], runtime?: ModelProfile["runtime"], worktree?: WorktreeChoice, create?: CreateTaskFromDraft): Promise<{ task: Task; session: Session | null }> {
   if ((!create || draft.goal) && readPendingGoalStart()) throw new Error("已有一次 Goal 开启尚未完成，请回到新建任务页重试或进入已建会话。");
   if (draft.executor && (file || resumeFrom || draft.goal || create)) throw new Error("执行机器人需要在本机直接开始新的任务会话。");
   const localLead = !!draft.topicId && draft.localLead === true;
@@ -183,6 +183,7 @@ export async function submitDraft(link: HostLink, draft: TaskDraft, file: boolea
     ...(draft.title.trim() ? { title: draft.title.trim() } : file || goal ? { title: text.split("\n")[0]!.slice(0, 60) } : {}),
     workspaceId: draft.projectId,
     topicId: draft.topicId,
+    ...(draft.canvasCenter ? { canvasCenter: draft.canvasCenter } : {}),
     ...(localLead ? {
       lead: true,
       leadMode: "local" as const,

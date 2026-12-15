@@ -1,5 +1,5 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
-import { LAYOUT, taskWhere, type CanvasNode, type ModelProfile, type ProfileChoices, type Session, type SessionStatus, type StudioBot, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
+import { CARD_H_DESC, LAYOUT, managementHeight, taskCardSize, taskWhere, type CanvasNode, type ModelProfile, type ProfileChoices, type Session, type SessionStatus, type StudioBot, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
 import { COLUMN_NAMES, needsPerson, relativeTime, SESSION_LOOK, taskSessionLook, taskSessions, taskStatus, type StatusLook } from "../lib/status.js";
 import type { ContextHint } from "./useContextHints.js";
 import { TaskRunner } from "../board/TaskRunner.js";
@@ -13,18 +13,9 @@ import { executionHolder } from "../task/holder.js";
 
 export const CARD_W = LAYOUT.card.w;
 export const CARD_H = LAYOUT.card.h;
-/** A card with a description: two more lines. */
-export const CARD_H_DESC = CARD_H + 36;
+export { CARD_H_DESC, managementHeight, taskCardSize };
 export const NOTE_W = 180;
 export const NOTE_H = 90;
-
-/** How tall a task's card is (edges and placement go by it). */
-export const managementHeight = (task: Task | undefined) => (task?.managerTaskId ? 24 : 0) + (task?.lead ? 40 : 0);
-export function taskCardSize(node: CanvasNode, task: Task | undefined) {
-  const management = managementHeight(task);
-  const height = (task?.description ? CARD_H_DESC : CARD_H) + management;
-  return { w: node.size?.w ?? CARD_W, h: Math.max(node.size?.h ?? height, CARD_H + management) };
-}
 
 export function refCardSize(node: CanvasNode, task: Task | undefined) {
   return { w: node.size?.w ?? CARD_W, h: Math.max(node.size?.h ?? (task?.description && !task.archivedAt ? CARD_H_DESC : CARD_H), CARD_H) };

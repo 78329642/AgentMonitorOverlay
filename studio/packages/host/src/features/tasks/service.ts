@@ -27,6 +27,8 @@ import { BotLeadStore, leadSessionShape } from "../../store/bot-leads.js";
 import { appointmentRequired, assertDistinctLeadChain, assertHolderOffChain, isLocalLeadSession } from "../../core/bot-lead-access.js";
 import { workspaceBotRefusal } from "../../store/workspace-bots.js";
 
+const canvasCenterKey = (taskId: Id) => `task.canvas-center:${taskId}`;
+
 /** Tasks: creating, renaming, moving, archiving, their sessions; bringing older data into structure v2. */
 export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessions"> {
   pendingProfileId?: (taskId: Id) => Id | undefined;
@@ -402,13 +404,16 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       managedCard = !!appointments.currentTerm(id) || this.store.getTask(id)?.leadMode === "local";
     }
     const placeOnStart = !!topic && column !== "todo";
-    const task = managedCard || link || placeOnStart ? this.host.transaction(() => {
+    const center = input.canvasCenter;
+    if (center !== undefined && (!topic || !Number.isFinite(center?.x) || !Number.isFinite(center?.y))) throw new HostError("bad_request", "请选择有效的专题和画布位置。");
+    const task = managedCard || link || placeOnStart || center ? this.host.transaction(() => {
       const created = create();
       if (plane) this.store.db.prepare("INSERT INTO plane_bot_managed_members (task_id, job_id, plan_hash) VALUES (?, ?, ?)").run(created.id, plane.job_id, plane.plan_hash);
       link?.(created);
       if (created.lead && !localLead && !appointments.currentTerm(created.id)) appointmentRequired(created.id);
-      if (managedCard) this.f.canvases.ensureManagementCards(created.id);
-      else if (placeOnStart) this.f.canvases.setTaskOnCanvas(created.id, { onCanvas: true });
+      if (managedCard) this.f.canvases.ensureManagementCards(created.id, center);
+      else if (placeOnStart) this.f.canvases.setTaskOnCanvas(created.id, { onCanvas: true }, center);
+      else if (center) this.store.setKv(canvasCenterKey(created.id), JSON.stringify({ x: center.x, y: center.y }));
       return this.store.getTask(created.id)!;
     }) : create();
     this.publish({ type: "task.upserted", task });
@@ -536,7 +541,13 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       }
       this.publish({ type: "task.upserted", task });
       if (clean.topicId) this.f.canvases.joinCanvas(clean.topicId, id);
-      if (startingTopicTask) this.f.canvases.setTaskOnCanvas(id, { onCanvas: true });
+      // A filed task only gets its card on first start. Moving it to a different topic discards the old canvas point.
+      if (clean.topicId !== undefined || startingTopicTask) {
+        const pending = this.store.getKv(canvasCenterKey(id));
+        if (pending) this.store.deleteKv(canvasCenterKey(id));
+        const center = pending && clean.topicId === undefined ? JSON.parse(pending.value) : undefined;
+        if (startingTopicTask) this.f.canvases.setTaskOnCanvas(id, { onCanvas: true }, center);
+      }
       if (reassigning && task.topicId) this.f.canvases.ensureAppointedCards(task.topicId);
       // Moved under another top lead's shared tree (2026-12-02): what already ran keeps its directory (decision C). A move
       // within the same management tree changes nothing.

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { readWorkflowPrefs, recommendedWorktreePermission } from "../lib/workflowPrefs.js";
 import { showToast } from "../lib/toast.js";
 import { BackButton } from "../shell/BackButton.js";
-import { defaultBotPermission, supportsReadOnlyBotRuntime, type ModelProfile, type Session, type Task, type Topic, type Workspace } from "@amo-studio/protocol";
+import { defaultBotPermission, supportsReadOnlyBotRuntime, type ModelProfile, type Point, type Session, type Task, type Topic, type Workspace } from "@amo-studio/protocol";
 import { BotAvatar } from "../bots/BotAvatar.js";
 import { botProfiles, useBots } from "../bots/roster.js";
 import type { Scope } from "../board/Board.js";
@@ -59,6 +59,7 @@ interface NewTaskPageProps {
   profiles: readonly ModelProfile[];
   /** Where the page was opened from: preselects the project or the topic of a fresh draft. */
   scope: Scope;
+  canvasCenter?: Point;
   /** What "←" says: where it returns (看板 or 画布). */
   backLabel?: string;
   onBack(): void;
@@ -72,7 +73,7 @@ interface NewTaskPageProps {
  * 草稿任务页 (design/ui-directions/new-task.html): no dialog, the main area becomes an empty task. Projects and topics are
  * rows of chips (both may stay unpicked: no project runs in the common folder). The draft follows the shared composer shortcuts.
  */
-export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], profiles, scope, backLabel = "看板", onBack, onCreated, dialog }: NewTaskPageProps) {
+export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], profiles, scope, canvasCenter, backLabel = "看板", onBack, onCreated, dialog }: NewTaskPageProps) {
   const { draft, update, reset } = useTaskDraft(profiles, dialog?.initial);
   const taskEnter = useTaskEnter(draft.text);
   const { todoShortcut } = taskEnter;
@@ -316,7 +317,9 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
       if (!settings?.leadTrees) delete rest.leadWorktree;
       if (!leadBranch) delete rest.leadBranch;
       const title = rest.title.trim() || (resume ? resume.title : resourceTitle(draft.text)) || "";
-      const created = await submitDraft(link, { ...rest, title, text, localLead, ...(executorBot ? { pick: { profileId, model: null }, options: {} } : {}) }, file, images, resume?.id, setups, runtime, worktree, dialog?.create);
+      // 草稿会跨页面复用，点击位置只属于本次打开的专题。
+      const center = scope.kind === "topic" && scope.id === draft.topicId ? canvasCenter : undefined;
+      const created = await submitDraft(link, { ...rest, title, text, localLead, canvasCenter: center, ...(executorBot ? { pick: { profileId, model: null }, options: {} } : {}) }, file, images, resume?.id, setups, runtime, worktree, dialog?.create);
       setResume(null);
       attach.reset();
       reset({ projectId: draft.projectId, topicId: draft.topicId });
