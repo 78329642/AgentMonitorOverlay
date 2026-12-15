@@ -11,6 +11,8 @@ export function ComputerSwitch() {
   const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const { current: pc, selected, localName } = desk;
+  // 远程工作台断线后仍需能切回本机。
+  if (!selected && !desk.peers.some(alive)) return null;
   const label = pc?.peer.name ?? (selected ? "远程电脑" : localName);
   const status = pc ? access(pc) : selected ? "已断开" : "当前电脑";
   const dot = !selected || pc && alive(pc) ? "online" : pc && !pc.error ? "connecting" : "offline";

@@ -32,6 +32,8 @@ test("two Studios pair in settings, create, tune, send and review from desktop, 
   let client: Studio | undefined;
   try {
     const project = await host.api<Workspace>("POST","/api/workspaces",{ path:host.workspace("StudioLab") });
+    await expect(host.page.locator(".pc-switch")).toHaveCount(0);
+    await screenshot(host.app,"studio","desktop-local-only",host.page);
     const a = await devicePage(host);
     await a.getByText("开启连接",{exact:true}).click();
     if(process.env.STUDIO_DIRECT_INSTALL==="1"){
@@ -125,6 +127,7 @@ test("two Studios pair in settings, create, tune, send and review from desktop, 
     await expect(client.page.getByText("检查 Android 配对流程",{exact:true})).toHaveCount(0);
     expect((await client.api<import("@amo-studio/protocol").StateSnapshot>("GET","/api/state")).tasks).toHaveLength(0);
     await expect(selector).toContainText("笔记本 B");
+    await screenshot(client.app,"studio","desktop-local-connected",client.page);
     await switchTo(client,"工作电脑 A");
     await expect(b.getByLabel("消息",{exact:true})).toHaveValue("工作电脑 A 的未发草稿");
     await b.getByRole("button",{name:"收藏任务"}).click();
@@ -173,8 +176,10 @@ test("two Studios pair in settings, create, tune, send and review from desktop, 
     await expect(b.locator(".pc-chat,.pc-board,.pc-session,.rw-sheet")).toHaveCount(0);
     await expect(client.page.locator(".pc-new")).toBeDisabled();
     await screenshot(client.app,"studio","desktop-revoked",client.page);
+    await expect(selector).toBeVisible();
     await b.getByRole("button",{name:"返回本机"}).click();
     await expect(b).toHaveCount(0);
+    await expect(client.page.locator(".pc-switch")).toHaveCount(0);
   } finally {
     await client?.close();
     await host.close();
