@@ -19,7 +19,7 @@ export function openInRoutes(service: HostService): Route[] {
       "GET /api/fs/raw",
       async ({ query }) => {
         const f = service.openIn.previewMedia(query.get("path"), query.get("workspaceId"));
-        if (/\.blend$/i.test(f.path)) return new FileReply(f.path, "model/gltf-binary", { fresh: true, data: await blendPreview(f.path) });
+        if (/\.blend$/i.test(f.path) && query.get("format") !== "source") return new FileReply(f.path, "model/gltf-binary", { fresh: true, data: await blendPreview(f.path) });
         if (f.mime === "application/octet-stream") return new FileReply(f.path, f.mime, { fresh: true });
         if (f.mime.startsWith("video/")) return new FileReply(f.path, f.mime, { rangeSize: f.size, fresh: true });
         // Read whole unless huge: a stream the viewer stopped reading was seen to keep the file open (2026-10-29).

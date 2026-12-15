@@ -4,6 +4,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { directBlend } from "./blendPreview.js";
 
 function dispose(model: T.Object3D) {
   model.traverse((item) => {
@@ -55,16 +56,31 @@ export default function ModelPreview({ src, path }: { src: string; path: string 
       controls!.update();
       draw();
     };
-    async function load() {
-      const response = await fetch(src, { signal });
+    async function read(url: string) {
+      const response = await fetch(url, { signal });
       if (!response.ok) {
         const info = await response.json().catch(() => null);
         if (!signal.aborted) setMessage(info?.error?.message || "读取模型失败。");
         return;
       }
-      const data = await response.arrayBuffer();
-      if (signal.aborted) return;
-      const model = await parse(data, path, draw);
+      return response;
+    }
+    async function load() {
+      const blend = /\.blend$/i.test(path);
+      let response = await read(blend ? src + "&format=source" : src);
+      if (!response || signal.aborted) return;
+      let direct = null;
+      // Older hosts always send GLB, even when the viewer asks for source bytes.
+      if (blend && !response.headers.get("content-type")?.includes("model/gltf-binary")) {
+        direct = await directBlend(await response.arrayBuffer(), signal).catch(() => null);
+        if (signal.aborted) return;
+        if (!direct) {
+          setMessage("正在用 Blender 转换模型…");
+          response = await read(src);
+          if (!response || signal.aborted) return;
+        }
+      }
+      const model = direct?.root ?? await parse(await response.arrayBuffer(), path, draw);
       if (signal.aborted) return dispose(model);
       const group = new T.Group();
       scene.add(group);
@@ -79,6 +95,7 @@ export default function ModelPreview({ src, path }: { src: string; path: string 
       renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
       const canvas = renderer.domElement;
+      if (blend) canvas.dataset.blend = direct ? (direct.cached ? "cache" : "worker") : "blender";
       canvas.style.position = "absolute";
       canvas.setAttribute("aria-label", "三维模型");
       host.append(canvas);

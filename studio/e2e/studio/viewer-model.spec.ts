@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Workspace } from "@amo-studio/protocol";
@@ -14,7 +14,7 @@ test("viewer rotates, zooms and resets local models", async () => {
     writeFileSync(join(dir, names[0]!), "v 0 0 0\nv 2 0 0\nv 0 2 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n");
     if (process.env.BLENDER_PATH) {
       execFileSync(process.env.BLENDER_PATH, ["-b", "--factory-startup", "--python-expr",
-        "import bpy,os; bpy.ops.mesh.primitive_monkey_add(location=(2,0,0)); bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath('test.blend')); bpy.ops.export_scene.fbx(filepath=os.path.abspath('test.fbx'), object_types={'MESH'})"],
+        "import bpy,os; bpy.ops.mesh.primitive_monkey_add(location=(2,0,0)); bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath('test.blend'),compress=True); bpy.ops.export_scene.fbx(filepath=os.path.abspath('test.fbx'), object_types={'MESH'}); bpy.context.object.modifiers.new('Smooth','SUBSURF'); bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath('modified.blend'))"],
         { cwd: dir, windowsHide: true });
       names.push("test.fbx", "test.blend");
     }
@@ -40,6 +40,16 @@ test("viewer rotates, zooms and resets local models", async () => {
       await expect.poll(async () => (await canvas.screenshot()).equals(rotated)).toBe(false);
       await canvas.dblclick();
       await expect.poll(async () => (await canvas.screenshot()).equals(start)).toBe(true);
+      if (path.endsWith(".blend")) {
+        await expect(canvas).toHaveAttribute("data-blend", "worker");
+        await viewer.getByTestId("viewer-reload").click();
+        await expect(canvas).toHaveAttribute("data-blend", "cache");
+        expect((await canvas.screenshot()).equals(start)).toBe(true);
+        copyFileSync(join(dir, "modified.blend"), join(dir, path));
+        await viewer.getByTestId("viewer-reload").click();
+        await expect(canvas).toHaveAttribute("data-blend", "blender", { timeout: 15000 });
+        expect((await canvas.screenshot()).equals(start)).toBe(false);
+      }
     }
   } finally {
     await studio.close();
