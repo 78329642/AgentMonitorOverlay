@@ -11,7 +11,7 @@ import { rememberSession } from "../shell/lastPlace.js";
 import { navHistory } from "../shell/navHistory.js";
 import { shortModel } from "../lib/profiles.js";
 import { StartingCover } from "../lib/StartingCover.js";
-import { sessionModelName, useProfileChoices } from "../lib/choices.js";
+import { effortLabel, sessionModel, sessionModelName, useProfileChoices } from "../lib/choices.js";
 import { SessionTree } from "./SessionTree.js";
 import { Thread } from "./Thread.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
@@ -22,6 +22,7 @@ import { useBots } from "../bots/roster.js";
 import { BotTopicProposalCards } from "../bots/BotTopicProposalCards.js";
 import { flash } from "./ReplyNav.js";
 import { annotationRange, flashAnnotation, flashRange, highlightsSupported, scrollToBox } from "../review/highlights.js";
+import { Mark } from "../chat/pickers.js";
 import { REVEAL_ITEM_EVENT, type DeliveryAction } from "../chat/Transcript.js";
 import { useSettings } from "../settings/useSettings.js";
 import { showToast } from "../lib/toast.js";
@@ -191,6 +192,15 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const { choices: sessionChoices } = useProfileChoices(link, session?.profileId);
   const modelText = session ? sessionModelName(sessionChoices, session.options) : null;
   const profile = (id: string) => profiles.find((p) => p.id === id);
+  const activeSessionModel = session && sessionChoices ? sessionModel(sessionChoices, session.options) : undefined;
+  const sessionProfile = session ? profile(session.profileId) : undefined;
+  const chatModelLabel = session ? (modelText ?? (shortModel(sessionProfile) || null)) : null;
+  const chatEffortId = session
+    ? activeSessionModel
+      ? (activeSessionModel.efforts.length > 0 ? (session.options.effort ?? activeSessionModel.defaultEffort ?? null) : null)
+      : (session.options.effort ?? null)
+    : null;
+  const chatEffortLabel = chatEffortId ? effortLabel(chatEffortId) : null;
   const copy = copyStatus(task);
   const [planeBotJob, setPlaneBotJob] = usePlaneBotJob(link, teamTasksEnabled && !copy ? task.id : null);
   const localSessionId = copy ? null : session?.id ?? null;
@@ -701,6 +711,18 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                 <BotAvatar name={chatBot.name} avatar={chatBot.avatar} size={20} />
                 <span className="bot-chat-name">{chatBot.name}{ticketChatTitle && ` · ${ticketChatTitle}`}</span>
               </span>
+              {(chatModelLabel || chatEffortLabel) && (
+                <span
+                  className="bot-chat-model"
+                  data-testid="bot-chat-model"
+                  title={[sessionProfile?.label, chatModelLabel && chatModelLabel !== sessionProfile?.label ? chatModelLabel : null, chatEffortLabel && `思考强度 ${chatEffortLabel}`].filter(Boolean).join(" · ")}
+                >
+                  <Mark profile={sessionProfile} small />
+                  {chatModelLabel && <span className="bot-chat-model-name">{chatModelLabel}</span>}
+                  {chatModelLabel && chatEffortLabel && <span className="bot-chat-model-sep" aria-hidden="true">·</span>}
+                  {chatEffortLabel && <span className="bot-chat-effort">{chatEffortLabel}</span>}
+                </span>
+              )}
             </div>
           ) : session && (
             <SessionHead

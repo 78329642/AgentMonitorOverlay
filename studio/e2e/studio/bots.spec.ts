@@ -727,7 +727,7 @@ test("creates a Bot from settings and routes a task mention to its own main chat
   await expect(page.getByText("来自「测试 Bot 审查」的请求", { exact: true }).first()).toBeVisible();
   const head = page.getByTestId("thread-head");
   await expect(page.getByTestId("bot-workspace")).toBeVisible();
-  await expect(head).toHaveText("审核员");
+  await expect(head.locator(".bot-chat-identity")).toHaveText("审核员");
   await expect(head.getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "任务工具", exact: true })).toHaveCount(0);
   await expect(page.locator(".bot-workspace-conversation").getByTestId("back")).toHaveCount(0);
@@ -736,7 +736,7 @@ test("creates a Bot from settings and routes a task mention to its own main chat
   await expect(page.getByTestId("task-card").filter({ hasText: task.title })).toBeVisible();
   await page.getByTestId("bots-nav").getByRole("button", { name: "审核员", exact: true }).click();
   await expect(page.getByTestId("task-title")).toContainText("审核员");
-  await expect(head).toHaveText("审核员");
+  await expect(head.locator(".bot-chat-identity")).toHaveText("审核员");
   const avatar = head.locator(".bot-avatar img");
   await expect(avatar).toHaveAttribute("src", bot!.avatar!);
   await expect.poll(() => avatar.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);

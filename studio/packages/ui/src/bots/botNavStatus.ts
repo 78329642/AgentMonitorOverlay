@@ -57,18 +57,19 @@ export function botTicketSummary(tickets: readonly BotNavTicket[], compact = fal
   return compact ? `${tickets.length} 单 · ${count} ${summaryLabels[first.status]}` : `${tickets.length} 张工单 · ${count} 张${summaryLabels[first.status]}`;
 }
 
-function buildRingSegments(entries: readonly BotNavStatusEntry[], total: number): ActiveBotStatus[] {
+function buildRingSegments(entries: readonly BotNavStatusEntry[], total: number, maxSegments = MAX_RING_SEGMENTS): ActiveBotStatus[] {
   if (total <= 0) return [];
-  if (total <= MAX_RING_SEGMENTS) {
+  const cap = Math.max(1, maxSegments);
+  if (total <= cap) {
     const segs: ActiveBotStatus[] = [];
     for (const { status, count } of entries) {
       for (let i = 0; i < count; i++) segs.push(status);
     }
     return segs;
   }
-  // 活跃会话超过 6 个时按比例压缩到 6 段，且保证每种存在的活跃状态至少显示 1 段。
-  const base = entries.slice(0, MAX_RING_SEGMENTS).map(({ status, count }) => ({ status, count, slots: 1 }));
-  let left = MAX_RING_SEGMENTS - base.length;
+  // 活跃会话超过上限时按比例压缩到上限段数，且保证每种存在的活跃状态至少显示 1 段。
+  const base = entries.slice(0, cap).map(({ status, count }) => ({ status, count, slots: 1 }));
+  let left = cap - base.length;
   while (left > 0) {
     let pick = base[0]!;
     for (const item of base) {
@@ -85,7 +86,7 @@ function buildRingSegments(entries: readonly BotNavStatusEntry[], total: number)
 }
 
 /** 汇总每个机器人所有活跃聊天（主聊天会话、带队任务、工单、Worker）的状态分布，供折叠态分段环与展开态芯片组共用。 */
-export function botNavStatusDetails(tasks: readonly Task[], sessions: readonly Session[], workers: BotSidebarData["workers"], decisions: readonly DecisionRequest[], leadWork: ReturnType<typeof useLeadWorkStatus>, planeJobs: readonly PlaneBotAttention[], tickets: ReadonlyMap<Id, readonly BotNavTicket[]>) {
+export function botNavStatusDetails(tasks: readonly Task[], sessions: readonly Session[], workers: BotSidebarData["workers"], decisions: readonly DecisionRequest[], leadWork: ReturnType<typeof useLeadWorkStatus>, planeJobs: readonly PlaneBotAttention[], tickets: ReadonlyMap<Id, readonly BotNavTicket[]>, maxSegments = MAX_RING_SEGMENTS) {
   const perBot = new Map<Id, Map<string, BotNavStatus>>();
   function record(botId: Id | undefined, slot: string, status: BotNavStatus) {
     if (!botId) return;
@@ -172,7 +173,7 @@ export function botNavStatusDetails(tasks: readonly Task[], sessions: readonly S
     const entries: BotNavStatusEntry[] = [...counts.entries()]
       .map(([status, count]) => ({ status, count }))
       .sort((a, b) => priority[b.status] - priority[a.status]);
-    details.set(botId, { primary, entries, segments: buildRingSegments(entries, total), total });
+    details.set(botId, { primary, entries, segments: buildRingSegments(entries, total, maxSegments), total });
   }
   return details;
 }

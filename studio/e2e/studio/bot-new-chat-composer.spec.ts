@@ -107,7 +107,7 @@ test("Bot 新聊天输入 @ 可直接选择另一位 Bot 的目标聊天，不�
     await expect(page.getByLabel("目标聊天")).toHaveValue("new");
     await page.keyboard.press("Escape");
     await input.press("Enter");
-    await expect(page.getByTestId("thread-head")).toHaveText(reviewer.name);
+    await expect(page.getByTestId("thread-head").locator(".bot-chat-identity")).toHaveText(reviewer.name);
     expect(await studio.api<Session[]>("GET", "/api/bots/" + bot.id + "/chats")).toHaveLength(1);
     const chats = await studio.api<Session[]>("GET", "/api/bots/" + reviewer.id + "/chats");
     expect(chats).toHaveLength(1);

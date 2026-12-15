@@ -390,7 +390,7 @@ test("内嵌猩球原页跟随主题，右键卡片接入标准 Bot 工单向导
     await screenshot(app, "studio", "gorilla-card-dispatch", page);
     await intake.getByRole("button", { name: "开始接单" }).click();
     await expect(intake).toHaveCount(0, { timeout: 25_000 });
-    await expect(page.getByTestId("thread-head")).toHaveText("派工演练 Bot · #1 · 核对承接说明");
+    await expect(page.getByTestId("thread-head").locator(".bot-chat-identity")).toHaveText("派工演练 Bot · #1 · 核对承接说明");
     const botPanel = page.getByRole("complementary", { name: "派工演练 Bot 的 Bot 侧栏" });
     const chats = botPanel.getByRole("region", { name: "Bot 聊天列表" });
     const ticketChat = chats.getByRole("button", { name: /^#1 · 核对承接说明/ });
@@ -415,7 +415,7 @@ test("内嵌猩球原页跟随主题，右键卡片接入标准 Bot 工单向导
     await expect(ticketChat).toBeVisible();
     await ticketChat.click();
     await expect(ticketChat).toHaveAttribute("aria-current", "true");
-    await expect(page.getByTestId("thread-head")).toHaveText("派工演练 Bot · #1 · 核对承接说明");
+    await expect(page.getByTestId("thread-head").locator(".bot-chat-identity")).toHaveText("派工演练 Bot · #1 · 核对承接说明");
     await search.clear();
     const composer = page.getByRole("textbox", { name: "输入消息" });
     await composer.fill("核对 #1 工单现在的进度");

@@ -11,6 +11,7 @@ import { readStored, readStoredJson, writeStored, writeStoredJson } from "../lib
 import type { useLeadWorkStatus } from "../focus/leadAttention.js";
 import { useStoredIds } from "../lib/storedIds.js";
 import { noteSeen, unseenSessions, useSessionSeen } from "../lib/sessionSeen.js";
+import { useActiveSkin } from "../lib/skin.js";
 import { needsPerson, relativeTime } from "../lib/status.js";
 import { showToast } from "../lib/toast.js";
 import { SidebarPlaneJob } from "../teamtasks/PlaneBotConversation.js";
@@ -19,7 +20,8 @@ import { BotCreation, type BotCreationEntry } from "./BotCreation.js";
 import { BotEntityDialog, type BotEntity, type BotEntityEdit } from "./BotEntityDialog.js";
 import { BOT_SORTS, BotNavMenu, type BotFilters, type BotMenuAnchor, type BotSort } from "./BotNavMenu.js";
 import { groupMembers, unreadBotHomes, useBotGroups, useBots } from "./roster.js";
-import { BOT_NAV_STATUS_LABELS, botNavStatusDetails, botNavTickets, botTicketSummary, type ActiveBotStatus, type BotNavStatusDetail } from "./botNavStatus.js";
+import { BOT_NAV_STATUS_LABELS, botNavStatusDetails, botNavTickets, botTicketSummary, type BotNavStatusDetail } from "./botNavStatus.js";
+import { BOT_SHORT_LABELS, botStatusCssVars, botStatusRingBackground } from "./botStatusVisual.js";
 
 const FOLD_KEY = "amo.bots.folded";
 const FILTER_KEY = "amo.bots.filters";
@@ -32,31 +34,6 @@ const compareRecent = (a: string, b: string) => b.localeCompare(a);
 const normalizeSearch = (value: string) => value.normalize("NFKC").trim().toLowerCase();
 
 const EMPTY_STATUS_DETAIL: BotNavStatusDetail = { primary: "idle", entries: [], segments: [], total: 0 };
-const ringColorVar: Record<ActiveBotStatus, string> = {
-  help: "var(--bot-ring-help)",
-  review: "var(--bot-ring-review)",
-  archivable: "var(--bot-ring-archivable)",
-  working: "var(--bot-ring-working)",
-  queued: "var(--bot-ring-queued)",
-  waiting: "var(--bot-ring-waiting)",
-};
-
-function botStatusRingBackground(segments: readonly ActiveBotStatus[], enabled: boolean, hasNewReply: boolean): string | null {
-  if (!enabled) return "paused";
-  if (!segments.length) return hasNewReply ? "var(--bot-ring-unread)" : null;
-  if (segments.length === 1) return ringColorVar[segments[0]!];
-  const gap = 8;
-  const slice = 360 / segments.length;
-  const stops: string[] = [];
-  for (let i = 0; i < segments.length; i++) {
-    const start = i * slice;
-    const end = (i + 1) * slice - gap;
-    stops.push(`${ringColorVar[segments[i]!]} ${start}deg ${end}deg`);
-    stops.push(`transparent ${end}deg ${(i + 1) * slice}deg`);
-  }
-  return `conic-gradient(${stops.join(", ")})`;
-}
-
 const statusLabels = { ...BOT_NAV_STATUS_LABELS, unread: "有新回复" };
 type SidebarStatus = keyof typeof statusLabels;
 const statusPaths: Record<SidebarStatus, string> = {
@@ -92,6 +69,9 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
 }) {
   const bots = useBots(link);
   const groups = useBotGroups(link);
+  const skin = useActiveSkin();
+  const bs = skin.botStatus;
+  const botStyleVars = useMemo(() => botStatusCssVars(bs), [bs]);
   const [folded, setFolded] = useState(() => readStored(FOLD_KEY) === "1");
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState("");
@@ -142,7 +122,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
   const unseenReplies = useMemo(() => new Set(unreadBotHomes(bots, tasksById, unseenSessions(sessions, seen)).map(({ session }) => session.id)), [bots, tasksById, sessions, seen]);
   const unreadHome = (bot: StudioBot) => bot.homeSessionId && unseenReplies.has(bot.homeSessionId) ? bot.homeSessionId : null;
   const ticketsByTask = useMemo(() => botNavTickets(nav.planeJobs), [nav.planeJobs]);
-  const statusDetails = botNavStatusDetails(tasks, sessions, detail.workers, nav.decisions, nav.leadWork, nav.planeJobs, ticketsByTask);
+  const statusDetails = botNavStatusDetails(tasks, sessions, detail.workers, nav.decisions, nav.leadWork, nav.planeJobs, ticketsByTask, bs.maxSegments);
   const term = normalizeSearch(query);
   const rows = bots.map((bot) => {
     const chats = bot.taskId ? byTask.get(bot.taskId) ?? [] : [];
@@ -233,30 +213,62 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
 
   if (rail) return avatars.length ? <>
     <div className="nav-rail-sep" aria-hidden="true" />
-    <div className="nav-rail-bots" role="group" aria-label="机器人聊天">
+    <div className="nav-rail-bots" role="group" aria-label="机器人聊天" style={botStyleVars}>
       {avatars.map(({ bot, home, status, statusDetail, hasNewReply }) => {
         const state: SidebarStatus = bot.enabled ? status : "paused";
-        const ringBg = botStatusRingBackground(statusDetail.segments, bot.enabled, hasNewReply);
+        const ringBg = botStatusRingBackground(statusDetail.segments, bs, bot.enabled, hasNewReply);
         const multiTip = bot.enabled && statusDetail.total > 1
           ? statusDetail.entries.map(({ status: st, count }) => `${count} ${statusLabels[st]}`).join(" · ")
           : statusLabels[state];
-        return <button type="button" key={bot.id} className="nav-rail-btn" aria-label={bot.name}
+        const hasWorking = bot.enabled && statusDetail.segments.includes("working");
+        const glowPx = bs.glow > 0 ? Math.round(bs.glow / 14) : 0;
+        const primaryCol = !bot.enabled || state === "idle" || state === "paused" ? "var(--text-faint)" : state === "unread" ? bs.colors.unread : bs.colors[state];
+        const glowFilter = glowPx && bot.enabled && state !== "idle" ? `drop-shadow(0 0 ${glowPx}px ${primaryCol})` : undefined;
+        const tall = bs.style === "pill" || bs.style === "dots";
+        const ringSize = 24 + (bs.gap + bs.thickness) * 2;
+        const ringMask = `radial-gradient(farthest-side, transparent calc(100% - ${bs.thickness + 0.3}px), #000 calc(100% - ${bs.thickness}px))`;
+        const humanCount = statusDetail.entries.filter(({ status: st }) => st === "help" || st === "review" || st === "archivable").reduce((n, e) => n + e.count, 0);
+        const autoCount = statusDetail.total - humanCount;
+        const animAttr = hasWorking ? (bs.workingAnim !== "none" ? bs.workingAnim : undefined) : (state === "help" && bs.helpPulse ? "pulse" : undefined);
+        return <button type="button" key={bot.id} className={`nav-rail-btn${tall ? " is-bot-tall" : ""}`} aria-label={bot.name}
           data-state={state} data-paused={!bot.enabled || undefined}
           title={`${bot.name} · ${multiTip}${hasNewReply && state !== "unread" ? " · 有新回复" : ""}`}
           aria-current={nav.botId === bot.id || (!!bot.taskId && nav.taskId === bot.taskId) || undefined}
           onClick={() => { markRead(`bot:${bot.id}`); openHome(bot, home); }}>
-          {ringBg && <span className="bot-status-ring" aria-hidden="true"
-            data-working={bot.enabled && statusDetail.segments.includes("working") ? "true" : undefined}
+          {bs.style === "ring" && ringBg && <span className="bot-status-ring" aria-hidden="true"
+            data-anim={animAttr}
             data-paused={!bot.enabled || undefined}
-            style={ringBg === "paused" ? undefined : { background: ringBg }} />}
-          <BotAvatar name={bot.name} avatar={bot.avatar} size={24} />
-          {hasNewReply && <span className="nav-rail-dot attention" aria-label="有新回复" />}
+            style={ringBg === "paused" ? { width: ringSize, height: ringSize } : { width: ringSize, height: ringSize, background: ringBg, WebkitMask: ringMask, mask: ringMask, filter: glowFilter }} />}
+          {bs.style === "badge" && state !== "idle" && <>
+            <span className="bot-rail-badge" aria-hidden="true" data-anim={state === "help" && bs.helpPulse ? "pulse" : undefined} style={{ background: primaryCol, filter: glowFilter }} />
+            {bot.enabled && statusDetail.entries.length > 1 && <span className="bot-rail-sats" aria-hidden="true">{statusDetail.entries.slice(1, 3).map((e) => <i key={e.status} style={{ background: bs.colors[e.status] }} />)}</span>}
+          </>}
+          {bs.style === "split" && state !== "idle" && <>
+            {bot.enabled && humanCount > 0 && <span className="bot-rail-split-h" aria-hidden="true" data-anim={state === "help" && bs.helpPulse ? "pulse" : undefined} style={{ background: primaryCol, filter: glowFilter }}>{humanCount}</span>}
+            {bot.enabled && autoCount > 0 && <span className="bot-rail-split-a" aria-hidden="true" data-anim={hasWorking && bs.workingAnim === "spin" ? "spin" : undefined} style={{ borderColor: hasWorking ? bs.colors.working : bs.colors.queued }} />}
+          </>}
+          {bs.style === "bar" && state !== "idle" && <span className="bot-rail-bars" aria-hidden="true" style={{ filter: glowFilter }}>
+            {(!bot.enabled ? [{ c: "var(--text-faint)", h: 6 }] : statusDetail.entries.length ? statusDetail.entries.slice(0, 4).map((e, i) => ({ c: bs.colors[e.status], h: i === 0 ? 10 : 5 })) : [{ c: primaryCol, h: 8 }]).map((g, i) => (
+              <i key={i} style={{ width: Math.max(2, Math.round(bs.thickness)), height: g.h, background: g.c }} />
+            ))}
+          </span>}
+          {bs.style === "dock" && state !== "idle" && <span className="bot-rail-dock" aria-hidden="true" data-anim={animAttr} style={{ height: Math.max(2, bs.thickness), filter: glowFilter }}>
+            {(!bot.enabled ? ["var(--text-faint)"] : statusDetail.segments.length ? statusDetail.segments.slice(0, 4).map((st) => bs.colors[st]) : [primaryCol]).map((c, i) => <i key={i} style={{ background: c }} />)}
+          </span>}
+          <BotAvatar name={bot.name} avatar={bot.avatar} size={tall || bs.style === "dock" ? 21 : 24} />
+          {bs.style === "dots" && state !== "idle" && <span className="bot-rail-dots" aria-hidden="true">
+            {(!bot.enabled ? ["var(--text-faint)"] : statusDetail.segments.length ? statusDetail.segments.slice(0, 4).map((st) => bs.colors[st]) : [primaryCol]).map((c, i) => <i key={i} style={{ background: c }} />)}
+          </span>}
+          {bs.style === "pill" && state !== "idle" && <span className="bot-rail-pill" aria-hidden="true" style={{ color: primaryCol, background: `color-mix(in srgb, ${primaryCol} 18%, transparent)` }}>
+            {!bot.enabled ? "暂停" : (statusDetail.total > 1 ? `${BOT_SHORT_LABELS[state]}+${statusDetail.total - 1}` : BOT_SHORT_LABELS[state])}
+          </span>}
+          {hasNewReply && !(bs.style === "split" && humanCount > 0) && <span className="nav-rail-dot attention" aria-label="有新回复" style={{ background: bs.colors.unread }} />}
         </button>;
       })}
     </div>
   </> : null;
 
-  return <section className="nav-section-box bot-nav" aria-label="Bots 区域" data-testid="bots-nav" data-folded={folded || undefined}>
+  return <section className="nav-section-box bot-nav" aria-label="Bots 区域" data-testid="bots-nav" data-folded={folded || undefined} style={botStyleVars}>
     <header className="nav-head">
       <button type="button" className="nav-fold" aria-label="Bots" aria-expanded={!folded} aria-controls="bots-nav-content" onClick={fold}>
         {folded ? <IconChevronRight /> : <IconChevronDown />}<span>Bots</span>
@@ -306,7 +318,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
           const multiTip = bot.enabled && statusDetail.total > 1
             ? statusDetail.entries.map(({ status: st, count }) => `${count} ${statusLabels[st]}`).join(" · ")
             : label;
-          const ringBg = botStatusRingBackground(statusDetail.segments, bot.enabled, hasNewReply);
+          const ringBg = botStatusRingBackground(statusDetail.segments, bs, bot.enabled, hasNewReply);
           const tooltip = [bot.name, multiTip, bot.enabled && status === "archivable" && "可以归档工单专题", timestamp, manual && "拖动或 Alt + ↑ / ↓ 调整顺序"].filter(Boolean).join(" · ");
           return <div className="bot-nav-item" key={bot.id} data-bot-id={bot.id} data-paused={!bot.enabled || undefined} data-tickets={!!summary || undefined}
             data-drop={dragTarget?.id === bot.id ? dragTarget.after ? "after" : "before" : undefined}>
@@ -342,7 +354,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
                 if (next) move(bot.id, next, after);
               }}>
               <span className="bot-avatar-ring-wrap">
-                {ringBg && ringBg !== "paused" && <span className="bot-avatar-ring" aria-hidden="true" style={{ background: ringBg }} />}
+                {bs.expandedRing && ringBg && ringBg !== "paused" && <span className="bot-avatar-ring" aria-hidden="true" style={{ inset: -Math.max(1.5, bs.gap + 0.8), padding: Math.min(2.4, bs.thickness), background: ringBg }} />}
                 <BotAvatar name={bot.name} avatar={bot.avatar} size={28} />
               </span>
               <span className="bot-nav-copy">
@@ -352,10 +364,11 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
                     {bot.enabled && <svg viewBox="0 0 16 16" aria-hidden="true"><path d={statusPaths[status]} /></svg>}{label}
                   </span>
                 </span>
-                {bot.enabled && !summary && (statusDetail.total > 1
+                {bot.enabled && !summary && (statusDetail.total > 1 && bs.expandedMulti !== "preview"
                   ? <span className="bot-nav-multi-status" aria-label={multiTip}>
-                      {statusDetail.entries.map(({ status: st, count }) => <span key={st} className="bot-nav-chip" data-state={st}>
-                        <i aria-hidden="true" />{count} {statusLabels[st]}
+                      {statusDetail.entries.map(({ status: st, count }) => <span key={st} className="bot-nav-chip" data-state={st}
+                        style={bs.expandedMulti === "chips" ? { color: bs.colors[st], background: `color-mix(in srgb, ${bs.colors[st]} 16%, transparent)` } : undefined}>
+                        <i aria-hidden="true" style={{ background: bs.colors[st] }} />{bs.expandedMulti === "chips" ? `${count} ${statusLabels[st]}` : count}
                       </span>)}
                     </span>
                   : <span className="bot-nav-secondary"><span className="bot-nav-preview" title={preview}>{preview}</span>

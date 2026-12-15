@@ -208,7 +208,8 @@
 .nav-rail-bots .nav-rail-dot { top: 2px; right: 2px; width: 9px; height: 9px; background: #ff3b30; box-shadow: 0 0 0 2px var(--bg-nav); z-index: 2; }
 .nav-rail-bots .nav-rail-btn[aria-current="true"] .nav-rail-dot { box-shadow: 0 0 0 2px var(--selected); }
 .nav-rail-bots .nav-rail-btn[data-paused] .bot-avatar { filter: grayscale(0.8); opacity: 0.6; }
-/* V2 segmented status ring (2026-12-15): one arc per active chat/ticket so concurrent states stay readable in the 48px rail. */
+/* V2 segmented status ring + skin-customizable indicators (2026-12-15): one arc/segment per active chat/ticket. */
+.nav-rail-bots .nav-rail-btn.is-bot-tall { height: 42px; width: 40px; flex-direction: column; justify-content: flex-start; padding-top: 2px; gap: 2px; }
 .nav-rail-bots .bot-status-ring {
   position: absolute; width: 30px; height: 30px; border-radius: 50%; pointer-events: none;
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.3px), #000 calc(100% - 2px));
@@ -217,10 +218,24 @@
 .nav-rail-bots .bot-status-ring[data-paused] {
   -webkit-mask: none; mask: none; border: 1.5px dashed var(--text-faint); opacity: 0.7;
 }
-.nav-rail-bots .bot-status-ring[data-working] { animation: bot-ring-spin 5s linear infinite; }
+.nav-rail-bots .bot-rail-badge { position: absolute; right: 1px; bottom: 1px; width: 11px; height: 11px; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg-nav); pointer-events: none; z-index: 3; }
+.nav-rail-bots .bot-rail-sats { position: absolute; left: 2px; bottom: 2px; display: flex; gap: 1.5px; pointer-events: none; z-index: 3; }
+.nav-rail-bots .bot-rail-sats i { width: 4.5px; height: 4.5px; border-radius: 50%; box-shadow: 0 0 0 1.2px var(--bg-nav); display: block; }
+.nav-rail-bots .bot-rail-split-h { position: absolute; top: 1px; right: 1px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 99px; color: #09090b; font: 800 8.5px/13px var(--font-code); text-align: center; box-shadow: 0 0 0 1.5px var(--bg-nav); pointer-events: none; z-index: 4; }
+.nav-rail-bots .bot-rail-split-a { position: absolute; bottom: 1px; right: 1px; width: 9.5px; height: 9.5px; border-radius: 50%; border: 1.7px solid; border-top-color: transparent !important; box-shadow: 0 0 0 1.5px var(--bg-nav); pointer-events: none; z-index: 3; }
+.nav-rail-bots .bot-rail-bars { position: absolute; left: -6px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; pointer-events: none; }
+.nav-rail-bots .bot-rail-bars i { display: block; border-radius: 0 2px 2px 0; }
+.nav-rail-bots .bot-rail-dock { position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); width: 22px; border-radius: 99px; display: flex; gap: 1.5px; overflow: hidden; pointer-events: none; }
+.nav-rail-bots .bot-rail-dock i { flex: 1; height: 100%; border-radius: 99px; display: block; }
+.nav-rail-bots .bot-rail-dots { display: inline-flex; gap: 2px; pointer-events: none; }
+.nav-rail-bots .bot-rail-dots i { width: 4.5px; height: 4.5px; border-radius: 50%; display: block; }
+.nav-rail-bots .bot-rail-pill { font-size: 8.5px; font-weight: 700; line-height: 11px; padding: 0 3.5px; border-radius: 3px; white-space: nowrap; max-width: 38px; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.nav-rail-bots [data-anim="spin"] { animation: bot-ring-spin var(--bot-ring-spin, 5s) linear infinite; }
+.nav-rail-bots [data-anim="pulse"] { animation: bot-ring-pulse 1.6s ease-in-out infinite; }
 @keyframes bot-ring-spin { to { transform: rotate(360deg); } }
+@keyframes bot-ring-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) {
-  .nav-rail-bots .bot-status-ring[data-working] { animation: none; }
+  .nav-rail-bots [data-anim] { animation: none; }
 }
 .nav-rail-host {
   width: 34px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent;

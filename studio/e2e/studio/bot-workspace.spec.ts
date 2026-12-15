@@ -24,7 +24,9 @@ test("opens the Bots workbench from the sidebar without a Bots view tab", async 
     await reviewer.click();
     await workbench.getByRole("button", { name: "打开主聊天", exact: true }).click();
     const conversation = page.locator(".bot-workspace-conversation");
-    await expect(conversation.getByTestId("thread-head")).toHaveText("审核员");
+    await expect(conversation.getByTestId("thread-head").locator(".bot-chat-identity")).toHaveText("审核员");
+    await expect(conversation.getByTestId("bot-chat-model")).toBeVisible();
+    await expect(conversation.getByTestId("bot-chat-model").locator(".mark")).toBeVisible();
     await expect(conversation.getByTestId("back")).toHaveCount(0);
     await expect(conversation.getByRole("button", { name: "任务工具", exact: true })).toHaveCount(0);
     await expect(viewTabs).toHaveText(["看板", "画布"]);
@@ -222,7 +224,8 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await expect.poll(async () => (await chats()).length).toBe(1);
     const [home] = await chats();
     expect(home?.id).toBe((await bots())[0]?.homeSessionId);
-    await expect(page.getByTestId("thread-head")).toHaveText(bot.name);
+    await expect(page.getByTestId("thread-head").locator(".bot-chat-identity")).toHaveText(bot.name);
+    await expect(page.getByTestId("bot-chat-model")).toBeVisible();
     await expect(page.getByRole("textbox", { name: "输入消息" })).toBeVisible();
     const options = page.getByTestId("session-options");
     await expect(options.getByRole("button", { name: "添加", exact: true })).toBeVisible();
@@ -311,7 +314,8 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await search.clear();
     const head = page.getByTestId("thread-head");
     const composer = page.getByRole("textbox", { name: "输入消息" });
-    await expect(head).toHaveText(bot.name);
+    await expect(head.locator(".bot-chat-identity")).toHaveText(bot.name);
+    await expect(head.getByTestId("bot-chat-model")).toBeVisible();
     await expect(head.locator(".bot-avatar")).toBeVisible();
     await expect(head.getByRole("button")).toHaveCount(0);
     await expect(options.getByTestId("switch-model")).toHaveCount(0);
@@ -321,7 +325,8 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
 
     await composer.fill("只保存在普通聊天里的草稿");
     await chatList.getByRole("button", { name: /^主聊天/ }).click();
-    await expect(head).toHaveText(bot.name);
+    await expect(head.locator(".bot-chat-identity")).toHaveText(bot.name);
+    await expect(head.getByTestId("bot-chat-model")).toBeVisible();
     await expect(composer).toHaveText("");
     await expect(conversationPane.getByText("检查项目的回归用例", { exact: true })).toHaveCount(0);
     await chatRow.click();
