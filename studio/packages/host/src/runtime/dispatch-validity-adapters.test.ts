@@ -61,7 +61,7 @@ it.each(["dsh-resume", "dsh-options", "claude-closing", "claude-ready"] as const
   const transport = vi.fn();
   if (runtime instanceof DshRuntime) {
     const internal = runtime as unknown as { ensureLive(session: Session): Promise<unknown>; applyOptions(id: string, live: unknown): Promise<void> };
-    const live = { inflight: false, auto: null, idleTimer: null, transcript: { openTurn: vi.fn() }, conn: { request: transport } };
+    const live = { inflight: false, auto: null, idleTimer: null, queue: [], transcript: { openTurn: vi.fn() }, conn: { request: transport } };
     vi.spyOn(internal, "ensureLive").mockImplementation(async () => { if (seam === "dsh-resume") { entered(); await gate; } return live; });
     vi.spyOn(internal, "applyOptions").mockImplementation(async () => { if (seam === "dsh-options") { entered(); await gate; } });
   } else {
