@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AMO Studio 值守界面 · 精选卡片 × 3 种清晰分组</title>
+<style>
+  :root {
+    --font-sans: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+    --radius-xl: 15px;
+    --radius-lg: 11px;
+    --radius-md: 9px;
+    --ease: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  [data-theme="dark"] {
+    --page-bg: #07090d;
+    --surface: #0e1117;
+    --surface-2: #141821;
+    --surface-3: #1b212e;
+    --surface-hover: #1a202c;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text: #f1f5f9;
+    --text-dim: #94a3b8;
+    --text-faint: #64748b;
+    --primary: #638eff;
+    --primary-soft: rgba(99, 142, 255, 0.14);
+    --primary-border: rgba(99, 142, 255, 0.36);
+    --ok: #22c55e;
+    --ok-soft: rgba(34, 197, 94, 0.13);
+    --warn: #f59e0b;
+    --warn-soft: rgba(245, 158, 11, 0.13);
+    --bad: #f87171;
+    --bad-soft: rgba(248, 113, 113, 0.13);
+    --bad-border: rgba(248, 113, 113, 0.34);
+    --tag-bg: rgba(255, 255, 255, 0.06);
+    --shadow: 0 28px 70px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  }
+
+  [data-theme="light"] {
+    --page-bg: #eef2f7;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --surface-3: #f1f5f9;
+    --surface-hover: #f1f5f9;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-dim: #475569;
+    --text-faint: #64748b;
+    --primary: #2563eb;
+    --primary-soft: rgba(37, 99, 235, 0.10);
+    --primary-border: rgba(37, 99, 235, 0.30);
+    --ok: #15803d;
+    --ok-soft: rgba(21, 128, 61, 0.10);
+    --warn: #b45309;
+    --warn-soft: rgba(180, 83, 9, 0.10);
+    --bad: #dc2626;
+    --bad-soft: rgba(220, 38, 38, 0.09);
+    --bad-border: rgba(220, 38, 38, 0.28);
+    --tag-bg: #eef2f7;
+    --shadow: 0 22px 54px rgba(15, 23, 42, 0.10), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--page-bg); color: var(--text);
+    font-family: var(--font-sans); font-size: 13px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font-family: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  }
+
+  /* Switcher Bar */
+  .proto-bar {
+    position: sticky; top: 0; z-index: 40;
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+  .proto-brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; }
+  .proto-tabs { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+  .proto-tab {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 13px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-dim);
+    font-size: 12.5px; font-weight: 550;
+    transition: background var(--ease), border-color var(--ease), color var(--ease);
+  }
+  .proto-tab:hover { background: var(--surface-3); color: var(--text); }
+  .proto-tab[aria-selected="true"] { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); }
+  .theme-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 11px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-dim);
+    font-size: 12px; font-weight: 550;
+  }
+  .theme-btn:hover { background: var(--surface-3); color: var(--text); }
+
+  .stage { max-width: 1040px; margin: 22px auto 48px; padding: 0 20px; }
+  .variant-intro {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+    margin-bottom: 16px; padding: 12px 16px;
+    border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border);
+  }
+  .variant-intro h1 { margin: 0 0 3px; font-size: 15px; font-weight: 650; }
+  .variant-intro p { margin: 0; color: var(--text-dim); font-size: 12.5px; }
+
+  /* Modal Shell */
+  .duty-modal {
+    margin: 0 auto; width: 100%; max-width: 820px;
+    background: var(--surface); border-radius: var(--radius-xl);
+    box-shadow: var(--shadow); border: 1px solid var(--border);
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+  .duty-modal.wide { max-width: 920px; }
+  .modal-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 14px 18px; border-bottom: 1px solid var(--border);
+  }
+  .modal-title { font-size: 15px; font-weight: 650; display: inline-flex; align-items: center; gap: 8px; }
+  .spacer { flex: 1; }
+  .link-btn {
+    border: 0; background: transparent; color: var(--text-dim);
+    font-size: 12px; padding: 4px 8px; border-radius: 6px;
+    transition: background var(--ease), color var(--ease);
+  }
+  .link-btn:hover { background: var(--surface-3); color: var(--text); }
+
+  .svg-icon { width: 15px; height: 15px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .svg-icon.sm { width: 13px; height: 13px; }
+  .svg-icon.xs { width: 11px; height: 11px; }
+  .spin { animation: spin 0.85s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .mono { font-family: var(--font-mono); }
+  .dim { color: var(--text-dim); }
+  .faint { color: var(--text-faint); }
+
+  .tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 1px 7px; border-radius: 5px;
+    background: var(--tag-bg); color: var(--text-dim);
+    font-size: 11px; font-weight: 500; white-space: nowrap;
+  }
+  .tag.accent { background: var(--primary-soft); color: var(--primary); }
+  .tag.ok { background: var(--ok-soft); color: var(--ok); }
+  .tag.bad { background: var(--bad-soft); color: var(--bad); }
+
+  /* THE FAVORITE ROW CARD (Switch + Round Avatar + 2-line info + Run btn) */
+  .switch { display: inline-flex; align-items: center; flex-shrink: 0; }
+  .switch input {
+    appearance: none; width: 30px; height: 17px; border-radius: 999px;
+    background: var(--surface-3); border: 1px solid var(--border-strong);
+    position: relative; cursor: pointer; margin: 0;
+    transition: background var(--ease), border-color var(--ease);
+  }
+  .switch input::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 11px; height: 11px; border-radius: 50%; background: var(--text-dim);
+    transition: transform var(--ease), background var(--ease);
+  }
+  .switch input:checked { background: var(--primary); border-color: var(--primary); }
+  .switch input:checked::after { transform: translateX(13px); background: #fff; }
+
+  .avatar {
+    width: 32px; height: 32px; border-radius: 50%;
+    overflow: hidden; flex-shrink: 0; background: var(--surface-3);
+    border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center;
+  }
+  .avatar.sm { width: 22px; height: 22px; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  .kind-avatar {
+    width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--surface-3); color: var(--text-dim); border: 1px solid var(--border);
+  }
+  .kind-avatar.session { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-border); }
+  .kind-avatar.command { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+
+  .btn-run {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 5px 12px; border-radius: 8px;
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+    font-size: 12px; font-weight: 500; flex-shrink: 0;
+    transition: background var(--ease), border-color var(--ease), color var(--ease);
+  }
+  .btn-run:hover:not(:disabled) { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); }
+  .btn-run:disabled { opacity: 0.55; cursor: default; }
+
+  .duty-card {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    border-radius: var(--radius-lg);
+    padding: 10px 14px;
+    display: flex; align-items: center; gap: 12px;
+    transition: border-color var(--ease), background var(--ease);
+  }
+  .duty-card:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+  .duty-card.disabled { opacity: 0.6; }
+  .duty-card.bad { border-color: var(--bad-border); background: color-mix(in srgb, var(--bad-soft) 32%, var(--surface-2)); }
+  .duty-card.child { margin-left: 22px; }
+  .duty-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .duty-card-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .duty-card-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+  .duty-card-sched { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-faint); }
+  .duty-card-sub {
+    font-size: 12px; color: var(--text-dim);
+    display: flex; align-items: center; gap: 6px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .duty-card-sub .summary-em { color: var(--text); }
+  .duty-card-sub .summary-bad { color: var(--bad); }
+
+  .card-stack { display: flex; flex-direction: column; gap: 8px; }
+  .modal-body {
+    padding: 16px 18px 20px;
+    display: flex; flex-direction: column; gap: 18px;
+    max-height: 640px; overflow-y: auto;
+  }
+  .modal-body > * { flex-shrink: 0; }
+
+  .group-head {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 8px;
+  }
+  .group-head-btn {
+    border: 0; background: transparent; padding: 2px 4px; border-radius: 6px;
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12.5px; font-weight: 650; color: var(--text-dim);
+    transition: color var(--ease), background var(--ease);
+  }
+  .group-head-btn:hover { color: var(--text); background: var(--surface-3); }
+  .chev { transition: transform var(--ease); color: var(--text-faint); }
+  .chev.open { transform: rotate(90deg); }
+
+  /* Plan A: Top Segmented Tabs */
+  .plan-a-bar {
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .seg-tabs {
+    display: inline-flex; padding: 3px; border-radius: 9px;
+    background: var(--surface-3); border: 1px solid var(--border); gap: 2px;
+  }
+  .seg-tab {
+    border: 0; background: transparent; color: var(--text-dim);
+    padding: 5px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 550;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: background var(--ease), color var(--ease);
+  }
+  .seg-tab:hover { color: var(--text); }
+  .seg-tab[aria-selected="true"] {
+    background: var(--surface); color: var(--text);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  }
+  .red-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--bad); }
+
+  /* Plan C: Left Compact Sidebar + Right Cards */
+  .plan-c-split {
+    display: grid; grid-template-columns: 196px minmax(0, 1fr);
+    min-height: 540px; max-height: 640px;
+  }
+  @media (max-width: 720px) { .plan-c-split { grid-template-columns: 1fr; } }
+  .plan-c-nav {
+    border-right: 1px solid var(--border);
+    background: var(--surface-2);
+    padding: 12px 10px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .plan-c-nav-title { font-size: 11px; font-weight: 650; color: var(--text-faint); padding: 10px 8px 4px; }
+  .plan-c-nav-item {
+    width: 100%; border: 0; background: transparent;
+    padding: 6px 8px; border-radius: 8px;
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12.5px; color: var(--text-dim); text-align: left;
+    transition: background var(--ease), color var(--ease);
+  }
+  .plan-c-nav-item:hover { background: var(--surface-3); color: var(--text); }
+  .plan-c-nav-item[aria-current="page"] { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+  .plan-c-nav-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .plan-c-detail {
+    padding: 16px 18px 20px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .plan-c-detail > * { flex-shrink: 0; }
+</style>
+</head>
+<body>
+
+<header class="proto-bar">
+  <div class="proto-brand">
+    <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+    精选卡片样式 × 3 种清晰分组
+  </div>
+  <nav class="proto-tabs" role="tablist">
+    <button class="proto-tab" role="tab" data-plan="a" aria-selected="true">方案 A · 顶部分段 Tab（彻底分开）</button>
+    <button class="proto-tab" role="tab" data-plan="b" aria-selected="false">方案 B · 清晰分块折叠（单页一览）</button>
+    <button class="proto-tab" role="tab" data-plan="c" aria-selected="false">方案 C · 左栏分组/机器人 + 右侧卡片</button>
+  </nav>
+  <button type="button" class="theme-btn" id="themeToggle">
+    <svg class="svg-icon sm" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    <span id="themeLabel">切浅色</span>
+  </button>
+</header>
+
+<main class="stage">
+  <section class="variant-intro" id="variantIntro"></section>
+  <div id="mount"></div>
+</main>
+
+<script>
+const MASCOT_BASE = "../packages/ui/src/bots/mascots/";
+
+const BOTS = {
+  ceo: { id: "ceo", name: "魅魔工程Ceo", avatar: "G1.svg" },
+  figma: { id: "figma", name: "同步Figma界面", avatar: "E1.svg" },
+  codex: { id: "codex", name: "公司Codex", avatar: "A1.svg" },
+  claude: { id: "claude", name: "公司Claude", avatar: "B1.svg" },
+  whale: { id: "whale", name: "小鲸鱼", avatar: "D1.svg" },
+  git: { id: "git", name: "Git小管理", avatar: "F1.svg" },
+  gorilla: { id: "gorilla", name: "猩球专用验收 1210-R1", avatar: "H1.svg" },
+  beauty: { id: "beauty", name: "AmoStudio美化大师", avatar: "I1.svg" },
+};
+
+const STATE = {
+  plan: "a",
+  planATab: "bot", // bot | work | builtin
+  planAMemOpen: true,
+  planBOpen: { work: true, botCustom: true, botMemory: false, builtin: true },
+  planCSel: "bot-all", // work | builtin | bot-all | bot-custom | bot-memory | botId
+  runningIds: new Set(),
+  items: [
+    { id: "d-session-1", title: "每日 PR 与构建巡检", kind: "session", enabled: true, schedule: "每 2 小时", status: "ok", lastTime: "18:00", summary: "无新增失败构建", nextTime: "20:00", byAgent: true },
+    { id: "d-cmd-1", title: "清理过期 Worktree 缓存", kind: "command", enabled: true, schedule: "每天 04:30", status: "ok", lastTime: "04:30", summary: "已释放 420 MB", nextTime: "12-17 04:30" },
+    { id: "d-cmd-2", title: "依赖安全漏洞扫描", kind: "command", enabled: false, schedule: "每天 09:00", status: "bad", lastTime: "昨天 09:00", summary: "退出码 1 · 发现 2 个高危告警", nextTime: "" },
+    { id: "d-builtin-1", title: "夜间维护与发布检查", kind: "builtin", builtin: true, enabled: true, schedule: "每天 02:00", status: "skipped", lastTime: "02:00", summary: "今天没有待发布的改动", nextTime: "12-17 02:00" },
+    { id: "d-builtin-2", title: "自动打包便携版", kind: "builtin", builtin: true, parentId: "d-builtin-1", parentTitle: "夜间维护与发布检查", enabled: true, schedule: "每天 02:30", status: "skipped", lastTime: "02:30", summary: "父项无新版本，跳过打包", nextTime: "12-17 02:30" },
+    { id: "d-bot-custom-1", title: "巡视未回复工单与待决事项", kind: "bot", botId: "ceo", job: "custom", enabled: true, schedule: "每 30 分钟", status: "ok", lastTime: "19:00", summary: "已检查 3 个活跃专题，一切正常", nextTime: "19:30" },
+    { id: "d-bot-custom-2", title: "检查 Figma 组件库变更", kind: "bot", botId: "figma", job: "custom", enabled: true, schedule: "每天 10:00", status: "ok", lastTime: "10:00", summary: "对比 4 个页面，无未同步改动", nextTime: "12-17 10:00" },
+    { id: "d-mem-ceo", title: "魅魔工程Ceo · 整理记忆", kind: "bot", botId: "ceo", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", status: "ok", lastTime: "03:00", summary: "已写入 5 条长期记忆。", nextTime: "12-17 03:00" },
+    { id: "d-mem-codex", title: "公司Codex · 整理记忆", kind: "bot", botId: "codex", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", status: "skipped", lastTime: "03:00", summary: "没有新的直接聊天消息可整理。", nextTime: "12-17 03:00" },
+    { id: "d-mem-claude", title: "公司Claude · 整理记忆", kind: "bot", botId: "claude", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", status: "skipped", lastTime: "03:00", summary: "没有新的直接聊天消息可整理。", nextTime: "12-17 03:00" },
+    { id: "d-mem-whale", title: "小鲸鱼 · 整理记忆", kind: "bot", botId: "whale", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", status: "skipped", lastTime: "03:00", summary: "没有新的直接聊天消息可整理。", nextTime: "12-17 03:00" },
+    { id: "d-mem-figma", title: "同步Figma界面 · 整理记忆", kind: "bot", botId: "figma", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", status: "skipped", lastTime: "03:00", summary: "没有新的直接聊天消息可整理。", nextTime: "12-17 03:00" },
+    { id: "d-mem-git", title: "Git小管理 · 整理记忆", kind: "bot", botId: "git", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", status: "skipped", lastTime: "03:00", summary: "暂无新的长期偏好或约定。", nextTime: "12-17 03:00" },
+    { id: "d-mem-gorilla", title: "猩球专用验收 1210-R1 · 整理记忆", kind: "bot", botId: "gorilla", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", status: "skipped", lastTime: "03:00", summary: "没有新的直接聊天消息可整理。", nextTime: "12-17 03:00" },
+    { id: "d-mem-beauty", title: "AmoStudio美化大师 · 整理记忆", kind: "bot", botId: "beauty", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", status: "skipped", lastTime: "03:00", summary: "没有新的直接聊天消息可整理。", nextTime: "12-17 03:00" },
+  ],
+};
+
+const INTROS = {
+  a: {
+    title: "方案 A · 顶部分段 Tab（机器人 / 会话与命令 / 系统自带 彻底分开）",
+    desc: "全部采用你喜欢的「圆开关 + 圆形头像 + 两行紧凑信息 + 右侧运行」卡片，顶部三个分段 Tab 彻底把不同类型隔开；机器人 Tab 里自动分出「巡检与任务」和「整理记忆（可折叠）」。",
+  },
+  b: {
+    title: "方案 B · 单页分块折叠（不切 Tab，清晰分出 4 块）",
+    desc: "同样全部用你喜欢的卡片样式，按「定时会话与命令 / 机器人巡检与任务 / Studio 系统自带 / 机器人整理记忆」纵向分块；「整理记忆」默认折叠（点一下展开），一打开弹窗最清爽。",
+  },
+  c: {
+    title: "方案 C · 左栏分组与机器人导航 + 右侧卡片流",
+    desc: "左侧固定窄栏按类型和单个机器人（带小头像）切换，右侧始终展示你喜欢的同款两行卡片；既不混在一起，也能一键单看某个机器人的全部值守。",
+  },
+};
+
+const ICONS = {
+  play: `<svg class="svg-icon xs" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
+  spin: `<svg class="svg-icon xs spin" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`,
+  terminal: `<svg class="svg-icon sm" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`,
+  chat: `<svg class="svg-icon sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
+  cpu: `<svg class="svg-icon sm" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>`,
+  bot: `<svg class="svg-icon sm" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/></svg>`,
+  chev: `<svg class="svg-icon sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>`,
+};
+
+function cardHtml(item) {
+  const running = STATE.runningIds.has(item.id);
+  const av = item.kind === "bot"
+    ? `<span class="avatar" title="${BOTS[item.botId].name}"><img src="${MASCOT_BASE}${BOTS[item.botId].avatar}" alt="${BOTS[item.botId].name}" /></span>`
+    : `<span class="kind-avatar ${item.kind}">${item.kind === "session" ? ICONS.chat : item.kind === "command" ? ICONS.terminal : ICONS.cpu}</span>`;
+
+  const sumClass = item.status === "bad" ? "summary-bad" : item.status === "ok" ? "summary-em" : "";
+  return `
+    <div class="duty-card ${!item.enabled ? "disabled" : ""} ${item.status === "bad" ? "bad" : ""} ${item.parentId ? "child" : ""}">
+      <label class="switch"><input type="checkbox" data-toggle="${item.id}" ${item.enabled ? "checked" : ""} /></label>
+      ${av}
+      <div class="duty-card-main">
+        <div class="duty-card-top">
+          <span class="duty-card-title">${item.title}</span>
+          ${item.byAgent ? `<span class="tag accent">AI 建的</span>` : ""}
+          ${item.status === "bad" ? `<span class="tag bad">上次失败</span>` : ""}
+          <span class="duty-card-sched">${item.schedule}</span>
+        </div>
+        <div class="duty-card-sub">
+          <span>${running ? "运行中…" : item.lastTime}</span>
+          <span>·</span>
+          <span class="${sumClass}" style="overflow:hidden;text-overflow:ellipsis">${running ? "正在执行值守任务" : item.summary}</span>
+          ${item.enabled && item.nextTime && !running ? `<span>·</span><span class="mono faint">下次 ${item.nextTime}</span>` : ""}
+        </div>
+      </div>
+      <button type="button" class="btn-run" data-run="${item.id}" ${running ? "disabled" : ""}>
+        ${running ? ICONS.spin : ICONS.play}${running ? "运行中" : "运行"}
+      </button>
+    </div>
+  `;
+}
+
+function modalHead() {
+  const on = STATE.items.filter((x) => x.enabled).length;
+  return `
+    <div class="modal-head">
+      <span class="modal-title">值守 <span class="tag mono">${on}/${STATE.items.length}</span></span>
+      <span class="spacer"></span>
+      <button type="button" class="link-btn">新建、编辑在设置里</button>
+      <button type="button" class="link-btn">关闭</button>
+    </div>
+  `;
+}
+
+function renderPlanA() {
+  const botCustom = STATE.items.filter((i) => i.kind === "bot" && i.job !== "memory");
+  const botMem = STATE.items.filter((i) => i.kind === "bot" && i.job === "memory");
+  const work = STATE.items.filter((i) => i.kind === "session" || i.kind === "command");
+  const builtin = STATE.items.filter((i) => i.kind === "builtin");
+  const workHasBad = work.some((i) => i.status === "bad");
+
+  let body = "";
+  if (STATE.planATab === "bot") {
+    body = `
+      <div>
+        <div class="group-head">
+          <span class="group-head-btn" style="cursor:default">机器人巡检与任务 <span class="tag mono">${botCustom.length}</span></span>
+        </div>
+        <div class="card-stack">${botCustom.map(cardHtml).join("")}</div>
+      </div>
+      <div>
+        <div class="group-head">
+          <button type="button" class="group-head-btn" data-pa-mem="1">
+            <span class="chev ${STATE.planAMemOpen ? "open" : ""}">${ICONS.chev}</span>
+            整理记忆 <span class="tag">Studio 自带</span> <span class="tag mono">${botMem.length}</span>
+          </button>
+          <span class="spacer"></span>
+          <span class="mono faint" style="font-size:11.5px">每天 03:00</span>
+        </div>
+        ${STATE.planAMemOpen ? `<div class="card-stack">${botMem.map(cardHtml).join("")}</div>` : ""}
+      </div>
+    `;
+  } else if (STATE.planATab === "work") {
+    body = `<div class="card-stack">${work.map(cardHtml).join("")}</div>`;
+  } else {
+    body = `<div class="card-stack">${builtin.map(cardHtml).join("")}</div>`;
+  }
+
+  return `
+    <div class="duty-modal">
+      ${modalHead()}
+      <div class="plan-a-bar">
+        <div class="seg-tabs" role="tablist">
+          <button type="button" class="seg-tab" data-pa-tab="bot" aria-selected="${STATE.planATab === "bot"}">机器人值守 <span class="mono faint">${botCustom.length + botMem.length}</span></button>
+          <button type="button" class="seg-tab" data-pa-tab="work" aria-selected="${STATE.planATab === "work"}">会话与命令 ${workHasBad ? `<span class="red-dot" title="有失败项"></span>` : ""}<span class="mono faint">${work.length}</span></button>
+          <button type="button" class="seg-tab" data-pa-tab="builtin" aria-selected="${STATE.planATab === "builtin"}">Studio 自带 <span class="mono faint">${builtin.length}</span></button>
+        </div>
+      </div>
+      <div class="modal-body">${body}</div>
+    </div>
+  `;
+}
+
+function renderPlanB() {
+  const sections = [
+    { key: "work", title: "定时会话与命令", items: STATE.items.filter((i) => i.kind === "session" || i.kind === "command") },
+    { key: "botCustom", title: "机器人巡检与任务", items: STATE.items.filter((i) => i.kind === "bot" && i.job !== "memory") },
+    { key: "builtin", title: "Studio 系统自带", items: STATE.items.filter((i) => i.kind === "builtin") },
+    { key: "botMemory", title: "机器人 · 整理记忆", extra: `<span class="tag">Studio 自带</span><span class="mono faint" style="font-size:11.5px;font-weight:400">每天 03:00</span>`, items: STATE.items.filter((i) => i.kind === "bot" && i.job === "memory") },
+  ];
+
+  const body = sections.map((s) => {
+    const open = STATE.planBOpen[s.key];
+    return `
+      <div>
+        <div class="group-head">
+          <button type="button" class="group-head-btn" data-pb-toggle="${s.key}">
+            <span class="chev ${open ? "open" : ""}">${ICONS.chev}</span>
+            ${s.title} <span class="tag mono">${s.items.length}</span> ${s.extra || ""}
+          </button>
+        </div>
+        ${open ? `<div class="card-stack">${s.items.map(cardHtml).join("")}</div>` : ""}
+      </div>
+    `;
+  }).join("");
+
+  return `<div class="duty-modal">${modalHead()}<div class="modal-body">${body}</div></div>`;
+}
+
+function renderPlanC() {
+  const work = STATE.items.filter((i) => i.kind === "session" || i.kind === "command");
+  const builtin = STATE.items.filter((i) => i.kind === "builtin");
+  const botCustom = STATE.items.filter((i) => i.kind === "bot" && i.job !== "memory");
+  const botMem = STATE.items.filter((i) => i.kind === "bot" && i.job === "memory");
+  const botIds = Object.keys(BOTS);
+
+  const navTop = [
+    { id: "bot-all", label: "全部机器人", icon: ICONS.bot, count: botCustom.length + botMem.length },
+    { id: "work", label: "会话与命令", icon: ICONS.terminal, count: work.length, bad: work.some((i) => i.status === "bad") },
+    { id: "builtin", label: "Studio 自带", icon: ICONS.cpu, count: builtin.length },
+  ];
+
+  let detail = "";
+  if (STATE.planCSel === "bot-all") {
+    detail = `
+      <div>
+        <div class="group-head"><span class="group-head-btn" style="cursor:default">巡检与任务 <span class="tag mono">${botCustom.length}</span></span></div>
+        <div class="card-stack">${botCustom.map(cardHtml).join("")}</div>
+      </div>
+      <div>
+        <div class="group-head"><span class="group-head-btn" style="cursor:default">整理记忆 <span class="tag">Studio 自带</span> <span class="tag mono">${botMem.length}</span></span></div>
+        <div class="card-stack">${botMem.map(cardHtml).join("")}</div>
+      </div>
+    `;
+  } else if (STATE.planCSel === "work") {
+    detail = `<div class="card-stack">${work.map(cardHtml).join("")}</div>`;
+  } else if (STATE.planCSel === "builtin") {
+    detail = `<div class="card-stack">${builtin.map(cardHtml).join("")}</div>`;
+  } else {
+    const mine = STATE.items.filter((i) => i.botId === STATE.planCSel);
+    detail = `<div class="card-stack">${mine.map(cardHtml).join("")}</div>`;
+  }
+
+  return `
+    <div class="duty-modal wide">
+      ${modalHead()}
+      <div class="plan-c-split">
+        <aside class="plan-c-nav">
+          <div class="plan-c-nav-title" style="padding-top:2px">值守分组</div>
+          ${navTop.map((n) => `
+            <button type="button" class="plan-c-nav-item" data-pc-sel="${n.id}" aria-current="${STATE.planCSel === n.id ? "page" : "false"}">
+              ${n.icon}<span class="plan-c-nav-name">${n.label}</span>
+              ${n.bad ? `<span class="red-dot"></span>` : ""}
+              <span class="mono faint" style="font-size:11px">${n.count}</span>
+            </button>
+          `).join("")}
+          <div class="plan-c-nav-title">按机器人查看</div>
+          ${botIds.map((id) => {
+            const b = BOTS[id];
+            const cnt = STATE.items.filter((i) => i.botId === id).length;
+            return `
+              <button type="button" class="plan-c-nav-item" data-pc-sel="${id}" aria-current="${STATE.planCSel === id ? "page" : "false"}">
+                <span class="avatar sm"><img src="${MASCOT_BASE}${b.avatar}" alt="${b.name}" /></span>
+                <span class="plan-c-nav-name">${b.name}</span>
+                <span class="mono faint" style="font-size:11px">${cnt}</span>
+              </button>
+            `;
+          }).join("")}
+        </aside>
+        <section class="plan-c-detail">${detail}</section>
+      </div>
+    </div>
+  `;
+}
+
+function render() {
+  const info = INTROS[STATE.plan];
+  document.getElementById("variantIntro").innerHTML = `<div><h1>${info.title}</h1><p>${info.desc}</p></div>`;
+  document.querySelectorAll(".proto-tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.plan === STATE.plan)));
+  const mount = document.getElementById("mount");
+  if (STATE.plan === "a") mount.innerHTML = renderPlanA();
+  else if (STATE.plan === "b") mount.innerHTML = renderPlanB();
+  else mount.innerHTML = renderPlanC();
+}
+
+document.addEventListener("click", (e) => {
+  const p = e.target.closest("[data-plan]");
+  if (p) { STATE.plan = p.dataset.plan; render(); return; }
+  const pa = e.target.closest("[data-pa-tab]");
+  if (pa) { STATE.planATab = pa.dataset.paTab; render(); return; }
+  if (e.target.closest("[data-pa-mem]")) { STATE.planAMemOpen = !STATE.planAMemOpen; render(); return; }
+  const pb = e.target.closest("[data-pb-toggle]");
+  if (pb) { const k = pb.dataset.pbToggle; STATE.planBOpen[k] = !STATE.planBOpen[k]; render(); return; }
+  const pc = e.target.closest("[data-pc-sel]");
+  if (pc) { STATE.planCSel = pc.dataset.pcSel; render(); return; }
+  const run = e.target.closest("[data-run]");
+  if (run) {
+    const id = run.dataset.run;
+    if (STATE.runningIds.has(id)) return;
+    STATE.runningIds.add(id); render();
+    setTimeout(() => {
+      STATE.runningIds.delete(id);
+      const item = STATE.items.find((x) => x.id === id);
+      if (item) {
+        item.status = "ok"; item.lastTime = "刚刚";
+        item.summary = item.job === "memory" ? "手动整理完成，已写入 1 条新记忆。" : "手动运行完成。";
+      }
+      render();
+    }, 850);
+  }
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target.matches("[data-toggle]")) {
+    const item = STATE.items.find((x) => x.id === e.target.dataset.toggle);
+    if (item) item.enabled = e.target.checked;
+    render();
+  }
+});
+
+document.getElementById("themeToggle").addEventListener("click", () => {
+  const html = document.documentElement;
+  const next = html.dataset.theme === "dark" ? "light" : "dark";
+  html.dataset.theme = next;
+  document.getElementById("themeLabel").textContent = next === "dark" ? "切浅色" : "切深色";
+});
+
+render();
+</script>
+</body>
+</html>
