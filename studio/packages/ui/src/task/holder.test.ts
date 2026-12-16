@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BotDeliveryStat, Task } from "@amo-studio/protocol";
-import { heldTasks, holderRecordText, projectRecord } from "./holder.js";
+import { botResponsibleTasks, heldTasks, holderOriginSummary, holderRecordText, projectRecord } from "./holder.js";
 
 const bot = { id: "b1", name: "小橙", profileId: "p1" };
 const card = (x: Partial<Task>) => ({ id: "t", title: "卡", workspaceId: "w1", column: "doing", updatedAt: "2026-12-11T00:00:00.000Z", holderBot: bot, ...x }) as Task;
@@ -19,6 +19,28 @@ describe("Bot 持卡 step 6: held cards and delivery record", () => {
       card({ id: "none", holderBot: undefined }),
     ];
     expect(heldTasks("b1", tasks).map((t) => t.id)).toEqual(["new", "old"]);
+  });
+
+  it("aggregates both active lead cards and held execution cards for the sidebar Bot panel", () => {
+    const leadTerm = (botId: string, state: "active" | "handing-off" = "active") => ({
+      kind: "appointed" as const,
+      term: { termId: "term-1", generation: 1, botId, name: "小橙", sessionId: "s1", state, runState: "idle" as const, startedAt: "2026-12-11T00:00:00.000Z" },
+    });
+    const tasks = [
+      card({ id: "exec", updatedAt: "2026-12-11T01:00:00.000Z" }),
+      card({ id: "lead-active", lead: true, holderBot: undefined, updatedAt: "2026-12-11T02:00:00.000Z", botLead: leadTerm("b1", "active") }),
+      card({ id: "lead-handoff", lead: true, holderBot: undefined, updatedAt: "2026-12-11T03:00:00.000Z", botLead: leadTerm("b1", "handing-off") }),
+      card({ id: "lead-other", lead: true, holderBot: undefined, botLead: leadTerm("b2", "active") }),
+      card({ id: "done", column: "done" }),
+    ];
+    expect(botResponsibleTasks("b1", tasks).map((t) => t.id)).toEqual(["lead-handoff", "lead-active", "exec"]);
+  });
+
+  it("formats holder origin labels clearly for route, lead dispatch, lead switch and person", () => {
+    expect(holderOriginSummary(card({ holderSource: "route", holderReason: "派工组「默认」· 复杂 UI" }))).toEqual({ badge: "路线指派", detail: "派工组「默认」· 复杂 UI" });
+    expect(holderOriginSummary(card({ holderSource: "lead", holderGeneration: 1, holderReason: "熟悉侧栏" }))).toEqual({ badge: "主控派", detail: "熟悉侧栏" });
+    expect(holderOriginSummary(card({ holderSource: "lead", holderGeneration: 2, holderReason: "换人收尾" }))).toEqual({ badge: "主控换", detail: "换人收尾" });
+    expect(holderOriginSummary(card({ holderSource: "person" }))).toEqual({ badge: "人工指派", detail: undefined });
   });
 
   it("sums a project's execution rows across models and routes, leaving lead terms and other projects out", () => {

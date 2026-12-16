@@ -55,6 +55,31 @@ export function heldTasks(botId: string, tasks: readonly Task[]): Task[] {
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
+/**
+ * Every live, unfinished card a Bot is continuously responsible for — both lead cards it currently leads and execution
+ * cards it holds — newest first. Used by the task sidebar's「机器人」panel so lead and worker duties appear together.
+ */
+export function botResponsibleTasks(botId: string, tasks: readonly Task[]): Task[] {
+  return tasks.filter((t) => {
+    if (t.archivedAt || t.remote || t.column === "done") return false;
+    if (executionHolder(t)?.id === botId) return true;
+    return !!t.lead && t.botLead?.kind === "appointed" && t.botLead.term.botId === botId;
+  }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/** Human-readable origin of the current holder on an execution card (for the sidebar「机器人」panel). */
+export function holderOriginSummary(task: Task): { badge: string; detail?: string } {
+  if (task.holderSource === "route") return { badge: "路线指派", detail: task.holderReason };
+  if (task.holderSource === "lead") {
+    const badge = (task.holderGeneration ?? 1) > 1 ? "主控换" : "主控派";
+    return { badge, detail: task.holderReason };
+  }
+  if (task.holderSource === "takeover") return { badge: "人工接手", detail: task.holderReason };
+  if (task.holderSource === "intake") return { badge: "工单接单", detail: task.holderReason };
+  if (task.holderSource === "proposal") return { badge: "专题提案", detail: task.holderReason };
+  return { badge: "人工指派", detail: task.holderReason };
+}
+
 /** A Bot's 接受 and 退回 counts for its execution cards in one project. */
 export function projectRecord(rows: readonly BotDeliveryStat[], workspaceId: string): { accepted: number; returned: number } {
   return rows.filter((row) => row.workspaceId === workspaceId && !row.lead)

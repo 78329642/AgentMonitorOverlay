@@ -31,6 +31,7 @@ export const taskView: ViewDef<"task"> = {
         backLabel={back.label}
         onBack={() => setView(back.view)}
         onOpenTask={(taskId, sessionId) => setView({ kind: "task", taskId, ...(sessionId ? { sessionId } : {}), back: view.back })}
+        onOpenBot={(botId) => setView({ kind: "bots", botId })}
         onOpenCanvas={(topicId, taskId, review, sessionId) => setView(leadCanvasView(topicId, taskId, review, { ...view, ...(sessionId ? { sessionId } : {}) }))}
         onOpenGorillaOriginal={(reference) => setView({ kind: "team", gorillaProject: reference.projectId, gorillaItem: reference.itemId })}
       />

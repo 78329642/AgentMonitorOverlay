@@ -1,0 +1,3090 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AMO Studio · 任务侧栏「持续持卡机器人」再设计原型</title>
+<link rel="icon" href="data:," />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  :root {
+    --font-display: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+    --font-ui: "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+    --font-code: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+    --r-s: 3px;
+    --r-m: 5px;
+    --r-l: 7px;
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+
+    /* Dark theme — AMO Studio native tokens (base.css) */
+    --stage-bg: #0c0e11;
+    --bg: #111316;
+    --bg-header: #15181b;
+    --bg-nav: #14171a;
+    --panel: #181b1f;
+    --panel-raised: #1f2328;
+    --chip: #1d2125;
+    --selected: #232931;
+    --border: #2b3036;
+    --border-strong: #3c444e;
+    --divider: #22262b;
+    --text: #e6e8eb;
+    --text-dim: #9ea7b2;
+    --text-faint: #707985;
+    --primary: #7fb2ff;
+    --primary-hover: #a9cbff;
+    --on-primary: #0b1626;
+    --tint: #1b2634;
+    --tint-strong: #233349;
+    --running: #5cc98a;
+    --running-text: #8fddb0;
+    --running-bg: rgba(92, 201, 138, 0.12);
+    --running-border: rgba(92, 201, 138, 0.34);
+    --attention: #f2b544;
+    --attention-bg: #2a2416;
+    --attention-border: #5a4a22;
+    --lead-accent: #e0b05c;
+    --lead-bg: rgba(224, 176, 92, 0.11);
+    --lead-border: rgba(224, 176, 92, 0.36);
+    --danger: #e5484d;
+    --danger-text: #ff8f8f;
+    --danger-soft-bg: #361b1e;
+    --danger-soft-border: #633039;
+    --code-bg: #0d0f12;
+    --shadow: 0 18px 48px rgba(0, 0, 0, 0.52);
+    --shadow-sm: 0 6px 20px rgba(0, 0, 0, 0.36);
+    color-scheme: dark;
+  }
+
+  :root[data-theme="light"] {
+    /* Light theme — AMO Studio 纸感编辑部 (base.css) */
+    --stage-bg: #e6e3dc;
+    --bg: #efede8;
+    --bg-header: #f8f7f3;
+    --bg-nav: #edeae3;
+    --panel: #fbfaf7;
+    --panel-raised: #f4f2ed;
+    --chip: #e8e4dc;
+    --selected: #e7dfd0;
+    --border: #d8d2c6;
+    --border-strong: #8a8275;
+    --divider: #e3ded4;
+    --text: #22201c;
+    --text-dim: #5c574f;
+    --text-faint: #898277;
+    --primary: #23436f;
+    --primary-hover: #172e4f;
+    --on-primary: #fbfaf7;
+    --tint: #e3eaf4;
+    --tint-strong: #d4e0ef;
+    --running: #2f7548;
+    --running-text: #25643c;
+    --running-bg: #e2f1e7;
+    --running-border: #a7d1b6;
+    --attention: #96580a;
+    --attention-bg: #f6ead2;
+    --attention-border: #d7b87e;
+    --lead-accent: #8c5a10;
+    --lead-bg: #f5ebd8;
+    --lead-border: #d8be89;
+    --danger: #a3302b;
+    --danger-text: #9e2924;
+    --danger-soft-bg: #f5e2df;
+    --danger-soft-border: #d9aba4;
+    --code-bg: #f1eee7;
+    --shadow: 0 18px 44px rgba(34, 32, 28, 0.14);
+    --shadow-sm: 0 6px 18px rgba(34, 32, 28, 0.1);
+    color-scheme: light;
+  }
+
+  html, body {
+    margin: 0;
+    min-height: 100%;
+    background: var(--stage-bg);
+    color: var(--text);
+    font: 13px/1.55 var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+  }
+  svg { fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .mono { font-family: var(--font-code); font-variant-numeric: tabular-nums; }
+
+  /* ── Prototype Stage Bar (meta controls outside the simulated Studio frame) ── */
+  .proto-bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    padding: 9px 18px;
+    background: color-mix(in srgb, var(--bg-header) 92%, transparent);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .proto-brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .proto-badge {
+    padding: 2px 7px;
+    border-radius: var(--r-s);
+    background: var(--tint);
+    border: 1px solid color-mix(in srgb, var(--primary) 42%, var(--border));
+    color: var(--primary);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+  .proto-brand h1 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 14.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .proto-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .seg {
+    display: inline-flex;
+    flex-wrap: wrap;
+    padding: 2px;
+    border-radius: var(--r-m);
+    background: var(--chip);
+    border: 1px solid var(--border);
+    gap: 2px;
+    max-width: 100%;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--text-dim);
+    padding: 4px 10px;
+    border-radius: var(--r-s);
+    font-size: 12px;
+    font-weight: 500;
+    transition: background 140ms var(--ease), color 140ms var(--ease);
+    white-space: nowrap;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed="true"] {
+    background: var(--panel);
+    color: var(--text);
+    font-weight: 650;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  }
+  .proto-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-m);
+    background: var(--panel);
+    color: var(--text-dim);
+    font-size: 12px;
+  }
+  .proto-btn:hover { color: var(--text); border-color: var(--border-strong); }
+
+  /* ── Concept Strip (explains the core shift cleanly, collapsible) ── */
+  .concept-strip {
+    max-width: 1400px;
+    margin: 14px auto 0;
+    padding: 0 18px;
+  }
+  .concept-box {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-l);
+    background: var(--panel);
+  }
+  @media (max-width: 960px) {
+    .concept-box { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 560px) {
+    .concept-box { grid-template-columns: 1fr; }
+  }
+  .concept-item {
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+  }
+  .concept-num {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    border-radius: 50%;
+    background: var(--tint);
+    color: var(--primary);
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-grid;
+    place-items: center;
+  }
+  .concept-item strong {
+    display: block;
+    font-size: 12px;
+    color: var(--text);
+    margin-bottom: 2px;
+  }
+  .concept-item span {
+    display: block;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--text-dim);
+  }
+
+  /* ── Stage Containers ── */
+  .stage-wrap {
+    max-width: 1400px;
+    margin: 14px auto 32px;
+    padding: 0 18px;
+  }
+
+  /* ── Simulated AMO Studio Window (Workbench Mode) ── */
+  .studio-window {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 156px);
+    min-height: 680px;
+    max-height: 860px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-l);
+    background: var(--bg);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .studio-chrome {
+    flex: none;
+    min-height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 6px 14px;
+    background: var(--bg-header);
+    border-bottom: 1px solid var(--border);
+  }
+  .chrome-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .chrome-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 7px;
+    border: 1px solid transparent;
+    border-radius: var(--r-s);
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 12px;
+  }
+  .chrome-back:hover { background: var(--chip); color: var(--text); border-color: var(--border); }
+  .chrome-crumb-sep { color: var(--text-faint); }
+  .chrome-title {
+    color: var(--text);
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chrome-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--text-dim);
+  }
+  .session-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--chip);
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+  }
+  .session-indicator[data-stale="true"] {
+    background: var(--attention-bg);
+    border-color: var(--attention-border);
+    color: var(--attention);
+  }
+
+  .studio-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+
+  /* ── Left: Authentic Thread Column ── */
+  .thread-col {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+  }
+  .thread-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 9px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .thread-head-main {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+  .thread-session-name {
+    font-weight: 650;
+    font-size: 13.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 7px;
+    border-radius: var(--r-s);
+    border: 1px solid var(--border);
+    background: var(--chip);
+    color: var(--text-dim);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .pill.primary { background: var(--tint); border-color: color-mix(in srgb, var(--primary) 40%, var(--border)); color: var(--primary); }
+  .pill.lead { background: var(--lead-bg); border-color: var(--lead-border); color: var(--lead-accent); }
+  .pill.running { background: var(--running-bg); border-color: var(--running-border); color: var(--running-text); }
+  .pill.attention { background: var(--attention-bg); border-color: var(--attention-border); color: var(--attention); }
+  .pill.danger { background: var(--danger-soft-bg); border-color: var(--danger-soft-border); color: var(--danger-text); }
+
+  .thread-banner {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 10px 20px 0;
+    padding: 8px 12px;
+    border-radius: var(--r-m);
+    border: 1px solid var(--attention-border);
+    background: var(--attention-bg);
+    color: var(--attention);
+    font-size: 12px;
+  }
+  .thread-banner.archived {
+    border-color: var(--border-strong);
+    background: repeating-linear-gradient(135deg, var(--chip) 0 8px, var(--panel) 8px 16px);
+    color: var(--text-dim);
+  }
+
+  .thread-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 22px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    scrollbar-width: thin;
+  }
+  .msg {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-width: 820px;
+  }
+  .msg-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11.5px;
+    color: var(--text-dim);
+  }
+  .msg-head strong { color: var(--text); font-weight: 600; }
+  .msg-body {
+    padding: 10px 13px;
+    border-radius: var(--r-m);
+    border: 1px solid var(--border);
+    background: var(--panel-raised);
+    font-size: 13px;
+    line-height: 1.62;
+    color: var(--text);
+  }
+  .msg.user .msg-body {
+    background: var(--tint);
+    border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+  }
+  .msg.system .msg-body {
+    background: transparent;
+    border-style: dashed;
+    color: var(--text-dim);
+    font-size: 12px;
+    padding: 8px 11px;
+  }
+  .msg-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .msg-file {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: var(--r-s);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    font-family: var(--font-code);
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  .thread-composer {
+    flex: none;
+    padding: 10px 20px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .composer-box {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-m);
+    background: var(--panel-raised);
+  }
+  .composer-box textarea {
+    flex: 1;
+    border: 0;
+    background: transparent;
+    resize: none;
+    min-height: 36px;
+    max-height: 96px;
+    outline: none;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .composer-hint {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--text-faint);
+  }
+
+  /* ── Right: Authentic 356px AMO Studio Task Sidebar ── */
+  .task-sidebar {
+    flex: 0 0 356px;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--border);
+    background: var(--panel-raised);
+  }
+  @media (max-width: 900px) {
+    .studio-window { height: auto; max-height: none; }
+    .studio-body { flex-direction: column-reverse; }
+    .task-sidebar { flex: none; width: 100%; border-left: 0; border-bottom: 1px solid var(--border); }
+    .thread-col { min-height: 400px; }
+  }
+  @media (max-width: 600px) {
+    .proto-bar { padding: 8px 12px; }
+    .concept-strip, .stage-wrap { padding: 0 10px; }
+    .thread-head, .thread-scroll, .thread-composer { padding-inline: 12px; }
+    .thread-banner { margin-inline: 12px; flex-wrap: wrap; }
+    .compare-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  /* Task Hub Card (top of sidebar — streamlined, no duplication with Bot tab) */
+  .task-hub-card {
+    flex: none;
+    padding: 11px 13px 10px;
+    background: var(--bg-nav);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .task-hub-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--chip);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .status-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .status-pill[data-col="doing"] { background: var(--tint); border-color: color-mix(in srgb, var(--primary) 42%, var(--border)); color: var(--primary); }
+  .status-pill[data-col="review"] { background: var(--attention-bg); border-color: var(--attention-border); color: var(--attention); }
+  .status-pill[data-col="todo"] { color: var(--text-dim); }
+  .task-id-btn {
+    padding: 1px 5px;
+    border: 0;
+    border-radius: var(--r-s);
+    background: transparent;
+    color: var(--text-faint);
+    font-size: 11px;
+  }
+  .task-id-btn:hover { background: var(--chip); color: var(--text); }
+  .hub-title-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .hub-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.38;
+  }
+  .hub-meta-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 7px;
+    border: 1px solid var(--divider);
+    border-radius: var(--r-s);
+    background: var(--chip);
+    color: var(--text-dim);
+    font-size: 11px;
+  }
+  /* Compact holder chip in header — jumps directly to Bot tab instead of repeating a whole card */
+  .hub-holder-jump {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 7px 0 4px;
+    border: 1px solid color-mix(in srgb, var(--primary) 36%, var(--border));
+    border-radius: var(--r-s);
+    background: var(--tint);
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 550;
+    transition: border-color 140ms var(--ease), background 140ms var(--ease);
+  }
+  .hub-holder-jump:hover { border-color: var(--primary); background: var(--tint-strong); }
+  .hub-holder-jump[data-role="lead"] {
+    border-color: var(--lead-border);
+    background: var(--lead-bg);
+    color: var(--lead-accent);
+  }
+  .hub-holder-jump[data-role="switching"] {
+    border-color: var(--attention-border);
+    background: var(--attention-bg);
+    color: var(--attention);
+  }
+  .hub-holder-jump[data-role="none"] {
+    border-style: dashed;
+    border-color: var(--border-strong);
+    background: transparent;
+    color: var(--text-dim);
+    padding-left: 7px;
+  }
+
+  /* Sessions mini drawer inside sidebar (interactive so user can test "in current session vs viewing old session") */
+  .hub-sessions {
+    flex: none;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .hub-sessions-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 11px;
+  }
+  .hub-sessions-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 0;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 12px;
+    font-weight: 650;
+    padding: 2px 5px;
+    border-radius: var(--r-s);
+  }
+  .hub-sessions-toggle:hover { background: var(--chip); color: var(--text); }
+  .hub-sessions-list {
+    padding: 0 8px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .s-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: var(--r-m);
+    background: transparent;
+    text-align: left;
+    font-size: 12px;
+    color: var(--text-dim);
+    transition: background 120ms, border-color 120ms;
+  }
+  .s-row:hover { background: var(--chip); color: var(--text); }
+  .s-row[aria-current="true"] {
+    background: var(--selected);
+    border-color: var(--border-strong);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .s-row .s-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--text-faint); }
+  .s-row[data-state="running"] .s-dot { background: var(--running); box-shadow: 0 0 0 3px var(--running-bg); }
+  .s-row[data-archived="true"] { opacity: 0.68; }
+  .s-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .s-row-tag { font-size: 10.5px; color: var(--text-faint); flex: none; }
+
+  /* Sidebar 4 Tabs */
+  .sidebar-tabs {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--divider);
+    background: var(--panel-raised);
+  }
+  .sidebar-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-s);
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 12px;
+    white-space: nowrap;
+    transition: background 140ms, border-color 140ms, color 140ms;
+  }
+  .sidebar-tab:hover { background: var(--chip); color: var(--text); }
+  .sidebar-tab[aria-pressed="true"] {
+    background: var(--tint);
+    border-color: var(--primary);
+    color: var(--primary-hover);
+    font-weight: 600;
+  }
+  .tab-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--running);
+  }
+  .tab-dot[data-tone="lead"] { background: var(--lead-accent); }
+  .tab-dot[data-tone="attention"] { background: var(--attention); }
+  .tab-dot[data-tone="muted"] { background: var(--text-faint); }
+
+  .sidebar-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 13px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    scrollbar-width: thin;
+  }
+  .sidebar-body > * {
+    flex: none;
+  }
+
+  /* ══════════════════════════════════════════════════════════════
+     THE CORE REDESIGN: Unified Persistent Bot Sidebar Panel
+     ══════════════════════════════════════════════════════════════ */
+  .bot-avatar {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    border-radius: var(--r-m);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    user-select: none;
+  }
+  .bot-avatar.sm { width: 16px; height: 16px; font-size: 9.5px; border-radius: 3px; }
+  .bot-avatar.md { width: 22px; height: 22px; font-size: 10.5px; }
+  .bot-avatar.lg { width: 38px; height: 38px; font-size: 14px; border-radius: var(--r-m); }
+  .av-whale { background: linear-gradient(135deg, #274870, #1a2d47); color: #cde1ff; border: 1px solid rgba(127,178,255,0.34); }
+  .av-ui { background: linear-gradient(135deg, #265147, #17332c); color: #a7f3d0; border: 1px solid rgba(92,201,138,0.36); }
+  .av-perf { background: linear-gradient(135deg, #5c3f1d, #36240f); color: #fcd38d; border: 1px solid rgba(242,181,68,0.38); }
+  .av-qa { background: linear-gradient(135deg, #4b3161, #2d1c3c); color: #e2c6ff; border: 1px solid rgba(196,158,255,0.34); }
+
+  :root[data-theme="light"] .av-whale { background: #dce7f7; color: #1d3c66; border-color: #aac2e3; }
+  :root[data-theme="light"] .av-ui { background: #d9efe4; color: #1d5739; border-color: #9dcbb2; }
+  :root[data-theme="light"] .av-perf { background: #f4e4c7; color: #7d4a0c; border-color: #d9b87d; }
+  :root[data-theme="light"] .av-qa { background: #ebe1f6; color: #543075; border-color: #c7b0e0; }
+
+  /* Contextual Return Strip — ONLY appears when user is NOT currently viewing the holder's active session! */
+  .return-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--r-m);
+    border: 1px solid color-mix(in srgb, var(--primary) 42%, var(--border));
+    background: var(--tint);
+    font-size: 12px;
+    animation: slideIn 180ms var(--ease);
+  }
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .return-strip-copy { min-width: 0; }
+  .return-strip-copy strong { display: block; font-size: 12px; color: var(--text); }
+  .return-strip-copy span { display: block; font-size: 11px; color: var(--text-dim); }
+
+  /* Primary Identity & Continuity Card */
+  .holder-card {
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: var(--r-l);
+    background: var(--panel);
+    overflow: hidden;
+  }
+  .holder-card::before {
+    content: "";
+    display: block;
+    height: 2px;
+    background: var(--primary);
+  }
+  .holder-card[data-kind="lead"]::before { background: var(--lead-accent); }
+  .holder-card[data-kind="switching"]::before {
+    background: repeating-linear-gradient(90deg, var(--attention) 0 10px, transparent 10px 15px);
+  }
+  .holder-card[data-kind="none"]::before { background: var(--border-strong); }
+
+  .holder-head {
+    padding: 12px 12px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .holder-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .holder-identity {
+    flex: 1;
+    min-width: 0;
+  }
+  .holder-name-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .holder-name {
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  .holder-role-tag {
+    padding: 1px 6px;
+    border-radius: var(--r-s);
+    font-size: 10.5px;
+    font-weight: 650;
+    background: var(--tint);
+    color: var(--primary);
+    border: 1px solid color-mix(in srgb, var(--primary) 34%, transparent);
+  }
+  .holder-role-tag.lead {
+    background: var(--lead-bg);
+    color: var(--lead-accent);
+    border-color: var(--lead-border);
+  }
+  .holder-sub {
+    margin-top: 3px;
+    font-size: 11.5px;
+    color: var(--text-dim);
+    line-height: 1.4;
+  }
+
+  /* Two-axis state strip: Task state vs Bot turn state (explicitly separated!) */
+  .state-matrix {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .state-cell {
+    padding: 6px 8px;
+    border-radius: var(--r-m);
+    background: var(--panel-raised);
+    border: 1px solid var(--divider);
+    min-width: 0;
+  }
+  .state-cell-label {
+    font-size: 10.5px;
+    color: var(--text-faint);
+    margin-bottom: 2px;
+  }
+  .state-cell-val {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pulse-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--text-faint);
+  }
+  .pulse-dot.running {
+    background: var(--running);
+    box-shadow: 0 0 0 0 var(--running-border);
+    animation: pulseRing 1.9s infinite;
+  }
+  .pulse-dot.idle { background: var(--text-faint); }
+  .pulse-dot.paused, .pulse-dot.switching { background: var(--attention); }
+  @keyframes pulseRing {
+    0% { box-shadow: 0 0 0 0 rgba(92, 201, 138, 0.5); }
+    70% { box-shadow: 0 0 0 5px rgba(92, 201, 138, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(92, 201, 138, 0); }
+  }
+
+  /* Origin & Management Relationship line */
+  .relation-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--divider);
+    background: color-mix(in srgb, var(--panel-raised) 55%, var(--panel));
+    font-size: 11.5px;
+  }
+  .rel-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+  .rel-k { color: var(--text-faint); flex: none; }
+  .rel-v {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text);
+    font-weight: 550;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rel-link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--primary);
+    font-weight: 600;
+    font-size: 11.5px;
+  }
+  .rel-link:hover { text-decoration: underline; }
+
+  /* Lead delegation progress bar (solves "主控空闲 != 任务完了") */
+  .lead-fleet-box {
+    padding: 9px 12px;
+    border-top: 1px solid var(--divider);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .lead-fleet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-dim);
+  }
+  .lead-fleet-head strong { color: var(--text); }
+  .fleet-bar {
+    height: 5px;
+    border-radius: 99px;
+    background: var(--chip);
+    overflow: hidden;
+    display: flex;
+    gap: 2px;
+  }
+  .fleet-seg-done { background: var(--running); }
+  .fleet-seg-review { background: var(--attention); }
+  .fleet-seg-doing { background: var(--primary); }
+  .fleet-minis {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 2px;
+  }
+  .fleet-mini {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: var(--r-s);
+    border: 1px solid transparent;
+    background: var(--panel-raised);
+    font-size: 11.5px;
+    text-align: left;
+    width: 100%;
+  }
+  .fleet-mini:hover { border-color: var(--border-strong); background: var(--selected); }
+  .fleet-mini-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .fleet-mini-who { color: var(--text-dim); font-size: 11px; flex: none; }
+
+  /* Pending Switch Banner inside holder card */
+  .switch-box {
+    margin: 0 12px 10px;
+    padding: 9px 10px;
+    border-radius: var(--r-m);
+    border: 1px solid var(--attention-border);
+    background: var(--attention-bg);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .switch-box-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    color: var(--attention);
+    font-size: 12px;
+    font-weight: 650;
+  }
+  .switch-blockers {
+    margin: 0;
+    padding-left: 16px;
+    font-size: 11.5px;
+    color: var(--text-dim);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .switch-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  /* Actions Bar inside holder card */
+  .holder-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 9px 12px 11px;
+    border-top: 1px solid var(--divider);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-s);
+    background: var(--panel-raised);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 550;
+    transition: background 120ms, border-color 120ms, opacity 120ms;
+  }
+  .btn:hover:not(:disabled) { background: var(--selected); border-color: var(--primary); }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .btn-primary {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+    font-weight: 650;
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+  .btn-ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-dim);
+  }
+  .btn-ghost:hover:not(:disabled) { background: var(--chip); color: var(--text); border-color: var(--border); }
+  .btn-danger {
+    background: var(--danger-soft-bg);
+    border-color: var(--danger-soft-border);
+    color: var(--danger-text);
+  }
+  .btn-icon { width: 28px; padding: 0; }
+  .btn-sm { height: 24px; padding: 0 8px; font-size: 11.5px; }
+
+  /* Inline Model Override Bar */
+  .model-inline {
+    padding: 9px 12px;
+    border-top: 1px solid var(--divider);
+    background: var(--chip);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .model-inline-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .model-inline select {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0 7px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-s);
+    background: var(--panel);
+    font-size: 12px;
+  }
+
+  /* ── Sub-section Cards inside Sidebar ── */
+  .side-card {
+    border: 1px solid var(--border);
+    border-radius: var(--r-l);
+    background: var(--panel);
+    overflow: hidden;
+  }
+  .side-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--divider);
+    background: color-mix(in srgb, var(--panel-raised) 50%, var(--panel));
+  }
+  .side-card-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text);
+  }
+  .side-card-count {
+    padding: 0 5px;
+    border-radius: 99px;
+    background: var(--chip);
+    border: 1px solid var(--border);
+    font-size: 10.5px;
+    color: var(--text-dim);
+  }
+  .side-card-body {
+    padding: 9px 11px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  /* Carried Context (Model + Project Note + Skills) */
+  .carry-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .carry-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .carry-k { color: var(--text-faint); flex: none; }
+  .carry-v {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+  }
+  .skill-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    justify-content: flex-end;
+  }
+  .skill-pill {
+    padding: 1px 6px;
+    border-radius: var(--r-s);
+    background: var(--chip);
+    border: 1px solid var(--border);
+    font-family: var(--font-code);
+    font-size: 10.5px;
+    color: var(--text-dim);
+  }
+
+  /* Continuity Timeline (compact multi-round trace on this card) */
+  .trace-list {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-left: 14px;
+  }
+  .trace-list::before {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 6px;
+    bottom: 6px;
+    width: 1px;
+    background: var(--border-strong);
+  }
+  .trace-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .trace-item::before {
+    content: "";
+    position: absolute;
+    left: -13px;
+    top: 5px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--panel);
+    border: 1.5px solid var(--text-faint);
+  }
+  .trace-item[data-active="true"]::before {
+    background: var(--running);
+    border-color: var(--running);
+  }
+  .trace-item[data-tone="warn"]::before {
+    background: var(--attention);
+    border-color: var(--attention);
+  }
+  .trace-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .trace-head strong { font-weight: 600; color: var(--text); }
+  .trace-time { font-size: 10.5px; color: var(--text-faint); flex: none; }
+  .trace-desc { font-size: 11.5px; color: var(--text-dim); line-height: 1.45; }
+
+  /* ── Section 2: "Tasks Held by This Bot" (The Reverse Perspective!) ── */
+  .held-filter {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--r-s);
+    background: var(--chip);
+    border: 1px solid var(--border);
+  }
+  .held-filter button {
+    border: 0;
+    background: transparent;
+    color: var(--text-dim);
+    padding: 1px 6px;
+    border-radius: 2px;
+    font-size: 10.5px;
+  }
+  .held-filter button[aria-pressed="true"] {
+    background: var(--panel);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .bot-stats-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--r-s);
+    background: var(--panel-raised);
+    border: 1px solid var(--divider);
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  .bot-stats-bar strong { color: var(--text); }
+  .held-group-label {
+    font-size: 10.5px;
+    font-weight: 650;
+    color: var(--text-faint);
+    letter-spacing: 0.03em;
+    margin-top: 2px;
+  }
+  .held-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 7px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-m);
+    background: var(--panel-raised);
+    text-align: left;
+    transition: border-color 120ms, background 120ms;
+  }
+  .held-row:hover { border-color: var(--primary); background: var(--selected); }
+  .held-row[data-current="true"] {
+    border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+    background: var(--tint);
+  }
+  .held-row-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .held-row-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .held-row-sub {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10.5px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .held-row-sub > .mono { flex: none; }
+  .held-row-sub > .held-sub-tail {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .held-badge {
+    flex: none;
+    padding: 1px 5px;
+    border-radius: var(--r-s);
+    font-size: 10px;
+    font-weight: 600;
+    background: var(--chip);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+  }
+  .held-badge.current { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  .held-badge.lead { background: var(--lead-bg); border-color: var(--lead-border); color: var(--lead-accent); }
+  .held-badge.doing { background: var(--running-bg); border-color: var(--running-border); color: var(--running-text); }
+  .held-badge.review { background: var(--attention-bg); border-color: var(--attention-border); color: var(--attention); }
+
+  .side-foot-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 11px;
+    border-top: 1px solid var(--divider);
+    background: transparent;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    width: 100%;
+    color: var(--text-dim);
+    font-size: 11.5px;
+  }
+  .side-foot-link:hover { background: var(--chip); color: var(--primary); }
+
+  /* ── Unassigned (Empty) Card State ── */
+  .empty-holder {
+    padding: 13px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .empty-holder-desc {
+    font-size: 12px;
+    color: var(--text-dim);
+    line-height: 1.55;
+    margin: 0;
+  }
+  .quick-bot-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .quick-bot-card {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-m);
+    background: var(--panel-raised);
+    text-align: left;
+    width: 100%;
+    transition: border-color 140ms, background 140ms;
+  }
+  .quick-bot-card:hover { border-color: var(--primary); background: var(--tint); }
+  .quick-bot-info { flex: 1; min-width: 0; }
+  .quick-bot-info strong { display: block; font-size: 12.5px; color: var(--text); }
+  .quick-bot-info span { display: block; font-size: 11px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ── Compare Grid Mode (4 sidebars side-by-side) ── */
+  .compare-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(310px, 1fr));
+    gap: 16px;
+    align-items: start;
+    overflow-x: auto;
+    padding-bottom: 8px;
+  }
+  @media (max-width: 1320px) {
+    .compare-grid { grid-template-columns: repeat(2, minmax(320px, 1fr)); }
+  }
+  @media (max-width: 720px) {
+    .compare-grid { grid-template-columns: 1fr; }
+  }
+  .compare-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .compare-caption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 3px;
+    font-size: 12px;
+  }
+  .compare-caption strong { color: var(--text); }
+  .compare-caption span { color: var(--text-dim); font-size: 11px; }
+  .compare-frame {
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-l);
+    background: var(--panel-raised);
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Popover Menu & Modals ── */
+  .menu-wrap { position: relative; }
+  .pop-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 30;
+    min-width: 162px;
+    padding: 4px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-m);
+    background: var(--panel);
+    box-shadow: var(--shadow-sm);
+  }
+  .pop-menu button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 6px 9px;
+    border: 0;
+    border-radius: var(--r-s);
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    text-align: left;
+  }
+  .pop-menu button:hover { background: var(--selected); }
+  .pop-menu button.danger { color: var(--danger-text); }
+  .pop-sep { height: 1px; background: var(--divider); margin: 4px 0; }
+
+  dialog.modal {
+    width: min(500px, calc(100vw - 24px));
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-l);
+    background: var(--panel);
+    color: var(--text);
+    box-shadow: var(--shadow);
+  }
+  dialog.modal::backdrop { background: rgba(5, 7, 10, 0.72); backdrop-filter: blur(2px); }
+  .modal-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .modal-head h2 { margin: 0; font-family: var(--font-display); font-size: 15.5px; }
+  .modal-head p { margin: 3px 0 0; font-size: 12px; color: var(--text-dim); }
+  .modal-body {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 62vh;
+    overflow-y: auto;
+  }
+  .modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 11px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--panel-raised);
+  }
+  .cand-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 9px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-m);
+    background: var(--panel-raised);
+    cursor: pointer;
+  }
+  .cand-item:hover:not(.disabled) { border-color: var(--primary); }
+  .cand-item.selected { border-color: var(--primary); background: var(--tint); }
+  .cand-item.disabled { opacity: 0.5; cursor: not-allowed; }
+  .cand-info { flex: 1; min-width: 0; }
+  .cand-info strong { font-size: 13px; }
+  .cand-meta { font-size: 11.5px; color: var(--text-dim); margin-top: 2px; }
+  .cand-block { font-size: 11.5px; color: var(--danger-text); margin-top: 3px; }
+  .field-label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-dim); }
+  .field-input {
+    width: 100%;
+    padding: 7px 9px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-s);
+    background: var(--panel-raised);
+    color: var(--text);
+    font-size: 13px;
+  }
+  textarea.field-input { min-height: 76px; resize: vertical; }
+  .note-preview {
+    padding: 10px 12px;
+    border-radius: var(--r-m);
+    border: 1px solid var(--border);
+    background: var(--code-bg);
+    font-family: var(--font-code);
+    font-size: 11.5px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    color: var(--text);
+  }
+
+  /* Toast */
+  .toast-rack {
+    position: fixed;
+    top: 58px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 90;
+    pointer-events: none;
+  }
+  .toast {
+    padding: 8px 14px;
+    border-radius: var(--r-m);
+    background: var(--panel-raised);
+    border: 1px solid var(--primary);
+    box-shadow: var(--shadow-sm);
+    font-size: 12.5px;
+    color: var(--text);
+    animation: slideIn 150ms var(--ease);
+  }
+</style>
+</head>
+<body>
+
+<header class="proto-bar">
+  <div class="proto-brand">
+    <span class="proto-badge">AMO 侧栏再设计</span>
+    <h1>任务右侧栏「主控」→ 统一的「机器人」面板</h1>
+  </div>
+  <div class="proto-controls">
+    <div class="seg" role="group" aria-label="视图模式">
+      <button type="button" id="mode-workbench" aria-pressed="true">完整任务页</button>
+      <button type="button" id="mode-compare" aria-pressed="false">四态并排对比</button>
+    </div>
+    <div class="seg" id="scenario-seg" role="group" aria-label="任务场景">
+      <button type="button" data-sc="exec" aria-pressed="true">执行卡 · Bot 持卡</button>
+      <button type="button" data-sc="lead" aria-pressed="false">总主控卡 · Bot 带队</button>
+      <button type="button" data-sc="switching" aria-pressed="false">交接中 · 等回合结束</button>
+      <button type="button" data-sc="plain" aria-pressed="false">普通卡 · 未指派</button>
+    </div>
+    <button type="button" class="proto-btn" id="theme-toggle" title="切换深浅色主题">
+      <svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>
+      <span id="theme-label">纸感浅色</span>
+    </button>
+  </div>
+</header>
+
+<div class="concept-strip">
+  <div class="concept-box">
+    <div class="concept-item">
+      <span class="concept-num">1</span>
+      <div>
+        <strong>不只主控有，所有任务统一</strong>
+        <span>把原来的「主控」Tab 升级为「机器人」Tab：总主控、执行卡持卡 Bot、无 Bot 卡全收口到同一入口。</span>
+      </div>
+    </div>
+    <div class="concept-item">
+      <span class="concept-num">2</span>
+      <div>
+        <strong>去掉“在自己家点回家”废按钮</strong>
+        <span>已在当前会话时不再显示「打开主控对话」；切去历史/子会话时才自动浮现「回到当前会话」条。</span>
+      </div>
+    </div>
+    <div class="concept-item">
+      <span class="concept-num">3</span>
+      <div>
+        <strong>双轴拆清：任务状态 vs Bot 状态</strong>
+        <span>「主控空闲」旁直接显示下辖 3 项进度，不再误解成活已干完；执行卡显式展示随卡笔记、模型与多轮轨迹。</span>
+      </div>
+    </div>
+    <div class="concept-item">
+      <span class="concept-num">4</span>
+      <div>
+        <strong>双向视角：该机器人持有的任务</strong>
+        <span>面板下半区反向列出这个 Bot 手上所有未完成的卡（带队/执行），一眼看清负载并点一下切过去。</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<main class="stage-wrap">
+  <!-- Mode 1: Authentic AMO Studio TaskPage (Thread + 356px Right Sidebar) -->
+  <section id="view-workbench" class="studio-window" aria-label="AMO Studio 任务页原型">
+    <div class="studio-chrome">
+      <div class="chrome-left">
+        <button type="button" class="chrome-back" id="chrome-back">← 看板</button>
+        <span class="chrome-crumb-sep">/</span>
+        <span id="chrome-project">AMO Studio</span>
+        <span class="chrome-crumb-sep">/</span>
+        <span class="chrome-title" id="chrome-title">修复窄屏任务面板</span>
+      </div>
+      <div class="chrome-right">
+        <span class="session-indicator" id="chrome-session-pill" data-stale="false">
+          正在查看：当前执行会话
+        </span>
+      </div>
+    </div>
+
+    <div class="studio-body">
+      <!-- Left: Live Conversation Thread -->
+      <div class="thread-col">
+        <div class="thread-head">
+          <div class="thread-head-main">
+            <span class="thread-session-name" id="thread-session-title">第 3 轮 · 修复窄屏横向滚动</span>
+            <span class="pill primary" id="thread-model-pill">Claude Opus 4.5</span>
+            <span class="pill" id="thread-perm-pill">可写工作区</span>
+          </div>
+          <div class="proto-controls">
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-sim-stale" title="切换到历史会话，体验「回到当前会话」提示条智能出现">
+              试试看：切去历史会话
+            </button>
+          </div>
+        </div>
+
+        <div id="thread-banner-slot"></div>
+        <div class="thread-scroll" id="thread-messages"></div>
+
+        <div class="thread-composer">
+          <form class="composer-box" id="composer-form">
+            <textarea id="composer-input" rows="2" placeholder="在当前会话里直接对话（主控会话可直接问进度；新增正式需求请用右侧「追加工作」）…"></textarea>
+            <button type="submit" class="btn btn-primary" id="composer-send">发送</button>
+          </form>
+          <div class="composer-hint">
+            <span id="composer-role-tip">当前消息发给：UI 助手（持卡执行者 · 可改代码）</span>
+            <span class="mono">Enter 发送</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Authentic 356px Task Sidebar -->
+      <aside class="task-sidebar" aria-label="任务侧栏">
+        <!-- Streamlined Task Hub Card -->
+        <section class="task-hub-card">
+          <div class="task-hub-top">
+            <span class="status-pill" id="hub-status" data-col="doing"><span class="dot"></span><span id="hub-status-text">进行中</span></span>
+            <button type="button" class="task-id-btn mono" id="hub-id" title="复制任务编号">AMO-184</button>
+            <span style="flex:1"></span>
+            <span class="mono" style="font-size:11px;color:var(--text-faint)" id="hub-branch">feature/responsive</span>
+          </div>
+          <div class="hub-title-row">
+            <h2 class="hub-title" id="hub-title">修复窄屏任务面板</h2>
+          </div>
+          <div class="hub-meta-row">
+            <span class="meta-chip" id="hub-project">AMO Studio</span>
+            <span class="meta-chip" id="hub-topic">专题：移动端适配</span>
+            <!-- Compact holder jump badge: avoids duplicating the whole Bot card in the title -->
+            <button type="button" class="hub-holder-jump" id="hub-holder-jump" data-role="worker" title="点击查看右侧「机器人」详情">
+              <span class="bot-avatar sm av-ui" id="hub-holder-av">UI</span>
+              <span id="hub-holder-name">UI 助手 · 持卡</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Embedded Sessions List (clickable to verify contextual return bar!) -->
+        <section class="hub-sessions">
+          <div class="hub-sessions-head">
+            <button type="button" class="hub-sessions-toggle" id="sessions-toggle" aria-expanded="true">
+              <span id="sessions-caret">▾</span>
+              <span id="sessions-count">会话 3</span>
+            </button>
+            <button type="button" class="btn btn-sm" id="btn-new-session">+ 新会话</button>
+          </div>
+          <div class="hub-sessions-list" id="sessions-list"></div>
+        </section>
+
+        <!-- 4 Sidebar Tabs: 环境 | 进度和批注 | 机器人 (formerly 主控) | 任务说明 -->
+        <div class="sidebar-tabs" role="tablist" aria-label="侧栏视图">
+          <button type="button" class="sidebar-tab" data-tab="env" aria-pressed="false">环境</button>
+          <button type="button" class="sidebar-tab" data-tab="activity" aria-pressed="false">进度和批注</button>
+          <button type="button" class="sidebar-tab" data-tab="bot" aria-pressed="true" id="tab-bot-btn">
+            <span class="tab-dot" id="tab-bot-dot"></span>
+            <span>机器人</span>
+          </button>
+          <button type="button" class="sidebar-tab" data-tab="desc" aria-pressed="false">说明</button>
+        </div>
+
+        <!-- Tab Body -->
+        <div class="sidebar-body" id="sidebar-body"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Mode 2: 4 States Side-by-Side Comparison -->
+  <section id="view-compare" class="compare-grid" hidden aria-label="四种任务状态的机器人侧栏对比"></section>
+</main>
+
+<!-- Modal: Change / Assign Holder Bot -->
+<dialog class="modal" id="modal-switch">
+  <div class="modal-head">
+    <div>
+      <h2 id="ms-title">换持卡机器人</h2>
+      <p id="ms-sub">任务与历史交付保持不变，新 Bot 带着自己的模型、工程笔记与交接摘要接续工作。</p>
+    </div>
+    <button type="button" class="btn btn-ghost btn-icon" data-close>✕</button>
+  </div>
+  <div class="modal-body" id="ms-body"></div>
+  <div class="modal-foot">
+    <button type="button" class="btn btn-ghost" data-close>取消</button>
+    <button type="button" class="btn btn-primary" id="ms-confirm">确认交接</button>
+  </div>
+</dialog>
+
+<!-- Modal: Append Work to Lead -->
+<dialog class="modal" id="modal-append">
+  <div class="modal-head">
+    <div>
+      <h2>向主控追加工作</h2>
+      <p id="ma-sub">正式追加会记入专题要求，并唤醒当前总主控评估拆卡或返工。</p>
+    </div>
+    <button type="button" class="btn btn-ghost btn-icon" data-close>✕</button>
+  </div>
+  <div class="modal-body">
+    <label class="field-label">
+      <span>追加内容与验收要求</span>
+      <textarea class="field-input" id="ma-text" placeholder="例如：390px 窄屏下也要核对深浅双色，侧栏折叠后保持一键打开机器人面板。"></textarea>
+    </label>
+  </div>
+  <div class="modal-foot">
+    <button type="button" class="btn btn-ghost" data-close>取消</button>
+    <button type="button" class="btn btn-primary" id="ma-confirm">发送给主控</button>
+  </div>
+</dialog>
+
+<!-- Modal: Project Note / Term History Preview -->
+<dialog class="modal" id="modal-info">
+  <div class="modal-head">
+    <div>
+      <h2 id="mi-title">工程笔记</h2>
+      <p id="mi-sub"></p>
+    </div>
+    <button type="button" class="btn btn-ghost btn-icon" data-close>✕</button>
+  </div>
+  <div class="modal-body" id="mi-body"></div>
+  <div class="modal-foot">
+    <button type="button" class="btn" data-close>关闭</button>
+  </div>
+</dialog>
+
+<div class="toast-rack" id="toast-rack" aria-live="polite"></div>
+
+<script>
+(() => {
+  /* ══════════════════════════════════════════════
+     Data Model (grounded in real AMO Studio concepts)
+     ══════════════════════════════════════════════ */
+  const BOTS = {
+    ui: {
+      id: "ui",
+      name: "UI 助手",
+      abbr: "UI",
+      avClass: "av-ui",
+      model: "Claude Opus 4.5",
+      purpose: "负责前端布局、交互细节与窄屏响应式修复",
+      skills: ["frontend-design", "playwright-ui"],
+      projectNote: {
+        file: "bots/ui/projects/amo-studio.md",
+        count: 14,
+        content: `# UI 助手 · AMO Studio 工程笔记\n\n## 「修复任务侧栏折叠闪烁」· 12-12\n- .task-side-slot 宽度必须通过 --task-side-width 固定，防止折叠过渡中内部标签反复折行。\n- 亮色模式使用纸感编辑部色板（#efede8 / #fbfaf7），禁用高饱和纯蓝。\n\n## 「移动端任务页适配」· 12-14\n- 390px 宽度下重点检查右侧栏头部与会话列表，不能出现横向滚动条。\n- 按钮文字保持直白中文，避免把状态和动作塞进同一颗按钮。`
+      },
+      stats: { accepted: 14, returned: 2 },
+      heldCards: [
+        { id: "AMO-184", title: "修复窄屏任务面板", project: "AMO Studio", topic: "移动端适配", role: "worker", status: "doing", statusText: "进行中", turnText: "第 3 轮执行中", sc: "exec" },
+        { id: "AMO-189", title: "侧栏标签与头部徽标统一", project: "AMO Studio", topic: "移动端适配", role: "worker", status: "todo", statusText: "待开始", turnText: "等 AMO-184", sc: null },
+        { id: "REV-42", title: "表格预览横向滚动条对齐", project: "AMO Reviewer", topic: "表格查看器", role: "worker", status: "review", statusText: "待验收", turnText: "已交第 1 版", sc: null }
+      ]
+    },
+    whale: {
+      id: "whale",
+      name: "小鲸鱼",
+      abbr: "鲸",
+      avClass: "av-whale",
+      model: "GPT-5.4 High",
+      purpose: "总主控 · 负责拆解复杂需求、指派 Bot 与严格验收交付",
+      skills: ["spec-review", "task-routing"],
+      projectNote: {
+        file: "bots/whale/projects/amo-studio.md",
+        count: 23,
+        content: `# 小鲸鱼 · AMO Studio 工程笔记\n\n## 「专题拆分与验收准则」· 12-10\n- UI 改动必须附 390px 与桌面双截图证据，缺图直接退回。\n- 严禁把卡派给管理链上已担任主控的 Bot，保持验收独立性。\n\n## 「派工组路线偏好」· 12-13\n- 布局与交互类任务固定走路线「复杂 UI 实现 → UI 助手」。`
+      },
+      stats: { accepted: 23, returned: 1 },
+      heldCards: [
+        { id: "AMO-180", title: "AMO Studio 移动端适配专项", project: "AMO Studio", topic: "移动端适配", role: "lead", status: "doing", statusText: "带队中", turnText: "主控空闲 · 3 项下辖", sc: "lead" },
+        { id: "AMO-162", title: "猩球工单接入 Bot 持卡闭环", project: "AMO Studio", topic: "Bot 持卡", role: "lead", status: "review", statusText: "待你终审", turnText: "第 2 版交付", sc: null },
+        { id: "NOTE-18", title: "便签托盘热键冲突治理", project: "AMO 便签", topic: "稳定性", role: "lead", status: "doing", statusText: "带队中", turnText: "1 项执行中", sc: null }
+      ]
+    },
+    perf: {
+      id: "perf",
+      name: "性能助手",
+      abbr: "性",
+      avClass: "av-perf",
+      model: "Codex 5.3",
+      purpose: "负责渲染性能、事件流防抖与内存泄漏排查",
+      skills: ["perf-trace", "canvas-render"],
+      projectNote: {
+        file: "bots/perf/projects/amo-studio.md",
+        count: 9,
+        content: `# 性能助手 · AMO Studio 工程笔记\n\n## 「画布节点重绘优化」· 12-09\n- 管理虚线批量更新应合并到单个 rAF，避免拖拽时触发 layout thrashing。`
+      },
+      stats: { accepted: 9, returned: 1 },
+      heldCards: [
+        { id: "AMO-191", title: "重构画布管理虚线渲染", project: "AMO Studio", topic: "画布性能", role: "worker", status: "doing", statusText: "交接中", turnText: "等第 2 轮结束", sc: "switching" },
+        { id: "AMO-175", title: "Host 事件流断线重连去重", project: "AMO Studio", topic: "稳定性", role: "worker", status: "doing", statusText: "进行中", turnText: "第 1 轮", sc: null }
+      ]
+    },
+    qa: {
+      id: "qa",
+      name: "验收员",
+      abbr: "验",
+      avClass: "av-qa",
+      model: "Codex 5.3",
+      purpose: "负责 Playwright E2E 回归、边界用例与跨端验收",
+      skills: ["playwright-e2e", "win-tray-test"],
+      projectNote: {
+        file: "bots/qa/projects/amo-studio.md",
+        count: 19,
+        content: `# 验收员 · AMO Studio 工程笔记\n\n## 「Windows 托盘回归要点」· 12-11\n- E2E 必须以 BelowNormal 优先级 + --maxWorkers=6 运行。`
+      },
+      stats: { accepted: 19, returned: 0 },
+      heldCards: [
+        { id: "AMO-186", title: "补齐窄屏 390px 回归用例", project: "AMO Studio", topic: "移动端适配", role: "worker", status: "review", statusText: "待验收", turnText: "已交测试报告", sc: null }
+      ]
+    }
+  };
+
+  const MODELS = [
+    "Claude Opus 4.5",
+    "Claude Sonnet 4.5",
+    "GPT-5.4 High",
+    "Codex 5.3"
+  ];
+
+  function createInitialScenarios() {
+    return {
+      exec: {
+        key: "exec",
+        id: "AMO-184",
+        title: "修复窄屏任务面板",
+        project: "AMO Studio",
+        topic: "移动端适配",
+        branch: "feature/responsive",
+        column: "doing",
+        columnText: "进行中",
+        role: "worker",
+        holderBotId: "ui",
+        modelOverride: null,
+        sourceLabel: "路线指派",
+        sourceDetail: "派工组「默认前端」· 复杂 UI 实现",
+        manager: { id: "AMO-180", title: "移动端适配专项", botId: "whale", role: "总主控", sc: "lead" },
+        turnState: "running",
+        turnLabel: "第 3 轮 · 执行中",
+        paused: false,
+        pendingSwitch: null,
+        description: "修复任务页在 390px 与 560px 窄屏下的布局挤压，保证标题、会话切换和右侧「机器人」面板完整可用。",
+        activeSessionId: "s-3",
+        selectedSessionId: "s-3",
+        sessions: [
+          {
+            id: "s-3", title: "第 3 轮 · 修复窄屏横向滚动", kind: "当前执行会话", state: "running", archived: false,
+            perm: "可写工作区",
+            messages: [
+              { from: "system", who: "系统 · 持续持卡上下文", time: "10:20", text: "UI 助手继续持有 AMO-184。已自动载入本工程笔记（14 条）与第 2 轮退回意见：390px 下操作栏溢出 18px。" },
+              { from: "bot", botId: "ui", time: "10:21", text: "已定位到 `.task-hub-actions` 在 390px 宽度下未回落单列，同时把顶部持卡标签收口为紧凑跳转徽标，详细信息统一放进右侧「机器人」面板。正在补跑深浅色双截图验证。", files: ["packages/ui/src/task/task.css", "packages/ui/src/task/TaskPage.tsx"] }
+            ]
+          },
+          {
+            id: "s-2", title: "第 2 轮 · 首次交付（已退回）", kind: "历史会话", state: "idle", archived: true,
+            perm: "只读归档",
+            messages: [
+              { from: "bot", botId: "ui", time: "10:12", text: "已提交第 2 轮交付：560px 以上布局已稳定。" },
+              { from: "system", who: "直属主控 · 小鲸鱼退回", time: "10:18", text: "退回意见：390px 宽度下仍存在 18px 横向滚动，请继续在同一张卡上修复。" }
+            ]
+          },
+          {
+            id: "s-1", title: "第 1 轮 · 排查布局断点", kind: "历史会话", state: "idle", archived: true,
+            perm: "只读归档",
+            messages: [
+              { from: "bot", botId: "ui", time: "09:20", text: "已梳理 TaskPage 侧栏与标题行所有硬编码宽度断点。" }
+            ]
+          }
+        ],
+        traces: [
+          { title: "第 3 轮 · 修复 390px 溢出", time: "进行中", desc: "UI 助手继续持卡处理退回项，不重开新卡。", active: true },
+          { title: "第 2 轮交付 · 小鲸鱼退回", time: "10:18", desc: "390px 仍有 18px 横向滚动，意见已带入第 3 轮。", tone: "warn" },
+          { title: "路线指派 · UI 助手接卡", time: "09:12", desc: "由小鲸鱼按「复杂 UI 实现」路线派发。" }
+        ]
+      },
+
+      lead: {
+        key: "lead",
+        id: "AMO-180",
+        title: "AMO Studio 移动端适配专项",
+        project: "AMO Studio",
+        topic: "移动端适配",
+        branch: "wt/mobile-adapt",
+        column: "doing",
+        columnText: "进行中",
+        role: "lead",
+        holderBotId: "whale",
+        modelOverride: null,
+        sourceLabel: "工单接单",
+        sourceDetail: "猩球工单 #412 自动任命总主控",
+        manager: null,
+        turnState: "idle",
+        turnLabel: "主控空闲",
+        paused: false,
+        pendingSwitch: null,
+        description: "统筹 AMO Studio 窄屏与移动端适配，拆分执行任务并逐项验收后汇总最终交付给你审核。",
+        subtasks: [
+          { id: "AMO-184", title: "修复窄屏任务面板", botId: "ui", state: "doing", stateText: "进行中", sc: "exec" },
+          { id: "AMO-186", title: "补齐窄屏 390px 回归用例", botId: "qa", state: "review", stateText: "待主控验收", sc: null },
+          { id: "AMO-189", title: "侧栏标签与头部徽标统一", botId: "ui", state: "todo", stateText: "等待前置", sc: null }
+        ],
+        activeSessionId: "l-main",
+        selectedSessionId: "l-main",
+        sessions: [
+          {
+            id: "l-main", title: "小鲸鱼 · 总主控会话", kind: "当前主控会话", state: "idle", archived: false,
+            perm: "只读主控",
+            messages: [
+              { from: "system", who: "系统 · 总主控任期 #1", time: "09:10", text: "小鲸鱼已持续持有本总主控卡（只读项目）。你当前就在主控会话里，右侧不再显示多余的「打开主控对话」按钮。" },
+              { from: "bot", botId: "whale", time: "10:19", text: "当前专题进度汇总：\n1. 「修复窄屏任务面板」已退回给 UI 助手补修 390px 溢出（正在跑第 3 轮）；\n2. 「补齐 390px 回归用例」验收员已交报告，待我复核；\n3. 「侧栏标签统一」待前两项完成后自动启动。\n\n我现在处于空闲等待状态，可以直接在这问我进度，或点右侧「追加工作」下发新要求。" }
+            ]
+          },
+          {
+            id: "l-sub", title: "拆卡提案记录 · 第 1 版", kind: "子记录", state: "idle", archived: true,
+            perm: "只读归档",
+            messages: [
+              { from: "bot", botId: "whale", time: "09:12", text: "已提交 3 张执行卡拆分方案并获批启动。" }
+            ]
+          }
+        ],
+        traces: [
+          { title: "退回 AMO-184 第 2 轮交付", time: "10:18", desc: "要求 UI 助手补齐 390px 窄屏验证。", active: true },
+          { title: "派发 3 项直属执行卡", time: "09:12", desc: "UI 助手 2 项、验收员 1 项，共享工作树 wt/mobile-adapt。" },
+          { title: "小鲸鱼就任总主控（第 1 任）", time: "09:10", desc: "工单接单自动任命，只读带队。" }
+        ]
+      },
+
+      switching: {
+        key: "switching",
+        id: "AMO-191",
+        title: "重构画布管理虚线渲染",
+        project: "AMO Studio",
+        topic: "画布性能",
+        branch: "feature/canvas-lines",
+        column: "doing",
+        columnText: "进行中",
+        role: "worker",
+        holderBotId: "perf",
+        modelOverride: null,
+        sourceLabel: "主控派",
+        sourceDetail: "涉及批量 rAF 渲染，先由性能助手定基准",
+        manager: { id: "AMO-180", title: "画布流畅度治理", botId: "whale", role: "总主控", sc: "lead" },
+        turnState: "running",
+        turnLabel: "第 2 轮 · 等结束交接",
+        paused: false,
+        pendingSwitch: {
+          toBotId: "ui",
+          reason: "基准优化完成，后续虚线样式与高亮交互交给 UI 助手收尾",
+          blockers: ["等待当前回合结束（性能助手 · 第 2 轮）"]
+        },
+        description: "降低百节点画布拖拽时的管理虚线重绘耗时，并同步更新悬浮高亮视觉。",
+        activeSessionId: "sw-2",
+        selectedSessionId: "sw-2",
+        sessions: [
+          {
+            id: "sw-2", title: "第 2 轮 · 合并 rAF 重绘（性能助手）", kind: "当前执行会话", state: "running", archived: false,
+            perm: "可写工作区",
+            messages: [
+              { from: "system", who: "系统 · 已预约持卡交接", time: "11:02", text: "已安排在本轮结束后把持卡人从「性能助手」切换为「UI 助手」。当前回合不会被打断，结束后旧会话自动归档并带着交接材料开启新会话。" },
+              { from: "bot", botId: "perf", time: "11:03", text: "正在收尾基准测试脚本并写入耗时对比表，跑完这一步立即结束本轮。", files: ["packages/ui/src/canvas/edges.ts"] }
+            ]
+          },
+          {
+            id: "sw-1", title: "第 1 轮 · 性能火焰图采集", kind: "历史会话", state: "idle", archived: true,
+            perm: "只读归档",
+            messages: [
+              { from: "bot", botId: "perf", time: "10:35", text: "采集完成：92% 耗时来自拖拽期间同步计算 SVG 路径。" }
+            ]
+          }
+        ],
+        traces: [
+          { title: "预约交接 → UI 助手", time: "等待中", desc: "等性能助手跑完第 2 轮自动交接，任务号与交付记录保留。", tone: "warn" },
+          { title: "第 2 轮 · 合并 rAF 重绘", time: "10:50", desc: "性能助手正在收尾渲染基准。", active: true },
+          { title: "主控派 · 性能助手持卡", time: "10:30", desc: "由小鲸鱼指派先行排查渲染瓶颈。" }
+        ]
+      },
+
+      plain: {
+        key: "plain",
+        id: "AMO-196",
+        title: "排查 Windows 托盘右键菜单闪烁",
+        project: "AMO Studio",
+        topic: "未归属专题",
+        branch: "master",
+        column: "todo",
+        columnText: "待办",
+        role: "worker",
+        holderBotId: null,
+        modelOverride: null,
+        sourceLabel: null,
+        sourceDetail: null,
+        manager: null,
+        turnState: "idle",
+        turnLabel: "按模型直接运行",
+        paused: false,
+        pendingSwitch: null,
+        description: "多显示器 DPI 缩放不同时，托盘右键菜单首次弹出偶发闪烁。目前是人手建的普通卡，还没有指定持续持卡 Bot。",
+        activeSessionId: "p-1",
+        selectedSessionId: "p-1",
+        sessions: [
+          {
+            id: "p-1", title: "会话 1 · 临时排查", kind: "当前会话", state: "idle", archived: false,
+            perm: "可写工作区",
+            messages: [
+              { from: "system", who: "普通任务 · 无持卡 Bot", time: "11:20", text: "这张卡当前只按单次会话模型运行，没有持续负责的 Bot。你可以在右侧「机器人」面板一键指派一位 Bot 长期持卡跟进。" },
+              { from: "user", who: "你", time: "11:21", text: "先记下复现条件：副屏 150% 缩放，主屏 100% 缩放，右键点托盘图标时菜单先闪左上角再跳到鼠标处。" }
+            ]
+          }
+        ],
+        traces: []
+      }
+    };
+  }
+
+  let scenarios = createInitialScenarios();
+  let mode = "workbench"; // "workbench" | "compare"
+  let currentScKey = "exec";
+  let activeSidebarTab = "bot";
+  let sessionsExpanded = false;
+  let heldScope = "all"; // "topic" | "all"
+  let modelEditorOpen = false;
+  let menuOpen = false;
+  let pendingPickBotId = null;
+
+  /* ══════════════════════════════════════════════
+     Helpers
+     ══════════════════════════════════════════════ */
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
+  let toastTimer;
+  function toast(msg) {
+    const rack = $("#toast-rack");
+    rack.innerHTML = `<div class="toast">${esc(msg)}</div>`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { rack.innerHTML = ""; }, 2800);
+  }
+
+  function avatarHtml(bot, size = "md") {
+    return `<span class="bot-avatar ${size} ${bot.avClass}" aria-hidden="true">${esc(bot.abbr)}</span>`;
+  }
+
+  function getActiveModel(sc) {
+    if (!sc.holderBotId) return "GPT-5.4 High（单次模型）";
+    return sc.modelOverride || BOTS[sc.holderBotId].model;
+  }
+
+  /* ══════════════════════════════════════════════
+     Core Reusable Renderer: The Redesigned "机器人" Sidebar Body
+     Used in BOTH Workbench mode AND 4-State Compare mode!
+     ══════════════════════════════════════════════ */
+  function renderBotPanelHtml(sc, { interactive = true } = {}) {
+    const bot = sc.holderBotId ? BOTS[sc.holderBotId] : null;
+    const isViewingActive = sc.selectedSessionId === sc.activeSessionId;
+    const isLead = sc.role === "lead";
+    const isSwitching = !!sc.pendingSwitch;
+
+    /* ── Case 4: Unassigned Plain Task ── */
+    if (!bot) {
+      const quickIds = ["ui", "qa", "perf"];
+      return `
+        <div class="holder-card" data-kind="none">
+          <div class="empty-holder">
+            <div class="holder-top">
+              <span class="bot-avatar lg" style="background:var(--chip);border:1px dashed var(--border-strong);color:var(--text-faint)">+</span>
+              <div class="holder-identity">
+                <div class="holder-name-row">
+                  <span class="holder-name">暂未指派持卡机器人</span>
+                </div>
+                <div class="holder-sub">当前按普通模型运行，不自动携带 Bot 职责、技能与工程笔记。</div>
+              </div>
+            </div>
+            <p class="empty-holder-desc">指派一位 Bot 持有这张卡后，它会在多轮修改、退回与交接中持续负责，并把已验收结论沉淀回本工程笔记。</p>
+            <div class="quick-bot-list">
+              ${quickIds.map((id) => {
+                const c = BOTS[id];
+                return `<button type="button" class="quick-bot-card" ${interactive ? `data-assign-bot="${id}"` : `data-open-in-wb="${sc.key}"`}>
+                  ${avatarHtml(c, "md")}
+                  <span class="quick-bot-info">
+                    <strong>${esc(c.name)} <span style="font-weight:400;color:var(--text-dim)">· ${esc(c.model)}</span></strong>
+                    <span>本工程验收 ${c.stats.accepted} 次 · 手上 ${c.heldCards.length} 张卡</span>
+                  </span>
+                  <span class="pill primary">指派</span>
+                </button>`;
+              }).join("")}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const kind = isSwitching ? "switching" : isLead ? "lead" : "worker";
+    const activeModel = getActiveModel(sc);
+    const nextBot = isSwitching ? BOTS[sc.pendingSwitch.toBotId] : null;
+
+    /* Contextual return strip — ONLY when NOT viewing the holder's current session */
+    const returnStrip = !isViewingActive ? `
+      <div class="return-strip" role="status">
+        <div class="return-strip-copy">
+          <strong>当前正在查看历史 / 子会话</strong>
+          <span>${esc(bot.name)} 的最新进度在${isLead ? "主控主会话" : "当前执行会话"}里</span>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" ${interactive ? `data-act="return-active"` : `data-open-in-wb="${sc.key}"`}>
+          回到${isLead ? "主控会话" : "执行会话"}
+        </button>
+      </div>
+    ` : "";
+
+    /* Two-axis state matrix: Task Status vs Bot Turn Status */
+    const dotClass = sc.paused ? "paused" : isSwitching ? "switching" : sc.turnState === "running" ? "running" : "idle";
+    const turnText = sc.paused ? "已暂停" : sc.turnLabel;
+
+    /* Lead subtask progress bar */
+    let leadFleetHtml = "";
+    if (isLead && sc.subtasks) {
+      const total = sc.subtasks.length;
+      const doingN = sc.subtasks.filter((t) => t.state === "doing").length;
+      const reviewN = sc.subtasks.filter((t) => t.state === "review").length;
+      const doneN = sc.subtasks.filter((t) => t.state === "done").length;
+      leadFleetHtml = `
+        <div class="lead-fleet-box">
+          <div class="lead-fleet-head">
+            <span>下辖执行进度</span>
+            <strong>${doingN} 进行中 · ${reviewN} 待验收 / 共 ${total} 项</strong>
+          </div>
+          <div class="fleet-bar" aria-hidden="true">
+            ${doneN ? `<span class="fleet-seg-done" style="flex:${doneN}"></span>` : ""}
+            ${reviewN ? `<span class="fleet-seg-review" style="flex:${reviewN}"></span>` : ""}
+            ${doingN ? `<span class="fleet-seg-doing" style="flex:${doingN}"></span>` : ""}
+            ${total - doneN - reviewN - doingN ? `<span style="flex:${total - doneN - reviewN - doingN}"></span>` : ""}
+          </div>
+          <div class="fleet-minis">
+            ${sc.subtasks.map((sub) => {
+              const sb = BOTS[sub.botId];
+              return `<button type="button" class="fleet-mini" ${interactive && sub.sc ? `data-jump-sc="${sub.sc}"` : interactive ? `data-toast-card="${esc(sub.id)} ${esc(sub.title)}"` : `data-open-in-wb="${sub.sc || sc.key}"`}>
+                ${avatarHtml(sb, "sm")}
+                <span class="fleet-mini-title">${esc(sub.title)}</span>
+                <span class="held-badge ${sub.state === "doing" ? "doing" : sub.state === "review" ? "review" : ""}">${esc(sub.stateText)}</span>
+              </button>`;
+            }).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    /* Pending Switch Box */
+    const switchHtml = isSwitching ? `
+      <div class="switch-box">
+        <div class="switch-box-head">
+          <span>待切换 → ${esc(nextBot.name)}</span>
+          <span class="mono" style="font-size:10.5px">不打断当前回合</span>
+        </div>
+        <div style="font-size:11.5px;color:var(--text)">理由：${esc(sc.pendingSwitch.reason)}</div>
+        <ul class="switch-blockers">
+          ${sc.pendingSwitch.blockers.map((b) => `<li>${esc(b)}</li>`).join("")}
+        </ul>
+        <div class="switch-actions">
+          <button type="button" class="btn btn-primary btn-sm" ${interactive ? `data-act="finish-switch"` : `data-open-in-wb="${sc.key}"`}>模拟本轮结束并交接</button>
+          <button type="button" class="btn btn-sm" ${interactive ? `data-act="cancel-switch"` : `data-open-in-wb="${sc.key}"`}>取消切换</button>
+        </div>
+      </div>
+    ` : "";
+
+    /* Role-specific Action Row (Zero redundant "打开主控对话" button!) */
+    const actionsHtml = isLead ? `
+      <div class="holder-actions">
+        <button type="button" class="btn btn-primary" ${interactive ? `data-act="append-work"` : `data-open-in-wb="${sc.key}"`}>
+          <svg width="13" height="13" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>
+          追加工作
+        </button>
+        <button type="button" class="btn" ${interactive ? `data-act="toggle-pause"` : `data-open-in-wb="${sc.key}"`}>
+          ${sc.paused ? "恢复主控" : "暂停主控"}
+        </button>
+        <div class="menu-wrap" style="margin-left:auto">
+          <button type="button" class="btn btn-ghost btn-icon" aria-label="更多操作" ${interactive ? `data-act="toggle-menu"` : `data-open-in-wb="${sc.key}"`}>⋯</button>
+          ${interactive && menuOpen ? `
+            <div class="pop-menu" role="menu">
+              <button type="button" data-act="open-switch">更换主控机器人…</button>
+              <button type="button" data-act="open-history">查看任期交接记录</button>
+              <div class="pop-sep"></div>
+              <button type="button" data-act="open-bot-home">打开 ${esc(bot.name)} 工作台</button>
+            </div>
+          ` : ""}
+        </div>
+      </div>
+    ` : `
+      <div class="holder-actions">
+        <button type="button" class="btn" ${interactive ? `data-act="open-switch"` : `data-open-in-wb="${sc.key}"`}>换持卡人…</button>
+        <button type="button" class="btn" ${interactive ? `data-act="toggle-model"` : `data-open-in-wb="${sc.key}"`}>改模型</button>
+        <div class="menu-wrap" style="margin-left:auto">
+          <button type="button" class="btn btn-ghost btn-icon" aria-label="更多操作" ${interactive ? `data-act="toggle-menu"` : `data-open-in-wb="${sc.key}"`}>⋯</button>
+          ${interactive && menuOpen ? `
+            <div class="pop-menu" role="menu">
+              <button type="button" data-act="open-bot-home">打开 ${esc(bot.name)} 工作台</button>
+              <button type="button" data-act="open-note">查看本工程笔记</button>
+              <div class="pop-sep"></div>
+              <button type="button" class="danger" data-act="remove-bot">取下 Bot（改只用模型）</button>
+            </div>
+          ` : ""}
+        </div>
+      </div>
+    `;
+
+    /* Inline Model Override Editor */
+    const modelEditorHtml = interactive && modelEditorOpen && !isLead ? `
+      <div class="model-inline">
+        <div style="font-size:11.5px;color:var(--text-dim)">只改这张卡的模型，仍由 <strong>${esc(bot.name)}</strong> 持卡并保留笔记与技能。</div>
+        <div class="model-inline-row">
+          <select id="inline-model-sel">
+            ${MODELS.map((m) => `<option value="${esc(m)}" ${m === activeModel ? "selected" : ""}>${esc(m)}${m === bot.model ? "（Bot 默认）" : ""}</option>`).join("")}
+          </select>
+          <button type="button" class="btn btn-primary btn-sm" data-act="save-model">应用</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-act="toggle-model">取消</button>
+        </div>
+      </div>
+    ` : "";
+
+    /* Reverse perspective: Tasks Held by This Bot */
+    const allHeld = bot.heldCards;
+    const filteredHeld = interactive && heldScope === "topic"
+      ? allHeld.filter((c) => c.topic === sc.topic)
+      : allHeld;
+
+    return `
+      ${returnStrip}
+
+      <!-- 1. Persistent Holder Card -->
+      <section class="holder-card" data-kind="${kind}">
+        <div class="holder-head">
+          <div class="holder-top">
+            ${avatarHtml(bot, "lg")}
+            <div class="holder-identity">
+              <div class="holder-name-row">
+                <span class="holder-name">${esc(bot.name)}</span>
+                <span class="holder-role-tag ${isLead ? "lead" : ""}">${isLead ? "总主控 · 只读带队" : "持续持卡 · 执行者"}</span>
+              </div>
+              <div class="holder-sub">${esc(bot.purpose)}</div>
+            </div>
+          </div>
+
+          <div class="state-matrix">
+            <div class="state-cell">
+              <div class="state-cell-label">任务状态</div>
+              <div class="state-cell-val">${esc(sc.columnText)}${isLead ? "（下辖推进中）" : ""}</div>
+            </div>
+            <div class="state-cell">
+              <div class="state-cell-label">机器人回合</div>
+              <div class="state-cell-val">
+                <span class="pulse-dot ${dotClass}"></span>
+                <span>${esc(turnText)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        ${switchHtml}
+
+        <div class="relation-rows">
+          <div class="rel-row">
+            <span class="rel-k">持卡来源</span>
+            <span class="rel-v" title="${esc(sc.sourceDetail)}">
+              <span class="pill">${esc(sc.sourceLabel)}</span>
+              <span style="color:var(--text-dim);font-weight:400;overflow:hidden;text-overflow:ellipsis">${esc(sc.sourceDetail)}</span>
+            </span>
+          </div>
+          ${sc.manager ? `
+            <div class="rel-row">
+              <span class="rel-k">直属主控</span>
+              <span class="rel-v">
+                ${avatarHtml(BOTS[sc.manager.botId], "sm")}
+                <button type="button" class="rel-link" ${interactive ? `data-jump-sc="${sc.manager.sc}"` : `data-open-in-wb="${sc.manager.sc}"`}>${esc(BOTS[sc.manager.botId].name)} · ${esc(sc.manager.role)}</button>
+                <span style="color:var(--text-faint);font-weight:400">验收</span>
+              </span>
+            </div>
+          ` : `
+            <div class="rel-row">
+              <span class="rel-k">权限边界</span>
+              <span class="rel-v" style="color:var(--text-dim);font-weight:400">只读项目 · 不得把卡派给自己</span>
+            </div>
+          `}
+        </div>
+
+        ${leadFleetHtml}
+        ${actionsHtml}
+        ${modelEditorHtml}
+      </section>
+
+      <!-- 2. What This Bot Brings & Continuity on This Card -->
+      <section class="side-card">
+        <div class="side-card-head">
+          <span class="side-card-title">本卡随行上下文</span>
+          <span class="mono" style="font-size:10.5px;color:var(--text-faint)">跨轮自动保留</span>
+        </div>
+        <div class="side-card-body">
+          <div class="carry-grid">
+            <div class="carry-item">
+              <span class="carry-k">运行模型</span>
+              <span class="carry-v">
+                <span class="mono" style="font-size:11.5px">${esc(activeModel)}</span>
+                ${sc.modelOverride ? `<span class="pill attention">人工改</span>` : `<span style="font-size:10.5px;color:var(--text-faint)">随 Bot</span>`}
+              </span>
+            </div>
+            <div class="carry-item">
+              <span class="carry-k">工程笔记</span>
+              <span class="carry-v">
+                <button type="button" class="rel-link" ${interactive ? `data-act="open-note"` : `data-open-in-wb="${sc.key}"`}>${esc(sc.project)} · ${bot.projectNote.count} 条经验</button>
+              </span>
+            </div>
+            <div class="carry-item">
+              <span class="carry-k">已载技能</span>
+              <div class="skill-pills">
+                ${bot.skills.map((sk) => `<span class="skill-pill">${esc(sk)}</span>`).join("")}
+              </div>
+            </div>
+          </div>
+
+          <div style="height:1px;background:var(--divider);margin:2px 0"></div>
+
+          <div class="trace-list" aria-label="本卡持续轨迹">
+            ${sc.traces.slice(0, 3).map((tr) => `
+              <div class="trace-item" ${tr.active ? `data-active="true"` : ""} ${tr.tone ? `data-tone="${tr.tone}"` : ""}>
+                <div class="trace-head">
+                  <strong>${esc(tr.title)}</strong>
+                  <span class="trace-time">${esc(tr.time)}</span>
+                </div>
+                <div class="trace-desc">${esc(tr.desc)}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Reverse Perspective: All Tasks Held by This Bot -->
+      <section class="side-card">
+        <div class="side-card-head">
+          <span class="side-card-title">
+            ${esc(bot.name)} 持有的任务
+            <span class="side-card-count mono">${allHeld.length}</span>
+          </span>
+          ${interactive ? `
+            <div class="held-filter" role="group" aria-label="筛选持有任务">
+              <button type="button" data-held-scope="all" aria-pressed="${heldScope === "all"}">全部</button>
+              <button type="button" data-held-scope="topic" aria-pressed="${heldScope === "topic"}">本专题</button>
+            </div>
+          ` : `<span style="font-size:10.5px;color:var(--text-faint)">点卡直达</span>`}
+        </div>
+        <div class="side-card-body">
+          <div class="bot-stats-bar">
+            <span>本工程交付战绩</span>
+            <span class="mono">验收 <strong>${bot.stats.accepted}</strong> · 退回 <strong>${bot.stats.returned}</strong></span>
+          </div>
+          ${filteredHeld.length ? filteredHeld.map((card) => {
+            const isCur = card.id === sc.id;
+            return `<button type="button" class="held-row" data-current="${isCur}" ${interactive ? (card.sc ? `data-jump-sc="${card.sc}"` : `data-toast-card="${esc(card.id)} ${esc(card.title)}"`) : `data-open-in-wb="${card.sc || sc.key}"`}>
+              <span class="held-row-main">
+                <span class="held-row-title">${esc(card.title)}</span>
+                <span class="held-row-sub">
+                  <span class="mono">${esc(card.id)}</span>
+                  <span class="held-sub-tail">· ${esc(card.project)} · ${esc(card.turnText)}</span>
+                </span>
+              </span>
+              ${isCur
+                ? `<span class="held-badge current">当前</span>`
+                : `<span class="held-badge ${card.role === "lead" ? "lead" : card.status === "doing" ? "doing" : card.status === "review" ? "review" : ""}">${esc(card.role === "lead" ? "带队" : card.statusText)}</span>`
+              }
+            </button>`;
+          }).join("") : `<div style="font-size:12px;color:var(--text-dim);padding:6px 2px">本专题下暂无其他持有任务。</div>`}
+        </div>
+        <button type="button" class="side-foot-link" ${interactive ? `data-act="open-bot-home"` : `data-open-in-wb="${sc.key}"`}>
+          <span>前往 ${esc(bot.name)} 工作台（记忆、全部经验与设置）</span>
+          <span>→</span>
+        </button>
+      </section>
+    `;
+  }
+
+  /* ══════════════════════════════════════════════
+     Render Workbench Mode
+     ══════════════════════════════════════════════ */
+  function renderWorkbench() {
+    const sc = scenarios[currentScKey];
+    const bot = sc.holderBotId ? BOTS[sc.holderBotId] : null;
+    const activeSes = sc.sessions.find((s) => s.id === sc.selectedSessionId) || sc.sessions[0];
+    const isViewingActive = activeSes.id === sc.activeSessionId;
+
+    // Chrome
+    $("#chrome-project").textContent = sc.project;
+    $("#chrome-title").textContent = sc.title;
+    const sesPill = $("#chrome-session-pill");
+    sesPill.dataset.stale = String(!isViewingActive);
+    sesPill.textContent = isViewingActive
+      ? `正在查看：${activeSes.kind}`
+      : `正在查看：${activeSes.title}（非当前活跃会话）`;
+
+    // Thread Header
+    $("#thread-session-title").textContent = activeSes.title;
+    $("#thread-model-pill").textContent = getActiveModel(sc);
+    $("#thread-perm-pill").textContent = activeSes.perm;
+
+    const staleBtn = $("#btn-sim-stale");
+    if (sc.sessions.length > 1) {
+      staleBtn.hidden = false;
+      staleBtn.textContent = isViewingActive ? "试试看：切去历史会话" : "切回当前活跃会话";
+    } else {
+      staleBtn.hidden = true;
+    }
+
+    // Thread Banner
+    const bannerSlot = $("#thread-banner-slot");
+    if (activeSes.archived) {
+      bannerSlot.innerHTML = `<div class="thread-banner archived">
+        <span>这是已归档的历史会话（只读）。注意看右侧「机器人」面板顶部已自动浮现「回到当前会话」提示条。</span>
+        <button type="button" class="btn btn-sm" id="banner-return-btn">回到当前会话</button>
+      </div>`;
+      $("#banner-return-btn")?.addEventListener("click", () => {
+        sc.selectedSessionId = sc.activeSessionId;
+        renderAll();
+      });
+    } else if (sc.pendingSwitch) {
+      const target = BOTS[sc.pendingSwitch.toBotId];
+      bannerSlot.innerHTML = `<div class="thread-banner">
+        <span>已预约本轮结束后交接给 <strong>${esc(target.name)}</strong>，当前回合可继续安全收尾。</span>
+        <button type="button" class="btn btn-sm btn-primary" id="banner-finish-btn">模拟本轮结束</button>
+      </div>`;
+      $("#banner-finish-btn")?.addEventListener("click", () => completeSwitch(sc));
+    } else {
+      bannerSlot.innerHTML = "";
+    }
+
+    // Thread Messages
+    $("#thread-messages").innerHTML = activeSes.messages.map((m) => {
+      if (m.from === "system") {
+        return `<article class="msg system">
+          <div class="msg-head"><strong>${esc(m.who)}</strong><span>${esc(m.time)}</span></div>
+          <div class="msg-body">${esc(m.text)}</div>
+        </article>`;
+      }
+      if (m.from === "user") {
+        return `<article class="msg user">
+          <div class="msg-head"><strong>${esc(m.who)}</strong><span>${esc(m.time)}</span></div>
+          <div class="msg-body">${esc(m.text)}</div>
+        </article>`;
+      }
+      const mb = BOTS[m.botId];
+      return `<article class="msg">
+        <div class="msg-head">${avatarHtml(mb, "sm")}<strong>${esc(mb.name)}</strong><span>${esc(m.time)}</span></div>
+        <div class="msg-body">${esc(m.text).replace(/\n/g, "<br/>")}
+          ${m.files ? `<div class="msg-files">${m.files.map((f) => `<span class="msg-file">${esc(f)}</span>`).join("")}</div>` : ""}
+        </div>
+      </article>`;
+    }).join("");
+
+    // Composer
+    const input = $("#composer-input");
+    const sendBtn = $("#composer-send");
+    input.disabled = activeSes.archived;
+    sendBtn.disabled = activeSes.archived;
+    input.placeholder = activeSes.archived
+      ? "历史会话只读，请切回当前会话继续…"
+      : sc.role === "lead"
+        ? "直接问小鲸鱼进度（如：哪一项卡住了？）；正式新增需求请点右侧「追加工作」…"
+        : bot
+          ? `向 ${bot.name} 补充指示或追问进度…`
+          : "输入任务指令，或从右侧「机器人」面板指派一位持续负责的 Bot…";
+    $("#composer-role-tip").textContent = activeSes.archived
+      ? "当前为归档会话（只读）"
+      : bot
+        ? `当前接收者：${bot.name}（${sc.role === "lead" ? "总主控 · 只读带队" : "持卡执行者 · 可写工作区"}）`
+        : "当前按普通模型运行（无持续持卡 Bot）";
+
+    // Right Sidebar: Streamlined Task Hub Card
+    const statusEl = $("#hub-status");
+    statusEl.dataset.col = sc.column;
+    $("#hub-status-text").textContent = sc.columnText;
+    $("#hub-id").textContent = sc.id;
+    $("#hub-branch").textContent = sc.branch;
+    $("#hub-title").textContent = sc.title;
+    $("#hub-project").textContent = sc.project;
+    $("#hub-topic").textContent = `专题：${sc.topic}`;
+
+    const jumpBtn = $("#hub-holder-jump");
+    if (sc.pendingSwitch) {
+      jumpBtn.dataset.role = "switching";
+      jumpBtn.innerHTML = `<span class="bot-avatar sm ${BOTS[sc.pendingSwitch.toBotId].avClass}">${esc(BOTS[sc.pendingSwitch.toBotId].abbr)}</span><span>切换中 → ${esc(BOTS[sc.pendingSwitch.toBotId].name)}</span>`;
+    } else if (bot) {
+      jumpBtn.dataset.role = sc.role === "lead" ? "lead" : "worker";
+      jumpBtn.innerHTML = `${avatarHtml(bot, "sm")}<span>${esc(bot.name)} · ${sc.role === "lead" ? "总主控" : "持卡"}</span>`;
+    } else {
+      jumpBtn.dataset.role = "none";
+      jumpBtn.innerHTML = `<span>+ 指派持卡 Bot</span>`;
+    }
+
+    // Sessions list
+    $("#sessions-count").textContent = `会话 ${sc.sessions.length}`;
+    $("#sessions-caret").textContent = sessionsExpanded ? "▾" : "▸";
+    const sList = $("#sessions-list");
+    sList.hidden = !sessionsExpanded;
+    sList.innerHTML = sc.sessions.map((s) => `
+      <button type="button" class="s-row" data-ses-id="${esc(s.id)}" aria-current="${s.id === sc.selectedSessionId}" data-state="${esc(s.state)}" data-archived="${s.archived}">
+        <span class="s-dot"></span>
+        <span class="s-row-title">${esc(s.title)}</span>
+        <span class="s-row-tag">${s.archived ? "归档" : s.state === "running" ? "运行中" : "当前"}</span>
+      </button>
+    `).join("");
+
+    // Tab dot tone
+    const tabDot = $("#tab-bot-dot");
+    tabDot.dataset.tone = sc.pendingSwitch ? "attention" : !bot ? "muted" : sc.role === "lead" ? "lead" : "running";
+    document.querySelectorAll(".sidebar-tab").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.tab === activeSidebarTab));
+    });
+
+    // Sidebar Body
+    const body = $("#sidebar-body");
+    if (activeSidebarTab === "bot") {
+      body.innerHTML = renderBotPanelHtml(sc, { interactive: true });
+    } else if (activeSidebarTab === "env") {
+      body.innerHTML = `
+        <div class="side-card">
+          <div class="side-card-head"><span class="side-card-title">当前运行环境</span></div>
+          <div class="side-card-body">
+            <div class="carry-item"><span class="carry-k">工作目录</span><span class="carry-v mono">E:/Project/Tools/AmoStudio</span></div>
+            <div class="carry-item"><span class="carry-k">Git 分支</span><span class="carry-v mono">${esc(sc.branch)}</span></div>
+            <div class="carry-item"><span class="carry-k">会话权限</span><span class="carry-v">${esc(activeSes.perm)}</span></div>
+          </div>
+        </div>
+        <div class="side-card">
+          <div class="side-card-body" style="color:var(--text-dim);font-size:12px">
+            点击顶部任务名片的持卡徽标，或切回「机器人」Tab，可随时查看持续持卡人与它手上的其他任务。
+          </div>
+        </div>
+      `;
+    } else if (activeSidebarTab === "activity") {
+      body.innerHTML = `
+        <div class="side-card">
+          <div class="side-card-head"><span class="side-card-title">检查清单与批注</span></div>
+          <div class="side-card-body">
+            <div style="font-size:12px">☑ 桌面 1280px 布局核对完成</div>
+            <div style="font-size:12px">☐ 390px 窄屏无横向滚动</div>
+            <div style="font-size:12px">☐ 深色 / 纸感浅色双主题截图验收</div>
+          </div>
+        </div>
+      `;
+    } else {
+      body.innerHTML = `
+        <div class="side-card">
+          <div class="side-card-head"><span class="side-card-title">任务说明</span></div>
+          <div class="side-card-body">
+            <p style="margin:0;font-size:12.5px;line-height:1.65">${esc(sc.description)}</p>
+          </div>
+        </div>
+      `;
+    }
+
+    bindSidebarEvents(sc);
+  }
+
+  /* ══════════════════════════════════════════════
+     Render 4-State Side-by-Side Compare Mode
+     ══════════════════════════════════════════════ */
+  function renderCompare() {
+    const order = [
+      { key: "exec", label: "① 执行卡 · Bot 持续持卡", hint: "持卡执行 + 直属主控 + 随行笔记" },
+      { key: "lead", label: "② 总主控卡 · Bot 带队", hint: "去掉废按钮 + 下辖进度 + 追加工作" },
+      { key: "switching", label: "③ 交接中 · 等回合结束", hint: "不打断当前回合 + 保留任务轨迹" },
+      { key: "plain", label: "④ 普通卡 · 暂无 Bot", hint: "一键指派持卡 Bot（带战绩与负载）" }
+    ];
+    const grid = $("#view-compare");
+    grid.innerHTML = order.map(({ key, label, hint }) => {
+      const sc = scenarios[key];
+      const bot = sc.holderBotId ? BOTS[sc.holderBotId] : null;
+      return `
+        <div class="compare-col">
+          <div class="compare-caption">
+            <strong>${esc(label)}</strong>
+            <span>${esc(hint)}</span>
+          </div>
+          <div class="compare-frame">
+            <div class="task-hub-card" style="padding:9px 11px">
+              <div class="task-hub-top">
+                <span class="status-pill" data-col="${esc(sc.column)}"><span class="dot"></span>${esc(sc.columnText)}</span>
+                <span class="mono" style="font-size:11px;color:var(--text-faint)">${esc(sc.id)}</span>
+                <span style="flex:1"></span>
+                <button type="button" class="rel-link" data-open-in-wb="${key}">在工作台体验 →</button>
+              </div>
+              <div class="hub-title" style="font-size:13.5px">${esc(sc.title)}</div>
+            </div>
+            <div class="sidebar-tabs" style="padding:6px 10px">
+              <span class="sidebar-tab">环境</span>
+              <span class="sidebar-tab">进度</span>
+              <span class="sidebar-tab" aria-pressed="true">
+                <span class="tab-dot" data-tone="${sc.pendingSwitch ? "attention" : !bot ? "muted" : sc.role === "lead" ? "lead" : "running"}"></span>
+                机器人
+              </span>
+              <span class="sidebar-tab">说明</span>
+            </div>
+            <div class="sidebar-body" style="max-height:none;overflow:visible">
+              ${renderBotPanelHtml(sc, { interactive: false })}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    grid.querySelectorAll("[data-open-in-wb]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        currentScKey = btn.dataset.openInWb;
+        mode = "workbench";
+        activeSidebarTab = "bot";
+        renderAll();
+      });
+    });
+  }
+
+  /* ══════════════════════════════════════════════
+     Interactive Flows
+     ══════════════════════════════════════════════ */
+  function completeSwitch(sc) {
+    if (!sc.pendingSwitch) return;
+    const prevBot = BOTS[sc.holderBotId];
+    const nextBot = BOTS[sc.pendingSwitch.toBotId];
+    const reason = sc.pendingSwitch.reason;
+    const oldSes = sc.sessions.find((s) => s.id === sc.activeSessionId);
+    if (oldSes) {
+      oldSes.archived = true;
+      oldSes.state = "idle";
+      oldSes.kind = "已交接归档";
+      oldSes.perm = "只读归档";
+    }
+    const newId = `s-handover-${Date.now()}`;
+    sc.sessions.unshift({
+      id: newId,
+      title: `交接接续 · ${nextBot.name}`,
+      kind: "当前执行会话",
+      state: "running",
+      archived: false,
+      perm: "可写工作区",
+      messages: [
+        { from: "system", who: "系统 · 自动完成交接", time: "刚刚", text: `已从「${prevBot.name}」交接给「${nextBot.name}」。理由：${reason}。旧会话已归档并按代次锁定提交；已带入工作树状态与最近一次交付记录。` },
+        { from: "bot", botId: nextBot.id, time: "刚刚", text: `我已接手持卡并读完 ${prevBot.name} 留下的基准数据，继续在这张卡上完成样式与高亮交互收尾。` }
+      ]
+    });
+    sc.holderBotId = nextBot.id;
+    sc.sourceLabel = "交接接手";
+    sc.sourceDetail = reason;
+    sc.pendingSwitch = null;
+    sc.turnState = "running";
+    sc.turnLabel = "交接后第 1 轮 · 执行中";
+    sc.activeSessionId = newId;
+    sc.selectedSessionId = newId;
+    sc.traces.forEach((t) => { t.active = false; });
+    sc.traces.unshift({
+      title: `完成交接 · ${nextBot.name} 接卡`,
+      time: "刚刚",
+      desc: `沿用同一任务 ${sc.id}，自动带入交接材料并归档旧会话。`,
+      active: true
+    });
+    if (!nextBot.heldCards.some((c) => c.id === sc.id)) {
+      nextBot.heldCards.unshift({ id: sc.id, title: sc.title, project: sc.project, topic: sc.topic, role: "worker", status: "doing", statusText: "进行中", turnText: "刚接手", sc: sc.key });
+    }
+    prevBot.heldCards = prevBot.heldCards.filter((c) => c.id !== sc.id);
+    toast(`已完成交接：现在由「${nextBot.name}」持续持有 ${sc.id}`);
+    renderAll();
+  }
+
+  function openSwitchDialog(sc) {
+    const isLead = sc.role === "lead";
+    const curBot = sc.holderBotId ? BOTS[sc.holderBotId] : null;
+    const managerBotId = sc.manager?.botId;
+    pendingPickBotId = null;
+
+    $("#ms-title").textContent = isLead ? "更换负责的主控机器人" : "换持卡机器人";
+    $("#ms-sub").textContent = sc.turnState === "running"
+      ? "当前有回合在跑：提交后会进入「待切换」，等这一轮结束后自动安全交接，不打断执行。"
+      : "新持卡人将沿用当前任务、历史交付与工作树上下文，旧会话自动归档。";
+
+    const list = Object.values(BOTS).map((b) => {
+      let blockReason = null;
+      if (b.id === sc.holderBotId) blockReason = "当前已由它持有";
+      else if (!isLead && b.id === managerBotId) blockReason = "它是这张卡的直属主控（管理链去重：不能自己验收自己）";
+      return { bot: b, blockReason };
+    });
+
+    $("#ms-body").innerHTML = `
+      ${list.map(({ bot, blockReason }) => `
+        <label class="cand-item ${blockReason ? "disabled" : ""}" data-cand-id="${bot.id}">
+          <input type="radio" name="cand-bot" value="${bot.id}" ${blockReason ? "disabled" : ""} style="margin-top:4px" />
+          ${avatarHtml(bot, "md")}
+          <div class="cand-info">
+            <div><strong>${esc(bot.name)}</strong> <span style="color:var(--text-dim);font-size:11.5px">· ${esc(bot.model)}</span></div>
+            <div class="cand-meta">${esc(bot.purpose)}</div>
+            <div class="cand-meta mono">本工程验收 ${bot.stats.accepted} 次 · 退回 ${bot.stats.returned} 次 · 手上 ${bot.heldCards.length} 张未完成卡</div>
+            ${blockReason ? `<div class="cand-block">${esc(blockReason)}</div>` : ""}
+          </div>
+        </label>
+      `).join("")}
+      <label class="field-label">
+        <span>换人理由（记在卡上与交接轨迹里）</span>
+        <input class="field-input" id="ms-reason" placeholder="例如：当前阶段偏重 E2E 回归验证，换验收员持续收尾" />
+      </label>
+    `;
+
+    $("#ms-body").querySelectorAll("input[name='cand-bot']").forEach((radio) => {
+      radio.addEventListener("change", () => {
+        pendingPickBotId = radio.value;
+        $("#ms-body").querySelectorAll(".cand-item").forEach((el) => {
+          el.classList.toggle("selected", el.dataset.candId === pendingPickBotId);
+        });
+      });
+    });
+
+    $("#ms-confirm").onclick = () => {
+      if (!pendingPickBotId) { toast("请先选择一位候选机器人"); return; }
+      const target = BOTS[pendingPickBotId];
+      const reason = $("#ms-reason").value.trim() || "人工切换持卡人";
+      $("#modal-switch").close();
+      if (sc.turnState === "running") {
+        sc.pendingSwitch = {
+          toBotId: target.id,
+          reason,
+          blockers: [`等待当前回合结束（${curBot ? curBot.name : "当前会话"}）`]
+        };
+        sc.turnLabel = "等待回合结束交接";
+        sc.traces.unshift({ title: `预约交接 → ${target.name}`, time: "刚刚", desc: `理由：${reason}`, tone: "warn" });
+        toast(`已预约切换给「${target.name}」，本轮结束后自动交接`);
+        renderAll();
+      } else {
+        sc.pendingSwitch = { toBotId: target.id, reason, blockers: [] };
+        completeSwitch(sc);
+      }
+    };
+
+    $("#modal-switch").showModal();
+  }
+
+  function bindSidebarEvents(sc) {
+    const body = $("#sidebar-body");
+
+    // Sessions list click
+    $("#sessions-list").querySelectorAll("[data-ses-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sc.selectedSessionId = btn.dataset.sesId;
+        menuOpen = false;
+        renderAll();
+      });
+    });
+
+    // Return to active session
+    body.querySelector("[data-act='return-active']")?.addEventListener("click", () => {
+      sc.selectedSessionId = sc.activeSessionId;
+      renderAll();
+    });
+
+    // Jump to another scenario card
+    body.querySelectorAll("[data-jump-sc]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextKey = btn.dataset.jumpSc;
+        if (nextKey && scenarios[nextKey]) {
+          currentScKey = nextKey;
+          activeSidebarTab = "bot";
+          modelEditorOpen = false;
+          menuOpen = false;
+          toast(`已切换到：${scenarios[nextKey].id} ${scenarios[nextKey].title}`);
+          renderAll();
+        }
+      });
+    });
+
+    // Demo toast for non-scenario held cards
+    body.querySelectorAll("[data-toast-card]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        toast(`原型演示：将打开任务「${btn.dataset.toastCard}」`);
+      });
+    });
+
+    // Held filter
+    body.querySelectorAll("[data-held-scope]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        heldScope = btn.dataset.heldScope;
+        renderAll();
+      });
+    });
+
+    // Assign Bot on Plain Card
+    body.querySelectorAll("[data-assign-bot]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const b = BOTS[btn.dataset.assignBot];
+        sc.holderBotId = b.id;
+        sc.sourceLabel = "人工指派";
+        sc.sourceDetail = "你在任务侧栏指派持续跟进";
+        sc.column = "doing";
+        sc.columnText = "进行中";
+        sc.turnState = "running";
+        sc.turnLabel = "第 1 轮 · 执行中";
+        sc.traces = [{ title: `人工指派 · ${b.name} 接卡`, time: "刚刚", desc: "已载入本工程笔记与技能，开始持续跟进。", active: true }];
+        const ses = sc.sessions[0];
+        ses.state = "running";
+        ses.messages.push({
+          from: "bot",
+          botId: b.id,
+          time: "刚刚",
+          text: `我已接手 ${sc.id} 并载入本工程笔记（${b.projectNote.count} 条）。正在检查多屏 DPI 缩放下托盘菜单坐标计算逻辑。`
+        });
+        if (!b.heldCards.some((c) => c.id === sc.id)) {
+          b.heldCards.unshift({ id: sc.id, title: sc.title, project: sc.project, topic: sc.topic, role: "worker", status: "doing", statusText: "进行中", turnText: "第 1 轮执行中", sc: sc.key });
+        }
+        toast(`已指派「${b.name}」持续持有 ${sc.id}`);
+        renderAll();
+      });
+    });
+
+    // Toggle menu
+    body.querySelector("[data-act='toggle-menu']")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      menuOpen = !menuOpen;
+      renderAll();
+    });
+
+    // Switch / Model / Pause / Append / Finish / Cancel / Remove / Note / History / Bot Home
+    body.querySelector("[data-act='open-switch']")?.addEventListener("click", () => {
+      menuOpen = false;
+      openSwitchDialog(sc);
+    });
+    body.querySelector("[data-act='toggle-model']")?.addEventListener("click", () => {
+      modelEditorOpen = !modelEditorOpen;
+      menuOpen = false;
+      renderAll();
+    });
+    body.querySelector("[data-act='save-model']")?.addEventListener("click", () => {
+      const sel = $("#inline-model-sel");
+      const picked = sel.value;
+      const def = BOTS[sc.holderBotId].model;
+      sc.modelOverride = picked === def ? null : picked;
+      modelEditorOpen = false;
+      toast(sc.modelOverride ? `已改用 ${picked}（标为「人工改」，仍由 ${BOTS[sc.holderBotId].name} 持卡）` : "已恢复为 Bot 默认模型");
+      renderAll();
+    });
+    body.querySelector("[data-act='toggle-pause']")?.addEventListener("click", () => {
+      sc.paused = !sc.paused;
+      toast(sc.paused ? "已暂停总主控（不会自动派新卡，下辖已启动任务继续运行）" : "已恢复总主控");
+      renderAll();
+    });
+    body.querySelector("[data-act='append-work']")?.addEventListener("click", () => {
+      $("#ma-text").value = "";
+      $("#modal-append").showModal();
+    });
+    body.querySelector("[data-act='finish-switch']")?.addEventListener("click", () => completeSwitch(sc));
+    body.querySelector("[data-act='cancel-switch']")?.addEventListener("click", () => {
+      sc.pendingSwitch = null;
+      sc.turnLabel = "第 2 轮 · 执行中";
+      toast("已取消待切换，由原持卡人继续执行");
+      renderAll();
+    });
+    body.querySelector("[data-act='remove-bot']")?.addEventListener("click", () => {
+      const old = BOTS[sc.holderBotId];
+      old.heldCards = old.heldCards.filter((c) => c.id !== sc.id);
+      sc.holderBotId = null;
+      sc.modelOverride = null;
+      sc.pendingSwitch = null;
+      sc.turnState = "idle";
+      sc.turnLabel = "按模型直接运行";
+      menuOpen = false;
+      toast(`已取下「${old.name}」，这张卡恢复为普通模型任务`);
+      renderAll();
+    });
+    body.querySelectorAll("[data-act='open-note']").forEach((el) => {
+      el.addEventListener("click", () => {
+        const b = BOTS[sc.holderBotId];
+        menuOpen = false;
+        $("#mi-title").textContent = `${b.name} · ${sc.project} 工程笔记`;
+        $("#mi-sub").textContent = `路径：${b.projectNote.file} · 开工时自动注入，仅写入已验收结论`;
+        $("#mi-body").innerHTML = `<div class="note-preview">${esc(b.projectNote.content)}</div>`;
+        $("#modal-info").showModal();
+      });
+    });
+    body.querySelector("[data-act='open-history']")?.addEventListener("click", () => {
+      menuOpen = false;
+      $("#mi-title").textContent = `${sc.id} · 任期与持卡交接记录`;
+      $("#mi-sub").textContent = "记录该任务每一次任命、交接与退回，换人不丢上下文";
+      $("#mi-body").innerHTML = `<div class="trace-list">${sc.traces.map((t) => `
+        <div class="trace-item" ${t.active ? `data-active="true"` : ""}>
+          <div class="trace-head"><strong>${esc(t.title)}</strong><span class="trace-time">${esc(t.time)}</span></div>
+          <div class="trace-desc">${esc(t.desc)}</div>
+        </div>
+      `).join("")}</div>`;
+      $("#modal-info").showModal();
+    });
+    body.querySelectorAll("[data-act='open-bot-home']").forEach((el) => {
+      el.addEventListener("click", () => {
+        const b = BOTS[sc.holderBotId];
+        menuOpen = false;
+        toast(`原型演示：将打开「${b.name}」的 Bot 工作台（含全部持有卡、待确认经验与工程笔记）`);
+      });
+    });
+  }
+
+  /* ══════════════════════════════════════════════
+     Global Bindings
+     ══════════════════════════════════════════════ */
+  function renderAll() {
+    $("#mode-workbench").setAttribute("aria-pressed", String(mode === "workbench"));
+    $("#mode-compare").setAttribute("aria-pressed", String(mode === "compare"));
+    $("#scenario-seg").hidden = mode !== "workbench";
+    $("#view-workbench").hidden = mode !== "workbench";
+    $("#view-compare").hidden = mode !== "compare";
+
+    document.querySelectorAll("#scenario-seg button").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.sc === currentScKey));
+    });
+
+    if (mode === "workbench") renderWorkbench();
+    else renderCompare();
+  }
+
+  $("#mode-workbench").addEventListener("click", () => { mode = "workbench"; renderAll(); });
+  $("#mode-compare").addEventListener("click", () => { mode = "compare"; renderAll(); });
+
+  document.querySelectorAll("#scenario-seg button").forEach((b) => {
+    b.addEventListener("click", () => {
+      currentScKey = b.dataset.sc;
+      activeSidebarTab = "bot";
+      modelEditorOpen = false;
+      menuOpen = false;
+      renderAll();
+    });
+  });
+
+  $("#theme-toggle").addEventListener("click", () => {
+    const root = document.documentElement;
+    const next = root.dataset.theme === "dark" ? "light" : "dark";
+    root.dataset.theme = next;
+    $("#theme-label").textContent = next === "dark" ? "纸感浅色" : "墨炭深色";
+  });
+
+  $("#hub-holder-jump").addEventListener("click", () => {
+    activeSidebarTab = "bot";
+    renderAll();
+  });
+
+  $("#sessions-toggle").addEventListener("click", () => {
+    sessionsExpanded = !sessionsExpanded;
+    renderAll();
+  });
+
+  $("#btn-sim-stale").addEventListener("click", () => {
+    const sc = scenarios[currentScKey];
+    if (sc.selectedSessionId === sc.activeSessionId && sc.sessions.length > 1) {
+      sc.selectedSessionId = sc.sessions[1].id;
+      activeSidebarTab = "bot";
+    } else {
+      sc.selectedSessionId = sc.activeSessionId;
+    }
+    renderAll();
+  });
+
+  document.querySelectorAll(".sidebar-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeSidebarTab = btn.dataset.tab;
+      menuOpen = false;
+      renderAll();
+    });
+  });
+
+  $("#composer-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = $("#composer-input");
+    const text = input.value.trim();
+    if (!text) return;
+    const sc = scenarios[currentScKey];
+    const ses = sc.sessions.find((s) => s.id === sc.selectedSessionId);
+    if (!ses || ses.archived) return;
+    ses.messages.push({ from: "user", who: "你", time: "刚刚", text });
+    if (sc.holderBotId) {
+      const b = BOTS[sc.holderBotId];
+      ses.messages.push({
+        from: "bot",
+        botId: b.id,
+        time: "刚刚",
+        text: sc.role === "lead"
+          ? `收到询问：「${text}」。当前下辖 3 项任务里，UI 助手正在修 390px 溢出，验收员已提交测试报告，待我复核后汇总给你。`
+          : `收到，我继续在 ${sc.id} 上按这条补充调整并重新验证。`
+      });
+    }
+    input.value = "";
+    renderAll();
+    const scroll = $("#thread-messages");
+    scroll.scrollTop = scroll.scrollHeight;
+  });
+
+  $("#ma-confirm").addEventListener("click", () => {
+    const text = $("#ma-text").value.trim();
+    if (!text) { toast("请填写要追加的工作内容"); return; }
+    const sc = scenarios[currentScKey];
+    const mainSes = sc.sessions.find((s) => s.id === sc.activeSessionId);
+    mainSes.messages.push({ from: "system", who: "正式追加工作", time: "刚刚", text });
+    mainSes.messages.push({
+      from: "bot",
+      botId: sc.holderBotId,
+      time: "刚刚",
+      text: `已收到追加要求，正在把「${text}」纳入当前专题，并安排给对应的持卡 Bot 落实。`
+    });
+    sc.turnState = "running";
+    sc.turnLabel = "主控评估追加中";
+    sc.traces.forEach((t) => { t.active = false; });
+    sc.traces.unshift({ title: "收到正式追加工作", time: "刚刚", desc: text, active: true });
+    $("#modal-append").close();
+    toast("已作为正式追加发给总主控");
+    renderAll();
+  });
+
+  $("#btn-new-session").addEventListener("click", () => {
+    toast("提示：Bot 持卡任务开新会话时会自动沿用持卡 Bot 的模型、工程笔记与技能");
+  });
+  $("#chrome-back").addEventListener("click", () => toast("原型演示：返回看板"));
+  $("#hub-id").addEventListener("click", () => toast(`已复制编号 ${scenarios[currentScKey].id}`));
+
+  document.querySelectorAll("dialog [data-close]").forEach((b) => {
+    b.addEventListener("click", () => b.closest("dialog").close());
+  });
+  document.addEventListener("click", (e) => {
+    if (menuOpen && !e.target.closest(".menu-wrap")) {
+      menuOpen = false;
+      renderAll();
+    }
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

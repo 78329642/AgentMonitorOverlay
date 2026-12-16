@@ -76,7 +76,8 @@ import { PlaneBotConversation } from "../teamtasks/PlaneBotConversation.js";
 import { TaskWorkspaceDialog } from "./TaskWorkspaceDialog.js";
 import { LeadAppointment, openLeadReceipt, type LeadSeed } from "../bots/LeadAppointment.js";
 import { MessageLeadReceipt } from "../bots/LeadConversation.js";
-import { LeadRun, localLeadSession } from "../bots/LeadWorkflow.js";
+import { localLeadSession } from "../bots/LeadWorkflow.js";
+import { TaskBotPanel } from "./TaskBotPanel.js";
 import type { LeadAttentionTarget } from "../bots/lead-navigation.js";
 
 /** The right column starts open on 环境 and remembers the person's choices. */
@@ -112,6 +113,7 @@ interface TaskPageProps {
   backLabel?: string;
   onBack(): void;
   onOpenTask?(taskId: string, sessionId?: string): void;
+  onOpenBot?(botId: string): void;
   onOpenCanvas?(topicId: string, taskId: string, attention?: LeadAttentionTarget, originatingSession?: string): void;
   onOpenGorillaOriginal?(reference: GorillaBoardReference): void;
 }
@@ -119,7 +121,7 @@ interface TaskPageProps {
 type Toast = { text: string; command?: string; error?: boolean } | null;
 
 /** Task page: session tree | conversation with composer. Annotations and the scratchpad join in stage 2. */
-export function TaskPage({ link, task, sessions, tasks = [task], workspaces, topics = [], profiles, checklist = [], initialSessionId, passage, restoreScroll, justCreated = false, inBotWorkspace = false, backLabel = "看板", onBack, onOpenTask, onOpenCanvas, onOpenGorillaOriginal }: TaskPageProps) {
+export function TaskPage({ link, task, sessions, tasks = [task], workspaces, topics = [], profiles, checklist = [], initialSessionId, passage, restoreScroll, justCreated = false, inBotWorkspace = false, backLabel = "看板", onBack, onOpenTask, onOpenBot, onOpenCanvas, onOpenGorillaOriginal }: TaskPageProps) {
   const bots = useBots(link, !task.remote);
   const ownerBot = bots.find((bot) => bot.taskId === task.id);
   // The Bot holding this execution card (Bot 持卡 step 2b, 2026-12-11): holderBot, which on a lead card is its term,
@@ -291,7 +293,19 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   };
   // Active Plane Bot tasks show their local description from the original-work-item menu.
   const showDescriptionTab = !planeBotJob || !!task.archivedAt;
-  const showLeadTab = !copy && (localLead || !!task.botLead);
+  // 2026-12-16: unified「机器人」sidebar tab covers lead cards, Bot-held execution cards, pending switches, and
+  // ordinary cards when at least one enabled Bot exists (hidden when Bots are unused so plain workspaces stay quiet).
+  const showLeadTab = !copy && (localLead || !!task.botLead || (!inBotWorkspace && botsEnabled && (!!executor || !!task.holderSwitch || bots.some((bot) => bot.enabled))));
+  const botTabLabel = localLead && !task.botLead ? "主控" : "机器人";
+  const botTabDotTone = (task.holderSwitch && task.holderSwitch.state !== "failed") || task.botLead?.kind === "pending-upgrade" || (task.botLead?.kind === "appointed" && task.botLead.term.state === "handing-off")
+    ? "attention"
+    : own.some((s) => !s.archivedAt && s.status === "running") || (task.botLead?.kind === "appointed" && task.botLead.term.runState === "running")
+      ? "running"
+      : task.botLead?.kind === "appointed" || localLead
+        ? "lead"
+        : executor
+          ? "muted"
+          : undefined;
   const activeSidebarView = (sidebarView === "description" && !showDescriptionTab) || (sidebarView === "lead" && !showLeadTab) ? "environment" : sidebarView;
   // A task just made opens with its list hidden (it has one session: nothing to choose between); otherwise the list is
   // as the person last left it. The page is keyed by task, so this is read once per task opened.
@@ -897,9 +911,13 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                       {task.managerTaskId ? "主控" : "总主控"}
                     </span>
                   )}
-                  {!copy && botsEnabled && task.lead && <LeadHolderTag directory={directory} task={task} />}
-                  {!copy && <RouteDeclineMark task={task} />}
-                  {!copy && botsEnabled && <HolderTag link={link} task={task} tasks={tasks} bots={bots} profiles={profiles} running={own.some((s) => !s.archivedAt && s.status === "running")} onError={showError} />}
+                  {!copy && ((botsEnabled && ((task.lead && task.botLead?.kind === "appointed") || !!executor || !!task.holderSwitch)) || (!!task.holderReason && !task.holderBot && !task.lead)) && (
+                    <span className="task-hub-holder-row">
+                      {botsEnabled && task.lead && <LeadHolderTag directory={directory} task={task} />}
+                      <RouteDeclineMark task={task} />
+                      {botsEnabled && <HolderTag link={link} task={task} tasks={tasks} bots={bots} profiles={profiles} running={own.some((s) => !s.archivedAt && s.status === "running")} onError={showError} />}
+                    </span>
+                  )}
                 </h1>
 
                 {leadRoutingLabel && (
@@ -1108,7 +1126,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                   进度和批注
                   {showActivityBadge && <span className="sidebar-count" aria-hidden="true">{sideCount}</span>}
                 </button>
-                {showLeadTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "lead"} aria-controls="task-sidebar-lead" onClick={() => setSidebarView("lead")} data-testid="sidebar-lead">主控</button>}
+                {showLeadTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "lead"} aria-controls="task-sidebar-lead" onClick={() => setSidebarView("lead")} data-testid="sidebar-lead">{botTabDotTone && <span className="sidebar-bot-dot" data-tone={botTabDotTone} aria-hidden="true" />}{botTabLabel}</button>}
                 {showDescriptionTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "description"} aria-controls="task-sidebar-description" onClick={() => setSidebarView("description")} data-testid="sidebar-description">任务说明</button>}
               </div>
               {inBotWorkspace && <button type="button" className="session-list-fold" aria-label="折叠侧栏" aria-expanded={true} title="折叠侧栏" onClick={() => setSidebar(false)} data-testid="sidebar-collapse">›</button>}
@@ -1149,11 +1167,27 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
               />
             </div>
             {showLeadTab && <div id="task-sidebar-lead" className="task-sidebar-body" hidden={activeSidebarView !== "lead"}>
-              <LeadRun sidebar link={link} task={task} sessions={sessions} directory={directory} botsEnabled={botsEnabled}
-                onChooseUpgrade={canContinueLegacyUpgrade ? () => void continueLegacyUpgrade() : undefined} onRepair={() => setManagementOpen(true)} onOpen={openTask}
+              <TaskBotPanel
+                link={link}
+                task={task}
+                sessions={sessions}
+                tasks={tasks}
+                workspaces={workspaces}
+                profiles={profiles}
+                bots={bots}
+                directory={directory}
+                botsEnabled={botsEnabled}
+                currentSessionId={session?.id ?? null}
+                onSelectSession={setSelected}
+                onOpenTask={openTask}
+                {...(onOpenBot ? { onOpenBot } : {})}
+                onChooseUpgrade={canContinueLegacyUpgrade ? () => void continueLegacyUpgrade() : undefined}
+                onRepair={() => setManagementOpen(true)}
+                onError={showError}
                 onAppendWork={appointed && !task.managerTaskId && topicIsLive && botsEnabled && !task.archivedAt ? () => setLeadSeed({
                   source: { kind: "manual" }, intent: "continue", taskId: task.id, topicId: task.topicId!, fixedTarget: true,
-                }) : undefined} />
+                }) : undefined}
+              />
             </div>}
             {showDescriptionTab && <section id="task-sidebar-description" className="task-sidebar-description" aria-label="任务说明" hidden={activeSidebarView !== "description"}>
               {!task.archivedAt && !copy && <div className="task-sidebar-description-actions">

@@ -387,3 +387,58 @@ test("a Bot's 开专题提案 shows under its reply, and 同意 builds the topic
   expect((await studio.api<{ topics: Topic[] }>("GET", "/api/state")).topics.some((entry) => entry.title === "清理发布脚本")).toBe(false);
   await capture(studio, info, "bot-topic-proposal-declined");
 });
+
+// 2026-12-16: unified task sidebar「机器人」panel — shows persistent holder Bot, project note, and reverse held-tasks
+// list on execution cards, hides redundant return-to-chat while already in the live session, and supports quick-assign on plain cards.
+test("task sidebar 机器人 tab shows persistent holder Bot, reverse held tasks, and quick-assign on plain cards", async ({}, info) => {
+  studio = await launchStudio();
+  const { page } = studio;
+  const ws = await project(studio, "侧栏项目");
+  const uiBot = await studio.api<StudioBot>("POST", "/api/bots", { name: "UI 助手", purpose: "负责任务侧栏与窄屏响应式修复", memory: "", profileId: "codex-mock", workspaceId: ws.id, enabled: true });
+  await studio.api("PUT", `/api/bots/${uiBot.id}/project-notes/${ws.id}`, { text: "## 侧栏规范\n- 390px 下不得出现横向滚动。", expected: null });
+  const { task: firstCard, session: firstSession } = await studio.api<{ task: Task; session: Session }>("POST", "/api/tasks", {
+    title: "修复窄屏任务侧栏", workspaceId: ws.id, executorBotId: uiBot.id, firstSession: { profileId: "codex-mock", text: "开始排查侧栏宽度" },
+  });
+  await expect.poll(async () => (await studio!.api<{ sessions: Session[] }>("GET", "/api/state")).sessions.find((s) => s.id === firstSession.id)?.status).toMatch(/idle|completed/);
+  const { task: secondCard, session: secondSession } = await studio.api<{ task: Task; session: Session }>("POST", "/api/tasks", {
+    title: "统一顶部持卡徽标", workspaceId: ws.id, executorBotId: uiBot.id, firstSession: { profileId: "codex-mock", text: "统一顶部持卡徽标" },
+  });
+  await expect.poll(async () => (await studio!.api<{ sessions: Session[] }>("GET", "/api/state")).sessions.find((s) => s.id === secondSession.id)?.status).toMatch(/idle|completed/);
+  const { task: plainCard } = await studio.api<{ task: Task }>("POST", "/api/tasks", {
+    title: "普通未指派任务", workspaceId: ws.id,
+  });
+
+  await page.getByTestId("task-card").filter({ hasText: firstCard.title }).click();
+  const expand = page.getByTestId("sidebar-expand");
+  if (await expand.isVisible()) await expand.click();
+  await expect(page.getByTestId("sidebar-lead")).toContainText("机器人");
+  await page.getByTestId("sidebar-lead").click();
+
+  const panel = page.getByTestId("task-bot-panel");
+  await expect(panel).toContainText(uiBot.name);
+  await expect(panel).toContainText("持续持卡 · 执行者");
+  await expect(panel).toContainText("侧栏项目");
+  // Already viewing the active execution session: no redundant return strip.
+  await expect(page.getByTestId("task-bot-return")).toHaveCount(0);
+  const held = page.getByTestId("task-bot-held-tasks");
+  await expect(held).toContainText(`${uiBot.name} 持有的任务`);
+  await expect(held).toContainText(firstCard.title);
+  await expect(held).toContainText(secondCard.title);
+  await capture(studio, info, "task-bot-sidebar-worker");
+  await held.scrollIntoViewIfNeeded();
+  await capture(studio, info, "task-bot-sidebar-held-list");
+
+  // Jump straight to the other card held by the same Bot.
+  await held.getByRole("button", { name: new RegExp(secondCard.title) }).click();
+  await expect(page.getByTestId("task-title")).toContainText(secondCard.title);
+
+  // Open plain card without a holder Bot -> quick-assign UI 助手 from the sidebar.
+  await page.getByRole("button", { name: "看板" }).click();
+  await page.getByTestId("task-card").filter({ hasText: plainCard.title }).click();
+  if (await expand.isVisible()) await expand.click();
+  await page.getByTestId("sidebar-lead").click();
+  await expect(panel).toContainText("暂未指派持卡机器人");
+  await capture(studio, info, "task-bot-sidebar-unassigned");
+  await panel.getByRole("button", { name: new RegExp(uiBot.name) }).click();
+  await expect(panel).toContainText("持续持卡 · 执行者", { timeout: 15_000 });
+});
