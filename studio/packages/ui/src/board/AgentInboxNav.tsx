@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent } from "react";
 import type { Session, SessionStatus, Task, Topic, Workspace } from "@amo-studio/protocol";
 import { SESSION_LOOK, needsPerson } from "../lib/status.js";
 import { readStored, writeStored } from "../lib/stored.js";
@@ -44,6 +44,8 @@ export interface ActiveSessionNavProps {
   currentSessionId?: string;
   currentTaskId?: string;
   onOpen(session: Session): void;
+  /** Compact icon + popover button for the 48px collapsed rail (2026-12-16). */
+  rail?: boolean;
 }
 
 interface InboxEntry {
@@ -72,9 +74,13 @@ const isUrgent = (status: SessionStatus) => needsPerson(status) || status === "e
  * - Autonomously running sessions collapse into a quiet "运行中" group so parallel agents do not add noise.
  * - Hidden completely when there are no active or attention-needing sessions.
  */
-export function AgentInboxNav({ sessions, tasks, workspaces, topics, currentSessionId, currentTaskId, onOpen }: ActiveSessionNavProps) {
+export function AgentInboxNav({ sessions, tasks, workspaces, topics, currentSessionId, currentTaskId, onOpen, rail = false }: ActiveSessionNavProps) {
   const enabled = useRunningGroupPref();
   const [runningFolded, setRunningFolded] = useState(() => readStored(FOLD_KEY) !== "0");
+  const popoverId = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
   if (!enabled) return null;
 
   const taskById = new Map(tasks.map((t) => [t.id, t]));
@@ -120,7 +126,7 @@ export function AgentInboxNav({ sessions, tasks, workspaces, topics, currentSess
     });
   };
 
-  const renderEntry = ({ session, title, subtitle }: InboxEntry) => {
+  const renderEntry = ({ session, title, subtitle }: InboxEntry, onPicked?: () => void) => {
     const look = SESSION_LOOK[session.status];
     const active = currentSessionId ? currentSessionId === session.id : !!(currentTaskId && session.taskId === currentTaskId);
     return (
@@ -132,7 +138,10 @@ export function AgentInboxNav({ sessions, tasks, workspaces, topics, currentSess
         data-status={session.status}
         aria-current={active || undefined}
         title={`${title}${subtitle ? ` · ${subtitle}` : ""}（${look.label}）`}
-        onClick={() => onOpen(session)}
+        onClick={() => {
+          onPicked?.();
+          onOpen(session);
+        }}
       >
         <span
           className={session.status === "running" ? "nav-agent-dot running" : "nav-agent-dot"}
@@ -148,6 +157,75 @@ export function AgentInboxNav({ sessions, tasks, workspaces, topics, currentSess
     );
   };
 
+  if (rail) {
+    const total = inbox.length + running.length;
+    const summary = [inbox.length > 0 ? `收件箱（${inbox.length}）` : "", running.length > 0 ? `运行中（${running.length}）` : ""].filter(Boolean).join(" · ");
+    const closeOnBlur = (event: FocusEvent) => {
+      if (event.relatedTarget !== trigger.current && !panel.current?.contains(event.relatedTarget)) panel.current?.hidePopover();
+    };
+    const closePopover = () => panel.current?.hidePopover();
+    return (
+      <>
+        <button
+          ref={trigger}
+          type="button"
+          className="nav-rail-btn"
+          data-testid="nav-rail-agent-triage"
+          popoverTarget={popoverId}
+          aria-label={summary}
+          aria-expanded={open}
+          aria-controls={popoverId}
+          title={summary}
+          onBlur={closeOnBlur}
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M2.5 10h3l2.2-5 3.6 10 2.2-5h4" />
+          </svg>
+          <span className={inbox.length > 0 ? "nav-rail-pip attention" : "nav-rail-pip running"} data-testid="nav-rail-agent-pip">
+            {total > 99 ? "99+" : total}
+          </span>
+        </button>
+        <div
+          id={popoverId}
+          ref={panel}
+          className="wb-shortcuts beside nav-agent-popover"
+          popover="auto"
+          role="region"
+          aria-label="会话收件箱与运行中"
+          data-testid="nav-agent-popover"
+          onBlur={closeOnBlur}
+          onToggle={(e) => setOpen(e.newState === "open")}
+        >
+          {inbox.length > 0 && (
+            <div className="nav-agent-block" data-testid="nav-agent-inbox">
+              <div className="nav-head">
+                <span className="nav-fold nav-agent-label">
+                  <span>收件箱</span>
+                  <span className="nav-agent-badge attention">{inbox.length}</span>
+                </span>
+                <span className="nav-rule" />
+              </div>
+              <div className="nav-agent-list">{inbox.map((entry) => renderEntry(entry, closePopover))}</div>
+            </div>
+          )}
+          {running.length > 0 && (
+            <div className="nav-agent-block" data-testid="nav-agent-running">
+              <div className="nav-head">
+                <span className="nav-fold nav-agent-label">
+                  <span className="nav-agent-dot running" aria-hidden="true" />
+                  <span>运行中</span>
+                  <span className="nav-total">{running.length}</span>
+                </span>
+                <span className="nav-rule" />
+              </div>
+              <div className="nav-agent-list">{running.map((entry) => renderEntry(entry, closePopover))}</div>
+            </div>
+          )}
+        </div>
+      </>
+    );
+  }
+
   return (
     <section className="nav-section-box nav-agent-triage" aria-label="会话收件箱与运行中" data-testid="nav-agent-triage">
       {inbox.length > 0 && (
@@ -159,7 +237,7 @@ export function AgentInboxNav({ sessions, tasks, workspaces, topics, currentSess
             </span>
             <span className="nav-rule" />
           </div>
-          <div className="nav-agent-list">{inbox.map(renderEntry)}</div>
+          <div className="nav-agent-list">{inbox.map((entry) => renderEntry(entry))}</div>
         </div>
       )}
       {running.length > 0 && (
@@ -179,7 +257,7 @@ export function AgentInboxNav({ sessions, tasks, workspaces, topics, currentSess
             </button>
             <span className="nav-rule" />
           </div>
-          {!runningFolded && <div className="nav-agent-list">{running.map(renderEntry)}</div>}
+          {!runningFolded && <div className="nav-agent-list">{running.map((entry) => renderEntry(entry))}</div>}
         </div>
       )}
     </section>

@@ -167,9 +167,10 @@
 .bot-model-trigger > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot-model-trigger > small { color: var(--text-dim); }
 .bot-model-trigger > svg { margin-left: auto; flex: none; }
-.bot-model-drawer { margin: 0; padding: 0; min-width: 0; border: 1px solid var(--border); border-radius: var(--r-btn); background: var(--panel-raised); }
+.bot-model-drawer { margin: 0; padding: 0; min-width: 0; border: 1px solid var(--border); border-radius: var(--r-btn); background: var(--panel-raised); overflow: hidden; }
 .bot-model-drawer .model-drawer { border: 0; border-radius: inherit; font-weight: 400; }
-.bot-model-drawer > .link-btn, .bot-model-drawer > small { margin: 0 12px 10px; }
+.bot-model-drawer > .link-btn { display: block; width: 100%; margin: 0; padding: 7px 12px; border-top: 1px solid var(--border); background: var(--panel); text-align: left; }
+.bot-model-drawer > small { display: block; margin: 8px 12px; }
 .bot-effort-field { display: flex; align-items: center; gap: 12px; }
 .bot-effort-field > span { font-size: 12px; font-weight: 600; color: var(--text-dim); }
 .bot-effort-field .effort-trigger { width: 104px; flex-basis: 104px; border: 1px solid var(--border); background: var(--panel-raised); }

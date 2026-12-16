@@ -437,7 +437,21 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
     setRailPicker((cur) => cur?.kind === kind ? null : { kind, x: r.right + 8, y: r.top });
   };
 
-  if (collapsed)
+  if (collapsed) {
+    const projectIds = new Set(projects.map((w) => w.id));
+    const topicIds = new Set(liveTopics.map((t) => t.id));
+    const projectTasks = liveTasks.filter((t) => projectIds.has(t.workspaceId));
+    const topicTasks = liveTasks.filter((t) => t.topicId && topicIds.has(t.topicId));
+    const projectDoing = projectTasks.some((t) => t.column === "doing");
+    const projectReview = projectTasks.some((t) => t.column === "review");
+    const topicDoing = topicTasks.some((t) => t.column === "doing");
+    const topicReview = topicTasks.some((t) => t.column === "review");
+    const statusHint = (doing: boolean, review: boolean) => [doing ? "有进行中任务" : "", review ? "有待审阅任务" : ""].filter(Boolean).join("、");
+    const projectBaseTitle = scope.kind === "workspace" ? `当前项目：${projects.find((w) => w.id === scope.id)?.name ?? "项目"}（点击切换）` : `项目（${projects.length}）`;
+    const topicBaseTitle = scope.kind === "topic" ? `当前专题：${liveTopics.find((t) => t.id === scope.id)?.title ?? "专题"}（点击切换）` : `专题（${liveTopics.length}）`;
+    const projectTitle = [projectBaseTitle, statusHint(projectDoing, projectReview)].filter(Boolean).join(" · ");
+    const topicTitle = [topicBaseTitle, statusHint(topicDoing, topicReview)].filter(Boolean).join(" · ");
+
     return (
       <>
       <nav className="scope-nav collapsed" aria-label="范围">
@@ -455,6 +469,18 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
           {liveTasks.length > 0 && <span className="nav-rail-pip">{liveTasks.length > 99 ? "99+" : liveTasks.length}</span>}
         </button>
         {railShortcuts}
+        {activeSession && (
+          <AgentInboxNav
+            sessions={sessions}
+            tasks={tasks}
+            workspaces={workspaces}
+            topics={topics}
+            currentTaskId={activeSession.taskId}
+            currentSessionId={activeSession.sessionId}
+            onOpen={activeSession.onOpen}
+            rail
+          />
+        )}
         {bots && <button type="button" className="nav-rail-btn" aria-label="打开 Bots 工作台" aria-current={bots.current} title="打开 Bots 工作台" onClick={() => bots.open()}><IconAgent /></button>}
         <div className="nav-rail-sep" aria-hidden="true" />
         <button
@@ -465,11 +491,17 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
           aria-haspopup="menu"
           aria-expanded={railPicker?.kind === "project"}
           aria-current={scope.kind === "workspace" && !teamBoard?.open && !panorama?.current && !bots?.current}
-          title={scope.kind === "workspace" ? `当前项目：${projects.find((w) => w.id === scope.id)?.name ?? "项目"}（点击切换）` : `项目（${projects.length}）`}
+          title={projectTitle}
           onClick={(e) => openRailPicker("project", e.currentTarget)}
         >
           <NavKindIcon kind="project" />
-          {waiting.project.size > 0 && <span className="nav-rail-dot attention" aria-hidden="true" />}
+          {(projectDoing || projectReview || waiting.project.size > 0) && (
+            <span className="nav-rail-dots" aria-hidden="true">
+              {projectDoing && <span className="nav-task-dot" data-status="doing" />}
+              {projectReview && <span className="nav-task-dot" data-status="review" />}
+              {!projectReview && waiting.project.size > 0 && <span className="nav-task-dot" data-status="attention" />}
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -479,11 +511,17 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
           aria-haspopup="menu"
           aria-expanded={railPicker?.kind === "topic"}
           aria-current={scope.kind === "topic" && !teamBoard?.open && !panorama?.current && !bots?.current}
-          title={scope.kind === "topic" ? `当前专题：${liveTopics.find((t) => t.id === scope.id)?.title ?? "专题"}（点击切换）` : `专题（${liveTopics.length}）`}
+          title={topicTitle}
           onClick={(e) => openRailPicker("topic", e.currentTarget)}
         >
           <NavKindIcon kind="topic" />
-          {waiting.topic.size > 0 && <span className="nav-rail-dot attention" aria-hidden="true" />}
+          {(topicDoing || topicReview || waiting.topic.size > 0) && (
+            <span className="nav-rail-dots" aria-hidden="true">
+              {topicDoing && <span className="nav-task-dot" data-status="doing" />}
+              {topicReview && <span className="nav-task-dot" data-status="review" />}
+              {!topicReview && waiting.topic.size > 0 && <span className="nav-task-dot" data-status="attention" />}
+            </span>
+          )}
         </button>
         {bots && <BotsNav rail link={link} live={live} profiles={profiles} workspaces={workspaces} tasks={tasks} sessions={sessions} nav={bots} />}
         <span className="spacer" />
@@ -508,24 +546,44 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
       {railPicker && (
         <ContextMenu at={{ x: railPicker.x, y: railPicker.y }} label={railPicker.kind === "project" ? "切换项目" : "切换专题"} onClose={() => setRailPicker(null)} testId="nav-rail-menu">
           {railPicker.kind === "project" ? (
-            lists.project.length ? lists.project.map((w) => (
-              <button key={w.id} type="button" role="menuitemradio" aria-checked={scope.kind === "workspace" && scope.id === w.id}
-                onClick={() => { setRailPicker(null); onScope({ kind: "workspace", id: w.id }); }}>
-                {w.name}
-              </button>
-            )) : <span className="menu-note">还没有项目</span>
+            lists.project.length ? lists.project.map((w) => {
+              const scoped = liveTasks.filter((t) => t.workspaceId === w.id);
+              const doing = scoped.some((t) => t.column === "doing");
+              const review = scoped.some((t) => t.column === "review");
+              return (
+                <button key={w.id} type="button" role="menuitemradio" className="nav-rail-pick-item" aria-checked={scope.kind === "workspace" && scope.id === w.id}
+                  onClick={() => { setRailPicker(null); onScope({ kind: "workspace", id: w.id }); }}>
+                  <span className="nav-entry-name">
+                    <span className="name">{w.name}</span>
+                    {doing && <span className="nav-task-dot" data-status="doing" role="img" aria-label="有进行中的任务" title="有进行中的任务" />}
+                    {review && <span className="nav-task-dot" data-status="review" role="img" aria-label="有待审阅的任务" title="有待审阅的任务" />}
+                  </span>
+                </button>
+              );
+            }) : <span className="menu-note">还没有项目</span>
           ) : (
-            lists.topic.length ? lists.topic.map((t) => (
-              <button key={t.id} type="button" role="menuitemradio" aria-checked={scope.kind === "topic" && scope.id === t.id}
-                onClick={() => { setRailPicker(null); onScope({ kind: "topic", id: t.id }); }}>
-                {t.title}
-              </button>
-            )) : <span className="menu-note">还没有专题</span>
+            lists.topic.length ? lists.topic.map((t) => {
+              const scoped = liveTasks.filter((x) => x.topicId === t.id);
+              const doing = scoped.some((x) => x.column === "doing");
+              const review = scoped.some((x) => x.column === "review");
+              return (
+                <button key={t.id} type="button" role="menuitemradio" className="nav-rail-pick-item" aria-checked={scope.kind === "topic" && scope.id === t.id}
+                  onClick={() => { setRailPicker(null); onScope({ kind: "topic", id: t.id }); }}>
+                  <span className="nav-entry-name">
+                    <span className="name">{t.title}</span>
+                    {doing && <span className="nav-task-dot" data-status="doing" role="img" aria-label="有进行中的任务" title="有进行中的任务" />}
+                    {review && <span className="nav-task-dot" data-status="review" role="img" aria-label="有待审阅的任务" title="有待审阅的任务" />}
+                  </span>
+                  {asking[t.id] ? <span className="nav-asking" data-testid="nav-asking">? {asking[t.id]}</span> : null}
+                </button>
+              );
+            }) : <span className="menu-note">还没有专题</span>
           )}
         </ContextMenu>
       )}
       </>
     );
+  }
 
   return (
     <>

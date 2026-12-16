@@ -1550,7 +1550,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
         const heading = `${request.botName} · ${request.status === "failed" ? "请求失败" : request.status === "stopped" ? "已停止" : "回信"}`;
         const more = preview === result || peer ? "" : `\n全文见 task_read_reply({itemId:"${itemId}"})。`;
         await this.f.sessions.inbox.put(sourceId, `【Bot 回信】${payload}${more}\n请结合用户要求核对反馈并继续答复。`, undefined, itemId,
-          { purpose: "notification", ...(peer ? { afterTurn: true } : {}), botLetter: { kind: "reply", heading, text: result, ...(peer ? { peerRequestId: request.id } : {}) } });
+          { purpose: peer ? "notification" : "work", ...(peer ? { afterTurn: true } : {}), botLetter: { kind: "reply", heading, text: result, ...(peer ? { peerRequestId: request.id } : {}) } });
       }
       if (!peer && request.status === "completed" && request.sessionId && this.store.getItem(itemId)?.sessionId === sourceId) {
         // Recovery can deliver an old reply after a new conversation has already finished.
@@ -1563,6 +1563,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
         }
       }
       this.store.db.prepare("UPDATE studio_bot_requests SET data = json_set(data, '$.reported', json('true')) WHERE id = ?").run(request.id);
+      if (source?.taskId) this.f.tasks.onBotReplySettled(source.taskId);
     }).catch((err: unknown) => this.log(`Bot reply delivery failed: ${String(err)}`));
   }
 }

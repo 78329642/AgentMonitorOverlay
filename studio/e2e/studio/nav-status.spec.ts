@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Task, TaskColumn, Topic, Workspace } from "@amo-studio/protocol";
+import type { Session, Task, TaskColumn, Topic, Workspace } from "@amo-studio/protocol";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
 let studio: Studio | undefined;
@@ -98,4 +98,72 @@ test("scope dots follow live task columns, sit beside names and update without a
   // 全部任务 stays plain even while another project still has a review task.
   await expect(rows(1)[0]!.locator(".nav-task-dot")).toHaveAttribute("data-status", "review");
   await expect(page.getByTestId("scope-all").locator(".nav-task-dot")).toHaveCount(0);
+});
+
+test("collapsed rail shows running/inbox triage and project/topic doing & review dots", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  const wsA = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("AmoStudio") });
+  const wsB = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("AudioStudio") });
+  const topicA = await studio.api<Topic>("POST", "/api/topics", { title: "Merge服务" });
+  const topicB = await studio.api<Topic>("POST", "/api/topics", { title: "空闲专题" });
+
+  // Running session in wsA + review task in wsB & topicA.
+  const { task: runningTask, session: runningSession } = await studio.api<{ task: Task; session: Session }>("POST", "/api/tasks", {
+    title: "进行中的任务",
+    workspaceId: wsA.id,
+    firstSession: { profileId: "codex-mock", text: "[[slow]]" },
+  });
+  await studio.api("PATCH", `/api/tasks/${runningTask.id}`, { column: "doing" });
+  const { task: reviewTask } = await studio.api<{ task: Task }>("POST", "/api/tasks", {
+    title: "待审阅的任务",
+    workspaceId: wsB.id,
+    topicId: topicA.id,
+  });
+  await studio.api("PATCH", `/api/tasks/${reviewTask.id}`, { column: "review" });
+
+  await page.getByTestId("nav-collapse").click();
+  await expect(page.locator("nav.scope-nav.collapsed")).toBeVisible();
+
+  // Running/inbox triage button appears in collapsed rail with count pip.
+  const triageBtn = page.getByTestId("nav-rail-agent-triage");
+  await expect(triageBtn).toBeVisible();
+  await expect(page.getByTestId("nav-rail-agent-pip")).toHaveText("1");
+
+  // Project rail icon has both doing and review dots; topic rail icon has review dot.
+  const projectsBtn = page.getByTestId("nav-rail-projects");
+  const topicsBtn = page.getByTestId("nav-rail-topics");
+  await expect(projectsBtn.locator('.nav-task-dot[data-status="doing"]')).toBeVisible();
+  await expect(projectsBtn.locator('.nav-task-dot[data-status="review"]')).toBeVisible();
+  await expect(topicsBtn.locator('.nav-task-dot[data-status="doing"]')).toHaveCount(0);
+  await expect(topicsBtn.locator('.nav-task-dot[data-status="review"]')).toBeVisible();
+
+  // Open running/inbox popover and verify dark/light screenshots.
+  await triageBtn.click();
+  const popover = page.getByTestId("nav-agent-popover");
+  await expect(popover).toBeVisible();
+  await expect(popover.getByTestId(`nav-agent-${runningSession.id}`)).toContainText("进行中的任务");
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await screenshot(studio.app, "studio", "nav-rail-triage-dark", page);
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+  await screenshot(studio.app, "studio", "nav-rail-triage-light", page);
+
+  // Clicking the running entry opens the task and closes the popover.
+  await popover.getByTestId(`nav-agent-${runningSession.id}`).click();
+  await expect(page.getByTestId("task-title")).toContainText("进行中的任务");
+  await expect(popover).toBeHidden();
+
+  // Opening project picker shows doing/review dots beside each project name.
+  await projectsBtn.click();
+  const menu = page.getByTestId("nav-rail-menu");
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitemradio", { name: /AmoStudio/ }).locator('.nav-task-dot[data-status="doing"]')).toBeVisible();
+  await expect(menu.getByRole("menuitemradio", { name: /AudioStudio/ }).locator('.nav-task-dot[data-status="review"]')).toBeVisible();
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await screenshot(studio.app, "studio", "nav-rail-projects-dark", page);
+
+  // Opening topic picker shows review dot on Merge服务 and none on 空闲专题.
+  await topicsBtn.click();
+  await expect(menu.getByRole("menuitemradio", { name: /Merge服务/ }).locator('.nav-task-dot[data-status="review"]')).toBeVisible();
+  await expect(menu.getByRole("menuitemradio", { name: /空闲专题/ }).locator(".nav-task-dot")).toHaveCount(0);
 });

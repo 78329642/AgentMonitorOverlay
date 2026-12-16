@@ -9,7 +9,9 @@ import { firstSession, project, resultIn, submitMessage } from "../support/bot-l
 let studio: Studio | undefined;
 async function pickMockModel(form: Locator) {
   await form.getByRole("button", { name: /^选择模型/ }).click();
-  await form.getByTestId("model-drawer").getByRole("group", { name: "Mock 模型", exact: true }).getByRole("button", { name: "Mock Model", exact: true }).click();
+  const drawer = form.getByTestId("model-drawer");
+  await drawer.getByRole("tab", { name: "Mock 模型" }).click();
+  await drawer.getByRole("group", { name: "Mock 模型", exact: true }).getByRole("button", { name: "Mock Model", exact: true }).click();
 }
 test.afterEach(async () => { await studio?.close(); studio = undefined; });
 
@@ -581,6 +583,7 @@ test("Bot settings explain a fixed effort and let the user choose another model"
   await expect(settings.getByTestId("effort-label").evaluate(el => el.scrollWidth <= el.clientWidth)).resolves.toBe(true);
   await picker.screenshot({ path: "screenshots/studio/bot-fixed-effort.png" });
   await picker.getByRole("button", { name: "切换模型或渠道" }).click();
+  await settings.getByTestId("model-drawer").getByRole("tab", { name: "Mock 模型" }).click();
   await settings.getByTestId("model-drawer").getByRole("button", { name: "Mock Model", exact: true }).click();
   await settings.getByTestId("effort").click();
   await expect(picker.getByRole("slider")).toBeEnabled();
@@ -647,7 +650,7 @@ test("creates a Bot from settings and routes a task mention to its own main chat
   await modelTrigger.click();
   const drawer = settings.getByTestId("model-drawer");
   await expect(drawer.getByRole("group", { name: "Mock 模型", exact: true }).getByRole("button", { name: "Mock Model", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(drawer.getByRole("group", { name: "Mock DSH", exact: true })).toBeVisible();
+  await expect(drawer.getByRole("tab", { name: "Mock DSH" })).toBeVisible();
   await expect(drawer.getByText("正在读取…")).toHaveCount(0);
   await screenshot(app, "studio", "bot-model-picker", page);
   await modelTrigger.press("Escape");
@@ -657,6 +660,7 @@ test("creates a Bot from settings and routes a task mention to its own main chat
   await expect(settings.getByText("同渠道主聊天下一轮生效", { exact: true })).toBeVisible();
   await permissions.getByRole("button", { name: /^工作区可写/ }).click();
   await modelTrigger.click();
+  await drawer.getByRole("tab", { name: "Mock Claude" }).click();
   await drawer.getByRole("group", { name: "Mock Claude", exact: true }).getByRole("button", { name: "mock-claude-b", exact: true }).click();
   await expect(permissions.getByRole("button", { name: /^只做计划/ })).toHaveAttribute("aria-pressed", "true");
   await pickMockModel(settings);

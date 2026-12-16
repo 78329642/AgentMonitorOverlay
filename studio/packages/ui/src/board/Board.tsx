@@ -15,7 +15,7 @@ import { useChoicesFor } from "../lib/choices.js";
 import { taskModelSessions } from "../lib/task-models.js";
 import { TaskModels } from "../lib/TaskModels.js";
 import { Mark } from "../chat/pickers.js";
-import { boardCardSessions, boardSessionCapsules, boardStatusSummary } from "./cardSessions.js";
+import { boardCardSessions, boardProgressLook, boardSessionCapsules, boardStatusSummary } from "./cardSessions.js";
 import { showError } from "../lib/toast.js";
 import { useStoredIds } from "../lib/storedIds.js";
 import { usePrerequisites, waitingTitles, WAITING_HINT } from "../task/prerequisites.js";
@@ -416,7 +416,8 @@ function TaskCard({
 }) {
   const status = taskStatus(sessions);
   const unseen = useReviewUnseen(task);
-  const look = status ? SESSION_LOOK[status] : null;
+  const progress = boardProgressLook(task.column, status);
+  const look = progress ?? (status ? SESSION_LOOK[status] : null);
   // 值守 (2026-10-31): items on that open sessions in this task.
   const duty = dutyOfTask(useDuty(), task.id);
   const copy: CopyStatus | null = copyStatus(task);
@@ -509,7 +510,7 @@ function TaskCard({
             <span className={`lead-headline-text tone-${leadSummary.headline.tone}`}>{leadSummary.headline.text}</span>
             {leadSummary.headline.pulse && <TaskRunner sessions={sessions} />}
           </>
-        ) : isMulti && multiSummary ? (
+        ) : isMulti && multiSummary && !(progress && multiSummary.quietLabel) ? (
           multiSummary.quietLabel ? (
             <>
               <span className="dot" style={{ background: "var(--muted-dot)" }} />

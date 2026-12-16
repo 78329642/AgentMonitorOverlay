@@ -372,4 +372,31 @@ describe("进行中 ⇄ 待审阅", () => {
     await pause(250);
     expect(column(task)).toBe("done");
   });
+
+  it("stays 进行中 while waiting for a Bot reply and moves back from 待审阅 when the reply arrives", async () => {
+    const bot = service.bots.save({ name: "联调助手", purpose: "协助联调", memory: "", workspaceId: alpha.id, profileId: "p-ds", enabled: true });
+    const task = store.createTask({ title: "联调服务器", workspaceId: alpha.id, column: "doing" });
+    const s = await service.tasks.addSession(task.id, { profileId: "p-ds" });
+
+    // Mention a Bot and dispatch bot_ask; the task session finishes its own turn while the Bot is still working.
+    await service.bots.mentionMany({ id: "m-stay-doing", sourceSessionId: s.id, text: "问一下联调助手", recipients: [{ botId: bot.id, destination: "home" }] });
+    await until(() => status(s.id) === "idle" || status(s.id) === "completed");
+    const req = await service.bots.ask(s.id, "m-stay-doing", "[[slow]] 检查服务器配置");
+    await until(() => status(req.sessionId!) === "running");
+
+    // Even after reviewSettleMs passes with the task session idle, waiting on the Bot reply keeps the task in 进行中.
+    await pause(250);
+    expect(column(task)).toBe("doing");
+
+    // Even if the task was already in 待审阅, receiving the Bot reply moves it back to 进行中 while processing.
+    service.tasks.updateTask(task.id, { column: "review" });
+    expect(column(task)).toBe("review");
+
+    await service.sessions.interrupt(req.sessionId!);
+    await until(() => status(s.id) === "running");
+    expect(column(task)).toBe("doing");
+
+    await service.sessions.interrupt(s.id);
+    await until(() => column(task) === "review");
+  });
 });

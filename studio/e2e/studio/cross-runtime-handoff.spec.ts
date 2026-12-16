@@ -33,11 +33,16 @@ test("in-place cross-runtime handoff: lazy switch, quiet divider, hidden prelude
   const sessionId = beforeState.sessions[0]!.id;
 
   // 2. Switch to Mock Claude in place via the bottom model tray — lazy handoff, no new session.
+  // Clicking another channel or its model only previews/stages; explicit confirmation triggers the handoff.
   await page.getByTestId("switch-model").click();
+  await screenshot(app, "handoff", "model-tray-current", page);
   const handoffBox = page.getByTestId("cross-runtime-handoff");
   await expect(handoffBox).toBeVisible();
-  await handoffBox.getByRole("button", { name: "Mock Claude" }).click();
-  await page.getByTestId("cross-runtime-models").getByRole("button", { name: "mock-claude", exact: true }).click();
+  await handoffBox.getByRole("button", { name: /Mock Claude/ }).click();
+  await page.getByTestId("cross-runtime-models").getByTestId("switch-model-mock-claude").click();
+  await expect(page.getByTestId("pending-handoff-badge")).toHaveCount(0);
+  await screenshot(app, "handoff", "model-tray-cross-preview", page);
+  await page.getByTestId("switch-profile-confirm").click();
 
   await expect(page.getByTestId("pending-handoff-badge")).toBeVisible();
   await expect(page.getByTestId("options-note")).toContainText("发送下一条消息时自动交接上下文");

@@ -108,6 +108,16 @@ export function isBotTask(store: Store, taskId: Id | null): boolean {
   return !!taskId && !!store.db.prepare("SELECT id FROM studio_bots WHERE task_id = ?").get(taskId);
 }
 
+/** Whether any live session of this task is still waiting for a Bot request to report back (2026-12-16). */
+export function hasPendingBotReply(store: Store, taskId: Id): boolean {
+  return !!store.db.prepare(`SELECT 1 FROM studio_bot_requests r
+    JOIN sessions s ON s.id = r.source_session_id
+    WHERE s.task_id = ? AND s.archived_at IS NULL
+      AND json_extract(r.data, '$.reportToSource') = 1
+      AND json_extract(r.data, '$.reported') IS NULL
+    LIMIT 1`).get(taskId);
+}
+
 /** New chats inherit the owner's grant. A read-only review can narrow that grant for its own session. */
 export function newChatOptions(store: Store, taskId: Id | null, profileId: Id, runtime: string, options: SessionOptions = {}): SessionOptions {
   if (!taskId) return options;

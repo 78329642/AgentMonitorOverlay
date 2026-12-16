@@ -21,6 +21,7 @@
       --red: #c03030; --red-bg: #fce8e8; --primary: #215d49;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.55 'Segoe UI','Microsoft YaHei',sans-serif; }
     button, input, select, textarea { font: inherit; color: inherit; }
     button { cursor: pointer; }
@@ -333,28 +334,276 @@
     .ps-hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
     .ps-add-btn { font-size: 13px; padding: 5px 10px; border: 1px dashed var(--border); border-radius: 6px; background: transparent; color: var(--muted); }
     .ps-add-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); }
+    /* ── Screen 8: Persistent task and current Bot holder ── */
+    #screen-8 { max-width: 1220px; }
+    .tp-task-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: 4px 0 18px; }
+    .tp-kicker { color: var(--muted); font-size: 12px; }
+    .tp-task-title { margin: 3px 0 7px; font-size: 24px; line-height: 1.3; letter-spacing: -.02em; }
+    .tp-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 12px; color: var(--muted); font-size: 12px; }
+    .tp-head-state { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex: none; }
+    .tp-layout { display: grid; grid-template-columns: minmax(0, 1fr) 285px; gap: 16px; align-items: start; }
+    .tp-main, .tp-aside { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .tp-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .tp-holder { padding: 15px 16px; border-color: color-mix(in srgb, var(--accent) 46%, var(--border)); }
+    .tp-holder-top { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .tp-holder-copy { flex: 1; min-width: 0; }
+    .tp-overline { color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+    .tp-holder-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 16px; font-weight: 650; }
+    .tp-holder-model { color: var(--muted); font-size: 12px; font-weight: 400; }
+    .tp-holder-description { margin-top: 3px; color: var(--muted); font-size: 12px; }
+    .tp-holder-state { flex: none; }
+    .tp-holder-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: 13px 0 0 47px; }
+    .tp-model-editor { display: flex; align-items: center; gap: 8px; margin: 11px 0 0 47px; padding: 9px 10px; border-radius: 7px; background: var(--raised); }
+    .tp-model-editor select { min-width: 0; flex: 1; padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); }
+    .tp-pending-switch { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 11px 0 0 47px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--amber) 55%, var(--border)); border-radius: 7px; background: var(--amber-bg); color: var(--amber); font-size: 12px; }
+    .tp-pending-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+    .tp-relation { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 13px; padding-top: 11px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+    .tp-relation strong { color: var(--text); font-weight: 600; }
+    .tp-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+    .tp-card-title { font-size: 13px; font-weight: 650; }
+    .tp-view-switch { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 7px; background: var(--raised); }
+    .tp-view-switch button { padding: 4px 9px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 12px; }
+    .tp-view-switch button[aria-pressed=true] { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px #0002; }
+    .tp-dynamic { padding: 4px 14px 12px; }
+    .tp-event { display: grid; grid-template-columns: 24px minmax(0,1fr) auto; gap: 9px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+    .tp-event:last-child { border-bottom: 0; }
+    .tp-event-copy { min-width: 0; }
+    .tp-event-title { font-size: 13px; font-weight: 550; }
+    .tp-event-detail { margin-top: 3px; color: var(--muted); font-size: 12px; }
+    .tp-event-time { color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .tp-delivery { padding: 14px; }
+    .tp-delivery-summary { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .tp-delivery-files { display: flex; flex-direction: column; gap: 7px; padding-top: 11px; }
+    .tp-file { display: flex; align-items: center; gap: 8px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--raised); font-size: 12px; }
+    .tp-file small { margin-left: auto; color: var(--muted); white-space: nowrap; }
+    .tp-compose { padding: 13px; }
+    .tp-compose-modes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+    .tp-compose-mode { padding: 5px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); color: var(--muted); font-size: 12px; }
+    .tp-compose-mode[aria-pressed=true] { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); }
+    .tp-compose textarea { width: 100%; min-height: 74px; resize: vertical; padding: 9px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--raised); color: var(--text); font: inherit; font-size: 13px; }
+    .tp-compose textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    .tp-compose-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+    .tp-compose-result { min-height: 18px; margin-top: 7px; color: var(--green); font-size: 12px; }
+    .tp-side-section { padding: 13px 14px; }
+    .tp-side-section h3 { margin-bottom: 8px; font-size: 13px; }
+    .tp-side-section p { color: var(--muted); font-size: 12px; }
+    .tp-fact-list { display: flex; flex-direction: column; gap: 9px; margin-top: 11px; }
+    .tp-fact { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; font-size: 12px; }
+    .tp-fact span:first-child { color: var(--muted); }
+    .tp-fact strong { text-align: right; font-weight: 550; }
+    .tp-checks { display: flex; flex-direction: column; gap: 9px; margin-top: 9px; font-size: 12px; }
+    .tp-check { display: flex; align-items: flex-start; gap: 7px; }
+    .tp-check.done { color: var(--muted); text-decoration: line-through; }
+    .tp-modal { width: min(480px, calc(100vw - 28px)); padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: 0 18px 60px #0008; }
+    .tp-modal::backdrop { background: #05080dbb; backdrop-filter: blur(2px); }
+    .tp-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 15px 17px; border-bottom: 1px solid var(--border); }
+    .tp-modal-head h2 { font-size: 16px; }
+    .tp-modal-body { display: flex; flex-direction: column; gap: 7px; padding: 12px; }
+    .tp-candidate { display: flex; align-items: center; gap: 9px; width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); text-align: left; }
+    .tp-candidate[aria-pressed=true] { border-color: var(--accent); background: var(--accent-bg); }
+    .tp-candidate-copy { flex: 1; min-width: 0; }
+    .tp-candidate-copy small { display: block; color: var(--muted); font-size: 11px; }
+    .tp-modal-foot { display: flex; justify-content: flex-end; gap: 7px; padding: 12px 15px; border-top: 1px solid var(--border); }
+    .tp-session-body { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+    .tp-session-context { padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--raised); color: var(--muted); font-size: 12px; }
+    .tp-session-message { max-width: 88%; padding: 10px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--raised); font-size: 12px; }
+    .tp-session-message.user { align-self: flex-end; background: var(--accent-bg); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+    .tp-session-message strong { display: block; margin-bottom: 3px; font-size: 11px; }
+    .tp-held-task { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--text); text-align: left; }
+    .tp-held-task + .tp-held-task { margin-top: 7px; }
+    .tp-held-task:hover { border-color: var(--accent); }
+    .tp-held-task-title { flex: 1; min-width: 0; font-weight: 550; }
+    .tp-workbench-profile { display: flex; align-items: center; gap: 11px; padding: 14px; }
+    .tp-workbench-profile p { color: var(--muted); font-size: 12px; }
+    .tp-workbench-copy { flex: 1; min-width: 0; }
+    @media(max-width:800px) {
+      .tp-layout { grid-template-columns: 1fr; }
+      .tp-aside { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+    }
+    @media(max-width:560px) {
+      .app-top { flex-wrap: nowrap; gap: 6px; padding: 8px 10px; }
+      .brand small { display: none; }
+      .tab-bar { min-width: 0; flex: 1; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+      .tab-bar::-webkit-scrollbar { display: none; }
+      .tab-btn { flex: none; white-space: nowrap; padding: 5px 9px; }
+      .theme-btn { flex: none; margin-left: 0; padding: 5px 7px; }
+      .screen#screen-8 { padding: 14px 12px 22px; }
+      .tp-task-head { flex-direction: column; gap: 10px; }
+      .tp-task-title { font-size: 21px; }
+      .tp-head-state { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; }
+      .tp-holder { padding: 13px; }
+      .tp-holder-top { align-items: flex-start; flex-wrap: wrap; }
+      .tp-holder-state { margin-left: 47px; }
+      .tp-holder-actions, .tp-model-editor { margin-left: 0; }
+      .tp-aside { grid-template-columns: 1fr; }
+      .tp-event { grid-template-columns: 24px minmax(0,1fr); }
+      .tp-event-time { grid-column: 2; }
+      .tp-delivery-summary { flex-direction: column; }
+      .tp-compose-foot { align-items: flex-end; }
+      .tp-file { flex-wrap: wrap; }
+      .tp-file small { margin-left: 0; }
+    }
   </style>
 </head>
 <body>
 <header class="app-top">
   <span class="brand">AMO Studio <small>Bot 持卡原型</small></span>
   <nav class="tab-bar" id="tabBar">
-    <button class="tab-btn" data-tab="1" aria-selected="true">1 · 派工组</button>
-    <button class="tab-btn" data-tab="2">2 · 持卡人标签</button>
-    <button class="tab-btn" data-tab="3">3 · 新建任务</button>
-    <button class="tab-btn" data-tab="4">4 · 换持卡人</button>
-    <button class="tab-btn" data-tab="5">5 · 开专题提案</button>
-    <button class="tab-btn" data-tab="6">6 · Bot 首页</button>
-    <button class="tab-btn" data-tab="7">7 · 工程设置</button>
+    <button class="tab-btn" data-tab="8" aria-selected="true">任务详情</button>
+    <button class="tab-btn" data-tab="1" aria-selected="false">派工组</button>
+    <button class="tab-btn" data-tab="2">持卡人标签</button>
+    <button class="tab-btn" data-tab="3">新建任务</button>
+    <button class="tab-btn" data-tab="4">换持卡人</button>
+    <button class="tab-btn" data-tab="5">开专题提案</button>
+    <button class="tab-btn" data-tab="6">Bot 首页</button>
+    <button class="tab-btn" data-tab="7">工程设置</button>
+    <button class="tab-btn" data-tab="9">当前持卡 Bot 工作台</button>
   </nav>
   <button class="theme-btn" id="themeBtn">☀ 浅色</button>
 </header>
+
+<!-- Screen 8: 任务持续保留，Bot 是当前承担者。 -->
+<section class="screen active" id="screen-8">
+  <header class="tp-task-head">
+    <div>
+      <div class="tp-kicker">任务 · AMO-184</div>
+      <h1 class="tp-task-title">修复窄屏任务面板</h1>
+      <div class="tp-meta"><span>AMO Studio</span><span>feature/responsive-task</span><span>创建于 12 月 16 日 09:12</span></div>
+    </div>
+    <div class="tp-head-state">
+      <span class="tag tag-green" style="font-size:12px;padding:4px 9px;">任务进行中</span>
+      <span class="small muted">完成并验收后才结束</span>
+    </div>
+  </header>
+
+  <div class="tp-layout">
+    <main class="tp-main">
+      <section class="tp-card tp-holder" aria-label="当前持卡 Bot">
+        <div class="tp-holder-top">
+          <span class="avatar avatar-lg" id="tpBotAvatar" style="background:#2d3b66;color:#8aaef8;">UI</span>
+          <div class="tp-holder-copy">
+            <div class="tp-overline">当前执行 Bot</div>
+            <div class="tp-holder-name"><span id="tpBotName">UI 助手</span><span class="tp-holder-model" id="tpBotModel">Claude Opus 4.5</span><span class="tag tag-amber" id="tpModelOverrideTag" hidden>人工改模型</span></div>
+            <div class="tp-holder-description">负责窄屏布局实现与交互修复 · Bot 职责和经验随任务执行</div>
+          </div>
+          <span class="tag tag-green tp-holder-state" id="tpRunState">第 3 轮 · 正在执行</span>
+        </div>
+        <div class="tp-holder-actions">
+          <button class="btn btn-primary" type="button" onclick="openTaskSession()">打开执行会话</button>
+          <button class="btn" type="button" onclick="openHolderDialog()">换持卡 Bot</button>
+          <button class="btn-ghost small" type="button" onclick="toggleModelEditor()">改这张卡的模型</button>
+          <button class="btn-ghost small" type="button" onclick="openBotWorkspace()">查看 Bot 工作台</button>
+        </div>
+        <div class="tp-model-editor" id="tpModelEditor" hidden>
+          <label class="small muted" for="tpModelSelect">仅对此任务生效</label>
+          <select id="tpModelSelect" onchange="applyTaskModel()"><option>Claude Opus 4.5</option><option>Claude Sonnet 4.5</option><option>Codex · GPT-5.2</option><option>DeepSeek V3.2</option></select>
+          <button class="btn" type="button" onclick="applyTaskModel()">应用</button>
+        </div>
+        <div class="tp-pending-switch" id="tpPendingSwitch" hidden><span>当前回合结束后，交给 <strong id="tpPendingBotName"></strong> 接手。</span><div class="tp-pending-actions"><button class="btn-ghost small" type="button" onclick="cancelTaskBotSwitch()">取消交接</button><button class="btn small" type="button" onclick="completeTaskBotSwitch()">演示本轮结束并交接</button></div></div>
+        <div class="tp-relation"><span>管理关系</span><span>直属主控</span><span class="avatar" style="width:20px;height:20px;font-size:9px;">鲸</span><strong>小鲸鱼 · 总主控</strong><span class="tag tag-muted">只读管理</span><span>拆分任务、查看交付并验收</span></div>
+      </section>
+
+      <section class="tp-card" aria-label="任务动态和交付">
+        <div class="tp-card-head">
+          <span class="tp-card-title">任务记录</span>
+          <div class="tp-view-switch" role="group" aria-label="任务记录视图">
+            <button type="button" aria-pressed="true" onclick="showTaskRecord('activity',this)">执行动态</button>
+            <button type="button" aria-pressed="false" onclick="showTaskRecord('delivery',this)">交付与验收</button>
+          </div>
+        </div>
+        <div id="tpActivityView" class="tp-dynamic">
+          <div class="tp-event"><span class="avatar">鲸</span><div class="tp-event-copy"><div class="tp-event-title">小鲸鱼创建任务并交给 UI 助手</div><div class="tp-event-detail">保持同一张任务卡，后续要求和每轮结果都记录在这里。</div></div><time class="tp-event-time">09:12</time></div>
+          <div class="tp-event"><span class="avatar" style="background:#2d3b66;color:#8aaef8;">UI</span><div class="tp-event-copy"><div class="tp-event-title">第 1 轮 · 检查窄屏布局</div><div class="tp-event-detail">定位到任务标题、侧栏和操作栏在 560px 以下发生挤压。</div></div><time class="tp-event-time">09:20</time></div>
+          <div class="tp-event"><span class="avatar">你</span><div class="tp-event-copy"><div class="tp-event-title">追加要求</div><div class="tp-event-detail">窄屏时保留任务标题和主要操作，次要信息可以折叠。</div></div><time class="tp-event-time">09:46</time></div>
+          <div class="tp-event"><span class="avatar" style="background:#2d3b66;color:#8aaef8;">UI</span><div class="tp-event-copy"><div class="tp-event-title">第 2 轮交付 · 退回修改</div><div class="tp-event-detail">小鲸鱼指出 390px 宽度下仍有横向滚动，交付留在任务记录中。</div></div><time class="tp-event-time">10:18</time></div>
+          <div class="tp-event"><span class="avatar" style="background:#2d3b66;color:#8aaef8;">UI</span><div class="tp-event-copy"><div class="tp-event-title">第 3 轮 · 正在修复并验证</div><div class="tp-event-detail">Bot 继续持有此任务，任务状态仍为“进行中”。</div></div><time class="tp-event-time">现在</time></div>
+        </div>
+        <div class="tp-delivery" id="tpDeliveryView" hidden>
+          <div class="tp-delivery-summary"><div><strong style="font-size:13px;">第 2 轮交付</strong><div class="small muted" style="margin-top:3px;">提交者：UI 助手 · Claude Opus 4.5 · 10:18</div></div><span class="tag tag-amber">已退回 · 待修改</span></div>
+          <div class="tp-delivery-files"><div class="tp-file"><span>▧</span><span>packages/ui/src/task/TaskPage.tsx</span><small>+18 −6</small></div><div class="tp-file"><span>▧</span><span>packages/ui/src/task/task.css</span><small>+42 −11</small></div><div class="tp-file"><span>✓</span><span>窄屏布局检查</span><small>390px 仍溢出</small></div></div>
+          <p class="small muted" style="margin-top:11px;">验收结论和每轮交付分别保留。下一轮结果会追加到这里。</p>
+        </div>
+      </section>
+
+      <section class="tp-card tp-compose" aria-label="给任务追加内容">
+        <div class="tp-compose-modes" role="group" aria-label="消息用途">
+          <button class="tp-compose-mode" type="button" aria-pressed="true" data-mode="requirement" onclick="setComposeMode('requirement',this)">追加任务要求</button>
+          <button class="tp-compose-mode" type="button" aria-pressed="false" data-mode="question" onclick="setComposeMode('question',this)">只询问进度</button>
+        </div>
+        <textarea id="tpComposeInput" placeholder="补充目标、约束或验收要求，Bot 会在当前任务中继续处理。"></textarea>
+        <div class="tp-compose-foot"><span class="small muted" id="tpComposeHint">会进入任务要求，并触发当前 Bot 继续执行</span><button class="btn btn-primary" type="button" id="tpComposeSend" onclick="sendTaskMessage()">追加并继续</button></div>
+        <div class="tp-compose-result" id="tpComposeResult" role="status"></div>
+      </section>
+    </main>
+
+    <aside class="tp-aside">
+      <section class="tp-card tp-side-section">
+        <h3>任务目标</h3>
+        <p>修复任务页在窄屏下的布局，让标题、主要操作和会话列表都能正常使用。</p>
+        <div class="tp-fact-list"><div class="tp-fact"><span>任务状态</span><strong>进行中</strong></div><div class="tp-fact"><span>当前执行者</span><strong id="tpSideBotName">UI 助手</strong></div><div class="tp-fact"><span>当前回合</span><strong id="tpSideRound">第 3 轮</strong></div><div class="tp-fact"><span>项目 / 分支</span><strong>AMO Studio<br>feature/responsive-task</strong></div></div>
+      </section>
+      <section class="tp-card tp-side-section">
+        <h3>完成条件</h3>
+        <div class="tp-checks"><div class="tp-check done"><span>✓</span><span>任务页无明显横向滚动</span></div><div class="tp-check"><span>○</span><span>390px 和 560px 下主要操作可用</span></div><div class="tp-check"><span>○</span><span>主控检查交付并验收</span></div></div>
+      </section>
+      <section class="tp-card tp-side-section">
+        <h3>任务如何持续</h3>
+        <p>追加要求、退回修改和换 Bot 都留在这张任务卡里。Bot 变化时记录交接，任务完成后再关闭。</p>
+      </section>
+    </aside>
+  </div>
+</section>
+
+<section class="screen" id="screen-9">
+  <header class="tp-task-head">
+    <div class="tp-workbench-profile tp-card">
+      <span class="avatar avatar-lg" id="tpWorkbenchAvatar" style="background:#2d3b66;color:#8aaef8;">UI</span>
+      <div class="tp-workbench-copy"><div class="tp-kicker">Bot 工作台</div><h1 class="tp-task-title" id="tpWorkbenchName">UI 助手</h1><div class="tp-meta"><span>Bot 自带模型</span><span id="tpWorkbenchModel">Claude Opus 4.5</span></div></div>
+    </div>
+    <div class="tp-head-state"><span class="tag tag-green" style="font-size:12px;padding:4px 9px;">已启用</span><button class="btn" type="button" onclick="openTaskPage()">回到任务</button></div>
+  </header>
+  <div class="tp-layout">
+    <main class="tp-main">
+      <section class="tp-card">
+        <div class="tp-card-head"><span class="tp-card-title">持有的任务</span><span class="tag tag-muted" id="tpWorkbenchTaskCount">2 项</span></div>
+        <div style="padding:12px;">
+          <button class="tp-held-task" type="button" onclick="openTaskPage()"><span class="tp-held-task-title">修复窄屏任务面板</span><span class="tag tag-green" id="tpWorkbenchTaskState">进行中 · 第 3 轮执行中</span><span aria-hidden="true">›</span></button>
+          <button class="tp-held-task" type="button"><span class="tp-held-task-title" id="tpWorkbenchOtherTaskTitle">整理移动端导航折叠规则</span><span class="tag tag-muted">待开始</span><span aria-hidden="true">›</span></button>
+        </div>
+      </section>
+      <section class="tp-card">
+        <div class="tp-card-head"><span class="tp-card-title">最近运行</span><span class="small muted">按任务归档</span></div>
+        <div class="tp-dynamic"><div class="tp-event"><span class="avatar">✓</span><div class="tp-event-copy"><div class="tp-event-title">任务要求和交接记录归属 AMO-184</div><div class="tp-event-detail">打开任务可继续追加要求、查看每轮交付或检查当前会话。</div></div><time class="tp-event-time">现在</time></div></div>
+      </section>
+    </main>
+    <aside class="tp-aside">
+      <section class="tp-card tp-side-section"><h3>Bot 职责</h3><p id="tpWorkbenchDuty">负责界面实现、交互修复和响应式布局检查。任务换人时会把已有要求和交付留在原任务里。</p></section>
+      <section class="tp-card tp-side-section"><h3>持卡任务</h3><p>同一个 Bot 可以同时持有多张未结束的任务。每张任务分别保留自己的要求、会话、交付和验收记录。</p></section>
+    </aside>
+  </div>
+</section>
+
+<dialog class="tp-modal" id="tpHolderDialog" aria-labelledby="tpHolderDialogTitle">
+  <div class="tp-modal-head"><div><h2 id="tpHolderDialogTitle">更换这张任务的持卡 Bot</h2><div class="small muted" style="margin-top:3px;">当前回合结束后交接，新 Bot 从已有任务记录继续</div></div><button class="btn-ghost" type="button" aria-label="关闭" onclick="closeHolderDialog()">×</button></div>
+  <div class="tp-modal-body">
+    <button class="tp-candidate" type="button" aria-pressed="true" data-bot="UI 助手" data-avatar="UI" data-color="#2d3b66" data-ink="#8aaef8" data-model="Claude Opus 4.5" data-held-count="2" data-duty="负责界面实现、交互修复和响应式布局检查。" data-other-task="整理移动端导航折叠规则" onclick="selectTaskBot(this)"><span class="avatar" style="background:#2d3b66;color:#8aaef8;">UI</span><span class="tp-candidate-copy"><strong>UI 助手</strong><small>Claude Opus 4.5 · 持有 2 项 · 验收 8 / 退回 1</small></span></button>
+    <button class="tp-candidate" type="button" aria-pressed="false" data-bot="动画 Bot" data-avatar="动" data-color="#2d4030" data-ink="#7ecfa0" data-model="Claude Sonnet 4.5" data-held-count="1" data-duty="专注交互动效、动画和状态转换。" data-other-task="优化动画过渡效果" onclick="selectTaskBot(this)"><span class="avatar" style="background:#2d4030;color:#7ecfa0;">动</span><span class="tp-candidate-copy"><strong>动画 Bot</strong><small>Claude Sonnet 4.5 · 持有 1 项 · 擅长交互动效</small></span></button>
+    <button class="tp-candidate" type="button" aria-pressed="false" data-bot="文档 Bot" data-avatar="文" data-color="#40352d" data-ink="#e0b67a" data-model="DeepSeek V3.2" data-held-count="3" data-duty="专注任务说明、工程笔记和文档整理。" data-other-task="补齐任务说明和验收记录" onclick="selectTaskBot(this)"><span class="avatar" style="background:#40352d;color:#e0b67a;">文</span><span class="tp-candidate-copy"><strong>文档 Bot</strong><small>DeepSeek V3.2 · 持有 3 项 · 擅长说明与文档</small></span></button>
+  </div>
+  <div class="tp-modal-foot"><button class="btn" type="button" onclick="closeHolderDialog()">取消</button><button class="btn btn-primary" type="button" id="tpHolderConfirm" onclick="confirmTaskBot()">本轮结束后交接</button></div>
+</dialog>
+
+<dialog class="tp-modal" id="tpSessionDialog" aria-labelledby="tpSessionTitle">
+  <div class="tp-modal-head"><div><h2 id="tpSessionTitle">AMO-184 · 执行会话</h2><div class="small muted" id="tpSessionSubtitle" style="margin-top:3px;">UI 助手 · 第 3 轮</div></div><button class="btn-ghost" type="button" aria-label="关闭会话预览" onclick="closeTaskSession()">×</button></div>
+  <div class="tp-session-body"><div class="tp-session-context">此会话隶属任务 AMO-184。要求、每轮交付和验收结论都会回到任务记录。</div><div class="tp-session-message user"><strong>你 · 09:46</strong>窄屏时保留任务标题和主要操作，次要信息可以折叠。</div><div class="tp-session-message"><strong id="tpSessionBot">UI 助手 · 10:18</strong>第 2 轮已交付。390px 下仍有横向滚动，我会在当前任务里继续修复。</div><div class="tp-session-message"><strong id="tpSessionCurrentBot">UI 助手 · 现在</strong>正在调整任务面板在小视口下的排列，并检查 390px 和 560px。</div></div>
+  <div class="tp-modal-foot"><button class="btn btn-primary" type="button" onclick="closeTaskSession()">返回任务</button></div>
+</dialog>
 
 <!-- ═══════════════════════════════════════════════════════════
      Screen 1: 设置 → 主控派工组
      对应方案「派工组路线的归属」「模型从哪来」
      ═══════════════════════════════════════════════════════════ -->
-<section class="screen active" id="screen-1">
+<section class="screen" id="screen-1">
   <p class="screen-note">设置 → 主控派工组：现有「行为池 + 模型列」旁边新增「交给 Bot」列。每个行为在全组内只能放一处（移动即迁移）。兜底路线只能在模型列，Bot 列无兜底按钮。Bot 停用时对应行变红。</p>
 
   <div class="rg-pool">
@@ -1048,6 +1297,205 @@ themeBtn.addEventListener('click', () => {
   document.documentElement.dataset.theme = isLight ? '' : 'light';
   themeBtn.textContent = isLight ? '☀ 浅色' : '🌙 深色';
 });
+
+// ── Screen 8: persistent task interactions ──
+let selectedTaskBot = null;
+let pendingTaskBot = null;
+let taskRound = 3;
+function showTaskRecord(view, button) {
+  document.querySelectorAll('.tp-view-switch button').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+  document.getElementById('tpActivityView').hidden = view !== 'activity';
+  document.getElementById('tpDeliveryView').hidden = view !== 'delivery';
+}
+function setComposeMode(mode, button) {
+  document.querySelectorAll('.tp-compose-mode').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+  const input = document.getElementById('tpComposeInput');
+  const send = document.getElementById('tpComposeSend');
+  const hint = document.getElementById('tpComposeHint');
+  if (mode === 'question') {
+    input.placeholder = '询问当前进度或遇到的问题，不会改变任务要求。';
+    send.textContent = '询问进度';
+    hint.textContent = '只发送问题，不会新增验收要求';
+  } else {
+    input.placeholder = '补充目标、约束或验收要求，Bot 会在当前任务中继续处理。';
+    send.textContent = '追加并继续';
+    hint.textContent = '会进入任务要求，并触发当前 Bot 继续执行';
+  }
+}
+function addTaskEvent(avatarText, title, detail) {
+  const row = document.createElement('div');
+  row.className = 'tp-event';
+  const avatar = document.createElement('span');
+  avatar.className = 'avatar';
+  avatar.textContent = avatarText;
+  const copy = document.createElement('div');
+  copy.className = 'tp-event-copy';
+  const heading = document.createElement('div');
+  heading.className = 'tp-event-title';
+  heading.textContent = title;
+  const description = document.createElement('div');
+  description.className = 'tp-event-detail';
+  description.textContent = detail;
+  copy.append(heading, description);
+  const time = document.createElement('time');
+  time.className = 'tp-event-time';
+  time.textContent = '现在';
+  row.append(avatar, copy, time);
+  document.getElementById('tpActivityView').append(row);
+}
+function sendTaskMessage() {
+  const input = document.getElementById('tpComposeInput');
+  const message = input.value.trim();
+  if (!message) { input.focus(); return; }
+  const isQuestion = document.querySelector('.tp-compose-mode[aria-pressed=true]')?.dataset.mode === 'question';
+  addTaskEvent('你', isQuestion ? '进度询问' : '追加任务要求', message);
+  const result = document.getElementById('tpComposeResult');
+  if (isQuestion) {
+    result.textContent = '已发送给当前执行 Bot，任务目标和验收条件未改变。';
+  } else {
+    taskRound += 1;
+    document.getElementById('tpRunState').textContent = '第 ' + taskRound + ' 轮 · 待启动';
+    document.getElementById('tpSideRound').textContent = '第 ' + taskRound + ' 轮 · 待启动';
+    result.textContent = '已追加到 AMO-184，' + document.getElementById('tpBotName').textContent + ' 将从当前进度继续。';
+  }
+  input.value = '';
+}
+function openTaskSession() {
+  const botName = document.getElementById('tpBotName').textContent;
+  document.getElementById('tpSessionSubtitle').textContent = botName + ' · ' + document.getElementById('tpRunState').textContent;
+  document.getElementById('tpSessionBot').textContent = botName + ' · 10:18';
+  document.getElementById('tpSessionCurrentBot').textContent = botName + ' · 现在';
+  document.getElementById('tpSessionDialog').showModal();
+}
+function closeTaskSession() {
+  document.getElementById('tpSessionDialog').close();
+}
+function toggleModelEditor() {
+  const editor = document.getElementById('tpModelEditor');
+  editor.hidden = !editor.hidden;
+  if (!editor.hidden) document.getElementById('tpModelSelect').focus();
+}
+function applyTaskModel() {
+  const model = document.getElementById('tpModelSelect').value;
+  document.getElementById('tpBotModel').textContent = model;
+  document.getElementById('tpModelOverrideTag').hidden = false;
+  document.getElementById('tpComposeResult').textContent = '已将这张任务卡的模型改为 ' + model + '，持卡人仍是 ' + document.getElementById('tpBotName').textContent + '。';
+}
+function openHolderDialog() {
+  const currentName = document.getElementById('tpBotName').textContent;
+  selectedTaskBot = [...document.querySelectorAll('.tp-candidate')].find(item => item.dataset.bot === currentName);
+  updateCandidateMarkers();
+  document.getElementById('tpHolderDialog').showModal();
+}
+function closeHolderDialog() {
+  document.getElementById('tpHolderDialog').close();
+}
+function selectTaskBot(button) {
+  selectedTaskBot = button;
+  updateCandidateMarkers();
+}
+function updateCandidateMarkers() {
+  const currentName = document.getElementById('tpBotName').textContent;
+  document.querySelectorAll('.tp-candidate').forEach(item => {
+    item.setAttribute('aria-pressed', String(item === selectedTaskBot));
+    item.querySelector('.tp-candidate-state')?.remove();
+    let state;
+    if (item.dataset.bot === currentName) {
+      state = document.createElement('span');
+      state.className = 'tp-candidate-state tag tag-green';
+      state.textContent = '当前持卡';
+    } else if (pendingTaskBot === item) {
+      state = document.createElement('span');
+      state.className = 'tp-candidate-state tag tag-amber';
+      state.textContent = '待交接';
+    }
+    if (state) item.append(state);
+  });
+  const confirm = document.getElementById('tpHolderConfirm');
+  const selectedIsCurrent = selectedTaskBot?.dataset.bot === currentName;
+  if (selectedIsCurrent && pendingTaskBot) {
+    confirm.textContent = '取消待交接';
+    confirm.disabled = false;
+  } else if (selectedIsCurrent) {
+    confirm.textContent = '当前持卡 Bot';
+    confirm.disabled = true;
+  } else if (pendingTaskBot === selectedTaskBot) {
+    confirm.textContent = '保留待交接';
+    confirm.disabled = true;
+  } else {
+    confirm.textContent = '本轮结束后交接';
+    confirm.disabled = false;
+  }
+}
+function confirmTaskBot() {
+  if (!selectedTaskBot) return;
+  const name = selectedTaskBot.dataset.bot;
+  const currentName = document.getElementById('tpBotName').textContent;
+  if (name === currentName) {
+    if (pendingTaskBot) cancelTaskBotSwitch();
+    else closeHolderDialog();
+    return;
+  }
+  if (pendingTaskBot === selectedTaskBot) { closeHolderDialog(); return; }
+  pendingTaskBot = selectedTaskBot;
+  document.getElementById('tpPendingBotName').textContent = name;
+  document.getElementById('tpPendingSwitch').hidden = false;
+  document.getElementById('tpComposeResult').textContent = name + ' 会在当前回合结束后接手，正在运行的回合会继续完成。';
+  addTaskEvent(selectedTaskBot.dataset.avatar, '已安排更换持卡 Bot', '当前回合结束后由 ' + name + ' 接手，任务状态和历史记录保留。');
+  updateCandidateMarkers();
+  closeHolderDialog();
+}
+function cancelTaskBotSwitch() {
+  if (!pendingTaskBot) return;
+  const name = pendingTaskBot.dataset.bot;
+  pendingTaskBot = null;
+  document.getElementById('tpPendingSwitch').hidden = true;
+  document.getElementById('tpComposeResult').textContent = '已取消交接，当前 Bot 会继续持有这张任务。';
+  addTaskEvent('你', '取消待交接', name + ' 不会接手此任务。');
+  selectedTaskBot = [...document.querySelectorAll('.tp-candidate')].find(item => item.dataset.bot === document.getElementById('tpBotName').textContent);
+  updateCandidateMarkers();
+}
+function completeTaskBotSwitch() {
+  if (!pendingTaskBot) return;
+  const incoming = pendingTaskBot;
+  const name = incoming.dataset.bot;
+  document.getElementById('tpBotName').textContent = name;
+  document.getElementById('tpSideBotName').textContent = name;
+  document.getElementById('tpBotModel').textContent = incoming.dataset.model;
+  const avatar = document.getElementById('tpBotAvatar');
+  avatar.textContent = incoming.dataset.avatar;
+  avatar.style.background = incoming.dataset.color;
+  avatar.style.color = incoming.dataset.ink;
+  document.getElementById('tpModelOverrideTag').hidden = true;
+  document.getElementById('tpModelSelect').value = incoming.dataset.model;
+  taskRound += 1;
+  document.getElementById('tpRunState').textContent = '第 ' + taskRound + ' 轮 · 新 Bot 待启动';
+  document.getElementById('tpSideRound').textContent = '第 ' + taskRound + ' 轮 · 新 Bot 待启动';
+  document.getElementById('tpPendingSwitch').hidden = true;
+  document.getElementById('tpComposeResult').textContent = name + ' 已接手 AMO-184，可以从已有任务记录继续。';
+  pendingTaskBot = null;
+  selectedTaskBot = incoming;
+  addTaskEvent(incoming.dataset.avatar, '当前回合结束，' + name + ' 已接手', '任务进入第 ' + taskRound + ' 轮，原有 Bot、要求、交付和验收记录全部保留。');
+  updateCandidateMarkers();
+}
+function openBotWorkspace() {
+  const currentName = document.getElementById('tpBotName').textContent;
+  const currentBot = [...document.querySelectorAll('.tp-candidate')].find(item => item.dataset.bot === currentName);
+  const avatar = document.getElementById('tpWorkbenchAvatar');
+  document.getElementById('tpWorkbenchName').textContent = currentName;
+  document.getElementById('tpWorkbenchModel').textContent = currentBot?.dataset.model ?? document.getElementById('tpBotModel').textContent;
+  document.getElementById('tpWorkbenchTaskCount').textContent = (Number(currentBot?.dataset.heldCount ?? 0) + (currentName === 'UI 助手' ? 0 : 1)) + ' 项';
+  document.getElementById('tpWorkbenchDuty').textContent = currentBot?.dataset.duty ?? '负责当前任务的执行与交付。';
+  document.getElementById('tpWorkbenchOtherTaskTitle').textContent = currentBot?.dataset.otherTask ?? '处理其他待办任务';
+  avatar.textContent = currentBot?.dataset.avatar ?? currentName.slice(0, 1);
+  avatar.style.background = currentBot?.dataset.color ?? '';
+  avatar.style.color = currentBot?.dataset.ink ?? '';
+  document.getElementById('tpWorkbenchTaskState').textContent = '进行中 · ' + document.getElementById('tpRunState').textContent;
+  document.querySelector('.tab-btn[data-tab="9"]').click();
+}
+function openTaskPage() {
+  document.querySelector('.tab-btn[data-tab="8"]').click();
+}
 
 // ── Screen 1: simple drag-and-drop ──
 (function() {

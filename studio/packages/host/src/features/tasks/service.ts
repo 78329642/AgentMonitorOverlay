@@ -8,7 +8,7 @@ import { Feature } from "../../core/feature.js";
 import { managesTask } from "../../core/role.js";
 import { fillDefaults, readModelPrefs } from "../../core/model-prefs.js";
 import { checkSetups } from "../sessions/setups.js";
-import { assertBotTaskEnabled, botInstructions, botPermission, enabledExecutorBot, isBotTask, saveTaskExecutor, taskExecutor, type TaskExecutor } from "../bots/data.js";
+import { assertBotTaskEnabled, botInstructions, botPermission, enabledExecutorBot, hasPendingBotReply, isBotTask, saveTaskExecutor, taskExecutor, type TaskExecutor } from "../bots/data.js";
 import { readBotFiles } from "../bots/files.js";
 import { holderSwitch } from "../../store/holder-switch.js";
 import { configuredBotSkills } from "../bots/skills.js";
@@ -80,7 +80,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       // Root leads only coordinate: a normal question arrives as work too. Starting that conversation is not
       // evidence of new work. Child/ownership/dependency changes still reopen the tree through their own events.
       const final = task?.lead && !task.managerTaskId ? this.latestDelivery(task.id) : undefined;
-      const preserves = keepsAcceptance(purpose) || (purpose !== "reopen" && !!final && ["submitted", "accepted"].includes(final.state));
+      const preserves = (keepsAcceptance(purpose) && !s.botConversation) || (purpose !== "reopen" && !!final && ["submitted", "accepted"].includes(final.state));
       const preservedBefore = this.purposeBefore.get(s.id) ?? false;
       this.purposeBefore.set(s.id, preserves);
       if (!s.taskId) return;
@@ -107,7 +107,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
   /** Stopping a turn is not a delivery. Check the whole explicit tree, including nested coordinators. */
   private hasPendingManagedWork(taskId: Id): boolean {
     return taskManagement(this.store.listTasks(), taskId).descendants.some((child) => {
-      if (this.workSessionStarts.has(child.id)) return true;
+      if (this.workSessionStarts.has(child.id) || hasPendingBotReply(this.store, child.id)) return true;
       if (this.store.listSessions({ taskId: child.id }).some((s) => !s.archivedAt && !keepsAcceptance(currentMessagePurpose(this.store, s.id)) && (sessionMoving(s) || this.store.findItems(s.id, "background", { state: "running" }).length > 0))) return true;
       if (child.column === "done") return false;
       const result = this.latestDelivery(child.id);
@@ -158,7 +158,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       this.settling.delete(taskId);
       try {
         if (!this.followsSessions(taskId, "doing")) return;
-        if (this.hasStartingSession(taskId) || this.store.listSessions({ taskId }).some(sessionMoving) || this.hasPendingManagedWork(taskId) || this.planeRootNeedsDelivery(taskId)) return;
+        if (this.hasStartingSession(taskId) || this.store.listSessions({ taskId }).some(sessionMoving) || hasPendingBotReply(this.store, taskId) || this.hasPendingManagedWork(taskId) || this.planeRootNeedsDelivery(taskId)) return;
         this.updateTask(taskId, { column: "review" });
       } catch {
         // The Host is closing (its database already is).
@@ -166,6 +166,15 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     }, this.reviewSettleMs);
     timer.unref?.();
     this.settling.set(taskId, timer);
+  }
+
+  /** Re-evaluate a task (and its managers) once a pending Bot reply finishes reporting (2026-12-16). */
+  onBotReplySettled(taskId: Id): void {
+    this.refreshManagerColumns(taskId);
+    const task = this.store.getTask(taskId);
+    if (!task || task.archivedAt || task.remote) return;
+    if (task.lead) this.refreshLeadColumn(taskId);
+    else if (this.followsSessions(taskId, "doing")) this.sessionStopped(taskId);
   }
 
   /** Whether the task is live, in `column`, and not the scheduler's own task (which always stays 进行中). */

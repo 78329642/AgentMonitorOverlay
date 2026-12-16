@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { exampleSessions, type ModelProfile, type ProfileChoices, type Session } from "@amo-studio/protocol";
-import { boardCardSessions, boardSessionCapsules, boardStatusSummary, capsuleTone } from "./cardSessions.js";
+import { boardCardSessions, boardProgressLook, boardSessionCapsules, boardStatusSummary, capsuleTone } from "./cardSessions.js";
+
+it("keeps idle doing cards in progress without masking actionable states", () => {
+  expect(boardProgressLook("doing", "idle")?.label).toBe("进行中");
+  for (const column of ["todo", "review", "done"] as const) expect(boardProgressLook(column, "idle")).toBeNull();
+  for (const status of ["running", "awaiting-answer", "awaiting-approval", "awaiting-review", "error", "completed", "interrupted", null] as const)
+    expect(boardProgressLook("doing", status)).toBeNull();
+});
 
 const session = (id: string, patch: Partial<Session> = {}): Session => ({
   ...exampleSessions[0]!,

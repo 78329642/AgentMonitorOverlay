@@ -33,6 +33,7 @@
 /* Small indicators need more contrast against the light sidebar. */
 .nav-task-dot { display: block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: light-dark(#317849, #7dffac); }
 .nav-task-dot[data-status="review"] { background: light-dark(#9a610e, #ffe66d); }
+.nav-task-dot[data-status="attention"] { background: var(--attention); }
 /* Counts, pins and the add buttons share the right edge. */
 .nav-action, .pin-btn { flex: none; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-m); background: transparent; color: var(--text-dim); cursor: pointer; }
 :is(.nav-fold, .nav-action, .pin-btn):hover:not(:disabled) { background: var(--chip); color: var(--text); }
@@ -190,10 +191,19 @@
   background: var(--primary); color: var(--on-primary); font: 700 9.5px/15px var(--font-code); text-align: center; pointer-events: none;
 }
 .nav-rail-pip.attention { background: var(--attention); color: var(--on-attention); }
+.nav-rail-pip.running { background: var(--running); color: light-dark(#fff, #09090b); }
 .nav-rail-dot {
   position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); pointer-events: none;
 }
 .nav-rail-dot.attention { background: var(--attention); }
+.nav-rail-dots {
+  position: absolute; top: 4px; right: 4px; display: flex; align-items: center; gap: 2px; pointer-events: none;
+}
+.nav-rail-dots .nav-task-dot { width: 6px; height: 6px; box-shadow: 0 0 0 1.5px var(--bg-nav); }
+.nav-rail-btn:is([aria-current="true"], [aria-expanded="true"], [aria-pressed="true"]) .nav-rail-dots .nav-task-dot { box-shadow: 0 0 0 1.5px var(--selected); }
+.nav-rail-btn:hover .nav-rail-dots .nav-task-dot { box-shadow: 0 0 0 1.5px var(--chip); }
+.ctx-menu .nav-rail-pick-item { display: flex; align-items: center; gap: 8px; }
+.ctx-menu .nav-rail-pick-item[aria-checked="true"] { background: var(--selected); color: var(--primary); font-weight: 600; }
 /* A Bot's new reply sits on the avatar's corner: a larger red badge with a ring of the rail's colour, so it stands out
    from avatar art that is often orange or yellow. */
 .nav-rail-bots {
@@ -315,3 +325,8 @@
 .nav-agent-text .name { font-size: var(--fs-sm); line-height: 1.3; }
 .nav-agent-sub { font-size: 11px; line-height: 1.25; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-agent-tag { flex: none; font-size: 11px; font-weight: 550; white-space: nowrap; }
+.nav-agent-popover { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.nav-agent-popover:not(:popover-open) { display: none; }
+.nav-agent-popover .nav-agent-row { display: flex; align-items: center; gap: 8px; height: auto; min-height: 32px; padding: 6px 8px; }
+.nav-agent-popover .nav-agent-row:hover { background: var(--chip); }
+.nav-agent-popover .nav-agent-row[aria-current="true"] { background: var(--selected); color: var(--primary); }
