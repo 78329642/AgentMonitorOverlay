@@ -102,7 +102,23 @@ button.file-chip:hover { border-color: var(--border-strong); }
 .capability-add select { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .suggest .bot-mention-actions { display: flex; align-items: center; }
 .suggest .bot-mention-actions > button:first-child { min-width: 0; flex: 1; }
-.suggest .bot-mention-actions > button:last-child { width: auto; flex: none; font-size: var(--fs-sm); color: var(--primary); }
+.bot-mention-actions .suggest-name { min-width: 0; max-width: 72%; }
+.bot-mention-actions .suggest-name > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.suggest .bot-join {
+  flex: none; width: 38px; height: 34px; padding: 0; justify-content: center;
+  color: var(--text-dim); background: transparent;
+}
+.suggest .bot-join svg {
+  box-sizing: content-box; padding: 3px; border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent);
+}
+.suggest .bot-join:is(:hover, :focus-visible):enabled svg { color: var(--text); background: var(--selection); box-shadow: inset 0 0 0 1px var(--primary); }
+.suggest .bot-join:disabled { opacity: 1; cursor: default; color: var(--primary); }
+.suggest .bot-join:disabled svg { background: var(--selection); box-shadow: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .suggest .bot-join svg { transition: background-color 150ms, box-shadow 150ms, color 150ms; }
+}
 .mention-list .suggest-h:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--divider); padding-top: 8px; }
 .mention-list button[data-kind="file"] .suggest-name, .mention-list button[data-kind="mark"] .suggest-name { font-family: var(--font-code); font-size: 12px; }
 /* 2026-10-29: on the new-task page a task's sessions are listed under it. */

@@ -11,6 +11,7 @@ import type { SlashAction } from "../chat/cli/slash.js";
 import type { FileRefItem } from "./refs.js";
 import { fileToken } from "./inlineResources.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
+import { Check, Plus } from "lucide-react";
 import { mentionPickKind, type RefLinkKind } from "./refKinds.js";
 import { mentionGroups, mentionSpans, QUICK_COMMIT, subSessionName, subSessionSetups, withMentionRefs, type MentionGroup, type MentionOption, type MentionPick, type SubSessionSpec } from "./mentions.js";
 
@@ -351,10 +352,13 @@ export function MentionList({ mentions, inline = false }: { mentions: ComposerMe
               </button>
             );
             if (o.kind !== "bot" || !mentions.capability) return option;
+            const joined = !!mentions.capabilityHint?.(o.id);
             return <div key={o.id} className="bot-mention-actions">
               {option}
-              <button type="button" disabled={!!mentions.capabilityHint?.(o.id)} aria-label={`加入${o.name}`} title="加入任务（Alt+Enter）"
-                onMouseDown={e => e.preventDefault()} onClick={() => mentions.choose(o, true)}>{mentions.capabilityHint?.(o.id) ?? "加入"}</button>
+              <button type="button" className="bot-join" disabled={joined} aria-label={joined ? `${o.name}已加入任务` : `加入${o.name}`} title={joined ? "已加入任务" : "加入任务（Alt+Enter）"}
+                onMouseDown={e => e.preventDefault()} onClick={() => mentions.choose(o, true)}>
+                {joined ? <Check size={15} strokeWidth={2.5} aria-hidden /> : <Plus size={15} aria-hidden />}
+              </button>
             </div>;
           })}
         </Fragment>
