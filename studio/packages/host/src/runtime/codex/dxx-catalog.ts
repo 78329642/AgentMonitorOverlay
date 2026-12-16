@@ -4,26 +4,44 @@ import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { CodexCommand } from "./command.js";
+import type { CodexModelOverride } from "@amo-studio/protocol";
 
 // Dxx loses the command tool with Responses Lite. Keep the installed CLI's
 // reasoning levels, tool mode and model instructions instead of pinning a snapshot.
-export function dxxCatalog(raw: string): string | undefined {
+export function dxxCatalog(raw: string, overrides: CodexModelOverride[] = [], disableLite = true): string | undefined {
   const catalog = JSON.parse(raw);
   if (!Array.isArray(catalog?.models) || !catalog.models.length) throw new Error("Invalid Codex model catalog");
   let changed = false;
   for (const model of catalog.models) {
-    if (model.use_responses_lite !== true) continue;
+    if (!disableLite || model.use_responses_lite !== true) continue;
     model.use_responses_lite = false;
+    changed = true;
+  }
+  // The CLI clamps effort to its own catalog before sending a request. For provider-only
+  // aliases use a standard Responses template, without inheriting a model upgrade or Lite.
+  const template = catalog.models.find((m: { slug: string }) => m.slug === "gpt-5.5") ?? catalog.models[0];
+  for (const rule of overrides) {
+    const index = catalog.models.findIndex((m: { slug: string }) => m.slug === rule.model);
+    const base = index < 0 ? { ...template, slug: rule.model, display_name: rule.model, description: rule.model, upgrade: null, availability_nux: null, use_responses_lite: false } : catalog.models[index];
+    const model = {
+      ...base, visibility: "list", supported_in_api: true, supports_reasoning_effort_updates: true,
+      default_reasoning_level: rule.defaultEffort,
+      supported_reasoning_levels: rule.efforts.map(effort => ({ effort, description: effort })),
+      additional_speed_tiers: rule.fast ? ["fast"] : [],
+      service_tiers: rule.fast ? [{ id: "priority", name: "Fast", description: "Fast" }] : [],
+    };
+    if (index < 0) catalog.models.push(model);
+    else catalog.models[index] = model;
     changed = true;
   }
   return changed ? JSON.stringify(catalog) : undefined;
 }
 
-export async function prepareDxxCatalog(cmd: CodexCommand, dataDir: string, env: NodeJS.ProcessEnv, signal: AbortSignal) {
+export async function prepareDxxCatalog(cmd: CodexCommand, dataDir: string, env: NodeJS.ProcessEnv, signal: AbortSignal, overrides?: CodexModelOverride[], disableLite = true) {
   const { stdout } = await promisify(execFile)(cmd.command, [...cmd.prefixArgs, "debug", "models", "--bundled"], {
     cwd: dataDir, env, signal, windowsHide: true, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 10000,
   });
-  const content = dxxCatalog(stdout);
+  const content = dxxCatalog(stdout, overrides, disableLite);
   if (!content) return;
   const path = join(dataDir, `dxx-models-${createHash("sha256").update(content).digest("hex").slice(0, 16)}.json`);
   if (!existsSync(path)) {

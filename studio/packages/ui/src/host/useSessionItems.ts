@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { HostEvent, SessionItem } from "@amo-studio/protocol";
 import { call, type HostLink } from "./client.js";
 import { onHostEvent, onHostReconnect } from "./events.js";
@@ -53,6 +53,42 @@ export function applyItemEvent(items: readonly SessionItem[], e: HostEvent, sess
 
 const emptyItems: readonly SessionItem[] = [];
 const DELTA_INTERVAL_MS = 16;
+export const HISTORY_PAGE_SIZE = 500;
+
+export interface EarlierItems {
+  loading: boolean;
+  error?: string;
+  load(beforePublish: () => void, untilId?: string): void;
+}
+
+interface HistoryPages {
+  size: number;
+  read(before: number): Promise<readonly SessionItem[]>;
+  keep?: string;
+}
+
+function mergeHistory(older: readonly SessionItem[], current: readonly SessionItem[]) {
+  // The first tail may also contain much older pending approvals. Keep their live state.
+  const known = new Set(current.map(row => row.id));
+  return [...older.filter(row => !known.has(row.id)), ...current].sort((a, b) => a.seq - b.seq);
+}
+
+/** Keep Review available for edits older than the visible transcript without fetching all message bodies. */
+export function useReviewItems(link: HostLink, sessionId: string | null, items: readonly SessionItem[]) {
+  const { url, token } = link;
+  const [edits, setEdits] = useState<readonly SessionItem[]>(emptyItems);
+  useEffect(() => {
+    if (!sessionId) return;
+    let cancelled = false;
+    const read = () => void call({ url, token }, "GET /api/sessions/:id/items", { id: sessionId }, undefined, { edits: "1" })
+      .then(rows => { if (!cancelled) setEdits(rows); })
+      .catch(() => { if (!cancelled) setEdits(emptyItems); });
+    read();
+    const off = onHostReconnect(read);
+    return () => { cancelled = true; off(); };
+  }, [sessionId, url, token]);
+  return useMemo(() => sessionId && edits[0]?.sessionId === sessionId ? mergeHistory(edits, items) : items, [sessionId, edits, items]);
+}
 
 /** A fetch only has persisted text. Keep an observed prefix while the same item is still streaming. */
 function restoreStreamingText(fetched: readonly SessionItem[], current: readonly SessionItem[]): readonly SessionItem[] {
@@ -70,20 +106,60 @@ function restoreStreamingText(fetched: readonly SessionItem[], current: readonly
 export function subscribeSessionItems(
   sessionId: string,
   readItems: () => Promise<readonly SessionItem[]>,
-  publish: (items: readonly SessionItem[]) => void,
+  publish: (items: readonly SessionItem[], earlier?: EarlierItems) => void,
   onError: (error: string) => void,
+  pages?: HistoryPages,
 ): () => void {
   let items = emptyItems;
   let cancelled = false;
   let loaded = false;
   let reads = 0;
+  let before: number | undefined;
+  let earlier: EarlierItems | undefined;
+  const cursor = (rows: readonly SessionItem[]) => {
+    const first = pages && rows.at(-pages.size);
+    return first && first.seq > 1 ? first.seq : undefined;
+  };
+  // Do not lose a change to a row whose page is currently in flight.
+  let updates: Map<string, SessionItem> | undefined;
+  const loadEarlier = async (beforePublish: () => void, untilId?: string) => {
+    if (!pages || !loaded || !before || earlier?.loading) return;
+    const read = reads;
+    let boundary: number | undefined = before;
+    earlier = { loading: true, load: loadEarlier };
+    publish(items, earlier);
+    updates = new Map();
+    try {
+      const chunks: (readonly SessionItem[])[] = [];
+      do {
+        const page = await pages.read(boundary);
+        if (cancelled || read !== reads) return;
+        if (page.length && page.at(-1)!.seq >= boundary) throw new Error("请更新后台后重试。");
+        chunks.push(page);
+        boundary = cursor(page);
+        if (!untilId || page.some(row => row.id === untilId)) break;
+      } while (boundary);
+      const older = chunks.reverse().flat().map(row => updates?.get(row.id) ?? row);
+      before = boundary;
+      earlier = before ? { loading: false, load: loadEarlier } : undefined;
+      beforePublish();
+      items = mergeHistory(older, items);
+      publish(items, earlier);
+    } catch (error) {
+      if (cancelled || read !== reads) return;
+      earlier = { loading: false, load: loadEarlier, error: error instanceof Error ? error.message : String(error) };
+      publish(items, earlier);
+    } finally {
+      if (read === reads) updates = undefined;
+    }
+  };
   const buffered: Array<HostEvent | Map<string, string>> = [];
   let pending = new Map<string, string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const update = (next: readonly SessionItem[]) => {
     if (next === items) return;
     items = next;
-    publish(items);
+    publish(items, earlier);
   };
   const flush = () => {
     clearTimeout(timer);
@@ -98,8 +174,26 @@ export function subscribeSessionItems(
     flush();
     loaded = false;
     const read = ++reads;
-    void readItems().then((fetched) => {
+    updates = undefined;
+    void readItems().then(async (fetched) => {
       if (cancelled || read !== reads) return;
+      // On back/bookmark navigation include the target before the first layout. On reconnect
+      // refresh the displayed range, so a reader halfway up doesn't jump to the latest page.
+      let boundary = cursor(fetched);
+      const keep = items.length ? undefined : pages?.keep;
+      let missing = keep && !fetched.some(row => row.id === keep);
+      const chunks: (readonly SessionItem[])[] = [];
+      while (pages && boundary && (missing || (items.length && (!before || boundary > before)))) {
+        const page = await pages.read(boundary);
+        if (cancelled || read !== reads) return;
+        if (page.length && page.at(-1)!.seq >= boundary) break;
+        chunks.push(page);
+        boundary = cursor(page);
+        if (missing) missing = !page.some(row => row.id === keep);
+      }
+      if (chunks.length) fetched = mergeHistory(chunks.reverse().flat(), fetched);
+      before = boundary;
+      earlier = before ? { loading: false, load: loadEarlier } : undefined;
       flush();
       let next = items.length ? restoreStreamingText(fetched, items) : fetched;
       for (const event of buffered.splice(0)) {
@@ -128,6 +222,7 @@ export function subscribeSessionItems(
       case "item.appended":
       case "item.updated":
         if (event.item.sessionId !== sessionId) return;
+        if (event.type === "item.updated") updates?.set(event.item.id, event.item);
         flush();
         if (!loaded) buffered.push(event);
         else update(applyItemEvent(items, event, sessionId));
@@ -145,9 +240,9 @@ export function subscribeSessionItems(
 }
 
 /** `tail`: only the last that many items, and those that come after (Focus: a session's latest, 2026-10-24). */
-export function useSessionItems(link: HostLink, sessionId: string | null, tail?: number) {
+export function useSessionItems(link: HostLink, sessionId: string | null, tail?: number, paged = false, keep?: string) {
   const { url, token } = link;
-  const [state, setState] = useState<{ link: HostLink; sessionId: string; tail: number | undefined; items: readonly SessionItem[]; error: string | null }>();
+  const [state, setState] = useState<{ link: HostLink; sessionId: string; tail: number | undefined; items: readonly SessionItem[]; error: string | null; earlier: EarlierItems | undefined }>();
 
   useEffect(() => {
     if (!sessionId) return;
@@ -156,15 +251,16 @@ export function useSessionItems(link: HostLink, sessionId: string | null, tail?:
     return subscribeSessionItems(
       sessionId,
       () => call(link, "GET /api/sessions/:id/items", { id: sessionId }, undefined, tail ? { tail: String(tail) } : undefined),
-      (items) => setState({ link, sessionId, tail, items, error: null }),
+      (items, earlier) => setState({ link, sessionId, tail, items, earlier, error: null }),
       (error) => setState((prev) => ({
-        link, sessionId, tail, error,
+        link, sessionId, tail, error, earlier: undefined,
         items: prev?.link.url === url && prev.link.token === token && prev.sessionId === sessionId && prev.tail === tail ? prev.items : emptyItems,
       })),
+      paged && tail ? { size: tail, ...(keep ? { keep } : {}), read: (before) => call(link, "GET /api/sessions/:id/items", { id: sessionId }, undefined, { tail: String(tail), before: String(before) }) } : undefined,
     );
-  }, [url, token, sessionId, tail]);
+  }, [url, token, sessionId, tail, paged, keep]);
 
   return state?.link.url === url && state.link.token === token && state.sessionId === sessionId && state.tail === tail
-    ? { items: state.items, error: state.error }
-    : { items: emptyItems, error: null };
+    ? { items: state.items, error: state.error, earlier: state.earlier }
+    : { items: emptyItems, error: null, earlier: undefined };
 }

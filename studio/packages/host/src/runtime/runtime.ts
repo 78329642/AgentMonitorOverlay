@@ -41,6 +41,10 @@ export function botContextBlock(parts: readonly string[] | undefined, sent: stri
 export interface ForkTarget {
   lastTurnId: string;
   cwd?: string;
+  placement?: "sibling" | "child";
+  title?: string;
+  options?: SessionOptions;
+  recheck?: () => void;
 }
 
 /** `now` (立即发送, 2026-11-02): while a turn runs, the model reads the message at once (the turn's step gives way). */

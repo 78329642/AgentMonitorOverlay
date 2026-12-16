@@ -3,7 +3,7 @@ import { useContentFade } from "../shell/motion.js";
 import { planeTicketChatJobId } from "@amo-studio/protocol";
 import { isManagedBy, projectWorkspaces, selectLeadRoutingGroup, supportsLeadRuntime, type Annotation, type BotTopicProposal, type ApprovalDecision, type ChecklistItem, type GorillaBoardReference, type ModelProfile, type Session, type SessionOptions, type SubsessionSetup, type Task, type TaskColumn, type TodoView, type Topic, type Workspace } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink, type Passage } from "../host/client.js";
-import { useSessionItems } from "../host/useSessionItems.js";
+import { HISTORY_PAGE_SIZE, useReviewItems, useSessionItems } from "../host/useSessionItems.js";
 import { useLiveResource } from "../host/live.js";
 import { useAnnotations } from "../review/useAnnotations.js";
 import { useAnnotationRefs } from "../review/annotationRefs.js";
@@ -12,6 +12,8 @@ import { navHistory } from "../shell/navHistory.js";
 import { shortModel } from "../lib/profiles.js";
 import { StartingCover } from "../lib/StartingCover.js";
 import { effortLabel, sessionModel, sessionModelName, useProfileChoices } from "../lib/choices.js";
+import { ForkFromReply } from "../chat/Transcript.js";
+import { ForkDialog } from "./ForkDialog.js";
 import { SessionTree } from "./SessionTree.js";
 import { Thread } from "./Thread.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
@@ -187,7 +189,9 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const botsEnabled = settings?.botsEnabled !== false;
   const conversationBot = executor ? executorBot : ownerBot;
   const botBlock = (task.botId || ownerBot || executor) && (!botsEnabled ? "Bots 已关闭" : !conversationBot ? "Bot 配置不可用" : !conversationBot.enabled ? "这个 Bot 已停用" : undefined);
-  const { items } = useSessionItems(link, session?.id ?? null);
+  const { items, earlier, error: historyError } = useSessionItems(link, session?.id ?? null, HISTORY_PAGE_SIZE, true,
+    session?.id === initialSessionId ? passage?.itemId ?? restoreScroll?.key : undefined);
+  useEffect(() => { if (historyError) showError(historyError); }, [historyError]);
   const annotations = useAnnotations(link, session?.id ?? null);
   const annotationRefs = useAnnotationRefs(session?.id ?? null, annotations);
   // The model by name ("GPT-6.1 Sol", "Opus 5.5"), also when it is the profile's default.
@@ -206,10 +210,11 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const copy = copyStatus(task);
   const [planeBotJob, setPlaneBotJob] = usePlaneBotJob(link, teamTasksEnabled && !copy ? task.id : null);
   const localSessionId = copy ? null : session?.id ?? null;
+  const reviewItems = useReviewItems(link, earlier ? localSessionId : null, items);
   const hasSessionChanges = useMemo(() => {
     // The previous session's items can still be present on the first render after switching.
-    return !!localSessionId && items[0]?.sessionId === localSessionId && items.some((item) => recordedEdits(item).length > 0);
-  }, [items, localSessionId]);
+    return !!localSessionId && reviewItems[0]?.sessionId === localSessionId && reviewItems.some((item) => recordedEdits(item).length > 0);
+  }, [reviewItems, localSessionId]);
   const prerequisites = usePrerequisites(link);
   const waitingOn = !copy && task.column === "todo" ? waitingTitles(prerequisites, task.id, tasks) : [];
   // 追踪 on the session bar (2026-11-03, 问题 #15): Focus's own 置顶 list, followed across windows.
@@ -424,6 +429,11 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
       const next = own.find((s) => !s.archivedAt && s.id !== id && s.parentId !== id);
       setSelected(next?.id ?? null);
     });
+  const [forkPoint, setForkPoint] = useState<{ id: string; turnItemId: string; answer: string }>();
+  const canForkReply = session?.runtime === "codex" && session.kind !== "sub" && !!session.runtimeRef && session.writer !== "terminal-handoff" && !session.archivedAt && !task.archivedAt && !copy && !task.lead && !busy;
+  const forkSessionId = canForkReply ? session?.id : undefined;
+  const openReplyFork = useMemo(() => forkSessionId ? (turnItemId: string, answer: string) => setForkPoint({ id: forkSessionId, turnItemId, answer }) : null, [forkSessionId]);
+  useEffect(() => { setForkPoint(undefined); }, [session?.id]);
   // A branch makes something to choose between: the list shows for this task (the remembered choice stays).
   const fork = (id: string) =>
     run(() => call(link, "POST /api/sessions/:id/fork", { id }, {}), (s) => {
@@ -505,7 +515,17 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   };
 
   /** Scrolls to the annotated text of a reply and flashes it (its block, where highlights are not available). */
+  const [requestedAnnotation, setRequestedAnnotation] = useState<Annotation>();
+  useEffect(() => {
+    if (!requestedAnnotation || earlier?.loading) return;
+    setRequestedAnnotation(undefined);
+    if (items.some(i => i.id === requestedAnnotation.itemId)) locate(requestedAnnotation);
+  }, [requestedAnnotation, items, earlier]);
   function locate(a: Annotation, retry = true) {
+    if (retry && earlier && !items.some(i => i.id === a.itemId)) {
+      earlier.load(() => setRequestedAnnotation(a), a.itemId);
+      return;
+    }
     const reply = document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(a.itemId)}"]`);
     if (reply && flashAnnotation(a.id)) return;
     if (!reply) {
@@ -772,13 +792,15 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
           {session && <SessionBanners session={session} taskArchived={!!task.archivedAt} busy={busy} onRestore={() => void restore(session.id)} onReclaim={() => void reclaim(session.id)} />}
           {session && session.cwd && !copy && <WorktreeBar link={link} session={session} onArchiveSession={() => void archive(session.id)} />}
           <FileLinks link={link} workspaceId={session?.workspaceId ?? task.workspaceId} sessionId={session?.id ?? null} cwd={session?.cwd} onPreview={setPreview} onError={showError} {...(copy ? { remoteTask: task.id } : {})}>
+            <ForkFromReply.Provider value={openReplyFork}>
             <Thread
               onShowParticipants={() => { setSidebar(true); setSidebarView("lead"); }}
               reviewCapsule={session && !copy && (
                 <BotReviewCapsule
                   link={link}
                   session={session}
-                  items={items[0]?.sessionId === session.id ? items : []}
+                  partial={!!earlier}
+                  items={reviewItems[0]?.sessionId === session.id ? reviewItems : []}
                   workspaces={workspaces}
                   botWorkspaceId={chatBot ? chatBot.workspaceId : ownerBot?.workspaceId ?? task.workspaceId}
                 />
@@ -808,6 +830,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
               sessions={sessions}
               // A remote task runs on the other computer: this one's projects mean nothing there.
               {...(copy ? {} : { projects: projectWorkspaces(workspaces) })}
+              earlier={earlier}
               items={items}
               model={modelText ?? shortModel(session ? profile(session.profileId) : undefined)}
               busy={busy}
@@ -832,7 +855,11 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                   : <RootDeliveryNotice link={link} delivery={rootDelivery} hidden={deliveryReviewOpen || managementOpen} pulseKey={sentPulseKey} defaultQuickReject={jumpQuickReject} onOpenModal={() => setDeliveryReviewOpen(true)} onJumpRoot={(id) => openTask(id)} />
               }
             />
+            </ForkFromReply.Provider>
           </FileLinks>
+          {session && forkPoint?.id === session.id && <ForkDialog link={link} session={session} point={forkPoint} choices={sessionChoices}
+            continuous={settings?.modelPrefs?.[session.profileId]?.continuousMode === true} onClose={() => setForkPoint(undefined)}
+            onCreated={created => { setForkPoint(undefined); setSelected(created.id); setSessionsHiddenState(false); }} />}
           {starting && <StartingCover label={starting} />}
         </div>
         {/* While open, the quick look takes the right column (files.css hides the sidebar beside it). */}

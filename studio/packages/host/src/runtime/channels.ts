@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { AMO_CHANNEL_KEYS, CHANNEL_ICON_MAX_BYTES, CHANNEL_MODELS_MAX, DEEPSEEK_MESSAGES_URL, type BalanceConfig, type BalanceTemplate, type ChannelInput, type ChannelKind, type ModelChannel, type ModelOption, type ModelProfile, type VisionFallback } from "@amo-studio/protocol";
+import { AMO_CHANNEL_KEYS, CHANNEL_ICON_MAX_BYTES, CHANNEL_MODELS_MAX, CODEX_OVERRIDE_EFFORTS, DEEPSEEK_MESSAGES_URL, type BalanceConfig, type BalanceTemplate, type ChannelInput, type ChannelKind, type CodexModelOverride, type ModelChannel, type ModelOption, type ModelProfile, type VisionFallback } from "@amo-studio/protocol";
 import type { ClaudeProviderDef } from "./claude/claude-env.js";
 import { CLAUDE_BUILTIN_MODELS, CLAUDE_EFFORTS } from "./choices.js";
 import type { CredentialReader, CredentialStore } from "./credentials.js";
@@ -28,6 +28,7 @@ interface StoredChannel {
   model: string | null;
   /** DSH: the site's own model names. */
   models?: string[];
+  codexOverrides?: CodexModelOverride[];
   visionFallback?: VisionFallback;
   smallModel?: string | null;
   claudeAuth?: "bearer" | "x-api-key";
@@ -100,6 +101,27 @@ function modelId(value: unknown, what: string): string | null {
   const v = text(value, what, 100, false);
   if (/\s/.test(v)) throw new ChannelError("bad_request", `${what}不能有空格`);
   return v || null;
+}
+
+function applyCodexOverrides(channel: StoredChannel, value: unknown): void {
+  if (value === undefined) return;
+  if (channel.kind !== "codex") throw new ChannelError("bad_request", "只有 Codex 渠道可以设置型号的思考强度和 Fast");
+  if (!Array.isArray(value) || value.length > CHANNEL_MODELS_MAX) throw new ChannelError("bad_request", `最多可设置 ${CHANNEL_MODELS_MAX} 个 Codex 型号`);
+  if (!value.length) {
+    delete channel.codexOverrides;
+    return;
+  }
+  const seen = new Set<string>();
+  channel.codexOverrides = value.map(row => {
+    const model = modelId(row?.model, "型号");
+    if (!model || /[\x00-\x1f\x7f]/.test(model) || seen.has(model)) throw new ChannelError("bad_request", "请填写有效且不重复的 Codex 型号");
+    seen.add(model);
+    if (!Array.isArray(row.efforts) || !row.efforts.length || row.efforts.length > CODEX_OVERRIDE_EFFORTS.length) throw new ChannelError("bad_request", "请选择支持的思考强度");
+    const efforts = CODEX_OVERRIDE_EFFORTS.filter(level => row.efforts.includes(level));
+    if (efforts.length !== row.efforts.length || !efforts.includes(row.defaultEffort)) throw new ChannelError("bad_request", "思考强度无效或重复，默认强度必须在已选范围内");
+    if (typeof row.fast !== "boolean") throw new ChannelError("bad_request", "请指定型号是否支持 Fast");
+    return { model, efforts, defaultEffort: row.defaultEffort, fast: row.fast };
+  });
 }
 
 /** A DSH channel's model names: one word each, no repeats; [] when none. */
@@ -224,6 +246,7 @@ export class ChannelRegistry {
       channel.claudeAuth = input.claudeAuth === "x-api-key" ? "x-api-key" : "bearer";
     }
     if (kind === "dsh") channel.models = modelList(input.models);
+    applyCodexOverrides(channel, input.codexOverrides);
     if (input.visionFallback) channel.visionFallback = this.checkVisionFallback(channel, input.visionFallback);
     this.checkLabel(channel.label, id);
     this.applySecrets(channel, input);
@@ -231,7 +254,7 @@ export class ChannelRegistry {
     return this.view(channel);
   }
 
-  update(id: string, input: ChannelInput): { channel: ModelChannel; routingChanged: boolean } {
+  update(id: string, input: ChannelInput, beforeCatalogChange?: () => void): { channel: ModelChannel; routingChanged: boolean } {
     const before = this.require(id);
     const c: StoredChannel = { ...before };
     if (input.kind !== undefined && input.kind !== c.kind) throw new ChannelError("bad_request", "渠道类型建好后不能改；新建一个渠道");
@@ -248,12 +271,15 @@ export class ChannelRegistry {
       if (input.claudeAuth !== undefined) c.claudeAuth = input.claudeAuth === "x-api-key" ? "x-api-key" : "bearer";
     }
     if (c.kind === "dsh" && input.models !== undefined) c.models = modelList(input.models);
+    applyCodexOverrides(c, input.codexOverrides);
+    const catalogChanged = JSON.stringify(c.codexOverrides) !== JSON.stringify(before.codexOverrides);
     if (input.visionFallback !== undefined) {
       if (input.visionFallback === null) delete c.visionFallback;
       else c.visionFallback = this.checkVisionFallback(c, input.visionFallback);
     } else if (c.baseUrl !== before.baseUrl) delete c.visionFallback;
     if (input.balance !== undefined) c.balance = balanceConfig(input.balance);
     this.checkLabel(c.label, id);
+    if (catalogChanged) beforeCatalogChange?.();
     const keyBefore = this.keyOf(before);
     this.applySecrets(c, input);
     this.save(this.stored().map((x) => {
@@ -262,7 +288,7 @@ export class ChannelRegistry {
       return x;
     }));
     if (usesClaudeCode(c.kind) && (c.baseUrl !== before.baseUrl || this.keyOf(c) !== keyBefore)) this.options.kv.setKv(`claude:remote-models:${id}`, "");
-    const routingChanged = c.baseUrl !== before.baseUrl || c.model !== before.model || String(c.models ?? []) !== String(before.models ?? []) || c.label !== before.label || c.keyFrom !== before.keyFrom || this.keyOf(c) !== keyBefore;
+    const routingChanged = catalogChanged || c.baseUrl !== before.baseUrl || c.model !== before.model || String(c.models ?? []) !== String(before.models ?? []) || c.label !== before.label || c.keyFrom !== before.keyFrom || this.keyOf(c) !== keyBefore;
     return { channel: this.view(c), routingChanged };
   }
 
@@ -439,6 +465,7 @@ export class ChannelRegistry {
       ...(c.icon ? { icon: c.icon } : {}),
       baseUrl: c.baseUrl,
       model: c.model,
+      ...(c.codexOverrides ? { codexOverrides: c.codexOverrides } : {}),
       ...(usesClaudeCode(c.kind) ? { smallModel: c.smallModel ?? null, claudeAuth: c.claudeAuth ?? "bearer" } : {}),
       ...(c.kind === "dsh" ? { models: c.models ?? [] } : {}),
       ...(c.visionFallback ? { visionFallback: c.visionFallback } : {}),
@@ -475,7 +502,7 @@ export class ChannelRegistry {
       if (c.kind === "codex") {
         const provider = codexProviderId(c.id);
         codexProviders[provider] = { name: c.label, baseUrl: c.baseUrl, wireApi: "responses", envKey: `AMO_${c.id.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_KEY` };
-        next.push({ id: c.id, label: c.label, runtime: "codex", provider, model: c.model, credentialId, ...flags });
+        next.push({ id: c.id, label: c.label, runtime: "codex", provider, model: c.model, credentialId, ...(c.codexOverrides ? { codexOverrides: c.codexOverrides } : {}), ...flags });
       } else if (c.kind === "dsh") {
         // DSH talks to the channel's address with its key. Its models: the site's own names when the channel lists
         // them (DSH gets them as its catalog), else DSH's built-in ones; both as `deepseek-official/<name>`.

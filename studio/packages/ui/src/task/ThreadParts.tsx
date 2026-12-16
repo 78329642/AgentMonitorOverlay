@@ -39,12 +39,14 @@ export function AnnotationRefChips({ refs, annotations }: { refs: AnnotationRefs
 /** Under the composer: turns and steps, usage, cache hits, the context in use, and 压缩. */
 export function ComposerStats({
   stats,
+  partial,
   canCompact,
   busy,
   compacting,
   onCompact,
 }: {
   stats: ReturnType<typeof sessionStats>;
+  partial: boolean;
   canCompact: boolean;
   busy: boolean;
   compacting: boolean;
@@ -54,7 +56,7 @@ export function ComposerStats({
   return (
     <div className="composer-stats" data-testid="composer-stats">
       <span>
-        {stats.turns} 轮 {stats.steps} 步
+        {partial && "已加载 "}{stats.turns} 轮 {stats.steps} 步
       </span>
       {stats.tokens > 0 && <span>用量 {formatTokens(stats.tokens)}</span>}
       {stats.subTokens > 0 && (

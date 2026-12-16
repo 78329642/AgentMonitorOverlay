@@ -369,7 +369,7 @@ export class CodexEvents {
   }
 
   /** Records a fork or subagent thread as a child session, warns on provider drift, and follows its events. */
-  adoptThread(thread: ThreadLike, parent: Session, kind: "fork" | "sub", profileId: Id, title?: string): Session {
+  adoptThread(thread: ThreadLike, parent: Session, kind: "fork" | "sub", profileId: Id, title?: string, placement: "child" | "sibling" = "child"): Session {
     const existing = this.core.findByThread(thread.id);
     if (existing) return existing;
     const projectDir = this.core.store.getWorkspace(parent.workspaceId)?.path;
@@ -377,8 +377,8 @@ export class CodexEvents {
     const session = this.core.createSession({
       taskId: parent.taskId,
       topicId: parent.topicId,
-      parentId: parent.id,
-      kind,
+      parentId: placement === "sibling" ? parent.parentId : parent.id,
+      kind: placement === "sibling" && !parent.parentId ? "main" : kind,
       profileId,
       workspaceId: parent.workspaceId,
       ...(cwd ? { cwd } : {}),

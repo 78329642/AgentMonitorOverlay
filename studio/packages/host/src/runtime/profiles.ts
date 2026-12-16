@@ -58,6 +58,7 @@ export const BUILTIN_BALANCES: Record<string, { baseUrl: string; config: Balance
 const ASSETS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "assets", "codex");
 
 export interface CodexServerSpec {
+  codexOverrides?: ModelProfile["codexOverrides"];
   useDxxCatalog: boolean;
   profileId: string;
   /** `-c key=value` pairs for `codex app-server`. Contains no secrets. */
@@ -140,8 +141,8 @@ export function codexServerSpec(
     // to the discovered levels even when Studio explicitly sends "high". Use the CLI's bundled catalog.
     else if (URL.parse(def.baseUrl)?.hostname === "gorilla-api.dxxapi.com") {
       useDxxCatalog = true;
-      configArgs.push("-c", "features.api_key_model_discovery=false");
     }
+    if (useDxxCatalog || profile.codexOverrides?.length) configArgs.push("-c", "features.api_key_model_discovery=false");
   }
   if (profile.model) configArgs.push(...configArg("model", profile.model), ...configArg("review_model", profile.model));
   if (profile.reasoningEffort) configArgs.push(...configArg("model_reasoning_effort", profile.reasoningEffort));
@@ -199,7 +200,7 @@ export function codexServerSpec(
   const secrets = [...new Set([...[...used].map((id) => providers[id]!.envKey), AMO_MCP_TOKEN_ENV, ...mcpSecrets])].sort();
   configArgs.push("-c", "shell_environment_policy.ignore_default_excludes=false", "-c", `shell_environment_policy.exclude=[${secrets.map(tomlString).join(",")}]`);
 
-  return { profileId: profile.id, configArgs, env, missingCredentials, useDxxCatalog };
+  return { profileId: profile.id, configArgs, env, missingCredentials, useDxxCatalog, ...(profile.provider && profile.codexOverrides?.length ? { codexOverrides: profile.codexOverrides } : {}) };
 }
 
 /** A thread's `config` (thread/start, fork, resume): Codex config keys with JSON values. */

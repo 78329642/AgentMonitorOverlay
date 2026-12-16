@@ -1130,7 +1130,8 @@ export class CodexRuntime extends RuntimeBase {
     // Third-party Codex servers can return only "none" for a GPT model known to the built-in catalog.
     // Keep the raw caches independent so a failed lookup or later catalog refresh is reversible.
     const builtin = this.options.profiles.find(p => p.id === "codex-default" && p.runtime === "codex");
-    if (builtin && builtin.id !== profileId && models.some(m => /^gpt-/i.test(m.id))) {
+    const rules = new Map(profile.codexOverrides?.map(rule => [rule.model, rule]));
+    if (builtin && builtin.id !== profileId && models.some(m => /^gpt-/i.test(m.id) && !rules.has(m.id))) {
       const reference = await this.gptReference(builtin, refresh);
       effortsPending = !reference;
       models = models.map(model => {
@@ -1140,6 +1141,17 @@ export class CodexRuntime extends RuntimeBase {
         const defaultEffort = model.defaultEffort && source.efforts.includes(model.defaultEffort) ? model.defaultEffort : source.defaultEffort;
         return { ...model, efforts: source.efforts, defaultEffort };
       });
+    }
+    if (rules.size) {
+      models = [...models];
+      for (const rule of rules.values()) {
+        const index = models.findIndex(m => m.id === rule.model);
+        const option: ModelOption = { ...models[index], id: rule.model, label: models[index]?.label || rule.model, efforts: rule.efforts, defaultEffort: rule.defaultEffort };
+        if (rule.fast) option.fast = { tier: "priority" };
+        else delete option.fast;
+        if (index < 0) models.push(option);
+        else models[index] = option;
+      }
     }
     return { profileId, models, ...(effortsPending ? { effortsPending } : {}), permissions: codexPermissions(), defaultPermission: CODEX_DEFAULT_PERMISSION, source: "cli" };
   }
@@ -1155,6 +1167,12 @@ export class CodexRuntime extends RuntimeBase {
       ]);
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  invalidateModelCache(profileId: Id): void {
+    for (const cache of [this.modelCache, this.listingModels]) {
+      for (const key of cache.keys()) if (key.startsWith(profileId + "|")) cache.delete(key);
     }
   }
 
@@ -1179,9 +1197,11 @@ export class CodexRuntime extends RuntimeBase {
         const models = r.data.map((m) => toModelOption(m, profile));
         // A profile pinned to a model the list does not show (hidden, or a custom catalog) still offers it.
         if (profile.model && !models.some((m) => m.id === profile.model)) models.unshift({ id: profile.model, label: profile.model, efforts: [], isDefault: true });
-        this.modelCache.set(cacheKey, { at: Date.now(), models });
+        if (this.listingModels.get(cacheKey) === asking) this.modelCache.set(cacheKey, { at: Date.now(), models });
         return models;
-      })().finally(() => this.listingModels.delete(cacheKey));
+      })().finally(() => {
+        if (this.listingModels.get(cacheKey) === asking) this.listingModels.delete(cacheKey);
+      });
       this.listingModels.set(cacheKey, asking);
     }
     return asking;
@@ -1278,19 +1298,23 @@ export class CodexRuntime extends RuntimeBase {
     const token = this.options.identities?.issue(isBotTask(this.store, parent.taskId));
     const cwd = target?.cwd ?? parent.cwd;
     const lead = await this.leadConfig(handle, parent.taskId, cwd ?? this.store.getWorkspace(parent.workspaceId)?.path, parent.workspaceId);
-    const permissions = this.permissions(parent.options, parent.taskId);
+    const options = target ? updatedChatOptions(this.store, parent, target.options ?? parent.options) : parent.options;
+    const permissions = this.permissions(options, parent.taskId);
     const params = this.threadParams(profile, token);
+    const forkConfig = target && options.effort ? { model_reasoning_effort: options.effort } : undefined;
     const storedPrompt = botSessionPrompt(this.store, parent.id);
     const forkPrompt = storedPrompt && (profile.id !== parent.profileId || cwd !== parent.cwd) ? botTaskInstructions(this.store, parent.taskId) : storedPrompt;
     const release = this.events.holdForks(parent.runtimeRef);
     let created: string | undefined;
     try {
+      target?.recheck?.();
       const r = await handle.client.request("thread/fork", {
         threadId: parent.runtimeRef, ...params, ...permissions,
+        ...(target && options.model ? { model: options.model } : {}),
         ...(target ? { lastTurnId: target.lastTurnId } : {}),
         ...(cwd ? { cwd } : {}),
         ...(forkPrompt ? { developerInstructions: forkPrompt } : {}),
-        ...(lead.config ? { config: { ...params.config, ...lead.config } } : {}),
+        ...(lead.config || forkConfig ? { config: { ...params.config, ...forkConfig, ...lead.config } } : {}),
       });
       created = r.thread.id;
       if (cwd && !await sameDirectory(cwd, r.cwd)) throw new Error("Codex 没有在所选工作目录创建分支。");
@@ -1298,8 +1322,10 @@ export class CodexRuntime extends RuntimeBase {
         const last = r.thread.turns.at(-1) ?? (await handle.client.request("thread/turns/list", { threadId: created, limit: 1, sortDirection: "desc" })).data[0];
         if (last?.id !== target.lastTurnId) throw new Error("Codex 未能从这轮回复创建分支，请更新 Codex 后重试。");
       }
+      if (target?.title) await handle.client.request("thread/name/set", { threadId: created, name: target.title });
+      target?.recheck?.();
       if (this.requireSession(sessionId).archivedAt) throw new Error("原会话已归档，请恢复后重试。");
-      const fork = this.events.adoptThread(cwd ? { ...r.thread, cwd } : r.thread, parent, "fork", parent.profileId);
+      const fork = this.events.adoptThread(cwd ? { ...r.thread, cwd } : r.thread, { ...parent, options }, "fork", parent.profileId, target?.title, target?.placement);
       if (forkPrompt) this.store.setKv(botSessionPromptKey(fork.id), forkPrompt);
       if (lead.config && permissions.sandbox === "read-only" && permissions.approvalPolicy === "never") this.store.setKv(`codex-lead-readonly:${fork.id}`, r.thread.id);
       this.rememberThreadPolicy(handle, r.thread.id, lead.policyKey);
@@ -1765,7 +1791,11 @@ export class CodexRuntime extends RuntimeBase {
    * effort (they stick for later turns too), and reasoning summaries — models that keep their thinking private (GPT)
    * still show what they thought about.
    */
-  private turnOptions({ options, taskId, workspaceId, cwd }: Pick<Session, "options" | "taskId" | "workspaceId" | "cwd">, purpose: SendOptions["purpose"] = "work") {
+  private turnOptions({ profileId, options, taskId, workspaceId, cwd }: Pick<Session, "profileId" | "options" | "taskId" | "workspaceId" | "cwd">, purpose: SendOptions["purpose"] = "work") {
+    // Old sessions can retain an effort no longer available on this channel.
+    const profile = this.options.profiles.find(p => p.id === profileId);
+    const rule = profile?.codexOverrides?.find(r => r.model === (options.model ?? profile.model));
+    const effort = rule && !rule.efforts.includes(options.effort ?? "") ? rule.defaultEffort : options.effort;
     const { approvalPolicy, sandbox, reviewer } = purpose === "inquiry" ? { approvalPolicy: "never" as const, sandbox: "read-only" as const, reviewer: "user" as const } : this.permissionOf(options, taskId);
     const selfTest = !!planeSelfTestOwner(this.store, taskId);
     const onlyWorktree = sandbox === "workspace-write" && (selfTest || !!taskExecutionPermission(this.store, taskId) || planeManagedWorktreeWorker(this.store, taskId));
@@ -1783,7 +1813,7 @@ export class CodexRuntime extends RuntimeBase {
       sandboxPolicy,
       summary: "auto" as const,
       ...(options.model ? { model: options.model } : {}),
-      ...(options.effort ? { effort: options.effort } : {}),
+      ...(effort ? { effort } : {}),
     };
   }
 
@@ -1794,7 +1824,11 @@ export class CodexRuntime extends RuntimeBase {
    * at all (DeepSeek and other providers never hear of speed tiers).
    */
   private async serviceTier(session: Session): Promise<{ serviceTier?: string }> {
+    const profile = this.profile(session.profileId);
+    const rule = profile.codexOverrides?.find(r => r.model === (session.options.model ?? profile.model));
+    if (rule && !rule.fast) return { serviceTier: STANDARD_TIER };
     if (session.options.fast === undefined) return {};
+    if (rule) return { serviceTier: session.options.fast ? "priority" : STANDARD_TIER };
     let models: ModelOption[];
     try {
       models = (await this.choices(session.profileId)).models;

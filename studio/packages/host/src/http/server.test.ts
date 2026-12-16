@@ -12,6 +12,7 @@ import { CodexRuntime } from "../runtime/codex/codex-runtime.js";
 import { FakeServers } from "../runtime/codex/fake-servers.test-support.js";
 import { HostService } from "../service.js";
 import { Store } from "../store/store.js";
+import { setTaskExecutionPermission } from "../store/task-execution-permission.js";
 import { HostPortInUseError, startHostServer, type HostServer } from "./server.js";
 
 // Each test boots a fresh server, and the OS may hand out a port that a closed server just used. A pooled keep-alive
@@ -316,6 +317,39 @@ describe("Host API", () => {
     expect((await ok<Task>("PATCH", `/api/tasks/${task.id}`, { column: "review" })).column).toBe("review");
     expect((await api("PATCH", `/api/tasks/${task.id}`, { column: "nope" })).status).toBe(400);
     expect((await api("PATCH", "/api/tasks/missing", { column: "done" })).status).toBe(404);
+  });
+
+  it("branches a completed reply at the same level with independent title, options and archive lifecycle", async () => {
+    const { session } = await createTask("seed");
+    await until(() => store.getSession(session.id)?.status === "idle", "seed");
+    const turn = (await items(session.id)).find(i => i.type === "turn" && i.state === "completed")!;
+    const url = `/api/sessions/${session.id}/fork`;
+    const options = { model: "fake-model", effort: "low", permission: "read-only", fast: false };
+    const sibling = await ok<Session>("POST", url, { turnItemId: turn.id, placement: "sibling", title: " 方案二 ", options });
+    expect(sibling).toMatchObject({ kind: "main", parentId: null, title: "方案二", options, taskId: session.taskId });
+    expect(store.getSession(session.id)?.options).toEqual(session.options);
+    const calls = servers.fakes.get("p-ds")!.calls;
+    expect(calls.find(c => c.method === "thread/fork")?.params).toMatchObject({ model: "fake-model", sandbox: "read-only", config: { model_reasoning_effort: "low" } });
+    expect(calls.find(c => c.method === "thread/name/set" && (c.params as { threadId: string }).threadId === sibling.runtimeRef)?.params).toMatchObject({ name: "方案二" });
+    const child = await ok<Session>("POST", url, { turnItemId: turn.id, title: "子分支" });
+    expect(child).toMatchObject({ kind: "fork", parentId: session.id, options: session.options });
+    const archived = await ok<Session[]>("POST", `/api/sessions/${session.id}/archive`);
+    expect(archived.map(s => s.id).sort()).toEqual([session.id, child.id].sort());
+  });
+
+  it("refuses invalid or locked fork options before creating a thread", async () => {
+    const { task, session } = await createTask("seed");
+    await until(() => store.getSession(session.id)?.status === "idle", "seed");
+    const turnItemId = (await items(session.id)).find(i => i.type === "turn")!.id;
+    const url = `/api/sessions/${session.id}/fork`;
+    for (const invalid of [{ placement: "main" }, { title: " " }, { title: "a".repeat(101) }, { options: { mcp: {} } }, { options: { fast: "yes" } },
+      { options: { model: "fake-slow", fast: true } }, { options: { model: "fake-model", effort: "invalid" } }, { options: { permission: "invalid" } }]) {
+      expect((await api("POST", url, { turnItemId, ...invalid })).status).toBe(400);
+    }
+    setTaskExecutionPermission(store, task.id, "read-only");
+    expect(await ok("GET", url + "-options")).toMatchObject({ permissionLocked: true });
+    expect((await api("POST", url, { turnItemId, options: { permission: "full-auto" } })).status).toBe(409);
+    expect(servers.fakes.get("p-ds")!.calls.some(c => c.method === "thread/fork")).toBe(false);
   });
 
   it("handles approvals, steer, fork and archive through the API", async () => {

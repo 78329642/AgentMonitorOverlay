@@ -32,6 +32,40 @@ function repository(studio: Studio) {
   return { repo, dir };
 }
 
+test("回复旁选择平级会话、标题与模型设置后保留指定轮次", async () => {
+  studio = await launchStudio({ taskSidebar: false });
+  const { page, app } = studio;
+  const workspace = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("fork-dialog") });
+  const { session } = await studio.api<{ session: Session }>("POST", "/api/tasks", {
+    title: "比较两种实现", workspaceId: workspace.id, firstSession: { profileId: "codex-mock", text: "梳理现有逻辑", options: { permission: "ask" } },
+  });
+  await page.getByTestId("task-card").filter({ hasText: "比较两种实现" }).click();
+  const button = page.getByRole("button", { name: "从这条回复创建分支" });
+  await expect(button).toHaveCount(1);
+  await studio.api("POST", `/api/sessions/${session.id}/messages`, { text: "第二轮只在原会话里" });
+  await expect(button).toHaveCount(2);
+  await button.first().click();
+  const dialog = page.getByRole("dialog", { name: "从回复创建分支" });
+  await expect(dialog).toContainText("梳理现有逻辑");
+  await expect(dialog.getByLabel("会话位置")).toHaveValue("child");
+  await dialog.getByLabel("会话位置").selectOption("sibling");
+  await dialog.getByLabel("会话标题").fill("检查替代方案");
+  await dialog.getByLabel("思考强度").selectOption("low");
+  await dialog.getByLabel("权限").selectOption("read-only");
+  await dialog.getByLabel("Fast").check();
+  await screenshot(app, "studio", "fork-dialog", page);
+  const result = page.waitForResponse(response => response.url().endsWith(`/sessions/${session.id}/fork`));
+  await dialog.getByRole("button", { name: "创建分支" }).click();
+  const fork = await (await result).json();
+  expect(fork).toMatchObject({ title: "检查替代方案", parentId: null, options: { permission: "read-only", effort: "low", fast: true } });
+  await expect(dialog).toHaveCount(0);
+  await studio.api("POST", `/api/sessions/${fork.id}/messages`, { text: "继续检查" });
+  await expect(page.getByTestId("msg-agent").last()).toHaveText("MOCK: 继续检查");
+  const input = JSON.stringify(studio.mock!.requests.findLast(r => r.lastUserText === "继续检查")?.body.input);
+  expect(input).toContain("梳理现有逻辑");
+  expect(input).not.toContain("第二轮只在原会话里");
+});
+
 test("历史回复分支接口从指定轮次在当前目录或新工作树继续", async () => {
   studio = await launchStudio({ taskSidebar: false });
   await studio.api("PUT", "/api/settings", { worktrees: { ...DEFAULT_WORKTREE_SETTINGS, branchNaming: "detached" } });

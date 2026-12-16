@@ -1,5 +1,6 @@
 import { inheritedClaudeEnv } from "../../runtime/claude/config-dir.js";
 import { resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { inTurn, isCommon, type ModelOption, type PendingHandoff, type SubsessionNote, type SubsessionSetup, type Workspace, asyncAnswerText, composeAnnotationRefs, composeHandoffContext, composeRoleUpdate, formContent, type Attachment, type SessionOptions, type ProfileChoices, type ApprovalDecision, type Id, type QuestionAnswer, type QuestionReply, type Session, type SessionItem, type TerminalAttach } from "@amo-studio/protocol";
 import type { SendMode, SendOptions } from "../../runtime/runtime.js";
 import type { TerminalHandle } from "../../terminal/launcher.js";
@@ -185,6 +186,17 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     const from = last[0]?.seq ?? Infinity;
     const waiting = (["question", "approval"] as const).flatMap((type) => this.store.findItems(sessionId, type, { state: "pending" })).filter((i) => i.seq < from);
     return [...waiting, ...last].sort((a, b) => a.seq - b.seq);
+  }
+
+  /** Unlike the first page, earlier pages never prepend pending items outside their window. */
+  itemsBefore(sessionId: Id, beforeSeq: number, count: number): SessionItem[] {
+    this.requireSession(sessionId);
+    return this.store.listLastItems(sessionId, count, beforeSeq);
+  }
+
+  editItems(sessionId: Id, firstOnly: boolean): SessionItem[] {
+    this.requireSession(sessionId);
+    return this.store.listEditItems(sessionId, firstOnly);
   }
 
   itemsJson(sessionId: Id, afterSeq: number): Buffer {
@@ -380,8 +392,47 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
   async forkOptions(sessionId: Id): Promise<SessionForkOptions> {
     const s = this.requireTurnForkSession(sessionId);
     const cwd = s.cwd ?? this.store.getWorkspace(s.workspaceId)?.path;
-    if (planeSharedUnityWorker(this.store, s.taskId) || s.taskId && planeManagedScope(this.store, s.taskId)?.use_worktree === 0 || this.ownCheckoutRefusal(s.taskId)) return { git: null };
-    return { git: cwd && !this.isLeadSession(s) ? await this.wrap(() => forkGitOptions(cwd)) : null };
+    const locks = this.forkLocks(s);
+    if (planeSharedUnityWorker(this.store, s.taskId) || s.taskId && planeManagedScope(this.store, s.taskId)?.use_worktree === 0 || this.ownCheckoutRefusal(s.taskId)) return { ...locks, git: null };
+    return { ...locks, git: cwd && !this.isLeadSession(s) ? await this.wrap(() => forkGitOptions(cwd)) : null };
+  }
+
+  private forkLocks(s: Session) {
+    // A new main conversation must not step into a Bot's or a lead's role.
+    const siblingLocked = this.isLeadSession(s) || isBotTask(this.store, s.taskId) || !!taskExecutor(this.store, s.taskId) || !!s.botLeadTerm || !!s.holderRetired;
+    const permissionLocked = siblingLocked || !!taskExecutionPermission(this.store, s.taskId) || !!(s.taskId && planeManagedScope(this.store, s.taskId));
+    return { ...(permissionLocked ? { permissionLocked: true } : {}), ...(siblingLocked ? { siblingLocked: true } : {}) };
+  }
+
+  private async forkSettings(s: Session, request: SessionForkRequest) {
+    const patch = request.options ?? {};
+    const recheck = () => {
+      const current = this.requireTurnForkSession(s.id);
+      if (s.runtimeRef !== current.runtimeRef || s.profileId !== current.profileId || s.cwd !== current.cwd || s.taskId !== current.taskId ||
+          s.parentId !== current.parentId || !isDeepStrictEqual(current.options, s.options)) throw new HostError("conflict", "原会话已变化，请重新创建分支。");
+      const locks = this.forkLocks(current);
+      if (request.placement === "sibling" && locks.siblingLocked) throw new HostError("read_only", "主控和机器人只能创建下级分支。");
+      if (patch.permission && patch.permission !== current.options.permission && locks.permissionLocked) throw new HostError("read_only", "此分支须沿用原会话的权限。");
+    };
+    recheck();
+    const options = { ...s.options, ...patch };
+    if (Object.keys(patch).length) {
+      const choices = await this.f.config.choices(s.profileId);
+      if (patch.permission && !choices.permissions.some(p => p.id === patch.permission && !p.unavailable)) throw new HostError("bad_request", "请选择此渠道可用的权限。");
+      const model = options.model ? choices.models.find(m => m.id === options.model) : choices.models.find(m => m.isDefault);
+      if (patch.model && !model) throw new HostError("bad_request", "请选择此渠道可用的型号。");
+      if (patch.effort && !model?.efforts.includes(patch.effort)) throw new HostError("bad_request", "此型号不支持选择的思考强度。");
+      if (patch.fast && !model?.fast) throw new HostError("bad_request", "此型号不支持 Fast。");
+      if (patch.model && patch.model !== s.options.model && model) {
+        if (!patch.effort) {
+          if (model.defaultEffort && model.efforts.includes(model.defaultEffort)) options.effort = model.defaultEffort;
+          else delete options.effort;
+        }
+        if (!model.fast && patch.fast === undefined) delete options.fast;
+      }
+      recheck();
+    }
+    return { options, recheck, ...(request.title ? { title: request.title } : {}), ...(request.placement ? { placement: request.placement } : {}) };
   }
 
   /**
@@ -399,7 +450,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     return keptInPlace(this.store, taskId) ? "这张卡在执行树建好之前已经在原项目目录开工，分支会话也留在原目录，不能新建工作树。" : "这张卡在总主控的执行树里工作，分支会话也留在这棵树里，不能新建工作树。";
   }
 
-  async fork(sessionId: Id, profileId?: Id, target?: Pick<SessionForkRequest, "newWorktree" | "branch"> & { turnItemId: Id }): Promise<Session> {
+  async fork(sessionId: Id, profileId?: Id, target?: Omit<SessionForkRequest, "profileId"> & { turnItemId: Id }): Promise<Session> {
     const s = this.requireSession(sessionId);
     assertBotTaskEnabled(this.store, s.taskId);
     if (s.archivedAt) throw new HostError("read_only", "archived sessions cannot be forked");
@@ -410,6 +461,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
       if (profile && profile.runtime !== s.runtime) throw new HostError("bad_request", "原生会话分支须沿用同一运行时。要切换运行时，请在此执行卡新建会话。");
     }
     if (!target) return this.f.tasks.trackSessionStart(s.taskId, () => this.wrap(() => this.runtime.fork(sessionId, profileId)));
+    if (profileId && profileId !== s.profileId) throw new HostError("bad_request", "从指定回复创建分支须沿用原渠道。");
     this.requireTurnForkSession(sessionId);
     const turn = this.store.getItem(target.turnItemId);
     if (turn?.sessionId !== sessionId || turn.type !== "turn" || turn.state !== "completed") {
@@ -421,7 +473,8 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     if (refusal) throw new HostError("conflict", refusal);
     return this.f.tasks.trackSessionStart(s.taskId, () => this.wrap(async () => {
       const project = this.store.getWorkspace(s.workspaceId), projectDir = project?.path;
-      if (!target.newWorktree) return this.runtime.fork(sessionId, profileId, { lastTurnId: turn.turnId });
+      const settings = await this.forkSettings(s, target);
+      if (!target.newWorktree) return this.runtime.fork(sessionId, profileId, { lastTurnId: turn.turnId, ...settings });
       if (!project || !projectDir) throw new HostError("conflict", "找不到会话的项目目录。");
       const worktree = await createForkWorktree(s.cwd ?? projectDir, projectDir, target.branch, undefined, {
         settings: resolveProjectWorktreeSettings(this.store, project.id),
@@ -429,7 +482,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
       });
       try {
         this.requireTurnForkSession(sessionId);
-        const fork = await this.runtime.fork(sessionId, profileId, { lastTurnId: turn.turnId, cwd: worktree.cwd });
+        const fork = await this.runtime.fork(sessionId, profileId, { lastTurnId: turn.turnId, cwd: worktree.cwd, ...settings });
         rememberDirectWorktree(this.store, worktree, project, s.taskId ?? undefined, "fork");
         return fork;
       } catch (err) {

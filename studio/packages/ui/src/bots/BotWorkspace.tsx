@@ -5,7 +5,7 @@ import { IconAgent, IconChevronDown, IconClock, IconCopy, IconPause, IconPlan, I
 import { useDuty } from "../duty/duty.js";
 import { call, copyText } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
-import { useSessionItems } from "../host/useSessionItems.js";
+import { HISTORY_PAGE_SIZE, useReviewItems, useSessionItems } from "../host/useSessionItems.js";
 import { openReview } from "../gitreview/open.js";
 import { ActionMenu } from "../lib/ActionMenu.js";
 import { Modal } from "../lib/Modal.js";
@@ -78,7 +78,9 @@ export function BotWorkspace({ bot, context, selectedSession, onCanvas, children
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const home = chats.find((session) => bot.homeSessionId === session.id);
   const activeSession = (selectedSession ? chats.find((session) => session.id === selectedSession) : null) ?? home ?? null;
-  const { items: activeSessionItems } = useSessionItems(link, activeSession?.id ?? null);
+  // The rail only needs file changes. Fetch the full turn numbering on explicit review.
+  const { items: recent, earlier } = useSessionItems(link, activeSession?.id ?? null, tab === "changes" ? undefined : HISTORY_PAGE_SIZE, true);
+  const activeSessionItems = useReviewItems(link, earlier ? activeSession?.id ?? null : null, recent);
   const lastSeenTurn = useBotReviewSeen(activeSession?.id);
   const reviewSummary = useMemo(
     () =>

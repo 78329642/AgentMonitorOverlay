@@ -4,7 +4,8 @@ import { splitAnnotationRefs, splitHandoffContext, splitRoleUpdate } from "@amo-
 import { Markdown, renderPlainFilePaths } from "../lib/markdown.js";
 import { TaskRunner } from "../board/TaskRunner.js";
 import { copyText } from "../host/client.js";
-import { IconCheck, IconChevronDown, IconChevronRight, IconCopy, IconEdit, IconTerminal, IconSparkle } from "./icons.js";
+import type { EarlierItems } from "../host/useSessionItems.js";
+import { IconBranch, IconCheck, IconChevronDown, IconChevronRight, IconCopy, IconEdit, IconTerminal, IconSparkle } from "./icons.js";
 import { ProcessGroup, Shimmer, MemberRow } from "./ProcessRows.js";
 import { ExecutionPlanCard } from "./ExecutionPlanCard.js";
 import { DelegationRow } from "./DelegatedSessions.js";
@@ -53,6 +54,7 @@ interface TranscriptProps {
   onJump(sessionId: string): void;
   /** A turn the drawn window must include (the place 后退 goes back to). */
   keepTurn?: string;
+  earlier?: EarlierItems | undefined;
   /** 立即发送 a message still waiting, or 重新发送 one never read (2026-11-02); absent: no buttons (read only). */
   onDelivery?(itemId: string, action: DeliveryAction): void;
   /**
@@ -75,7 +77,7 @@ const DeliveryContext = createContext<{ onDelivery: TranscriptProps["onDelivery"
 /** Drawn again only when what it shows changes (2026-10-20: every key typed in the composer drew the whole conversation). */
 export const Transcript = memo(TranscriptBody);
 
-function TranscriptBody({ session, items, annotations, model, busy, view, onApprove, onJump, keepTurn, onDelivery, givingWay = false, waitsForSubagents = false }: TranscriptProps) {
+function TranscriptBody({ session, items, annotations, model, busy, view, onApprove, onJump, keepTurn, earlier, onDelivery, givingWay = false, waitsForSubagents = false }: TranscriptProps) {
   // The task page can supply new callbacks when a delta arrives. Actions use the latest committed handlers.
   const actions = useRef({ onApprove, onJump, onDelivery });
   useLayoutEffect(() => {
@@ -119,16 +121,32 @@ function TranscriptBody({ session, items, annotations, model, busy, view, onAppr
 
   // 显示更早的: the turn that was first stays where it was on screen (the browser does not anchor at the very top).
   const earlierRef = useRef<HTMLButtonElement>(null);
-  const keepInPlace = useRef<{ el: HTMLElement; top: number } | null>(null);
+  const keepInPlace = useRef<{ el: HTMLElement; top: number; scroller: HTMLElement; height: number; offset: number } | null>(null);
   useLayoutEffect(() => {
     const kept = keepInPlace.current;
     keepInPlace.current = null;
-    const scroller = kept && scrollerOf(kept.el);
-    if (kept && scroller) pinScroll(scroller, () => kept.el.getBoundingClientRect().top - kept.top);
-  }, [start]);
-  const showEarlier = () => {
+    if (!kept) return;
+    // A page boundary can split a turn. Its first section then gets a new key.
+    const { el, top, scroller, height, offset } = kept;
+    pinScroll(scroller, () => el.isConnected ? el.getBoundingClientRect().top - top : scroller.scrollHeight - height + offset - scroller.scrollTop);
+  }, [start, segments, earlier]);
+  const rememberPosition = () => {
     const first = earlierRef.current?.nextElementSibling;
-    if (first instanceof HTMLElement) keepInPlace.current = { el: first, top: first.getBoundingClientRect().top };
+    if (!(first instanceof HTMLElement)) return;
+    const scroller = scrollerOf(first);
+    if (!scroller) return;
+    const el = Array.from(scroller.querySelectorAll<HTMLElement>(".turn[data-key]")).find(node => node.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top) ?? first;
+    keepInPlace.current = { el, top: el.getBoundingClientRect().top, scroller, height: scroller.scrollHeight, offset: scroller.scrollTop };
+  };
+  const showEarlier = () => {
+    if (!start && earlier) {
+      earlier.load(() => {
+        rememberPosition();
+        setFrom({ session: session?.id, view, key: null });
+      });
+      return;
+    }
+    rememberPosition();
     setFrom({ session: session?.id, view, key: startAt(windowStart(segments, unfoldedWork, start)) });
   };
 
@@ -141,7 +159,12 @@ function TranscriptBody({ session, items, annotations, model, busy, view, onAppr
       const id = (e as CustomEvent<string>).detail;
       const index = segmentsRef.current.findIndex((s) => s.rows.some((r) => (r.kind === "item" ? r.item.id === id : r.members.some((m) => m.id === id))) || s.answer?.id === id || s.inputs.some((i) => i.id === id) || s.tail.some((i) => i.id === id));
       const seg = segmentsRef.current[index];
-      if (!seg) return;
+      if (!seg) {
+        if (earlier && !items.some(row => row.id === id)) earlier.load(() => {
+          requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(REVEAL_ITEM_EVENT, { detail: id })));
+        }, id);
+        return;
+      }
       setToggled((cur) => {
         const next = new Set(cur);
         if (startsOpenRef.current) next.delete(seg.key);
@@ -153,7 +176,7 @@ function TranscriptBody({ session, items, annotations, model, busy, view, onAppr
     };
     window.addEventListener(REVEAL_ITEM_EVENT, reveal);
     return () => window.removeEventListener(REVEAL_ITEM_EVENT, reveal);
-  }, []);
+  }, [earlier, items]);
 
   const highlights = useCallback((id: string) => annotations.filter((a) => a.itemId === id && !a.sentAt), [annotations]);
   const last = segments.at(-1);
@@ -161,9 +184,9 @@ function TranscriptBody({ session, items, annotations, model, busy, view, onAppr
 
   return (
     <DeliveryContext.Provider value={delivery}>
-      {start > 0 && (
-        <button ref={earlierRef} type="button" className="turn-earlier" data-testid="turn-earlier" onClick={showEarlier}>
-          显示更早的对话（还有 {start} 轮）
+      {(start > 0 || earlier) && (
+        <button ref={earlierRef} type="button" className="turn-earlier" data-testid="turn-earlier" onClick={showEarlier} disabled={earlier?.loading} title={earlier?.error}>
+          {earlier?.loading ? "正在加载更早的对话…" : earlier?.error ? "加载失败，点击重试" : earlier ? "显示更早的对话" : `显示更早的对话（还有 ${start} 轮）`}
         </button>
       )}
       {segments.slice(start).map((seg, i) => (
@@ -290,6 +313,7 @@ const TurnView = memo(function TurnView({
       ))}
       {finished && seg.answer && !seg.answer.streaming && (
         <TurnFooter
+          turnItemId={seg.turn?.state === "completed" ? seg.turn.id : undefined}
           answer={seg.answer}
           usage={seg.turn?.usage}
           charge={seg.turn?.state === "completed" ? seg.turn.charge : undefined}
@@ -623,10 +647,14 @@ function formatCharge({ amount, unit }: TurnCharge): string {
   return belowMinimum ? `花费低于 ${money}` : `花费约 ${money}`;
 }
 
-function TurnFooter({ answer, usage, charge, speed, approx, subs, endedAt, model, always }: { answer: AgentItem; usage?: TurnUsage; charge?: TurnCharge; speed: number | null; approx: boolean; subs: SubsUsage | null; endedAt?: string; model: string; always: boolean }) {
+export const ForkFromReply = createContext<((turnItemId: string, answer: string) => void) | null>(null);
+
+function TurnFooter({ turnItemId, answer, usage, charge, speed, approx, subs, endedAt, model, always }: { turnItemId: string | undefined; answer: AgentItem; usage?: TurnUsage; charge?: TurnCharge; speed: number | null; approx: boolean; subs: SubsUsage | null; endedAt?: string; model: string; always: boolean }) {
+  const fork = useContext(ForkFromReply);
   return (
     <div className="turn-foot" data-reveal={always ? "always" : "hover"} data-testid="turn-foot">
       <CopyMessageButton copy={() => copyText(answer.markdown)} label="复制回复" />
+      {fork && turnItemId && <button type="button" className="icon-btn" aria-label="从这条回复创建分支" title="从这条回复创建分支" onClick={() => fork(turnItemId, answer.markdown)}><IconBranch /></button>}
       <span className="turn-foot-time">{clock(endedAt ?? answer.createdAt)}</span>
       {usage && <UsageButton usage={usage} speed={speed} approx={approx} subs={subs} model={model} />}
       {speed !== null && (

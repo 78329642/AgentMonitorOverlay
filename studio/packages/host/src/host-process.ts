@@ -367,9 +367,10 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
       // A Codex channel's address or key is fixed when its app-server starts: restart it, unless a session on it is busy.
       restartProfileServer: async (profileId) => {
         if (!manager) return true;
-        const busy = liveStore.listSessions().some((s) => s.profileId === profileId && inTurn(s.status));
+        const busy = liveStore.listSessions().some((s) => s.profileId === profileId && (inTurn(s.status) || runtime.hasPendingDispatch(s.id) || runtime.hasBackgroundWork(s.id, s.runtime)));
         if (busy) return false;
         await manager.stop(profileId);
+        codex.invalidateModelCache(profileId);
         return true;
       },
     });

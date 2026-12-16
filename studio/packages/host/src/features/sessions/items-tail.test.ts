@@ -8,6 +8,7 @@ import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
 import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
 import { HostService } from "../../service.js";
 import { Store } from "../../store/store.js";
+import { sessionsRoutes } from "./routes.js";
 
 // GET /api/sessions/:id/items?tail=n (2026-10-24): Focus reads a session's latest, not its whole log.
 
@@ -36,6 +37,47 @@ afterEach(async () => {
 });
 
 describe("a session's latest items", () => {
+  function page(query: string, id = session.id) {
+    const target = sessionsRoutes(service).find(r => r.method === "GET" && r.path === "/api/sessions/:id/items")!;
+    return target.handle({ method: "GET", path: target.path, params: { id }, query: new URLSearchParams(query), body: undefined }) as { id: string; seq: number }[];
+  }
+
+  it("seeks strictly before the cursor despite sequence gaps, pending items and newly appended replies", () => {
+    const base = { sessionId: session.id, createdAt: "2026-10-24T10:00:00.000Z" };
+    store.appendItem({ ...base, id: "pending", type: "question", source: "codex-input", state: "pending", questions: [] });
+    const add = (id: string) => store.appendItem({ ...base, id, type: "agent", markdown: id, streaming: false });
+    ["a", "b", "c", "d", "e", "f"].forEach(add);
+    store.db.prepare("DELETE FROM items WHERE id = ?").run("c");
+    const tail = page("tail=2");
+    expect(tail.map(i => i.id)).toEqual(["pending", "e", "f"]);
+    add("new");
+    const middle = page("tail=2&before=" + tail.at(-2)!.seq);
+    expect(middle.map(i => i.id)).toEqual(["b", "d"]);
+    const oldest = page("tail=3&before=" + middle[0]!.seq);
+    expect(oldest.map(i => i.id)).toEqual(["pending", "a"]);
+    expect(page("tail=2&before=" + oldest[0]!.seq)).toEqual([]);
+    expect(() => page("tail=2&before=3", "unknown")).toThrow();
+  });
+
+  it("finds older completed edits independently of the visible page", () => {
+    const common = { sessionId: session.id, createdAt: "2026-10-24T10:00:00.000Z", type: "tool", summary: "test", name: "edit", status: "completed" } as const;
+    const files = [{ path: "main.ts", change: "update" as const, added: 1, removed: 0 }];
+    store.appendItem({ ...common, id: "failed", status: "failed", files });
+    store.appendItem({ ...common, id: "empty", files: [] });
+    store.appendItem({ ...common, id: "first", files });
+    store.appendItem({ ...common, id: "second", name: "write", files });
+    store.appendItem({ ...common, id: "shell", name: "shell", files });
+    expect(page("edits=1&first=1").map(i => i.id)).toEqual(["first"]);
+    expect(page("edits=1").map(i => i.id)).toEqual(["first", "second"]);
+    expect(() => page("edits=1&tail=5")).toThrow(/edits/);
+  });
+
+  it("rejects invalid backward cursors and limits rather than falling back to a full read", () => {
+    for (const query of ["before=0&tail=1", "before=-1&tail=1", "before=1.5&tail=2", "before=bad&tail=2", "before=2", "before=2&tail=1001", "before=3&tail=0", "before=4&tail=1&after=0"]) {
+      expect(() => page(query)).toThrow(/before/);
+    }
+  });
+
   it("gives the last n oldest first, with the questions and approvals still waiting from before them", () => {
     const at = "2026-10-24T10:00:00.000Z";
     const add = (id: string, extra: Record<string, unknown>) => store.appendItem({ id, sessionId: session.id, createdAt: at, ...extra } as never);

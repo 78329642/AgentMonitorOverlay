@@ -3,6 +3,7 @@ import { AMO_CHANNEL_KEYS, BALANCE_TEMPLATES, CHANNEL_KIND_LABEL, DEEPSEEK_MESSA
 import { call, HostApiError, type HostLink } from "../host/client.js";
 import { balanceText } from "../lib/balance.js";
 import { Modal } from "../lib/Modal.js";
+import { CodexOverrides } from "./CodexOverrides.js";
 
 // 设置 → 模型 → 添加渠道 / 编辑: a third-party Claude (Anthropic-compatible, run by Claude Code) or Codex (Responses API,
 // run by Codex) endpoint — its name, address, key and model — and how to ask its site for the balance (CC Switch's
@@ -20,6 +21,7 @@ type Draft = {
   label: string;
   baseUrl: string;
   model: string;
+  codexOverrides: NonNullable<ModelChannel["codexOverrides"]>;
   /** DSH: the site's model names, one per line. */
   models: string;
   visionFallback: VisionFallback | null;
@@ -45,6 +47,7 @@ function draftOf(c: ModelChannel | null, kind: ChannelKind): Draft {
     label: c?.label ?? "",
     baseUrl: c?.baseUrl ?? "",
     model: c?.model ?? "",
+    codexOverrides: c?.codexOverrides ?? [],
     models: (c?.models ?? []).join("\n"),
     visionFallback: c?.visionFallback ?? null,
     smallModel: c?.smallModel ?? "",
@@ -109,6 +112,7 @@ export function ChannelDialog({ link, channel, channels, officialVision, kind = 
       baseUrl: d.baseUrl,
       // DSH: the list's first name is the default; empty = DSH's built-in models.
       model: d.kind === "dsh" ? null : d.model.trim() || null,
+      ...(d.kind === "codex" ? { codexOverrides: d.codexOverrides.map(row => ({ ...row, model: row.model.trim() })) } : {}),
       ...(d.kind === "dsh" ? { models: modelLines(d.models), visionFallback: fallback ? d.visionFallback : null } : {}),
       balance: balanceOf(d),
       ...(d.kind === "claude" || d.kind === "antigravity" ? { smallModel: d.smallModel.trim() || null, claudeAuth: d.claudeAuth } : {}),
@@ -173,7 +177,7 @@ export function ChannelDialog({ link, channel, channels, officialVision, kind = 
 
   const tpl = BALANCE_TEMPLATES.find((t) => t.id === d.template);
   return (
-    <Modal portal backdropClassName="confirm-backdrop" className="channel-modal" labelledBy="channel-title" testId="channel-dialog" onClose={onClose}>
+    <Modal portal backdropClassName="confirm-backdrop" className="channel-modal" style={{ maxHeight: "calc(100% - 24px)" }} labelledBy="channel-title" testId="channel-dialog" onClose={onClose}>
       <span className="modal-title" id="channel-title">
         {editing ? `编辑渠道「${channel.label}」` : "添加第三方渠道"}
       </span>
@@ -230,6 +234,7 @@ export function ChannelDialog({ link, channel, channels, officialVision, kind = 
             <input className="field mono" value={d.model} spellCheck={false} onChange={(e) => set({ model: e.target.value })} placeholder={d.kind === "claude" || d.kind === "antigravity" ? "留空用 Anthropic CLI 默认型号；也可填写服务商型号" : "留空用 Codex 默认的；例如 gpt-5.6-sol"} aria-label="模型" data-testid="channel-model" />
           </label>
         )}
+        {d.kind === "codex" && <CodexOverrides model={d.model} rows={d.codexOverrides} onChange={codexOverrides => set({ codexOverrides })} />}
         {d.kind === "dsh" && (
           <>
             <div className="channel-field">

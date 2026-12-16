@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { timeSync } from "../core/stalls.js";
-import { collectSubtreeIds, ENDED_STATUSES, pruneLinks, type CanvasDoc, type HostEvent, type Id, type Session, type SessionItem, type SessionOptions, type Task, type TaskColumn, type TaskRemote, type Topic, type Workspace } from "@amo-studio/protocol";
+import { collectSubtreeIds, ENDED_STATUSES, pruneLinks, recordedFileEdits, type CanvasDoc, type HostEvent, type Id, type Session, type SessionItem, type SessionOptions, type Task, type TaskColumn, type TaskRemote, type Topic, type Workspace } from "@amo-studio/protocol";
 import { enqueueItem } from "./topic-memory.js";
 import { DocumentStore } from "./documents.js";
 import { ATTACHMENT_ID, str, strOrNull, toItem, toSession, toTask, toTopic, toWorkspace, type Row } from "./rows.js";
@@ -671,9 +671,11 @@ export class Store extends DocumentStore {
     return !!this.db.prepare("SELECT 1 FROM items WHERE session_id = ? AND type = 'user' AND COALESCE(json_extract(body, '$.messagePurpose'), 'work') IN ('work', 'reopen') AND json_extract(body, '$.delivery') IS NULL LIMIT 1").get(sessionId);
   }
 
-  /** The last `count` items of a session, oldest first. */
-  listLastItems(sessionId: Id, count: number): SessionItem[] {
-    return (this.db.prepare("SELECT * FROM (SELECT * FROM items WHERE session_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq").all(sessionId, Math.floor(count)) as Row[]).map(toItem);
+  /** Seek by the (session_id, seq) primary key. Reverse only the bounded page, oldest first. */
+  listLastItems(sessionId: Id, count: number, beforeSeq?: number): SessionItem[] {
+    const bound = beforeSeq === undefined ? [] : [beforeSeq];
+    const sql = `SELECT * FROM items WHERE session_id = ?${bound.length ? " AND seq < ?" : ""} ORDER BY seq DESC LIMIT ?`;
+    return timeSync("SQLite history", () => (this.db.prepare(sql).all(sessionId, ...bound, Math.floor(count)) as Row[]).reverse().map(toItem));
   }
 
   /**
@@ -687,6 +689,19 @@ export class Store extends DocumentStore {
     const sql = `SELECT * FROM items WHERE session_id = ? AND type = ?${keys.map((k) => ` AND json_extract(body, '$.${k}') = ?`).join("")} ORDER BY seq${opts.newest ? " DESC" : ""}${opts.limit ? ` LIMIT ${Math.floor(opts.limit)}` : ""}`;
     const values = keys.map((k) => (typeof where[k] === "boolean" ? (where[k] ? 1 : 0) : where[k]!));
     return (this.db.prepare(sql).all(sessionId, type, ...values) as Row[]).map(toItem);
+  }
+
+  /** Filter before materializing tool output. A paged transcript still needs to know about older edits. */
+  listEditItems(sessionId: Id, firstOnly: boolean): SessionItem[] {
+    const rows = this.db.prepare(`SELECT seq, body FROM items WHERE session_id = ? AND type = 'tool' AND instr(body, '"files"') ORDER BY seq`);
+    const edits: SessionItem[] = [];
+    for (const row of rows.iterate(sessionId)) {
+      const item = toItem(row);
+      if (!recordedFileEdits(item).length) continue;
+      edits.push(item);
+      if (firstOnly) break;
+    }
+    return edits;
   }
 
   /** Seek from the end of each session so opening the switcher never reads whole transcripts into JS. */

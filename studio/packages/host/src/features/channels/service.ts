@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ChannelBalance, ChannelInput, ClaudeCodeStatus, ModelChannel, ModelProfile, ProfileEndpoint } from "@amo-studio/protocol";
+import { inTurn, type ChannelBalance, type ChannelInput, type ClaudeCodeStatus, type ModelChannel, type ModelProfile, type ProfileEndpoint } from "@amo-studio/protocol";
 import { askBalance } from "../../runtime/balance.js";
 import { claudeCodeStatus } from "../../runtime/claude/executable.js";
 import { ChannelError, balanceConfig, type ChannelRegistry } from "../../runtime/channels.js";
@@ -59,14 +59,20 @@ export class ChannelsFeature extends Feature {
   }
 
   async update(id: string, input: ChannelInput): Promise<ModelChannel & { note?: string }> {
-    const { channel, routingChanged } = this.run(() => this.registry.update(id, input));
+    const { channel, routingChanged } = this.run(() => this.registry.update(id, input, () => {
+      // Do not expose a new model catalog while a live app-server is still enforcing the previous one.
+      if (this.store.listSessions().some(s => s.profileId === id && (inTurn(s.status) || s.writer === "terminal-handoff" || s.writer === "terminal-shared" || this.runtime.hasPendingDispatch?.(s.id) || this.runtime.hasBackgroundWork?.(s.id, s.runtime)))) {
+        throw new HostError("conflict", "这个渠道还有会话正在运行或已交给终端，请等会话空闲并交回 Studio 后再保存型号设置。");
+      }
+    }));
     this.balances.delete(id);
-    this.changed();
+    let note: string | undefined;
     if (routingChanged && channel.kind === "codex" && this.options.restartProfileServer) {
       const done = await this.options.restartProfileServer(id).catch(() => false);
-      if (!done) return { ...channel, note: "这个渠道有会话正在运行，新的网址或 Key 等它们停下后、或下次启动 Studio 时生效" };
+      if (!done) note = "渠道设置已保存，当前 Codex 进程尚未刷新。下次启动 Studio 时生效。";
     }
-    return channel;
+    this.changed();
+    return note ? { ...channel, note } : channel;
   }
 
   remove(id: string): { ok: true } {

@@ -4,6 +4,7 @@ import { IconChevronDown, IconOpenWindow } from "../chat/icons.js";
 import { fileName, folderOf } from "../files/paths.js";
 import { gitStatus, openReview } from "../gitreview/open.js";
 import type { HostLink } from "../host/client.js";
+import { useSessionItems } from "../host/useSessionItems.js";
 import {
   buildBotReviewSummary,
   formatTurnLabel,
@@ -363,26 +364,30 @@ export function BotReviewCapsule({
   link,
   session,
   items,
+  partial,
   workspaces,
   botWorkspaceId,
 }: {
   link: HostLink;
   session: Session;
   items: readonly SessionItem[];
+  partial?: boolean;
   workspaces: readonly Workspace[];
   botWorkspaceId?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const lastSeen = useBotReviewSeen(session.id);
+  const { items: history } = useSessionItems(link, open && partial ? session.id : null);
+  const reviewItems = history.length ? history : items;
   const summary = useMemo(
     () =>
-      buildBotReviewSummary(items, workspaces, {
+      buildBotReviewSummary(reviewItems, workspaces, {
         sessionWorkspaceId: session.workspaceId,
         botWorkspaceId,
         lastReviewedTurnId: lastSeen,
       }),
-    [items, workspaces, session.workspaceId, botWorkspaceId, lastSeen],
+    [reviewItems, workspaces, session.workspaceId, botWorkspaceId, lastSeen],
   );
   const gitWorkspaces = useGitWorkspaces(link, summary.candidateWorkspaces);
   const canShow = summary.all.fileCount > 0 || !!session.cwd || gitWorkspaces.length > 0;

@@ -7,6 +7,8 @@ import { removeTempDir } from "@amo-studio/testkit";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
 import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
 import { RuntimeRouter } from "../../runtime/runtime.js";
+import { ChannelRegistry } from "../../runtime/channels.js";
+import { StaticCredentialReader } from "../../runtime/credentials.js";
 import { HostService } from "../../service.js";
 import { Store } from "../../store/store.js";
 
@@ -40,6 +42,24 @@ afterEach(async () => {
   await servers.close();
   store.close();
   removeTempDir(root);
+});
+
+it("changes a Codex catalog only while idle, refreshing the selected profile once", async () => {
+  const channels = new ChannelRegistry({ kv: store, credentials: new StaticCredentialReader({}), builtins: PROFILES, codexProviders: {}, claudeProviders: {} });
+  const restarts: string[] = [];
+  const runtime = new RuntimeRouter(store, channels.profiles, {});
+  const host = new HostService(store, runtime, channels.profiles, { channels, restartProfileServer: async id => { restarts.push(id); return true; } });
+  const channel = host.channels.create({ kind: "codex", label: "自定义", baseUrl: "https://relay.example", key: "key" });
+  const workspaceId = store.addWorkspace({ path: root, name: "test" }).id;
+  const taskId = store.createTask({ workspaceId, title: "test", column: "doing" }).id;
+  const session = store.createSession({ taskId, workspaceId, topicId: null, runtime: "codex", profileId: channel.id, title: "", status: "running", writer: "workbench", runtimeRef: null, parentId: null, kind: "main" });
+  const codexOverrides = [{ model: "custom", efforts: ["high"], defaultEffort: "high", fast: true }];
+  await expect(host.channels.update(channel.id, { codexOverrides })).rejects.toThrow(/空闲/);
+  expect(channels.get(channel.id).codexOverrides).toBeUndefined();
+  store.updateSession(session.id, { status: "idle" });
+  await host.channels.update(channel.id, { codexOverrides });
+  await host.channels.update(channel.id, { codexOverrides });
+  expect(restarts).toEqual([channel.id]);
 });
 
 describe("ChannelsFeature.endpoint", () => {

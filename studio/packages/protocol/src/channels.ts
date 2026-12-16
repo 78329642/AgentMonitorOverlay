@@ -9,6 +9,14 @@ import type { Id, ModelProfile, Timestamp } from "./entities.js";
 /** `dsh` (2026-10-19): a third-party DeepSeek endpoint run by DeepSeek Harness (its Anthropic-compatible address). */
 export type ChannelKind = "claude" | "codex" | "dsh" | "antigravity";
 
+export const CODEX_OVERRIDE_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"] as const;
+export interface CodexModelOverride {
+  model: string;
+  efforts: string[];
+  defaultEffort: string;
+  fast: boolean;
+}
+
 /** The explicit fallback is pinned to the address the person approved. A renamed/reused id cannot redirect pictures. */
 export interface VisionFallback { profileId: Id; baseUrl: string }
 export const DEEPSEEK_MESSAGES_URL = "https://api.deepseek.com/anthropic";
@@ -53,6 +61,7 @@ export interface BalanceConfig {
 
 /** A channel as 设置 shows it. The key and the New API token stay in the Windows Credential Manager. */
 export interface ModelChannel {
+  codexOverrides?: CodexModelOverride[];
   /** Also the id of its model profile. */
   id: Id;
   kind: ChannelKind;
@@ -102,6 +111,8 @@ export interface ProfileEndpoint {
 
 /** What a create or an edit sends. Absent fields keep their value; `key`/`accessToken` "" removes it. */
 export interface ChannelInput {
+  /** Codex only. [] restores the provider catalog, omission keeps the current overrides. */
+  codexOverrides?: CodexModelOverride[];
   kind?: ChannelKind;
   label?: string;
   /** Empty string removes the custom icon. */

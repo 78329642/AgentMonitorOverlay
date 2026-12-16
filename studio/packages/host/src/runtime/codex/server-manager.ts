@@ -278,12 +278,14 @@ export class CodexServerManager extends EventEmitter<CodexServerManagerEvents> {
     const profile = this.options.profiles.find((p) => p.id === entry.profileId)!;
     const spec = codexServerSpec(profile, this.options.profiles, this.options.credentials, { providers: this.options.providers, mcp: this.options.mcp?.() ?? null, extraMcp: this.extraMcp() });
     const cmd = this.options.codexCommand ?? resolveCodexCommand();
-    if (spec.useDxxCatalog) {
+    if (spec.useDxxCatalog || spec.codexOverrides?.length) {
       try {
-        const catalog = await prepareDxxCatalog(cmd, this.options.dataDir, withoutWindowsApps({ ...withoutHostEnv(process.env), ...cmd.env, ...this.options.env }), signal);
+        const catalog = await prepareDxxCatalog(cmd, this.options.dataDir, withoutWindowsApps({ ...withoutHostEnv(process.env), ...cmd.env, ...this.options.env }), signal, spec.codexOverrides, !!spec.useDxxCatalog);
         if (catalog) spec.configArgs.push("-c", `model_catalog_json=${JSON.stringify(catalog.replaceAll("\\", "/"))}`);
       } catch {
         // Older CLIs may not support debug models --bundled.
+        signal.throwIfAborted();
+        if (spec.codexOverrides?.length) throw new Error("无法生成自定义型号目录，请检查 Codex CLI 版本，或在渠道设置中移除自定义档位。");
         this.emit("log", "无法生成 Dxx 兼容模型目录，沿用 Codex 内置配置。");
       }
       signal.throwIfAborted();

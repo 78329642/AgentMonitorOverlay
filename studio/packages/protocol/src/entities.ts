@@ -177,6 +177,7 @@ export type SessionStatus = (typeof SESSION_STATUSES)[number];
 export type WriterState = "workbench" | "terminal-shared" | "terminal-handoff" | "archived";
 
 export interface ModelProfile {
+  codexOverrides?: import("./channels.js").CodexModelOverride[];
   id: Id;
   label: string;
   runtime: SessionRuntime;

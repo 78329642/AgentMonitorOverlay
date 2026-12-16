@@ -426,6 +426,27 @@ describe("CodexRuntime", () => {
     expect(servers.fakes.get("codex-default")!.calls.some(c => c.method === "turn/start")).toBe(false);
   });
 
+  it("honors channel settings on an existing thread and drops stale choices after clearing them", async () => {
+    const profile: ModelProfile = { ...PROFILES[0]!, id: "relay", custom: true, model: "fake-model" };
+    const profiles = [profile];
+    servers = new FakeServers(profiles);
+    runtime = new CodexRuntime({ store, servers, profiles });
+    const initial = (await runtime.choices(profile.id)).models;
+    const s = await runtime.startSession({ taskId, topicId: null, profileId: profile.id, workspace, text: "before", options: { model: "fake-model", effort: "none", fast: true } });
+    await until(idle(s.id));
+    profile.codexOverrides = [{ model: "fake-model", efforts: ["low", "xhigh"], defaultEffort: "xhigh", fast: false }];
+    runtime.invalidateModelCache(profile.id);
+    const model = (await runtime.choices(profile.id)).models.find(m => m.id === "fake-model");
+    expect(model?.fast).toBeUndefined();
+    expect(model?.efforts).toEqual(["low", "xhigh"]);
+    await runtime.sendMessage(s.id, "after");
+    await until(idle(s.id));
+    expect(servers.fakes.get(profile.id)!.calls.filter(c => c.method === "turn/start").at(-1)?.params).toMatchObject({ effort: "xhigh", serviceTier: "default" });
+    delete profile.codexOverrides;
+    runtime.invalidateModelCache(profile.id);
+    expect((await runtime.choices(profile.id)).models).toEqual(initial);
+  });
+
   it("lists a model's fast tier and sends it as serviceTier only when Fast is chosen (stage 13)", async () => {
     const c = await runtime.choices("p-default");
     expect(c.models.find((m) => m.id === "fake-model")).toMatchObject({ isDefault: true, fast: { tier: "priority", description: "2x speed, increased usage" } });
@@ -613,6 +634,25 @@ describe("CodexRuntime", () => {
     expect(store.listSessions({ taskId }).filter((x) => x.kind === "fork")).toHaveLength(1);
     expect(servers.fakes.get("p-ds")!.threads.get(fork.runtimeRef!)!.modelProvider).toBe("amo-ds");
     expect(items(fork.id).some((i) => i.type === "notice")).toBe(false);
+  });
+
+  it("keeps nested sibling forks under the same parent and uses Fast only on the configured branch", async () => {
+    const s = await runtime.startSession({ taskId, topicId: null, profileId: "p-default", workspace, text: "seed" });
+    await until(idle(s.id));
+    const first = await runtime.fork(s.id);
+    await runtime.sendMessage(first.id, "first");
+    await until(idle(first.id));
+    const turn = items(first.id).find(i => i.type === "turn");
+    if (turn?.type !== "turn") throw new Error("missing turn");
+    const second = await runtime.fork(first.id, undefined, {
+      lastTurnId: turn.turnId, placement: "sibling", options: { model: "fake-model", effort: "low", fast: true },
+    });
+    expect(second).toMatchObject({ parentId: s.id, kind: "fork" });
+    await runtime.sendMessage(second.id, "second");
+    await until(idle(second.id));
+    const turns = servers.fakes.get("p-default")!.calls.filter(c => c.method === "turn/start");
+    expect(turns.at(-1)?.params).toMatchObject({ threadId: second.runtimeRef, model: "fake-model", effort: "low", serviceTier: "priority" });
+    expect(session(first.id).options.fast).toBeUndefined();
   });
 
   it("adopts a fork made by another client and warns when its provider drifted", async () => {

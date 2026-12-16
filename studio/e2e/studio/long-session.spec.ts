@@ -48,6 +48,11 @@ test("a long session opens on its last turns; earlier ones on request, on a jump
 
   studio = await launchStudio({ root, transcriptView: "verbose" });
   const { page, app } = studio;
+  const reads: URL[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === `/api/sessions/${session.id}/items`) reads.push(url);
+  });
   await page.getByTestId("task-card").filter({ hasText: "很长的会话" }).click();
   await expect(page.getByTestId("msg-agent").last()).toContainText(`第${TURNS}轮`, { timeout: 30_000 });
   const turns = page.getByTestId("turn");
@@ -55,17 +60,32 @@ test("a long session opens on its last turns; earlier ones on request, on a jump
   expect(drawn).toBeGreaterThanOrEqual(2);
   expect(drawn).toBeLessThan(TURNS + 1);
   const earlier = page.getByTestId("turn-earlier");
-  await expect(earlier).toHaveText(`显示更早的对话（还有 ${TURNS + 1 - drawn} 轮）`);
+  await expect(earlier).toHaveText("显示更早的对话");
+  expect(reads.some(url => url.searchParams.has("tail"))).toBe(true);
+  expect(reads.some(url => !url.search)).toBe(false);
 
   // More on request, from the top where the button is; the place read stays where it was.
   const firstKey = await turns.first().getAttribute("data-key");
   const thread = page.getByTestId("thread");
   await thread.evaluate((el) => (el.scrollTop = 0));
   await expect(earlier).toBeInViewport();
-  await screenshot(app, "stage-18", "S18-long-session-earlier", page);
+  await screenshot(app, "studio", "long-session-earlier", page);
   await earlier.click();
   await expect.poll(() => turns.count()).toBeGreaterThan(drawn);
   await expect(page.locator(`[data-key="${firstKey}"]`)).toBeInViewport();
+  // Exhaust the renderer's local window, then fetch a page. A split turn can change
+  // the first key, so check the second turn's position against the same element.
+  if (!reads.some(url => url.searchParams.has("before"))) {
+    await thread.evaluate(el => (el.scrollTop = 0));
+    await expect(earlier).toBeInViewport();
+    const key = await turns.nth(1).getAttribute("data-key");
+    const anchor = page.locator(`[data-key="${key}"]`);
+    const top = await anchor.evaluate(el => el.getBoundingClientRect().top);
+    await earlier.click();
+    await expect.poll(() => turns.count()).toBeGreaterThan(Math.floor(500 / rows.length));
+    await expect.poll(async () => Math.abs(await anchor.evaluate(el => el.getBoundingClientRect().top) - top)).toBeLessThan(4);
+  }
+  expect(reads.some(url => url.searchParams.has("before"))).toBe(true);
 
   // Read up there, go to the board and back: the same turn, at the top of what is drawn anew.
   await page.locator(`[data-key="${firstKey}"]`).evaluate((el) => el.scrollIntoView({ block: "start" }));

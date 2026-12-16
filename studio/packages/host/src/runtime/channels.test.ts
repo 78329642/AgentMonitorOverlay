@@ -27,6 +27,34 @@ function registry(secrets: Record<string, string> = {}) {
 }
 
 describe("ChannelRegistry", () => {
+  it("persists per-model Codex capabilities, scopes the app-server catalog and restores discovery on clear", () => {
+    const { r, credentials, codexProviders } = registry();
+    const codexOverrides = [{ model: "custom", efforts: ["low", "xhigh"], defaultEffort: "xhigh", fast: true }];
+    const channel = r.create({ kind: "codex", label: "中转", baseUrl: "https://relay.example", key: "sk-relay", codexOverrides });
+    const spec = (id: string) => codexServerSpec(r.profiles.find(p => p.id === id)!, r.profiles, credentials, { providers: codexProviders });
+    expect(channel.codexOverrides).toEqual(codexOverrides);
+    expect(r.update(channel.id, { balance: null })).toMatchObject({ channel: { codexOverrides }, routingChanged: false });
+    expect(spec(channel.id).codexOverrides).toEqual(codexOverrides);
+    expect(spec(channel.id).configArgs).toContain("features.api_key_model_discovery=false");
+    expect(spec("codex-default").codexOverrides).toBeUndefined();
+    expect(spec("codex-default").configArgs).not.toContain("features.api_key_model_discovery=false");
+    expect(r.update(channel.id, { codexOverrides: [] }).routingChanged).toBe(true);
+    expect(spec(channel.id).codexOverrides).toBeUndefined();
+    expect(spec(channel.id).configArgs).not.toContain("features.api_key_model_discovery=false");
+  });
+
+  it("rejects invalid catalog rows before changing settings or credentials", () => {
+    const { r, credentials } = registry();
+    const row = { model: "custom", efforts: ["high"], defaultEffort: "high", fast: false };
+    const channel = r.create({ kind: "codex", label: "中转", baseUrl: "https://relay.example", key: "old" });
+    for (const codexOverrides of [[row, row], [{ ...row, model: "a b" }], [{ ...row, efforts: [] }], [{ ...row, efforts: ["unknown"] }], [{ ...row, defaultEffort: "low" }], [{ ...row, fast: undefined }], [null]]) {
+      expect(() => r.update(channel.id, { key: "new", codexOverrides: codexOverrides as typeof row[] })).toThrow();
+    }
+    expect(r.get(channel.id).codexOverrides).toBeUndefined();
+    expect(credentials.read(r.profiles.find(p => p.id === channel.id)!.credentialId!)).toBe("old");
+    expect(() => r.create({ kind: "claude", label: "Claude", baseUrl: "https://claude.example", codexOverrides: [row] })).toThrow(/只有 Codex/);
+  });
+
   it("pins a DeepSeek vision grant to an existing API-key channel and revokes it on address change or removal", () => {
     const { r, store } = registry();
     const source = r.create({ kind: "dsh", label: "文本", baseUrl: "https://text.example", key: "text-key" });

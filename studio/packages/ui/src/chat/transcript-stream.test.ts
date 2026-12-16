@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { HostEvent, SessionItem } from "@amo-studio/protocol";
 import { emitHostEvent, emitHostReconnect } from "../host/events.js";
-import { subscribeSessionItems } from "../host/useSessionItems.js";
+import { subscribeSessionItems, type EarlierItems } from "../host/useSessionItems.js";
 import { createTranscriptBuilder } from "./turns.js";
 
 const sessionId = "stream";
@@ -42,6 +42,54 @@ function deferredItems() {
   const promise = new Promise<readonly SessionItem[]>((done) => { resolve = done; });
   return { promise, resolve };
 }
+
+it("pages from the tail boundary, preserving pending forms, live changes and later appends", async () => {
+  const rows = history();
+  const initial = [approval, ...rows.slice(-4)];
+  const page = deferredItems();
+  const read = vi.fn(() => page.promise);
+  let earlier: EarlierItems | undefined;
+  let current: readonly SessionItem[] = [];
+  const close = subscribeSessionItems(sessionId, async () => initial, (items, older) => { current = items; earlier = older; }, vi.fn(), { size: 4, read });
+  try {
+    await Promise.resolve();
+    const request = earlier!.load;
+    request(() => {});
+    request(() => {});
+    expect(read).toHaveBeenCalledExactlyOnceWith(initial[1]!.seq);
+    const updated = { ...tool, detail: "updated while loading" };
+    emitHostEvent(durable(updated));
+    emitHostEvent({ type: "item.appended", item: { ...answer, id: "new", seq: 700 }, seq: 2 });
+    page.resolve([tool, approval]);
+    await page.promise;
+    expect(current.filter(item => item.id === approval.id)).toHaveLength(1);
+    expect(current[0]).toEqual(updated);
+    expect(current.at(-1)?.id).toBe("new");
+    expect(earlier).toBeUndefined();
+  } finally { close(); }
+});
+
+it("ignores a stale older page after reconnect and retries a failed request at the same boundary", async () => {
+  const tail = history().slice(-4);
+  const stale = deferredItems();
+  const read = vi.fn().mockRejectedValueOnce(new Error("offline")).mockReturnValueOnce(stale.promise);
+  let earlier: EarlierItems | undefined;
+  let current: readonly SessionItem[] = [];
+  const close = subscribeSessionItems(sessionId, async () => tail, (items, older) => { current = items; earlier = older; }, vi.fn(), { size: 4, read });
+  try {
+    await Promise.resolve();
+    earlier!.load(() => {});
+    await Promise.resolve();
+    expect(earlier?.error).toBe("offline");
+    earlier!.load(() => {});
+    expect(read.mock.calls[0]).toEqual(read.mock.calls[1]);
+    emitHostReconnect();
+    stale.resolve([tool]);
+    await stale.promise;
+    expect(current).toEqual(tail);
+    expect(earlier?.loading).toBe(false);
+  } finally { close(); }
+});
 
 it("measures publications and historical segment identity on the dense stream fixture", async () => {
   vi.useFakeTimers();
