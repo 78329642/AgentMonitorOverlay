@@ -25,6 +25,7 @@ import { ConfirmDialog } from "../lib/ConfirmDialog.js";
 import { Modal } from "../lib/Modal.js";
 import { copyWorktreePath, isSharedWorktree, openWorktreeCode, openWorktreeDir, SHARED_KIND_LABELS, useHasVsCode } from "../worktrees/ProjectSharedTrees.js";
 import { SettingsPageActions } from "./PageActions.js";
+import { SettingKpiCard, SettingKpiGrid } from "./SettingField.js";
 import { WorktreeReclaimPanel } from "./WorktreeReclaimPanel.js";
 import { WorktreesSettingsPanel } from "./WorktreesSettingsPanel.js";
 import "./worktrees.css";
@@ -479,40 +480,45 @@ export function WorktreesPage({ link, retentionDays, worktreeSettings, workspace
       />
     ) : <>
       {/* 01 Health KPI Cards */}
-      <div className="wt-kpi-grid" role="group" aria-label="工作树健康概览">
-        <button type="button" className="wt-kpi-card" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
-          <div className="wt-kpi-head">
-            <span>全部工作树</span>
-            <span className="worktree-count-badge">{projects.size} 仓库</span>
-          </div>
-          <div className="wt-kpi-val">{scoped.length}</div>
-          <div className="wt-kpi-sub">待接入 {counts.get("unmerged") ?? 0} · 暂不可删 {counts.get("blocked") ?? 0}</div>
-        </button>
-        <button type="button" className="wt-kpi-card" data-tone="warn" aria-pressed={filter === "using"} onClick={() => setFilter("using")}>
-          <div className="wt-kpi-head">
-            <span>正在使用</span>
-            <span className="worktree-status" data-state="using">活跃</span>
-          </div>
-          <div className="wt-kpi-val">{counts.get("using") ?? 0}</div>
-          <div className="wt-kpi-sub">会话或任务占用中，自动回收会跳过</div>
-        </button>
-        <button type="button" className="wt-kpi-card" data-tone="warn" aria-pressed={filter === "dirty"} onClick={() => setFilter("dirty")}>
-          <div className="wt-kpi-head">
-            <span>有本地改动</span>
-            <span className="worktree-status" data-state="dirty">需核对</span>
-          </div>
-          <div className="wt-kpi-val">{counts.get("dirty") ?? 0}</div>
-          <div className="wt-kpi-sub">含未提交改动或本地文件</div>
-        </button>
-        <button type="button" className="wt-kpi-card" data-tone="ok" aria-pressed={filter === "ready"} onClick={() => setFilter("ready")}>
-          <div className="wt-kpi-head">
-            <span>可安全删除</span>
-            <span className="worktree-status" data-state="ready">可清理</span>
-          </div>
-          <div className="wt-kpi-val">{counts.get("ready") ?? 0}</div>
-          <div className="wt-kpi-sub">已释放且无未保存改动</div>
-        </button>
-      </div>
+      <SettingKpiGrid ariaLabel="工作树健康概览" testId="wt-kpi-grid">
+        <SettingKpiCard
+          icon={<FolderGit2 size={19} />}
+          tone="cyan-solid"
+          selected={filter === "all"}
+          value={scoped.length}
+          unit={`棵 · ${projects.size} 仓库`}
+          label={`全部工作树（待接入 ${counts.get("unmerged") ?? 0} · 暂不可删 ${counts.get("blocked") ?? 0}）`}
+          onClick={() => setFilter("all")}
+        />
+        <SettingKpiCard
+          icon={<GitCompareArrows size={19} />}
+          tone="red"
+          danger={(counts.get("dirty") ?? 0) > 0}
+          selected={filter === "dirty"}
+          value={counts.get("dirty") ?? 0}
+          unit="棵"
+          label="有本地改动 · 含未提交改动或本地文件"
+          onClick={() => setFilter("dirty")}
+        />
+        <SettingKpiCard
+          icon={<Layers size={19} />}
+          tone="amber"
+          selected={filter === "using"}
+          value={counts.get("using") ?? 0}
+          unit="棵"
+          label="正在使用 · 会话或任务占用中"
+          onClick={() => setFilter("using")}
+        />
+        <SettingKpiCard
+          icon={<Trash2 size={19} />}
+          tone="green"
+          selected={filter === "ready"}
+          value={counts.get("ready") ?? 0}
+          unit="棵"
+          label="可安全删除 · 已释放且无未保存改动"
+          onClick={() => setFilter("ready")}
+        />
+      </SettingKpiGrid>
 
       {/* Unified Toolbar: Status chips + Git Address Group switcher + View/Sort/Search */}
       <div className="worktree-toolbar">

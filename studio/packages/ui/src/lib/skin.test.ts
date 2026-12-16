@@ -111,11 +111,20 @@ describe("normalizeSkin", () => {
     expect(s.id).toMatch(/^skin-/);
   });
 
-  it("includes starlight indigo preset and normalizes custom botStatus config", () => {
+  it("includes starlight indigo and carbon-cyan presets and normalizes custom botStatus config", () => {
     const starlight = builtin("starlight");
     expect(starlight.name).toBe("星夜靛蓝");
     expect(starlight.mode).toBe("dark");
     expect(compileSkinCss(starlight)).not.toContain("NaN");
+    const carbonCyan = builtin("carbon-cyan");
+    expect(carbonCyan.name).toBe("炭灰极简");
+    expect(carbonCyan.mode).toBe("dark");
+    const carbonCss = compileSkinCss(carbonCyan);
+    expect(carbonCss).not.toContain("NaN");
+    expect(carbonCss).toContain("--settings-radius: 18px;");
+    expect(carbonCss).toContain(".settings-kpi-card[aria-pressed=\"true\"]");
+    expect(carbonCss).toContain(":is(.composer-card, .draft-composer) { border-radius: 20px; }");
+    expect(carbonCss).toContain(".md-table-wrap");
     expect(compileSkinCss(builtin("cyan"))).not.toContain("NaN");
     expect(builtin("default-light").mode).toBe("light");
     const s = normalizeSkin({

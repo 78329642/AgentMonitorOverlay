@@ -1,0 +1,1478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AMO Studio 设置界面原型 · 现代暗黑极简风</title>
+<style>
+  :root {
+    --bg-app: #0c0d10;
+    --bg-canvas: #121317;
+    --bg-sidebar: #141519;
+    --bg-card: #1c1d22;
+    --bg-card-hover: #212329;
+    --bg-well: #15161b;
+    --bg-input: #17181d;
+
+    --border-subtle: rgba(255, 255, 255, 0.055);
+    --border-soft: rgba(255, 255, 255, 0.09);
+    --divider: rgba(255, 255, 255, 0.06);
+
+    --text: #f3f4f6;
+    --text-dim: #8b909a;
+    --text-faint: #636873;
+
+    --accent: #3ce6d9;
+    --accent-solid: #28d7ca;
+    --accent-soft: rgba(60, 230, 217, 0.14);
+    --accent-glow: rgba(60, 230, 217, 0.18);
+
+    --red: #f4435c;
+    --red-soft: rgba(244, 67, 92, 0.14);
+    --green: #22c55e;
+    --green-soft: rgba(34, 197, 94, 0.14);
+    --amber: #eab308;
+    --amber-soft: rgba(234, 179, 8, 0.14);
+    --purple: #a78bfa;
+    --purple-soft: rgba(167, 139, 250, 0.14);
+
+    --card-radius: 18px;
+    --inner-radius: 12px;
+    --card-shadow: 0 6px 20px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    --card-border: 1px solid rgba(255, 255, 255, 0.035);
+    --font-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  }
+
+  [data-card-style="bordered"] {
+    --card-border: 1px solid rgba(255, 255, 255, 0.09);
+    --card-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: radial-gradient(circle at 18% 0%, rgba(60, 230, 217, 0.06), transparent 36%), var(--bg-app);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 顶部原型调试栏（非正式界面） */
+  .proto-bar {
+    height: 44px;
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    background: rgba(18, 19, 23, 0.9);
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .proto-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .proto-badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 11px;
+  }
+  .proto-controls {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .proto-ctrl {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .proto-chip {
+    border: 1px solid var(--border-soft);
+    background: var(--bg-card);
+    color: var(--text-dim);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: all 140ms ease;
+  }
+  .proto-chip:hover { color: var(--text); background: var(--bg-card-hover); }
+  .proto-chip.active {
+    border-color: var(--accent);
+    color: var(--text);
+    box-shadow: 0 0 0 1px var(--accent-glow);
+  }
+  .color-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+    vertical-align: -1px;
+    margin-right: 4px;
+  }
+
+  /* 模拟桌面弹窗容器 */
+  .stage {
+    height: calc(100vh - 44px);
+    padding: 20px 28px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .settings-modal {
+    width: min(1180px, 100%);
+    height: min(780px, 100%);
+    background: var(--bg-canvas);
+    border-radius: 22px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.02);
+    display: grid;
+    grid-template-columns: 248px 1fr;
+    overflow: hidden;
+  }
+
+  /* 左侧栏 */
+  .sidebar {
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .sidebar-head {
+    padding: 20px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sidebar-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sidebar-title {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .search-box {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .search-box svg {
+    position: absolute;
+    left: 11px;
+    width: 14px;
+    height: 14px;
+    color: var(--text-faint);
+    pointer-events: none;
+  }
+  .search-input {
+    width: 100%;
+    height: 36px;
+    padding: 0 54px 0 32px;
+    border-radius: 12px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    color: var(--text);
+    font-size: 12.5px;
+    outline: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+  .search-input::placeholder { color: var(--text-faint); }
+  .search-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-glow);
+  }
+  .search-kbd {
+    position: absolute;
+    right: 9px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-faint);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border-subtle);
+    padding: 1px 6px;
+    border-radius: 6px;
+  }
+
+  .nav-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 10px 16px;
+  }
+  .nav-scroll::-webkit-scrollbar,
+  .main-scroll::-webkit-scrollbar { width: 6px; }
+  .nav-scroll::-webkit-scrollbar-thumb,
+  .main-scroll::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+  }
+
+  .nav-group { margin-bottom: 10px; }
+  .nav-group-btn {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text-faint);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    border-radius: 8px;
+  }
+  .nav-group-btn:hover { color: var(--text-dim); }
+  .nav-group-chevron {
+    transition: transform 150ms ease;
+    width: 13px;
+    height: 13px;
+  }
+  .nav-group.collapsed .nav-group-chevron { transform: rotate(-90deg); }
+  .nav-group.collapsed .nav-items { display: none; }
+
+  .nav-items {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 2px;
+  }
+  .nav-item {
+    width: 100%;
+    border: 1.5px solid transparent;
+    background: transparent;
+    color: var(--text-dim);
+    padding: 8px 11px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: all 140ms ease;
+  }
+  .nav-item:hover {
+    background: rgba(255, 255, 255, 0.035);
+    color: var(--text);
+  }
+  .nav-item.active {
+    background: var(--bg-card);
+    color: var(--text);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-glow), 0 4px 14px rgba(0, 0, 0, 0.25);
+  }
+  .nav-item-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .nav-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
+  }
+  .nav-tag {
+    font-size: 10.5px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-dim);
+  }
+  .nav-tag.warn { background: var(--red-soft); color: var(--red); }
+  .nav-tag.ok { background: var(--green-soft); color: var(--green); }
+
+  .sidebar-foot {
+    padding: 10px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  /* 右侧内容区 */
+  .main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg-canvas);
+  }
+  .main-head {
+    padding: 20px 28px 14px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .breadcrumb {
+    font-size: 11.5px;
+    color: var(--text-faint);
+    margin-bottom: 4px;
+  }
+  .main-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .main-desc {
+    margin: 5px 0 0;
+    font-size: 12.5px;
+    color: var(--text-dim);
+    max-width: 64ch;
+  }
+  .head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .icon-close {
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    color: var(--text-dim);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: all 140ms ease;
+  }
+  .icon-close:hover { color: var(--text); border-color: var(--border-soft); }
+
+  .main-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 22px 28px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  /* 核心视觉元素 1：截图同款 Bento KPI 统计卡片（2x2 或 4列） */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .kpi-grid.cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .kpi-card {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    padding: 18px 20px;
+    border-radius: var(--card-radius);
+    background: var(--bg-card);
+    border: var(--card-border);
+    box-shadow: var(--card-shadow);
+    cursor: pointer;
+    text-align: left;
+    transition: transform 140ms ease, background-color 140ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  }
+  .kpi-card:hover {
+    background: var(--bg-card-hover);
+    transform: translateY(-1px);
+  }
+  .kpi-card.selected {
+    border: 1.5px solid var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-glow), 0 0 22px var(--accent-glow), var(--card-shadow);
+  }
+
+  /* 语义色微透明圆形图标徽章 */
+  .icon-badge {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    flex: none;
+    display: grid;
+    place-items: center;
+  }
+  .icon-badge svg {
+    width: 19px;
+    height: 19px;
+    stroke-width: 1.9;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .icon-badge.cyan-solid { background: var(--accent-solid); color: #072725; }
+  .icon-badge.cyan { background: var(--accent-soft); color: var(--accent); }
+  .icon-badge.red { background: var(--red-soft); color: var(--red); }
+  .icon-badge.green { background: var(--green-soft); color: var(--green); }
+  .icon-badge.amber { background: var(--amber-soft); color: var(--amber); }
+  .icon-badge.purple { background: var(--purple-soft); color: var(--purple); }
+
+  .kpi-body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .kpi-value-row {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+  }
+  .kpi-value {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .kpi-value.danger { color: var(--red); }
+  .kpi-unit {
+    font-size: 13px;
+    color: var(--text-dim);
+    font-weight: 500;
+  }
+  .kpi-label {
+    font-size: 12.5px;
+    color: var(--text-dim);
+  }
+
+  /* 核心视觉元素 2：设置分组大圆角卡片 */
+  .section-block {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px;
+  }
+  .section-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-dim);
+  }
+  .section-meta {
+    font-size: 11.5px;
+    color: var(--text-faint);
+  }
+
+  .card-panel {
+    background: var(--bg-card);
+    border: var(--card-border);
+    border-radius: var(--card-radius);
+    box-shadow: var(--card-shadow);
+    overflow: hidden;
+  }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 16px 20px;
+  }
+  .setting-row + .setting-row {
+    border-top: 1px solid var(--divider);
+  }
+  .setting-info {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+  }
+  .setting-info .icon-badge {
+    width: 36px;
+    height: 36px;
+  }
+  .setting-info .icon-badge svg {
+    width: 17px;
+    height: 17px;
+  }
+  .setting-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .setting-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .setting-hint {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  /* 胶囊分段选择器（选中态同样走青色细描边） */
+  .seg-group {
+    display: inline-flex;
+    padding: 3px;
+    gap: 3px;
+    border-radius: 12px;
+    background: var(--bg-well);
+    border: 1px solid var(--border-subtle);
+  }
+  .seg-btn {
+    border: 1.5px solid transparent;
+    background: transparent;
+    color: var(--text-dim);
+    padding: 5px 12px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 140ms ease;
+  }
+  .seg-btn:hover { color: var(--text); }
+  .seg-btn.active {
+    background: var(--bg-card-hover);
+    color: var(--text);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-glow);
+  }
+
+  /* Toggle Switch */
+  .switch {
+    position: relative;
+    width: 42px;
+    height: 24px;
+    border-radius: 999px;
+    border: 1px solid var(--border-soft);
+    background: var(--bg-well);
+    cursor: pointer;
+    flex: none;
+    transition: all 160ms ease;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #8b909a;
+    transition: transform 160ms ease, background-color 160ms ease;
+  }
+  .switch.on {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    box-shadow: 0 0 12px var(--accent-glow);
+  }
+  .switch.on::after {
+    transform: translateX(18px);
+    background: var(--accent);
+  }
+
+  /* 按钮 */
+  .btn {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 11px;
+    border: 1px solid var(--border-soft);
+    background: var(--bg-card);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 550;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 140ms ease;
+  }
+  .btn:hover { background: var(--bg-card-hover); border-color: rgba(255, 255, 255, 0.16); }
+  .btn.primary {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .btn.primary:hover {
+    box-shadow: 0 0 14px var(--accent-glow);
+  }
+
+  /* 卡片列表网格（用于模型渠道 / MCP / 维护） */
+  .item-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .entity-card {
+    padding: 18px 20px;
+    border-radius: var(--card-radius);
+    background: var(--bg-card);
+    border: var(--card-border);
+    box-shadow: var(--card-shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    cursor: pointer;
+    transition: all 140ms ease;
+  }
+  .entity-card:hover { background: var(--bg-card-hover); }
+  .entity-card.selected {
+    border: 1.5px solid var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-glow), 0 0 20px var(--accent-glow), var(--card-shadow);
+  }
+  .entity-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .entity-id {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .entity-title {
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .entity-sub {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .entity-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--divider);
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-dim);
+  }
+  .pill.cyan { background: var(--accent-soft); color: var(--accent); }
+  .pill.green { background: var(--green-soft); color: var(--green); }
+  .pill.red { background: var(--red-soft); color: var(--red); }
+  .pill.amber { background: var(--amber-soft); color: var(--amber); }
+
+  /* 简易柱状图（用量统计页） */
+  .chart-card {
+    padding: 20px 22px;
+    border-radius: var(--card-radius);
+    background: var(--bg-card);
+    border: var(--card-border);
+    box-shadow: var(--card-shadow);
+  }
+  .chart-bars {
+    height: 150px;
+    margin-top: 18px;
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 12px;
+    align-items: end;
+  }
+  .bar-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    height: 100%;
+    justify-content: flex-end;
+  }
+  .bar-track {
+    width: 100%;
+    max-width: 44px;
+    height: 116px;
+    border-radius: 10px;
+    background: var(--bg-well);
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+    padding: 3px;
+  }
+  .bar-fill {
+    width: 100%;
+    border-radius: 7px;
+    background: linear-gradient(180deg, var(--accent), rgba(60, 230, 217, 0.35));
+    transition: height 260ms ease;
+  }
+  .bar-col.dim .bar-fill {
+    background: rgba(255, 255, 255, 0.14);
+  }
+  .bar-label {
+    font-size: 11.5px;
+    color: var(--text-faint);
+  }
+
+  .hidden { display: none !important; }
+
+  @media (max-width: 860px) {
+    .settings-modal { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .kpi-grid.cols-4 { grid-template-columns: repeat(2, 1fr); }
+    .item-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <!-- 顶部原型调试栏 -->
+  <div class="proto-bar">
+    <div class="proto-bar-left">
+      <span class="proto-badge">原型预览</span>
+      <span>AMO Studio 设置界面 · 现代暗黑极简风（炭灰大圆角 + 语义圆底徽章 + 亮青选中描边）</span>
+    </div>
+    <div class="proto-controls">
+      <div class="proto-ctrl">
+        <span>选中色</span>
+        <button class="proto-chip active" data-accent="#3ce6d9" data-solid="#28d7ca" data-soft="rgba(60,230,217,0.14)" data-glow="rgba(60,230,217,0.18)">
+          <span class="color-dot" style="background:#3ce6d9"></span>亮青
+        </button>
+        <button class="proto-chip" data-accent="#38bdf8" data-solid="#0ea5e9" data-soft="rgba(56,189,248,0.14)" data-glow="rgba(56,189,248,0.18)">
+          <span class="color-dot" style="background:#38bdf8"></span>天蓝
+        </button>
+        <button class="proto-chip" data-accent="#818cf8" data-solid="#6366f1" data-soft="rgba(129,140,248,0.15)" data-glow="rgba(129,140,248,0.2)">
+          <span class="color-dot" style="background:#818cf8"></span>靛蓝
+        </button>
+      </div>
+      <div class="proto-ctrl">
+        <span>圆角</span>
+        <button class="proto-chip active" data-radius="18px">18px</button>
+        <button class="proto-chip" data-radius="14px">14px</button>
+        <button class="proto-chip" data-radius="10px">10px</button>
+      </div>
+      <div class="proto-ctrl">
+        <span>卡片层次</span>
+        <button class="proto-chip active" data-style="elevated">微立体</button>
+        <button class="proto-chip" data-style="bordered">细边框</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设置窗口 -->
+  <div class="stage">
+    <div class="settings-modal" role="dialog" aria-label="设置">
+      <!-- 左侧导航 -->
+      <aside class="sidebar">
+        <div class="sidebar-head">
+          <div class="sidebar-title-row">
+            <span class="sidebar-title">设置</span>
+            <span class="pill cyan" id="matchCount" style="display:none">匹配 0</span>
+          </div>
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input class="search-input" id="searchInput" type="search" placeholder="搜索设置…" />
+            <span class="search-kbd">Ctrl K</span>
+          </div>
+        </div>
+
+        <nav class="nav-scroll" id="navTree">
+          <div class="nav-group" data-group="general">
+            <button class="nav-group-btn" type="button">
+              <span>通用</span>
+              <svg class="nav-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="nav-items">
+              <button class="nav-item active" data-page="ui" data-kw="界面 外观 对话 快捷键 通知 Focus 桌宠">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#3ce6d9"></span>界面</span>
+              </button>
+              <button class="nav-item" data-page="appearance" data-kw="外观皮肤 主题 颜色 圆角 暗黑">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#a78bfa"></span>外观皮肤</span>
+                <span class="nav-tag">暗炭青</span>
+              </button>
+              <button class="nav-item" data-page="common" data-kw="项目与目录 工作区 文件夹 权限">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#636873"></span>项目与目录</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="nav-group" data-group="models">
+            <button class="nav-group-btn" type="button">
+              <span>模型与会话</span>
+              <svg class="nav-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="nav-items">
+              <button class="nav-item" data-page="models" data-kw="模型与渠道 Claude Codex DeepSeek 账号 API Key">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#22c55e"></span>模型与渠道</span>
+                <span class="nav-tag ok">4 在线</span>
+              </button>
+              <button class="nav-item" data-page="stats" data-kw="用量统计 token 费用 消耗 图表">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#eab308"></span>用量统计</span>
+              </button>
+              <button class="nav-item" data-page="quota" data-kw="额度 订阅 余额">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#636873"></span>额度</span>
+              </button>
+              <button class="nav-item" data-page="routing" data-kw="主控派工组 行为池 路由">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#636873"></span>主控派工组</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="nav-group" data-group="tools">
+            <button class="nav-group-btn" type="button">
+              <span>工具与自动化</span>
+              <svg class="nav-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="nav-items">
+              <button class="nav-item" data-page="mcp" data-kw="MCP 工具 服务 stdio HTTP">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#3ce6d9"></span>MCP</span>
+                <span class="nav-tag warn">1 异常</span>
+              </button>
+              <button class="nav-item" data-page="skills" data-kw="技能展览 Skills">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#636873"></span>技能展览</span>
+              </button>
+              <button class="nav-item" data-page="bots" data-kw="Bots 机器人 审核员">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#636873"></span>Bots</span>
+              </button>
+              <button class="nav-item" data-page="duty" data-kw="值守 定时 调度">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#636873"></span>值守</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="nav-group" data-group="maintenance">
+            <button class="nav-group-btn" type="button">
+              <span>数据与维护</span>
+              <svg class="nav-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="nav-items">
+              <button class="nav-item" data-page="maintenance" data-kw="维护 工具版本 更新 CLI Claude Codex 发布">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#22c55e"></span>维护</span>
+                <span class="nav-tag ok">可更新</span>
+              </button>
+              <button class="nav-item" data-page="worktrees" data-kw="工作树管理 Git worktree">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#636873"></span>工作树管理</span>
+              </button>
+              <button class="nav-item" data-page="data" data-kw="数据管理 归档 清理">
+                <span class="nav-item-left"><span class="nav-dot" style="background:#636873"></span>数据管理</span>
+              </button>
+            </div>
+          </div>
+        </nav>
+
+        <div class="sidebar-foot">
+          <button class="nav-item" data-page="gorilla" data-kw="平台接入 猩球办公 团队看板">
+            <span class="nav-item-left"><span class="nav-dot" style="background:#3ce6d9"></span>平台接入</span>
+            <span class="nav-tag">已连接</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- 右侧内容 -->
+      <main class="main">
+        <header class="main-head">
+          <div>
+            <div class="breadcrumb" id="pageBreadcrumb">通用 / 界面</div>
+            <h1 class="main-title" id="pageTitle">界面</h1>
+            <p class="main-desc" id="pageDesc">控制对话区视图、输入快捷键、通知提醒与 Focus 浮窗的交互方式。</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn primary" id="headActionBtn" type="button">恢复默认</button>
+            <button class="icon-close" type="button" title="关闭预览">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="main-scroll">
+          <!-- ==================== 页面 1：界面 ==================== -->
+          <section class="page-view" data-view="ui">
+            <!-- 2x2 Bento 状态/快捷切换卡片（截图核心形态） -->
+            <div class="kpi-grid">
+              <button class="kpi-card" data-selectable="ui-mode">
+                <div class="icon-badge cyan-solid">
+                  <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15l2 2 4-4"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">精简</span><span class="kpi-unit">视图</span></div>
+                  <div class="kpi-label">对话区工作步骤展示</div>
+                </div>
+              </button>
+
+              <button class="kpi-card" data-selectable="ui-mode">
+                <div class="icon-badge red">
+                  <svg viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value danger">0</span><span class="kpi-unit">项</span></div>
+                  <div class="kpi-label">快捷键冲突检测</div>
+                </div>
+              </button>
+
+              <button class="kpi-card" data-selectable="ui-mode">
+                <div class="icon-badge green">
+                  <svg viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7z"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">Enter</span><span class="kpi-unit">发送</span></div>
+                  <div class="kpi-label">Shift + Enter 换行</div>
+                </div>
+              </button>
+
+              <button class="kpi-card selected" data-selectable="ui-mode">
+                <div class="icon-badge amber">
+                  <svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">排队</span><span class="kpi-unit">模式</span></div>
+                  <div class="kpi-label">运行中发送后续消息</div>
+                </div>
+              </button>
+            </div>
+
+            <div class="section-block">
+              <div class="section-head">
+                <span class="section-title">对话与输入</span>
+                <span class="section-meta">实时生效，无需重启</span>
+              </div>
+              <div class="card-panel">
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <div class="icon-badge cyan">
+                      <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg>
+                    </div>
+                    <div class="setting-text">
+                      <div class="setting-name">工作步骤展开方式</div>
+                      <div class="setting-hint">控制工具调用、思考过程在对话流中的默认折叠密度</div>
+                    </div>
+                  </div>
+                  <div class="seg-group">
+                    <button class="seg-btn active" type="button">精简</button>
+                    <button class="seg-btn" type="button">标准</button>
+                    <button class="seg-btn" type="button">完整</button>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <div class="icon-badge green">
+                      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+                    </div>
+                    <div class="setting-text">
+                      <div class="setting-name">发送消息后自动滚动到底部</div>
+                      <div class="setting-hint">在长会话中发送新指令时立即贴底跟踪输出</div>
+                    </div>
+                  </div>
+                  <button class="switch on" type="button" aria-label="切换"></button>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <div class="icon-badge amber">
+                      <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                    </div>
+                    <div class="setting-text">
+                      <div class="setting-name">会话等待人工确认时系统提醒</div>
+                      <div class="setting-hint">当 Agent 触发「等你决定」或审批时弹出右下角提示</div>
+                    </div>
+                  </div>
+                  <button class="switch on" type="button" aria-label="切换"></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="section-block">
+              <div class="section-head">
+                <span class="section-title">Focus 浮窗与动效</span>
+                <span class="section-meta">跨窗口自动同步</span>
+              </div>
+              <div class="card-panel">
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <div class="icon-badge purple">
+                      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="3"/><path d="M8 20h8"/></svg>
+                    </div>
+                    <div class="setting-text">
+                      <div class="setting-name">工作状态小人动效</div>
+                      <div class="setting-hint">任务卡片和 Focus 浮窗里运行中会话的动画节奏</div>
+                    </div>
+                  </div>
+                  <div class="seg-group">
+                    <button class="seg-btn active" type="button">流畅</button>
+                    <button class="seg-btn" type="button">轻快</button>
+                    <button class="seg-btn" type="button">静止</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 页面 2：模型与渠道 ==================== -->
+          <section class="page-view hidden" data-view="models">
+            <div class="kpi-grid">
+              <button class="kpi-card selected" data-selectable="model-kpi">
+                <div class="icon-badge cyan-solid">
+                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">4</span><span class="kpi-unit">个渠道</span></div>
+                  <div class="kpi-label">已配置且连通正常</div>
+                </div>
+              </button>
+
+              <button class="kpi-card" data-selectable="model-kpi">
+                <div class="icon-badge red">
+                  <svg viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value danger">1</span><span class="kpi-unit">个告警</span></div>
+                  <div class="kpi-label">密钥即将过期 / 限流</div>
+                </div>
+              </button>
+
+              <button class="kpi-card" data-selectable="model-kpi">
+                <div class="icon-badge green">
+                  <svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">12</span><span class="kpi-unit">个模型</span></div>
+                  <div class="kpi-label">当前在新建任务中可见</div>
+                </div>
+              </button>
+
+              <button class="kpi-card" data-selectable="model-kpi">
+                <div class="icon-badge amber">
+                  <svg viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">3</span><span class="kpi-unit">套预设</span></div>
+                  <div class="kpi-label">常用模型组合</div>
+                </div>
+              </button>
+            </div>
+
+            <div class="section-block">
+              <div class="section-head">
+                <span class="section-title">已接入渠道</span>
+                <span class="section-meta">点击卡片查看或设为默认</span>
+              </div>
+              <div class="item-grid">
+                <div class="entity-card selected" data-selectable="channel-card">
+                  <div class="entity-top">
+                    <div class="entity-id">
+                      <div class="icon-badge cyan">
+                        <svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/></svg>
+                      </div>
+                      <div>
+                        <div class="entity-title">Claude Code (OAuth)</div>
+                        <div class="entity-sub">默认主力 · Opus 4.6 / Sonnet 4.6</div>
+                      </div>
+                    </div>
+                    <span class="pill green">在线</span>
+                  </div>
+                  <div class="entity-foot">
+                    <span>延迟 240ms · 自动压缩已开</span>
+                    <span class="pill cyan">默认</span>
+                  </div>
+                </div>
+
+                <div class="entity-card" data-selectable="channel-card">
+                  <div class="entity-top">
+                    <div class="entity-id">
+                      <div class="icon-badge green">
+                        <svg viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7z"/></svg>
+                      </div>
+                      <div>
+                        <div class="entity-title">Codex App Server</div>
+                        <div class="entity-sub">GPT-5.4 · Fast 模式可用</div>
+                      </div>
+                    </div>
+                    <span class="pill green">在线</span>
+                  </div>
+                  <div class="entity-foot">
+                    <span>订阅额度剩余 78%</span>
+                    <span>本机 CLI</span>
+                  </div>
+                </div>
+
+                <div class="entity-card" data-selectable="channel-card">
+                  <div class="entity-top">
+                    <div class="entity-id">
+                      <div class="icon-badge amber">
+                        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>
+                      </div>
+                      <div>
+                        <div class="entity-title">DeepSeek Direct API</div>
+                        <div class="entity-sub">deepseek-reasoner / chat</div>
+                      </div>
+                    </div>
+                    <span class="pill amber">余额偏低</span>
+                  </div>
+                  <div class="entity-foot">
+                    <span>余额 ¥ 18.40</span>
+                    <span>API 直连</span>
+                  </div>
+                </div>
+
+                <div class="entity-card" data-selectable="channel-card">
+                  <div class="entity-top">
+                    <div class="entity-id">
+                      <div class="icon-badge red">
+                        <svg viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                      </div>
+                      <div>
+                        <div class="entity-title">中转渠道 · Backup</div>
+                        <div class="entity-sub">最近一次鉴权返回 401</div>
+                      </div>
+                    </div>
+                    <span class="pill red">需重新验证</span>
+                  </div>
+                  <div class="entity-foot">
+                    <span>上次成功：3 天前</span>
+                    <span>点击修复</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 页面 3：用量统计 ==================== -->
+          <section class="page-view hidden" data-view="stats">
+            <div class="kpi-grid">
+              <button class="kpi-card" data-selectable="stats-kpi">
+                <div class="icon-badge cyan-solid">
+                  <svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 5-7"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">42.8M</span><span class="kpi-unit">tokens</span></div>
+                  <div class="kpi-label">近 7 天总消耗</div>
+                </div>
+              </button>
+
+              <button class="kpi-card" data-selectable="stats-kpi">
+                <div class="icon-badge red">
+                  <svg viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value danger">2</span><span class="kpi-unit">次</span></div>
+                  <div class="kpi-label">触发自动上下文压缩</div>
+                </div>
+              </button>
+
+              <button class="kpi-card" data-selectable="stats-kpi">
+                <div class="icon-badge green">
+                  <svg viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">84.2%</span><span class="kpi-unit">命中</span></div>
+                  <div class="kpi-label">Prompt Cache 缓存命中率</div>
+                </div>
+              </button>
+
+              <button class="kpi-card selected" data-selectable="stats-kpi">
+                <div class="icon-badge amber">
+                  <svg viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">$ 19.4</span><span class="kpi-unit">估算</span></div>
+                  <div class="kpi-label">按公开单价折算费用</div>
+                </div>
+              </button>
+            </div>
+
+            <div class="chart-card">
+              <div class="section-head" style="padding:0">
+                <span class="section-title" style="color:var(--text);font-size:14px">近 7 天消耗趋势</span>
+                <div class="seg-group">
+                  <button class="seg-btn active" type="button">7 天</button>
+                  <button class="seg-btn" type="button">30 天</button>
+                  <button class="seg-btn" type="button">全部</button>
+                </div>
+              </div>
+              <div class="chart-bars">
+                <div class="bar-col dim"><div class="bar-track"><div class="bar-fill" style="height:42%"></div></div><span class="bar-label">周三</span></div>
+                <div class="bar-col dim"><div class="bar-track"><div class="bar-fill" style="height:58%"></div></div><span class="bar-label">周四</span></div>
+                <div class="bar-col dim"><div class="bar-track"><div class="bar-fill" style="height:35%"></div></div><span class="bar-label">周五</span></div>
+                <div class="bar-col dim"><div class="bar-track"><div class="bar-fill" style="height:71%"></div></div><span class="bar-label">周六</span></div>
+                <div class="bar-col dim"><div class="bar-track"><div class="bar-fill" style="height:64%"></div></div><span class="bar-label">周日</span></div>
+                <div class="bar-col dim"><div class="bar-track"><div class="bar-fill" style="height:82%"></div></div><span class="bar-label">周一</span></div>
+                <div class="bar-col"><div class="bar-track"><div class="bar-fill" style="height:94%"></div></div><span class="bar-label" style="color:var(--accent)">今天</span></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 页面 4：MCP ==================== -->
+          <section class="page-view hidden" data-view="mcp">
+            <div class="kpi-grid">
+              <button class="kpi-card" data-selectable="mcp-kpi">
+                <div class="icon-badge cyan-solid">
+                  <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">6</span><span class="kpi-unit">个服务</span></div>
+                  <div class="kpi-label">全局已启用 MCP</div>
+                </div>
+              </button>
+
+              <button class="kpi-card selected" data-selectable="mcp-kpi">
+                <div class="icon-badge red">
+                  <svg viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value danger">1</span><span class="kpi-unit">个异常</span></div>
+                  <div class="kpi-label">握手超时，点击排查</div>
+                </div>
+              </button>
+            </div>
+
+            <div class="card-panel">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="icon-badge green"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></div>
+                  <div class="setting-text">
+                    <div class="setting-name">codebase-memory-mcp <span class="pill green">stdio</span></div>
+                    <div class="setting-hint">已暴露 14 个代码图谱工具 · 全局默认开启</div>
+                  </div>
+                </div>
+                <button class="switch on" type="button"></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="icon-badge cyan"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></div>
+                  <div class="setting-text">
+                    <div class="setting-name">figma <span class="pill cyan">HTTP</span></div>
+                    <div class="setting-hint">已连接远端设计稿服务 · 32 个工具</div>
+                  </div>
+                </div>
+                <button class="switch on" type="button"></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="icon-badge red"><svg viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></div>
+                  <div class="setting-text">
+                    <div class="setting-name">local-db-inspector <span class="pill red">连接超时</span></div>
+                    <div class="setting-hint">进程在 5000ms 内未返回 initialize 响应</div>
+                  </div>
+                </div>
+                <button class="switch" type="button"></button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 页面 5：维护 ==================== -->
+          <section class="page-view hidden" data-view="maintenance">
+            <div class="kpi-grid">
+              <button class="kpi-card selected" data-selectable="maint-kpi">
+                <div class="icon-badge cyan-solid">
+                  <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">v0.9.4</span><span class="kpi-unit">当前</span></div>
+                  <div class="kpi-label">AMO Studio 源码版</div>
+                </div>
+              </button>
+
+              <button class="kpi-card" data-selectable="maint-kpi">
+                <div class="icon-badge green">
+                  <svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">3 / 3</span><span class="kpi-unit">就绪</span></div>
+                  <div class="kpi-label">本机 CLI 工具链健康</div>
+                </div>
+              </button>
+            </div>
+
+            <div class="card-panel">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="icon-badge cyan"><svg viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></svg></div>
+                  <div class="setting-text">
+                    <div class="setting-name">Claude Code CLI <span class="pill green">最新</span></div>
+                    <div class="setting-hint">v2.1.18 · C:\Users\li182\.local\bin\claude.exe</div>
+                  </div>
+                </div>
+                <button class="btn" type="button">重新检测</button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="icon-badge amber"><svg viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></svg></div>
+                  <div class="setting-text">
+                    <div class="setting-name">Codex CLI <span class="pill amber">有新版本</span></div>
+                    <div class="setting-hint">当前 v0.42.0 → 可升级至 v0.44.1</div>
+                  </div>
+                </div>
+                <button class="btn primary" type="button">升级 CLI</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 通用占位页（其余菜单项） ==================== -->
+          <section class="page-view hidden" data-view="placeholder">
+            <div class="kpi-grid">
+              <button class="kpi-card selected" data-selectable="ph-kpi">
+                <div class="icon-badge cyan-solid">
+                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">已就绪</span><span class="kpi-unit">风格同步</span></div>
+                  <div class="kpi-label" id="placeholderHint">该页面将沿用统一的炭灰大圆角卡片规范</div>
+                </div>
+              </button>
+              <button class="kpi-card" data-selectable="ph-kpi">
+                <div class="icon-badge green">
+                  <svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+                </div>
+                <div class="kpi-body">
+                  <div class="kpi-value-row"><span class="kpi-value">5</span><span class="kpi-unit">个示例页</span></div>
+                  <div class="kpi-label">可切换 界面 / 模型与渠道 / 用量统计 / MCP / 维护 体验完整布局</div>
+                </div>
+              </button>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+<script>
+  const PAGE_META = {
+    ui: { group: "通用", title: "界面", desc: "控制对话区视图、输入快捷键、通知提醒与 Focus 浮窗的交互方式。", action: "恢复默认" },
+    appearance: { group: "通用", title: "外观皮肤", desc: "选一套预设或自由组合炭灰底色、圆角与亮青选中态，保存后 Studio 各窗口同步生效。", action: "导出皮肤" },
+    common: { group: "通用", title: "项目与目录", desc: "配置默认公共工作目录与文件夹访问边界。", action: "选择目录" },
+    models: { group: "模型与会话", title: "模型与渠道", desc: "管理 Claude、Codex、DeepSeek 等模型渠道、登录账号与常用预设。", action: "+ 添加渠道" },
+    stats: { group: "模型与会话", title: "用量统计", desc: "查看各渠道 Token 消耗、缓存命中率与估算费用趋势。", action: "导出 CSV" },
+    quota: { group: "模型与会话", title: "额度", desc: "跟踪订阅额度与渠道余额重置周期。", action: "立即刷新" },
+    routing: { group: "模型与会话", title: "主控派工组", desc: "配置主控派发子任务时，各类行为由哪个模型负责。", action: "+ 新建派工组" },
+    mcp: { group: "工具与自动化", title: "MCP", desc: "管理全局默认启用的 MCP 工具服务，查看实时连接健康度。", action: "+ 添加 MCP" },
+    skills: { group: "工具与自动化", title: "技能展览", desc: "集中浏览本机与项目中的 Agent 技能。", action: "扫描本机" },
+    bots: { group: "工具与自动化", title: "Bots", desc: "管理主聊天机器人、审核员与群组协作配置。", action: "+ 新建 Bot" },
+    duty: { group: "工具与自动化", title: "值守", desc: "定时触发命令、会话或 Studio 自带维护任务。", action: "+ 新建值守" },
+    maintenance: { group: "数据与维护", title: "维护", desc: "检查工具链版本、更新渠道与源码版发布入口。", action: "检查更新" },
+    worktrees: { group: "数据与维护", title: "工作树管理", desc: "管理 Git worktree 创建路径、命名规则与自动回收策略。", action: "立即扫描" },
+    data: { group: "数据与维护", title: "数据管理", desc: "恢复或彻底清理已归档的项目、专题与会话数据。", action: "清理缓存" },
+    gorilla: { group: "集成", title: "平台接入", desc: "管理猩球办公团队看板、接单与聊天连接状态。", action: "重新配对" },
+  };
+
+  const IMPLEMENTED = new Set(["ui", "models", "stats", "mcp", "maintenance"]);
+
+  function switchPage(pageId) {
+    document.querySelectorAll(".nav-item").forEach((el) => {
+      el.classList.toggle("active", el.dataset.page === pageId);
+    });
+    const meta = PAGE_META[pageId] || PAGE_META.ui;
+    document.getElementById("pageBreadcrumb").textContent = `${meta.group} / ${meta.title}`;
+    document.getElementById("pageTitle").textContent = meta.title;
+    document.getElementById("pageDesc").textContent = meta.desc;
+    document.getElementById("headActionBtn").textContent = meta.action;
+
+    const targetView = IMPLEMENTED.has(pageId) ? pageId : "placeholder";
+    document.querySelectorAll(".page-view").forEach((v) => {
+      v.classList.toggle("hidden", v.dataset.view !== targetView);
+    });
+    if (targetView === "placeholder") {
+      document.getElementById("placeholderHint").textContent = `「${meta.title}」将沿用同样的炭灰大圆角卡片与亮青选中规范`;
+    }
+  }
+
+  // 侧栏点击切换页面
+  document.querySelectorAll(".nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => switchPage(btn.dataset.page));
+  });
+
+  // 侧栏分组折叠
+  document.querySelectorAll(".nav-group-btn").forEach((btn) => {
+    btn.addEventListener("click", () => btn.closest(".nav-group").classList.toggle("collapsed"));
+  });
+
+  // KPI 卡片 & 实体卡片点击选中（高亮青色描边）
+  document.addEventListener("click", (e) => {
+    const selectable = e.target.closest("[data-selectable]");
+    if (selectable) {
+      const group = selectable.dataset.selectable;
+      document.querySelectorAll(`[data-selectable="${group}"]`).forEach((el) => el.classList.remove("selected"));
+      selectable.classList.add("selected");
+    }
+    const seg = e.target.closest(".seg-btn");
+    if (seg) {
+      seg.parentElement.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+      seg.classList.add("active");
+    }
+    const sw = e.target.closest(".switch");
+    if (sw) sw.classList.toggle("on");
+  });
+
+  // 搜索过滤 + Ctrl+K
+  const searchInput = document.getElementById("searchInput");
+  const matchCount = document.getElementById("matchCount");
+  searchInput.addEventListener("input", () => {
+    const q = searchInput.value.trim().toLowerCase();
+    let visible = 0;
+    document.querySelectorAll(".nav-item").forEach((item) => {
+      const hay = `${item.textContent} ${item.dataset.kw || ""}`.toLowerCase();
+      const show = !q || hay.includes(q);
+      item.classList.toggle("hidden", !show);
+      if (show) visible++;
+    });
+    document.querySelectorAll(".nav-group").forEach((g) => {
+      const hasVisible = g.querySelector(".nav-item:not(.hidden)");
+      g.classList.toggle("hidden", !hasVisible);
+      if (q && hasVisible) g.classList.remove("collapsed");
+    });
+    matchCount.style.display = q ? "inline-flex" : "none";
+    matchCount.textContent = `匹配 ${visible}`;
+  });
+  window.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+    }
+  });
+
+  // 顶部原型微调栏
+  document.querySelectorAll("[data-accent]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-accent]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const r = document.documentElement.style;
+      r.setProperty("--accent", btn.dataset.accent);
+      r.setProperty("--accent-solid", btn.dataset.solid);
+      r.setProperty("--accent-soft", btn.dataset.soft);
+      r.setProperty("--accent-glow", btn.dataset.glow);
+    });
+  });
+  document.querySelectorAll("[data-radius]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-radius]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      document.documentElement.style.setProperty("--card-radius", btn.dataset.radius);
+    });
+  });
+  document.querySelectorAll("[data-style]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-style]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      if (btn.dataset.style === "bordered") document.documentElement.dataset.cardStyle = "bordered";
+      else delete document.documentElement.dataset.cardStyle;
+    });
+  });
+</script>
+</body>
+</html>

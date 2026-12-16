@@ -167,3 +167,44 @@ test("skins: the chat and the canvas under several skins, dark and light", async
     await screenshot(app, "studio", `skin-canvas-${skin}-${theme}`, page);
   }
 });
+
+test("skins: carbon-cyan preset renders elevated rounded cards, cyan outline and settings KPI grid", async () => {
+  studio = await launchStudio();
+  const { page, app } = studio;
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "设置", exact: true });
+  await dialog.getByRole("tab", { name: "外观皮肤" }).click();
+  await dialog.getByTestId("skin-card-carbon-cyan").click();
+  await dialog.getByTestId("skin-save").click();
+  await expect(page.locator("html")).toHaveAttribute("data-skin", "carbon-cyan");
+
+  await dialog.getByRole("tab", { name: "界面" }).click();
+  await expect(dialog.getByRole("region", { name: "外观" })).toBeVisible();
+  await screenshot(app, "studio", "skin-carbon-cyan-settings-ui", page);
+
+  await dialog.getByRole("tab", { name: "MCP" }).click();
+  await expect(dialog.getByTestId("mcp-kpi-grid")).toBeVisible();
+  await screenshot(app, "studio", "skin-carbon-cyan-settings-mcp", page);
+
+  await dialog.getByRole("tab", { name: "工作树管理" }).click();
+  await expect(dialog.getByTestId("wt-kpi-grid")).toBeVisible();
+  await screenshot(app, "studio", "skin-carbon-cyan-settings-worktrees", page);
+
+  // 关闭设置，核对工作台看板、对话（含表格与链接）与画布在「炭灰极简」下的整体效果。
+  await page.keyboard.press("Escape");
+  const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
+  const topic = await studio.api<Topic>("POST", "/api/topics", { title: "炭灰极简" });
+  const { task } = await studio.api<{ task: Task; session: Session }>("POST", "/api/tasks", { title: "皮肤整体效果", workspaceId: ws.id, topicId: topic.id, firstSession: { profileId: "codex-mock", text: "看看 [[markdown]] 的效果" } });
+  await studio.api("PUT", `/api/tasks/${task.id}/canvas`, { onCanvas: true });
+  await page.getByRole("button", { name: "看板", exact: true }).click();
+  await expect(page.getByTestId("task-card").filter({ hasText: "皮肤整体效果" })).toBeVisible();
+  await screenshot(app, "studio", "skin-carbon-cyan-board", page);
+
+  await page.getByTestId("task-card").filter({ hasText: "皮肤整体效果" }).click();
+  await expect(page.getByTestId("msg-agent").last().locator("table")).toBeVisible({ timeout: 60_000 });
+  await screenshot(app, "studio", "skin-carbon-cyan-chat", page);
+
+  await page.getByRole("button", { name: "画布", exact: true }).click();
+  await expect(page.getByTestId("canvas-card")).toHaveCount(1);
+  await screenshot(app, "studio", "skin-carbon-cyan-canvas", page);
+});

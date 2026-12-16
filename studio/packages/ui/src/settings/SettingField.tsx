@@ -1,29 +1,114 @@
 import type { ReactNode } from "react";
 
+export type SettingIconTone = "cyan" | "cyan-solid" | "green" | "amber" | "red" | "purple" | "neutral";
+
+/** Circular semantic icon badge used in setting rows and Bento KPI summary cards. */
+export function SettingIconBadge({ icon, tone = "cyan", size = "md" }: {
+  icon: ReactNode;
+  tone?: SettingIconTone;
+  size?: "sm" | "md" | "lg";
+}) {
+  return (
+    <span className={`settings-icon-badge tone-${tone} size-${size}`} aria-hidden="true">
+      {icon}
+    </span>
+  );
+}
+
+/**
+ * 2-column Bento KPI summary grid at the top of key settings pages.
+ */
+export function SettingKpiGrid({ children, ariaLabel, testId }: {
+  children: ReactNode;
+  ariaLabel?: string;
+  testId?: string;
+}) {
+  return (
+    <div className="settings-kpi-grid" role="group" aria-label={ariaLabel} data-testid={testId}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Bento KPI card: tinted circular icon badge + bold numeral/value + muted unit + secondary label.
+ * Highlights with the active accent outline when `selected` is true.
+ */
+export function SettingKpiCard({ value, unit, label, icon, tone = "cyan", danger, selected, title, testId, onClick }: {
+  value: ReactNode;
+  unit?: ReactNode;
+  label: ReactNode;
+  icon: ReactNode;
+  tone?: SettingIconTone;
+  danger?: boolean;
+  selected?: boolean;
+  title?: string;
+  testId?: string;
+  onClick?: () => void;
+}) {
+  const inner = (
+    <>
+      <SettingIconBadge icon={icon} tone={tone} size="lg" />
+      <span className="settings-kpi-body">
+        <span className="settings-kpi-value-row">
+          <span className={`settings-kpi-value${danger ? " is-danger" : ""}`}>{value}</span>
+          {unit != null && unit !== "" && <span className="settings-kpi-unit">{unit}</span>}
+        </span>
+        <span className="settings-kpi-label">{label}</span>
+      </span>
+    </>
+  );
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        className={`settings-kpi-card is-interactive${selected ? " is-selected" : ""}`}
+        aria-pressed={selected}
+        title={title}
+        data-testid={testId}
+        onClick={onClick}
+      >
+        {inner}
+      </button>
+    );
+  }
+  return (
+    <div className={`settings-kpi-card${selected ? " is-selected" : ""}`} title={title} data-testid={testId}>
+      {inner}
+    </div>
+  );
+}
+
 /**
  * 设置行 (SettingField): supports both the classic aligned row and the grouped card layout (left title + description,
  * right control; or stacked for wide/visual controls such as scale segments, theme cards, and path inputs).
  */
-export function SettingField({ label, htmlFor, hint, badge, stack, testId, children }: {
+export function SettingField({ label, htmlFor, hint, badge, icon, iconTone = "cyan", stack, testId, children }: {
   label: ReactNode;
   /** The id of the select or text field: the label then names it (getByLabel finds it, a click focuses it). */
   htmlFor?: string;
   hint?: ReactNode;
   /** Compact pill shown beside the label (e.g. 仅 Claude, 快捷键提示). */
   badge?: ReactNode;
+  /** Optional leading icon rendered inside a tinted circular badge. */
+  icon?: ReactNode;
+  iconTone?: SettingIconTone;
   /** Put the control full-width below the label + description (cards, 5-step scale bar, path rows). */
   stack?: boolean;
   testId?: string;
   children: ReactNode;
 }) {
   return (
-    <div className={`setting-field${stack ? " is-stack" : ""}`} data-testid={testId}>
-      <div className="setting-field-info">
-        <div className="setting-field-label-row">
-          {htmlFor ? <label className="setting-field-label" htmlFor={htmlFor}>{label}</label> : <span className="setting-field-label">{label}</span>}
-          {badge}
+    <div className={`setting-field${stack ? " is-stack" : ""}${icon ? " has-icon" : ""}`} data-testid={testId}>
+      <div className="setting-field-lead">
+        {icon && <SettingIconBadge icon={icon} tone={iconTone} size="md" />}
+        <div className="setting-field-info">
+          <div className="setting-field-label-row">
+            {htmlFor ? <label className="setting-field-label" htmlFor={htmlFor}>{label}</label> : <span className="setting-field-label">{label}</span>}
+            {badge}
+          </div>
+          {hint && <span className="settings-hint">{hint}</span>}
         </div>
-        {hint && <span className="settings-hint">{hint}</span>}
       </div>
       <div className="setting-field-control">
         {children}

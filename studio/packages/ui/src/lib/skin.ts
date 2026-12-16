@@ -337,6 +337,36 @@ export const BUILTIN_SKINS: readonly SkinConfig[] = [
   preset({ id: "cyan", name: "深海青", mode: "dark", brand: "#1aabbc", base: "cool", surfaceBg: "glow", panelStyle: "glass", linkMode: "brand", linkBrightness: 52, linkConfig: { style: "prism-outline", palette: "brand" }, bubble: "gradient" }),
   preset({ id: "forest", name: "森林苔", mode: "dark", brand: "#2ea873", base: "forest", surfaceBg: "dots", linkColor: "#38d9a9", linkBrightness: 40, linkConfig: { style: "split-badge", palette: "semantic" }, codeStyle: "card" }),
   preset({ id: "amber", name: "暖琥珀", mode: "dark", brand: "#d98a2b", base: "warm", linkColor: "#f0b44c", linkBrightness: 44, linkConfig: { style: "soft-chip", palette: "semantic" }, contrast: "high", bubble: "neutral", radius: 12, density: "comfortable", panelStyle: "elevated" }),
+  preset({
+    id: "carbon-cyan",
+    name: "炭灰极简",
+    mode: "dark",
+    brand: "#2dd4bf",
+    base: "carbon",
+    surfaceBg: "solid",
+    brightness: 100,
+    glowIntensity: 10,
+    panelStyle: "elevated",
+    borderLevel: "subtle",
+    canvasPattern: "dots",
+    canvasEdge: "solid",
+    focusOpacity: 96,
+    focusGlow: false,
+    linkMode: "custom",
+    linkColor: "#2dd4bf",
+    linkBrightness: 45,
+    linkConfig: { style: "ink-glyph", palette: "dual" },
+    bubble: "neutral",
+    codeStyle: "card",
+    composerStyle: "floating",
+    processStyle: "minimal",
+    navActiveStyle: "fill",
+    scrollbarStyle: "thin",
+    radius: 16,
+    density: "comfortable",
+    statusColors: { running: "#22c55e", attention: "#eab308", completed: "#a78bfa", selection: "#1e4b4f" },
+    diffColors: { add: "#22c55e", del: "#f4435c" },
+  }),
 ];
 
 export const isBuiltinSkin = (id: string) => BUILTIN_SKINS.some((s) => s.id === id);
@@ -535,7 +565,9 @@ export function deriveSkin(skin: SkinConfig, mode: SkinMode): SkinPalette {
   const borderStep = skin.borderLevel === "subtle" ? (dark ? 0.08 : 0.07) : skin.borderLevel === "crisp" ? (dark ? 0.24 : 0.22) : dark ? 0.14 : 0.13;
   const line = mix(base.panel, toward, borderStep);
   const lineStrong = mix(base.panel, toward, Math.min(0.4, borderStep + 0.1));
-  const selected = mix(navHex, skin.brand, dark ? 0.24 : 0.14);
+  // 炭灰 + 微立体 + 弱边框（如「炭灰极简」）保持纯中性炭灰选中态，不往侧栏/列表底色里混品牌色，只在 KPI 卡片和链接上用青色点缀。
+  const neutralSelected = skin.base === "carbon" && skin.panelStyle === "elevated" && skin.borderLevel === "subtle";
+  const selected = neutralSelected ? mix(navHex, toward, dark ? 0.11 : 0.08) : mix(navHex, skin.brand, dark ? 0.24 : 0.14);
 
   let bubble = mix(chatHex, skin.brand, dark ? 0.24 : 0.14);
   let bubbleTo = bubble;
@@ -739,7 +771,8 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
   out.push(`:root[data-skin]:not(#amo-no-skin), :root[data-skin]:not(#amo-no-skin) body {\n${vars.map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}`);
   // 对话区：workbench.css 在深色下单独写死了底色、正文和代码块，这里一起接过来。
   // 设置窗口有自己的一套底色（settings.css 的 .modal.settings-modal），也接到皮肤上。
-  out.push(`:root[data-skin] .modal.settings-modal { --settings-canvas: ${ld("bgSolid")}; --settings-card: ${ld("panel")}; --settings-card-hover: ${ld("raised")}; --settings-well: ${ld("chip")}; --settings-active: ${ld("selected")}; --settings-border: ${ld("line")}; --settings-border-strong: ${ld("lineStrong")}; --settings-divider: ${ld("line")}; }`);
+  const settingsRadius = Math.min(18, Math.max(8, Math.round(r * 1.12)));
+  out.push(`:root[data-skin] .modal.settings-modal { --settings-canvas: ${ld("bgSolid")}; --settings-card: ${ld("panel")}; --settings-card-hover: ${ld("raised")}; --settings-well: ${ld("chip")}; --settings-active: ${ld("selected")}; --settings-border: ${ld("line")}; --settings-border-strong: ${ld("lineStrong")}; --settings-divider: ${ld("line")}; --settings-radius: ${settingsRadius}px; }`);
   out.push(`:root[data-skin] .thread-col { background: ${ld("chat")}; --chat-file-link: ${ldLink("file")}; --chat-mention: ${ldLink("task")}; }`);
   out.push(`:root[data-skin] .thread-col .msg-agent { color: ${ld("reply")}; }`);
   out.push(`:root[data-skin] .thread-col .msg-agent .md-code:not(a *) { background: ${ld("codeBg")}; border-color: ${ld("codeBorder")}; color: ${ld("codeInk")}; }`);
@@ -748,7 +781,24 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
   out.push(`:root[data-skin] :is(.msg-user, .q-reply) { background: ${bubbleBg}; border: 1px solid ${ld("bubbleBorder")}; }`);
   out.push(`:root[data-skin] .thread ::selection { background: ${ld("selection")}; color: ${ld("ink")}; }`);
   out.push(`:root[data-skin] .thread-inner { font-size: ${skin.chatFontSize}px; line-height: ${skin.chatLineHeight}; }`);
-  if (skin.panelStyle === "elevated") out.push(`:root[data-skin] :is(.card, .canvas-card, .composer-card) { box-shadow: 0 5px 16px ${ld("shadow")}; }`);
+  if (skin.panelStyle === "elevated") {
+    const subtleEdge = skin.borderLevel === "subtle" ? " border-color: light-dark(rgba(24, 24, 27, 0.06), rgba(255, 255, 255, 0.035));" : "";
+    out.push(`:root[data-skin] :is(.card, .canvas-card, .composer-card, .draft-composer, .focus-panel, .settings-card-body, .settings-kpi-card, .settings-page-inner > .settings-section, .worktree-toolbar, .worktree-shared-project, .stats-card, .duty-item, .bot-request, .models-nav, .models-detail > .settings-section, .channel-page > .settings-section, .subsession-models, .subsession-editor) {${subtleEdge} box-shadow: 0 8px 24px ${ld("shadow")}, inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.035)); }`);
+    // 微立体卡片的选中态：保持干净炭灰底色 + 1.5px 亮青描边与克制外发光（其余侧栏/筛选保持中性底色不抢戏）。
+    out.push(`:root[data-skin] :is(.settings-kpi-card[aria-pressed="true"], .settings-kpi-card.is-selected, .settings-visual-card[aria-checked="true"], .card[aria-current="true"], .card.selected, .canvas-card.selected) { background: var(--panel); border: 1.5px solid var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 18%, transparent), 0 0 16px color-mix(in srgb, var(--primary) 12%, transparent); }`);
+  }
+  if (r >= 14) {
+    out.push(`:root[data-skin] :is(.stats-card, .duty-item, .bot-request) { border-radius: ${settingsRadius}px; }`);
+    out.push(`:root[data-skin] :is(.card, .canvas-card) { border-radius: ${Math.min(16, r)}px; }`);
+    out.push(`:root[data-skin] .settings-search .field { border-radius: 999px; }`);
+    out.push(`:root[data-skin] .md-table-wrap { border: 1px solid ${ld("line")}; border-radius: 12px; overflow: hidden; }`);
+    out.push(`:root[data-skin] .md-table th, :root[data-skin] .md-table td { border-left: 0; border-right: 0; border-top: 0; border-bottom: 1px solid ${ld("line")}; }`);
+    out.push(`:root[data-skin] .md-table tr:last-child td { border-bottom: 0; }`);
+  }
+  if (r >= 14 && skin.bubble === "neutral") {
+    out.push(`:root[data-skin] :is(.composer-card, .draft-composer) { border-radius: 20px; }`);
+    out.push(`:root[data-skin] :is(.msg-user, .q-reply) { border-radius: 18px; border-color: transparent; }`);
+  }
   if (skin.panelStyle === "glass" && skin.surfaceBg !== "solid") out.push(`:root[data-skin] :is(.card, .canvas-card, .composer-card, .topbar, .thread-head) { backdrop-filter: blur(10px); }`);
   // 精致紧致辉光（0..100 %）：顶部 1px 玻璃高光 + 克制外晕，不再给 body 加 filter 破坏 fixed 层级或洗灰黑底。
   if (skin.glowIntensity > 0) {
@@ -778,7 +828,12 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
   out.push(`:root[data-skin] :is(.bot-nav-status, .bot-wb-badge)[data-state="review"] { color: ${skin.botStatus.colors.review}; background: color-mix(in srgb, ${skin.botStatus.colors.review} 16%, transparent); }`);
   out.push(`:root[data-skin] :is(.bot-nav-status, .bot-wb-badge)[data-state="archivable"] { color: ${skin.botStatus.colors.archivable}; background: color-mix(in srgb, ${skin.botStatus.colors.archivable} 16%, transparent); }`);
   if (skin.navActiveStyle === "bar") out.push(`:root[data-skin] .nav-row[aria-current="true"] { border-inline-start: 2.5px solid var(--primary); }`);
-  else if (skin.navActiveStyle === "outline") out.push(`:root[data-skin] .nav-row[aria-current="true"] { background: transparent; border: 1px solid color-mix(in srgb, var(--primary) 55%, var(--border)); }`);
+  else if (skin.navActiveStyle === "outline") {
+    out.push(`:root[data-skin] .nav-row[aria-current="true"] { background: var(--panel); border: 1.5px solid var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 18%, transparent), 0 0 14px color-mix(in srgb, var(--primary) 14%, transparent); }`);
+    out.push(`:root[data-skin] :is(.settings-tab[aria-selected="true"], .settings-foot-btn[aria-current="page"], .models-nav-item[aria-current="page"], .subsession-model[aria-current="page"], .worktree-tab[aria-selected="true"], .worktree-filter-pill[aria-pressed="true"], .wt-view-btn[aria-pressed="true"]) { background: var(--settings-card); border: 1.5px solid var(--primary); color: var(--text); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 18%, transparent), 0 0 14px color-mix(in srgb, var(--primary) 14%, transparent); }`);
+    out.push(`:root[data-skin] :is(.settings-kpi-card[aria-pressed="true"], .settings-kpi-card.is-selected, .wt-kpi-card[aria-pressed="true"], .settings-visual-card[aria-checked="true"], .settings-page .chip[aria-checked="true"], .settings-page .chip[aria-pressed="true"]) { background: var(--settings-card); border: 1.5px solid var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 22%, transparent), 0 0 18px color-mix(in srgb, var(--primary) 14%, transparent); }`);
+    out.push(`:root[data-skin] :is(.settings-switch, .settings-page .feature-row input[type="checkbox"], .settings-page .quota-row input[type="checkbox"], .settings-page .duty-toggle input[type="checkbox"], .settings-page .mcp-actions input[type="checkbox"], .settings-page .channel-hide input[type="checkbox"], .settings-page .model-default-fast input[type="checkbox"]):checked { background: color-mix(in srgb, var(--primary) 18%, var(--settings-well)); border-color: var(--primary); box-shadow: 0 0 10px color-mix(in srgb, var(--primary) 20%, transparent); }`);
+  }
   if (skin.scrollbarStyle === "hidden") out.push(`:root[data-skin] * { scrollbar-width: none; }`);
   else if (skin.scrollbarStyle === "accent") out.push(`:root[data-skin] * { scrollbar-color: color-mix(in srgb, var(--primary) 45%, var(--border-strong)) transparent; }`);
   out.push(...surfaceCss(skin, d, l, wallpaperUrl));

@@ -3,6 +3,8 @@ import { MCP_SECRET_MASK, mcpSummary, type McpChoices, type McpState, type Studi
 import { call, HostApiError, type HostLink } from "../host/client.js";
 import { ChoiceChips, EntryLine, parsePasted, useMcpChanges } from "../mcp/shared.js";
 import { showToast } from "../lib/toast.js";
+import { IconCheck, IconTerminal } from "../chat/icons.js";
+import { SettingKpiCard, SettingKpiGrid } from "./SettingField.js";
 
 // 设置 → MCP (2026-11-04, plans/done/mcp.md): the MCP servers sessions get besides Studio's own amo. Studio's list (pasted
 // JSON, secrets kept in the Windows credential store), the person's own Claude Code servers, and whether each is on by
@@ -44,6 +46,7 @@ export function McpPage({ link }: { link: HostLink }) {
   const setGlobal = (body: { loadLocal?: boolean; choices?: McpChoices }) => run(() => call(link, "PUT /api/mcp", {}, body));
   if (!state) return <section className="settings-section">{error ? <span className="form-error">{error}</span> : <span className="settings-hint">正在读取…</span>}</section>;
   const own = state.entries.filter((e) => e.source !== "studio");
+  const enabledCount = state.entries.filter((e) => e.on).length;
   const mcpUrl = `${link.url.replace(/\/+$/, "")}/mcp`;
   const copyExternal = async (kind: "claude" | "json") => {
     const auth = link.token ? `Bearer ${link.token}` : "";
@@ -68,6 +71,24 @@ export function McpPage({ link }: { link: HostLink }) {
 
   return (
     <>
+      <SettingKpiGrid ariaLabel="MCP 概览" testId="mcp-kpi-grid">
+        <SettingKpiCard
+          icon={<IconCheck />}
+          tone="cyan-solid"
+          selected={enabledCount > 0}
+          value={enabledCount}
+          unit="个服务"
+          label="全局默认启用 MCP"
+        />
+        <SettingKpiCard
+          icon={<IconTerminal />}
+          tone={state.loadLocal ? "green" : "amber"}
+          value={state.entries.length}
+          unit="项总计"
+          label={state.loadLocal ? `Studio ${state.servers.length} + 本机 ${own.length}` : `仅使用 Studio 列表（${state.servers.length}）`}
+        />
+      </SettingKpiGrid>
+
       <section className="settings-section" aria-label="外部终端接入 AMO Studio MCP" data-testid="mcp-external-entry">
         <div className="settings-row">
           <span className="settings-heading">外部终端接入 AMO Studio MCP</span>

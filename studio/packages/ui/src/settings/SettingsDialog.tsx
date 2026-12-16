@@ -38,7 +38,7 @@ import { PromptTemplateManager } from "../attach/PromptTemplateDialog.js";
 import { SkillsPage } from "./SkillsPage.js";
 import { BotsPage } from "../bots/BotsPage.js";
 import type { Session } from "@amo-studio/protocol";
-import { IconAgent, IconCheck, IconChevronRight, IconEnvironment, IconGlobe, IconPlan, IconSearch, IconShield, IconTerminal, IconX } from "../chat/icons.js";
+import { IconAgent, IconArrowDown, IconCheck, IconChevronRight, IconEnvironment, IconGlobe, IconPlan, IconRead, IconReply, IconSearch, IconShield, IconSparkle, IconTerminal, IconTrash, IconWorktree, IconX } from "../chat/icons.js";
 import { PageActionsSlot } from "./PageActions.js";
 import { SettingCard, SettingField, SettingSwitch } from "./SettingField.js";
 import { GorillaPlatformSettings } from "../platforms/gorilla/PlatformSettings.js";
@@ -455,7 +455,7 @@ function UiPage({ link }: { link: HostLink }) {
     <>
       <SettingCard title="外观" ariaLabel="外观" extra={<span className="settings-pill">仅影响本机 Studio 与 Focus</span>}>
         {window.amo?.hdr && <HdrDisplayRow />}
-        <SettingField label="工作状态小人" htmlFor={runnerMotionId} hint="会话、看板和画布共用。选择「始终播放」后，即使系统关闭动画，小人也会跑动。">
+        <SettingField icon={<IconAgent />} iconTone="purple" label="工作状态小人" htmlFor={runnerMotionId} hint="会话、看板和画布共用。选择「始终播放」后，即使系统关闭动画，小人也会跑动。">
           <select id={runnerMotionId} className="field" value={runnerMotion} onChange={(event) => setRunnerMotion(event.target.value === "on" ? "on" : "system")}>
             <option value="system">跟随系统</option>
             <option value="on">始终播放</option>
@@ -466,6 +466,8 @@ function UiPage({ link }: { link: HostLink }) {
 
       <SettingCard title="通知" ariaLabel="通知">
         <SettingField
+          icon={<IconSparkle />}
+          iconTone="amber"
           label="应用内通知"
           htmlFor={notifyInAppId}
           hint="当其他后台会话完成、出错、需要批准或等你回答时，弹出带「前往处理」按钮的轻提醒。"
@@ -479,6 +481,8 @@ function UiPage({ link }: { link: HostLink }) {
           />
         </SettingField>
         <SettingField
+          icon={<IconCheck />}
+          iconTone="green"
           label="提示音"
           htmlFor={notifySoundId}
           hint="后台会话完成或等待人工处理时播放柔和的提示音。"
@@ -495,6 +499,8 @@ function UiPage({ link }: { link: HostLink }) {
 
       <SettingCard title="侧边栏" ariaLabel="侧边栏">
         <SettingField
+          icon={<IconPlan />}
+          iconTone="cyan"
           label="收件箱与运行中分组"
           htmlFor={runningGroupId}
           hint="在左栏顶部汇总待你处理（待批准、等你回答、待审阅、出错）的会话，并将正在自主执行的会话收起到「运行中」折叠分组。"
@@ -511,6 +517,8 @@ function UiPage({ link }: { link: HostLink }) {
 
       <SettingCard title="工作树与确认操作" ariaLabel="工作树与确认操作">
         <SettingField
+          icon={<IconWorktree />}
+          iconTone="green"
           label="独立工作树自动放宽权限"
           htmlFor={wtAutoPermId}
           hint="新建任务勾选独立 Git 工作树时，自动切换到该渠道的推荐隔离权限（如自动接受编辑 / 完全访问）；取消工作树时自动恢复。"
@@ -524,6 +532,8 @@ function UiPage({ link }: { link: HostLink }) {
           />
         </SettingField>
         <SettingField
+          icon={<IconShield />}
+          iconTone="amber"
           label="归档确认"
           htmlFor={confirmArchiveId}
           hint="归档任务或会话前弹出确认框，关闭后点击归档将直接执行。"
@@ -537,6 +547,8 @@ function UiPage({ link }: { link: HostLink }) {
           />
         </SettingField>
         <SettingField
+          icon={<IconTrash />}
+          iconTone="red"
           label="清理与删除确认"
           htmlFor={confirmDeleteId}
           hint="清理干净的工作树或删除会话记录前弹出确认框（含未提交改动的工作树始终强制二次确认）。"
@@ -552,7 +564,7 @@ function UiPage({ link }: { link: HostLink }) {
       </SettingCard>
 
       <SettingCard title="对话" ariaLabel="对话">
-        <SettingField label="工作步骤展示" hint={`${TRANSCRIPT_VIEW_HINTS[view]}。`}>
+        <SettingField icon={<IconRead />} iconTone="cyan" label="工作步骤展示" hint={`${TRANSCRIPT_VIEW_HINTS[view]}。`}>
           <div role="radiogroup" aria-label="工作步骤展示" className="chips">
             {(Object.keys(TRANSCRIPT_VIEW_LABELS) as TranscriptView[]).map((v) => (
               <button key={v} type="button" role="radio" className="chip" aria-checked={view === v} aria-pressed={view === v} title={TRANSCRIPT_VIEW_HINTS[v]} onClick={() => setTranscriptView(v)}>
@@ -561,10 +573,10 @@ function UiPage({ link }: { link: HostLink }) {
             ))}
           </div>
         </SettingField>
-        <SettingField label="发送后跳到最新" htmlFor={scrollOnSendId} hint="在输入框发出消息后，对话直接跳到最末尾并跟着回复往下走，不管之前看到哪里。关闭后停在原来看的位置。">
+        <SettingField icon={<IconArrowDown />} iconTone="green" label="发送后跳到最新" htmlFor={scrollOnSendId} hint="在输入框发出消息后，对话直接跳到最末尾并跟着回复往下走，不管之前看到哪里。关闭后停在原来看的位置。">
           <SettingSwitch id={scrollOnSendId} checked={jumpOnSend} onChange={setScrollOnSend} ariaLabel="发送后跳到最新" testId="scroll-on-send" />
         </SettingField>
-        <SettingField label="建议的下一句" htmlFor={suggestionsId} hint="Claude 或 Codex 完成一轮回复后，在空输入框中预测下一条消息，按 Tab 或右方向键填入（不自动发送），Esc 忽略。默认关闭：每次预测会产生一次额外的缓存请求。需要 Codex 0.165+。">
+        <SettingField icon={<IconSparkle />} iconTone="purple" label="建议的下一句" htmlFor={suggestionsId} hint="Claude 或 Codex 完成一轮回复后，在空输入框中预测下一条消息，按 Tab 或右方向键填入（不自动发送），Esc 忽略。默认关闭：每次预测会产生一次额外的缓存请求。需要 Codex 0.165+。">
           <SettingSwitch
             id={suggestionsId}
             checked={chat.settings.promptSuggestions}
@@ -595,7 +607,7 @@ function InputSettings() {
   const fieldId = useId();
   return (
     <>
-      <SettingField label="发送与开始快捷键" htmlFor={`${fieldId}-send`} hint={todo === "ctrl" ? "Ctrl+Enter 已用于放进待办。先更改待办快捷键，即可将它用于开始或换行。" : "会话里的发送键也是新建任务的开始键。换行方式相同。"}>
+      <SettingField icon={<IconTerminal />} iconTone="cyan" label="发送与开始快捷键" htmlFor={`${fieldId}-send`} hint={todo === "ctrl" ? "Ctrl+Enter 已用于放进待办。先更改待办快捷键，即可将它用于开始或换行。" : "会话里的发送键也是新建任务的开始键。换行方式相同。"}>
         <select id={`${fieldId}-send`} className="field" value={`${enter}-${newline}`} onChange={(e) => {
           const shortcut = CHAT_SHORTCUTS.find((option) => option.id === e.target.value);
           if (shortcut && !(todo === "ctrl" && todoCtrlConflict(shortcut.mode, shortcut.newline))) setChatShortcuts(shortcut.mode, shortcut.newline);
@@ -603,12 +615,12 @@ function InputSettings() {
           {CHAT_SHORTCUTS.map(({ id, label, mode, newline }) => <option key={id} value={id} disabled={todo === "ctrl" && !!todoCtrlConflict(mode, newline)}>{label}</option>)}
         </select>
       </SettingField>
-      <SettingField label="后续消息处理方式" htmlFor={`${fieldId}-followup`} hint="会话运行时，Ctrl+Shift+Enter 可让这一条消息采用另一种方式。部分模型只支持等本轮结束。">
+      <SettingField icon={<IconReply />} iconTone="amber" label="后续消息处理方式" htmlFor={`${fieldId}-followup`} hint="会话运行时，Ctrl+Shift+Enter 可让这一条消息采用另一种方式。部分模型只支持等本轮结束。">
         <select id={`${fieldId}-followup`} className="field" value={followup} onChange={(e) => setFollowup(e.target.value as typeof followup)}>
           {Object.entries(FOLLOWUP_MODES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </SettingField>
-      <SettingField label="放进待办快捷键" htmlFor={`${fieldId}-todo`} hint={todoConflict ? `Ctrl+Enter 已用于${todoConflict}。可以选择其他组合键，或点击「放进待办」。` : "适用于快速新任务和新建任务。关闭快捷键后仍可点击「放进待办」。"}>
+      <SettingField icon={<IconPlan />} iconTone="green" label="放进待办快捷键" htmlFor={`${fieldId}-todo`} hint={todoConflict ? `Ctrl+Enter 已用于${todoConflict}。可以选择其他组合键，或点击「放进待办」。` : "适用于快速新任务和新建任务。关闭快捷键后仍可点击「放进待办」。"}>
         <select id={`${fieldId}-todo`} className="field" value={todo} onChange={(e) => setTodo(e.target.value as typeof todo)}>
           {Object.entries(TODO_SHORTCUTS).map(([value, label]) => <option key={value} value={value} disabled={value === "ctrl" && !!todoConflict}>{label}</option>)}
         </select>

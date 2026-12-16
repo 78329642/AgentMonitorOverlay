@@ -60,7 +60,7 @@
 .settings-card-group { display: flex; flex-direction: column; gap: 8px; }
 .settings-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-inline: 4px; flex-wrap: wrap; }
 .settings-card-extra { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-faint); }
-.settings-card-body { background: var(--settings-card); border: 1px solid var(--settings-border); border-radius: 11px; overflow: hidden; }
+.settings-card-body { background: var(--settings-card); border: 1px solid var(--settings-border); border-radius: var(--settings-radius, 11px); overflow: hidden; }
 .settings-card-body > .setting-field,
 .settings-card-body > .feature-row,
 .settings-card-body > .settings-card-row { padding: 14px 18px; margin-block: 0; }
@@ -70,7 +70,36 @@
 
 .setting-field { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-block: 10px; }
 .setting-field.is-stack { flex-direction: column; align-items: stretch; gap: 11px; }
+.setting-field-lead { flex: 1; min-width: 0; display: flex; align-items: center; gap: 13px; }
+.setting-field.is-stack > .setting-field-lead { align-items: flex-start; }
 .setting-field-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+
+/* Semantic tinted circular icon badges & Bento KPI summary cards (2026-12-16) */
+.settings-icon-badge { display: inline-grid; place-items: center; flex: none; border-radius: 50%; }
+.settings-icon-badge.size-sm { width: 30px; height: 30px; }
+.settings-icon-badge.size-md { width: 36px; height: 36px; }
+.settings-icon-badge.size-lg { width: 42px; height: 42px; }
+.settings-icon-badge svg { width: 16px; height: 16px; }
+.settings-icon-badge.size-lg svg { width: 19px; height: 19px; }
+.settings-icon-badge.tone-cyan { background: color-mix(in srgb, var(--primary) 15%, transparent); color: var(--primary); }
+.settings-icon-badge.tone-cyan-solid { background: var(--primary); color: var(--on-primary); }
+.settings-icon-badge.tone-green { background: color-mix(in srgb, var(--running) 15%, transparent); color: var(--running); }
+.settings-icon-badge.tone-amber { background: color-mix(in srgb, var(--attention) 15%, transparent); color: var(--attention); }
+.settings-icon-badge.tone-red { background: color-mix(in srgb, var(--error) 15%, transparent); color: var(--error); }
+.settings-icon-badge.tone-purple { background: color-mix(in srgb, var(--completed-text) 15%, transparent); color: var(--completed-text); }
+.settings-icon-badge.tone-neutral { background: var(--settings-well); color: var(--text-dim); }
+
+.settings-kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.settings-kpi-card { position: relative; display: flex; align-items: center; gap: 14px; padding: 15px 18px; border-radius: var(--settings-radius, 12px); border: 1.5px solid var(--settings-border); background: var(--settings-card); color: var(--text); font: inherit; text-align: left; transition: background-color 140ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 140ms ease; }
+.settings-kpi-card.is-interactive { cursor: pointer; }
+.settings-kpi-card.is-interactive:hover { background: var(--settings-card-hover); border-color: var(--settings-border-strong); transform: translateY(-1px); }
+.settings-kpi-card.is-selected, .settings-kpi-card[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 16%, transparent); }
+.settings-kpi-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.settings-kpi-value-row { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.settings-kpi-value { font-size: 21px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-kpi-value.is-danger { color: var(--error); }
+.settings-kpi-unit { flex: none; font-size: 12.5px; font-weight: 500; color: var(--text-dim); }
+.settings-kpi-label { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setting-field-label-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .setting-field-label { font-size: 13.5px; font-weight: 550; line-height: 1.45; color: var(--text); }
 .setting-field-info > .settings-hint { max-width: 52ch; line-height: 1.55; }
@@ -316,6 +345,7 @@
   .setting-field-control select.field,
   .setting-field-control > input.field { width: 100%; min-width: 0; }
   .settings-visual-grid { grid-template-columns: 1fr; }
+  .settings-kpi-grid { grid-template-columns: 1fr; }
   .settings-seg.full { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
 }
 /* Explanations stop at a readable width, their lines evened out. Only inside 设置's pages: the 便签 has these classes too. */
@@ -391,30 +421,34 @@
 .settings-search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: flex; color: var(--text-faint); pointer-events: none; }
 .settings-search-kbd { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--settings-border-strong); background: var(--settings-card); color: var(--text-faint); font-family: var(--font-code); font-size: 10px; line-height: 15px; pointer-events: none; }
 .settings-search-clear { position: absolute; right: 5px; top: 5px; width: 24px; height: 24px; border-radius: 6px; }
-.settings-nav { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 4px 10px 14px; }
+.settings-nav { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 10px 14px; }
 .settings-nav, .settings-page-content { scrollbar-width: thin; scrollbar-color: var(--settings-border-strong) transparent; }
 .settings-group { flex: none; }
-.settings-group-toggle, .settings-group-label { min-height: 28px; display: flex; align-items: center; gap: 6px; padding-inline: 8px; color: var(--text-faint); font-size: 11.5px; font-weight: 650; letter-spacing: 0.03em; }
-.settings-group-toggle { width: 100%; border: 0; border-radius: 6px; background: transparent; font-family: inherit; text-align: left; cursor: pointer; }
-.settings-group-toggle:hover { background: var(--settings-well); color: var(--text-dim); }
+.settings-group-toggle, .settings-group-label { min-height: 32px; display: flex; align-items: center; gap: 8px; padding-inline: 8px; color: color-mix(in srgb, var(--text) 82%, transparent); font-size: 12.5px; font-weight: 650; letter-spacing: 0.01em; }
+.settings-group-toggle { width: 100%; border: 0; border-radius: min(var(--settings-radius, 7px), 10px); background: transparent; font-family: inherit; text-align: left; cursor: pointer; }
+.settings-group-toggle:hover { background: var(--settings-well); color: var(--text); }
 .settings-tab:hover { background: var(--settings-well); color: var(--text); }
-.settings-group-toggle[data-current="true"] { color: var(--text-dim); }
-.settings-group-toggle[data-current="true"] > svg { color: var(--primary); }
-.settings-group-toggle svg, .settings-group-label svg { flex: none; width: 13px; height: 13px; }
+.settings-group-toggle[data-current="true"] { color: var(--text); }
+.settings-group[data-settings-group="general"] :is(.settings-group-toggle, .settings-group-label) > svg { color: var(--primary); }
+.settings-group[data-settings-group="models"] :is(.settings-group-toggle, .settings-group-label) > svg { color: var(--completed-text); }
+.settings-group[data-settings-group="tools"] :is(.settings-group-toggle, .settings-group-label) > svg { color: var(--running); }
+.settings-group[data-settings-group="advanced"] :is(.settings-group-toggle, .settings-group-label) > svg { color: var(--attention); }
+.settings-group[data-settings-group="maintenance"] :is(.settings-group-toggle, .settings-group-label) > svg { color: var(--chat-file-link, var(--primary)); }
+.settings-group-toggle svg, .settings-group-label svg { flex: none; width: 14px; height: 14px; }
 .settings-group-arrow { display: flex; margin-left: auto; color: var(--text-faint); }
 .settings-group-toggle[aria-expanded="true"] .settings-group-arrow { transform: rotate(90deg); }
 /* The clipped grid can finish closing visually while inert removes its tabs from keyboard and pointer input. */
 .settings-group-reveal { display: grid; grid-template-rows: 0fr; }
 .settings-group-reveal[data-expanded="true"] { grid-template-rows: 1fr; }
 .settings-group-pages { min-height: 0; overflow: clip; }
-.settings-group-tabs { display: flex; flex-direction: column; gap: 2px; padding: 3px 0 4px 0; opacity: 0; }
+.settings-group-tabs { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 4px 14px; padding-left: 10px; border-left: 1px solid var(--settings-divider); opacity: 0; }
 .settings-group-reveal[data-expanded="true"] .settings-group-tabs { opacity: 1; }
-.settings-tab { position: relative; flex: none; min-height: 31px; padding: 5px 10px 5px 14px; border: none; border-radius: 7px; background: transparent; color: var(--text-dim); font: inherit; font-size: 13px; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+.settings-tab { position: relative; flex: none; min-height: 30px; padding: 4px 10px; border: 1.5px solid transparent; border-radius: min(var(--settings-radius, 7px), 10px); background: transparent; color: var(--text-dim); font: inherit; font-size: 12.5px; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
 .settings-tab[aria-selected="true"] { background: var(--settings-active); color: light-dark(var(--primary), var(--text)); font-weight: 600; }
 .settings-tab-match { font-size: 10.5px; font-weight: 500; color: var(--text-faint); background: var(--settings-well); padding: 1px 6px; border-radius: 99px; max-width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
 .settings-nav button:focus-visible { outline-offset: -2px; }
 .settings-sidebar-foot { flex: none; padding: 10px 12px; border-top: 1px solid var(--settings-border); display: flex; flex-direction: column; gap: 3px; }
-.settings-foot-btn { display: inline-flex; align-items: center; gap: 7px; border: 0; border-radius: 6px; padding: 4px 8px; background: transparent; color: var(--text-dim); font: inherit; font-size: 11.5px; cursor: pointer; min-width: 0; }
+.settings-foot-btn { display: inline-flex; align-items: center; gap: 7px; border: 1.5px solid transparent; border-radius: min(var(--settings-radius, 6px), 10px); padding: 4px 8px; background: transparent; color: var(--text-dim); font: inherit; font-size: 11.5px; cursor: pointer; min-width: 0; }
 .settings-foot-btn:hover { background: var(--settings-well); color: var(--text); }
 .settings-foot-btn[aria-current="page"] { background: var(--settings-active); color: light-dark(var(--primary), var(--text)); font-weight: 600; }
 .settings-foot-btn svg { width: 13px; height: 13px; flex: none; }
@@ -432,7 +466,7 @@
 .settings-page-content[data-layout="stats"] > .settings-page-inner { max-width: 1020px; }
 .settings-page-content[data-layout="split"] { padding: 16px 20px 18px; }
 .settings-page-content[data-layout="split"] > .settings-page-inner { max-width: none; flex: 1; min-height: 0; gap: 12px; }
-.settings-page-inner > .settings-section { flex: none; gap: 10px; padding: 16px 18px; border: 1px solid var(--settings-border); border-radius: 11px; background: var(--settings-card); }
+.settings-page-inner > .settings-section { flex: none; gap: 10px; padding: 16px 18px; border: 1px solid var(--settings-border); border-radius: var(--settings-radius, 11px); background: var(--settings-card); }
 .settings-page-inner > .settings-section.subsession-page { padding: 0; border: 0; background: transparent; border-radius: 0; }
 .settings-page-intro { flex: none; margin: -2px 0 0; max-width: 60ch; font-size: 12.5px; line-height: 1.6; color: var(--text-dim); }
 .settings-search-empty { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; margin: 0; padding: 36px 8px; text-align: center; color: var(--text-dim); }
@@ -581,10 +615,10 @@
 /* S18: 设置 → 模型 — elevated card list on the left, card detail stack on the right; each side scrolls on its own. */
 .settings-page-content:has(.models-layout) { overflow: hidden; }
 .models-layout { flex: 1; min-height: 0; display: flex; gap: 14px; }
-.models-nav { flex: none; width: 204px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; border: 1px solid var(--settings-border); border-radius: 11px; background: var(--settings-card); }
+.models-nav { flex: none; width: 204px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; border: 1px solid var(--settings-border); border-radius: var(--settings-radius, 11px); background: var(--settings-card); }
 .models-nav-group { font-size: 11px; font-weight: 650; color: var(--text-faint); padding: 10px 8px 4px; letter-spacing: 0.03em; }
 .models-nav-group:first-child { padding-top: 2px; }
-.models-nav-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.models-nav-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 8px; border: 1.5px solid transparent; border-radius: min(var(--settings-radius, 7px), 10px); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .models-nav-item:hover { background: var(--settings-well); }
 .models-nav-item[aria-current="page"] { background: var(--settings-active); }
 .models-nav-item[aria-current="page"] .models-nav-name { font-weight: 600; color: var(--primary); }
@@ -601,7 +635,7 @@
   .models-layout { gap: 10px; }
   .models-nav { width: 152px; padding: 8px 6px; }
 }
-.models-detail > .settings-section, .channel-page > .settings-section { padding: 15px 17px; border: 1px solid var(--settings-border); border-radius: 11px; background: var(--settings-card); }
+.models-detail > .settings-section, .channel-page > .settings-section { padding: 15px 17px; border: 1px solid var(--settings-border); border-radius: var(--settings-radius, 11px); background: var(--settings-card); }
 .channel-page { display: flex; flex-direction: column; gap: 14px; }
 .scheme-chip { padding: 1px 8px; border-radius: 10px; background: var(--chip); font-size: 12px; color: var(--text-dim); }
 .settings-tag { padding: 0 6px; border-radius: 8px; background: var(--chip); font-size: 11px; color: var(--text-dim); }

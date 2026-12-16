@@ -4,8 +4,9 @@ import { call, HostApiError, type HostLink } from "../host/client.js";
 import { useCliUpdates } from "./CliUpdates.js";
 import { Distribution, ToolVersionContext, ToolVersionsSection } from "./ToolVersions.js";
 import { finishedCount } from "./ReleaseProgress.js";
-import { IconArrowUp, IconEnvironment, IconTerminal } from "../chat/icons.js";
+import { IconArrowUp, IconCheck, IconEnvironment, IconTerminal } from "../chat/icons.js";
 import { SettingsPageActions } from "./PageActions.js";
+import { SettingKpiCard, SettingKpiGrid } from "./SettingField.js";
 
 // 设置 → 维护 (2026-10-20): whether this Studio runs from its git checkout, and a terminal in that repo running the
 // person's own Claude Code, to work on Studio itself (2026-10-21: as they would open it themselves, no model of Studio's).
@@ -68,6 +69,25 @@ export function MaintenancePage({ link }: { link: HostLink }) {
       <SettingsPageActions>
         {status && <span className="version-badge" data-testid="maintenance-mode">{canPublish ? "源码版" : status.mode === "standalone" ? "独立版" : "便携版"}</span>}
       </SettingsPageActions>
+      <SettingKpiGrid ariaLabel="维护概览" testId="maint-kpi-grid">
+        <SettingKpiCard
+          icon={<IconEnvironment />}
+          tone="cyan-solid"
+          selected={tab === "tools"}
+          value={status?.version ? `v${status.version}` : "—"}
+          unit={canPublish ? "源码版" : status?.mode === "standalone" ? "独立版" : status ? "便携版" : ""}
+          label="AMO Studio 当前版本"
+          onClick={() => select("tools")}
+        />
+        <SettingKpiCard
+          icon={available > 0 ? <IconArrowUp /> : <IconCheck />}
+          tone={available > 0 ? "amber" : "green"}
+          value={available > 0 ? available : "最新"}
+          unit={available > 0 ? "项可更新" : "全部就绪"}
+          label="工具与 CLI 更新状态"
+          onClick={() => select("tools")}
+        />
+      </SettingKpiGrid>
       <div className="maint-tabs" ref={tabs} role="tablist" aria-label="环境与维护" onKeyDown={(event) => {
         const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
         const index = buttons.indexOf(event.target as HTMLButtonElement);
