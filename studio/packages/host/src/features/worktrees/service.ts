@@ -98,7 +98,7 @@ function removalError(error: unknown): HostError {
   return error instanceof HostError ? error : new HostError("conflict", `无法删除工作树：${error instanceof Error ? error.message : String(error)}`);
 }
 
-export class WorktreesFeature extends Feature<"taskPlans" | "teamTasks" | "tasks"> {
+export class WorktreesFeature extends Feature<"bots" | "taskPlans" | "teamTasks" | "tasks"> {
   private readonly removing = new Map<Id, string[]>();
   private draining = false;
   private cleaning = false;
@@ -502,7 +502,7 @@ export class WorktreesFeature extends Feature<"taskPlans" | "teamTasks" | "tasks
       Promise.all(sessions.map(async (session) => ({ session, path: await physical(session.cwd!) }))),
       Promise.all(allWorkspaces.map(async (workspace) => await physical(workspace.path) ?? workspace.path)),
     ]);
-    const repos = new Map<string, { primary: string; entries: Checkout[]; workspaceIds: Set<Id> }>();
+    const repos = new Map<string, { primary: string; entries: Checkout[]; workspaceIds: Set<Id>; remoteUrl: string | null; defaultBranch: string | null }>();
     const sourceProjects = new Map([...byId.values(), ...known.map((row) => row.workspace)].map((workspace) => [`${workspace.id}:${worktreePathKey(workspace.path)}`, workspace]));
     await forEachDispatch([...sourceProjects.values()], async (workspace) => {
       const entries = parseCheckouts(await git(workspace.path, ["worktree", "list", "--porcelain", "-z"]).catch(() => ""));
@@ -513,9 +513,17 @@ export class WorktreesFeature extends Feature<"taskPlans" | "teamTasks" | "tasks
       const key = worktreePathKey(root);
       const existing = repos.get(key);
       if (existing) existing.workspaceIds.add(workspace.id);
-      else repos.set(key, { primary: root, entries: entries.slice(1), workspaceIds: new Set([workspace.id]) });
+      else {
+        const [remoteRaw, defaultRef] = await Promise.all([
+          git(root, ["remote", "get-url", "origin"]).then((out) => out.trim() || null).catch(() => null),
+          defaultBranchRef(root).catch(() => null),
+        ]);
+        const defaultBranch = defaultRef?.replace(/^refs\/(heads|remotes\/origin)\//, "") ?? null;
+        repos.set(key, { primary: root, entries: entries.slice(1), workspaceIds: new Set([workspace.id]), remoteUrl: remoteRaw, defaultBranch });
+      }
     });
 
+    const botsById = new Map(this.f.bots.list().map((bot) => [bot.id, bot]));
     const result: Inspection[] = [];
     const rows = [...repos.values()].flatMap((repo) => repo.entries.map((checkout) => ({ repo, checkout })));
     await forEachDispatch(rows, async ({ repo, checkout }) => {
@@ -551,11 +559,30 @@ export class WorktreesFeature extends Feature<"taskPlans" | "teamTasks" | "tasks
       const reviewSession = [...users].sort((a, b) => Number(!!a.archivedAt) - Number(!!b.archivedAt) || b.updatedAt.localeCompare(a.updatedAt))[0];
       const branch = checkout.branch?.replace(/^refs\/heads\//, "") ?? null;
       const name = registration.unity?.name ?? task?.title ?? legacy?.title ?? basename(dirname(path));
+      const holder = task?.holderBot ?? task?.executorBot;
+      const botId = holder?.id ?? task?.botId;
+      const botRecord = botId ? botsById.get(botId) : undefined;
+      const bot = botRecord
+        ? { id: botRecord.id, name: botRecord.name, avatar: botRecord.avatar ?? null }
+        : holder
+          ? { id: holder.id, name: holder.name, avatar: holder.avatar ?? null }
+          : null;
+      const fsCreatedAt = await lstat(path)
+        .then((info) => {
+          const ts = info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs;
+          return ts > 0 ? new Date(ts).toISOString() : null;
+        })
+        .catch(() => null);
+      const createdAt = [task?.createdAt, legacy?.createdAt, ...users.map((s) => s.createdAt), fsCreatedAt]
+        .filter((value): value is string => !!value)
+        .sort()[0] ?? null;
       result.push({ registration, checkout, repo: repo.primary, sessions: users, entry: { id, kind: registration.kind, name, workspaceId: registration.workspace.id,
-        workspace: registration.workspace.name, owner: task?.title ?? legacy?.title ?? registration.workspace.name,
+        workspace: registration.workspace.name, repoPath: repo.primary, remoteUrl: repo.remoteUrl, defaultBranch: repo.defaultBranch,
+        owner: task?.title ?? legacy?.title ?? registration.workspace.name,
         ...(task ? { taskId: task.id } : {}), ...(reviewSession ? { sessionId: reviewSession.id } : {}),
+        ...(bot ? { bot } : {}),
         path, branch, head: checkout.head,
-        ...guard, occupants: occupancy.occupants, releasedAt: guard.state === "using" ? null :
+        ...guard, occupants: occupancy.occupants, createdAt, releasedAt: guard.state === "using" ? null :
           [occupancy.releasedAt, releaseDates.get(worktreePathKey(path))].filter(Boolean).sort().at(-1) ?? null,
         reclaimAt: guard.state === "ready" ? plane?.reclaimAt ?? null : null } });
     });

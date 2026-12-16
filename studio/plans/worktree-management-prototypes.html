@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AMO Studio · 工作树管理 5 版交互原型</title>
+  <style>
+    :root {
+      --font-ui: "Noto Sans SC", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-code: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+      --r-s: 5px;
+      --r-m: 8px;
+      --r-l: 12px;
+    }
+
+    html[data-theme="dark"] {
+      --bg: #050507;
+      --panel: #0c0c0f;
+      --panel-raised: #131318;
+      --panel-hover: #191922;
+      --chip: #181820;
+      --selected: #191d30;
+      --border: #20202a;
+      --border-strong: #2f2f3d;
+      --text: #f4f4f6;
+      --text-dim: #9b9ba8;
+      --text-faint: #676775;
+      --primary: #5b7cfa;
+      --primary-bg: rgba(91, 124, 250, 0.14);
+      --primary-border: rgba(91, 124, 250, 0.36);
+      --running: #34d399;
+      --running-text: #6ee7b7;
+      --running-bg: rgba(52, 211, 153, 0.13);
+      --running-border: rgba(52, 211, 153, 0.32);
+      --attention: #f59e0b;
+      --attention-bg: rgba(245, 158, 11, 0.13);
+      --attention-border: rgba(245, 158, 11, 0.34);
+      --error: #ef4444;
+      --error-text: #f87171;
+      --error-bg: rgba(239, 68, 68, 0.13);
+      --error-border: rgba(239, 68, 68, 0.34);
+      --purple: #a78bfa;
+      --purple-bg: rgba(167, 139, 250, 0.14);
+      --shadow: 0 18px 48px rgba(0, 0, 0, 0.52);
+    }
+
+    html[data-theme="light"] {
+      --bg: #f3f4f8;
+      --panel: #ffffff;
+      --panel-raised: #f7f8fb;
+      --panel-hover: #eef0f6;
+      --chip: #eceff5;
+      --selected: #e8eeff;
+      --border: #e1e4ec;
+      --border-strong: #c9cfde;
+      --text: #16181d;
+      --text-dim: #525866;
+      --text-faint: #848b9c;
+      --primary: #4361ee;
+      --primary-bg: rgba(67, 97, 238, 0.10);
+      --primary-border: rgba(67, 97, 238, 0.30);
+      --running: #10b981;
+      --running-text: #047857;
+      --running-bg: rgba(16, 185, 129, 0.11);
+      --running-border: rgba(16, 185, 129, 0.30);
+      --attention: #b45309;
+      --attention-bg: #fef3c7;
+      --attention-border: #fcd34d;
+      --error: #dc2626;
+      --error-text: #b91c1c;
+      --error-bg: #fee2e2;
+      --error-border: #fca5a5;
+      --purple: #6d28d9;
+      --purple-bg: rgba(109, 40, 217, 0.10);
+      --shadow: 0 16px 40px rgba(15, 23, 42, 0.10);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: 13px;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    /* Prototype Switcher Bar */
+    .proto-bar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 20px;
+      background: color-mix(in srgb, var(--panel) 88%, transparent);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .proto-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 13.5px;
+    }
+    .proto-brand-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--primary);
+      box-shadow: 0 0 10px var(--primary);
+    }
+    .proto-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--panel-raised);
+      border: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .proto-tab {
+      border: 0;
+      background: transparent;
+      color: var(--text-dim);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font: inherit;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: background-color 150ms ease, color 150ms ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .proto-tab:hover { color: var(--text); background: var(--chip); }
+    .proto-tab.active {
+      background: var(--primary);
+      color: #fff;
+      font-weight: 600;
+    }
+    .proto-tab-num {
+      font-family: var(--font-code);
+      font-size: 11px;
+      opacity: 0.8;
+    }
+    .proto-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Concept Banner */
+    .concept-banner {
+      width: 100%;
+      margin: 14px 0 12px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .concept-title { font-size: 14px; font-weight: 700; margin: 0 0 2px; }
+    .concept-desc { margin: 0; font-size: 12.5px; color: var(--text-dim); }
+    .concept-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+    .concept-tag {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--primary-bg);
+      border: 1px solid var(--primary-border);
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    /* Simulated Settings Window Frame — 左右铺满 */
+    .stage {
+      width: 100%;
+      margin: 0 0 40px;
+      padding: 0 18px;
+    }
+    .window-frame {
+      background: var(--panel);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .window-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel-raised);
+    }
+    .window-crumb { font-size: 11px; color: var(--text-faint); }
+    .window-title { font-size: 17px; font-weight: 700; margin: 1px 0 0; }
+    .window-body { padding: 18px 20px 22px; min-height: 580px; }
+
+    /* Shared Buttons, Badges, Inputs */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--panel-raised);
+      color: var(--text);
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+      white-space: nowrap;
+    }
+    .btn:hover { background: var(--chip); border-color: var(--border-strong); }
+    .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+    .btn.primary:hover { filter: brightness(1.08); }
+    .btn.subtle { background: transparent; border-color: transparent; color: var(--text-dim); }
+    .btn.subtle:hover { background: var(--chip); color: var(--text); }
+    .btn.danger { color: var(--text-dim); }
+    .btn.danger:hover { color: var(--error-text); background: var(--error-bg); border-color: var(--error-border); }
+    .btn.sm { padding: 3px 8px; font-size: 11.5px; }
+
+    .input, .select {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      color: var(--text);
+      font: inherit;
+      font-size: 12.5px;
+      padding: 5px 10px;
+      outline: none;
+    }
+    .input:focus, .select:focus { border-color: var(--primary); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+    .badge::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .badge[data-state="using"] { color: var(--attention); background: var(--attention-bg); border-color: var(--attention-border); }
+    .badge[data-state="dirty"] { color: var(--attention); background: var(--attention-bg); border-color: var(--attention-border); }
+    .badge[data-state="unmerged"] { color: var(--primary); background: var(--primary-bg); border-color: var(--primary-border); }
+    .badge[data-state="ready"] { color: var(--running-text); background: var(--running-bg); border-color: var(--running-border); }
+    .badge[data-state="blocked"] { color: var(--error-text); background: var(--error-bg); border-color: var(--error-border); }
+
+    .kind-tag {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--chip);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+    .kind-tag[data-kind="unity"] { color: var(--purple); background: var(--purple-bg); border-color: color-mix(in srgb, var(--purple) 35%, transparent); }
+    .git-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--font-code);
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--panel-raised);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+    .mono { font-family: var(--font-code); font-size: 11.5px; }
+    .muted { color: var(--text-dim); }
+    .faint { color: var(--text-faint); }
+    .num { font-family: var(--font-code); font-variant-numeric: tabular-nums; }
+
+    /* Bot avatar chip & dependency / time pills */
+    .bot-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 1px 7px 1px 2px;
+      border-radius: 999px;
+      background: var(--chip);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .bot-avatar {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      display: inline-grid;
+      place-items: center;
+      font-size: 10px;
+      font-weight: 700;
+      color: #fff;
+      flex: none;
+    }
+    .task-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border: 0;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--primary-bg);
+      color: var(--primary);
+      font: inherit;
+      font-size: 11.5px;
+      cursor: pointer;
+      white-space: nowrap;
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .task-link:hover { text-decoration: underline; }
+    .time-pair {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--text-dim);
+      white-space: nowrap;
+      font-family: var(--font-code);
+      font-variant-numeric: tabular-nums;
+    }
+    .time-pair span b { font-weight: 500; color: var(--text-faint); font-family: var(--font-ui); margin-right: 3px; }
+    .size-pill {
+      font-family: var(--font-code);
+      font-size: 11px;
+      color: var(--text-faint);
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--panel-raised);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 24px;
+      z-index: 100;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: var(--text);
+      color: var(--bg);
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: var(--shadow);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* ============================================================
+       PROTOTYPE 1: Action-First Health Dashboard (Priority Lanes)
+       ============================================================ */
+    .p1-kpis {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .p1-kpi {
+      text-align: left;
+      padding: 13px 15px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel-raised);
+      cursor: pointer;
+      transition: border-color 150ms ease, background-color 150ms ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .p1-kpi:hover { border-color: var(--border-strong); background: var(--panel-hover); }
+    .p1-kpi.active { border-color: var(--primary); background: var(--selected); }
+    .p1-kpi-label { font-size: 12px; color: var(--text-dim); display: flex; align-items: center; justify-content: space-between; }
+    .p1-kpi-val { font-family: var(--font-code); font-size: 26px; font-weight: 700; margin: 4px 0 2px; line-height: 1.1; }
+    .p1-kpi-sub { font-size: 11px; color: var(--text-faint); }
+    .p1-kpi[data-tone="warn"] .p1-kpi-val { color: var(--attention); }
+    .p1-kpi[data-tone="indigo"] .p1-kpi-val { color: var(--primary); }
+    .p1-kpi[data-tone="ok"] .p1-kpi-val { color: var(--running-text); }
+
+    .p1-lane {
+      margin-bottom: 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--panel);
+    }
+    .p1-lane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      background: var(--panel-raised);
+      border-bottom: 1px solid var(--border);
+    }
+    .p1-lane-title { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 13px; }
+    .p1-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1.8fr) minmax(170px, 1fr) 230px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 12px;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      transition: background-color 140ms ease;
+    }
+    .p1-row:last-child { border-bottom: 0; }
+    .p1-row:hover { background: var(--panel-hover); }
+
+    /* ============================================================
+       PROTOTYPE 2: Master-Detail Split View (Project Rail + List)
+       ============================================================ */
+    .p2-shell {
+      display: grid;
+      grid-template-columns: 230px minmax(0, 1fr);
+      gap: 14px;
+      min-height: 540px;
+    }
+    .p2-rail {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px;
+      border-radius: 10px;
+      background: var(--panel-raised);
+      border: 1px solid var(--border);
+    }
+    .p2-rail-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-faint); padding: 4px 8px; font-weight: 600; }
+    .p2-proj-btn {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text);
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+    .p2-proj-btn:hover { background: var(--chip); }
+    .p2-proj-btn.active { background: var(--selected); border-color: var(--primary-border); }
+    .p2-proj-top { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 13px; }
+    .p2-bar { display: flex; height: 4px; border-radius: 99px; overflow: hidden; background: var(--border); gap: 1px; }
+    .p2-bar-seg { height: 100%; }
+    .p2-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .p2-main-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--panel-raised);
+      border: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .p2-list {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--panel);
+    }
+    .p2-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      transition: background-color 140ms ease;
+    }
+    .p2-item:last-child { border-bottom: 0; }
+    .p2-item:hover { background: var(--panel-hover); }
+
+    /* ============================================================
+       PROTOTYPE 3: Linear Dense Table + Slide-out Inspector Drawer
+       ============================================================ */
+    .p3-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 14px;
+      min-height: 540px;
+    }
+    .p3-table-wrap {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--panel);
+    }
+    .p3-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .p3-table th {
+      text-align: left;
+      padding: 9px 12px;
+      background: var(--panel-raised);
+      color: var(--text-dim);
+      font-size: 11.5px;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+    }
+    .p3-table td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    .p3-table tbody tr { cursor: pointer; transition: background-color 120ms ease; }
+    .p3-table tbody tr:hover { background: var(--panel-hover); }
+    .p3-table tbody tr.selected { background: var(--selected); }
+    .p3-inspector {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--panel-raised);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      height: fit-content;
+      position: sticky;
+      top: 72px;
+    }
+    .p3-dl { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px 10px; margin: 0; font-size: 12px; }
+    .p3-dl dt { color: var(--text-faint); }
+    .p3-dl dd { margin: 0; overflow-wrap: anywhere; }
+    .p3-path-box {
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      font-family: var(--font-code);
+      font-size: 11px;
+      overflow-wrap: anywhere;
+      color: var(--text-dim);
+    }
+
+    /* ============================================================
+       PROTOTYPE 4: Git Branch Topology Tree View
+       ============================================================ */
+    .p4-repo {
+      margin-bottom: 18px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--panel);
+      overflow: hidden;
+    }
+    .p4-repo-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 16px;
+      background: var(--panel-raised);
+      border-bottom: 1px solid var(--border);
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .p4-root-node {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 700;
+      font-size: 13.5px;
+    }
+    .p4-root-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-bg);
+    }
+    .p4-branches {
+      padding: 8px 16px 12px 26px;
+      position: relative;
+    }
+    .p4-branch-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 12px 9px 18px;
+      margin: 4px 0;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-raised);
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+    .p4-branch-item:hover { border-color: var(--border-strong); background: var(--panel-hover); }
+    .p4-branch-item::before {
+      content: "";
+      position: absolute;
+      left: -14px;
+      top: -12px;
+      bottom: 50%;
+      width: 14px;
+      border-left: 2px solid var(--border-strong);
+      border-bottom: 2px solid var(--border-strong);
+      border-bottom-left-radius: 8px;
+    }
+    .p4-branch-node {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      position: absolute;
+      left: -4px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: var(--border-strong);
+    }
+    .p4-branch-item[data-state="using"] .p4-branch-node,
+    .p4-branch-item[data-state="dirty"] .p4-branch-node { background: var(--attention); box-shadow: 0 0 0 3px var(--attention-bg); }
+    .p4-branch-item[data-state="unmerged"] .p4-branch-node { background: var(--primary); box-shadow: 0 0 0 3px var(--primary-bg); }
+    .p4-branch-item[data-state="ready"] .p4-branch-node { background: var(--running); box-shadow: 0 0 0 3px var(--running-bg); }
+
+    /* ============================================================
+       PROTOTYPE 5: Bento Card Grid + Batch Cleanup Mode
+       ============================================================ */
+    .p5-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 11px;
+    }
+    .p5-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 13px 14px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--panel-raised);
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+    .p5-card:hover { border-color: var(--border-strong); }
+    .p5-card.checked { border-color: var(--primary); background: var(--selected); }
+    .p5-card-accent {
+      position: absolute;
+      top: 0;
+      left: 14px;
+      right: 14px;
+      height: 2px;
+      border-radius: 0 0 4px 4px;
+      background: var(--border-strong);
+    }
+    .p5-card[data-state="using"] .p5-card-accent,
+    .p5-card[data-state="dirty"] .p5-card-accent { background: var(--attention); }
+    .p5-card[data-state="unmerged"] .p5-card-accent { background: var(--primary); }
+    .p5-card[data-state="ready"] .p5-card-accent { background: var(--running); }
+    .p5-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .p5-card-title { font-weight: 650; font-size: 13px; line-height: 1.35; }
+    .p5-card-foot {
+      margin-top: auto;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .p5-batch-bar {
+      position: sticky;
+      bottom: 16px;
+      margin-top: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px solid var(--primary);
+      box-shadow: var(--shadow);
+    }
+
+    @media (max-width: 960px) {
+      .p1-kpis { grid-template-columns: repeat(2, 1fr); }
+      .p2-shell, .p3-layout { grid-template-columns: 1fr; }
+      .p5-grid { grid-template-columns: repeat(2, 1fr); }
+      .p1-row { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .p5-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="proto-bar">
+    <div class="proto-brand">
+      <span class="proto-brand-dot"></span>
+      <span>工作树管理 · 5 版交互原型对比</span>
+    </div>
+    <nav class="proto-tabs" id="protoTabs"></nav>
+    <div class="proto-controls">
+      <button type="button" class="btn" id="themeToggle">切换浅色/深色</button>
+    </div>
+  </header>
+
+  <div class="stage">
+    <div class="concept-banner" id="conceptBanner"></div>
+    <div class="window-frame">
+      <div class="window-head">
+        <div>
+          <div class="window-crumb">数据与维护</div>
+          <h1 class="window-title">工作树管理</h1>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" class="btn" onclick="toast('已打开回收策略设置')">回收设置</button>
+          <button type="button" class="btn" onclick="toast('已刷新 15 棵工作树状态')">刷新状态</button>
+        </div>
+      </div>
+      <div class="window-body" id="app"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toastEl"></div>
+
+  <script>
+    const STATE_LABELS = {
+      using: "正在使用",
+      dirty: "有本地改动",
+      unmerged: "待接入",
+      ready: "可删除",
+      blocked: "暂不可删"
+    };
+    const KIND_LABELS = {
+      plane: "工单共享",
+      lead: "主控共享",
+      unity: "Unity 验收",
+      task: "任务独立",
+      fork: "会话分支"
+    };
+
+    const BOTS = {
+      amo: { name: "Amo机器人", initial: "A", bg: "linear-gradient(135deg,#5b7cfa,#7c3aed)" },
+      unity: { name: "Unity验收Bot", initial: "U", bg: "linear-gradient(135deg,#059669,#10b981)" },
+      lead: { name: "总主控Bot", initial: "主", bg: "linear-gradient(135deg,#d97706,#f59e0b)" },
+      qa: { name: "音频QA Bot", initial: "Q", bg: "linear-gradient(135deg,#db2777,#ec4899)" }
+    };
+
+    const DATA = [
+      { id: "w1", project: "AmoStudio", repoPath: "E:\\Project\\Tools\\AmoStudio", title: "工单执行树 #10bb99da", rawName: "AmoStudio-amo-checkout-10bb99da-0fca-46eb-9601-0db02d61ee10", kind: "plane", state: "unmerged", branch: null, sha: "748c472", path: "E:\\Project\\Tools\\AmoStudio-amo-checkout-10bb99da-0fca-46eb-9601-0db02d61ee10\\worktree", owner: "看板自动工单", task: "#108 · 修复侧栏折叠闪烁", bot: BOTS.amo, occupant: "", created: "12-15 10:12", released: "12-16 14:20", size: "184 MB", dirtyFiles: 0, unmergedCommits: 2, reason: "存在 2 个未合并到 master 的提交，需接入或强制删除。" },
+      { id: "w2", project: "AmoStudio", repoPath: "E:\\Project\\Tools\\AmoStudio", title: "工单执行树 #1855cd15", rawName: "AmoStudio-amo-checkout-1855cd15-323e-4140-95c4-43c16fd186b9", kind: "plane", state: "unmerged", branch: null, sha: "835d869", path: "E:\\Project\\Tools\\AmoStudio-amo-checkout-1855cd15-323e-4140-95c4-43c16fd186b9\\worktree", owner: "看板自动工单", task: "#104 · 导出日志乱码修复", bot: BOTS.amo, occupant: "", created: "12-15 09:30", released: "12-16 12:05", size: "179 MB", dirtyFiles: 0, unmergedCommits: 1, reason: "存在未合并提交 835d869。" },
+      { id: "w3", project: "AmoStudio", repoPath: "E:\\Project\\Tools\\AmoStudio", title: "工单执行树 #25f8cfe9", rawName: "AmoStudio-amo-checkout-25f8cfe9-2097-4d21-a8e4-690dd64b4d57", kind: "plane", state: "unmerged", branch: null, sha: "835d869", path: "E:\\Project\\Tools\\AmoStudio-amo-checkout-25f8cfe9-2097-4d21-a8e4-690dd64b4d57\\worktree", owner: "看板自动工单", task: "#99 · 快捷键冲突排查", bot: BOTS.amo, occupant: "", created: "12-14 16:40", released: "12-15 21:40", size: "176 MB", dirtyFiles: 0, unmergedCommits: 1, reason: "存在未合并提交 835d869。" },
+      { id: "w4", project: "AmoStudio", repoPath: "E:\\Project\\Tools\\AmoStudio", title: "工单执行树 #d8365fcf", rawName: "AmoStudio-amo-checkout-d8365fcf-eb93-4180-94a2-0953514e6ce7", kind: "plane", state: "unmerged", branch: null, sha: "835d869", path: "E:\\Project\\Tools\\AmoStudio-amo-checkout-d8365fcf-eb93-4180-94a2-0953514e6ce7\\worktree", owner: "看板自动工单", task: null, bot: BOTS.amo, occupant: "", created: "12-14 11:05", released: "12-15 19:12", size: "172 MB", dirtyFiles: 0, unmergedCommits: 1, reason: "存在未合并提交 835d869。" },
+      { id: "w5", project: "AmoStudio", repoPath: "E:\\Project\\Tools\\AmoStudio", title: "设置页重构 · 工作树UI", rawName: "设置页重构 · 工作树UI", kind: "task", state: "using", branch: "feat/worktree-ui", sha: "9b1a20e", path: "E:\\Project\\Tools\\.amo-worktrees\\AmoStudio\\worktree-ui", owner: "工作树界面重设计", task: "工作树界面重设计", bot: null, occupant: "当前活跃会话", created: "12-16 19:10", released: "尚未释放", size: "191 MB", dirtyFiles: 4, unmergedCommits: 0, reason: "正被活跃会话占用中。" },
+      { id: "w6", project: "JellybeanUnity", repoPath: "E:\\Project\\Work\\JellybeanUnity", title: "#13 全量验收树", rawName: "JellybeanUnity-unity-acceptance", kind: "unity", state: "dirty", branch: "release/v1.4", sha: "bf55cf1", path: "E:\\Project\\Tools\\AmoStudio\\studio\\.data\\plane-unity\\99c3d5866e3cc4b3c", owner: "PlayMode 验收通道", task: "#13 · 全量回归验收", bot: BOTS.unity, occupant: "", created: "12-13 08:20", released: "12-16 17:30", size: "3.4 GB", dirtyFiles: 3, unmergedCommits: 0, reason: "工作区有 3 个未提交的 Asset 改动。" },
+      { id: "w7", project: "JellybeanUnity", repoPath: "E:\\Project\\Work\\JellybeanUnity", title: "主控共享执行树 #79aba6c0", rawName: "合成小棋盘｜总主控", kind: "lead", state: "dirty", branch: "main", sha: "20fd4a3", path: "E:\\Project\\Work\\JellybeanUnity-amo-checkout-79aba6c0\\worktree", owner: "合成小棋盘专题", task: "合成小棋盘｜总主控", bot: BOTS.lead, occupant: "", created: "12-14 14:15", released: "12-16 16:45", size: "820 MB", dirtyFiles: 2, unmergedCommits: 0, reason: "存在未暂存修改：BoardController.cs" },
+      { id: "w8", project: "JellybeanUnity", repoPath: "E:\\Project\\Work\\JellybeanUnity", title: "#12 · 左上角经验进度上涨动画", rawName: "#12 · [Amo机器人]左上角经验进度上涨动画", kind: "plane", state: "dirty", branch: null, sha: "7f6ab8b", path: "E:\\Project\\Work\\JellybeanUnity-amo-checkout-8f799d3a\\worktree", owner: "经验条动画需求", task: "#12 · 左上角经验进度上涨动画", bot: BOTS.amo, occupant: "", created: "12-16 09:18", released: "12-16 15:10", size: "412 MB", dirtyFiles: 5, unmergedCommits: 1, reason: "存在未提交改动与未跟踪动画预设。" },
+      { id: "w9", project: "JellybeanUnity", repoPath: "E:\\Project\\Work\\JellybeanUnity", title: "工单执行树 #7c22e81b", rawName: "JellybeanUnity-amo-checkout-7c22e81b", kind: "plane", state: "dirty", branch: null, sha: "f012bc4", path: "E:\\Project\\Work\\JellybeanUnity-amo-checkout-7c22e81b\\worktree", owner: "结算动画卡顿", task: "#11 · 结算动画卡顿优化", bot: BOTS.qa, occupant: "", created: "12-15 18:22", released: "12-16 09:50", size: "395 MB", dirtyFiles: 1, unmergedCommits: 0, reason: "工作区有未提交改动。" },
+      { id: "w10", project: "JellybeanUnity", repoPath: "E:\\Project\\Work\\JellybeanUnity", title: "工单执行树 #91be03aa", rawName: "JellybeanUnity-amo-checkout-91be03aa", kind: "plane", state: "dirty", branch: null, sha: "e881a21", path: "E:\\Project\\Work\\JellybeanUnity-amo-checkout-91be03aa\\worktree", owner: "新手引导遮罩", task: "#09 · 新手引导遮罩穿透", bot: BOTS.amo, occupant: "", created: "12-15 13:40", released: "12-15 22:18", size: "388 MB", dirtyFiles: 2, unmergedCommits: 0, reason: "工作区有未提交改动。" },
+      { id: "w11", project: "JellybeanUnity", repoPath: "E:\\Project\\Work\\JellybeanUnity", title: "分支实验 · Shader 裁剪", rawName: "分支实验 · Shader 裁剪", kind: "fork", state: "unmerged", branch: "exp/shader-strip", sha: "991c3e2", path: "E:\\Project\\Work\\.amo-worktrees\\JellybeanUnity\\shader-strip", owner: "渲染性能优化", task: "渲染性能优化", bot: null, occupant: "", created: "12-15 16:00", released: "12-16 13:10", size: "405 MB", dirtyFiles: 0, unmergedCommits: 2, reason: "实验分支尚有 2 个提交未合入。" }
+    ];
+
+    function botHtml(bot) {
+      if (!bot) return "";
+      return `<span class="bot-chip" title="依赖机器人：${bot.name}"><span class="bot-avatar" style="background:${bot.bg}">${bot.initial}</span>${bot.name}</span>`;
+    }
+    function taskHtml(item) {
+      if (!item.task) return `<span class="faint" style="font-size:11.5px;">无关联任务</span>`;
+      return `<button type="button" class="task-link" title="跳转到任务：${item.task}" onclick="event.stopPropagation();toast('跳转到任务：${item.task}')">↗ ${item.task}</button>`;
+    }
+    function timeHtml(item) {
+      return `<span class="time-pair"><span><b>创建</b>${item.created}</span><span><b>释放</b>${item.released}</span></span>`;
+    }
+
+    const PROTOS = [
+      {
+        id: 1,
+        name: "健康看板 · 按状态优先级",
+        title: "方案 1 · 状态驱动健康看板（Action-First Dashboard）",
+        desc: "回答「现在哪些要管、哪些能删？」——顶部 4 张大数字 KPI 卡点击直滤，下方按紧迫度分泳道（正在使用 → 有本地改动 → 待接入 → 可删除），不再纠结共享树和独立树的区别。",
+        tags: ["决策最快", "KPI 卡片", "按状态分组"]
+      },
+      {
+        id: 2,
+        name: "左项目右清单 · 双栏工作台",
+        title: "方案 2 · 左侧项目导航 + 右侧高密度清单（Master-Detail）",
+        desc: "回答「我想专门看 JellybeanUnity 或 AmoStudio 的树」——左侧固定项目栏自带状态色条比例，切换项目零滚动，右侧专注展示当前项目的紧凑行列表。",
+        tags: ["多项目最清晰", "零长滚动", "状态比例条"]
+      },
+      {
+        id: 3,
+        name: "高密度表格 + 右侧详情抽屉",
+        title: "方案 3 · Linear 风格统一表格 + 右侧常驻检查器（Table + Inspector）",
+        desc: "回答「信息太多太散，想一眼扫完并细看某一棵」——把完整路径、占用、原因收进右侧检查器抽屉，主表只留最核心的 4 列，扫描速度极快、零嵌套边框。",
+        tags: ["信息密度最高", "无弹窗详情", "极简列表"]
+      },
+      {
+        id: 4,
+        name: "Git 分支血缘拓扑视图",
+        title: "方案 4 · Git 仓库与工作树拓扑泳道（Git Branch Topology）",
+        desc: "回答「这棵工作树是从哪个仓库、哪个提交长出来的？」——以原项目主仓为根节点，用分支连接线直观呈现派生关系与状态脉冲点，最贴合 Git Worktree 心智模型。",
+        tags: ["Git 血缘直观", "父子关系清晰", "工程师友好"]
+      },
+      {
+        id: 5,
+        name: "Bento 卡片网格 + 批量清理",
+        title: "方案 5 · 任务护照卡片网格 + 悬浮批量操作栏（Bento Grid + Batch）",
+        desc: "回答「我有 15 棵旧树想一次勾选清掉」——三列紧凑卡片一眼看 6~9 棵，支持勾选多棵工作树并在底部浮现批量操作栏（批量打开 / 批量清理），适合大扫除场景。",
+        tags: ["空间利用率高", "支持批量清理", "现代视觉"]
+      }
+    ];
+
+    const state = {
+      proto: 1,
+      p1Filter: "all",
+      p2Project: "ALL",
+      p2Search: "",
+      p3Selected: "w6",
+      p3Search: "",
+      p4Project: "ALL",
+      p5Selected: new Set(["w1", "w2", "w3"]),
+      p5Filter: "all"
+    };
+
+    let toastTimer;
+    function toast(msg) {
+      const el = document.getElementById("toastEl");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+    }
+
+    function countBy(list, fn) {
+      return list.filter(fn).length;
+    }
+
+    function renderTabs() {
+      const nav = document.getElementById("protoTabs");
+      nav.innerHTML = PROTOS.map(p => `
+        <button type="button" class="proto-tab ${state.proto === p.id ? "active" : ""}" onclick="setProto(${p.id})">
+          <span class="proto-tab-num">0${p.id}</span>
+          <span>${p.name}</span>
+        </button>
+      `).join("");
+
+      const cur = PROTOS.find(p => p.id === state.proto);
+      document.getElementById("conceptBanner").innerHTML = `
+        <div>
+          <h2 class="concept-title">${cur.title}</h2>
+          <p class="concept-desc">${cur.desc}</p>
+        </div>
+        <div class="concept-tags">${cur.tags.map(t => `<span class="concept-tag">${t}</span>`).join("")}</div>
+      `;
+    }
+
+    function setProto(id) {
+      state.proto = id;
+      render();
+    }
+
+    /* ---------------- Prototype 1 ---------------- */
+    function renderProto1() {
+      const usingCount = countBy(DATA, d => d.state === "using");
+      const dirtyCount = countBy(DATA, d => d.state === "dirty");
+      const unmergedCount = countBy(DATA, d => d.state === "unmerged");
+      const readyCount = countBy(DATA, d => d.state === "ready");
+
+      const list = state.p1Filter === "all" ? DATA : DATA.filter(d => d.state === state.p1Filter);
+      const lanes = [
+        { key: "using", title: "正在使用", hint: "当前有活跃会话或任务占用", items: list.filter(d => d.state === "using") },
+        { key: "dirty", title: "有本地改动 · 需核对", hint: "存在未提交修改或未跟踪文件", items: list.filter(d => d.state === "dirty") },
+        { key: "unmerged", title: "待接入 · 未合入提交", hint: "包含尚未合入主分支的独立提交", items: list.filter(d => d.state === "unmerged") },
+        { key: "ready", title: "可安全删除", hint: "已释放且无未保存改动", items: list.filter(d => d.state === "ready") }
+      ].filter(l => l.items.length > 0);
+
+      return `
+        <div class="p1-kpis">
+          <button type="button" class="p1-kpi ${state.p1Filter === "all" ? "active" : ""}" onclick="state.p1Filter='all';render()">
+            <div class="p1-kpi-label"><span>全部工作树</span><span class="kind-tag">2 个项目</span></div>
+            <div class="p1-kpi-val">${DATA.length}</div>
+            <div class="p1-kpi-sub">共享树 13 · 独立树 2</div>
+          </button>
+          <button type="button" class="p1-kpi ${state.p1Filter === "using" ? "active" : ""}" data-tone="warn" onclick="state.p1Filter='using';render()">
+            <div class="p1-kpi-label"><span>正在使用</span><span class="badge" data-state="using">活跃</span></div>
+            <div class="p1-kpi-val">${usingCount}</div>
+            <div class="p1-kpi-sub">会话运行中，建议保留</div>
+          </button>
+          <button type="button" class="p1-kpi ${state.p1Filter === "dirty" ? "active" : ""}" data-tone="warn" onclick="state.p1Filter='dirty';render()">
+            <div class="p1-kpi-label"><span>有本地改动</span><span class="badge" data-state="dirty">需确认</span></div>
+            <div class="p1-kpi-val">${dirtyCount}</div>
+            <div class="p1-kpi-sub">查看 Diff 后决定保留或清理</div>
+          </button>
+          <button type="button" class="p1-kpi ${state.p1Filter === "unmerged" ? "active" : ""}" data-tone="indigo" onclick="state.p1Filter='unmerged';render()">
+            <div class="p1-kpi-label"><span>待接入提交</span><span class="badge" data-state="unmerged">未合并</span></div>
+            <div class="p1-kpi-val">${unmergedCount}</div>
+            <div class="p1-kpi-sub">可删除 ${readyCount} 棵</div>
+          </button>
+        </div>
+
+        ${lanes.map(lane => `
+          <div class="p1-lane">
+            <div class="p1-lane-head">
+              <div class="p1-lane-title">
+                <span class="badge" data-state="${lane.key}">${lane.title}</span>
+                <span class="num muted">${lane.items.length} 棵</span>
+                <span class="faint" style="font-weight:400;font-size:12px;">· ${lane.hint}</span>
+              </div>
+              ${lane.key !== "using" ? `<button type="button" class="btn sm" onclick="toast('批量打开「${lane.title}」的 Diff 检查')">批量核对</button>` : ""}
+            </div>
+            ${lane.items.map(item => `
+              <div class="p1-row">
+                <div style="min-width:0;">
+                  <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                    <strong style="font-size:13px;">${item.title}</strong>
+                    <span class="kind-tag" data-kind="${item.kind}">${KIND_LABELS[item.kind]}</span>
+                    <span class="git-pill">${item.branch ?? "分离 HEAD"} · ${item.sha}</span>
+                    <span class="size-pill">${item.size}</span>
+                  </div>
+                  <div class="mono faint" style="font-size:11px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${item.path}">${item.path}</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
+                  ${botHtml(item.bot)}
+                  ${taskHtml(item)}
+                </div>
+                <div>${timeHtml(item)}</div>
+                <div><span class="kind-tag">${item.project}</span></div>
+                <div style="display:flex;gap:5px;justify-content:flex-end;">
+                  <button type="button" class="btn sm" onclick="toast('打开目录：${item.title}')">目录</button>
+                  <button type="button" class="btn sm" onclick="toast('在 VS Code 中打开')">Code</button>
+                  <button type="button" class="btn sm danger" onclick="toast('准备删除：${item.title}')">删除</button>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `).join("")}
+      `;
+    }
+
+    /* ---------------- Prototype 2 ---------------- */
+    function renderProto2() {
+      const projects = ["AmoStudio", "JellybeanUnity"];
+      const filtered = DATA.filter(d => {
+        if (state.p2Project !== "ALL" && d.project !== state.p2Project) return false;
+        if (state.p2Search) {
+          const q = state.p2Search.toLowerCase();
+          return [d.title, d.owner, d.path, d.branch || "", d.rawName].some(s => s.toLowerCase().includes(q));
+        }
+        return true;
+      });
+
+      const barHtml = (items) => {
+        const total = items.length || 1;
+        const dirty = countBy(items, i => i.state === "dirty" || i.state === "using");
+        const unmerged = countBy(items, i => i.state === "unmerged");
+        const ready = countBy(items, i => i.state === "ready");
+        return `<div class="p2-bar">
+          ${dirty ? `<span class="p2-bar-seg" style="width:${(dirty/total)*100}%;background:var(--attention)"></span>` : ""}
+          ${unmerged ? `<span class="p2-bar-seg" style="width:${(unmerged/total)*100}%;background:var(--primary)"></span>` : ""}
+          ${ready ? `<span class="p2-bar-seg" style="width:${(ready/total)*100}%;background:var(--running)"></span>` : ""}
+        </div>`;
+      };
+
+      return `
+        <div class="p2-shell">
+          <aside class="p2-rail">
+            <div class="p2-rail-title">按项目浏览</div>
+            <button type="button" class="p2-proj-btn ${state.p2Project === "ALL" ? "active" : ""}" onclick="state.p2Project='ALL';render()">
+              <div class="p2-proj-top"><span>全部项目</span><span class="num muted">${DATA.length}</span></div>
+              ${barHtml(DATA)}
+            </button>
+            ${projects.map(p => {
+              const items = DATA.filter(d => d.project === p);
+              const dirty = countBy(items, i => i.state === "dirty");
+              const unmerged = countBy(items, i => i.state === "unmerged");
+              const using = countBy(items, i => i.state === "using");
+              return `
+                <button type="button" class="p2-proj-btn ${state.p2Project === p ? "active" : ""}" onclick="state.p2Project='${p}';render()">
+                  <div class="p2-proj-top"><span>${p}</span><span class="num muted">${items.length}</span></div>
+                  ${barHtml(items)}
+                  <div class="faint" style="font-size:11px;">
+                    ${using ? `使用中 ${using} ` : ""}${dirty ? `改动 ${dirty} ` : ""}${unmerged ? `待接入 ${unmerged}` : ""}
+                  </div>
+                </button>
+              `;
+            }).join("")}
+          </aside>
+
+          <section class="p2-main">
+            <div class="p2-main-head">
+              <div>
+                <strong style="font-size:14px;">${state.p2Project === "ALL" ? "全部项目工作树" : state.p2Project}</strong>
+                <span class="muted" style="margin-left:8px;font-size:12px;">共 ${filtered.length} 棵</span>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <input class="input" style="width:220px;" placeholder="搜索名称、分支或路径…" value="${state.p2Search}" oninput="state.p2Search=this.value;render()" />
+                ${state.p2Project !== "ALL" ? `<button type="button" class="btn" onclick="toast('打开原项目：${state.p2Project}')">打开原项目</button>` : ""}
+              </div>
+            </div>
+
+            <div class="p2-list">
+              ${filtered.map(item => `
+                <div class="p2-item">
+                  <div style="min-width:0;flex:1;">
+                    <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                      <strong>${item.title}</strong>
+                      <span class="kind-tag" data-kind="${item.kind}">${KIND_LABELS[item.kind]}</span>
+                      <span class="git-pill">${item.branch ?? "分离 HEAD"} · ${item.sha}</span>
+                      ${botHtml(item.bot)}
+                      ${taskHtml(item)}
+                    </div>
+                    <div style="display:flex;align-items:center;gap:12px;margin-top:4px;flex-wrap:wrap;">
+                      <span class="mono faint" style="max-width:460px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${item.path}">${item.path}</span>
+                      ${timeHtml(item)}
+                      <span class="size-pill">${item.size}</span>
+                    </div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px;flex:none;">
+                    <span class="badge" data-state="${item.state}">${STATE_LABELS[item.state]}</span>
+                    <button type="button" class="btn sm" onclick="toast('打开目录')">目录</button>
+                    <button type="button" class="btn sm" onclick="toast('在 VS Code 打开')">VS Code</button>
+                    <button type="button" class="btn sm danger" onclick="toast('删除 ${item.title}')">删除</button>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    /* ---------------- Prototype 3 ---------------- */
+    function renderProto3() {
+      const q = state.p3Search.toLowerCase();
+      const filtered = DATA.filter(d => !q || [d.title, d.project, d.owner, d.branch || "", d.path].some(s => s.toLowerCase().includes(q)));
+      const sel = DATA.find(d => d.id === state.p3Selected) || filtered[0];
+
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+          <div class="muted" style="font-size:12.5px;">点击任意行在右侧检查器查看完整路径、Git 原因与操作（告别弹窗反复开关）</div>
+          <input class="input" style="width:240px;" placeholder="过滤工作树…" value="${state.p3Search}" oninput="state.p3Search=this.value;render()" />
+        </div>
+        <div class="p3-layout">
+          <div class="p3-table-wrap">
+            <table class="p3-table">
+              <thead>
+                <tr>
+                  <th>工作树 / 分支</th>
+                  <th>依赖任务 / 机器人</th>
+                  <th>创建 / 释放时间</th>
+                  <th>项目</th>
+                  <th>状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filtered.map(item => `
+                  <tr class="${sel && sel.id === item.id ? "selected" : ""}" onclick="state.p3Selected='${item.id}';render()">
+                    <td>
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <strong style="font-weight:600;">${item.title}</strong>
+                        <span class="kind-tag" data-kind="${item.kind}">${KIND_LABELS[item.kind]}</span>
+                      </div>
+                      <div style="margin-top:3px;display:flex;align-items:center;gap:6px;">
+                        <span class="git-pill">${item.branch ?? "HEAD"} · ${item.sha}</span>
+                        <span class="size-pill">${item.size}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        ${botHtml(item.bot)}
+                        ${taskHtml(item)}
+                      </div>
+                    </td>
+                    <td>
+                      <div class="mono" style="font-size:11px;color:var(--text-dim);">建 ${item.created}</div>
+                      <div class="mono" style="font-size:11px;color:var(--text-faint);">释 ${item.released}</div>
+                    </td>
+                    <td><span class="kind-tag">${item.project}</span></td>
+                    <td><span class="badge" data-state="${item.state}">${STATE_LABELS[item.state]}</span></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+
+          ${sel ? `
+            <aside class="p3-inspector">
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+                <div>
+                  <div style="font-size:14.5px;font-weight:700;">${sel.title}</div>
+                  <div class="faint" style="font-size:11.5px;margin-top:2px;">${KIND_LABELS[sel.kind]} · ${sel.project} · ${sel.size}</div>
+                </div>
+                <span class="badge" data-state="${sel.state}">${STATE_LABELS[sel.state]}</span>
+              </div>
+
+              <div style="padding:8px 10px;border-radius:8px;background:var(--panel);border:1px solid var(--border);font-size:12px;color:var(--text-dim);">
+                ${sel.reason}
+              </div>
+
+              <dl class="p3-dl">
+                <dt>依赖机器人</dt><dd>${sel.bot ? botHtml(sel.bot) : '<span class="faint">无（人工会话）</span>'}</dd>
+                <dt>依赖任务</dt><dd>${taskHtml(sel)}</dd>
+                <dt>Git 分支</dt><dd class="mono">${sel.branch ?? "分离 HEAD"} @ ${sel.sha}</dd>
+                <dt>创建时间</dt><dd class="mono">${sel.created}</dd>
+                <dt>释放时间</dt><dd class="mono">${sel.released}</dd>
+                ${sel.occupant ? `<dt>当前占用</dt><dd style="color:var(--attention);font-weight:600;">${sel.occupant}</dd>` : ""}
+              </dl>
+
+              <div>
+                <div class="faint" style="font-size:11px;margin-bottom:4px;">工作树目录</div>
+                <div class="p3-path-box">${sel.path}</div>
+              </div>
+
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:2px;">
+                <button type="button" class="btn primary" style="justify-content:center;" onclick="toast('打开目录：${sel.title}')">打开目录</button>
+                <button type="button" class="btn" style="justify-content:center;" onclick="toast('在 VS Code 中打开')">VS Code</button>
+                <button type="button" class="btn" style="justify-content:center;" onclick="toast('已复制路径')">复制路径</button>
+                <button type="button" class="btn" style="justify-content:center;" onclick="toast('打开 Git Diff')">查看 Diff</button>
+              </div>
+              <button type="button" class="btn danger" style="justify-content:center;width:100%;" onclick="toast('触发删除确认：${sel.title}')">删除此工作树</button>
+            </aside>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    /* ---------------- Prototype 4 ---------------- */
+    function renderProto4() {
+      const repos = [
+        { name: "AmoStudio", path: "E:\\Project\\Tools\\AmoStudio", mainBranch: "master", items: DATA.filter(d => d.project === "AmoStudio") },
+        { name: "JellybeanUnity", path: "E:\\Project\\Work\\JellybeanUnity", mainBranch: "main", items: DATA.filter(d => d.project === "JellybeanUnity") }
+      ].filter(r => state.p4Project === "ALL" || r.name === state.p4Project);
+
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn ${state.p4Project === "ALL" ? "primary" : ""}" onclick="state.p4Project='ALL';render()">全部仓库 (2)</button>
+            <button type="button" class="btn ${state.p4Project === "AmoStudio" ? "primary" : ""}" onclick="state.p4Project='AmoStudio';render()">AmoStudio (5)</button>
+            <button type="button" class="btn ${state.p4Project === "JellybeanUnity" ? "primary" : ""}" onclick="state.p4Project='JellybeanUnity';render()">JellybeanUnity (10)</button>
+          </div>
+          <span class="faint" style="font-size:12px;">树形连线展示每个原项目主仓派生出的所有工作树</span>
+        </div>
+
+        ${repos.map(repo => `
+          <div class="p4-repo">
+            <div class="p4-repo-head">
+              <div class="p4-root-node">
+                <span class="p4-root-dot"></span>
+                <span>${repo.name}</span>
+                <span class="git-pill">${repo.mainBranch}</span>
+                <span class="mono faint" style="font-weight:400;">${repo.path}</span>
+              </div>
+              <button type="button" class="btn sm" onclick="toast('打开主仓：${repo.name}')">打开原项目</button>
+            </div>
+            <div class="p4-branches">
+              ${repo.items.map(item => `
+                <div class="p4-branch-item" data-state="${item.state}">
+                  <span class="p4-branch-node"></span>
+                  <div style="min-width:0;flex:1;">
+                    <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                      <strong style="font-size:13px;">${item.title}</strong>
+                      <span class="kind-tag" data-kind="${item.kind}">${KIND_LABELS[item.kind]}</span>
+                      <span class="git-pill">${item.branch ?? "detached"} @ ${item.sha}</span>
+                      ${botHtml(item.bot)}
+                      ${taskHtml(item)}
+                    </div>
+                    <div style="display:flex;align-items:center;gap:12px;margin-top:4px;flex-wrap:wrap;">
+                      ${timeHtml(item)}
+                      <span class="size-pill">${item.size}</span>
+                      <span class="mono faint" style="max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${item.path}">${item.path}</span>
+                    </div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:7px;flex:none;">
+                    <span class="badge" data-state="${item.state}">${STATE_LABELS[item.state]}</span>
+                    <button type="button" class="btn sm" onclick="toast('打开目录')">目录</button>
+                    <button type="button" class="btn sm" onclick="toast('在 VS Code 打开')">Code</button>
+                    <button type="button" class="btn sm danger" onclick="toast('删除 ${item.title}')">删除</button>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        `).join("")}
+      `;
+    }
+
+    /* ---------------- Prototype 5 ---------------- */
+    function renderProto5() {
+      const list = state.p5Filter === "all" ? DATA : DATA.filter(d => d.state === state.p5Filter);
+      const selectedCount = state.p5Selected.size;
+
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${[["all", "全部"], ["using", "正在使用"], ["dirty", "有本地改动"], ["unmerged", "待接入"]].map(([k, label]) => `
+              <button type="button" class="btn ${state.p5Filter === k ? "primary" : ""}" onclick="state.p5Filter='${k}';render()">
+                ${label} <span class="num" style="opacity:0.8;">${k === "all" ? DATA.length : countBy(DATA, d => d.state === k)}</span>
+              </button>
+            `).join("")}
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn sm" onclick="DATA.filter(d=>d.state!=='using').forEach(d=>state.p5Selected.add(d.id));render()">全选非活跃项</button>
+            <button type="button" class="btn sm subtle" onclick="state.p5Selected.clear();render()">取消全选</button>
+          </div>
+        </div>
+
+        <div class="p5-grid">
+          ${list.map(item => {
+            const checked = state.p5Selected.has(item.id);
+            return `
+              <div class="p5-card ${checked ? "checked" : ""}" data-state="${item.state}">
+                <span class="p5-card-accent"></span>
+                <div class="p5-card-head">
+                  <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;min-width:0;">
+                    <input type="checkbox" ${checked ? "checked" : ""} onchange="toggleP5('${item.id}')" style="margin-top:3px;accent-color:var(--primary);cursor:pointer;" />
+                    <div style="min-width:0;">
+                      <div class="p5-card-title">${item.title}</div>
+                      <div class="faint" style="font-size:11px;margin-top:2px;">${item.project} · ${item.owner}</div>
+                    </div>
+                  </label>
+                  <span class="badge" data-state="${item.state}">${STATE_LABELS[item.state]}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span class="kind-tag" data-kind="${item.kind}">${KIND_LABELS[item.kind]}</span>
+                  <span class="git-pill">${item.branch ?? "分离 HEAD"} · ${item.sha}</span>
+                  <span class="size-pill">${item.size}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  ${botHtml(item.bot)}
+                  ${taskHtml(item)}
+                </div>
+                <div class="mono faint" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${item.path}">${item.path}</div>
+                <div class="p5-card-foot">
+                  <div class="time-pair" style="gap:8px;font-size:10.5px;">
+                    <span><b>建</b>${item.created}</span>
+                    <span><b>释</b>${item.released}</span>
+                  </div>
+                  <div style="display:flex;gap:4px;">
+                    <button type="button" class="btn sm" onclick="toast('打开目录')">目录</button>
+                    <button type="button" class="btn sm" onclick="toast('打开 VS Code')">Code</button>
+                    <button type="button" class="btn sm danger" onclick="toast('删除 ${item.title}')">删</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+
+        ${selectedCount > 0 ? `
+          <div class="p5-batch-bar">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <strong>已选择 <span class="num" style="color:var(--primary);">${selectedCount}</span> 棵工作树</strong>
+              <span class="muted" style="font-size:12px;">可一键批量清理，自动保留分支与提交记录</span>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn" onclick="state.p5Selected.clear();render()">取消选择</button>
+              <button type="button" class="btn primary" style="background:var(--error);border-color:var(--error);" onclick="toast('将批量删除选中的 ${selectedCount} 棵工作树')">批量删除 (${selectedCount})</button>
+            </div>
+          </div>
+        ` : ""}
+      `;
+    }
+
+    function toggleP5(id) {
+      if (state.p5Selected.has(id)) state.p5Selected.delete(id);
+      else state.p5Selected.add(id);
+      render();
+    }
+
+    function render() {
+      renderTabs();
+      const app = document.getElementById("app");
+      if (state.proto === 1) app.innerHTML = renderProto1();
+      else if (state.proto === 2) app.innerHTML = renderProto2();
+      else if (state.proto === 3) app.innerHTML = renderProto3();
+      else if (state.proto === 4) app.innerHTML = renderProto4();
+      else if (state.proto === 5) app.innerHTML = renderProto5();
+    }
+
+    document.getElementById("themeToggle").addEventListener("click", () => {
+      const html = document.documentElement;
+      html.dataset.theme = html.dataset.theme === "dark" ? "light" : "dark";
+    });
+
+    render();
+  </script>
+</body>
+</html>

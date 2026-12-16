@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { FolderGit2, GitBranch, Play, Recycle, RotateCcw } from "lucide-react";
 import {
   DEFAULT_WORKTREE_CLEANUP_SETTINGS,
   DEFAULT_WORKTREE_SETTINGS,
@@ -86,12 +87,13 @@ function DayStepper({ value, min, max = 365, disabled, label, onChange }: {
   );
 }
 
-export function WorktreesSettingsPanel({ link, value, workspaces, retentionDays, onCleaned }: {
+export function WorktreesSettingsPanel({ link, value, workspaces, retentionDays, onCleaned, onOpenReclaim }: {
   link: HostLink;
   value?: WorktreeSettings;
   workspaces: Workspace[];
   retentionDays?: PlaneWorktreeRetentionDays | null;
   onCleaned?: () => void;
+  onOpenReclaim?: () => void;
 }) {
   const [draft, setDraft] = useState<WorktreeSettings>(() => cloneSettings(value));
   const [scope, setScope] = useState<"" | Id>("");
@@ -217,201 +219,242 @@ export function WorktreesSettingsPanel({ link, value, workspaces, retentionDays,
 
   const overrideBadge = (active: boolean) => active ? <span className="worktree-override-badge">已覆盖</span> : undefined;
   const previewPrefix = prefixInput.trim().replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
-  const previewBranch = previewPrefix ? `${previewPrefix}/add-search` : "add-search";
+  const previewBranch = effectiveBranchNaming === "detached"
+    ? "分离 HEAD（不新建分支）"
+    : effectiveBranchNaming === "bare"
+      ? "add-search"
+      : previewPrefix
+        ? `${previewPrefix}/add-search`
+        : "add-search";
+  const overrideCount = projectOverride ? Object.keys(projectOverride).length : 0;
 
   return (
     <div className="worktree-settings" data-testid="worktree-settings-panel">
-      <div className="worktree-scope-bar">
-        <label className="worktree-scope-label" htmlFor="worktree-scope-select">设置应用于</label>
-        <select id="worktree-scope-select" className="field worktree-scope-select" value={scope}
-          onChange={(e) => { setScope(e.target.value); setStatus(undefined); }}>
-          <option value="">所有项目</option>
-          {gitProjects.map((w) => (
-            <option key={w.id} value={w.id}>{w.name}{draft.projects[w.id] ? "（已覆盖）" : ""}</option>
-          ))}
-        </select>
-        {scope && hasProjectOverrides && (
-          <button type="button" className="btn-ghost small" disabled={saving} onClick={clearProjectOverrides}>恢复继承</button>
-        )}
+      <div className="worktree-scope-banner">
+        <div className="worktree-scope-bar">
+          <FolderGit2 size={15} className="worktree-scope-icon" aria-hidden="true" />
+          <label className="worktree-scope-label" htmlFor="worktree-scope-select">设置应用于</label>
+          <select id="worktree-scope-select" className="field worktree-scope-select" value={scope}
+            onChange={(e) => { setScope(e.target.value); setStatus(undefined); }}>
+            <option value="">所有项目</option>
+            {gitProjects.map((w) => (
+              <option key={w.id} value={w.id}>{w.name}{draft.projects[w.id] ? "（已覆盖）" : ""}</option>
+            ))}
+          </select>
+          {scope ? (
+            hasProjectOverrides ? (
+              <>
+                <span className="worktree-override-badge">已覆盖 {overrideCount} 项</span>
+                <button type="button" className="btn-ghost small worktree-action-btn" disabled={saving} onClick={clearProjectOverrides}>
+                  <RotateCcw size={12} aria-hidden="true" />
+                  恢复继承
+                </button>
+              </>
+            ) : <span className="worktree-muted">当前完全继承全局设置</span>
+          ) : (
+            <span className="worktree-muted">作为所有 Git 项目的默认配置，单项目可单独覆盖</span>
+          )}
+        </div>
+        <div className="worktree-branch-preview-pill" title="新建工作树时的默认分支命名效果">
+          <GitBranch size={12} aria-hidden="true" />
+          <span>分支预览</span>
+          <code>{previewBranch}</code>
+        </div>
       </div>
 
       {status && <p className={status.error ? "form-error" : "settings-hint"} role={status.error ? "alert" : "status"}>{status.text}</p>}
 
-      <SettingCard title="创建" testId="worktree-card-create">
-        {!scope && (
-          <SettingField label="工作树位置" htmlFor="worktree-location"
-            hint="新工作树的创建位置，可选择任意磁盘，例如 D:\worktrees 或 ~/worktrees。现有工作树的位置不变。留空时使用项目同级默认目录。">
-            <div className="worktree-location-row">
-              <input id="worktree-location" type="text" className="field" placeholder="默认" value={locationInput}
-                disabled={saving} onChange={(e) => setLocationInput(e.target.value)}
-                onBlur={commitLocation} onKeyDown={(e) => { if (e.key === "Enter") commitLocation(); }} />
-              <button type="button" className="btn-ghost small" disabled={saving} onClick={() => void pickLocation()}>浏览…</button>
-            </div>
-          </SettingField>
-        )}
+      <div className="worktree-settings-grid">
+        <div className="worktree-settings-col">
+          <SettingCard title="创建" testId="worktree-card-create">
+            {!scope && (
+              <SettingField label="工作树位置" htmlFor="worktree-location"
+                hint="新工作树的创建位置，可选择任意磁盘，例如 D:\worktrees 或 ~/worktrees。现有工作树的位置不变。留空时使用项目同级默认目录。">
+                <div className="worktree-location-row">
+                  <input id="worktree-location" type="text" className="field" placeholder="默认" value={locationInput}
+                    disabled={saving} onChange={(e) => setLocationInput(e.target.value)}
+                    onBlur={commitLocation} onKeyDown={(e) => { if (e.key === "Enter") commitLocation(); }} />
+                  <button type="button" className="btn-ghost small" disabled={saving} onClick={() => void pickLocation()}>浏览…</button>
+                </div>
+              </SettingField>
+            )}
 
-        <SettingField label="从远程分支开始" htmlFor="worktree-start-remote"
-          badge={overrideBadge(!!scope && projectOverride?.startFromRemote !== undefined)}
-          hint="使用基准分支所跟踪的远程分支的最新提交，即使名称不同。未跟踪远程分支时，使用 origin 上的同名分支。远程分支不存在时，使用本地分支。">
-          <SettingSwitch id="worktree-start-remote" checked={effectiveStartFromRemote} disabled={saving}
-            onChange={(checked) => {
-              if (scope) patchProject({ startFromRemote: checked });
-              else void save({ ...cloneSettings(draft), startFromRemote: checked });
-            }} />
-        </SettingField>
-
-        <div className="worktree-advanced-toggle-row">
-          <button type="button" className="worktree-advanced-toggle" aria-expanded={createAdvanced}
-            onClick={() => setCreateAdvanced((v) => !v)}>
-            <span className="worktree-caret" data-open={createAdvanced ? "1" : "0"}>▸</span> 高级
-          </button>
-        </div>
-
-        {createAdvanced && (
-          <SettingField label="子模块" htmlFor="worktree-submodules"
-            badge={overrideBadge(!!scope && projectOverride?.submodules !== undefined)}
-            hint={scope ? "此项目的新工作树如何初始化 Git 子模块。" : "新工作树如何初始化 Git 子模块。单个项目可以覆盖此设置。"}>
-            <select id="worktree-submodules" className="field" value={effectiveSubmodules} disabled={saving}
-              onChange={(e) => {
-                const mode = e.target.value as WorktreeSubmoduleMode;
-                if (scope) patchProject({ submodules: mode });
-                else void save({ ...cloneSettings(draft), submodules: mode });
-              }}>
-              {(Object.keys(SUBMODULE_LABELS) as WorktreeSubmoduleMode[]).map((mode) => (
-                <option key={mode} value={mode}>{SUBMODULE_LABELS[mode]}</option>
-              ))}
-            </select>
-          </SettingField>
-        )}
-      </SettingCard>
-
-      <SettingCard title="分支" testId="worktree-card-branch">
-        <SettingField label="工作树分支命名" htmlFor="worktree-branch-naming"
-          badge={overrideBadge(!!scope && projectOverride?.branchNaming !== undefined)}
-          hint="选择如何根据你的第一条消息为新工作树分支命名，或保持分离 HEAD 不建分支。">
-          <select id="worktree-branch-naming" className="field" value={effectiveBranchNaming} disabled={saving}
-            onChange={(e) => {
-              const naming = e.target.value as WorktreeBranchNaming;
-              if (scope) patchProject({ branchNaming: naming });
-              else void save({ ...cloneSettings(draft), branchNaming: naming });
-            }}>
-            {(Object.keys(BRANCH_NAMING_LABELS) as WorktreeBranchNaming[]).map((naming) => (
-              <option key={naming} value={naming}>{BRANCH_NAMING_LABELS[naming]}</option>
-            ))}
-          </select>
-        </SettingField>
-
-        {effectiveBranchNaming === "prefix" && (
-          <SettingField label="分支前缀" htmlFor="worktree-branch-prefix"
-            badge={overrideBadge(!!scope && projectOverride?.branchPrefix !== undefined)}
-            hint={<>例如，<code>amo</code> 或 <code>amo/</code> 会生成 <code>{previewBranch}</code>。留空则不添加前缀。</>}>
-            <input id="worktree-branch-prefix" type="text" className="field worktree-prefix-input" placeholder="amo"
-              value={prefixInput} disabled={saving} onChange={(e) => setPrefixInput(e.target.value)}
-              onBlur={commitPrefix} onKeyDown={(e) => { if (e.key === "Enter") commitPrefix(); }} />
-          </SettingField>
-        )}
-      </SettingCard>
-
-      <SettingCard title="清理" testId="worktree-card-cleanup">
-        {scope ? (
-          <SettingField label="自动清理工作树" htmlFor="worktree-project-cleanup"
-            badge={overrideBadge(projectOverride?.autoCleanup !== undefined && projectOverride.autoCleanup !== "inherit")}
-            hint={PROJECT_CLEANUP_HINTS[effectiveProjectCleanup]}>
-            <select id="worktree-project-cleanup" className="field" value={effectiveProjectCleanup} disabled={saving}
-              onChange={(e) => {
-                const mode = e.target.value as WorktreeProjectCleanupMode;
-                patchProject({ autoCleanup: mode === "inherit" ? undefined : mode });
-              }}>
-              {(Object.keys(PROJECT_CLEANUP_LABELS) as WorktreeProjectCleanupMode[]).map((mode) => (
-                <option key={mode} value={mode}>{PROJECT_CLEANUP_LABELS[mode]}</option>
-              ))}
-            </select>
-          </SettingField>
-        ) : (
-          <>
-            <SettingField label="删除会话时删除工作树" htmlFor="worktree-clean-session-delete"
-              hint="删除活跃或已归档会话时，移除不再使用的工作树。保留有本地改动的工作树。">
-              <SettingSwitch id="worktree-clean-session-delete" checked={draft.cleanup.deleteOnSessionDelete} disabled={saving}
-                onChange={(checked) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, deleteOnSessionDelete: checked } })} />
-            </SettingField>
-
-            <SettingField label="删除已合并的工作树" htmlFor="worktree-clean-merged"
-              hint="移除提交已包含在默认分支或其他本地/远端分支中的工作树。">
-              <SettingSwitch id="worktree-clean-merged" checked={draft.cleanup.deleteMerged} disabled={saving}
-                onChange={(checked) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, deleteMerged: checked } })} />
-            </SettingField>
-
-            <SettingField label="删除不活跃的工作树" htmlFor="worktree-clean-inactive"
-              hint="会话闲置达到设定天数后移除其工作树。保留分支和会话历史。">
-              <div className="worktree-switch-with-stepper">
-                {draft.cleanup.deleteInactive ? (
-                  <DayStepper label="不活跃天数" value={draft.cleanup.inactiveDays} min={1} disabled={saving}
-                    onChange={(days) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, inactiveDays: days } })} />
-                ) : <span className="worktree-muted">关闭</span>}
-                <SettingSwitch id="worktree-clean-inactive" checked={draft.cleanup.deleteInactive} disabled={saving}
-                  onChange={(checked) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, deleteInactive: checked } })} />
-              </div>
+            <SettingField label="从远程分支开始" htmlFor="worktree-start-remote"
+              badge={overrideBadge(!!scope && projectOverride?.startFromRemote !== undefined)}
+              hint="使用基准分支所跟踪的远程分支的最新提交，即使名称不同。未跟踪远程分支时，使用 origin 上的同名分支。远程分支不存在时，使用本地分支。">
+              <SettingSwitch id="worktree-start-remote" checked={effectiveStartFromRemote} disabled={saving}
+                onChange={(checked) => {
+                  if (scope) patchProject({ startFromRemote: checked });
+                  else void save({ ...cloneSettings(draft), startFromRemote: checked });
+                }} />
             </SettingField>
 
             <div className="worktree-advanced-toggle-row">
-              <button type="button" className="worktree-advanced-toggle" aria-expanded={cleanupAdvanced}
-                onClick={() => setCleanupAdvanced((v) => !v)}>
-                <span className="worktree-caret" data-open={cleanupAdvanced ? "1" : "0"}>▸</span> 高级
+              <button type="button" className="worktree-advanced-toggle" aria-expanded={createAdvanced}
+                onClick={() => setCreateAdvanced((v) => !v)}>
+                <span className="worktree-caret" data-open={createAdvanced ? "1" : "0"}>▸</span> 高级
               </button>
             </div>
 
-            {cleanupAdvanced && (
+            {createAdvanced && (
+              <SettingField label="子模块" htmlFor="worktree-submodules"
+                badge={overrideBadge(!!scope && projectOverride?.submodules !== undefined)}
+                hint={scope ? "此项目的新工作树如何初始化 Git 子模块。" : "新工作树如何初始化 Git 子模块。单个项目可以覆盖此设置。"}>
+                <select id="worktree-submodules" className="field" value={effectiveSubmodules} disabled={saving}
+                  onChange={(e) => {
+                    const mode = e.target.value as WorktreeSubmoduleMode;
+                    if (scope) patchProject({ submodules: mode });
+                    else void save({ ...cloneSettings(draft), submodules: mode });
+                  }}>
+                  {(Object.keys(SUBMODULE_LABELS) as WorktreeSubmoduleMode[]).map((mode) => (
+                    <option key={mode} value={mode}>{SUBMODULE_LABELS[mode]}</option>
+                  ))}
+                </select>
+              </SettingField>
+            )}
+          </SettingCard>
+
+          <SettingCard title="分支" testId="worktree-card-branch">
+            <SettingField label="工作树分支命名" htmlFor="worktree-branch-naming"
+              badge={overrideBadge(!!scope && projectOverride?.branchNaming !== undefined)}
+              hint="选择如何根据你的第一条消息为新工作树分支命名，或保持分离 HEAD 不建分支。">
+              <select id="worktree-branch-naming" className="field" value={effectiveBranchNaming} disabled={saving}
+                onChange={(e) => {
+                  const naming = e.target.value as WorktreeBranchNaming;
+                  if (scope) patchProject({ branchNaming: naming });
+                  else void save({ ...cloneSettings(draft), branchNaming: naming });
+                }}>
+                {(Object.keys(BRANCH_NAMING_LABELS) as WorktreeBranchNaming[]).map((naming) => (
+                  <option key={naming} value={naming}>{BRANCH_NAMING_LABELS[naming]}</option>
+                ))}
+              </select>
+            </SettingField>
+
+            {effectiveBranchNaming === "prefix" && (
+              <SettingField label="分支前缀" htmlFor="worktree-branch-prefix"
+                badge={overrideBadge(!!scope && projectOverride?.branchPrefix !== undefined)}
+                hint={<>例如，<code>amo</code> 或 <code>amo/</code> 会生成 <code>{previewBranch}</code>。留空则不添加前缀。</>}>
+                <input id="worktree-branch-prefix" type="text" className="field worktree-prefix-input" placeholder="amo"
+                  value={prefixInput} disabled={saving} onChange={(e) => setPrefixInput(e.target.value)}
+                  onBlur={commitPrefix} onKeyDown={(e) => { if (e.key === "Enter") commitPrefix(); }} />
+              </SettingField>
+            )}
+          </SettingCard>
+        </div>
+
+        <div className="worktree-settings-col">
+          <SettingCard
+            title="清理"
+            testId="worktree-card-cleanup"
+            extra={onOpenReclaim ? (
+              <button type="button" className="worktree-text-btn worktree-action-btn" onClick={onOpenReclaim}>
+                <Recycle size={12} aria-hidden="true" />
+                打开回收预演 →
+              </button>
+            ) : undefined}
+          >
+            {scope ? (
+              <SettingField label="自动清理工作树" htmlFor="worktree-project-cleanup"
+                badge={overrideBadge(projectOverride?.autoCleanup !== undefined && projectOverride.autoCleanup !== "inherit")}
+                hint={PROJECT_CLEANUP_HINTS[effectiveProjectCleanup]}>
+                <select id="worktree-project-cleanup" className="field" value={effectiveProjectCleanup} disabled={saving}
+                  onChange={(e) => {
+                    const mode = e.target.value as WorktreeProjectCleanupMode;
+                    patchProject({ autoCleanup: mode === "inherit" ? undefined : mode });
+                  }}>
+                  {(Object.keys(PROJECT_CLEANUP_LABELS) as WorktreeProjectCleanupMode[]).map((mode) => (
+                    <option key={mode} value={mode}>{PROJECT_CLEANUP_LABELS[mode]}</option>
+                  ))}
+                </select>
+              </SettingField>
+            ) : (
               <>
-                <SettingField label="删除已搞定会话的工作树" htmlFor="worktree-clean-completed"
-                  hint="会话或任务标为已完成/已归档后，经过设定天数再移除其工作树。设为 0 天时，在下次清理时立即移除。保留分支和会话历史。">
+                <SettingField label="删除会话时删除工作树" htmlFor="worktree-clean-session-delete"
+                  hint="删除活跃或已归档会话时，移除不再使用的工作树。保留有本地改动的工作树。">
+                  <SettingSwitch id="worktree-clean-session-delete" checked={draft.cleanup.deleteOnSessionDelete} disabled={saving}
+                    onChange={(checked) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, deleteOnSessionDelete: checked } })} />
+                </SettingField>
+
+                <SettingField label="删除已合并的工作树" htmlFor="worktree-clean-merged"
+                  hint="移除提交已包含在默认分支或其他本地/远端分支中的工作树。">
+                  <SettingSwitch id="worktree-clean-merged" checked={draft.cleanup.deleteMerged} disabled={saving}
+                    onChange={(checked) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, deleteMerged: checked } })} />
+                </SettingField>
+
+                <SettingField label="删除不活跃的工作树" htmlFor="worktree-clean-inactive"
+                  hint="会话闲置达到设定天数后移除其工作树。保留分支和会话历史。">
                   <div className="worktree-switch-with-stepper">
-                    {draft.cleanup.deleteCompleted ? (
-                      <DayStepper label="已搞定保留天数" value={draft.cleanup.completedDays} min={0} disabled={saving}
-                        onChange={(days) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, completedDays: days } })} />
+                    {draft.cleanup.deleteInactive ? (
+                      <DayStepper label="不活跃天数" value={draft.cleanup.inactiveDays} min={1} disabled={saving}
+                        onChange={(days) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, inactiveDays: days } })} />
                     ) : <span className="worktree-muted">关闭</span>}
-                    <SettingSwitch id="worktree-clean-completed" checked={draft.cleanup.deleteCompleted} disabled={saving}
-                      onChange={(checked) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, deleteCompleted: checked } })} />
+                    <SettingSwitch id="worktree-clean-inactive" checked={draft.cleanup.deleteInactive} disabled={saving}
+                      onChange={(checked) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, deleteInactive: checked } })} />
                   </div>
                 </SettingField>
 
-                <SettingField label="删除无改动的工作树" htmlFor="worktree-clean-unchanged"
-                  hint="移除相较于默认分支没有新增提交的工作树。">
-                  <SettingSwitch id="worktree-clean-unchanged" checked={draft.cleanup.deleteUnchanged} disabled={saving}
-                    onChange={(checked) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, deleteUnchanged: checked } })} />
-                </SettingField>
+                <div className="worktree-advanced-toggle-row">
+                  <button type="button" className="worktree-advanced-toggle" aria-expanded={cleanupAdvanced}
+                    onClick={() => setCleanupAdvanced((v) => !v)}>
+                    <span className="worktree-caret" data-open={cleanupAdvanced ? "1" : "0"}>▸</span> 高级
+                  </button>
+                </div>
 
-                <SettingField label="保留有本地改动的工作树" htmlFor="worktree-keep-dirty"
-                  hint={DIRTY_HINTS[draft.cleanup.keepDirty]}>
-                  <select id="worktree-keep-dirty" className="field" value={draft.cleanup.keepDirty} disabled={saving}
-                    onChange={(e) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, keepDirty: e.target.value as WorktreeDirtyPolicy } })}>
-                    {(Object.keys(DIRTY_LABELS) as WorktreeDirtyPolicy[]).map((policy) => (
-                      <option key={policy} value={policy}>{DIRTY_LABELS[policy]}</option>
-                    ))}
-                  </select>
-                </SettingField>
+                {cleanupAdvanced && (
+                  <>
+                    <SettingField label="删除已搞定会话的工作树" htmlFor="worktree-clean-completed"
+                      hint="会话或任务标为已完成/已归档后，经过设定天数再移除其工作树。设为 0 天时，在下次清理时立即移除。保留分支和会话历史。">
+                      <div className="worktree-switch-with-stepper">
+                        {draft.cleanup.deleteCompleted ? (
+                          <DayStepper label="已搞定保留天数" value={draft.cleanup.completedDays} min={0} disabled={saving}
+                            onChange={(days) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, completedDays: days } })} />
+                        ) : <span className="worktree-muted">关闭</span>}
+                        <SettingSwitch id="worktree-clean-completed" checked={draft.cleanup.deleteCompleted} disabled={saving}
+                          onChange={(checked) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, deleteCompleted: checked } })} />
+                      </div>
+                    </SettingField>
 
-                {retentionDays !== undefined && (
-                  <SettingField label="猩球工单执行树回收" htmlFor="worktree-plane-retention"
-                    hint="仅适用于已接入本地分支、专题已归档的 猩球工单执行树。工作树被占用或有本地改动时保留目录。">
-                    <select id="worktree-plane-retention" className="field" value={retentionDays ?? ""} disabled={saving}
-                      onChange={(e) => void savePlaneRetention(PLANE_WORKTREE_RETENTION_DAYS.find((d) => String(d) === e.target.value) ?? null)}>
-                      <option value="">关闭自动回收</option>
-                      {PLANE_WORKTREE_RETENTION_DAYS.map((days) => <option key={days} value={days}>{days} 天后</option>)}
-                    </select>
-                  </SettingField>
+                    <SettingField label="删除无改动的工作树" htmlFor="worktree-clean-unchanged"
+                      hint="移除相较于默认分支没有新增提交的工作树。">
+                      <SettingSwitch id="worktree-clean-unchanged" checked={draft.cleanup.deleteUnchanged} disabled={saving}
+                        onChange={(checked) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, deleteUnchanged: checked } })} />
+                    </SettingField>
+
+                    <SettingField label="保留有本地改动的工作树" htmlFor="worktree-keep-dirty"
+                      hint={DIRTY_HINTS[draft.cleanup.keepDirty]}>
+                      <select id="worktree-keep-dirty" className="field" value={draft.cleanup.keepDirty} disabled={saving}
+                        onChange={(e) => void save({ ...cloneSettings(draft), cleanup: { ...draft.cleanup, keepDirty: e.target.value as WorktreeDirtyPolicy } })}>
+                        {(Object.keys(DIRTY_LABELS) as WorktreeDirtyPolicy[]).map((policy) => (
+                          <option key={policy} value={policy}>{DIRTY_LABELS[policy]}</option>
+                        ))}
+                      </select>
+                    </SettingField>
+
+                    {retentionDays !== undefined && (
+                      <SettingField label="猩球工单执行树回收" htmlFor="worktree-plane-retention"
+                        hint="仅适用于已接入本地分支、专题已归档的 猩球工单执行树。工作树被占用或有本地改动时保留目录。">
+                        <select id="worktree-plane-retention" className="field" value={retentionDays ?? ""} disabled={saving}
+                          onChange={(e) => void savePlaneRetention(PLANE_WORKTREE_RETENTION_DAYS.find((d) => String(d) === e.target.value) ?? null)}>
+                          <option value="">关闭自动回收</option>
+                          {PLANE_WORKTREE_RETENTION_DAYS.map((days) => <option key={days} value={days}>{days} 天后</option>)}
+                        </select>
+                      </SettingField>
+                    )}
+                  </>
                 )}
+
+                <div className="worktree-cleanup-footer">
+                  <button type="button" className="btn-ghost small worktree-action-btn" disabled={saving || cleaning} onClick={() => void runCleanupNow()}>
+                    <Play size={12} aria-hidden="true" />
+                    {cleaning ? "正在清理…" : "立即清理一次"}
+                  </button>
+                  <span className="worktree-muted">自动清理会跳过正在使用的工作树，并保留 Git 分支与会话历史。</span>
+                </div>
               </>
             )}
-
-            <div className="worktree-cleanup-footer">
-              <button type="button" className="btn-ghost small" disabled={saving || cleaning} onClick={() => void runCleanupNow()}>
-                {cleaning ? "正在清理…" : "立即清理一次"}
-              </button>
-              <span className="worktree-muted">自动清理会跳过正在使用的工作树，并保留 Git 分支与会话历史。</span>
-            </div>
-          </>
-        )}
-      </SettingCard>
+          </SettingCard>
+        </div>
+      </div>
     </div>
   );
 }

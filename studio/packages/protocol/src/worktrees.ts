@@ -111,21 +111,32 @@ export interface WorktreeCleanupResult {
   errors: Array<{ id: Id; name: string; error: string }>;
 }
 
+export interface StudioWorktreeBot {
+  id: Id;
+  name: string;
+  avatar?: string | null;
+}
+
 export interface StudioWorktreeEntry {
   id: Id;
   kind: StudioWorktreeKind;
   name: string;
   workspaceId: Id;
   workspace: string;
+  repoPath?: string;
+  remoteUrl?: string | null;
+  defaultBranch?: string | null;
   owner: string;
   taskId?: Id;
   sessionId?: Id;
+  bot?: StudioWorktreeBot | null;
   path: string;
   branch: string | null;
   head: string;
   state: StudioWorktreeState;
   reason: string;
   occupants: { name: string; status: string }[];
+  createdAt?: Timestamp | null;
   releasedAt: Timestamp | null;
   reclaimAt: Timestamp | null;
   removal?: StudioWorktreeRemoval;
