@@ -93,6 +93,16 @@ button.file-chip:hover { border-color: var(--border-strong); }
 /* ---- @ list: groups ------------------------------------------------------------------------------------------- */
 
 .mention-list { max-height: 360px; overflow-y: auto; min-width: 320px; }
+.capability-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 14px 0; max-height: 110px; overflow: auto; color: var(--text-faint); font-size: var(--fs-sm); }
+.capability-chip { max-width: 100%; padding: 0 3px 0 7px; border-radius: var(--r-s); background: var(--tint); color: var(--primary); }
+.capability-chip > span:not(.bot-avatar) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.capability-chip > button { flex: none; }
+.capability-add { display: grid; place-items: center; position: relative; width: 24px; height: 24px; border: 1px dashed var(--divider); border-radius: var(--r-s); }
+.capability-add:focus-within, .capability-add:hover { color: var(--primary); border-color: currentColor; }
+.capability-add select { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.suggest .bot-mention-actions { display: flex; align-items: center; }
+.suggest .bot-mention-actions > button:first-child { min-width: 0; flex: 1; }
+.suggest .bot-mention-actions > button:last-child { width: auto; flex: none; font-size: var(--fs-sm); color: var(--primary); }
 .mention-list .suggest-h:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--divider); padding-top: 8px; }
 .mention-list button[data-kind="file"] .suggest-name, .mention-list button[data-kind="mark"] .suggest-name { font-family: var(--font-code); font-size: 12px; }
 /* 2026-10-29: on the new-task page a task's sessions are listed under it. */

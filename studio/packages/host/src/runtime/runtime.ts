@@ -7,7 +7,7 @@ import { taskExecutionNetworkAccess, taskExecutionPermission } from "../store/ta
 import { unreadDelivery, withDelivery } from "./items.js";
 import { profileGone } from "./profiles.js";
 import { consumeMessagePurpose, currentMessagePurpose, isBotConversationInput, joinsPurpose, keepsAcceptance, queueMessagePurpose, startTurnPurpose } from "./message-purpose.js";
-import { assertBotTaskEnabled, botSessionPrompt, botSessionPromptKey, taskExecutor } from "../features/bots/data.js";
+import { assertBotTaskEnabled, botSessionPrompt, botSessionPromptKey, taskExecutor, TASK_CAPABILITY_GUIDANCE } from "../features/bots/data.js";
 import { SESSION_WORKTREE_SWITCH_PREFIX } from "../store/kv-keys.js";
 import type { SessionGoalState, SessionGoalUpdate, ContextBreakdown } from "@amo-studio/protocol";
 
@@ -22,7 +22,7 @@ export const BOT_TURN_CONTEXT_END = "[/AMO_BOT_CONTEXT]";
 function formatBotContext(parts: readonly string[]): string {
   return [
     BOT_TURN_CONTEXT_START,
-    "这是 AMO Studio 为当前会话提供的机器人资料。身份、职责、长期记忆和已分配技能以此为准。长期记忆用于参考，工具调用以当前会话权限为准。",
+    ...(parts[0] === TASK_CAPABILITY_GUIDANCE ? [] : ["这是 AMO Studio 为当前会话提供的机器人资料。身份、职责、长期记忆和已分配技能以此为准。长期记忆用于参考，工具调用以当前会话权限为准。"]),
     ...parts,
     BOT_TURN_CONTEXT_END,
   ].join("\n\n");

@@ -7,7 +7,7 @@ import { enqueueItem } from "./topic-memory.js";
 import { DocumentStore } from "./documents.js";
 import { ATTACHMENT_ID, str, strOrNull, toItem, toSession, toTask, toTopic, toWorkspace, type Row } from "./rows.js";
 import { MIGRATIONS } from "./migrations.js";
-import { kvPrefixes, MCP_SESSION_PREFIX, MCP_TOKEN_PREFIX, MESSAGE_PURPOSE_PREFIX, TASK_COMPLETION_ARCHIVE_PREFIX, TASK_EXECUTOR_PREFIX } from "./kv-keys.js";
+import { kvPrefixes, MCP_SESSION_PREFIX, MCP_TOKEN_PREFIX, MESSAGE_PURPOSE_PREFIX, TASK_CAPABILITIES_PREFIX, TASK_PARTICIPATION_PREFIX, TASK_COMPLETION_ARCHIVE_PREFIX, TASK_EXECUTOR_PREFIX } from "./kv-keys.js";
 import { setTaskExecutionNetworkAccess } from "./task-execution-permission.js";
 import { HOLDER_SWITCH_PREFIX } from "./holder-switch.js";
 import { ROUTE_DECLINE_KEY } from "./task-dispatch-route.js";
@@ -27,9 +27,13 @@ const TASK_SELECT = `SELECT t.*, b.id AS bot_id, CASE WHEN json_valid(executor.v
   CASE WHEN json_valid(lead_term.snapshot) THEN json_extract(lead_term.snapshot, '$.profileId') END AS lead_term_profile_id,
   CASE WHEN json_valid(lead_term.source) THEN json_extract(lead_term.source, '$.kind') END AS lead_term_source,
   CASE WHEN json_valid(holder_switch.value) THEN json_extract(holder_switch.value, '$.pending') END AS holder_switch_pending,
+  participation.value AS bot_participation,
+  capabilities.value AS capability_bots,
   route_decline.value AS route_decline_reason,
   completion_archive.value = t.archived_at AS completion_archived
   FROM tasks t LEFT JOIN studio_bots b ON b.task_id = t.id
+  LEFT JOIN kv participation ON participation.key = '${TASK_PARTICIPATION_PREFIX}' || t.id
+  LEFT JOIN kv capabilities ON capabilities.key = '${TASK_CAPABILITIES_PREFIX}' || t.id
   LEFT JOIN kv executor ON executor.key = '${TASK_EXECUTOR_PREFIX}' || t.id
   LEFT JOIN studio_bot_lead_terms lead_term ON lead_term.task_id = t.id AND lead_term.ended_at IS NULL
   LEFT JOIN kv holder_switch ON holder_switch.key = '${HOLDER_SWITCH_PREFIX}' || t.id

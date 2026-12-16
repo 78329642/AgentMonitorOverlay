@@ -428,6 +428,9 @@ it("rejects a person assigning an execution card to its own direct or indirect l
     });
     expect(response.status).toBe(400);
     expect(response.data.error.message).toContain("不能再持有");
+    await expect(host.tasks.createTask({ title: "不能自验", workspaceId: workspace.id, topicId: root.topicId, managerTaskId, capabilityBotIds: [bot.id] })).rejects.toThrow("不能再持有");
+    const child = await host.tasks.createTask({ title: "普通下级", workspaceId: workspace.id, topicId: root.topicId, managerTaskId });
+    expect(() => host.tasks.changeCapability(child.task.id, { add: bot.id })).toThrow("不能再持有");
   }
   expect(store.listTasks().some((task) => task.title === "不能自验")).toBe(false);
 });

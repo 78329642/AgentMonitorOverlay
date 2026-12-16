@@ -194,6 +194,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
       defer: (sessionId, text, images, options) => this.sessions.deferMessage(sessionId, text, images, options),
     });
     router.on("message-delivered", (sessionId, text) => this.sharedContext.markDelivered(sessionId, text));
+    router.on("message-delivered", sessionId => this.bots.recordParticipation(sessionId));
     router.on("event", (e) => this.emit("event", e));
     router.on("log", (line) => this.log(line));
     this.config.watchClaudeAccounts();

@@ -437,8 +437,9 @@ test("task sidebar 机器人 tab shows persistent holder Bot, reverse held tasks
   await page.getByTestId("task-card").filter({ hasText: plainCard.title }).click();
   if (await expand.isVisible()) await expand.click();
   await page.getByTestId("sidebar-lead").click();
-  await expect(panel).toContainText("暂未指派持卡机器人");
+  await expect(panel).toContainText("暂无参与机器人");
   await capture(studio, info, "task-bot-sidebar-unassigned");
   await panel.getByRole("button", { name: new RegExp(uiBot.name) }).click();
-  await expect(panel).toContainText("持续持卡 · 执行者", { timeout: 15_000 });
+  await expect(panel.getByTestId("task-participant")).toContainText(uiBot.name);
+  await expect(panel).toContainText("待参与");
 });

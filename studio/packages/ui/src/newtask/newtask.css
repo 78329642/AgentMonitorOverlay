@@ -148,9 +148,6 @@
 }
 .draft-composer .draft-worktree-btn.active > svg { flex: none; }
 .draft-worktree-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.draft-executor { max-width: 100%; padding: 0 4px 0 7px; border-radius: var(--r-s); background: var(--tint); color: var(--primary); font-size: var(--fs-sm); }
-.draft-executor > span:not(.bot-avatar) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.draft-executor > button { flex: none; }
 .cbar.presets { padding-top: 6px; padding-bottom: 8px; }
 .draft-actions { flex-wrap: nowrap; }
 .draft-actions > button { flex: none; }

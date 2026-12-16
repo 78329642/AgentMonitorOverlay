@@ -63,6 +63,7 @@ import { AnnotationRefChips, ComposerStats, composerPlaceholder } from "./Thread
 import { BotConversation, useBotRequests, withBotReplies } from "../bots/BotRequests.js";
 import type { LeadDirectory } from "../bots/LeadAppointment.js";
 import { TranscriptBots } from "../bots/BotAvatar.js";
+import { capabilityChoices } from "../bots/CapabilityChips.js";
 import { BotChatEmpty } from "../bots/BotWorkspaceChat.js";
 import { LocalBotTicket, ticketDraftText, type LocalBotTicketSeed } from "../bots/LocalBotTicket.js";
 import { ContextMenu } from "../lib/ContextMenu.js";
@@ -95,6 +96,7 @@ interface ThreadProps {
   localTicketBot?: StudioBot;
   bots: readonly StudioBot[];
   botsEnabled: boolean;
+  onShowParticipants?(): void;
   botBlock?: string;
   emptyBot?: StudioBot;
   botChat?: boolean;
@@ -154,7 +156,7 @@ interface ThreadProps {
 
 
 /** Conversation of one session plus its composer. */
-export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = false, reviewCapsule, composerNotice, presets, session, firstMessage, profile, profiles = [], subsessionNotes = [], tasks = [], sessions = [], projects, items, annotations, annotationRefs, model, busy, onApprove, onJump, onSend, onInterrupt, onDelivery, onSaveAnnotation, onEditAnnotation, onDeleteAnnotation, onBookmark, initialScroll, atPassage = false, onError, decisions = [], remote, leadDirectory, leadReadOnly, lockPermission, messageAction, turnAction, localTicketBot }: ThreadProps) {
+export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, emptyBot, botChat = false, reviewCapsule, composerNotice, presets, session, firstMessage, profile, profiles = [], subsessionNotes = [], tasks = [], sessions = [], projects, items, annotations, annotationRefs, model, busy, onApprove, onJump, onSend, onInterrupt, onDelivery, onSaveAnnotation, onEditAnnotation, onDeleteAnnotation, onBookmark, initialScroll, atPassage = false, onError, decisions = [], remote, leadDirectory, leadReadOnly, lockPermission, messageAction, turnAction, localTicketBot }: ThreadProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
@@ -302,6 +304,25 @@ export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = 
   };
   const botSend = useRef<{ key: string; id: string } | undefined>(undefined);
   const [sendingBot, setSendingBot] = useState(false);
+  const [changingCapability, setChangingCapability] = useState(false);
+  const task = tasks.find(t => t.id === session?.taskId);
+  const capabilityTask = task && !task.archivedAt && !task.remote && !task.botId && !task.holderSwitch &&
+    !remote && !leadReadOnly && session?.kind === "main" && session.writer === "workbench" ? task : undefined;
+  const eligible = capabilityChoices(availableBots, projects?.find(p => p.id === session?.workspaceId));
+  async function addParticipant(add: string) {
+    if (!capabilityTask || changingCapability) return;
+    setChangingCapability(true);
+    try {
+      if (capabilityTask.holderBot?.id !== add && !capabilityTask.capabilityBots?.some(ref => ref.id === add)) {
+        await call(link, "PATCH /api/tasks/:id/capabilities", { id: capabilityTask.id }, { add });
+      }
+      onShowParticipants?.();
+    } catch (error) {
+      onError?.(error instanceof Error ? error.message : "更新机器人能力失败。");
+    } finally {
+      setChangingCapability(false);
+    }
+  }
   const canDelegateBot = session?.kind === "main" && !bots.some((bot) => bot.taskId && bot.taskId === session.taskId);
   const mentions = useComposerMentions({
     picks: { value: picks, set: setPicks },
@@ -310,6 +331,14 @@ export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = 
     setText: setDraft,
     tasks,
     bots: availableBots,
+    capabilityHint: capabilityTask ? id => !eligible.some(b => b.id === id) ? "当前项目不可引用" :
+      capabilityTask.holderBot?.id === id || capabilityTask.capabilityBots?.some(ref => ref.id === id) ? "已加入" : undefined : undefined,
+    onChooseBot: capabilityTask ? (bot, text) => {
+      if (changingCapability) return;
+      if (!eligible.some(b => b.id === bot.id)) return onError?.("当前项目不可引用该机器人的能力。");
+      setDraft(text);
+      void addParticipant(bot.id);
+    } : undefined,
     sessions,
     current: session,
     onFile: (path) => attach.addFiles([path]),
@@ -557,7 +586,7 @@ export function Thread({ link, bots, botsEnabled, botBlock, emptyBot, botChat = 
   // Images must finish uploading (or be removed when they failed) before the message can go.
   const attachHold = attach.uploading ? "图片上传中…" : attach.failed ? "有图片上传失败，移除后再发送" : "";
   const referring = !isRevising && (annotationRefs?.list.length ?? 0) > 0;
-  const canSend = !readOnly && !blocked && !attachHold && !(goalMode && (goal?.draft.busy || !!goalUnavailable || !goal?.state)) && (!!draft.trim() || (!attach.empty && !isRevising) || referring);
+  const canSend = !changingCapability && !readOnly && !blocked && !attachHold && !(goalMode && (goal?.draft.busy || !!goalUnavailable || !goal?.state)) && (!!draft.trim() || (!attach.empty && !isRevising) || referring);
   const canOpenTicket = !!localTicketBot && !!leadDirectory && !readOnly && !blocked;
   function openTicket(seed: LocalBotTicketSeed = {}, clearDraft?: string) {
     if (canOpenTicket) setTicket({ ...seed, sessionId, clearDraft });

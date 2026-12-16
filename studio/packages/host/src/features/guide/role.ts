@@ -71,6 +71,7 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
     lines.push(`- 直属主控：${manager ? `${taskName(manager)}（${manager.id}）` : "未分配；同专题和画布位置不代表归属"}`);
     // Bot 持卡 step 5b (2026-12-11): a held card's delivery may carry what the Bot learned; see plans/bot-card-holder.md.
     const holder = service.botLeads.cardHolder(f.task.id);
+    if (f.task.capabilityBots?.length) lines.push(`- 参与机器人：${f.task.capabilityBots.map(b => b.name).join("、")}。当前参与名单以本轮提供的资料为准，不改变主控、权限或模型。正式交付用 task_submit_result 附上验证证据，实际参与者共享本版成绩与工程经验。`);
     if (holder) lines.push(`- 持卡人：${holder.name}（Bot）。提交交付时可在 task_submit_result 的 lessons 里附上这次学到的：project 写只适用于这个工程的（路径、命令、约定、坑），验收后记进你在这个工程的笔记；general 写跨工程都成立的，等人确认后才进记忆。没有就不填，交付里已写的不必重复。`);
     const root = managementRoot(service.store.listTasks(), f.task.id);
     if (!root && isPlaneBotWorker(service.store, f.task.id)) lines.push("- 工单执行任务：完成后调用 task_submit_result 提交摘要和验证证据，等待用户在 Studio 验收。验收通过后由 Studio 提交原单验收。");

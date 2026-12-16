@@ -2,12 +2,12 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { readWorkflowPrefs, recommendedWorktreePermission } from "../lib/workflowPrefs.js";
 import { showToast } from "../lib/toast.js";
 import { BackButton } from "../shell/BackButton.js";
-import { defaultBotPermission, supportsReadOnlyBotRuntime, type ModelProfile, type Point, type Session, type Task, type Topic, type Workspace } from "@amo-studio/protocol";
-import { BotAvatar } from "../bots/BotAvatar.js";
-import { botProfiles, useBots } from "../bots/roster.js";
+import { type ModelProfile, type Point, type Session, type Task, type Topic, type Workspace } from "@amo-studio/protocol";
+import { CapabilityChips, capabilityChoices } from "../bots/CapabilityChips.js";
+import { useBots } from "../bots/roster.js";
 import type { Scope } from "../board/Board.js";
 import { call, HostApiError, type HostLink } from "../host/client.js";
-import { activeModel, effortLabel, sameOptions, useChoicesFor, useProfileChoices } from "../lib/choices.js";
+import { activeModel, sameOptions, useChoicesFor, useProfileChoices } from "../lib/choices.js";
 import { isHiddenPick, samePick } from "../lib/recents.js";
 import { pickable, pickFolder, shortModel } from "../lib/profiles.js";
 import { StartingCover } from "../lib/StartingCover.js";
@@ -105,7 +105,10 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   const presets = settings?.presets ?? [];
   const botsEnabled = !dialog && settings?.botsEnabled !== false;
   const bots = useBots(link, botsEnabled);
-  const executor = draft.executor;
+  const capabilities = draft.capabilityBots ?? [];
+  const hasCapabilities = capabilities.length > 0;
+  const eligible = capabilityChoices(bots, projects.find(p => p.id === draft.projectId));
+  const remaining = eligible.filter(bot => !capabilities.some(ref => ref.id === bot.id));
   const topic = rows.topic;
   const localLead = !dialog && !!topic && !!draft.localLead;
   const routingConfig = settings?.routingConfig;
@@ -114,28 +117,21 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   const defaultRoutingGroup = routingGroups.find((group) => group.id === routingConfig?.defaultGroupId);
   const defaultRoutingLabel = defaultRoutingGroup ? `默认（${defaultRoutingGroup.name}）` : "不指定";
   const routingLabel = routingGroup?.name ?? defaultRoutingLabel;
-  const eligibleProfiles = botProfiles(profiles);
-  const executorBots = bots.filter((bot) => bot.enabled && eligibleProfiles.some((p) => p.id === bot.profileId));
-  const executorBot = executorBots.find((bot) => bot.id === executor?.id);
-  const profileId = executor ? executorBot?.profileId ?? "" : draft.pick.profileId;
-  const selectedModel = executor ? executorBot?.model ?? null : draft.pick.model;
+  const profileId = draft.pick.profileId;
+  const selectedModel = draft.pick.model;
   const { choices } = useProfileChoices(link, profileId);
   const model = choices ? activeModel(choices, selectedModel ? { model: selectedModel } : {}) : undefined;
   const profile = profiles.find((p) => p.id === profileId);
   const runtime = profile?.runtime;
-  const defaultPermission = defaultBotPermission(runtime ?? "");
-  const botPermission = executorBot?.permission ?? defaultPermission;
-  const botPermissionLabel = choices?.permissions.find((p) => p.id === botPermission)?.label ?? (supportsReadOnlyBotRuntime(runtime ?? "") && botPermission === defaultPermission ? "只读" : botPermission);
-  const botEffort = executorBot?.effort ?? model?.defaultEffort;
   const permission = draft.options.permission ?? choices?.defaultPermission;
-  const ultra = useUltraGuard(runtime === "codex" && !localLead && !executor ? draft.pick.profileId + "/" + model?.id : null,
+  const ultra = useUltraGuard(runtime === "codex" && !localLead ? draft.pick.profileId + "/" + model?.id : null,
     draft.options.effort ?? model?.defaultEffort, permission, model?.defaultEffort,
     effort => update({ options: withEffort(draft.options, effort) }), id => update({ options: { ...draft.options, permission: id } }));
   const fastProps = { fast: model?.fast, value: draft.options.fast ?? choices?.defaultFast, onChange: (fast: boolean) => update({ options: { ...draft.options, fast } }), disabled: busy };
   // 接续已有会话 (2026-11-05): the outside session picked; not kept in the draft (it may be taken on elsewhere meanwhile).
   const [resume, setResume] = useState<OutsideSession | null>(null);
   const [pickingResume, setPickingResume] = useState(false);
-  const goalDisabled = busy || !!resume || !!executor || !supportsGoal(runtime);
+  const goalDisabled = busy || !!resume || hasCapabilities || !supportsGoal(runtime);
   const toggleGoal = () => {
     update({ goal: draft.goal ? undefined : { tokenBudget: "", roundBudget: "" } });
     setError("");
@@ -154,7 +150,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   const worktreeActive = !!worktree || leadWorktreeOn;
   const autoRelaxedPerm = useRef<string | null>(null);
   useEffect(() => {
-    if (executor || localLead || !choices) return;
+    if (localLead || !choices) return;
     const enabled = readWorkflowPrefs().worktreeAutoPermission;
     if (worktree && enabled) {
       if (!draft.options.permission) {
@@ -173,8 +169,8 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     }
     // Only react when worktree isolation toggles or choices load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [!!worktree, choices?.defaultPermission, executor, localLead]);
-  const localLeadUnavailable = executor ? "移除执行机器人后可新建主控任务。" : resume ? "取消接续后可新建主控任务。" : worktree ? "取消新建工作树后可新建主控任务。" : !supportsLocalLead(runtime) ? LOCAL_LEAD_MODEL_REQUIRED : "";
+  }, [!!worktree, choices?.defaultPermission, localLead]);
+  const localLeadUnavailable = resume ? "取消接续后可新建主控任务。" : worktree ? "取消新建工作树后可新建主控任务。" : !supportsLocalLead(runtime) ? LOCAL_LEAD_MODEL_REQUIRED : "";
 
   useEffect(() => {
     if (worktreeWorkspace !== worktreeSelection?.workspaceId) setWorktreeSelection(undefined);
@@ -185,7 +181,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   // A fresh draft starts where the page was opened from (in a topic, with its one preferred project); a draft with text
   // keeps its own choices.
   useEffect(() => {
-    if (!dialog && !executor && !draft.text.trim()) {
+    if (!dialog && !hasCapabilities && !draft.text.trim()) {
       const projectId = scope.kind === "workspace" ? scope.id : null;
       update({ projectId, ...rows.topicPatch(scope.kind === "topic" ? scope.id : null, projectId) });
     }
@@ -196,8 +192,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
 
   // 找文件 from the @ list: the picked project's files.
   const [finding, setFinding] = useState<{ query: string } | null>(null);
-  const canChooseExecutor = botsEnabled && !resume && !draft.goal && !localLead;
-  const canMentionExecutor = canChooseExecutor && executorBots.length > 0;
+  const canMentionCapability = botsEnabled && !resume && !draft.goal && remaining.length > 0;
 
   // @ refers to a project, a task or one of its sessions, or (once a project is picked) a file, as in a session's
   // composer (2026-10-29); it never sets the task's own project or topic.
@@ -206,12 +201,11 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     text: draft.text,
     setText: (text) => update({ text }),
     tasks,
-    bots: canChooseExecutor ? executorBots : undefined,
-    onChooseBot: (bot, text, caret) => {
-      update({ executor: { id: bot.id, name: bot.name }, localLead: undefined, text });
+    bots: canMentionCapability ? remaining : undefined,
+    onChooseBot: (bot, text) => {
+      update({ capabilityBots: [...capabilities, { id: bot.id, name: bot.name }], text });
       setDrawer(false);
       setError("");
-      requestAnimationFrame(() => input.current?.setSelectionRange(caret, caret));
     },
     sessions,
     current: null,
@@ -293,8 +287,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
 
   async function submitTask(draft: TaskDraft, file: boolean) {
     if (localLead && localLeadUnavailable) return setError(localLeadUnavailable);
-    if (executor && (!executorBot || !canChooseExecutor)) return setError("当前选择的执行机器人不可用，请移除后重新选择。");
-    if (executor && file) return setError("选择执行机器人后请直接开始，移除机器人后可放进待办。");
+    if (capabilities.some(ref => !eligible.some(bot => bot.id === ref.id))) return setError("有参与机器人在当前项目不可用，请移除后再开始。");
     if (draft.goal && file) return setError("Goal 需要直接开始，不能放进待办；关闭 Goal 后可以存为待办。");
     if (worktree && file) return setError("新建工作树需要直接开始。取消新建工作树后可以放进待办。");
     if (switchesLeadBranch && file) return setError("在项目原目录切换分支需要直接开始任务。");
@@ -307,7 +300,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     if (attach.uploading) return setError("图片还在上传，稍等一下。");
     if (attach.failed) return setError("有图片上传失败，请移除或重新添加后再试。");
     setBusy(true);
-    if (!file) setStarting(resume ? "正在接续会话…" : `正在启动 ${executorBot?.name ?? shortModel(profile)}…`);
+    if (!file) setStarting(resume ? "正在接续会话…" : `正在启动 ${shortModel(profile)}…`);
     setError("");
     try {
       const { text, ids: images } = resourceMessage(draftText(draft), attach.images);
@@ -321,7 +314,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
       // 草稿会跨页面复用，点击位置只属于本次打开的专题。
       const center = scope.kind === "topic" && scope.id === draft.topicId ? canvasCenter : undefined;
       const at = Date.now();
-      const created = await submitDraft(link, { ...rest, title, text, localLead, canvasCenter: center, ...(executorBot ? { pick: { profileId, model: null }, options: {} } : {}) }, file, images, resume?.id, setups, runtime, worktree, dialog?.create);
+      const created = await submitDraft(link, { ...rest, title, text, localLead, canvasCenter: center }, file, images, resume?.id, setups, runtime, worktree, dialog?.create);
       if (created.session) rememberInput(created.session.id, draft.text, new Map(Object.entries(draft.refs ?? {})), { at, sent: text });
       setResume(null);
       attach.reset();
@@ -379,7 +372,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Not in 「在别的设备上」: its models are the other computer's.
-      if (!e.altKey || e.ctrlKey || draft.executor || ultra.dialog) return;
+      if (!e.altKey || e.ctrlKey || ultra.dialog) return;
       if (/^[1-6]$/.test(e.key)) {
         const t = tilePicks(profiles, draft.pick)[Number(e.key) - 1];
         if (t) {
@@ -439,7 +432,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               <h1 className="draft-ask">要推进什么？</h1>
               <div className="draft-head-actions">
                 {subscription && (
-                  <button type="button" className="btn-ghost small draft-resume-btn" disabled={!!executor} onClick={() => setPickingResume(true)} title={executor ? "移除执行机器人后可接续已有会话" : "把终端或 Claude 桌面版里开的 Claude 会话接过来，在这里接着做"} data-testid="draft-resume-open">
+                  <button type="button" className="btn-ghost small draft-resume-btn" disabled={hasCapabilities} onClick={() => setPickingResume(true)} title={hasCapabilities ? "移除参与机器人后可接续已有会话" : "把终端或 Claude 桌面版里开的 Claude 会话接过来，在这里接着做"} data-testid="draft-resume-open">
                     <IconRotateCcw />
                     <span>接续已有会话…</span>
                   </button>
@@ -606,6 +599,15 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               attach.onDrop(e);
             }}
           >
+            <CapabilityChips refs={capabilities} bots={eligible} disabled={busy} onRemove={id => {
+              update({ capabilityBots: capabilities.filter(ref => ref.id !== id) });
+              setError("");
+              input.current?.focus();
+            }} onAdd={id => {
+              const bot = remaining.find(b => b.id === id);
+              if (bot) update({ capabilityBots: [...capabilities, { id, name: bot.name }] });
+              input.current?.focus();
+            }} />
             {draft.goal && <div className="draft-goal" data-testid="draft-goal-options">
               <GoalTag disabled={busy} onCancel={toggleGoal} />
               {(runtime === "codex" || runtime === "dsh") && <label>
@@ -622,7 +624,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               value={draft.text}
               rows={3}
               aria-label="第一句话"
-              placeholder={draft.goal ? "描述要完成的目标，含引用最多 4000 字。开始后会持续执行。" : resume ? "接过来后先说的话，可以不写。打 @ 引用项目、任务或文件。" : `比如：导入器遇到网络错误直接崩，给 fetch 加上失败重试，最多 3 次。打 @ ${canMentionExecutor ? "选择执行机器人，或" : ""}引用项目、任务或文件。`}
+              placeholder={draft.goal ? "描述要完成的目标，含引用最多 4000 字。开始后会持续执行。" : resume ? "接过来后先说的话，可以不写。打 @ 引用项目、任务或文件。" : `比如：导入器遇到网络错误直接崩，给 fetch 加上失败重试，最多 3 次。打 @ ${canMentionCapability ? "添加多个参与机器人，或" : ""}引用项目、任务或文件。`}
               onChange={(text) => {
                 update({ text });
               }}
@@ -643,7 +645,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
             />
             <MentionList mentions={mentions} />
             <SlashMenu slash={slash} inline />
-            {!executor && drawer && <div className="draft-model-picker" id={modelPickerId} onKeyDown={e => {
+            {drawer && <div className="draft-model-picker" id={modelPickerId} onKeyDown={e => {
               if (e.key === "Escape") { setDrawer(false); modelButton.current?.focus(); }
             }}>
               <ModelDrawer profiles={drawerProfiles} choices={drawerChoices} pick={draft.pick} onPick={(pick, isDefault) => {
@@ -656,10 +658,10 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
             <SandboxHint
               link={link}
               workspaceId={draft.projectId ?? workspaces.find((w) => w.builtin === "common")?.id}
-              active={!localLead && runtime === "dsh" && (executor ? botPermission : permission) === "workspace-write"}
-              onUseFull={executor ? undefined : () => update({ options: { ...draft.options, permission: DSH_FULL_ACCESS } })}
+              active={!localLead && runtime === "dsh" && permission === "workspace-write"}
+              onUseFull={() => update({ options: { ...draft.options, permission: DSH_FULL_ACCESS } })}
             />
-            {!executor && presets.length > 0 && (
+            {presets.length > 0 && (
               <div className="cbar presets" role="group" aria-label="常用预设">
                 <span className="pick-lab">预设</span>
                 {presets
@@ -679,7 +681,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
             <div className="cbar draft-foot">
               <div className="draft-foot-left draft-tools">
                 <ComposerAddMenu attach={attach} fileInputId="draft-attach-input" disabled={busy} goal={{
-                  detail: executor ? "移除执行机器人后可开启" : resume ? "接续后可在会话内开启" : draft.goal ? "已开启，点击关闭" : supportsGoal(runtime) ? "把第一句话作为持续目标" : "当前模型暂不支持",
+                  detail: hasCapabilities ? "移除参与机器人后可开启" : resume ? "接续后可在会话内开启" : draft.goal ? "已开启，点击关闭" : supportsGoal(runtime) ? "把第一句话作为持续目标" : "当前模型暂不支持",
                   action: goalDisabled ? undefined : () => {
                     toggleGoal();
                     setDrawer(false);
@@ -723,44 +725,29 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
                   <span>模板</span>
                 </button>
                 <span className="draft-foot-sep" aria-hidden="true" />
-                {executor ? <>
-                  <span className="bot-identity draft-executor" data-testid="draft-executor">
-                    <BotAvatar name={executorBot?.name ?? executor.name} avatar={executorBot?.avatar} size={20} />
-                    <span>{executorBot?.name ?? executor.name} 执行</span>
-                    <button type="button" className="btn-ghost small" aria-label="移除执行机器人" disabled={busy} data-testid="draft-executor-clear" onClick={() => {
-                      update({ executor: undefined });
-                      setError("");
-                      input.current?.focus();
-                    }}>×</button>
-                  </span>
-                  {executorBot ? <span className="composer-permission" data-risky={RISKY_PERMISSIONS.has(botPermission) || botPermission === DSH_FULL_ACCESS || undefined}>
-                    <IconShield />{[pickLabel(profile, model?.id ?? selectedModel, choices?.models).main, botEffort ? effortLabel(botEffort) : "", botPermissionLabel].filter(Boolean).join(" · ")}
-                  </span> : <span className="drawer-note">执行机器人不可用</span>}
-                </> : <>
-                  <button ref={modelButton} type="button" className="seg-btn composer-model-pick" aria-expanded={drawer} aria-controls={drawer ? modelPickerId : undefined} title="选择模型" data-testid="all-models" onClick={() => setDrawer(!drawer)}>
-                    <Mark profile={profile} small /><span>{pickLabel(profile, model?.id ?? draft.pick.model, choices?.models).main}</span><IconChevronDown />
-                  </button>
-                  {model?.fast && !model.efforts.length && <FastToggle {...fastProps} iconOnly />}
-                  {model && model.efforts.length > 0 && (
-                    <EffortPicker key={draft.pick.profileId + "/" + model.id} efforts={model.efforts} value={draft.options.effort ?? null} fallback={model.defaultEffort}
-                      fastControl={<FastToggle {...fastProps} iconOnly />}
-                      isGpt={runtime === "codex"} continuous={settings?.modelPrefs?.[profileId]?.continuousMode === true}
-                      modelLabel={pickLabel(profile, model.id, choices?.models).main} onChange={ultra.effort}
-                      onOpen={() => setDrawer(false)} onModel={() => setDrawer(true)} />
-                  )}
-                  {localLead ? <span className="drawer-note" data-testid="draft-lead-permission">主控只读项目，具体修改交给执行任务</span> : choices ? (
-                    <label className="composer-permission" data-risky={permission && (RISKY_PERMISSIONS.has(permission) || permission === DSH_FULL_ACCESS) || undefined}>
-                      <IconShield /><select aria-label="权限" value={permission ?? ""} onChange={e => ultra.permission(e.target.value)}>
-                        {choices.permissions.map(p => <option key={p.id} value={p.id} disabled={!!p.unavailable} title={p.unavailable ?? p.description}>{p.label}</option>)}
-                      </select>
-                    </label>
-                  ) : (
-                    <span className="drawer-note">正在读取这个模型的选项…</span>
-                  )}
-                </>}
+                <button ref={modelButton} type="button" className="seg-btn composer-model-pick" aria-expanded={drawer} aria-controls={drawer ? modelPickerId : undefined} title="选择模型" data-testid="all-models" onClick={() => setDrawer(!drawer)}>
+                  <Mark profile={profile} small /><span>{pickLabel(profile, model?.id ?? draft.pick.model, choices?.models).main}</span><IconChevronDown />
+                </button>
+                {model?.fast && !model.efforts.length && <FastToggle {...fastProps} iconOnly />}
+                {model && model.efforts.length > 0 && (
+                  <EffortPicker key={draft.pick.profileId + "/" + model.id} efforts={model.efforts} value={draft.options.effort ?? null} fallback={model.defaultEffort}
+                    fastControl={<FastToggle {...fastProps} iconOnly />}
+                    isGpt={runtime === "codex"} continuous={settings?.modelPrefs?.[profileId]?.continuousMode === true}
+                    modelLabel={pickLabel(profile, model.id, choices?.models).main} onChange={ultra.effort}
+                    onOpen={() => setDrawer(false)} onModel={() => setDrawer(true)} />
+                )}
+                {localLead ? <span className="drawer-note" data-testid="draft-lead-permission">主控只读项目，具体修改交给执行任务</span> : choices ? (
+                  <label className="composer-permission" data-risky={permission && (RISKY_PERMISSIONS.has(permission) || permission === DSH_FULL_ACCESS) || undefined}>
+                    <IconShield /><select aria-label="权限" value={permission ?? ""} onChange={e => ultra.permission(e.target.value)}>
+                      {choices.permissions.map(p => <option key={p.id} value={p.id} disabled={!!p.unavailable} title={p.unavailable ?? p.description}>{p.label}</option>)}
+                    </select>
+                  </label>
+                ) : (
+                  <span className="drawer-note">正在读取这个模型的选项…</span>
+                )}
               </div>
               <div className="draft-foot-right draft-actions">
-                <button type="button" className="btn-ghost" onClick={() => void submit(true)} disabled={busy || !!executor || !!resume || !!worktree || switchesLeadBranch || !!draft.goal || !draft.text.trim() || attach.uploading || attach.failed} title={executor ? "移除执行机器人后可放进待办" : resume ? "接续的会话不能放进待办" : worktree ? "新建工作树需要直接开始" : switchesLeadBranch ? "在项目原目录切换分支需要直接开始" : draft.goal ? "关闭 Goal 后可以放进待办" : attach.uploading ? "图片正在上传" : attach.failed ? "请移除或重新添加上传失败的图片" : "保存第一句话和附件，稍后再开会话"} data-testid="draft-file">
+                <button type="button" className="btn-ghost" onClick={() => void submit(true)} disabled={busy || !!resume || !!worktree || switchesLeadBranch || !!draft.goal || !draft.text.trim() || attach.uploading || attach.failed} title={resume ? "接续的会话不能放进待办" : worktree ? "新建工作树需要直接开始" : switchesLeadBranch ? "在项目原目录切换分支需要直接开始" : draft.goal ? "关闭 Goal 后可以放进待办" : attach.uploading ? "图片正在上传" : attach.failed ? "请移除或重新添加上传失败的图片" : "保存第一句话和附件，稍后再开会话"} data-testid="draft-file">
                   放进待办 {todoShortcut !== "off" && <kbd>{TODO_SHORTCUTS[todoShortcut]}</kbd>}
                 </button>
                 <button type="button" className="btn-primary" onClick={() => void submit(false)} disabled={busy || !profileId || (!resume && !draft.text.trim() && attach.empty)} data-testid="draft-start">
@@ -772,12 +759,10 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
 
           <div className="foot-hints">
             <span>
-              <kbd>@</kbd>{canMentionExecutor ? "选择执行机器人，引用项目、任务、文件" : "引用项目、任务、文件"}
+              <kbd>@</kbd>{canMentionCapability ? "添加机器人，引用项目、任务、文件" : "引用项目、任务、文件"}
             </span>
-            {!executor && <>
-              <span><kbd>Alt 1–4</kbd>换常用模型</span>
-              <span><kbd>Alt E</kbd>思考强度加一档</span>
-            </>}
+            <span><kbd>Alt 1–4</kbd>换常用模型</span>
+            <span><kbd>Alt E</kbd>思考强度加一档</span>
             <span className="foot-where" data-testid="scope-hint">
               <span className="draft-where-dot" aria-hidden="true" />
               {where}

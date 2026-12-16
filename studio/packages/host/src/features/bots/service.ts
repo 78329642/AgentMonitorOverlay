@@ -10,15 +10,19 @@ import { rememberDirectWorktree } from "../worktrees/registry.js";
 import { resolveProjectWorktreeSettings } from "../worktrees/settings.js";
 import { planeBotWorkerSession } from "../../store/plane-bot.js";
 import { BotLeadStore, botRequestSourceKey, botWorkerOperationId, leadFingerprint } from "../../store/bot-leads.js";
-import { assertBotsEnabled, botsEnabled, botInstructions, botPermission, isBotTask, taskExecutor, withProjectNote } from "./data.js";
+import { assertBotsEnabled, botsEnabled, botInstructions, botPermission, isBotTask, taskExecutor, withProjectNote, TASK_CAPABILITY_GUIDANCE } from "./data.js";
+import { newId } from "../../store/store.js";
+import { TASK_PARTICIPATION_PREFIX } from "../../store/kv-keys.js";
+import { currentMessagePurpose, keepsAcceptance } from "../../runtime/message-purpose.js";
+import { liveBotExists } from "../../store/workspace-bots.js";
 import { botMascotId, supportsBotMemory, supportsBotRuntime, supportsReadOnlyBotRuntime } from "@amo-studio/protocol";
 import { botSkillPrompt, botSkillRefs, configuredBotSkills, readBotSkills, saveSharedBotSkills, sharedBotSkills } from "./skills.js";
-import { BOT_MEMORY_SUMMARY, BOT_PROJECT_NOTE_MAX, ensureBotFiles, listBotNotes, listProjectNotes, readBotFiles, readBotNote, readProjectNote, removeBotFiles, updateBotFiles, writeBotNote, writeProjectNote } from "./files.js";
+import { BOT_MEMORY_SUMMARY, BOT_PROJECT_NOTE_MAX, ensureBotFiles, listBotNotes, listProjectNotes, projectNoteText, readBotFiles, readBotNote, readBotPurpose, readProjectNote, removeBotFiles, updateBotFiles, writeBotNote, writeProjectNote } from "./files.js";
 import { clearBotMemorySources, organizeBotMemory } from "./memory.js";
 import { BotSuggestions, clue, patrolClues } from "./suggestions.js";
 import { BotItems } from "./items.js";
 import { appendLines, BotLessons, lessonKey, lessonLines, localDay, noteKeys } from "./lessons.js";
-import { BotDeliveryStats, deliveryTotals } from "./stats.js";
+import { BotDeliveryStats, deliveryMembers, deliveryTotals } from "./stats.js";
 import { BotTopicProposals } from "./proposals.js";
 import type { BotDeliveryStat, BotLeadTerm, BotProjectNote, BotSkillRef, Workspace } from "@amo-studio/protocol";
 
@@ -106,6 +110,8 @@ function boundedSet<V>(map: Map<string, V>, key: string, value: V): void {
 }
 
 export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
+  private readonly capabilityWarnings = new Map<Id, string>();
+  private readonly pendingMembers = new Map<Id, NonNullable<Task["capabilityBots"]>>();
   private readonly turnSkills = new Map<string, { expires: number; result: Promise<ReturnType<typeof botSkillPrompt>> }>();
   /** The last resolution per chat context whose skill listing did not fail; used when a later listing fails. */
   private readonly settledSkills = new Map<string, ReturnType<typeof botSkillPrompt>>();
@@ -324,9 +330,15 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
    * acceptance order. A note that is full or was changed while writing keeps the lesson in 待确认经验 with the reason.
    */
   acceptedLessons(task: Task, result: TaskResult): void {
-    const botId = result.submittedByBotId ?? result.submittedByLead?.botId;
+    for (const id of deliveryMembers(result)) {
+      try { this.acceptMemberLessons(id, task, result); }
+      catch (error) { this.log(`delivery lessons ${result.id} for ${id}: ${String(error)}`); }
+    }
+  }
+
+  private acceptMemberLessons(botId: Id, task: Task, result: TaskResult): void {
     const lessons = result.lessons;
-    if (!botId || !lessons || !this.findBot(botId)) return;
+    if (!lessons || !liveBotExists(this.store, botId)) return;
     const source = { taskId: task.id, taskTitle: task.title, resultId: result.id };
     if (lessons.project) {
       let reason: string | undefined;
@@ -334,7 +346,9 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       catch (error) { reason = error instanceof HostError ? error.message : "写入工程笔记时出错。"; }
       if (reason) this.lessons.add(botId, { kind: "project", text: lessons.project, workspaceIds: [task.workspaceId], reason, ...source });
     }
-    if (lessons.general) this.lessons.add(botId, { kind: "general", text: lessons.general, ...source });
+    const personal = lessons.specialties?.find(entry => entry.botId === botId)?.text;
+    const general = [lessons.general, personal].filter(Boolean).join("\n");
+    if (general) this.lessons.add(botId, { kind: "general", text: general, ...source });
   }
 
   /** 写入 / 丢掉 a waiting lesson. Writing appends the way 记忆整理 does and is refused, the lesson kept, when the file is full or changed meanwhile. */
@@ -524,16 +538,91 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
   }
 
   async botTurnContext(sessionId: Id): Promise<readonly string[] | undefined> {
+    this.pendingMembers.delete(sessionId);
     const session = this.store.getSession(sessionId);
     if (!session?.taskId || session.kind === "sub" || !supportsBotRuntime(session.runtime)) return undefined;
     const term = session.botLeadTerm ? activeManagementTerm(this.store, session) : null;
     if (session.botLeadTerm && !term) return undefined;
     const subject = this.contextSubject(session.taskId, term);
     const project = this.store.getWorkspace(session.workspaceId);
-    if (!subject || !project) return undefined;
+    if (!project) return undefined;
     const workspace = session.cwd ? { ...project, path: session.cwd } : project;
+    const task = this.store.getTask(session.taskId);
+    const refs = task?.capabilityBots?.filter(ref => ref.id !== task.holderBot?.id);
+    if (refs && !task?.botId && !task?.remote) return this.capabilityContext(refs, session, workspace, subject);
+    if (!subject) return undefined;
     const skills = await this.contextSkills(session.profileId, workspace, subject.skills);
     return [subject.instructions, skills.prompt];
+  }
+
+  // Resolve at dispatch, never in the immutable launch prompt. A removed reference must not reappear on resume.
+  private async capabilityContext(refs: NonNullable<Task["capabilityBots"]>, session: Session, workspace: Workspace, subject: ReturnType<BotsFeature["contextSubject"]>) {
+    const parts = [TASK_CAPABILITY_GUIDANCE];
+    const warnings: string[] = [];
+    const assigned: BotSkillRef[] = [];
+    const enabled = botsEnabled(this.store);
+    const loaded: NonNullable<Task["capabilityBots"]> = [];
+    for (const ref of refs) {
+      const row = enabled && (!workspace.allowedBotIds || workspace.allowedBotIds.includes(ref.id)) ? this.botRow(ref.id) : undefined;
+      const bot = row && JSON.parse(row.data) as BotInput;
+      if (!bot?.enabled) {
+        warnings.push(`未加载「${ref.name}」的能力，当前不可用。`);
+        continue;
+      }
+      let purpose: string;
+      try {
+        purpose = readBotPurpose(this.store, ref.id, bot.purpose);
+      } catch {
+        warnings.push(`无法读取「${bot.name}」的职责，已跳过该能力。`);
+        continue;
+      }
+      // MEMORY.md may contain private chat summaries. Only use expertise and the note for this session's project.
+      const note = projectNoteText(this.store, ref.id, workspace.id);
+      parts.push([`【${bot.name} · ${ref.id}】`, purpose.trim(), note && `本项目经验（供参考）\n${note}`].filter(Boolean).join("\n"));
+      assigned.push(...bot.skills ?? []);
+      loaded.push({ id: ref.id, name: bot.name });
+    }
+    parts.push(...warnings);
+    if (!loaded.length) parts.push("当前没有引用任何可用的机器人能力。");
+    else parts.push("本次工作由参与机器人共同完成。正式交付用 task_submit_result 提交证据，lessons.project 共享本项目经验，lessons.general 共享通用经验，lessons.specialties 按 botId 分别提炼与各自职责匹配的专业经验。没有经验可省略。");
+    const skills = loaded.length ? this.configuredSkills([...subject?.skills ?? [], ...assigned]) : subject?.skills ?? [];
+    if (subject) parts.unshift(subject.instructions);
+    if (skills.length) {
+      const { skillList, unavailable } = await this.contextSkills(session.profileId, workspace, skills);
+      parts.push(skillList);
+      if (unavailable.length) warnings.push(`当前模型渠道或工作目录未加载这些技能：${unavailable.join("、")}。`);
+    }
+    const message = warnings.join("\n");
+    if (!message) this.capabilityWarnings.delete(session.id);
+    else if (message !== this.capabilityWarnings.get(session.id)) {
+      this.publish({ type: "item.appended", item: this.store.appendItem({ id: newId("i-capability"), sessionId: session.id, type: "notice", level: "warning", message, createdAt: new Date().toISOString() }) });
+      boundedSet(this.capabilityWarnings, session.id, message);
+    }
+    if (loaded.length) boundedSet(this.pendingMembers, session.id, loaded);
+    return parts;
+  }
+
+  /** A roster edit or a prepared prompt alone is not work. Only credit the snapshot delivered to the runtime. */
+  recordParticipation(sessionId: Id): void {
+    const members = this.pendingMembers.get(sessionId);
+    if (!members) return;
+    this.pendingMembers.delete(sessionId);
+    const session = this.store.getSession(sessionId);
+    if (!session?.taskId || keepsAcceptance(currentMessagePurpose(this.store, sessionId))) return;
+    const task = this.store.getTask(session.taskId);
+    if (!task || task.archivedAt || session.archivedAt || task.workspaceId !== session.workspaceId) return;
+    const history = [...task.botParticipation ?? []];
+    let changed = false;
+    for (const member of members) {
+      const i = history.findIndex(row => row.id === member.id && row.workspaceId === session.workspaceId);
+      const previous = history[i];
+      if (previous && !previous.resultId && previous.name === member.name) continue;
+      history[i < 0 ? history.length : i] = { ...member, sessionId, workspaceId: session.workspaceId };
+      changed = true;
+    }
+    if (!changed) return;
+    this.store.setKv(TASK_PARTICIPATION_PREFIX + task.id, JSON.stringify(history));
+    this.publish({ type: "task.upserted", task: this.store.getTask(task.id)! });
   }
 
   private contextSubject(taskId: Id, term: BotLeadTerm | null): { instructions: string; skills: readonly BotSkillRef[] } | undefined {

@@ -14,6 +14,13 @@ export function tasksRoutes(service: HostService): Route[] {
       return service.tasks.setNetworkAccess(params.id!, enabled);
     }),
     route("POST /api/tasks", ({ body }) => service.tasks.createTask(obj(body) as never)),
+    // A distinct route prevents an older Host from silently dropping the references.
+    route("POST /api/tasks/with-capabilities", ({ body }) => {
+      const input = obj(body);
+      if (!Array.isArray(input.capabilityBotIds) || !input.capabilityBotIds.length) throw new HostError("bad_request", "请选择要引用的机器人能力。");
+      return service.tasks.createTask(input as NewTaskInput);
+    }),
+    route("PATCH /api/tasks/:id/capabilities", ({ params, body }) => service.tasks.changeCapability(params.id!, obj(body))),
     route("POST /api/tasks/execute-with-bot", ({ body }) => {
       const input = obj(body);
       if (typeof input.executorBotId !== "string") throw new HostError("bad_request", "请选择有效的机器人。");

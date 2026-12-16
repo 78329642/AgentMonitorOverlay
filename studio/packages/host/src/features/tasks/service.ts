@@ -26,6 +26,7 @@ import { publicMessagePurpose } from "../../core/public-message-purpose.js";
 import { BotLeadStore, leadSessionShape } from "../../store/bot-leads.js";
 import { appointmentRequired, assertDistinctLeadChain, assertHolderOffChain, isLocalLeadSession } from "../../core/bot-lead-access.js";
 import { workspaceBotRefusal } from "../../store/workspace-bots.js";
+import { TASK_CAPABILITIES_PREFIX } from "../../store/kv-keys.js";
 
 const canvasCenterKey = (taskId: Id) => `task.canvas-center:${taskId}`;
 
@@ -255,6 +256,9 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
    */
   async createTask(input: NewTaskInput, link?: (task: Task) => void): Promise<{ task: Task; session: Session | null }> {
     const executor = this.prepareExecutor(input);
+    if (input.capabilityBotIds !== undefined && (executor || input.firstSession?.resumeFrom)) {
+      throw new HostError("bad_request", "引用机器人能力需要使用任务自己的新会话。");
+    }
     const localLead = input.leadMode === "local" && input.lead === true;
     if (input.lead === true && !localLead) appointmentRequired();
     if (localLead && input.worktree !== undefined) throw new HostError("bad_request", "主控任务在项目目录中只读运行，请将独立工作树分配给执行任务。");
@@ -265,6 +269,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     // Bot 持卡 step 5 (2026-12-11, 用户定): the project's 可接卡 list holds for the person's own pick of a Bot too.
     const refusal = executor && workspaceBotRefusal(this.store, workspace.id, executor.bot.id, executor.bot.name);
     if (refusal) throw new HostError("bad_request", refusal);
+    if (input.capabilityBotIds !== undefined) this.resolveCapabilities(input.capabilityBotIds, workspace.id);
     const topic = input.topicId ? this.requireLiveTopic(input.topicId) : null;
     const leadBranch = input.leadBranch;
     const startTree = localLead && !input.managerTaskId ? this.startLeadTree : undefined;
@@ -360,6 +365,47 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     if (policyRoot) throw new HostError("conflict", usesLeadTree(this.store, policyRoot.id) ? "上级总主控已有共享工作树，下级任务在其中执行，不能另建工作树。" : "上级总主控选择了不用工作树，下级任务都在原项目目录执行，不能另建工作树。");
   }
 
+  private resolveCapabilities(ids: unknown, workspaceId: Id) {
+    if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id.trim())) throw new HostError("bad_request", "请选择有效的机器人能力。");
+    return [...new Set<Id>(ids)].map(id => {
+      const { name } = enabledExecutorBot(this.store, id);
+      const refusal = workspaceBotRefusal(this.store, workspaceId, id, name);
+      if (refusal) throw new HostError("bad_request", refusal);
+      return { id, name };
+    });
+  }
+
+  changeCapability(id: Id, patch: Record<string, unknown>): Task {
+    const task = this.requireTask(id);
+    if (task.archivedAt || task.remote || task.botId || task.holderSwitch) {
+      throw new HostError("read_only", "当前任务暂时不能调整参与机器人。");
+    }
+    const botId = patch.add ?? patch.remove;
+    if (typeof botId !== "string" || !botId.trim() || ("add" in patch) === ("remove" in patch)) throw new HostError("bad_request", "请指定要添加或移除的机器人。");
+    // Apply a delta, so changes in another task window are not lost. Removal must work even after deletion.
+    const refs = task.capabilityBots ?? [];
+    if (refs.some(ref => ref.id === botId) === ("add" in patch)) return task;
+    if ("add" in patch) {
+      if (task.holderBot?.id === botId) throw new HostError("conflict", "这个机器人已在任务中。");
+      assertHolderOffChain(this.store, task.managerTaskId, botId);
+      if (task.lead && taskManagement(this.store.listTasks(), task.id).descendants.some(child => {
+        const latest = this.latestDelivery(child.id);
+        return child.holderBot?.id === botId || child.capabilityBots?.some(ref => ref.id === botId) ||
+          child.botParticipation?.some(ref => !ref.resultId && ref.workspaceId === child.workspaceId && ref.id === botId) ||
+          (latest?.state === "submitted" && latest.participatingBots?.some(ref => ref.id === botId));
+      })) {
+        throw new HostError("conflict", "该机器人参与了下级任务，不能同时参与上级验收。");
+      }
+    }
+    const next = "add" in patch ? [...refs, ...this.resolveCapabilities([botId], task.workspaceId)] : refs.filter(ref => ref.id !== botId);
+    const updated = this.host.transaction(() => {
+      this.store.setKv(TASK_CAPABILITIES_PREFIX + id, JSON.stringify(next));
+      return this.store.updateTask(id, {});
+    });
+    this.publish({ type: "task.upserted", task: updated });
+    return updated;
+  }
+
   private prepareExecutor(input: NewTaskInput): TaskExecutor | undefined {
     const id = input.executorBotId;
     if (id === undefined) return;
@@ -415,8 +461,13 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     const placeOnStart = !!topic && column !== "todo";
     const center = input.canvasCenter;
     if (center !== undefined && (!topic || !Number.isFinite(center?.x) || !Number.isFinite(center?.y))) throw new HostError("bad_request", "请选择有效的专题和画布位置。");
-    const task = managedCard || link || placeOnStart || center ? this.host.transaction(() => {
+    const task = managedCard || link || placeOnStart || center || input.capabilityBotIds?.length ? this.host.transaction(() => {
       const created = create();
+      if (input.capabilityBotIds?.length) {
+        const refs = this.resolveCapabilities(input.capabilityBotIds, workspace.id);
+        for (const ref of refs) assertHolderOffChain(this.store, managerTaskId, ref.id);
+        this.store.setKv(TASK_CAPABILITIES_PREFIX + created.id, JSON.stringify(refs));
+      }
       if (plane) this.store.db.prepare("INSERT INTO plane_bot_managed_members (task_id, job_id, plan_hash) VALUES (?, ?, ?)").run(created.id, plane.job_id, plane.plan_hash);
       link?.(created);
       if (created.lead && !localLead && !appointments.currentTerm(created.id)) appointmentRequired(created.id);

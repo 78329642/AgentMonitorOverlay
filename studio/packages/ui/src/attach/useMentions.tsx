@@ -31,8 +31,9 @@ export function useComposerMentions(input: {
   setText(next: string): void;
   tasks: readonly Task[];
   bots?: Parameters<typeof mentionGroups>[0]["bots"];
-  /** A new-task executor is a draft setting. Consume the query and pass the remaining text to the draft. */
-  onChooseBot?(bot: Pick<MentionOption, "id" | "name">, text: string, caret: number): void;
+  /** Capability references consume the query, without inserting a message recipient. */
+  onChooseBot?(bot: Pick<MentionOption, "id" | "name">, text: string): void;
+  capabilityHint?(id: string): string | undefined;
   sessions: readonly Session[];
   current: Session | null;
   /** A file was picked: its absolute path. */
@@ -133,12 +134,12 @@ export function useComposerMentions(input: {
   const flat = groups.flatMap((g) => g.options);
   const hl = Math.min(highlight, Math.max(flat.length - 1, 0));
 
-  const choose = (option: MentionOption) => {
+  const choose = (option: MentionOption, message = false) => {
     if (!active) return;
     setHighlight(0);
-    if (option.kind === "bot" && input.onChooseBot) {
+    if (option.kind === "bot" && input.onChooseBot && !message) {
       setCaret(null);
-      input.onChooseBot(option, text.slice(0, active.start) + text.slice(active.end), active.start);
+      input.onChooseBot(option, text.slice(0, active.start) + text.slice(active.end));
       return;
     }
     if (input.inlineFiles && (option.kind === "file" || option.kind === "mark")) {
@@ -234,6 +235,9 @@ export function useComposerMentions(input: {
       return insertPick(at, subSessionName(spec, text, picked.keys()), { kind: "subsession", spec });
     },
     groups,
+    capability: !!input.onChooseBot,
+    capabilityHint: input.capabilityHint,
+    offerMessage: !!input.onChooseBot && !!current,
     /** The picked tasks' and sessions' names still in the text (coloured in the composer). */
     names: [...picked.keys()].filter((name) => text.includes(`@${name}`)),
     /** Each picked @name's semantic kind for unified link styling in the composer. */
@@ -252,6 +256,11 @@ export function useComposerMentions(input: {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         setHighlight((h) => (Math.min(h, flat.length - 1) + (e.key === "ArrowDown" ? 1 : flat.length - 1)) % flat.length);
+        return true;
+      }
+      if (enterKey(e) === "alt" && flat[hl]?.kind === "bot" && input.onChooseBot && current) {
+        e.preventDefault();
+        choose(flat[hl]!, true);
         return true;
       }
       if (enterKey(e) === "plain" || e.key === "Tab") {
@@ -320,10 +329,10 @@ export function MentionList({ mentions, inline = false }: { mentions: ComposerMe
     <div ref={list} className={inline ? "suggest inline mention-list" : "suggest mention-list"} role="listbox" aria-label="提及" data-testid="suggest">
       {mentions.groups.map((g) => (
         <Fragment key={g.kind}>
-          {g.heading && <div className="suggest-h">{g.heading}</div>}
+          {g.heading && <div className="suggest-h">{g.kind === "bot" && mentions.capability ? "添加参与机器人 · 可多选" : g.heading}</div>}
           {g.options.map((o) => {
             const i = index++;
-            return (
+            const option = (
               <button
                 key={`${o.kind}-${o.id}`}
                 type="button"
@@ -338,9 +347,15 @@ export function MentionList({ mentions, inline = false }: { mentions: ComposerMe
                 }}
               >
                 {o.kind === "bot" ? <span className="suggest-name bot-identity"><BotAvatar name={o.name} avatar={o.avatar} size={22} /><span>{o.name}</span></span> : <span className="suggest-name">{o.sub ? `└ 会话「${o.name}」` : o.name}</span>}
-                <span className="suggest-hint">{o.hint}</span>
+                <span className="suggest-hint">{o.kind === "bot" ? mentions.capabilityHint?.(o.id) ?? o.hint : o.hint}</span>
               </button>
             );
+            if (o.kind !== "bot" || !mentions.offerMessage) return option;
+            return <div key={o.id} className="bot-mention-actions">
+              {option}
+              <button type="button" aria-label={`给${o.name}发消息`} title="插入收件人，发送时交给机器人聊天（Alt+Enter）"
+                onMouseDown={e => e.preventDefault()} onClick={() => mentions.choose(o, true)}>发消息</button>
+            </div>;
           })}
         </Fragment>
       ))}

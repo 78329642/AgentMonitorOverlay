@@ -34,6 +34,8 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "task-results:", scope: "task", owner: "features/orchestration/service.ts", what: "任务交付与直属主控验收历史" },
   { key: "orchestration.outbox", scope: "global", owner: "features/orchestration/service.ts", what: "管理树通知的持久投递记录与去重" },
   { key: "taskplans.pending-starts", scope: "global", owner: "features/taskplans/service.ts", what: "主控分配任务的待启动项和前置依赖" },
+  { key: "task.botParticipation:", scope: "task", owner: "features/bots/service.ts", what: "实际参与执行轮次的机器人及其最近一次交付" },
+  { key: "task.capabilities:", scope: "task", owner: "features/tasks/service.ts", what: "任务引用的机器人能力（仅编号和显示名）" },
   { key: "task.routing-group:", scope: "task", owner: "store/store.ts", what: "任务指定的主控派工组" },
   { key: "task.canvas-center:", scope: "task", owner: "features/tasks/service.ts", what: "从画布存入待办时选中的位置，开工或换专题后清除" },
   { key: "task.completion-archive:", scope: "task", owner: "store/store.ts", what: "已验收执行卡单独归档的时间，归档后保留交付依据" },
@@ -170,6 +172,8 @@ export function kvPrefixes(scope: "session" | "task" | "workspace"): string[] {
 export const MCP_SESSION_PREFIX = "mcp-identity:session:";
 export const MCP_TOKEN_PREFIX = "mcp-identity:token:";
 export const MESSAGE_PURPOSE_PREFIX = "message-purpose:";
+export const TASK_PARTICIPATION_PREFIX = "task.botParticipation:";
+export const TASK_CAPABILITIES_PREFIX = "task.capabilities:";
 export const TASK_EXECUTOR_PREFIX = "bots.taskExecutor:";
 export const TASK_COMPLETION_ARCHIVE_PREFIX = "task.completion-archive:";
 export const CONTEXT_BINDING_PREFIX = "context-binding:";

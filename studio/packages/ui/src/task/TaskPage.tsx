@@ -295,7 +295,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const showDescriptionTab = !planeBotJob || !!task.archivedAt;
   // 2026-12-16: unified「机器人」sidebar tab covers lead cards, Bot-held execution cards, pending switches, and
   // ordinary cards when at least one enabled Bot exists (hidden when Bots are unused so plain workspaces stay quiet).
-  const showLeadTab = !copy && (localLead || !!task.botLead || (!inBotWorkspace && botsEnabled && (!!executor || !!task.holderSwitch || bots.some((bot) => bot.enabled))));
+  const showLeadTab = !copy && (localLead || !!task.botLead || (!inBotWorkspace && (!!task.capabilityBots?.length || !!task.botParticipation?.length || (botsEnabled && (!!executor || !!task.holderSwitch || bots.some((bot) => bot.enabled))))));
   const botTabLabel = localLead && !task.botLead ? "主控" : "机器人";
   const botTabDotTone = (task.holderSwitch && task.holderSwitch.state !== "failed") || task.botLead?.kind === "pending-upgrade" || (task.botLead?.kind === "appointed" && task.botLead.term.state === "handing-off")
     ? "attention"
@@ -766,6 +766,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
           {session && session.cwd && !copy && <WorktreeBar link={link} session={session} onArchiveSession={() => void archive(session.id)} />}
           <FileLinks link={link} workspaceId={session?.workspaceId ?? task.workspaceId} sessionId={session?.id ?? null} cwd={session?.cwd} onPreview={setPreview} onError={showError} {...(copy ? { remoteTask: task.id } : {})}>
             <Thread
+              onShowParticipants={() => { setSidebar(true); setSidebarView("lead"); }}
               reviewCapsule={session && !copy && (
                 <BotReviewCapsule
                   link={link}

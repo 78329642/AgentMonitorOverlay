@@ -1,5 +1,11 @@
 import type { BotDeliveryStat, Id, Task, TaskResult } from "@amo-studio/protocol";
 import type { Store } from "../../store/store.js";
+import { liveBotExists } from "../../store/workspace-bots.js";
+
+export function deliveryMembers(result: TaskResult): Id[] {
+  const holder = result.submittedByBotId ?? result.submittedByLead?.botId;
+  return [...new Set([...(holder ? [holder] : []), ...result.participatingBots?.map(member => member.id) ?? []])];
+}
 
 const statsKey = (botId: string) => `bots.stats:${botId}`;
 /** Rows kept per Bot: a Bot works in a handful of projects with one or two models, so this only bounds a damaged record. */
@@ -39,14 +45,21 @@ export class BotDeliveryStats {
 
   /** One review of a delivery a Bot submitted. A delivery without a submitting Bot is not a Bot's record. */
   record(task: Task, result: TaskResult): void {
-    const botId = result.submittedByBotId ?? result.submittedByLead?.botId;
-    if (!botId || (result.state !== "accepted" && result.state !== "returned")) return;
+    if (result.state !== "accepted" && result.state !== "returned") return;
+    // Legacy holder records can outlive their profile. Extra members may have been deleted since submission.
+    const owner = result.submittedByBotId ?? result.submittedByLead?.botId;
+    const members = deliveryMembers(result).filter(id => id === owner || liveBotExists(this.store, id));
+    for (const id of members) this.recordMember(id, task, result);
+    if (members.length) this.changed();
+  }
+
+  private recordMember(botId: Id, task: Task, result: TaskResult): void {
     const key = {
       workspaceId: task.workspaceId,
       ...(result.profileId ? { profileId: result.profileId } : {}),
       ...(result.model !== undefined ? { model: result.model } : {}),
       ...(result.routeKey ? { routeKey: result.routeKey } : {}),
-      ...(task.lead ? { lead: true as const } : {}),
+      ...(task.lead && (result.submittedByLead?.botId ?? result.submittedByBotId) === botId ? { lead: true as const } : {}),
     };
     const rows = this.rows(botId);
     const at = result.updatedAt ?? new Date().toISOString();
@@ -57,7 +70,6 @@ export class BotDeliveryStats {
     const next = found ? rows : [row, ...rows];
     next.sort((a, b) => b.lastAt.localeCompare(a.lastAt));
     this.store.setKv(statsKey(botId), JSON.stringify(next.slice(0, ROW_LIMIT)));
-    this.changed();
   }
 
   clear(botId: Id): void {

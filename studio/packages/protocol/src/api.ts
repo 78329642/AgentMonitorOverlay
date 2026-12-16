@@ -94,6 +94,8 @@ export interface NewSessionInput {
 
 /** Either file a personal task for later, or start its first session in the selected project. */
 export type NewTaskInput = {
+  /** Reference expertise in the task's own sessions, without appointing a holder. */
+  capabilityBotIds?: Id[];
   title?: string; description?: string; workspaceId?: Id | null; topicId?: Id | null; managerTaskId?: Id | null;
   /** World coordinates picked on this topic's canvas, for the card's centre when work starts. */
   canvasCenter?: Point;
@@ -803,6 +805,8 @@ export interface HostRoutes
     res: { task: Task; session: Session | null };
   };
   /** A separate route ensures an older Host cannot silently start a plain model session. */
+  "POST /api/tasks/with-capabilities": { req: NewTaskInput & { capabilityBotIds: Id[] }; res: { task: Task; session: Session | null } };
+  "PATCH /api/tasks/:id/capabilities": { req: { add: Id } | { remove: Id }; res: Task };
   "POST /api/tasks/execute-with-bot": {
     req: NewTaskInput & { executorBotId: Id };
     res: { task: Task; session: Session | null };

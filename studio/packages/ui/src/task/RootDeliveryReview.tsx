@@ -48,9 +48,13 @@ export interface RootDeliverySummary {
   childLatest: ReadonlyArray<{ task: Task; result: TaskResult | null }>;
 }
 
+function deliveryRoot(task: Task, tasks: readonly Task[]) {
+  return managementRoot(tasks, task.id) ?? (!task.managerTaskId && !task.lead && !task.remote && task.botParticipation?.some(member => member.workspaceId === task.workspaceId) ? task : null);
+}
+
 /** Pure derivation of the root lead's final delivery state for both the root task and its managed children. */
 export function deriveRootDelivery(task: Task, tasks: readonly Task[], workflow: TaskWorkflow): RootDeliverySummary {
-  const root = managementRoot(tasks, task.id);
+  const root = deliveryRoot(task, tasks);
   if (!root) {
     return { root: null, isRoot: false, rootResults: [], latestRootResult: null, version: 0, pendingReview: null, childLatest: [] };
   }
@@ -77,7 +81,7 @@ export interface RootDeliveryHook extends RootDeliverySummary {
 }
 
 export function useRootDelivery(link: HostLink, task: Task, tasks: readonly Task[], enabled: boolean, loadContext: boolean): RootDeliveryHook {
-  const root = enabled ? managementRoot(tasks, task.id) : null;
+  const root = enabled ? deliveryRoot(task, tasks) : null;
   const rootId = root?.id ?? null;
   const [error, setError] = useState("");
   const [workflow, , reload] = useLiveResource<TaskWorkflow>({
@@ -209,7 +213,7 @@ export function RootDeliveryNotice({
     if (inFlight.current) return;
     const text = reason.trim();
     if (!text) {
-      setFieldError("请先填写修改原因，总主控会按这条原因重新安排返工。");
+      setFieldError("请先填写修改原因，任务会按这条原因重新安排返工。");
       inputRef.current?.focus();
       return;
     }
@@ -225,7 +229,7 @@ export function RootDeliveryNotice({
       setRejectOpen(false);
       setReason("");
       delivery.reload();
-      showToast({ text: "已退回修改，原因已送入总主控收件箱。" });
+      showToast({ text: "已退回修改，原因已发回任务。" });
     } catch (err) {
       setFieldError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -386,7 +390,7 @@ export function RootDeliveryReviewDialog({
   const submit = async (accept: boolean) => {
     if (inFlight.current || !delivery.pendingReview) return;
     if (!accept && !review.trim()) {
-      setError("退回修改前请填写具体修改原因，方便总主控准确返工。");
+      setError("退回修改前请填写具体修改原因，方便准确返工。");
       textareaRef.current?.focus();
       return;
     }
@@ -403,7 +407,7 @@ export function RootDeliveryReviewDialog({
       setReview("");
       setExplanation("");
       delivery.reload();
-      showToast({ text: accept ? "验收通过，任务已完成。" : "已退回修改，原因已送入总主控收件箱。" });
+      showToast({ text: accept ? "验收通过，任务已完成。" : "已退回修改，原因已发回任务。" });
       onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -435,7 +439,7 @@ export function RootDeliveryReviewDialog({
             </span>
           </div>
           <p className="root-review-modal-sub">
-            {latest ? `总主控第 ${delivery.version} 版最终交付` : "总主控尚未提交最终交付"} · 直属 {tree.direct.length} 项任务 · 下辖 {tree.workerCount} 项执行任务
+            {delivery.root?.lead ? <>{latest ? `总主控第 ${delivery.version} 版最终交付` : "总主控尚未提交最终交付"} · 直属 {tree.direct.length} 项任务 · 下辖 {tree.workerCount} 项执行任务</> : latest ? `第 ${delivery.version} 版任务交付` : "尚未提交任务交付"}
           </p>
         </div>
         <button type="button" className="root-review-modal-close" aria-label="关闭" disabled={pending} onClick={onClose}>
@@ -450,7 +454,7 @@ export function RootDeliveryReviewDialog({
 
           {delivery.workflow.deliveryIssues.map((issue) => (
             <div key={issue.id} className="workflow-delivery-issue" data-testid="workflow-delivery-issue" role="status">
-              <strong>主控通知发送失败</strong>
+              <strong>{delivery.root?.lead ? "主控通知发送失败" : "任务通知发送失败"}</strong>
               <p className="workflow-text">{issue.detail}</p>
               <button
                 type="button"
@@ -473,7 +477,7 @@ export function RootDeliveryReviewDialog({
           {!latest ? (
             <div className="root-review-card">
               <strong>还没有最终交付</strong>
-              <p className="side-note">总主控收齐并验收全部下辖任务的交付后，会在这里提交最终交付等待你审核。</p>
+              <p className="side-note">{delivery.root?.lead ? "总主控收齐并验收全部下辖任务的交付后，会在这里提交最终交付等待你审核。" : "任务提交后，可以在这里验收或退回修改。"}</p>
             </div>
           ) : (
             <>
@@ -483,6 +487,7 @@ export function RootDeliveryReviewDialog({
                   <span className="dim">第 {delivery.version} 版</span>
                 </div>
                 <p className="root-review-text">{latest.summary}</p>
+                {!!latest.participatingBots?.length && <p className="side-note">本版参与机器人 · {latest.participatingBots.map(member => member.name).join("、")}</p>}
               </div>
 
               {!!latest.acceptanceChecks?.length && (
@@ -554,6 +559,7 @@ export function RootDeliveryReviewDialog({
                         <strong>第 {historical.length - idx} 版 · {status.text}</strong>
                       </div>
                       <p className="root-review-text">{item.summary}</p>
+                      {!!item.participatingBots?.length && <p className="side-note">本版参与机器人 · {item.participatingBots.map(member => member.name).join("、")}</p>}
                       {item.review && <p className="side-note">审核意见：{item.review}</p>}
                     </div>
                   );
@@ -640,7 +646,7 @@ export function RootDeliveryReviewDialog({
                   退回修改
                 </button>
               </div>
-              <p className="side-note">退回后会把原因直接送入总主控收件箱，任务自动切回「进行中」。</p>
+              <p className="side-note">{delivery.root?.lead ? "退回后会把原因直接送入总主控收件箱，任务自动切回「进行中」。" : "退回原因会发到任务会话，任务自动切回「进行中」。"}</p>
             </>
           ) : (
             <div className="root-review-card">
@@ -650,7 +656,7 @@ export function RootDeliveryReviewDialog({
                   ? latest.review
                     ? `最近一次审核意见：${latest.review}`
                     : `最新交付状态为「${badge.text}」。`
-                  : "等总主控提交最终交付后，这里会出现「验收通过」和「退回修改」。"}
+                    : "等任务提交交付后，这里会出现「验收通过」和「退回修改」。"}
               </p>
             </div>
           )}

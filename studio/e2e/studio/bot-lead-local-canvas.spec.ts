@@ -133,6 +133,14 @@ test("opening one branch in the 302-card fixture fetches only that branch's root
   await page.getByRole("button", { name: "画布", exact: true }).click();
   await expect(page.getByTestId("canvas-card")).toHaveCount(302);
   await expect.poll(() => reads.length).toBe(2);
+  const rootCard = page.locator(`[data-node-id="${root.id}"]`);
+  await rootCard.getByTitle("收起分支").click();
+  await expect(page.locator(`[data-node-id="${branch.id}"]`)).toHaveCount(0);
+  await expect(page.getByTestId("canvas-card")).toHaveCount(152);
+  await expect(rootCard.getByRole("progressbar")).toHaveAttribute("max", "147");
+  await page.screenshot({ path: "screenshots/studio/canvas-fold.png" });
+  await rootCard.getByTitle("展开分支").click();
+  await expect(page.getByTestId("canvas-card")).toHaveCount(302);
   await page.locator(`[data-node-id="${root.id}"]`).click();
   const detail = page.getByTestId("canvas-detail");
   await detail.getByRole("button", { name: "性能分支 0-0", exact: true }).click();

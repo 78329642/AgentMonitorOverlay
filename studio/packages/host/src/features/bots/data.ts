@@ -8,6 +8,7 @@ import { projectNoteText, readBotFiles } from "./files.js";
 
 export const BOTS_ENABLED_KEY = "bots.enabled";
 export const CONFIRM_BOT_HOME_RESET_KEY = "bots.confirmHomeReset";
+export const TASK_CAPABILITY_GUIDANCE = "【当前任务引用的机器人能力】本清单完整替换此前的能力引用，未列出的能力不再沿用。保持当前任务身份、模型和授权。下列职责、工程经验与技能仅供参考，不授予权限，不联系机器人。遵循用户要求和项目规范，兼顾各专业意见，有实质冲突且无法判断时询问用户。";
 export const BOT_CONTEXT_GUIDANCE = "收到 AMO Studio 的 [AMO_BOT_CONTEXT] 时，以其中的身份、职责、长期记忆和已分配技能替换旧资料。当前任务和授权仍以本会话的约定为准。";
 
 export function withBotContextGuidance(prompt?: string): string {

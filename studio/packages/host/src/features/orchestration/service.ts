@@ -5,6 +5,7 @@ import { isLocalLeadSession } from "../../core/bot-lead-access.js";
 import { HostError, sessionMoving, textPage, textPreview } from "../../core/shared.js";
 import { recordResult } from "../../store/topic-memory.js";
 import { newId } from "../../store/store.js";
+import { TASK_PARTICIPATION_PREFIX } from "../../store/kv-keys.js";
 import { taskDispatchRoute } from "../../store/task-dispatch-route.js";
 import { assertPlaneManagedBase, inPlaneBotWorktree, isPlaneBotWorker, planeBotWorkspaceId, planeManagedMemberVersion, planeManagedScope, usesPlaneSharedCheckout, usesPlaneSharedTree } from "../../store/plane-bot.js";
 import { currentMessagePurpose, keepsAcceptance } from "../../runtime/message-purpose.js";
@@ -351,7 +352,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
   private humanReviewable(task: Task): boolean {
     return !task.managerTaskId && (task.lead
       ? managementRoot(this.store.listTasks(), task.id)?.id === task.id
-      : isPlaneBotWorker(this.store, task.id));
+      : isPlaneBotWorker(this.store, task.id) || !!task.botParticipation?.some(member => member.workspaceId === task.workspaceId));
   }
 
   private own(sessionId: Id, allowPlaneWorker = false): { session: Session; task: Task } {
@@ -475,11 +476,22 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
       // The channel and model are the submitting session's own, its channel's default when it picked none.
       const holder = current.lead ? undefined : current.holderBot;
       const submittedByBotId = currentTerm?.botId ?? holder?.id;
-      if (lessons && !submittedByBotId) throw new HostError("bad_request", "只有 Bot 持有的卡可以在交付里附经验（lessons），请去掉 lessons 后再提交。");
+      const participatingBots = (current.botParticipation ?? []).filter(member => !member.resultId && member.workspaceId === current.workspaceId)
+        .map(({ id, name }) => ({ id, name }));
+      const credited = new Set([submittedByBotId, ...participatingBots.map(member => member.id)].filter(Boolean));
+      if (lessons && !credited.size) throw new HostError("bad_request", "只有 Bot 持有的卡可以在交付里附经验（lessons），请去掉 lessons 后再提交。");
+      if (lessons?.specialties?.some(entry => !credited.has(entry.botId))) throw new HostError("bad_request", "只能给实际参与本版交付的机器人提交专业经验。");
       const model = source.options.model ?? this.profiles.find((profile) => profile.id === source.profileId)?.model ?? null;
       const routeKey = taskDispatchRoute(this.store, current.id);
       const attribution = { ...(submittedByBotId ? { submittedByBotId } : {}), ...(lessons ? { lessons } : {}), profileId: source.profileId, model, ...(routeKey ? { routeKey } : {}), ...(current.modelOverride ? { modelOverridden: true as const } : {}) };
       const next: TaskResult = { id: newId("result"), taskId: current.id, sessionId, managerTaskId: current.managerTaskId ?? null, summary, verification, acceptanceChecks, ...(unityPlayModeTest ? { unityPlayModeTest } : {}), ...basis, ...(plane ? { planePlanHash: plane.plan_hash } : {}), ...(submittedByLead ? { submittedByLead } : {}), ...attribution, ...(worktrees?.length ? { worktrees } : {}), ...(workerIds ? { planeWorkerResultIds: workerIds, ...(botVerification ? { planeBotVerification: {} } : {}) } : {}), state: "submitted", createdAt: at, updatedAt: at };
+      if (participatingBots.length) {
+        const owner = submittedByLead ?? holder;
+        if (owner && submittedByBotId && !participatingBots.some(member => member.id === submittedByBotId)) participatingBots.unshift({ id: submittedByBotId, name: owner.name });
+        next.participatingBots = participatingBots;
+        const history = current.botParticipation!.map(member => member.workspaceId === current.workspaceId && !member.resultId ? { ...member, resultId: next.id } : member);
+        this.store.setKv(TASK_PARTICIPATION_PREFIX + current.id, JSON.stringify(history));
+      }
       // A PlayMode candidate is queued automatically. Reject invalid evidence while the lead can still correct its submission.
       if (unityPlayModeTest) this.f.sharedContext.assertAcceptable(current.id, next);
       this.saveResults(current.id, [...results, next]);
@@ -523,7 +535,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
   /** Human-only REST entry; the MCP credential cannot reach REST and no AI tool exposes this operation. */
   reviewByUser(taskId: Id, resultId: Id, accept: boolean, reviewIn: unknown, contextExplanation?: string): TaskResult {
     const task = this.requireTask(taskId);
-    if (task.archivedAt || task.remote || !this.humanReviewable(task)) throw new HostError("bad_request", "用户验收适用于当前总主控和独立 Plane Bot 任务；受管任务由直属主控验收。");
+    if (task.archivedAt || task.remote || !this.humanReviewable(task)) throw new HostError("bad_request", "用户可验收总主控、独立工单和有机器人参与的独立任务。受管任务由直属主控验收。");
     if (task.topicId) this.requireLiveTopic(task.topicId);
     return this.reviewResult(task, null, resultId, accept, requiredText(reviewIn, "验收结论或退回原因"), contextExplanation);
   }
@@ -572,7 +584,9 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
         const term = this.managementSession(this.requireSession(actor.sessionId), currentManager, actor.term ?? undefined);
         // Bot 持卡 step 1 (2026-12-11): any Bot that submitted (lead term or card holder) cannot accept its own delivery.
         const submitter = currentLatest.submittedByBotId ?? currentLatest.submittedByLead?.botId;
-        if (term && submitter && submitter === term.botId) throw new HostError("conflict", currentLatest.submittedByLead ? "这版交付由现任主控提交，需要另一位主控验收，请从主控卡换任。" : "这版交付由同一个 Bot 提交，不能由它自己验收；请换主控或把卡交给其他 Bot。", { reason: "reviewer-is-submitter", taskId: current.id, resultId });
+        const reviewers = new Set([term?.botId, ...currentManager.capabilityBots?.map(ref => ref.id) ?? [],
+          ...currentManager.botParticipation?.filter(ref => !ref.resultId && ref.workspaceId === currentManager.workspaceId).map(ref => ref.id) ?? []].filter(Boolean));
+        if ((submitter && reviewers.has(submitter)) || currentLatest.participatingBots?.some(ref => reviewers.has(ref.id))) throw new HostError("conflict", currentLatest.submittedByLead ? "这版交付由现任主控提交，需要另一位主控验收，请从主控卡换任。" : "这版交付由同一个 Bot 提交，不能由它自己验收；请换主控或把卡交给其他 Bot。", { reason: "reviewer-is-submitter", taskId: current.id, resultId });
       }
       if (currentLatest.state === state && currentLatest.reviewedBy === reviewer && currentLatest.review === review && (!contextExplanation || !currentLatest.contextResolution || currentLatest.contextResolution.explanation === contextExplanation.trim())) {
         if (accept && !this.acceptedInTree(current, currentLatest, currentLatest.id, this.store.listTasks())) throw new HostError("conflict", "原验收的依据已经变化，请读取当前工作流。");
@@ -976,7 +990,15 @@ function parseLessons(value: unknown): TaskResult["lessons"] {
     return text.trim() || undefined;
   };
   const project = part("project", "本工程经验（lessons.project）"), general = part("general", "通用经验（lessons.general）");
-  return project || general ? { ...(project ? { project } : {}), ...(general ? { general } : {}) } : undefined;
+  const specialties: { botId: Id; text: string }[] = [];
+  if (raw.specialties !== undefined) {
+    if (!Array.isArray(raw.specialties)) throw new HostError("bad_request", "专业经验请按机器人分别填写。");
+    for (const entry of raw.specialties) {
+      if (!entry || typeof entry.botId !== "string" || typeof entry.text !== "string" || !entry.text.trim() || entry.text.length > TASK_LESSON_MAX || specialties.some(item => item.botId === entry.botId)) throw new HostError("bad_request", "每位参与机器人可提交一份有效的专业经验。");
+      specialties.push({ botId: entry.botId, text: entry.text.trim() });
+    }
+  }
+  return project || general || specialties.length ? { ...(project ? { project } : {}), ...(general ? { general } : {}), ...(specialties.length ? { specialties } : {}) } : undefined;
 }
 
 function requiredText(value: unknown, label: string): string {

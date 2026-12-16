@@ -1,12 +1,15 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { defaultScript } from "@amo-studio/testkit";
 import type { BotSkillCatalog, StateSnapshot, StudioBot, Workspace } from "@amo-studio/protocol";
 import { fillDraftTitle, pickDraftProject } from "../support/newtask.js";
 import { launchStudio, screenshot } from "../support/studio.js";
 
-test("starts the new task's first session as the Bot selected with @", async () => {
-  const studio = await launchStudio({ taskSidebar: false });
+test("combines Bot capabilities in a single task and edits them without sending a Bot message", async () => {
+  const studio = await launchStudio({ taskSidebar: false, mockScript: req => req.lastUserText.includes("现在交付") || req.afterToolOutput
+    ? defaultScript({ ...req, lastUserText: '[[mcp: task_submit_result {"summary":"共同交付","verification":"已核对","acceptanceChecks":[{"criterion":"共同交付","status":"verified","detail":"已核对"}]}]]' })
+    : { kind: "text", text: "已收到检查要求。" } });
   try {
     const { page, app } = studio;
     const project = studio.workspace("验收项目");
@@ -20,7 +23,8 @@ test("starts the new task's first session as the Bot selected with @", async () 
     expect(skill?.source).toBe("project");
     const options = { model: "mock-claude-b", effort: "high", permission: "acceptEdits" };
     const purpose = "逐项核对交付清单，并指出缺失的验收证据。";
-    const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "交付机器人", purpose, memory: "", profileId, workspaceId: null, enabled: true, skills: [skill], ...options });
+    const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "交付机器人", purpose, memory: "私聊摘要不能外发", profileId, workspaceId: null, enabled: true, skills: [skill], ...options });
+    const other = await studio.api<StudioBot>("POST", "/api/bots", { name: "架构师", purpose: "检查模块边界", memory: "", profileId, workspaceId: null, enabled: true });
     await studio.api<StudioBot>("POST", "/api/bots", { name: "停用机器人", purpose, memory: "", profileId, workspaceId: workspace.id, enabled: false });
 
     await page.getByRole("button", { name: "深色模式", exact: true }).click();
@@ -29,6 +33,13 @@ test("starts the new task's first session as the Bot selected with @", async () 
     await pickDraftProject(page, workspace.name);
     await fillDraftTitle(page, "检查交付");
     const input = page.getByLabel("第一句话");
+    const model = page.getByTestId("all-models");
+    await expect(model).toContainText("Mock Model");
+    const permission = page.getByLabel("权限", { exact: true });
+    await page.getByTestId("effort").click();
+    await page.getByRole("slider", { name: "推理强度" }).press("Home");
+    await page.keyboard.press("Escape");
+    await permission.selectOption("read-only");
     await input.pressSequentially("@");
     const botOption = page.getByRole("option", { name: /交付机器人/ });
     await expect(botOption).toBeVisible();
@@ -36,35 +47,78 @@ test("starts the new task's first session as the Bot selected with @", async () 
     await expect(page.getByRole("option", { name: /验收项目/ })).toBeVisible();
     await screenshot(app, "studio", "newtask-bot-mentions", page);
     await botOption.click();
-    await expect(page.getByTestId("draft-executor")).toContainText("交付机器人");
-    await expect(page.getByTestId("draft-file")).toBeDisabled();
-    await page.getByRole("button", { name: "移除执行机器人" }).click();
-    await expect(page.getByTestId("draft-executor")).toHaveCount(0);
-    await expect(page.getByTestId("all-models")).toBeVisible();
+    const chips = page.getByRole("group", { name: "参与机器人" });
+    await expect(chips).toContainText("交付机器人");
+    await expect(model).toContainText("Mock Model");
+    await expect(permission).toHaveValue("read-only");
+    await expect(page.getByTestId("effort-label")).toHaveText("低");
+    await page.getByRole("button", { name: "移除交付机器人" }).click();
+    await expect(chips).toHaveCount(0);
     await input.pressSequentially("@");
     await botOption.click();
 
+    await input.pressSequentially("@");
+    await page.getByTestId("suggest").getByRole("option", { name: /架构师/ }).click();
     const message = "检查当前项目的交付记录。";
     await page.keyboard.insertText(message);
     await expect(input).toHaveText(message);
     await page.reload();
     await expect(input).toHaveText(message);
-    await expect(page.getByTestId("draft-executor")).toContainText("交付机器人");
+    await expect(chips).toContainText("交付机器人");
+    await expect(chips).toContainText("架构师");
+    await expect(page.getByTestId("draft-file")).toBeEnabled();
+    await expect(permission).toHaveValue("read-only");
+    await expect(page.getByTestId("effort-label")).toHaveText("低");
     await screenshot(app, "studio", "newtask-bot-selected", page);
-    const started = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/tasks/execute-with-bot"));
+    const started = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/tasks/with-capabilities"));
     await page.getByTestId("draft-start").click();
     const response = await started;
     expect(response.status()).toBe(200);
     await expect(page.getByTestId("msg-user").filter({ hasText: message })).toBeVisible({ timeout: 30_000 });
     const state = await studio.api<StateSnapshot>("GET", "/api/state");
     const task = state.tasks.find((candidate) => candidate.title === "检查交付");
-    expect(task).toMatchObject({ workspaceId: workspace.id, executorBot: { id: bot.id, name: bot.name } });
+    expect(task).toMatchObject({ workspaceId: workspace.id, capabilityBots: [{ id: bot.id }, { id: other.id }] });
+    expect(task?.holderBot).toBeUndefined();
     const sessions = state.sessions.filter((session) => session.taskId === task?.id);
     expect(sessions).toHaveLength(1);
-    expect(sessions[0]).toMatchObject({ profileId: bot.profileId, runtime: "claude", workspaceId: workspace.id, options });
+    expect(sessions[0]).toMatchObject({ profileId: "codex-mock", runtime: "codex", workspaceId: workspace.id, options: { permission: "read-only", effort: "low" } });
     expect(state.sessions).toHaveLength(1);
-    const modelInput = () => JSON.stringify(studio.claudeMock?.requests.find((request) => request.tools.length && request.lastUserText.includes(message))?.body ?? {});
+    const modelInput = () => JSON.stringify(studio.mock?.requests.find(request => JSON.stringify(request.body).includes(message))?.body ?? {});
     await expect.poll(modelInput, { timeout: 30_000 }).toContain(purpose);
     expect(modelInput()).toContain("draft-executor-review/SKILL.md");
+    expect(modelInput()).toContain(other.purpose);
+    expect(modelInput()).not.toContain("私聊摘要不能外发");
+    await expect(chips).toHaveCount(0);
+    await page.getByTestId("sidebar-expand").click();
+    await page.getByTestId("sidebar-lead").click();
+    const panel = page.getByTestId("task-participants");
+    const rows = panel.getByTestId("task-participant");
+    await expect(rows).toHaveCount(2);
+    await expect(panel.getByText("已参与", { exact: true })).toHaveCount(2);
+    await panel.getByRole("button", { name: "移除架构师" }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(panel).toContainText("曾参与");
+    const composer = page.getByRole("textbox", { name: "输入消息" });
+    await composer.pressSequentially("@");
+    const list = page.getByTestId("suggest");
+    await expect(list.getByRole("button", { name: "给架构师发消息" })).toBeVisible();
+    await screenshot(app, "studio", "task-capabilities-picker", page);
+    await list.getByRole("option", { name: /架构师/ }).click();
+    await expect(rows).toHaveCount(2);
+    await expect(composer.locator(".bot-mention-chip")).toHaveCount(0);
+    await screenshot(app, "studio", "task-capabilities", page);
+    await panel.getByRole("button", { name: "移除交付机器人" }).click();
+    await panel.getByRole("button", { name: "移除架构师" }).click();
+    await expect(rows).toHaveCount(0);
+    await panel.getByRole("button", { name: "添加架构师" }).click();
+    await expect(rows).toHaveCount(1);
+    await composer.fill("现在交付");
+    await composer.press("Enter");
+    await page.getByTestId("root-delivery-open-modal").click({ timeout: 25000 });
+    await expect(page.getByText("本版参与机器人 · 交付机器人、架构师")).toBeVisible();
+    await screenshot(app, "studio", "task-participants-review", page);
+    await page.getByTestId("root-delivery-modal-accept").click();
+    await expect.poll(async () => (await studio.api<StateSnapshot>("GET", "/api/state")).tasks.find(t => t.id === task?.id)?.column).toBe("done");
+    expect((await studio.api<StateSnapshot>("GET", "/api/state")).sessions).toHaveLength(1);
   } finally { await studio.close(); }
 });

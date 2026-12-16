@@ -691,6 +691,11 @@
 }
 
 /* Unassigned quick-assign state */
+.tbp-member { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 0; }
+.tbp-member + .tbp-member { border-top: 1px solid var(--divider); padding-top: 10px; }
+.tbp-member > strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tbp-member > button { flex: none; }
+.tbp-member-note { margin: 0; line-height: 1.6; }
 .tbp-quick-list {
   display: flex;
   flex-direction: column;

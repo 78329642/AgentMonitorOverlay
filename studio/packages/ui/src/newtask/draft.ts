@@ -29,8 +29,7 @@ export interface TaskDraft {
   leadBranch?: string;
   /** Explicit Goal mode; the first sentence is the native objective. */
   goal?: DraftGoal;
-  /** The Bot selected to start the task's first session. */
-  executor?: { id: string; name: string };
+  capabilityBots?: Task["capabilityBots"];
   /**
    * What the「@名字」in the text point at (2026-10-29: projects, tasks, sessions, as in a session's composer); the first
    * message says so (withMentionRefs). Never the task's own project or topic.
@@ -49,8 +48,11 @@ export function emptyDraft(profiles: readonly ModelProfile[]): TaskDraft {
 function load(profiles: readonly ModelProfile[]): TaskDraft {
   const fresh = emptyDraft(profiles);
   try {
-    const d = readStoredJson(KEY) as Partial<TaskDraft> | null | undefined;
+    const d = readStoredJson(KEY) as Partial<TaskDraft> & { executor?: { id: string; name: string } } | null | undefined;
     if (!d || typeof d !== "object") return fresh;
+    // An unfinished single-Bot draft becomes one visible capability chip. Keep the person's original model pick.
+    const refs = Array.isArray(d.capabilityBots) ? d.capabilityBots : d.executor ? [d.executor] : [];
+    const capabilityBots = refs.filter(ref => typeof ref?.id === "string" && typeof ref.name === "string");
     const pick = d.pick && profiles.some((p) => p.id === d.pick!.profileId && !p.hidden && !p.unavailable) ? d.pick : fresh.pick;
     return {
       title: typeof d.title === "string" ? d.title : "",
@@ -65,7 +67,7 @@ function load(profiles: readonly ModelProfile[]): TaskDraft {
         ...(typeof d.projectId === "string" && typeof d.leadBranch === "string" && d.leadBranch ? { leadBranch: d.leadBranch } : {}),
       } : {}),
       ...(d.goal && typeof d.goal === "object" ? { goal: { tokenBudget: typeof d.goal.tokenBudget === "string" ? d.goal.tokenBudget : "", roundBudget: typeof d.goal.roundBudget === "string" ? d.goal.roundBudget : "" } } : {}),
-      ...(typeof d.executor?.id === "string" && typeof d.executor.name === "string" ? { executor: { id: d.executor.id, name: d.executor.name } } : {}),
+      ...(capabilityBots.length ? { capabilityBots } : {}),
       ...(d.refs && typeof d.refs === "object" ? { refs: cleanRefs(d.refs) } : {}),
     };
   } catch {
@@ -167,11 +169,12 @@ export const supportsLocalLead = (runtime?: ModelProfile["runtime"]): boolean =>
 
 export async function submitDraft(link: HostLink, draft: TaskDraft & Pick<NewTaskInput, "canvasCenter">, file: boolean, attachments: readonly string[] = [], resumeFrom?: string, subsessions?: readonly SubsessionSetup[], runtime?: ModelProfile["runtime"], worktree?: WorktreeChoice, create?: CreateTaskFromDraft): Promise<{ task: Task; session: Session | null }> {
   if ((!create || draft.goal) && readPendingGoalStart()) throw new Error("已有一次 Goal 开启尚未完成，请回到新建任务页重试或进入已建会话。");
-  if (draft.executor && (file || resumeFrom || draft.goal || create)) throw new Error("执行机器人需要在本机直接开始新的任务会话。");
+  const capabilityBotIds = draft.capabilityBots?.map(bot => bot.id);
+  if (capabilityBotIds?.length && (resumeFrom || draft.goal || create)) throw new Error("请在普通新任务中引用机器人能力。");
   const localLead = !!draft.topicId && draft.localLead === true;
   if (localLead) {
     if (!supportsLocalLead(runtime)) throw new Error(LOCAL_LEAD_MODEL_REQUIRED);
-    if (resumeFrom || worktree || draft.executor || create) throw new Error("主控任务需要使用所选模型启动新的本地只读会话。");
+    if (resumeFrom || worktree || create) throw new Error("主控任务需要使用所选模型启动新的本地只读会话。");
   }
   const text = draftText(draft);
   if (draft.goal && (file || resumeFrom || attachments.length)) throw new Error(file ? "Goal 需要直接开始，不能放进待办。" : resumeFrom ? "接续已有会话请在会话内开启 Goal。" : "Goal 直接启动暂不带图片，请关闭 Goal 发送图片，再在会话内开启。");
@@ -202,12 +205,12 @@ export async function submitDraft(link: HostLink, draft: TaskDraft & Pick<NewTas
   };
   let created: Awaited<ReturnType<CreateTaskFromDraft>>;
   try {
-    created = create ? await create(request) : draft.executor
-      ? await call(link, "POST /api/tasks/execute-with-bot", {}, { ...request, executorBotId: draft.executor.id })
+    created = create ? await create(request) : capabilityBotIds?.length
+      ? await call(link, "POST /api/tasks/with-capabilities", {}, { ...request, capabilityBotIds })
       : await call(link, "POST /api/tasks", {}, request);
   } catch (err) {
-    if (draft.executor && err instanceof HostApiError && err.status === 404 && err.message.startsWith("no route for ")) {
-      throw new Error("当前 Studio 后台版本不支持从新建任务启动机器人。草稿已保留，请在会话结束后重启新版 Studio。");
+    if (capabilityBotIds?.length && err instanceof HostApiError && err.status === 404 && err.message.startsWith("no route for ")) {
+      throw new Error("当前 Studio 后台版本不支持引用机器人能力。草稿已保留，请在会话结束后重启新版 Studio。");
     }
     throw err;
   }
@@ -218,7 +221,7 @@ export async function submitDraft(link: HostLink, draft: TaskDraft & Pick<NewTas
     savePendingGoalStart(pending);
     await activateDraftGoal(link, pending);
   }
-  if (!file && !draft.executor) {
+  if (!file) {
     rememberProfile(draft.pick.profileId);
     rememberPick(draft.pick);
   }

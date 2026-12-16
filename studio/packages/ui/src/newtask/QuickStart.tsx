@@ -6,6 +6,8 @@ import { activeModel, useProfileChoices } from "../lib/choices.js";
 import { samePick } from "../lib/recents.js";
 import { EffortBars, FastToggle } from "../chat/pickers.js";
 import { MentionList, useComposerMentions } from "../attach/useMentions.js";
+import { capabilityChoices } from "../bots/CapabilityChips.js";
+import { useBots } from "../bots/roster.js";
 import { ResourceInput, type ResourceInputHandle } from "../attach/ResourceInput.js";
 import { LOCAL_LEAD_MODEL_REQUIRED, submitDraft, supportsLocalLead, useTaskDraft } from "./draft.js";
 import { ModelRow, tilePicks } from "./ModelRow.js";
@@ -57,8 +59,12 @@ export function QuickStart({
   const model = choices ? activeModel(choices, draft.pick.model ? { model: draft.pick.model } : {}) : undefined;
   const runtime = profiles.find((profile) => profile.id === draft.pick.profileId)?.runtime;
   const canLead = supportsLocalLead(runtime);
-  // No files here (the bar has no place for them): projects, tasks and their sessions.
+  const bots = useBots(link, settings?.botsEnabled !== false);
+  const project = rows.projects.find((w) => w.id === draft.projectId);
+  // Choosing the first capability takes the same draft to the full page, where all references are visible.
   const mentions = useComposerMentions({
+    bots: capabilityChoices(bots, project),
+    onChooseBot: (bot, text) => update({ capabilityBots: [{ id: bot.id, name: bot.name }], text }),
     link,
     text: draft.text,
     setText: (text) => update({ text }),
@@ -75,11 +81,10 @@ export function QuickStart({
     templates: false,
   });
   useEffect(() => input.current?.focus(), []);
-  const needsFullPage = resourceSpans(draft.text).length > 0 || !!draft.executor || !!draft.goal || !!readPendingGoalStart();
-  // The full page displays the selected executor, resource previews and upload state.
+  const needsFullPage = resourceSpans(draft.text).length > 0 || !!draft.capabilityBots?.length || !!draft.goal || !!readPendingGoalStart();
+  // The full page displays the selected capabilities, resource previews and upload state.
   useEffect(() => { if (needsFullPage) onExpand(); }, [needsFullPage, onExpand]);
 
-  const project = rows.projects.find((w) => w.id === draft.projectId);
   const topic = rows.topic;
 
   async function submit(file: boolean) {
@@ -115,7 +120,7 @@ export function QuickStart({
             value={needsFullPage ? resourceText(draft.text) : draft.text}
             resources={[]}
             aria-label="快速新任务"
-            placeholder="一句话开始新任务，@ 引用项目或任务"
+            placeholder="一句话开始新任务，@ 添加机器人或引用项目、任务"
             onChange={(text) => update({ text })}
             onSelect={mentions.track}
             mentions={mentions.names}

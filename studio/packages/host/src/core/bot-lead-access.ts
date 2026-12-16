@@ -31,9 +31,10 @@ export function assertDistinctLeadChain(store: Store, task: Pick<Task, "id" | "m
   // reverse of assertHolderOffChain. Covers appointing a lead over its own cards and moving a held card under it; the
   // card itself may be held by its new lead Bot (an execution card upgraded to a lead by the same Bot).
   const ownHolder = task.id ? executorBotId(store, task.id) : undefined;
-  const held = (ownHolder && ancestors.has(ownHolder)) || descendants.some((child) => {
+  const members = (card?: Task) => [...card?.capabilityBots ?? [], ...card?.botParticipation?.filter(ref => !ref.resultId) ?? []];
+  const held = (ownHolder && ancestors.has(ownHolder)) || members(store.getTask(task.id)).some(ref => ancestors.has(ref.id)) || descendants.some((child) => {
     const bot = executorBotId(store, child.id);
-    return bot && (bot === own || ancestors.has(bot));
+    return (bot && (bot === own || ancestors.has(bot))) || members(child).some(ref => ref.id === own || ancestors.has(ref.id));
   });
   if (held) throw new HostError("conflict", "这个 Bot 持有这条管理链下的执行卡，不能再当它们的主控：主控没法验收自己的交付。");
 }
@@ -54,7 +55,9 @@ export function assertHolderOffChain(store: Store, managerTaskId: Id | null | un
   const visited = new Set<Id>();
   for (let id = managerTaskId; id && !visited.has(id); id = store.getTask(id)?.managerTaskId) {
     visited.add(id);
-    if (records.currentTerm(id)?.botId === botId) {
+    const manager = store.getTask(id);
+    if (records.currentTerm(id)?.botId === botId || manager?.capabilityBots?.some(ref => ref.id === botId) ||
+        manager?.botParticipation?.some(ref => !ref.resultId && ref.workspaceId === manager.workspaceId && ref.id === botId)) {
       throw new HostError("bad_request", id === managerTaskId ? "这个 Bot 是这张卡的直属主控，不能再持有它：它没法验收自己的交付。" : "这个 Bot 是这张卡管理链上的主控，不能再持有它：主控没法验收自己的交付。");
     }
   }

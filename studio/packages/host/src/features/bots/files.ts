@@ -55,6 +55,12 @@ function write(path: string, value: string, expected?: { text: string; limit: nu
   }
 }
 
+/** A task referencing expertise must never need the private memory file, even to validate it. */
+export function readBotPurpose(store: Store, id: string, fallback: string): string {
+  const folder = directory(store, id);
+  return (folder && read(join(folder, "SOUL.md"), 8000)) ?? fallback;
+}
+
 export function readBotFiles(store: Store, id: string, input: BotInput): BotInput {
   const folder = directory(store, id);
   if (!folder) return input;

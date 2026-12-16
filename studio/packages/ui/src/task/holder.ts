@@ -51,7 +51,7 @@ export function holderSwitchBlock(task: Task): string | undefined {
 
 /** The execution cards a Bot holds and has not finished (not archived, not done), newest first. */
 export function heldTasks(botId: string, tasks: readonly Task[]): Task[] {
-  return tasks.filter((t) => !t.archivedAt && t.column !== "done" && executionHolder(t)?.id === botId)
+  return tasks.filter((t) => !t.archivedAt && !t.remote && t.column !== "done" && (executionHolder(t)?.id === botId || t.capabilityBots?.some(member => member.id === botId)))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
@@ -62,7 +62,7 @@ export function heldTasks(botId: string, tasks: readonly Task[]): Task[] {
 export function botResponsibleTasks(botId: string, tasks: readonly Task[]): Task[] {
   return tasks.filter((t) => {
     if (t.archivedAt || t.remote || t.column === "done") return false;
-    if (executionHolder(t)?.id === botId) return true;
+    if (executionHolder(t)?.id === botId || t.capabilityBots?.some(member => member.id === botId)) return true;
     return !!t.lead && t.botLead?.kind === "appointed" && t.botLead.term.botId === botId;
   }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }

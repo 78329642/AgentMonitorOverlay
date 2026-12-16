@@ -132,7 +132,7 @@ export async function readBotSkills(
   return { skills: [...skills.values()].sort((a, b) => a.name.localeCompare(b.name, "zh-CN") || a.label.localeCompare(b.label)), ...(native?.note ? { note: native.note } : {}) };
 }
 
-export function botSkillPrompt(assignments: readonly BotSkillRef[], catalog: BotSkillCatalog): { prompt: string; unavailable: string[] } {
+export function botSkillPrompt(assignments: readonly BotSkillRef[], catalog: BotSkillCatalog) {
   const available = new Map(catalog.skills.filter((skill) => !skill.unavailable).map((skill) => [skill.id, skill]));
   const paths = new Map<string, BotSkillChoice>();
   const unavailable: string[] = [];
@@ -146,9 +146,10 @@ export function botSkillPrompt(assignments: readonly BotSkillRef[], catalog: Bot
     return `- ${JSON.stringify(skill.name)}${description ? ` · ${description}` : ""} · ${JSON.stringify(skill.path.replaceAll("\\", "/"))}`;
   });
   const missing = unavailable.map((name) => JSON.stringify(name)).join("、");
-  return { prompt: [BOT_CONTEXT_GUIDANCE, "【Bot 技能】",
+  const skillList = ["【Bot 技能】",
     lines.length ? "处理匹配的任务时，先读取对应的 SKILL.md。技能的相对路径以该文件所在目录为准，并遵守当前会话的权限。"
       : assignments.length ? "已分配的 Bot 技能当前都没有加载。" : "这个 Bot 没有分配技能。",
     ...lines, ...(unavailable.length ? [catalog.note ? `暂时读不到当前渠道的技能列表（${catalog.note}），没能确认：${missing}` : `当前未加载：${missing}`] : []),
-  ].join("\n"), unavailable };
+  ].join("\n");
+  return { prompt: BOT_CONTEXT_GUIDANCE + "\n" + skillList, skillList, unavailable };
 }

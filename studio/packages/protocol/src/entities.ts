@@ -59,6 +59,10 @@ export interface TaskHolderSwitch { operationId: Id; to: TaskHolderBot | null; s
  */
 export interface Task {
   id: Id;
+  /** Ordered references only. An empty list explicitly revokes previously supplied context. */
+  capabilityBots?: { id: Id; name: string }[];
+  /** Bots whose expertise reached an execution turn. Removing a member leaves its contribution intact. */
+  botParticipation?: { id: Id; name: string; workspaceId: Id; sessionId: Id; resultId?: Id }[];
   /** Owner of a Bot's conversations. These records back its chats in the Bots area. */
   botId?: Id;
   /**

@@ -33,6 +33,7 @@ export const TASK_LESSON_MAX = 2000;
 export interface TaskResultLessons {
   project?: string;
   general?: string;
+  specialties?: { botId: Id; text: string }[];
 }
 
 /** A submitted delivery is separate from a session ending and from a manager accepting it. */
@@ -52,6 +53,8 @@ export interface TaskResult {
   submittedByLead?: BotLeadAttribution;
   /** Bot holding the card when it was submitted (lead term or executor record); never changes after a handover. Absent before 2026-12. */
   submittedByBotId?: Id;
+  /** Immutable contributors for this delivery, independent of the current roster and management authority. */
+  participatingBots?: { id: Id; name: string }[];
   /** Channel of the submitting session; kept when the card later changes model. Absent before 2026-12. */
   profileId?: Id;
   /** Model the submitting session ran (its channel's default when none was picked). Absent before 2026-12. */

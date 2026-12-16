@@ -676,6 +676,115 @@ it("refreshes the Codex home project and permission on the same thread without m
   expect(last("thread/start")).toMatchObject({ approvalPolicy: "never", sandbox: "read-only" });
 });
 
+it("counts a return once and attributes rework to the Bots who worked on that version", async () => {
+  const { host, store } = start();
+  const a = host.bots.save(input);
+  const b = host.bots.save({ ...input, name: "复查" });
+  const { task, session } = await host.tasks.createTask({ capabilityBotIds: [a.id, b.id], firstSession: { profileId: "mock", text: "开始" } });
+  const id = session!.id;
+  const acceptanceChecks = [{ criterion: "完成", status: "verified" as const, detail: "已检查" }];
+  await vi.waitFor(() => expect(store.getSession(id)?.status).toBe("idle"));
+  const result = host.orchestration.submit(id, "第一版", "检查", { acceptanceChecks, lessons: { general: "不应记录" } });
+  host.tasks.changeCapability(task.id, { remove: a.id });
+  host.orchestration.reviewByUser(task.id, result.id, false, "复查");
+  for (const bot of [a, b]) {
+    expect(host.bots.stats.rows(bot.id)).toMatchObject([{ accepted: 0, returned: 1 }]);
+    expect(host.bots.lessons.list(bot.id)).toEqual([]);
+  }
+  await vi.waitFor(() => expect(store.getSession(id)?.status).toBe("idle"));
+  await host.sessions.sendMessage(id, "重新检查");
+  await vi.waitFor(() => expect(store.getSession(id)?.status).toBe("idle"));
+  const next = host.orchestration.submit(id, "第二版", "复查", { acceptanceChecks });
+  expect(next.participatingBots).toEqual([{ id: b.id, name: b.name }]);
+  host.orchestration.reviewByUser(task.id, next.id, true, "通过");
+  expect(host.bots.stats.rows(a.id)).toMatchObject([{ accepted: 0, returned: 1 }]);
+  expect(host.bots.stats.rows(b.id)).toMatchObject([{ accepted: 1, returned: 1 }]);
+});
+
+it("credits only actual work, freezes each delivery, and shares accepted lessons without sharing private memories", async () => {
+  const { host, store } = start();
+  const a = host.bots.save(input);
+  const b = host.bots.save({ ...input, name: "架构" });
+  const c = host.bots.save({ ...input, name: "旁观" });
+  const { task } = await host.tasks.createTask({ title: "协作", capabilityBotIds: [a.id, b.id] });
+  host.tasks.changeCapability(task.id, { add: c.id });
+  host.tasks.changeCapability(task.id, { remove: c.id });
+  expect(store.getTask(task.id)?.botParticipation).toBeUndefined();
+  const session = await host.tasks.addSession(task.id, { profileId: "mock", text: "start" });
+  await vi.waitFor(() => expect(store.getSession(session.id)?.status).toBe("idle"));
+  expect(store.getTask(task.id)?.botParticipation?.map(row => row.id)).toEqual([a.id, b.id]);
+  host.tasks.changeCapability(task.id, { remove: a.id });
+  host.tasks.changeCapability(task.id, { add: c.id });
+  const acceptanceChecks = [{ criterion: "结果", status: "verified" as const, detail: "已核对" }];
+  const lessons = { project: "共同工程约定", general: "共同心得", specialties: [{ botId: b.id, text: "分层经验" }] };
+  expect(() => host.orchestration.submit(session.id, "提交", "检查", { acceptanceChecks, lessons: { specialties: [{ botId: c.id, text: "未参与" }] } })).toThrow("实际参与");
+  const result = host.orchestration.submit(session.id, "提交", "检查", { acceptanceChecks, lessons });
+  expect(result.participatingBots?.map(member => member.id)).toEqual([a.id, b.id]);
+  host.tasks.changeCapability(task.id, { remove: b.id });
+  for (let i = 0; i < 2; i++) host.orchestration.reviewByUser(task.id, result.id, true, "通过");
+  for (const bot of [a, b]) {
+    expect(host.bots.stats.rows(bot.id)).toMatchObject([{ accepted: 1, returned: 0 }]);
+    expect(host.bots.projectNote(bot.id, task.workspaceId).text).toContain(lessons.project);
+    expect(host.bots.lessons.list(bot.id)).toMatchObject([{ text: bot === b ? "共同心得\n分层经验" : "共同心得" }]);
+    expect(host.bots.bot(bot.id).memory).toBe(input.memory);
+  }
+  expect(host.bots.stats.rows(c.id)).toEqual([]);
+  expect(host.bots.lessons.list(c.id)).toEqual([]);
+  expect(host.orchestration.workflow(task.id).results).toHaveLength(1);
+});
+
+it("combines task capabilities per turn without adopting an identity, private memory or runtime settings", async () => {
+  const { host, store, root, servers } = start();
+  const path = join(root, "project");
+  const skillPath = join(path, ".agents", "skills", "capability-test", "SKILL.md");
+  mkdirSync(dirname(skillPath), { recursive: true });
+  writeFileSync(skillPath, "---\nname: capability-test\ndescription: Check the project.\n---\nCheck.\n", "utf8");
+  const workspace = host.projects.addWorkspace({ path });
+  const catalog = await host.bots.skillCatalog({ profileId: "mock", workspaceId: workspace.id });
+  const skills = [catalog.skills.find(skill => skill.name === "capability-test")!];
+  const first = host.bots.save({ ...input, skills, effort: "high", permission: "full-auto" });
+  const second = host.bots.save({ ...input, skills: [...skills, { id: "other-channel", source: "plugin", name: "Missing plugin", label: "Claude" }], name: "架构师", purpose: "Check architecture" });
+  host.bots.saveProjectNote(first.id, workspace.id, { text: "Local project knowledge", expected: null });
+  const { task } = await host.tasks.createTask({ title: "组合", workspaceId: workspace.id, capabilityBotIds: [first.id, second.id, first.id], firstMessage: "检查" });
+  expect(task.capabilityBots?.map(bot => bot.id)).toEqual([first.id, second.id]);
+  expect(task.holderBot).toBeUndefined();
+  expect(task.executorBot).toBeUndefined();
+  expect(store.listTasks()).toEqual([task]);
+  const session = await host.tasks.addSession(task.id, { profileId: "mock", text: "Start", options: { permission: "read-only", effort: "low" } });
+  expect(session.options).toMatchObject({ permission: "read-only", effort: "low" });
+  const last = () => JSON.stringify(servers.fakes.get("mock")!.calls.filter(c => c.method === "turn/start").at(-1)?.params);
+  expect(last()).toContain(first.purpose);
+  expect(last()).toContain(second.purpose);
+  expect(last()).toContain("Local project knowledge");
+  expect(store.findItems(session.id, "notice")).toContainEqual(expect.objectContaining({ level: "warning", message: expect.stringContaining("Missing plugin") }));
+  expect(last()).not.toContain(input.memory);
+  expect(last()).not.toContain("你是 审核员");
+  expect(last().split("capability-test/SKILL.md")).toHaveLength(2);
+  expect(host.bots.bot(first.id).homeSessionId).toBeNull();
+  const send = async () => {
+    await vi.waitFor(() => expect(store.getSession(session.id)?.status).toBe("idle"));
+    await host.sessions.sendMessage(session.id, "Next");
+  };
+  host.tasks.changeCapability(task.id, { remove: first.id });
+  await send();
+  expect(last()).not.toContain(first.purpose);
+  expect(last()).not.toContain("Local project knowledge");
+  expect(last()).toContain(second.purpose);
+  host.bots.patch(second.id, { enabled: false });
+  await send();
+  expect(last()).not.toContain(second.purpose);
+  expect(last()).toContain("不可用");
+  host.tasks.changeCapability(task.id, { remove: second.id });
+  await send();
+  expect(last()).toContain("当前没有引用");
+  expect(() => host.tasks.changeCapability(task.id, { add: second.id })).toThrow("已停用");
+  host.tasks.changeCapability(task.id, { add: first.id });
+  await send();
+  expect(last()).toContain(first.purpose);
+  expect(store.listSessions({ taskId: task.id })).toHaveLength(1);
+  await expect(host.tasks.createTask({ executorBotId: first.id, capabilityBotIds: [second.id], firstSession: { profileId: "mock", text: "test" } })).rejects.toThrow("任务自己的新会话");
+});
+
 it("starts one board-task session with the selected Bot's project, role, skill and permission", async () => {
   const { host, store, root, servers } = start();
   const path = join(root, "project");

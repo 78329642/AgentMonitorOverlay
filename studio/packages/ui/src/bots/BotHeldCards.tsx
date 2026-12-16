@@ -26,18 +26,21 @@ function recordText(rows: readonly BotDeliveryStat[], workspaceId: string): stri
  */
 export function BotHeldCards({ link, bot, tasks, workspaces, onOpen }: { link: HostLink; bot: StudioBot; tasks: readonly Task[]; workspaces: readonly Workspace[]; onOpen(taskId: string): void }) {
   const held = heldTasks(bot.id, tasks);
+  const participated = tasks.filter(task => !task.remote && task.botParticipation?.some(member => member.id === bot.id)).length;
+  const visible = held.length > 0 || participated > 0;
   const [stats] = useLiveResource<{ botId: string; rows: BotDeliveryStat[] }[]>({
     initial: [],
-    load: held.length ? () => call(link, "GET /api/bots/delivery-stats") : null,
+    load: visible ? () => call(link, "GET /api/bots/delivery-stats") : null,
     reloadOn: (event) => event.type === "bots.changed",
     reloadDelay: 150,
-  }, [link.url, link.token, !!held.length]);
-  if (!held.length) return null;
+  }, [link.url, link.token, visible]);
+  if (!visible) return null;
   const rows = stats.find((entry) => entry.botId === bot.id)?.rows ?? [];
   const groups = new Map<string, Task[]>();
   for (const task of held) groups.set(task.workspaceId, [...(groups.get(task.workspaceId) ?? []), task]);
   return <details className="bot-workspace-section" open>
     <summary><IconChevronDown />持有的卡<span>{held.length}</span></summary>
+    {participated > 0 && <p className="side-note">参与任务 {participated} · 验收 {rows.reduce((n, row) => n + row.accepted, 0)} · 退回 {rows.reduce((n, row) => n + row.returned, 0)}</p>}
     {[...groups].map(([workspaceId, cards]) => {
       const workspace = workspaces.find((w) => w.id === workspaceId);
       const name = !workspace ? "已移除的工程" : isCommon(workspace) ? "公共" : workspace.name;
