@@ -1,0 +1,95 @@
+import { expect, test, type Locator } from "@playwright/test";
+import type { BotRequest } from "@amo-studio/protocol";
+import { launchStudio, screenshot } from "../support/studio.js";
+
+test("drag bots to join a task or address separate instructions", async () => {
+  const studio = await launchStudio({ taskSidebar: false });
+  const { page, app } = studio;
+  try {
+    for (const name of ["小紫", "阿橙", "薄荷"]) await studio.api("POST", "/api/bots", { name, purpose: "检查", memory: "", profileId: "claude-mock", workspaceId: null, enabled: true });
+    const bot = (name: string) => page.getByTestId("bots-nav").getByRole("button", { name, exact: true });
+    const start = async (source: Locator) => {
+      await source.hover();
+      await page.mouse.down();
+      await page.mouse.move(360, 240, { steps: 8 });
+    };
+    const requests = () => studio.api<BotRequest[]>("GET", "/api/bot-requests");
+    await page.getByRole("button", { name: "+ 新任务" }).click();
+    const first = page.getByLabel("第一句话");
+    await expect(first).toBeVisible();
+    const join = page.locator(".draft-bot-drop");
+    await expect(join).toBeHidden();
+    await start(bot("薄荷"));
+    await expect(first).toHaveCSS("cursor", "none");
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect(first).not.toHaveCSS("cursor", "none");
+    await expect(join).toBeHidden();
+    await expect(page.locator(".bot-drag-preview")).toHaveCount(0);
+    await start(bot("薄荷"));
+    const preview = page.locator(".bot-drag-preview");
+    await expect(preview.locator("strong")).toHaveText("薄荷");
+    const face = preview.locator(".bot-avatar");
+    await expect(face).toHaveCSS("width", "45px");
+    await expect(face).toHaveCSS("height", "45px");
+    const checkCenter = async (x: number, y: number) => {
+      await page.mouse.move(x, y);
+      await expect.poll(async () => {
+        const rect = (await face.boundingBox())!;
+        return Math.hypot(rect.x + rect.width / 2 - x, rect.y + rect.height / 2 - y);
+      }).toBeLessThan(1);
+    };
+    await checkCenter(44, 85);
+    await checkCenter(360, 240);
+    await expect(join).toBeVisible();
+    await screenshot(app, "studio", "bot-drag-new", page);
+    await join.hover();
+    await page.mouse.up();
+    await expect(join).toBeHidden();
+    await expect(preview).toHaveCount(0);
+    await expect(first).not.toHaveCSS("cursor", "none");
+    await expect(page.getByRole("group", { name: "参与机器人" })).toContainText("薄荷");
+    await bot("小紫").dragTo(first);
+    await expect(first.locator(".bot-mention-chip")).toHaveText("小紫");
+    await page.keyboard.insertText("检查界面");
+    await page.getByTestId("draft-start").click();
+    await expect.poll(requests).toHaveLength(1);
+    await page.getByTestId("sidebar-expand").click();
+    await page.getByTestId("sidebar-lead").click();
+    const panel = page.getByTestId("task-participants");
+    await start(bot("阿橙"));
+    await panel.hover();
+    await expect(panel).toHaveAttribute("data-bot-over", "join");
+    await expect(preview.locator("small")).toHaveText("松手加入任务");
+    await screenshot(app, "studio", "bot-drag-join", page);
+    await page.mouse.up();
+    await expect(panel.getByTestId("task-participant")).toHaveCount(2);
+    expect(await requests()).toHaveLength(1);
+    const input = page.getByRole("textbox", { name: "输入消息" });
+    await panel.getByTestId("task-participant").filter({ hasText: "阿橙" }).dragTo(input);
+    await expect(input.locator(".bot-mention-chip")).toHaveText("阿橙");
+    await page.keyboard.insertText("检查代码");
+    await bot("小紫").dragTo(input);
+    await page.keyboard.insertText("调整配色");
+    await page.locator(".bot-dispatch summary").click();
+    await screenshot(app, "studio", "bot-drag-chat", page);
+    await input.press("Enter");
+    await expect.poll(async () => (await requests()).map(r => [r.botName, r.text]).sort()).toEqual([["小紫", "检查界面"], ["小紫", "调整配色"], ["阿橙", "检查代码"]].sort());
+    await panel.getByRole("button", { name: "＋ 添加" }).click();
+    await panel.getByRole("button", { name: "添加小紫" }).dragTo(input);
+    await expect(input.locator(".bot-mention-chip")).toHaveText("小紫");
+    await page.keyboard.insertText("文字");
+    await input.locator(".bot-mention-chip").dragTo(input, { targetPosition: { x: 260, y: 20 } });
+    await expect(input).toHaveText("文字小紫");
+    await expect(panel.getByTestId("task-participant")).toHaveCount(2);
+    await input.locator(".bot-mention-chip").click();
+    await expect(page.getByLabel("目标聊天")).toBeVisible();
+    await page.keyboard.press("Escape");
+    const rows = page.locator(".bot-nav-profile");
+    const last = await rows.last().getAttribute("aria-label");
+    await rows.last().dragTo(rows.first(), { targetPosition: { x: 16, y: 5 } });
+    await expect(rows.first()).toHaveAttribute("aria-label", last!);
+  } finally {
+    await studio.close();
+  }
+});

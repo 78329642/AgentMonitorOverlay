@@ -11,7 +11,7 @@ import type { SlashAction } from "../chat/cli/slash.js";
 import type { FileRefItem } from "./refs.js";
 import { fileToken } from "./inlineResources.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
-import { Check, Plus } from "lucide-react";
+import { UserCheck, UserPlus } from "lucide-react";
 import { mentionPickKind, type RefLinkKind } from "./refKinds.js";
 import { mentionGroups, mentionSpans, QUICK_COMMIT, subSessionName, subSessionSetups, withMentionRefs, type MentionGroup, type MentionOption, type MentionPick, type SubSessionSpec } from "./mentions.js";
 
@@ -240,6 +240,12 @@ export function useComposerMentions(input: {
     capabilityHint: input.capabilityHint,
     /** The picked tasks' and sessions' names still in the text (coloured in the composer). */
     names: [...picked.keys()].filter((name) => text.includes(`@${name}`)),
+    dropBot: input.bots?.length ? {
+      bots: input.bots,
+      pick(id: string, name: string) {
+        setPicked(cur => new Map(cur).set(name, { kind: "bot", id }));
+      },
+    } : undefined,
     /** Each picked @name's semantic kind for unified link styling in the composer. */
     kinds: Object.fromEntries(
       [...picked.entries()]
@@ -357,7 +363,7 @@ export function MentionList({ mentions, inline = false }: { mentions: ComposerMe
               {option}
               <button type="button" className="bot-join" disabled={joined} aria-label={joined ? `${o.name}已加入任务` : `加入${o.name}`} title={joined ? "已加入任务" : "加入任务（Alt+Enter）"}
                 onMouseDown={e => e.preventDefault()} onClick={() => mentions.choose(o, true)}>
-                {joined ? <Check size={15} strokeWidth={2.5} aria-hidden /> : <Plus size={15} aria-hidden />}
+                {joined ? <UserCheck size={19} strokeWidth={1.8} aria-hidden /> : <UserPlus size={19} strokeWidth={1.8} aria-hidden />}
               </button>
             </div>;
           })}

@@ -26,6 +26,8 @@ export type SkinBotFrameStyle = "circle" | "squircle" | "double" | "none";
 export type SkinBotRailNameMode = "none" | "drawer" | "dock";
 export type SkinBotWorkingAnim = "spin" | "pulse" | "none";
 export type SkinBotExpandedMulti = "chips" | "dots" | "preview";
+/** 拖动机器人时可投递区域（输入框 / 新建任务加入区 / 右栏参与机器人）的动态框选皮肤（8 版）。 */
+export type SkinBotDragStyle = "marching" | "orbit" | "hud" | "radar" | "pulse" | "prism" | "beacon" | "stripe";
 export type SkinCanvasPattern = "dots" | "grid" | "plain";
 export type SkinCanvasEdge = "solid" | "dashed" | "glow";
 export type SkinComposerStyle = "floating" | "flat" | "accent";
@@ -85,6 +87,7 @@ export interface SkinBotStatusConfig {
   helpPulse: boolean;
   expandedMulti: SkinBotExpandedMulti;
   expandedRing: boolean;
+  dragStyle: SkinBotDragStyle;
   colors: SkinBotStatusColors;
 }
 
@@ -214,6 +217,17 @@ export const DEFAULT_LINK_CONFIG: SkinLinkConfig = {
 export const DEFAULT_SKIN_ID = "default";
 export const DEFAULT_LIGHT_SKIN_ID = "default-light";
 
+export const SKIN_BOT_DRAG_STYLES: ReadonlyArray<{ id: SkinBotDragStyle; code: string; name: string; desc: string }> = [
+  { id: "marching", code: "V1", name: "行进虚线", desc: "四边虚线顺时针流动，悬停加速并点亮底雾" },
+  { id: "orbit", code: "V2", name: "流光环绕", desc: "品牌流光沿框边丝滑绕行，悬停亮起双光束" },
+  { id: "hud", code: "V3", name: "战术瞄准", desc: "四角 L 形取景框呼吸起伏，悬停向内精准锁紧" },
+  { id: "radar", code: "V4", name: "全息扫描", desc: "斜向柔光束周期掠过，悬停提速增亮" },
+  { id: "pulse", code: "V5", name: "磁吸光晕", desc: "柔和呼吸双层辉光，悬停凝聚成稳态亮框" },
+  { id: "prism", code: "V6", name: "炫彩霓虹", desc: "高饱和多色光谱粗框高速流转，极高辨识度" },
+  { id: "beacon", code: "V7", name: "能量信标", desc: "强对比实框 + 内外双环雷达波纹持续脉冲" },
+  { id: "stripe", code: "V8", name: "警戒斜纹", desc: "机甲风高对比流动斜纹光带框 + 能量斜纹底" },
+];
+
 export const DEFAULT_BOT_STATUS: SkinBotStatusConfig = {
   frame: "circle",
   railName: "dock",
@@ -228,6 +242,7 @@ export const DEFAULT_BOT_STATUS: SkinBotStatusConfig = {
   helpPulse: false,
   expandedMulti: "dots",
   expandedRing: false,
+  dragStyle: "marching",
   colors: {
     help: "#f59e0b",
     review: "#a78bfa",
@@ -898,6 +913,7 @@ function normalizeBotStatus(v: unknown): SkinBotStatusConfig {
     helpPulse: b.helpPulse === true,
     expandedMulti: oneOf(b.expandedMulti, ["chips", "dots", "preview"], DEFAULT_BOT_STATUS.expandedMulti),
     expandedRing: b.expandedRing !== false,
+    dragStyle: oneOf(b.dragStyle, ["marching", "orbit", "hud", "radar", "pulse", "prism", "beacon", "stripe"], DEFAULT_BOT_STATUS.dragStyle),
     colors: {
       help: hex(c.help, DEFAULT_BOT_STATUS.colors.help),
       review: hex(c.review, DEFAULT_BOT_STATUS.colors.review),
@@ -1122,6 +1138,7 @@ export function applySkin(skin: SkinConfig = activeSkin()): void {
   const lc = skin.linkConfig ?? DEFAULT_LINK_CONFIG;
   root.dataset.linkStyle = lc.style;
   root.dataset.linkIcons = lc.showIcon ? "on" : "off";
+  root.dataset.botDragStyle = (skin.botStatus ?? DEFAULT_BOT_STATUS).dragStyle;
   if (typeof window !== "undefined") {
     const solidBg = deriveSkin(skin, skin.mode).bgSolid;
     (window as Window & { amo?: { setWindowBg?: (hex: string) => void } }).amo?.setWindowBg?.(solidBg);

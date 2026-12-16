@@ -5,6 +5,7 @@ import { call, HostApiError, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
 import { capabilityChoices } from "../bots/CapabilityChips.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
+import { botSource, joinBotDrop } from "../bots/botDrag.js";
 import type { LeadDirectory } from "../bots/LeadAppointment.js";
 import { LeadHistory, LegacyLeadBindingDialog, ReplaceLeadDialog } from "../bots/LeadLifecycle.js";
 import { leadRunLabel, localLeadSession } from "../bots/LeadWorkflow.js";
@@ -192,7 +193,8 @@ export function TaskBotPanel({
   const eligible = capabilityChoices(botsEnabled ? bots : [], workspace);
   const candidates = eligible.filter(bot => bot.id !== activeBotId && !members.some(member => member.id === bot.id));
   const editable = live && !pendingSwitch && !task.remote && !task.botId;
-  const roster = <section className="tbp-section" aria-label="参与机器人" data-testid="task-participants">
+  const roster = <section className="tbp-section" aria-label="参与机器人" data-testid="task-participants"
+    {...(editable && !busy ? { "data-bot-join": "", ...joinBotDrop(candidates, add => void changeMember({ add })) } : {})}>
     <div className="tbp-section-head">
       <span className="tbp-section-title">参与机器人<span className="tbp-count">{members.length + Number(!!activeBotId)}</span></span>
       {editable && (members.length > 0 || activeBotId) && candidates.length > 0 && <button type="button" className="btn-ghost small" aria-expanded={choosing} disabled={busy}
@@ -208,7 +210,7 @@ export function TaskBotPanel({
           const bot = eligible.find(b => b.id === ref.id);
           const name = bot?.name ?? ref.name;
           const record = history.find(row => row.id === ref.id);
-          return <div key={ref.id} className="tbp-member" data-testid="task-participant">
+          return <div key={ref.id} className="tbp-member" data-testid="task-participant" {...(bot ? botSource(bot) : {})}>
             <BotAvatar name={name} avatar={bot?.avatar} size={28} />
             <div className="tbp-quick-info">
               <strong>{name}</strong>
@@ -225,7 +227,7 @@ export function TaskBotPanel({
         {candidates.length > 4 && <input aria-label="搜索参与机器人" placeholder="搜索机器人" value={query} onChange={e => setQuery(e.target.value)} />}
         <div className="tbp-quick-list">
           {candidates.filter(bot => bot.name.toLowerCase().includes(query.trim().toLowerCase())).map(bot =>
-            <button key={bot.id} type="button" className="tbp-quick-item" disabled={busy} aria-label={`添加${bot.name}`} onClick={() => void changeMember({ add: bot.id })}>
+            <button key={bot.id} type="button" className="tbp-quick-item" {...botSource(bot)} disabled={busy} aria-label={`添加${bot.name}`} onClick={() => void changeMember({ add: bot.id })}>
               <BotAvatar name={bot.name} avatar={bot.avatar} size={24} />
               <span className="tbp-quick-info"><strong>{bot.name}</strong><span>{bot.purpose}</span></span>
               <span className="tbp-pill">添加</span>

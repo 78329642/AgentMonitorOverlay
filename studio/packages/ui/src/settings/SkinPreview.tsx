@@ -53,7 +53,23 @@ function backgroundLayer(skin: SkinConfig, mode: SkinMode, wallpaper?: string): 
 }
 
 /** 实时缩略工作台预览：跟随皮肤自带的明暗模式，支持切换折叠态 (48px) / 展开态机器人侧栏。 */
-export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }: { skin: SkinConfig; mode?: SkinMode; side?: "rail" | "expanded"; wallpaper?: string }) {
+export function SkinPreview({
+  skin,
+  mode = skin.mode,
+  side = "rail",
+  wallpaper,
+  showBotDrag = false,
+  botDragState = "ready",
+  botDragDropSeq = 0,
+}: {
+  skin: SkinConfig;
+  mode?: SkinMode;
+  side?: "rail" | "expanded";
+  wallpaper?: string;
+  showBotDrag?: boolean;
+  botDragState?: "ready" | "over";
+  botDragDropSeq?: number;
+}) {
   const p = deriveSkin(skin, mode);
   const bs = skin.botStatus;
   const lc = skin.linkConfig;
@@ -249,7 +265,17 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
                 </div>
               </div>
               <div className="skin-mock-canvas"><span>主控 · 独角鲸</span><i className="skin-mock-edge" /><span>执行 · 锤头鲨</span></div>
-              <div className="skin-mock-composer"><span>继续这段会话…</span><span className="skin-mock-send">↑</span></div>
+              <div
+                key={showBotDrag && botDragDropSeq > 0 ? `drop-${botDragDropSeq}` : "composer"}
+                className={`skin-mock-composer${showBotDrag ? " bot-drag-zone" : ""}`}
+                data-drag-style={showBotDrag ? bs.dragStyle : undefined}
+                data-bot-over={showBotDrag && botDragState === "over" ? "message" : undefined}
+                data-bot-dropped={showBotDrag && botDragDropSeq > 0 ? "message" : undefined}
+                style={showBotDrag ? ({ "--bd-c": "var(--m-accent)", "--bd-r": "calc(var(--m-radius) + 2px)" } as CSSProperties) : undefined}
+              >
+                <span>{showBotDrag ? (botDragState === "over" ? "松手即可插入机器人标签…" : "拖入机器人即可发消息…") : "继续这段会话…"}</span>
+                <span className="skin-mock-send">↑</span>
+              </div>
             </div>
           </div>
         </div>

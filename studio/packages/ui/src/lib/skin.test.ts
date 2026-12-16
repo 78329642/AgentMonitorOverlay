@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BUILTIN_SKINS, compileSkinCss, contrastRatio, customSkins, DEFAULT_LINK_COLORS, deriveSkin, ensureContrast, normalizeHex, normalizeSkin, SKIN_LINK_STYLES, type SkinConfig } from "./skin.js";
+import { BUILTIN_SKINS, compileSkinCss, contrastRatio, customSkins, DEFAULT_LINK_COLORS, deriveSkin, ensureContrast, normalizeHex, normalizeSkin, SKIN_BOT_DRAG_STYLES, SKIN_LINK_STYLES, type SkinConfig } from "./skin.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -131,11 +131,14 @@ describe("normalizeSkin", () => {
       brand: "#5b7cfa",
       base: "black",
       mode: "light",
-      botStatus: { style: "split", railName: "drawer", thickness: 99, glow: -10, maxSegments: 12, colors: { working: "#22D3EE", help: "bad" } },
+      botStatus: { style: "split", railName: "drawer", dragStyle: "orbit", thickness: 99, glow: -10, maxSegments: 12, colors: { working: "#22D3EE", help: "bad" } },
     })!;
     expect(s.mode).toBe("light");
     expect(s.botStatus.style).toBe("split");
     expect(s.botStatus.railName).toBe("drawer");
+    expect(s.botStatus.dragStyle).toBe("orbit");
+    expect(SKIN_BOT_DRAG_STYLES.map((x) => x.id)).toEqual(["marching", "orbit", "hud", "radar", "pulse", "prism", "beacon", "stripe"]);
+    expect(normalizeSkin({ brand: "#5b7cfa", base: "black", botStatus: { dragStyle: "unknown" } })!.botStatus.dragStyle).toBe("marching");
     expect(s.botStatus.thickness).toBe(3.8);
     expect(s.botStatus.glow).toBe(0);
     expect(s.botStatus.maxSegments).toBe(8);

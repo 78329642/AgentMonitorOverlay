@@ -5,9 +5,10 @@ import { PET_SKINS } from "../focus/petSkin.js";
 import { BOT_STATUS_PRESETS, BOT_STATUS_STYLES } from "../bots/botStatusVisual.js";
 import {
   activeSkin, applySkin, BUILTIN_SKINS, DEFAULT_LINK_COLORS, DEFAULT_SKIN_ID, deleteCustomSkin, isBuiltinSkin, newSkinId, normalizeSkin, saveCustomSkin, setActiveSkin,
-  setCustomCssPaused, SKIN_BASES, SKIN_BRAND_PRESETS, SKIN_CODE_FONTS, SKIN_LINK_STYLES, SKIN_UI_FONTS, useSkins,
+  setCustomCssPaused, SKIN_BASES, SKIN_BOT_DRAG_STYLES, SKIN_BRAND_PRESETS, SKIN_CODE_FONTS, SKIN_LINK_STYLES, SKIN_UI_FONTS, useSkins,
   type SkinBotStatusColors, type SkinBotStatusConfig, type SkinConfig, type SkinLinkColors, type SkinLinkConfig, type SkinSurfaceOverrides,
 } from "../lib/skin.js";
+import "../bots/botDrag.css";
 import { compressWallpaper, loadWallpaper, pruneWallpapers, putWallpaper } from "../lib/skinWallpaper.js";
 import { SettingsPageActions } from "./PageActions.js";
 import { SkinPreview, SkinSwatch } from "./SkinPreview.js";
@@ -359,7 +360,21 @@ const BOT_COLOR_ITEMS: ReadonlyArray<[keyof SkinBotStatusColors, string]> = [
   ["working", "工作中"], ["queued", "排队中"], ["waiting", "等发起人"], ["unread", "未读红点"],
 ];
 
-function BotsTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
+function BotsTab({
+  draft,
+  edit,
+  dragPreview,
+  onDragPreview,
+  dragDroppedSeq,
+  onTestDrop,
+}: {
+  draft: SkinConfig;
+  edit: Edit;
+  dragPreview: "ready" | "over";
+  onDragPreview: (v: "ready" | "over") => void;
+  dragDroppedSeq: number;
+  onTestDrop: () => void;
+}) {
   const bs = draft.botStatus;
   const thickId = useId();
   const gapId = useId();
@@ -371,6 +386,51 @@ function BotsTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
   const setColor = (k: keyof SkinBotStatusColors, v: string) => patch({ colors: { ...bs.colors, [k]: v } });
   return (
     <>
+      <Row
+        title="拖动框选样式（8 版动态切换）"
+        hint="拖动机器人到输入框、新建任务加入区或右栏参与机器人时的动态框选；V6–V8 为高辨识强动效，悬停或点选卡片可试看拖入高亮与松手落地反馈。"
+      >
+        <div className="skin-drag-preview-tools">
+          <Seg label="框选预览状态" value={dragPreview} options={[["ready", "待投递"], ["over", "拖入悬停"]]} onChange={onDragPreview} />
+          <button type="button" className="btn-ghost small" onClick={onTestDrop}>试看落地</button>
+        </div>
+        <div className="skin-drag-styles" role="radiogroup" aria-label="机器人拖动框选样式">
+          {SKIN_BOT_DRAG_STYLES.map((s) => {
+            const active = bs.dragStyle === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                className="skin-link-style-card skin-drag-style-card"
+                aria-checked={active}
+                data-testid={`skin-bot-drag-${s.id}`}
+                onClick={() => {
+                  patch({ dragStyle: s.id });
+                  onTestDrop();
+                }}
+              >
+                <span className="skin-link-style-head">
+                  <span className="skin-link-style-code">{s.code}</span>
+                  <strong>{s.name}</strong>
+                </span>
+                <span className="skin-link-style-desc">{s.desc}</span>
+                <span
+                  key={active && dragDroppedSeq > 0 ? `drop-${dragDroppedSeq}` : "idle"}
+                  className="bot-drag-zone skin-drag-demo"
+                  data-drag-style={s.id}
+                  data-bot-over={dragPreview === "over" ? "message" : undefined}
+                  data-bot-dropped={active && dragDroppedSeq > 0 ? "message" : undefined}
+                  aria-hidden="true"
+                >
+                  <span>{dragPreview === "over" ? "松手即可插入机器人标签…" : "可以了 提交 git"}</span>
+                  <kbd>Tab</kbd>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </Row>
       <Row title="灵感预设" hint="一键切换组合方案，之后可继续自由调整任意滑块与颜色。">
         <div className="skin-bot-presets">
           {BOT_STATUS_PRESETS.map((p) => (
@@ -665,6 +725,13 @@ export function AppearancePage({ link, profiles = [] }: { link?: HostLink; profi
   const [draft, setDraft] = useState<SkinConfig>(() => structuredClone(activeSkin()));
   const [tab, setTab] = useState<TabId>("colors");
   const [previewSide, setPreviewSide] = useState<PreviewSide>("rail");
+  const [dragPreview, setDragPreview] = useState<"ready" | "over">("ready");
+  const [dragDroppedSeq, setDragDroppedSeq] = useState(0);
+  useEffect(() => {
+    if (!dragDroppedSeq) return;
+    const t = window.setTimeout(() => setDragDroppedSeq(0), 580);
+    return () => window.clearTimeout(t);
+  }, [dragDroppedSeq]);
   const [live, setLive] = useState(true);
   const [aiOpen, setAiOpen] = useState(false);
   const [ioOpen, setIoOpen] = useState(false);
@@ -816,7 +883,16 @@ export function AppearancePage({ link, profiles = [] }: { link?: HostLink; profi
             {tab === "surface" && <SurfaceTab draft={draft} edit={edit} wallpaper={wallpaper} onStatus={setStatus} />}
             {tab === "reading" && <ReadingTab draft={draft} edit={edit} onOpenLinks={() => setTab("links")} />}
             {tab === "links" && <LinksTab draft={draft} edit={edit} />}
-            {tab === "bots" && <BotsTab draft={draft} edit={edit} />}
+            {tab === "bots" && (
+              <BotsTab
+                draft={draft}
+                edit={edit}
+                dragPreview={dragPreview}
+                onDragPreview={setDragPreview}
+                dragDroppedSeq={dragDroppedSeq}
+                onTestDrop={() => setDragDroppedSeq((n) => n + 1)}
+              />
+            )}
             {tab === "shape" && <ShapeTab draft={draft} edit={edit} cssPaused={cssPaused} />}
           </div>
         </section>
@@ -827,7 +903,7 @@ export function AppearancePage({ link, profiles = [] }: { link?: HostLink; profi
             <Seg label="预览侧栏形态" value={previewSide} options={[["rail", "折叠侧栏"], ["expanded", "展开侧栏"]]} onChange={setPreviewSide} />
           </div>
           <div className="skin-previews">
-            <SkinPreview skin={draft} side={previewSide} wallpaper={wallpaper} />
+            <SkinPreview skin={draft} side={previewSide} wallpaper={wallpaper} showBotDrag={tab === "bots"} botDragState={dragPreview} botDragDropSeq={dragDroppedSeq} />
           </div>
         </section>
       </div>

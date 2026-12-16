@@ -208,3 +208,40 @@ test("skins: carbon-cyan preset renders elevated rounded cards, cyan outline and
   await expect(page.getByTestId("canvas-card")).toHaveCount(1);
   await screenshot(app, "studio", "skin-carbon-cyan-canvas", page);
 });
+
+test("skins: preview all eight animated bot-drag styles and restore after reload", async () => {
+  studio = await launchStudio();
+  const { page, app } = studio;
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "设置", exact: true });
+  await dialog.getByRole("tab", { name: "外观皮肤" }).click();
+  await dialog.getByTestId("skin-card-carbon-cyan").click();
+  await dialog.getByRole("tab", { name: "机器人", exact: true }).click();
+  const composer = dialog.locator(".skin-mock-composer").first();
+  const animations = new Set<string>();
+  const dropAnims = new Set<string>();
+  for (const style of ["marching", "orbit", "hud", "radar", "pulse", "prism", "beacon", "stripe"]) {
+    await dialog.getByTestId(`skin-bot-drag-${style}`).click();
+    await expect(composer).toHaveAttribute("data-drag-style", style);
+    await expect(composer).toHaveAttribute("data-bot-dropped", "message");
+    dropAnims.add(await composer.evaluate(el => getComputedStyle(el, "::after").animationName));
+    await expect(composer).not.toHaveAttribute("data-bot-dropped", "message");
+    animations.add(await composer.evaluate(el => getComputedStyle(el, "::after").animationName));
+  }
+  expect(animations.size).toBe(8);
+  expect(dropAnims.size).toBe(8);
+  await dialog.getByTestId("skin-bot-drag-prism").click();
+  await expect(composer).not.toHaveAttribute("data-bot-dropped", "message");
+  await screenshot(app, "studio", "skin-bot-drag-v6-v8-dark", page);
+  await dialog.getByRole("radio", { name: "拖入悬停" }).click();
+  await expect(composer).toHaveAttribute("data-bot-over", "message");
+  await screenshot(app, "studio", "skin-bot-drag-over-dark", page);
+  await dialog.getByTestId("skin-card-default-light").click();
+  await dialog.getByTestId("skin-bot-drag-prism").click();
+  await expect(composer).not.toHaveAttribute("data-bot-dropped", "message");
+  await screenshot(app, "studio", "skin-bot-drag-light", page);
+  await dialog.getByTestId("skin-save").click();
+  await expect(page.locator("html")).toHaveAttribute("data-bot-drag-style", "prism");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-bot-drag-style", "prism");
+});

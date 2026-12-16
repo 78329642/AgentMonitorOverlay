@@ -1,3 +1,4 @@
+import { acceptsBotMessages } from "@amo-studio/protocol";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { readWorkflowPrefs, recommendedWorktreePermission } from "../lib/workflowPrefs.js";
 import { showToast } from "../lib/toast.js";
@@ -29,6 +30,7 @@ import { FileSelector } from "../attach/FileSelector.js";
 import { PromptTemplateDialog } from "../attach/PromptTemplateDialog.js";
 import { SubSessionDialog } from "../attach/SubSessionDialog.js";
 import { sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
+import { joinBotDrop } from "../bots/botDrag.js";
 import { subSessionSetups } from "../attach/mentions.js";
 import { useAttachments } from "../attach/useAttachments.js";
 import { AttachmentInput } from "../attach/AttachmentInput.js";
@@ -109,6 +111,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   const capabilities = draft.capabilityBots ?? [];
   const hasCapabilities = capabilities.length > 0;
   const eligible = capabilityChoices(bots, projects.find(p => p.id === draft.projectId));
+  const recipients = eligible.filter(acceptsBotMessages);
   const remaining = eligible.filter(bot => !capabilities.some(ref => ref.id === bot.id));
   const topic = rows.topic;
   const localLead = !dialog && !!topic && !!draft.localLead;
@@ -202,7 +205,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     text: draft.text,
     setText: (text) => update({ text }),
     tasks,
-    bots: canMentionCapability ? eligible : undefined,
+    bots: canMentionCapability ? recipients : undefined,
     capabilityHint: id => capabilities.some(ref => ref.id === id) ? "已加入" : undefined,
     onChooseBot: (bot, text) => {
       update({ capabilityBots: [...capabilities, { id: bot.id, name: bot.name }], text });
@@ -222,7 +225,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     // 2026-11-05: the task's first session may start sub-sessions, so 开子会话… is offered here too.
     subsession: true,
   });
-  const targets = useBotRecipients(link, eligible, mentions.bots(draft.text), busy, {});
+  const targets = useBotRecipients(link, recipients, mentions.bots(draft.text), busy, { draft: draft.text });
   const slash = useSlashCommands({ link, session: null, draft: { profileId, workspaceId: draft.projectId }, text: draft.text, setText: (text) => update({ text }), actions: mentions.actions,
     goal: goalDisabled ? undefined : { select: () => { if (!draft.goal) toggleGoal(); } },
     onComplete: (caret) => requestAnimationFrame(() => input.current?.setSelectionRange(caret, caret)) });
@@ -293,6 +296,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     if (capabilities.some(ref => !eligible.some(bot => bot.id === ref.id))) return setError("有参与机器人在当前项目不可用，请移除后再开始。");
     const { recipients, delegated } = targets;
     if (recipients.length) {
+      if (targets.dispatch?.error) return setError(targets.dispatch.error);
       if (file || !canMentionCapability) return setError("给机器人发消息需要直接开始普通任务。");
       if (targets.input.botMentions.length !== recipients.length) return setError("机器人已改名或不可用，请重新选择。");
       if (!attach.empty || mentions.setups(draft.text).length) return setError("给机器人发消息只支持文字，请将附件或子会话设置另发。");
@@ -330,7 +334,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
         const id = crypto.randomUUID();
         rememberInput(sourceSessionId, draft.text, new Map(Object.entries(draft.refs ?? {})), { at, routing: { recipients, delegated } });
         try {
-          await sendBotRequests(link, id, recipients, recipients.length > 1 ? text : targets.requestText(text), sourceSessionId);
+          await sendBotRequests(link, id, recipients, recipients.length > 1 ? text : targets.requestText(text), sourceSessionId, targets.dispatch?.messages);
         } catch (err) {
           showToast({ text: "任务已创建，机器人消息发送失败：" + String(err) });
         }
@@ -618,6 +622,10 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               attach.onDrop(e);
             }}
           >
+            {canMentionCapability && !busy && <div className="draft-bot-drop" {...joinBotDrop(remaining, id => {
+              const bot = remaining.find(b => b.id === id);
+              if (bot) update({ capabilityBots: [...capabilities, { id, name: bot.name }] });
+            })}>＋ 拖到这里加入任务</div>}
             <CapabilityChips refs={capabilities} bots={eligible} disabled={busy} onRemove={id => {
               update({ capabilityBots: capabilities.filter(ref => ref.id !== id) });
               setError("");
@@ -638,8 +646,10 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               {attach.images.length > 0 && <span>目标暂不支持图片，可以引用文件。</span>}
             </div>}
             {targets.menu}
+            {targets.preview}
             <AttachmentInput
               {...targets.input}
+              dropBot={busy ? undefined : mentions.dropBot}
               ref={input}
               attach={attach}
               value={draft.text}

@@ -1,0 +1,699 @@
+@property --bot-drag-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.draft-bot-drop { display: none; }
+.bot-drag-preview {
+  position: fixed; inset: 0 auto auto 0; z-index: 2147483647; width: 0; height: 0; pointer-events: none;
+  display: grid; place-content: center; user-select: none; will-change: translate;
+  --ring: var(--primary); filter: drop-shadow(0 5px 10px #0005);
+}
+.bot-drag-preview[data-mode="join"] { --ring: #12b69b; }
+.bot-drag-preview[data-mode="blocked"] { --ring: #e29b37; }
+.bot-drag-preview > div {
+  display: grid; border-radius: 50%; background: var(--panel); outline: 2px solid var(--ring);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--ring) 22%, transparent);
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), outline-color 150ms ease, box-shadow 150ms ease;
+}
+.bot-drag-preview:is([data-mode="join"], [data-mode="message"]) > div {
+  transform: scale(1.1);
+  outline: 2px solid var(--ring);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--ring) 26%, transparent), 0 0 14px color-mix(in srgb, var(--ring) 36%, transparent);
+}
+.bot-drag-preview .bot-avatar { width: 45px !important; height: 45px !important; }
+.bot-drag-preview > span {
+  display: flex; flex-direction: column; align-items: center; position: absolute;
+  top: 27px; width: 176px; left: calc(-88px + var(--label-shift));
+}
+.bot-drag-preview.labels-above > span { top: auto; bottom: 30px; }
+.bot-drag-preview strong, .bot-drag-preview small {
+  max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 16px;
+  background: var(--panel); color: var(--text); font-size: 14px; line-height: 22px; padding: 0 10px;
+}
+.bot-drag-preview strong { margin-top: 4px; border: 1px solid var(--ring); }
+.bot-drag-preview small { background: var(--ring); color: var(--on-primary); font-size: 12px; font-weight: 650; }
+.bot-drag-preview:is([data-mode="join"], [data-mode="blocked"]) small { color: #091c20; }
+.bot-drag-preview small:empty { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .bot-drag-preview > div { animation: bot-lift 200ms ease-out; }
+  .bot-drag-preview small:not(:empty), [data-drag-bot] .draft-bot-drop { animation: bot-lift 190ms ease-out; }
+  .bot-drag-preview[data-mode="join"] > div, .bot-drag-preview[data-mode="message"] > div { animation: bot-ready 0.48s ease-in-out infinite; }
+}
+@keyframes bot-lift { from { transform: scale(.65); opacity: .35; } 70% { transform: scale(1.08); } }
+@keyframes bot-ready { 50% { transform: scale(1.15); box-shadow: 0 0 0 11px color-mix(in srgb, var(--ring) 14%, transparent), 0 0 18px color-mix(in srgb, var(--ring) 42%, transparent); } }
+
+/* ---- 机器人拖动框选动态皮肤（8 版：marching / orbit / hud / radar / pulse / prism / beacon / stripe）----------- */
+
+@keyframes bot-drag-march {
+  from { background-position: 0 0, 14px 100%, 100% 0, 0 14px; }
+  to { background-position: 14px 0, 0 100%, 100% 14px, 0 0; }
+}
+@keyframes bot-drag-orbit {
+  from { --bot-drag-angle: 0deg; }
+  to { --bot-drag-angle: 360deg; }
+}
+@keyframes bot-drag-hud {
+  0%, 100% { inset: 1px; opacity: 0.78; }
+  50% { inset: 4px; opacity: 1; }
+}
+@keyframes bot-drag-radar {
+  0% { background-position: 140% 0; }
+  100% { background-position: -140% 0; }
+}
+@keyframes bot-drag-pulse {
+  0%, 100% {
+    box-shadow: inset 0 0 10px color-mix(in srgb, var(--bd-c) 10%, transparent), 0 0 0 0 color-mix(in srgb, var(--bd-c) 26%, transparent);
+    border-color: color-mix(in srgb, var(--bd-c) 56%, transparent);
+  }
+  50% {
+    box-shadow: inset 0 0 22px color-mix(in srgb, var(--bd-c) 22%, transparent), 0 0 0 4px color-mix(in srgb, var(--bd-c) 0%, transparent), 0 0 14px color-mix(in srgb, var(--bd-c) 28%, transparent);
+    border-color: var(--bd-c);
+  }
+}
+@keyframes bot-drag-prism {
+  from { --bot-drag-angle: 0deg; }
+  to { --bot-drag-angle: 360deg; }
+}
+@keyframes bot-drag-beacon {
+  0% {
+    box-shadow:
+      inset 0 0 0 0 color-mix(in srgb, var(--bd-c) 48%, transparent),
+      inset 0 0 18px color-mix(in srgb, var(--bd-c) 22%, transparent),
+      0 0 0 0 color-mix(in srgb, var(--bd-c) 72%, transparent);
+  }
+  55% {
+    box-shadow:
+      inset 0 0 0 5px color-mix(in srgb, var(--bd-c) 0%, transparent),
+      inset 0 0 28px color-mix(in srgb, var(--bd-c) 34%, transparent),
+      0 0 0 8px color-mix(in srgb, var(--bd-c) 0%, transparent);
+  }
+  100% {
+    box-shadow:
+      inset 0 0 0 8px color-mix(in srgb, var(--bd-c) 0%, transparent),
+      inset 0 0 18px color-mix(in srgb, var(--bd-c) 22%, transparent),
+      0 0 0 12px color-mix(in srgb, var(--bd-c) 0%, transparent);
+  }
+}
+@keyframes bot-drag-stripe {
+  from { background-position: 0 0; }
+  to { background-position: 28.28px 0; }
+}
+
+/* 拖入悬停激烈反馈关键帧（高速律动 + 克制不曝的清晰闪光） */
+@keyframes bot-over-flash {
+  from {
+    opacity: 0.76;
+    box-shadow: inset 0 0 12px color-mix(in srgb, var(--bd-c) 12%, transparent), 0 0 8px color-mix(in srgb, var(--bd-c) 16%, transparent);
+  }
+  to {
+    opacity: 1;
+    box-shadow: inset 0 0 18px color-mix(in srgb, var(--bd-c) 22%, transparent), 0 0 16px color-mix(in srgb, var(--bd-c) 34%, transparent);
+  }
+}
+@keyframes bot-over-hud-lock {
+  from {
+    inset: 0;
+    opacity: 0.78;
+    background-color: color-mix(in srgb, var(--bd-c) 8%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bd-c) 38%, transparent);
+  }
+  to {
+    inset: 3px;
+    opacity: 1;
+    background-color: color-mix(in srgb, var(--bd-c) 15%, transparent);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--bd-c) 72%, transparent), 0 0 14px color-mix(in srgb, var(--bd-c) 30%, transparent);
+  }
+}
+@keyframes bot-over-pulse-surge {
+  from {
+    border-color: color-mix(in srgb, var(--bd-c) 68%, transparent);
+    background-color: color-mix(in srgb, var(--bd-c) 8%, transparent);
+    box-shadow: inset 0 0 12px color-mix(in srgb, var(--bd-c) 14%, transparent), 0 0 8px color-mix(in srgb, var(--bd-c) 18%, transparent), 0 0 0 0 color-mix(in srgb, var(--bd-c) 45%, transparent);
+  }
+  to {
+    border-color: var(--bd-c);
+    background-color: color-mix(in srgb, var(--bd-c) 16%, transparent);
+    box-shadow: inset 0 0 22px color-mix(in srgb, var(--bd-c) 24%, transparent), 0 0 16px color-mix(in srgb, var(--bd-c) 36%, transparent), 0 0 0 5px color-mix(in srgb, var(--bd-c) 0%, transparent);
+  }
+}
+@keyframes bot-over-prism-flash {
+  from {
+    box-shadow: inset 0 0 0 999px rgba(192, 132, 252, 0.08), 0 0 10px rgba(34, 211, 238, 0.22), 0 0 6px rgba(244, 114, 182, 0.16);
+  }
+  to {
+    box-shadow: inset 0 0 0 999px rgba(34, 211, 238, 0.13), 0 0 18px rgba(192, 132, 252, 0.36), 0 0 12px rgba(244, 114, 182, 0.26);
+  }
+}
+
+/* 松手落地反馈关键帧（5 版专属 + blocked 轻抖） */
+@keyframes bot-drop-ripple {
+  0% {
+    border-color: var(--bd-c);
+    background-color: color-mix(in srgb, var(--bd-c) 24%, transparent);
+    box-shadow: inset 0 0 24px color-mix(in srgb, var(--bd-c) 28%, transparent), 0 0 0 0 color-mix(in srgb, var(--bd-c) 58%, transparent);
+    opacity: 1;
+  }
+  100% {
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: inset 0 0 0 transparent, 0 0 0 10px color-mix(in srgb, var(--bd-c) 0%, transparent);
+    opacity: 0;
+  }
+}
+@keyframes bot-drop-orbit {
+  0% {
+    border-color: color-mix(in srgb, var(--bd-c) 80%, white);
+    background-color: color-mix(in srgb, var(--bd-c) 20%, transparent);
+    box-shadow: inset 0 0 26px color-mix(in srgb, var(--bd-c) 32%, transparent), 0 0 22px color-mix(in srgb, var(--bd-c) 55%, transparent), 0 0 0 0 color-mix(in srgb, var(--bd-c) 52%, transparent);
+    opacity: 1;
+  }
+  100% {
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: inset 0 0 0 transparent, 0 0 28px color-mix(in srgb, var(--bd-c) 0%, transparent), 0 0 0 12px color-mix(in srgb, var(--bd-c) 0%, transparent);
+    opacity: 0;
+  }
+}
+@keyframes bot-drop-hud {
+  0% { inset: 4px; opacity: 1; background-color: color-mix(in srgb, var(--bd-c) 22%, transparent); }
+  35% { inset: -1px; opacity: 1; background-color: color-mix(in srgb, var(--bd-c) 14%, transparent); }
+  100% { inset: -4px; opacity: 0; background-color: transparent; }
+}
+@keyframes bot-drop-radar {
+  0% {
+    background-position: 135% 0;
+    border-color: var(--bd-c);
+    background-color: color-mix(in srgb, var(--bd-c) 18%, transparent);
+    box-shadow: 0 0 16px color-mix(in srgb, var(--bd-c) 34%, transparent);
+    opacity: 1;
+  }
+  65% {
+    background-position: -135% 0;
+    border-color: color-mix(in srgb, var(--bd-c) 60%, transparent);
+    background-color: color-mix(in srgb, var(--bd-c) 8%, transparent);
+    opacity: 0.9;
+  }
+  100% {
+    background-position: -145% 0;
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: none;
+    opacity: 0;
+  }
+}
+@keyframes bot-drop-pulse {
+  0% {
+    border-color: var(--bd-c);
+    background-color: color-mix(in srgb, var(--bd-c) 24%, transparent);
+    box-shadow: inset 0 0 28px color-mix(in srgb, var(--bd-c) 32%, transparent), 0 0 0 0 color-mix(in srgb, var(--bd-c) 56%, transparent), 0 0 20px color-mix(in srgb, var(--bd-c) 44%, transparent);
+    opacity: 1;
+  }
+  100% {
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: inset 0 0 0 transparent, 0 0 0 14px color-mix(in srgb, var(--bd-c) 0%, transparent), 0 0 24px color-mix(in srgb, var(--bd-c) 0%, transparent);
+    opacity: 0;
+  }
+}
+@keyframes bot-drop-prism {
+  0% {
+    border-color: #22d3ee;
+    background-color: rgba(192, 132, 252, 0.24);
+    box-shadow: inset 0 0 28px rgba(34, 211, 238, 0.34), 0 0 0 0 rgba(244, 114, 182, 0.65), 0 0 26px rgba(192, 132, 252, 0.55);
+    opacity: 1;
+  }
+  50% {
+    border-color: #f472b6;
+    opacity: 0.85;
+  }
+  100% {
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: inset 0 0 0 transparent, 0 0 0 14px rgba(34, 211, 238, 0), 0 0 30px rgba(192, 132, 252, 0);
+    opacity: 0;
+  }
+}
+@keyframes bot-drop-beacon {
+  0% {
+    border-color: var(--bd-c);
+    background-color: color-mix(in srgb, var(--bd-c) 28%, transparent);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--bd-c) 70%, white), 0 0 0 0 color-mix(in srgb, var(--bd-c) 75%, transparent), 0 0 0 0 color-mix(in srgb, var(--bd-c) 45%, transparent);
+    opacity: 1;
+  }
+  55% {
+    box-shadow: inset 0 0 0 8px color-mix(in srgb, var(--bd-c) 0%, transparent), 0 0 0 10px color-mix(in srgb, var(--bd-c) 0%, transparent), 0 0 0 4px color-mix(in srgb, var(--bd-c) 42%, transparent);
+    opacity: 0.85;
+  }
+  100% {
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: inset 0 0 0 12px color-mix(in srgb, var(--bd-c) 0%, transparent), 0 0 0 16px color-mix(in srgb, var(--bd-c) 0%, transparent), 0 0 0 14px color-mix(in srgb, var(--bd-c) 0%, transparent);
+    opacity: 0;
+  }
+}
+@keyframes bot-drop-stripe {
+  0% {
+    border-color: color-mix(in srgb, var(--bd-c) 55%, white);
+    background-color: color-mix(in srgb, var(--bd-c) 26%, transparent);
+    box-shadow: inset 0 0 24px color-mix(in srgb, var(--bd-c) 36%, transparent), 0 0 0 0 color-mix(in srgb, var(--bd-c) 68%, transparent);
+    opacity: 1;
+  }
+  100% {
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: inset 0 0 0 transparent, 0 0 0 12px color-mix(in srgb, var(--bd-c) 0%, transparent);
+    opacity: 0;
+  }
+}
+@keyframes bot-drop-shake {
+  0%, 100% { transform: translateX(0); opacity: 0; }
+  18% { transform: translateX(-4px); opacity: 1; }
+  38% { transform: translateX(4px); opacity: 1; }
+  58% { transform: translateX(-3px); opacity: 0.9; }
+  78% { transform: translateX(2px); opacity: 0.5; }
+}
+
+[data-drag-bot] .draft-bot-drop {
+  display: grid; place-items: center; position: absolute; inset: auto 0 calc(100% + 6px); z-index: 5;
+  min-height: 48px; background: var(--panel); border-radius: 12px; color: var(--primary);
+}
+[data-drag-bot] :is(.tbp-section[data-bot-join], .resource-input[data-bot-input]),
+:is(.tbp-section, .resource-input)[data-bot-dropped],
+.bot-drag-zone {
+  position: relative;
+}
+/* .resource-input 默认带 scrollbar-gutter: stable，会让 ::after 绝对定位在右侧少一截（空出滚动条槽）。 */
+[data-drag-bot] .resource-input[data-bot-input],
+.resource-input[data-bot-dropped] {
+  scrollbar-gutter: auto;
+}
+[data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input]),
+[data-bot-dropped],
+.bot-drag-zone {
+  --bd-c: var(--primary);
+  --bd-r: 12px;
+}
+[data-drag-bot] .tbp-section[data-bot-join],
+.tbp-section[data-bot-dropped] { --bd-r: 10px; }
+[data-drag-bot] [data-bot-over="join"],
+[data-bot-dropped="join"],
+.bot-drag-zone[data-bot-over="join"],
+.bot-drag-zone[data-bot-dropped="join"] { --bd-c: #12b69b; }
+[data-drag-bot] [data-bot-over="blocked"],
+[data-bot-dropped="blocked"],
+.bot-drag-zone[data-bot-over="blocked"],
+.bot-drag-zone[data-bot-dropped="blocked"] { --bd-c: var(--attention-border); }
+
+/* 共享 ::after 覆盖层：不占用 .resource-input[data-empty]::before 占位符，零布局抖动。 */
+[data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+[data-bot-dropped]::after,
+.bot-drag-zone::after {
+  content: ""; position: absolute; inset: 1px; z-index: 2; pointer-events: none;
+  border-radius: var(--bd-r);
+  transition: inset 160ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease-out, background-color 160ms ease-out, box-shadow 160ms ease-out, opacity 160ms ease-out;
+}
+
+/* ---- V1: 行进虚线（marching，默认） ---- */
+:root:is(:not([data-bot-drag-style]), [data-bot-drag-style="marching"])[data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+.bot-drag-zone[data-drag-style="marching"]::after {
+  border-radius: 4px;
+  background-color: color-mix(in srgb, var(--bd-c) 4%, transparent);
+  background-image:
+    linear-gradient(90deg, var(--bd-c) 57%, transparent 57%),
+    linear-gradient(90deg, var(--bd-c) 57%, transparent 57%),
+    linear-gradient(180deg, var(--bd-c) 57%, transparent 57%),
+    linear-gradient(180deg, var(--bd-c) 57%, transparent 57%);
+  background-size: 14px 1.5px, 14px 1.5px, 1.5px 14px, 1.5px 14px;
+  background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+  background-position: 0 0, 14px 100%, 100% 0, 0 14px;
+  animation: bot-drag-march 0.78s linear infinite;
+}
+:root:is(:not([data-bot-drag-style]), [data-bot-drag-style="marching"])[data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="marching"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="marching"]::after {
+  inset: 0;
+  background-color: color-mix(in srgb, var(--bd-c) 11%, transparent);
+  background-image:
+    linear-gradient(90deg, var(--bd-c) 60%, transparent 60%),
+    linear-gradient(90deg, var(--bd-c) 60%, transparent 60%),
+    linear-gradient(180deg, var(--bd-c) 60%, transparent 60%),
+    linear-gradient(180deg, var(--bd-c) 60%, transparent 60%);
+  background-size: 14px 2.5px, 14px 2.5px, 2.5px 14px, 2.5px 14px;
+  animation: bot-drag-march 0.18s linear infinite, bot-over-flash 0.45s ease-in-out infinite alternate;
+}
+:root:is(:not([data-bot-drag-style]), [data-bot-drag-style="marching"])[data-drag-bot] [data-bot-over="blocked"]::after,
+.bot-drag-zone[data-drag-style="marching"][data-bot-over="blocked"]::after {
+  animation-play-state: paused;
+  background-color: color-mix(in srgb, var(--bd-c) 12%, transparent);
+  box-shadow: inset 0 0 14px color-mix(in srgb, var(--bd-c) 16%, transparent);
+}
+:root:is(:not([data-bot-drag-style]), [data-bot-drag-style="marching"]) [data-bot-dropped]:not([data-bot-dropped="blocked"])::after,
+.bot-drag-zone[data-drag-style="marching"][data-bot-dropped]:not([data-bot-dropped="blocked"])::after {
+  inset: 0;
+  border: 2px solid var(--bd-c);
+  background-image: none;
+  animation: bot-drop-ripple 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ---- V2: 流光环绕（orbit） ---- */
+:root[data-bot-drag-style="orbit"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+.bot-drag-zone[data-drag-style="orbit"]::after {
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--bot-drag-angle),
+    color-mix(in srgb, var(--bd-c) 18%, transparent) 0deg,
+    color-mix(in srgb, var(--bd-c) 18%, transparent) 230deg,
+    color-mix(in srgb, var(--bd-c) 72%, white) 318deg,
+    var(--bd-c) 352deg,
+    color-mix(in srgb, var(--bd-c) 18%, transparent) 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: bot-drag-orbit 2.4s linear infinite;
+}
+:root[data-bot-drag-style="orbit"][data-drag-bot] [data-bot-over],
+.bot-drag-zone[data-drag-style="orbit"][data-bot-over],
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="orbit"] {
+  border-radius: var(--bd-r);
+  animation: bot-over-flash 0.4s ease-in-out infinite alternate;
+}
+:root[data-bot-drag-style="orbit"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="orbit"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="orbit"]::after {
+  inset: 0;
+  padding: 2.5px;
+  background: conic-gradient(
+    from var(--bot-drag-angle),
+    color-mix(in srgb, var(--bd-c) 26%, transparent) 0deg,
+    color-mix(in srgb, var(--bd-c) 78%, white) 58deg,
+    var(--bd-c) 90deg,
+    color-mix(in srgb, var(--bd-c) 26%, transparent) 180deg,
+    color-mix(in srgb, var(--bd-c) 78%, white) 238deg,
+    var(--bd-c) 270deg,
+    color-mix(in srgb, var(--bd-c) 26%, transparent) 360deg
+  );
+  animation: bot-drag-orbit 0.52s linear infinite;
+}
+:root[data-bot-drag-style="orbit"][data-drag-bot] [data-bot-over="blocked"]::after,
+.bot-drag-zone[data-drag-style="orbit"][data-bot-over="blocked"]::after {
+  animation: none;
+  background: var(--bd-c);
+}
+:root[data-bot-drag-style="orbit"] [data-bot-dropped]:not([data-bot-dropped="blocked"])::after,
+.bot-drag-zone[data-drag-style="orbit"][data-bot-dropped]:not([data-bot-dropped="blocked"])::after {
+  inset: 0;
+  padding: 0;
+  border: 2px solid var(--bd-c);
+  -webkit-mask: none;
+  mask: none;
+  background: transparent;
+  animation: bot-drop-orbit 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ---- V3: 战术瞄准（hud） ---- */
+:root[data-bot-drag-style="hud"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+.bot-drag-zone[data-drag-style="hud"]::after {
+  border-radius: 6px;
+  background-image:
+    linear-gradient(var(--bd-c), var(--bd-c)), linear-gradient(var(--bd-c), var(--bd-c)),
+    linear-gradient(var(--bd-c), var(--bd-c)), linear-gradient(var(--bd-c), var(--bd-c)),
+    linear-gradient(var(--bd-c), var(--bd-c)), linear-gradient(var(--bd-c), var(--bd-c)),
+    linear-gradient(var(--bd-c), var(--bd-c)), linear-gradient(var(--bd-c), var(--bd-c));
+  background-repeat: no-repeat;
+  background-size: 14px 2px, 2px 14px, 14px 2px, 2px 14px, 14px 2px, 2px 14px, 14px 2px, 2px 14px;
+  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
+  animation: bot-drag-hud 1.7s ease-in-out infinite;
+}
+:root[data-bot-drag-style="hud"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="hud"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="hud"]::after {
+  background-image:
+    linear-gradient(var(--bd-c), var(--bd-c)), linear-gradient(var(--bd-c), var(--bd-c)),
+    linear-gradient(var(--bd-c), var(--bd-c)), linear-gradient(var(--bd-c), var(--bd-c)),
+    linear-gradient(var(--bd-c), var(--bd-c)), linear-gradient(var(--bd-c), var(--bd-c)),
+    linear-gradient(var(--bd-c), var(--bd-c)), linear-gradient(var(--bd-c), var(--bd-c));
+  background-size: 22px 3px, 3px 22px, 22px 3px, 3px 22px, 22px 3px, 3px 22px, 22px 3px, 3px 22px;
+  animation: bot-over-hud-lock 0.38s ease-in-out infinite alternate;
+}
+:root[data-bot-drag-style="hud"] [data-bot-dropped]:not([data-bot-dropped="blocked"])::after,
+.bot-drag-zone[data-drag-style="hud"][data-bot-dropped]:not([data-bot-dropped="blocked"])::after {
+  border-radius: 6px;
+  background-image:
+    linear-gradient(var(--bd-c), var(--bd-c)), linear-gradient(var(--bd-c), var(--bd-c)),
+    linear-gradient(var(--bd-c), var(--bd-c)), linear-gradient(var(--bd-c), var(--bd-c)),
+    linear-gradient(var(--bd-c), var(--bd-c)), linear-gradient(var(--bd-c), var(--bd-c)),
+    linear-gradient(var(--bd-c), var(--bd-c)), linear-gradient(var(--bd-c), var(--bd-c));
+  background-repeat: no-repeat;
+  background-size: 22px 3px, 3px 22px, 22px 3px, 3px 22px, 22px 3px, 3px 22px, 22px 3px, 3px 22px;
+  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
+  box-shadow: inset 0 0 18px color-mix(in srgb, var(--bd-c) 28%, transparent);
+  animation: bot-drop-hud 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* ---- V4: 全息扫描（radar） ---- */
+:root[data-bot-drag-style="radar"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+.bot-drag-zone[data-drag-style="radar"]::after {
+  border: 1px solid color-mix(in srgb, var(--bd-c) 58%, transparent);
+  background-color: color-mix(in srgb, var(--bd-c) 4%, transparent);
+  background-image: linear-gradient(
+    112deg,
+    transparent 0%,
+    transparent 36%,
+    color-mix(in srgb, var(--bd-c) 16%, transparent) 46%,
+    color-mix(in srgb, var(--bd-c) 36%, transparent) 50%,
+    color-mix(in srgb, var(--bd-c) 12%, transparent) 54%,
+    transparent 64%,
+    transparent 100%
+  );
+  background-size: 260% 100%;
+  background-repeat: no-repeat;
+  animation: bot-drag-radar 2.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+:root[data-bot-drag-style="radar"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="radar"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="radar"]::after {
+  inset: 0;
+  border: 2px solid var(--bd-c);
+  background-color: color-mix(in srgb, var(--bd-c) 11%, transparent);
+  background-image: linear-gradient(
+    112deg,
+    transparent 0%,
+    transparent 30%,
+    color-mix(in srgb, var(--bd-c) 24%, transparent) 44%,
+    color-mix(in srgb, var(--bd-c) 55%, transparent) 50%,
+    color-mix(in srgb, var(--bd-c) 24%, transparent) 56%,
+    transparent 70%,
+    transparent 100%
+  );
+  animation: bot-drag-radar 0.52s linear infinite, bot-over-flash 0.44s ease-in-out infinite alternate;
+}
+:root[data-bot-drag-style="radar"][data-drag-bot] [data-bot-over="blocked"]::after,
+.bot-drag-zone[data-drag-style="radar"][data-bot-over="blocked"]::after {
+  animation: none;
+  background-image: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--bd-c) 16%, transparent) 0 6px, transparent 6px 12px);
+  background-size: auto;
+}
+:root[data-bot-drag-style="radar"] [data-bot-dropped]:not([data-bot-dropped="blocked"])::after,
+.bot-drag-zone[data-drag-style="radar"][data-bot-dropped]:not([data-bot-dropped="blocked"])::after {
+  inset: 0;
+  border: 2px solid var(--bd-c);
+  background-image: linear-gradient(
+    112deg,
+    transparent 0%,
+    transparent 32%,
+    color-mix(in srgb, var(--bd-c) 32%, transparent) 45%,
+    color-mix(in srgb, var(--bd-c) 72%, white) 50%,
+    color-mix(in srgb, var(--bd-c) 28%, transparent) 55%,
+    transparent 68%,
+    transparent 100%
+  );
+  background-size: 260% 100%;
+  background-repeat: no-repeat;
+  animation: bot-drop-radar 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* ---- V5: 磁吸光晕（pulse） ---- */
+:root[data-bot-drag-style="pulse"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+.bot-drag-zone[data-drag-style="pulse"]::after {
+  border: 1.5px solid color-mix(in srgb, var(--bd-c) 72%, transparent);
+  background-color: color-mix(in srgb, var(--bd-c) 4%, transparent);
+  animation: bot-drag-pulse 2.1s ease-in-out infinite;
+}
+:root[data-bot-drag-style="pulse"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="pulse"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="pulse"]::after {
+  inset: 0;
+  border: 2.5px solid var(--bd-c);
+  animation: bot-over-pulse-surge 0.46s ease-in-out infinite alternate;
+}
+:root[data-bot-drag-style="pulse"][data-drag-bot] [data-bot-over="blocked"]::after,
+.bot-drag-zone[data-drag-style="pulse"][data-bot-over="blocked"]::after {
+  animation: none;
+  border: 1.5px solid var(--bd-c);
+  background-color: color-mix(in srgb, var(--bd-c) 12%, transparent);
+  box-shadow: none;
+}
+:root[data-bot-drag-style="pulse"] [data-bot-dropped]:not([data-bot-dropped="blocked"])::after,
+.bot-drag-zone[data-drag-style="pulse"][data-bot-dropped]:not([data-bot-dropped="blocked"])::after {
+  inset: 0;
+  border: 2px solid var(--bd-c);
+  animation: bot-drop-pulse 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ---- V6: 炫彩霓虹（prism，高辨识） ---- */
+:root[data-bot-drag-style="prism"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input]),
+.bot-drag-zone[data-drag-style="prism"] {
+  border-radius: var(--bd-r);
+  box-shadow: inset 0 0 20px rgba(192, 132, 252, 0.14), 0 0 14px rgba(34, 211, 238, 0.24);
+}
+:root[data-bot-drag-style="prism"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+.bot-drag-zone[data-drag-style="prism"]::after {
+  inset: 0;
+  padding: 2.5px;
+  background: conic-gradient(from var(--bot-drag-angle), #22d3ee, #60a5fa, #c084fc, #f472b6, #fbbf24, #34d399, #22d3ee);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: bot-drag-prism 1.7s linear infinite;
+}
+:root[data-bot-drag-style="prism"][data-drag-bot] [data-bot-over],
+.bot-drag-zone[data-drag-style="prism"][data-bot-over],
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="prism"] {
+  animation: bot-over-prism-flash 0.36s ease-in-out infinite alternate;
+}
+:root[data-bot-drag-style="prism"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="prism"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="prism"]::after {
+  padding: 3.5px;
+  animation: bot-drag-prism 0.42s linear infinite;
+}
+:root[data-bot-drag-style="prism"][data-drag-bot] [data-bot-over="blocked"],
+.bot-drag-zone[data-drag-style="prism"][data-bot-over="blocked"] {
+  box-shadow: inset 0 0 14px color-mix(in srgb, var(--bd-c) 18%, transparent);
+}
+:root[data-bot-drag-style="prism"][data-drag-bot] [data-bot-over="blocked"]::after,
+.bot-drag-zone[data-drag-style="prism"][data-bot-over="blocked"]::after {
+  animation: none;
+  background: var(--bd-c);
+}
+:root[data-bot-drag-style="prism"] [data-bot-dropped]:not([data-bot-dropped="blocked"])::after,
+.bot-drag-zone[data-drag-style="prism"][data-bot-dropped]:not([data-bot-dropped="blocked"])::after {
+  inset: 0;
+  padding: 0;
+  border: 3px solid #22d3ee;
+  -webkit-mask: none;
+  mask: none;
+  background: transparent;
+  animation: bot-drop-prism 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ---- V7: 能量信标（beacon，高辨识） ---- */
+:root[data-bot-drag-style="beacon"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+.bot-drag-zone[data-drag-style="beacon"]::after {
+  inset: 0;
+  border: 2.5px solid var(--bd-c);
+  background-color: color-mix(in srgb, var(--bd-c) 12%, transparent);
+  animation: bot-drag-beacon 1.3s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+:root[data-bot-drag-style="beacon"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="beacon"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="beacon"]::after {
+  border: 3px solid var(--bd-c);
+  background-color: color-mix(in srgb, var(--bd-c) 16%, transparent);
+  animation: bot-drag-beacon 0.5s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+:root[data-bot-drag-style="beacon"][data-drag-bot] [data-bot-over="blocked"]::after,
+.bot-drag-zone[data-drag-style="beacon"][data-bot-over="blocked"]::after {
+  animation: none;
+  border: 2px solid var(--bd-c);
+  background-color: color-mix(in srgb, var(--bd-c) 14%, transparent);
+  box-shadow: none;
+}
+:root[data-bot-drag-style="beacon"] [data-bot-dropped]:not([data-bot-dropped="blocked"])::after,
+.bot-drag-zone[data-drag-style="beacon"][data-bot-dropped]:not([data-bot-dropped="blocked"])::after {
+  inset: 0;
+  border: 3px solid var(--bd-c);
+  animation: bot-drop-beacon 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ---- V8: 警戒斜纹（stripe，高辨识） ---- */
+:root[data-bot-drag-style="stripe"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input]),
+.bot-drag-zone[data-drag-style="stripe"] {
+  border-radius: var(--bd-r);
+  background-image: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--bd-c) 10%, transparent) 0 8px, transparent 8px 16px);
+}
+:root[data-bot-drag-style="stripe"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+.bot-drag-zone[data-drag-style="stripe"]::after {
+  inset: 0;
+  padding: 3px;
+  background-image: repeating-linear-gradient(-45deg, var(--bd-c) 0 10px, color-mix(in srgb, var(--bd-c) 22%, white) 10px 20px);
+  background-size: 28.28px 28.28px;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: bot-drag-stripe 0.65s linear infinite;
+}
+:root[data-bot-drag-style="stripe"][data-drag-bot] [data-bot-over],
+.bot-drag-zone[data-drag-style="stripe"][data-bot-over],
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="stripe"] {
+  background-image: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--bd-c) 16%, transparent) 0 8px, color-mix(in srgb, var(--bd-c) 4%, transparent) 8px 16px);
+  animation: bot-over-flash 0.42s ease-in-out infinite alternate;
+}
+:root[data-bot-drag-style="stripe"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="stripe"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="stripe"]::after {
+  padding: 3.5px;
+  background-image: repeating-linear-gradient(-45deg, var(--bd-c) 0 10px, color-mix(in srgb, var(--bd-c) 38%, white) 10px 20px);
+  animation: bot-drag-stripe 0.2s linear infinite;
+}
+:root[data-bot-drag-style="stripe"][data-drag-bot] [data-bot-over="blocked"]::after,
+.bot-drag-zone[data-drag-style="stripe"][data-bot-over="blocked"]::after {
+  animation-play-state: paused;
+}
+:root[data-bot-drag-style="stripe"] [data-bot-dropped]:not([data-bot-dropped="blocked"])::after,
+.bot-drag-zone[data-drag-style="stripe"][data-bot-dropped]:not([data-bot-dropped="blocked"])::after {
+  inset: 0;
+  padding: 0;
+  border: 3px solid var(--bd-c);
+  -webkit-mask: none;
+  mask: none;
+  background-image: none;
+  animation: bot-drop-stripe 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* 不可用松手：统一琥珀轻抖提示 */
+[data-bot-dropped="blocked"]::after,
+.bot-drag-zone[data-bot-dropped="blocked"]::after {
+  inset: 0;
+  border: 2px solid var(--bd-c);
+  background-color: color-mix(in srgb, var(--bd-c) 14%, transparent);
+  background-image: none;
+  -webkit-mask: none;
+  mask: none;
+  animation: bot-drop-shake 360ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input]),
+  [data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+  [data-bot-dropped]::after,
+  .bot-drag-zone,
+  .bot-drag-zone::after {
+    animation: none !important;
+  }
+}
+
+[data-drag-bot] .tbp-section[data-bot-join] .tbp-section-head > button { display: none; }
+[data-drag-bot] .tbp-section[data-bot-join] .tbp-section-head::after { content: "拖到这里加入"; color: var(--primary); font-size: var(--fs-cap); }
+[data-drag-bot] .tbp-section[data-bot-over="blocked"] .tbp-section-head::after { content: "已加入或不可用"; }
+[data-bot-source] { touch-action: none; user-select: none; -webkit-user-drag: none; }
+.bot-mention-chip[data-bot-source], [data-bot-source] .bot-avatar { cursor: grab; }
+html[data-drag-bot], html[data-drag-bot] * { cursor: none !important; user-select: none !important; }
+.bot-dispatch { margin: 6px 14px; font-size: var(--fs-cap); color: var(--text-dim); max-height: 130px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.bot-dispatch summary { cursor: pointer; color: var(--primary); }

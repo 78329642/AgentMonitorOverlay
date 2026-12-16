@@ -1,5 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type ClipboardEvent, type CSSProperties, type DragEventHandler, type KeyboardEvent, type Ref } from "react";
 import "./resourceInput.css";
+import { botTarget, startBotDrag, type BotDrop } from "../bots/botDrag.js";
 import { replaceResources } from "./inlineResources.js";
 import { mentionTargetKind, REF_KIND_TAGS, type RefLinkKind } from "./refKinds.js";
 import { skillTokens } from "./skillTokens.js";
@@ -35,6 +36,7 @@ export interface ResourceInputProps {
   onKeyDown?(event: KeyboardEvent<HTMLDivElement>): void;
   onPaste?(event: ClipboardEvent<HTMLDivElement>): void;
   onDrop?: DragEventHandler<HTMLDivElement>;
+  dropBot?: { bots: readonly { id: string; name: string }[]; pick(id: string, name: string): void };
   disabled?: boolean;
   rows?: number;
   placeholder?: string;
@@ -88,10 +90,10 @@ function readNode(node: Node): string {
   return out;
 }
 
-function selectionAt(root: HTMLElement, fallback: Snapshot): Snapshot {
+function selectionAt(root: HTMLElement, fallback: Snapshot, point?: Range | null): Snapshot {
   const selection = window.getSelection();
-  if (!selection?.rangeCount) return fallback;
-  const range = selection.getRangeAt(0);
+  const range = point === undefined && selection?.rangeCount ? selection.getRangeAt(0) : point;
+  if (!range) return fallback;
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return fallback;
   const offset = (node: Node, at: number, end: boolean) => {
     const prefix = document.createRange();
@@ -212,6 +214,7 @@ export function ResourceInput(props: ResourceInputProps) {
             span.dataset.refTag = REF_KIND_TAGS.bot;
             span.dataset.resourceToken = `@${name}`;
             span.dataset.botSettings = bot.id;
+            if (latest.current.dropBot) span.dataset.botSource = "";
             span.contentEditable = "false";
             span.tabIndex = 0;
             span.setAttribute("role", "button");
@@ -342,6 +345,48 @@ export function ResourceInput(props: ResourceInputProps) {
     change(next);
   }
 
+  const dropBot: BotDrop = (source, event, hit, drop) => {
+    const el = root.current!;
+    const bot = !props.disabled && props.dropBot?.bots.find(item => item.id === source.id);
+    if (!bot || !props.dropBot) {
+      return;
+    }
+    const moving = source.chip && el.contains(source.chip) ? source.chip : undefined;
+    el.dataset.botOver = "message";
+    const range = document.caretRangeFromPoint(event.clientX, event.clientY);
+    const atom = hit.closest("[data-resource-token]");
+    if (range && atom && el.contains(atom)) {
+      const rect = atom.getBoundingClientRect();
+      if (event.clientX < rect.left + rect.width / 2) range.setStartBefore(atom);
+      else range.setStartAfter(atom);
+      range.collapse(true);
+    }
+    const before = { text: props.value, start: props.value.length, end: props.value.length };
+    let at = selectionAt(el, before, range).start;
+    if (!drop) {
+      setSelection(el, at, at);
+      return;
+    }
+    const token = "@" + bot.name;
+    if (moving) {
+      const old = document.createRange();
+      old.selectNode(moving);
+      const { start, end } = selectionAt(el, before, old);
+      if (at >= start && at <= end) return;
+      const until = end + Number(props.value[end] === " ");
+      if (at > end) at -= until - start;
+      const rest = props.value.slice(0, start) + props.value.slice(until);
+      const next = rest.slice(0, at) + token + " " + rest.slice(at);
+      const caret = at + token.length + 1;
+      el.focus();
+      draw(next, { text: next, start: caret, end: caret }, true);
+      change({ text: next, start: caret, end: caret });
+    } else {
+      props.dropBot.pick(bot.id, bot.name);
+      insert(token + " ", { ...before, start: at, end: at });
+    }
+  };
+
   function insertLineBreak() {
     const before = track();
     const edit = numberedListBreak(before.text, before.start, before.end);
@@ -383,7 +428,7 @@ export function ResourceInput(props: ResourceInputProps) {
     const el = root.current;
     if (!el || composing.current) return;
     // Editable skill spans must be redrawn as names change, including punctuation typed at their boundary.
-    const nextSignature = JSON.stringify([props.resources, props.mentions, props.mentionKinds, props.botMentions, props.skills, props.skills?.length ? props.value : null]);
+    const nextSignature = JSON.stringify([props.resources, props.mentions, props.mentionKinds, props.botMentions, !!props.dropBot, props.skills, props.skills?.length ? props.value : null]);
     const current = readNode(el);
     const focused = document.activeElement === el;
     let selection = restoreOnFocus.current && !focused ? held.current : selectionAt(el, held.current);
@@ -473,8 +518,18 @@ export function ResourceInput(props: ResourceInputProps) {
 
   return (
     <div
-      ref={root}
+      ref={el => {
+        root.current = el;
+        if (!el) return;
+        const remove = props.dropBot && !props.disabled ? botTarget(dropBot)(el) : undefined;
+        return () => { remove?.(); root.current = null; };
+      }}
       className="resource-input"
+      data-bot-input={props.dropBot && !props.disabled ? "" : undefined}
+      onPointerDown={event => {
+        const chip = (event.target as Element).closest<HTMLElement>("[data-bot-settings]");
+        if (props.dropBot && chip?.dataset.botSettings) startBotDrag(event, chip.dataset.botSettings, chip.dataset.resourceToken!.slice(1), chip);
+      }}
       role="textbox"
       aria-multiline="true"
       aria-label={props["aria-label"]}

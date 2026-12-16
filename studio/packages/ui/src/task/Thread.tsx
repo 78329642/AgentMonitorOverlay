@@ -1,3 +1,4 @@
+import { acceptsBotMessages } from "@amo-studio/protocol";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type SetStateAction } from "react";
 import { readComposerDraft, writeSessionDraft } from "./sessionDraft.js";
 import type { EarlierItems } from "../host/useSessionItems.js";
@@ -273,7 +274,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   // 找文件: the selector, opened with Ctrl+P or from the @ list (with what was typed after @).
   const [finding, setFinding] = useState<{ query: string } | null>(null);
   const canMentionBot = botsEnabled && !botBlock && !!session && !remote && !session.archivedAt;
-  const availableBots = useMemo(() => canMentionBot ? bots.filter((bot) => bot.enabled && (bot.taskId === null || bot.taskId !== session?.taskId)) : [], [bots, canMentionBot, session?.taskId]);
+  const availableBots = useMemo(() => canMentionBot ? bots.filter((bot) => acceptsBotMessages(bot) && (bot.taskId === null || bot.taskId !== session?.taskId)) : [], [bots, canMentionBot, session?.taskId]);
   const lastBotReply = items.findLast((item) => item.id.startsWith("bot-reply:"))?.id;
   const botRequests = useBotRequests(link, remote ? null : sessionId, lastBotReply);
   const startedHere = useMemo(() => sessionId ? sessions.filter((child) => child.startedBy === sessionId) : [], [sessionId, sessions]);
@@ -332,7 +333,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     commit: !composer.goal,
     ...(projects ? { projects } : {}),
   });
-  const botTargets = useBotRecipients(link, availableBots, mentions.bots(draft), sendingBot, { sessionId, canDelegate: canDelegateBot });
+  const botTargets = useBotRecipients(link, availableBots, mentions.bots(draft), sendingBot, { sessionId, canDelegate: canDelegateBot, draft });
   const commitPick = mentions.names.includes(QUICK_COMMIT) ? picks.get(QUICK_COMMIT) : undefined;
   // `/` opens commands and skills; `$` completes skill mentions at the caret.
   const ticketActions = localTicketBot && !botBlock && session?.writer === "workbench" ? [{ name: "开工单", description: "创建本地工单", select: () => openTicket({}, /^\s*\/开?工?单?\s*$/u.test(draft) ? draft : undefined) }, ...mentions.actions] : mentions.actions;
@@ -685,6 +686,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     const { recipients, delegated } = botTargets;
     if (recipients.length && sessionId && !remote) {
       if (sendingBot) return;
+      if (botTargets.dispatch?.error) { onError?.(botTargets.dispatch.error); return; }
       if (botTargets.input.botMentions.length !== recipients.length) {
         onError?.("原来的 Bot 已改名或不可用，请重新选择。");
         return;
@@ -702,7 +704,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
         const id = botSend.current.id;
         if (delegated && recipients.length > 1) await call(link, "POST /api/bot-mentions", {}, { id, sourceSessionId: sessionId, text, recipients });
         else if (delegated) await call(link, "POST /api/bots/:id/mentions", { id: recipients[0]!.botId }, { id, sourceSessionId: sessionId, text, destination: recipients[0]!.destination });
-        else await sendBotRequests(link, id, recipients, recipients.length > 1 ? text : request, sessionId);
+        else await sendBotRequests(link, id, recipients, recipients.length > 1 ? text : request, sessionId, botTargets.dispatch?.messages);
         botSend.current = undefined;
         rememberInput(sessionId, draft, picks, { at, previous, ...(delegated ? { sent: text } : {}), routing: { recipients, delegated } });
         if (currentComposer.current?.id === sessionId && currentComposer.current.text === draft) mentions.clearPicks();
@@ -1071,6 +1073,7 @@ ${d}` : restored));
             {commitPick?.kind === "commit" && <div className="goal-tag-row" data-testid="commit-scope">
               {commitPick.push ? "快速提交 · 提交、合并并推送" : "快速提交 · 提交、合并，不推送"}
             </div>}
+            {botTargets.preview}
             <div className="chat-input">
               {botTargets.menu}
               <AttachmentInput
@@ -1088,6 +1091,7 @@ ${d}` : restored));
                 mentions={mentions.names}
                 mentionKinds={mentions.kinds}
                 {...botTargets.input}
+                dropBot={goalMode || isRevising || sendingBot ? undefined : mentions.dropBot}
                 skills={slash.skills}
                 onOpenSkill={slash.openSkill}
                 disabled={readOnly || (goalMode && goal.draft.busy)}

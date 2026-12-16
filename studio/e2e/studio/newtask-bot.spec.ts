@@ -22,6 +22,8 @@ test("new task sends its initial Bot mention once without joining", async () => 
     expect(await sends()).toHaveLength(0);
     await page.getByTestId("draft-start").click();
     await expect.poll(sends).toHaveLength(1);
+    // The Host can record the request before the renderer has navigated away from the draft.
+    await expect(page.getByRole("textbox", { name: "输入消息" })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("textbox", { name: "输入消息" })).toBeVisible();
     expect(await sends()).toHaveLength(1);

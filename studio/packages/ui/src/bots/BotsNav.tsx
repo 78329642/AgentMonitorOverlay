@@ -17,6 +17,7 @@ import { needsPerson, relativeTime } from "../lib/status.js";
 import { showToast } from "../lib/toast.js";
 import { SidebarPlaneJob } from "../teamtasks/PlaneBotConversation.js";
 import { BotAvatar, BotGroupAvatar } from "./BotAvatar.js";
+import { botSource, botTarget } from "./botDrag.js";
 import { BotCreation, type BotCreationEntry } from "./BotCreation.js";
 import { BotEntityDialog, type BotEntity, type BotEntityEdit } from "./BotEntityDialog.js";
 import { BOT_SORTS, BotNavMenu, type BotFilters, type BotMenuAnchor, type BotSort } from "./BotNavMenu.js";
@@ -93,8 +94,6 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
   const [creation, setCreation] = useState<BotCreationEntry>();
   const [expandedTickets, setExpandedTickets] = useState<ReadonlySet<string>>(() => new Set());
   const [selectedTicket, setSelectedTicket] = useState<{ botId: string; job: PlaneBotAttention }>();
-  const dragging = useRef<string>(null);
-  const [dragTarget, setDragTarget] = useState<{ id: string; after: boolean }>();
   const searchBox = useRef<HTMLInputElement>(null);
   const railListRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -364,6 +363,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
             type="button"
             key={bot.id}
             data-bot-id={bot.id}
+            {...(bot.enabled ? botSource(bot) : {})}
             className={`nav-rail-btn${tall ? " is-bot-tall" : ""}`}
             aria-label={bot.name}
             data-state={state}
@@ -442,6 +442,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
               type="button"
               key={bot.id}
               className={`nav-rail-drawer-row${tall ? " is-bot-tall" : ""}`}
+              {...(bot.enabled ? botSource(bot) : {})}
               data-state={state}
               data-paused={!bot.enabled || undefined}
               aria-current={active || undefined}
@@ -530,31 +531,20 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
           const expBloom = bot.enabled && status !== "idle" && status !== "paused" ? botStatusRingBloom(bs.glow) : {};
           const tooltip = [bot.name, multiTip, suggestion && `${suggestion.count} 条建议：${suggestion.latestTitle}`, bot.enabled && status === "archivable" && "可以归档工单专题", timestamp, manual && "拖动或 Alt + ↑ / ↓ 调整顺序"].filter(Boolean).join(" · ");
           return <div className="bot-nav-item" key={bot.id} data-bot-id={bot.id} data-paused={!bot.enabled || undefined} data-tickets={!!summary || undefined}
-            data-drop={dragTarget?.id === bot.id ? dragTarget.after ? "after" : "before" : undefined}>
-            <button type="button" className="nav-row bot-nav-profile" aria-label={bot.name} aria-describedby={statusId} aria-current={selected || undefined} draggable={manual}
+            >
+            <button type="button" className="nav-row bot-nav-profile" aria-label={bot.name} aria-describedby={statusId} aria-current={selected || undefined}
+              {...(manual || bot.enabled ? botSource(bot, manual) : {})}
+              ref={manual ? botTarget((source, event, hit, drop) => {
+                if (!source.sortable || source.id === bot.id) return;
+                const row = hit.closest<HTMLElement>(".bot-nav-item")!;
+                const rect = row.querySelector(".bot-nav-profile")!.getBoundingClientRect();
+                const after = event.clientY > rect.top + rect.height / 2;
+                row.dataset.drop = after ? "after" : "before";
+                if (drop) move(source.id, bot.id, after);
+              }) : undefined}
               title={tooltip}
               onContextMenu={(event) => rightClick(event, { kind: "bot", item: bot })}
               onClick={() => { markRead(`bot:${bot.id}`); openHome(bot, home); }}
-              onDragStart={(event) => {
-                dragging.current = bot.id;
-                event.dataTransfer.effectAllowed = "move";
-                event.dataTransfer.setData("application/x-amo-bot", bot.id);
-              }}
-              onDragEnd={() => { dragging.current = null; setDragTarget(undefined); }}
-              onDragOver={(event) => {
-                if (!dragging.current || dragging.current === bot.id) return;
-                event.preventDefault();
-                const rect = event.currentTarget.getBoundingClientRect();
-                setDragTarget({ id: bot.id, after: event.clientY > rect.top + rect.height / 2 });
-              }}
-              onDragLeave={() => setDragTarget(undefined)}
-              onDrop={(event) => {
-                if (!dragging.current || dragTarget?.id !== bot.id) return;
-                event.preventDefault();
-                move(dragging.current, bot.id, dragTarget.after);
-                dragging.current = null;
-                setDragTarget(undefined);
-              }}
               onKeyDown={(event) => {
                 if (!manual || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
                 event.preventDefault();

@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AMO · 拖动机器人</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px "Microsoft YaHei",sans-serif;color:#232940;background:#f8f9fc}button,textarea{font:inherit;color:inherit;border:0;background:none}button{cursor:pointer}header,article,footer,.row,.bot,#members,.chip{display:flex;align-items:center;gap:10px}header{height:65px;border-bottom:1px solid #e7e9ef;background:white;padding:0 26px}header b{font:bold 21px Arial;letter-spacing:-1px;color:#5044ca}small,p{color:#747b90}header small{border-left:1px solid #ddd;padding-left:15px;margin-left:6px}header button{margin-left:auto}article{align-items:stretch;min-height:calc(100vh - 65px)}aside{width:230px;background:white;padding:28px 14px;border-right:1px solid #e7e9ef}aside p{margin:0 12px 18px;font-size:13px}.bot{width:100%;padding:12px;border-radius:16px;cursor:grab;text-align:left;touch-action:none;user-select:none}.bot:hover,.bot:focus-visible{background:#f2f1ff}.bot small{display:block;margin-top:4px}.bot:after{content:'⠿';margin-left:auto;color:#acafbf}svg{display:block;width:48px;height:48px;flex:none;pointer-events:none}main{width:min(750px,calc(100% - 300px));margin:auto;padding:32px 0}h1{font-size:30px;margin:0 0 10px}main>p{line-height:1.8;margin-bottom:30px}#members{border:1.5px dashed #ccd1df;border-radius:16px;padding:12px 16px;min-height:72px;flex-wrap:wrap;margin-bottom:14px}#members small{margin-left:auto}#box{border:1px solid #daddea;background:white;border-radius:22px;box-shadow:0 10px 36px #1829560a;position:relative;padding:18px}textarea{resize:none;outline:none;width:100%;height:112px;line-height:1.8;font-size:16px}#box:focus-within{border-color:#988afb}footer{border-top:1px solid #eee;padding-top:14px;color:#757a91}#send{margin-left:auto;background:#5949dc;color:white;border-radius:12px;padding:11px 19px}#members{--bg:#eafaf5;--line:#94d5c5;--ink:#107960}.drag #members{background:var(--bg);border-color:var(--line);color:var(--ink)}.hot{border:2px solid var(--ink)!important;box-shadow:inset 0 0 0 999px #5549ae0a;transform:translateY(-2px)}#ghost{pointer-events:none;position:fixed;display:none;z-index:3;filter:drop-shadow(0 6px 8px #20234422)}.drag #ghost{display:block}.drag{cursor:grabbing;user-select:none}#ghost span{position:absolute;bottom:52px;left:50%;transform:translateX(-50%);background:#252a40;color:white;border-radius:16px 16px 16px 3px;padding:8px 13px;white-space:nowrap}.chip{font-size:13px;background:#e4f7ef;color:#126e59;padding:4px 10px 4px 4px;border-radius:20px;gap:5px}.chip svg{width:28px;height:28px}#to{flex-wrap:wrap}#to .chip{color:#5044ca;background:#efedff;margin-bottom:10px}#status{min-height:22px;margin:14px 4px;font-size:13px;color:#5954ac;overflow-wrap:anywhere}
+@media(max-width:760px){article{display:block}aside{display:flex;width:100%;padding:8px}aside p,.bot small,.bot:after{display:none}.bot{flex-direction:column;padding:5px}main{width:94%;padding:20px 0}#zones button{font-size:15px}#zones small{font-size:11px}h1{font-size:24px}}
+#edit{min-height:152px;outline:none;white-space:pre-wrap;overflow-wrap:anywhere;line-height:42px;font-size:16px;padding-bottom:12px}
+#edit:empty:before{content:'拖入头像，写下要交给它的事…';color:#9296a6}
+#edit .chip{display:inline-flex;vertical-align:middle;line-height:24px;cursor:grab;touch-action:none;background:#f0efff;color:#484297;user-select:none}
+.chip b{cursor:pointer;padding:0 3px;font-weight:400}
+#caret{display:none;position:fixed;background:#604be7;width:3px;height:26px;pointer-events:none}
+.drag #box{border-color:#ad9ffa}.drag #box.active{background:#faf9ff;border-color:#6248e0}
+#preview{display:grid;gap:8px}.item{display:flex;gap:12px;align-items:center;background:white;border-radius:13px;padding:10px 15px;white-space:pre-wrap;overflow-wrap:anywhere}.item svg{width:32px;height:32px}.item strong{flex:none}.item span{min-width:0;color:#575e74}.row{justify-content:space-between;margin-bottom:12px}.row button{color:#5949dc;font-size:13px}#status{margin:9px 2px}main>p{margin:8px 0 20px}#ghost span{left:24px}
+.intro{position:relative;display:flow-root;min-height:96px}
+#members{display:none;position:absolute;inset:0 0 12px;margin:0;justify-content:center}
+.drag #members{display:flex}
+.drag .intro>:is(h1,p){visibility:hidden}
+.intro p{line-height:1.8;margin:8px 0 20px}
+#joined{display:flex;align-items:center;gap:5px;flex-wrap:wrap;max-height:82px;overflow:auto}
+#joined:empty{display:none}
+#joined:not(:empty):before{content:"参与";color:#747b90;font-size:12px}
+#joined .chip{padding:2px 6px 2px 2px}
+footer{flex-wrap:wrap}
+footer:has(.chip) small{display:none}
+header a,#peek{color:#5646cb;text-decoration:none}
+.chat main{height:calc(100dvh - 65px);display:flex;flex-direction:column;padding:18px 0 8px}
+.topic{display:flex;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1px solid #e3e6ee;font-size:17px}
+.topic small{font-size:12px;color:#197861;background:#e1f6ef;border-radius:20px;padding:4px 9px}
+#history{overflow:auto;padding:20px 6px;flex:1;display:flex;flex-direction:column;gap:18px;scrollbar-width:thin}
+.bubble{white-space:pre-wrap;overflow-wrap:anywhere;max-width:85%;align-self:flex-start;line-height:1.8}
+.mine{background:#ebe9ff;padding:10px 16px;border-radius:16px 16px 3px 16px;align-self:flex-end}
+.bubble strong{display:block;color:#5448bd;margin-bottom:5px}
+.chat .intro{min-height:0;height:0}
+.chat.drag .intro{height:72px;flex:none}
+.chat .intro :is(h1,p){display:none}
+.chat #members{min-height:60px}
+.chat #edit{min-height:82px;max-height:24vh;overflow:auto;line-height:34px}
+.chat #edit:empty:before{content:'继续对话，或拖入机器人头像给它发消息…'}
+.chat #box{padding:12px 16px}
+.chat #status{margin:8px 0 0}
+.chat .row,.chat #preview{display:none}
+.chat #preview.open{display:grid;position:absolute;bottom:100%;left:0;right:0;padding:12px;background:white;box-shadow:0 6px 24px #21254918;border-radius:16px;max-height:32vh;overflow:auto}
+.chat.drag #preview.open{display:none}
+@media(max-width:760px){.chat main{height:calc(100dvh - 166px)}header{padding:0 8px;gap:4px}}
+.chat{background:#121315;color:#e6e8ed;font-size:13px;--edge:#333539;--accent:#34d6c3}
+.chat header,.chat aside{background:#17181b;border-color:var(--edge)}
+.chat header{height:50px;padding:0 16px}.chat header b,.chat .bubble strong{color:white}
+.chat header small{border-color:#45474c}.chat small,.chat p{color:#a1a9b8}
+.chat header a,.chat #peek,.chat #status{color:var(--accent)}
+.chat article{display:grid;grid-template-columns:74px minmax(0,1fr) clamp(320px,29vw,520px);gap:0;height:calc(100dvh - 50px);min-height:0}
+.chat aside{width:auto;padding:12px 6px;display:block}
+.chat aside p,.chat aside small,.chat .bot:after,.chat .intro{display:none}
+.chat .bot{padding:9px 0;flex-direction:column;gap:5px;font-size:12px}
+.chat .bot:hover,.chat .bot:focus-visible{background:#303337}.chat .bot svg{width:36px;height:36px}
+.chat main{width:100%;height:100%;min-height:0;padding:0 0 6px}
+.chat .topic{font-size:14px;background:#202126;border-color:var(--edge);padding:11px 18px}
+.chat .topic:after{content:'追踪　　分支　　归档　　···';margin-left:auto;color:#a5adbc;font-size:12px}
+.chat .topic small{background:#313338;color:#aeb7c8}
+.chat #history{padding:25px max(18px,calc(50% - 380px));gap:26px}
+.chat .mine{background:#2e3033;border-radius:18px}
+.chat #box,.chat #status{width:min(760px, calc(100% - 32px));margin-inline:auto}
+.chat #box,.chat #preview.open,.chat .item{background:#202126;border-color:var(--edge);box-shadow:0 0 16px #0003}
+.chat .item span,.chat footer{color:#ccd2df;border-color:#34363a}
+.chat #edit{font-size:14px}.chat #edit .chip{background:#253e41;color:#71ecdc}
+.chat #send{background:var(--accent);color:#101919;font-weight:bold;padding:8px 13px;border-radius:20px}
+.chat #status{font-size:12px;text-align:center;color:#96a2b2}
+.chat.drag #box{border-color:#458b85}.chat.drag #box.active{background:#1d3133;border-color:var(--accent)}
+.chat #caret{background:var(--accent)}
+#side{background:#292b30;border-left:1px solid var(--edge);overflow:auto;scrollbar-width:thin}
+.meta{padding:16px;background:#1a1b1f;line-height:2.1}
+.meta em{color:#ffc842;background:#3c321b;border-radius:12px;padding:3px 9px;font-style:normal}
+.meta h3{margin:8px 0;font-size:14px}.meta hr{border:0;border-top:1px solid var(--edge)}
+.meta div{padding:4px 10px;background:#303236;border-radius:16px;margin-top:6px}
+.tabs{padding:16px 12px;color:#ccc;font-size:12px}.tabs b{border:1px solid var(--accent);color:var(--accent);border-radius:16px;padding:5px 9px;background:#193739}
+.roster{background:#202126;border-radius:17px;margin:0 12px 15px;border:1px solid var(--edge);padding:10px}
+.chat #members{display:block;position:static;border:1px solid transparent;background:transparent;color:inherit;min-height:98px;padding:10px;margin:0 0 8px;border-radius:11px;transform:none}
+.chat.drag #members{background:#1b3636;border:1px dashed var(--accent);color:var(--accent)}
+.chat #members.hot{border:1px solid var(--accent)!important;background:#22504c;box-shadow:0 0 0 2px #35e1ce33}
+#members p{font-size:12px;margin:10px 0 0;line-height:1.6}
+.drag #members p{font-size:0}.drag #members p:after{content:'＋ 松手加入当前任务';font-size:14px;color:var(--accent)}
+.chat #joined{margin-top:8px}.chat #joined:before{display:none}.chat #joined .chip{background:#304143;color:#cff9ef}
+.roster input{background:#323439;border:1px solid #46494f;border-radius:6px;width:100%;padding:7px;color:white}
+.candidate{display:flex;align-items:center;background:#292b30;border:1px solid var(--edge);border-radius:14px;gap:9px;padding:9px;margin-top:7px;cursor:grab;touch-action:none;user-select:none}
+.candidate svg{width:32px;height:32px}.candidate small{display:block;margin-top:3px}.candidate button{margin-left:auto;background:#35383f;color:#becadc;border-radius:12px;padding:4px 8px;font-size:12px}
+@media(max-width:850px){.chat article{grid-template-columns:54px minmax(300px,1fr) 255px}.chat .topic:after{display:none}.chat header{min-width:609px}}
+</style>
+<header><b>AMO</b><small>新建任务　/　交互原型</small><button id="reset">↺　重置</button></header>
+<article><aside><p>我的机器人</p></aside>
+<main><div class="intro"><h1>把事情分给机器人</h1><p>拖到正文安排事情，拖到上方邀请它加入任务。相邻的头像会收到同一段话。</p>
+<div id="members"><strong>＋ 拖到这里加入任务</strong><small>参与整个任务</small></div></div>
+<div id="box"><div contenteditable="true" role="textbox" aria-label="分工内容" id="edit"></div>
+<footer><div id="joined"></div><button id="clear">清空正文</button><small>仅本地演示</small><button id="send">模拟分发 ↑</button></footer></div>
+<div role="status" id="status"></div><div class="row"><strong>分发预览</strong><button id="example">试试多人接同一件事 ↗</button></div><div id="preview"></div></main></article>
+<div id="ghost"></div><div id="caret"></div>
+<script>
+const $=s=>document.querySelector(s),bots=[['小紫','交互设计','#ab96ff'],['阿橙','代码开发','#ffae64'],['薄荷','测试验收','#61d5b4'],['小蓝','资料调研','#7fbfff']]
+const face=i=>`<svg viewBox="0 0 60 60"><rect width="60" height="60" rx="20" fill="${bots[i][2]}" opacity=".24"/><path d="M30 18V9" stroke="#303454" stroke-width="3"/><circle cx="30" cy="9" r="4" fill="${bots[i][2]}"/><rect x="6" y="26" width="48" height="13" rx="5" fill="${bots[i][2]}"/><rect x="10" y="15" width="40" height="34" rx="13" fill="${bots[i][2]}"/><rect x="14" y="21" width="32" height="22" rx="10" fill="#282c49"/><path d="${['M23 30v4m14-4v4','M20 33l3-3 3 3m8 0 3-3 3 3','M23 29v5m11-2h6','M20 31h6m8 0h6'][i]}" stroke="white" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`
+
+const edit=$('#edit'),members=$('#members'),ghost=$('#ghost'),caret=$('#caret'),say=t=>$('#status').textContent=t
+let drag,range,zone
+function chip(i){
+ const el=document.createElement('span');el.className='chip';el.contentEditable='false';el.dataset.id=i
+ el.innerHTML=face(i)+bots[i][0]+'<b title="移除">×</b>'
+ el.querySelector('b').onclick=()=>{el.remove();preview()}
+ el.onpointerdown=e=>{if(!e.target.closest('b'))start(e,i,edit.contains(el)?el:null)}
+ return el
+}
+function preview(){
+ if(chat)syncRoster()
+ const out=$('#preview');out.replaceChildren()
+ let ids=new Set(),body='',warning='',count=0,all=new Set()
+ function flush(){
+ const value=body.trim()
+ if(!ids.size&&value)warning='开头有文字没有指定机器人，请在前面拖入头像。'
+ if(ids.size&&!value)warning='有机器人还没有安排事情。'
+ for(const id of ids){
+ const row=document.createElement('div');row.className='item';row.innerHTML=face(id)+'<strong>'+bots[id][0]+'</strong><span></span>'
+ row.lastChild.textContent=value||'等待填写…';out.append(row);count++;all.add(id)
+ }
+ body='';ids.clear()
+ }
+ function walk(node){
+ if(node.nodeType===3){body+=node.data;return}
+ if(node.matches('.chip')){
+ body=body.replace(/(^|\n)[ \t]*\d+[.、．][ \t]*$/,'$1')
+ if(body.trim())flush()
+ ids.add(node.dataset.id);return
+ }
+ if(node.matches('div,p,br'))body+='\n'
+ node.childNodes.forEach(walk)
+ if(node.matches('div,p')&&!body.endsWith('\n'))body+='\n'
+ }
+ edit.childNodes.forEach(walk);flush()
+ say(warning|| (count?'将发给 '+all.size+' 个机器人，共 '+count+' 条消息':'拖动左侧头像到正文，或点击头像插入。'))
+ const ordinary=chat&&!count
+ if(chat){
+ $('#peek').hidden=!count
+ out.classList.remove('open')
+ $('#send').textContent=ordinary?'发送 ↑':'发给 '+all.size+' 个机器人 ↑'
+ if(ordinary)say('本地模拟 · 拖起头像可加入任务或指定收件人')
+ }
+ $('#send').disabled=ordinary?!edit.innerText.trim():!!warning||!count;$('#send').style.opacity=$('#send').disabled?.45:1
+}
+function sample(shared){
+ edit.replaceChildren('1. ',chip(0),...(shared?[' ',chip(1)]:[]),shared?' 一起讨论登录方案\n':' 设计登录界面\n',...(shared?[]:['2. ',chip(1),' 实现登录逻辑\n']),shared?'2. ':'3. ',chip(3),' 检查代码有没有问题')
+ preview()
+}
+function locate(x,y){
+ const r=document.caretRangeFromPoint(x,y)
+ if(!r||!edit.contains(r.startContainer)){const end=document.createRange();end.selectNodeContents(edit);end.collapse(false);return end}
+ const hit=document.elementFromPoint(x,y)?.closest('.chip')||r.startContainer.parentElement?.closest('.chip')
+ if(hit&&edit.contains(hit)){const a=hit.getBoundingClientRect();if(x<a.left+a.width/2)r.setStartBefore(hit);else r.setStartAfter(hit);r.collapse(true)}
+ return r
+}
+function start(e,i,source){
+ if(e.button||!e.isPrimary)return
+ e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId)
+ drag={i,source,x:e.clientX,y:e.clientY};ghost.innerHTML=face(i)+'<span></span>'
+}
+function move(e){
+ if(!drag)return
+ const x=e.clientX,y=e.clientY
+ if(!drag.moved&&Math.hypot(x-drag.x,y-drag.y)<5)return
+ if(!drag.moved){
+ const log=$('#history'),bottom=log&&log.scrollHeight-log.clientHeight-log.scrollTop<3
+ drag.moved=true;document.body.classList.add('drag')
+ if(bottom)log.scrollTop=log.scrollHeight
+ }
+ ghost.style.left=x+10+'px';ghost.style.top=y-22+'px'
+ const hit=document.elementFromPoint(x,y)
+ zone=members.contains(hit)?members:edit.contains(hit)?edit:null
+ members.classList.toggle('hot',zone===members);$('#box').classList.toggle('active',zone===edit)
+ ghost.querySelector('span').textContent=zone===members?($('#joined [data-id="'+drag.i+'"]')?'已在任务中':'加入任务'):zone===edit?'插到这里':chat?'拖到输入框或右侧参与栏':'拖到正文或参与栏'
+ caret.style.display='none'
+ if(zone===edit){
+ range=locate(x,y);const rect=range.getBoundingClientRect(),a=edit.getBoundingClientRect()
+ caret.style.cssText='display:block;left:'+(rect.left||a.left)+'px;top:'+(rect.height?rect.top+rect.height/2-13:a.top+8)+'px'
+ }
+}
+function finish(e){
+ if(!drag)return
+ if(e)move(e)
+ const {source,i,moved}=drag;drag=null
+ document.body.classList.remove('drag');members.classList.remove('hot');$('#box').classList.remove('active');caret.style.display='none'
+ const target=zone;zone=null
+ if(!e)return
+ if(target===members){
+ addMember(i)
+ }else if(target===edit||(!moved&&!source)){
+ if(!moved){range=getSelection().rangeCount?getSelection().getRangeAt(0).cloneRange():document.createRange();if(!edit.contains(range.startContainer))range.selectNodeContents(edit);range.collapse(false)}
+ const el=chip(i);range.insertNode(el);source?.remove();range.setStartAfter(el);range.collapse(true);edit.focus();getSelection().removeAllRanges();getSelection().addRange(range);preview()
+ }
+}
+bots.forEach(([name,job],i)=>{
+ const b=document.createElement('button');b.className='bot';b.innerHTML=face(i)+'<div>'+name+'<small>'+job+'</small></div>'; $('aside').append(b)
+ b.onpointerdown=e=>start(e,i)
+})
+window.onpointermove=move;window.onpointerup=finish;window.onpointercancel=window.onblur=()=>finish();window.onkeydown=e=>{if(e.key==='Escape')finish()}
+edit.oninput=preview;edit.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'))}
+$('#clear').onclick=()=>{edit.replaceChildren();edit.focus();preview()}
+$('#reset').onclick=()=>{$('#joined').replaceChildren();sample(false)}
+$('#example').onclick=()=>sample(true)
+$('#send').onclick=()=>say('模拟分发完成，以下是每个机器人收到的内容。')
+function addMember(i){
+ if($('#joined [data-id="'+i+'"]'))return say(bots[i][0]+' 已经在任务里了')
+ const avatar=chip(i);avatar.title=bots[i][0];if(!chat)avatar.childNodes[1].remove()
+ $('#joined').append(avatar);preview();say(bots[i][0]+' 已加入任务，分发内容保持不变')
+}
+function syncRoster(){
+ const count=$('#joined').childElementCount
+ $('#total').textContent=count
+ $('#hint').textContent=(count?'':'暂无参与机器人。')+'共用当前会话，增减成员从下一轮生效。'
+ document.querySelectorAll('.candidate').forEach((row,i)=>{
+ row.hidden=!!$('#joined [data-id="'+i+'"]')||!bots[i].join('').includes($('#search').value.trim())
+ row.style.display=row.hidden?'none':'flex'
+ })
+}
+const chat=!new URLSearchParams(location.search).has('new')
+const link=document.createElement('a')
+link.href=chat?'?new':'?chat';link.textContent=chat?'新建任务':'任务对话';$('#reset').before(link)
+if(chat){
+ document.body.classList.add('chat')
+ $('article').insertAdjacentHTML('beforeend','<section id="side"><div class="meta"><em>● 待审阅</em>　<small>#6f1b5944</small><h3>登录页改版</h3><small>▢ AmoStudio　 /　 Lin/BaseBranch</small><hr>会话 1<div>▢　登录页改版 · 键盘遮挡与错误提示</div></div><div class="tabs">环境　 进度和批注　 <b>机器人</b>　 任务说明</div><section class="roster"><input id="search" placeholder="搜索机器人"></section></section>')
+ $('.roster').prepend(members)
+ members.innerHTML='<strong>参与机器人　<small id="total"></small></strong><p id="hint"></p>'
+ $('#hint').before($('#joined'))
+ $('#search').oninput=syncRoster
+ bots.forEach(([name,job],i)=>{
+ const row=document.createElement('div');row.className='candidate'
+ row.innerHTML=face(i)+'<div><strong>'+name+'</strong><small>'+job+'</small></div><button>添加</button>'
+ row.onpointerdown=e=>{if(!e.target.closest('button'))start(e,i)}
+ row.querySelector('button').onclick=()=>addMember(i)
+ $('.roster').append(row)
+ })
+ $('header small').textContent='任务对话 · 原型'
+ $('main').insertAdjacentHTML('afterbegin','<div class="topic"><strong>登录页改版</strong><small>进行中</small></div><div id="history"></div>')
+ const log=$('#history'),peek=document.createElement('button')
+ peek.id='peek';peek.textContent='预览分发';peek.onclick=()=>$('#preview').classList.toggle('open')
+ $('#send').before(peek);$('#box').append($('#preview'))
+ function post(text,reply){
+ const el=document.createElement('div');el.className='bubble'+(reply?'':' mine')
+ if(reply)el.innerHTML='<strong>Codex</strong>'
+ el.append(text);log.append(el);log.scrollTop=log.scrollHeight
+ }
+ $('#reset').onclick=()=>{
+ log.replaceChildren();$('#joined').replaceChildren()
+ post('先帮我看看登录页还有哪些问题。')
+ post('在小屏幕上，键盘会挡住登录按钮。密码错误时，提示也容易被忽略。',true)
+ post('先处理这两个问题，保持现有的配色。')
+ post('我会让登录按钮跟随键盘上移，把错误提示放到密码框下方。\n还需要确认界面细节和测试范围。',true)
+ edit.replaceChildren(chip(0),' 看一下错误提示的位置\n',chip(2),' 测试小屏幕下的登录流程');preview()
+ }
+ $('#send').onclick=()=>{
+ const rows=[...document.querySelectorAll('.item')]
+ post(rows.length?rows.map(r=>'@'+r.querySelector('strong').textContent+'　'+r.lastChild.textContent).join('\n'):edit.innerText)
+ edit.replaceChildren();preview();edit.focus();say('已模拟发送，未连接机器人')
+ }
+ $('#reset').click()
+}else sample(false)
+</script></html>
