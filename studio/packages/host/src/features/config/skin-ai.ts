@@ -42,6 +42,27 @@ const botStatusSchema = z.object({
   colors: botStatusColorsSchema.optional(),
 });
 
+const linkColorsSchema = z.object({
+  task: hexColor.optional(),
+  topic: hexColor.optional(),
+  project: hexColor.optional(),
+  session: hexColor.optional(),
+  bot: hexColor.optional(),
+  file: hexColor.optional(),
+  url: hexColor.optional(),
+  skill: hexColor.optional(),
+  action: hexColor.optional(),
+  anno: hexColor.optional(),
+}).partial();
+
+const linkConfigSchema = z.object({
+  style: z.enum(["ink-glyph", "soft-chip", "split-badge", "underline-accent", "prism-outline"]).optional(),
+  palette: z.enum(["semantic", "brand", "dual"]).optional(),
+  sessionMaxCh: z.number().int().min(12).max(44).optional(),
+  showIcon: z.boolean().optional(),
+  colors: linkColorsSchema.optional(),
+});
+
 const skinPayloadSchema = z.object({
   name: z.string().trim().min(1).max(24),
   mode: z.enum(["dark", "light"]),
@@ -73,6 +94,7 @@ const skinPayloadSchema = z.object({
   linkMode: z.enum(["brand", "custom"]).optional(),
   linkColor: hexColor.optional(),
   linkBrightness: z.number().min(0).max(100).optional(),
+  linkConfig: linkConfigSchema.optional(),
   uiFont: z.enum(["system", "sans", "editorial"]).optional(),
   codeFont: z.enum(["jetbrains", "cascadia", "consolas"]).optional(),
   chatFontSize: z.number().min(12).max(16).optional(),
@@ -107,6 +129,7 @@ const instructions = [
   '- panelStyle: "flat" | "elevated" | "glass"（配合 glow/dots 时推荐 glass 或 elevated）。',
   '- borderLevel: "subtle" | "standard" | "crisp"。',
   '- linkMode: "brand" | "custom"；linkColor: 6位十六进制；linkBrightness: 0..100。',
+  '- linkConfig: 统一超链接风格 { style: "ink-glyph"|"soft-chip"|"split-badge"|"underline-accent"|"prism-outline"（轻墨微标/柔和芯片/双段语义标/极简底线/微光棱镜）, palette: "semantic"|"brand"|"dual"（语义分色/品牌和谐/极简双色）, sessionMaxCh: 12..44, showIcon: boolean, colors?: { task, topic, project, session, bot, file, url, skill, action, anno } }。',
   '- uiFont: "system" | "sans" | "editorial"；codeFont: "jetbrains" | "cascadia" | "consolas"。',
   '- chatFontSize: 12..16；chatLineHeight: 1.45 | 1.6 | 1.8；contrast: "standard" | "high"。',
   '- bubble: "tinted" | "neutral" | "outline" | "gradient"；codeStyle: "blended" | "card" | "bordered"；composerStyle: "floating" | "flat" | "accent"；processStyle: "minimal" | "card" | "rail"。',

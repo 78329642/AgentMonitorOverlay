@@ -25,6 +25,7 @@ describe("generateSkinConfig", () => {
           base: "cool",
           surfaceBg: "glow",
           panelStyle: "glass",
+          linkConfig: { style: "split-badge", colors: { topic: "#aabbff" }, sessionMaxCh: 32, showIcon: false },
           botStatus: { style: "ring", glow: 65, colors: { working: "#22d3ee" } },
           summary: "深邃冷蓝配靛紫光晕与微发光分段环。",
         }),
@@ -34,6 +35,7 @@ describe("generateSkinConfig", () => {
     expect(res.skin.name).toBe("京都夜雨");
     expect(res.skin.mode).toBe("dark");
     expect(res.skin.brand).toBe("#6366f1");
+    expect(res.skin.linkConfig).toEqual({ style: "split-badge", colors: { topic: "#aabbff" }, sessionMaxCh: 32, showIcon: false });
     expect(res.summary).toContain("光晕");
     expect(res.generatedBy.profileId).toBe("codex-1");
   });
