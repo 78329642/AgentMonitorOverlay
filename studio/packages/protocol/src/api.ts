@@ -629,6 +629,8 @@ export interface TokenStatsModel {
 }
 
 export interface TokenStats {
+  /** Turn start in [from, to), UTC ISO timestamps at minute precision. Absent for all history. */
+  range?: { from: Timestamp; to: Timestamp };
   generatedAt: Timestamp;
   /** How long counting took. */
   ms: number;
@@ -649,6 +651,10 @@ export interface CredentialStatus {
 
 export interface SessionForkRequest {
   profileId?: Id;
+  /** A sibling uses the source's parent. With no parent this creates a new main conversation. */
+  placement?: "sibling" | "child";
+  title?: string;
+  options?: Pick<SessionOptions, "model" | "effort" | "permission" | "fast">;
   /** Studio's item id of the completed turn to fork through. */
   turnItemId?: Id;
   newWorktree?: boolean;
@@ -657,6 +663,8 @@ export interface SessionForkRequest {
 }
 
 export interface SessionForkOptions {
+  permissionLocked?: boolean;
+  siblingLocked?: boolean;
   git: { branch: string | null; head: string | null; branches: string[] } | null;
 }
 
@@ -870,7 +878,10 @@ export interface HostRoutes
   "POST /api/tasks/:id/sessions": { req: NewSessionInput; res: Session };
   /** Latest assistant text per switchable session, for the task header's local search. */
   "GET /api/tasks/:id/session-replies": { req: void; res: Record<Id, string> };
-  /** `?after=<seq>`: only later ones. `?tail=<n>`: only the last n, and pending questions and approvals from before them (Focus shows a session's latest; 2026-10-24). */
+  /** `?after=<seq>`: only later ones. `?tail=<n>`: the last n plus any earlier pending questions and approvals.
+   * `?before=<seq>&tail=<n>`: up to n (1–1000) items strictly before seq, oldest first, no extras. Mutually exclusive with after.
+   * Use the oldest of the last n rows (ignoring extra pending items) as the first backward cursor.
+   * `?edits=1`: only items with recorded file edits, independent of paging. Add `&first=1` to stop at the first match. */
   "GET /api/sessions/:id/items": { req: void; res: SessionItem[] };
   /** Starts a turn when idle, steers the running turn otherwise. */
   /** `queue`: a Claude session was mid-turn; the message runs as the next turn. Codex steers the running turn instead. */
