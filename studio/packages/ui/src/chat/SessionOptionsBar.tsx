@@ -56,6 +56,7 @@ export function SessionOptionsBar({
 }) {
   const [tray, setTray] = useState<Tray>(null);
   const [handoffTarget, setHandoffTarget] = useState<ModelProfile | null>(null);
+  const [stagedModelId, setStagedModelId] = useState<string | null>(null);
   const { choices: handoffChoices, error: handoffChoicesError } = useProfileChoices(link, tray === "model" ? handoffTarget?.id : null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
@@ -65,6 +66,19 @@ export function SessionOptionsBar({
   const mine = presets.filter((p) => p.profileId === session.profileId && !isHiddenPick(p.profileId, p.options.model));
   const model = choices ? sessionModel(choices, session.options) : undefined;
   const when = session.runtime === "claude" ? "立即生效" : "下一轮生效";
+
+  // Reset cross-channel preview whenever the tray closes or the session's active profile changes,
+  // so reopening always lands on the current channel rather than a stale preview.
+  useEffect(() => {
+    if (tray !== "model") {
+      setHandoffTarget(null);
+      setStagedModelId(null);
+    }
+  }, [tray, session.id, session.profileId]);
+
+  useEffect(() => {
+    setStagedModelId(null);
+  }, [handoffTarget?.id]);
 
   useEffect(() => {
     if (!tray) return;
@@ -179,6 +193,11 @@ export function SessionOptionsBar({
   // The model by name also when it is the profile's default ("Opus 5.5", not just "Claude").
   const label = pickLabel(profile, model?.id ?? session.options.model ?? null, model ? [model] : choices?.models);
   const permission = choices?.permissions.find((p) => p.id === (session.options.permission ?? choices.defaultPermission));
+  const originProfile = session.pendingHandoff ? otherProfiles.find((p) => p.id === session.pendingHandoff?.fromProfileId) : undefined;
+  const effectiveStagedModel = handoffChoices?.models.find((m) => m.id === stagedModelId)
+    ?? handoffChoices?.models.find((m) => m.isDefault)
+    ?? handoffChoices?.models[0];
+  const isViewingOrigin = Boolean(handoffTarget && session.pendingHandoff?.fromProfileId === handoffTarget.id);
 
   return (
     <div className="session-options" ref={box} data-testid="session-options">
@@ -188,111 +207,211 @@ export function SessionOptionsBar({
           <SessionMcpTray link={link} session={session} state={mcp.state} onState={mcp.setState} disabled={disabled} />
         </div>
       )}
-      {(tray === "model" || (tray === "permission" && !lockPermission)) && choices && (
-        <div className="tray" role="dialog" aria-label={tray === "model" ? "换型号" : "权限"} data-testid="options-tray">
+      {tray === "permission" && !lockPermission && choices && (
+        <div className="tray" role="dialog" aria-label="权限" data-testid="options-tray">
           <div className="tray-h">
-            {tray === "model" ? "换型号" : "权限"}
-            <span className="tray-note">{tray === "model" ? `只在 ${profile?.label ?? "同一家"} 里换，上下文不变，${when}` : when}</span>
-            <kbd>{tray === "model" ? "Alt M" : "Alt P"}</kbd>
+            权限
+            <span className="tray-note">{when}</span>
+            <kbd>Alt P</kbd>
           </div>
-          {tray === "model" ? (
-            <>
-              <div className="tray-row" role="group" aria-label="型号">
-                {choices.models.map((m) => (
-                  <button key={m.id} type="button" className="mtile" aria-pressed={model?.id === m.id} disabled={busy} title={m.description} onClick={() => setModel(m.id, m.label)}>
+          <PermissionTiles choices={choices} value={session.options.permission ?? null} onChange={ultra.permission} disabled={busy} />
+          <SandboxHint
+            link={link}
+            workspaceId={session.workspaceId}
+            active={session.runtime === "dsh" && (session.options.permission ?? choices.defaultPermission) === "workspace-write"}
+            onUseFull={() => setPermission(DSH_FULL_ACCESS)}
+          />
+        </div>
+      )}
+      {tray === "model" && choices && (
+        <div className={otherProfiles.length > 0 ? "tray tray-model-split" : "tray tray-model-single"} role="dialog" aria-label="换型号" data-testid="options-tray">
+          {session.pendingHandoff && (
+            <div className="model-tray-pending" data-testid="pending-handoff-banner">
+              <span className="model-tray-pending-text">
+                待交接：发下一句时将从 <strong>{session.pendingHandoff.fromLabel}</strong> 交接上下文
+              </span>
+              {originProfile && (
+                <button
+                  type="button"
+                  className="model-tray-restore"
+                  disabled={busy || session.status === "running"}
+                  onClick={() => void switchRuntimeProfile(originProfile)}
+                  data-testid="restore-origin-channel"
+                >
+                  恢复原渠道
+                </button>
+              )}
+            </div>
+          )}
+          <div className={otherProfiles.length > 0 ? "model-tray-body" : "model-tray-body single"}>
+            {otherProfiles.length > 0 && (
+              <div className="model-tray-nav">
+                <div className="model-tray-nav-group">
+                  <div className="model-tray-nav-label">当前渠道</div>
+                  <button
+                    type="button"
+                    className="model-nav-item is-current-channel"
+                    aria-current={!handoffTarget ? "true" : undefined}
+                    onClick={() => setHandoffTarget(null)}
+                    data-testid="current-profile-nav"
+                  >
                     <Mark profile={profile} small />
-                    <span className="mtile-main">{m.label}</span>
+                    <span className="model-nav-name">{profile?.label ?? "当前渠道"}</span>
+                    <span className="model-nav-live-pill">当前</span>
                   </button>
-                ))}
-              </div>
-              {otherProfiles.length > 0 ? (
-                <div className="tray-handoff" data-testid="cross-runtime-handoff">
-                  <div className="tray-handoff-head">
-                    <span className="tray-handoff-title">跨渠道无缝切换</span>
-                    <span className="tray-note">留在当前会话，发下一句时自动交接上下文</span>
+                </div>
+                <div className="model-tray-nav-divider" />
+                <div className="model-tray-nav-group model-tray-nav-others" data-testid="cross-runtime-handoff">
+                  <div className="model-tray-nav-label">
+                    <span>跨渠道无缝切换</span>
+                    <span className="model-tray-nav-count">{otherProfiles.length}</span>
                   </div>
-                  <div className="tray-row" role="group" aria-label="跨渠道切换">
+                  <div className="model-tray-nav-list" role="group" aria-label="跨渠道切换">
                     {otherProfiles.map((p) => {
                       const isOrigin = session.pendingHandoff?.fromProfileId === p.id;
+                      const isSelected = handoffTarget?.id === p.id;
                       return (
                         <button
                           key={p.id}
                           type="button"
-                          className="mtile"
-                          aria-pressed={handoffTarget?.id === p.id}
+                          className="model-nav-item"
+                          aria-pressed={isSelected}
                           disabled={busy || session.status === "running"}
-                          title={session.status === "running" ? "当前轮次正在运行，停止或结束后可切换" : isOrigin ? `恢复原渠道 ${p.label}（取消待交接）` : `选择 ${p.label} 的型号`}
-                          onClick={() => {
-                            if (isOrigin) {
-                              void switchRuntimeProfile(p);
-                              return;
-                            }
-                            setHandoffTarget((cur) => (cur?.id === p.id ? null : p));
-                          }}
+                          title={session.status === "running" ? "当前轮次正在运行，停止或结束后可切换" : isOrigin ? `预览或恢复原渠道 ${p.label}` : `预览 ${p.label} 的型号（不会立即切换）`}
+                          onClick={() => setHandoffTarget(p)}
                           data-testid={`switch-profile-${p.id}`}
                         >
                           <Mark profile={p} small />
-                          <span className="mtile-main">{p.label}</span>
-                          {isOrigin && <span className="tray-origin-tag">恢复原渠道</span>}
+                          <span className="model-nav-name">{p.label}</span>
+                          {isOrigin && <span className="tray-origin-tag">原渠道</span>}
+                          <span className="model-nav-chevron" aria-hidden="true">›</span>
                         </button>
                       );
                     })}
                   </div>
-                  {handoffTarget && (
-                    <div className="tray-handoff-detail" data-testid="cross-runtime-models">
-                      <div className="tray-handoff-subhead">
-                        <span>点击 {handoffTarget.label} 型号即切换</span>
-                        {!handoffChoices && !handoffChoicesError && <span className="tray-note">正在读取型号…</span>}
-                        {handoffChoicesError && <span className="form-error">{handoffChoicesError}</span>}
-                      </div>
-                      {handoffChoices && handoffChoices.models.length > 0 ? (
-                        <div className="tray-row" role="group" aria-label={`${handoffTarget.label} 型号`}>
-                          {handoffChoices.models.map((m) => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              className="mtile"
-                              disabled={busy || session.status === "running"}
-                              title={m.description}
-                              onClick={() => void switchRuntimeProfile(handoffTarget, m.id, m.label)}
-                              data-testid={`switch-model-${m.id}`}
-                            >
-                              <Mark profile={handoffTarget} small />
-                              <span className="mtile-main">{m.label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      ) : handoffChoices || handoffChoicesError ? (
-                        <div className="tray-row">
-                          <button
-                            type="button"
-                            className="btn-primary small"
-                            disabled={busy || session.status === "running"}
-                            onClick={() => void switchRuntimeProfile(handoffTarget)}
-                            data-testid="switch-profile-confirm"
-                          >
-                            {busy ? "切换中…" : `切到 ${handoffTarget.label}`}
-                          </button>
-                        </div>
-                      ) : null}
-                    </div>
-                  )}
                 </div>
+              </div>
+            )}
+
+            <div className="model-tray-detail" data-testid={handoffTarget ? "cross-runtime-models" : "current-channel-models"}>
+              {!handoffTarget ? (
+                <>
+                  <div className="model-tray-head">
+                    <span className="model-tray-title">{profile?.label ? `${profile.label} · 同渠道换型号` : "换型号"}</span>
+                    <span className="tray-note">上下文不变，{when}</span>
+                    <kbd>Alt M</kbd>
+                  </div>
+                  <div className="model-tray-list" role="group" aria-label="型号">
+                    {choices.models.map((m) => {
+                      const active = model?.id === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          className="model-opt"
+                          aria-pressed={active}
+                          disabled={busy}
+                          title={m.description}
+                          onClick={() => setModel(m.id, m.label)}
+                        >
+                          <div className="model-opt-info">
+                            <div className="model-opt-row">
+                              <span className="mtile-main">{m.label}</span>
+                              {active && <span className="model-opt-badge">使用中</span>}
+                            </div>
+                            {m.description && <span className="model-opt-desc">{m.description}</span>}
+                          </div>
+                          <span className="model-opt-state" aria-hidden="true">
+                            {active ? (
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                            ) : (
+                              <span className="model-opt-pick-hint">选用</span>
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="model-tray-foot">
+                    {otherProfiles.length > 0 ? (
+                      <>
+                        <span>单击型号立即生效</span>
+                        <span>左侧选其他渠道仅预览，确认后才切换</span>
+                      </>
+                    ) : (
+                      <span>要换到别家的模型，新开一个会话。</span>
+                    )}
+                  </div>
+                </>
               ) : (
-                <span className="tray-note">要换到别家的模型，新开一个会话。</span>
+                <>
+                  <div className="model-tray-head is-cross">
+                    <span className="model-tray-title">跨渠道切换 → {handoffTarget.label}</span>
+                    <span className="model-tray-preview-pill">预览中 · 未切换</span>
+                    <kbd>Alt M</kbd>
+                  </div>
+                  <div className="model-tray-list" role="group" aria-label={`${handoffTarget.label} 型号`}>
+                    {!handoffChoices && !handoffChoicesError && <div className="model-tray-empty">正在读取 {handoffTarget.label} 的型号…</div>}
+                    {handoffChoicesError && <div className="model-tray-empty form-error">{handoffChoicesError}</div>}
+                    {handoffChoices && handoffChoices.models.length > 0 && handoffChoices.models.map((m) => {
+                      const staged = effectiveStagedModel?.id === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          className="model-opt is-cross"
+                          aria-pressed={staged}
+                          disabled={busy || session.status === "running"}
+                          title={m.description}
+                          onClick={() => setStagedModelId(m.id)}
+                          onDoubleClick={() => void switchRuntimeProfile(handoffTarget, m.id, m.label)}
+                          data-testid={`switch-model-${m.id}`}
+                        >
+                          <span className={staged ? "model-opt-radio checked" : "model-opt-radio"} aria-hidden="true" />
+                          <div className="model-opt-info">
+                            <div className="model-opt-row">
+                              <span className="mtile-main">{m.label}</span>
+                            </div>
+                            {m.description && <span className="model-opt-desc">{m.description}</span>}
+                          </div>
+                          {staged && <span className="model-opt-staged">已选</span>}
+                        </button>
+                      );
+                    })}
+                    {handoffChoices && handoffChoices.models.length === 0 && (
+                      <div className="model-tray-empty">该渠道使用默认型号，确认后即可切换。</div>
+                    )}
+                  </div>
+                  <div className="model-tray-foot is-cross">
+                    <span className="model-tray-confirm-summary">
+                      {isViewingOrigin
+                        ? `将恢复原渠道「${handoffTarget.label}」并取消待交接`
+                        : `发下一句时自动交接上下文${effectiveStagedModel ? ` · ${effectiveStagedModel.label}` : ""}`}
+                    </span>
+                    <div className="model-tray-confirm-actions">
+                      <button
+                        type="button"
+                        className="model-tray-cancel"
+                        disabled={busy}
+                        onClick={() => setHandoffTarget(null)}
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        className="model-tray-confirm"
+                        disabled={busy || session.status === "running" || (!handoffChoices && !handoffChoicesError)}
+                        onClick={() => void switchRuntimeProfile(handoffTarget, effectiveStagedModel?.id, effectiveStagedModel?.label)}
+                        data-testid="switch-profile-confirm"
+                      >
+                        {busy ? "切换中…" : isViewingOrigin ? "恢复原渠道" : "确认切换渠道"}
+                      </button>
+                    </div>
+                  </div>
+                </>
               )}
-            </>
-          ) : (
-            <>
-              <PermissionTiles choices={choices} value={session.options.permission ?? null} onChange={ultra.permission} disabled={busy} />
-              <SandboxHint
-                link={link}
-                workspaceId={session.workspaceId}
-                active={session.runtime === "dsh" && (session.options.permission ?? choices.defaultPermission) === "workspace-write"}
-                onUseFull={() => setPermission(DSH_FULL_ACCESS)}
-              />
-            </>
-          )}
+            </div>
+          </div>
         </div>
       )}
       <div className="status-line" title={botChat ? undefined : optionsSummary(choices, { ...session.options, model: model?.id ?? session.options.model })}>

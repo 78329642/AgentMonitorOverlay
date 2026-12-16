@@ -85,7 +85,8 @@ export function ModelRow({
   );
 }
 
-/** The same grouped catalog for new sessions and Bot settings. Callers decide whether to pin the default model. */
+/** The same master-detail catalog for new sessions and Bot settings (2026-12-16): left channel rail, right models pane
+ *  so channels with identical model names never visually bleed into each other, even inside narrow Bot sidebars. */
 export function ModelDrawer({ profiles, choices, pick, onPick, note }: {
   profiles: readonly ModelProfile[];
   choices: ReadonlyMap<string, ProfileChoices | null>;
@@ -93,36 +94,109 @@ export function ModelDrawer({ profiles, choices, pick, onPick, note }: {
   onPick(pick: ModelPick, isDefault: boolean): void;
   note?: string;
 }) {
+  const [viewingId, setViewingId] = useState<string>(() =>
+    profiles.some((p) => p.id === pick.profileId) ? pick.profileId : (profiles[0]?.id ?? ""),
+  );
+  const activeProfile = profiles.find((p) => p.id === viewingId)
+    ?? profiles.find((p) => p.id === pick.profileId)
+    ?? profiles[0];
+  const activeChoices = activeProfile ? choices.get(activeProfile.id) : undefined;
+  const isViewingSelected = Boolean(activeProfile && pick.profileId === activeProfile.id);
+
   return (
     <div className="model-drawer" data-testid="model-drawer">
-      {profiles.map((p) => {
-        const c = choices.get(p.id);
-        return (
-          <div className="drawer-row" key={p.id} role="group" aria-label={p.label}>
-            <span className="drawer-acct">
-              <Mark profile={p} small />
-              {p.label}
-            </span>
-            <div className="drawer-models">
-              {c === undefined && <span className="drawer-note">正在读取…</span>}
-              {(c === null || c?.models.length === 0) && (
-                <button type="button" className="chip small" aria-pressed={samePick(pick, { profileId: p.id, model: null })} onClick={() => onPick({ profileId: p.id, model: null }, true)}>
-                  默认
-                </button>
-              )}
-              {c?.models.map((m) => {
-                const pressed = pick.profileId === p.id && (pick.model === m.id || (pick.model === null && !!m.isDefault));
+      {activeProfile ? (
+        <div className="drawer-split">
+          <div className="drawer-nav" role="tablist" aria-label="渠道">
+            <div className="drawer-nav-head">
+              <span>渠道</span>
+              <span className="drawer-nav-count">{profiles.length}</span>
+            </div>
+            <div className="drawer-nav-list">
+              {profiles.map((p) => {
+                const isViewing = p.id === activeProfile.id;
+                const isPicked = p.id === pick.profileId;
                 return (
-                  <button key={m.id} type="button" className="chip small" aria-pressed={pressed} title={m.description} onClick={() => onPick({ profileId: p.id, model: m.id }, !!m.isDefault)}>
-                    {m.label}
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isViewing}
+                    className={isPicked ? "drawer-nav-item is-picked" : "drawer-nav-item"}
+                    onClick={() => setViewingId(p.id)}
+                    data-testid={`drawer-profile-${p.id}`}
+                  >
+                    <Mark profile={p} small />
+                    <span className="drawer-nav-name">{p.label}</span>
+                    {isPicked ? (
+                      <span className="drawer-nav-dot" title="当前已选渠道" aria-hidden="true" />
+                    ) : (
+                      <span className="drawer-nav-chevron" aria-hidden="true">›</span>
+                    )}
                   </button>
                 );
               })}
             </div>
           </div>
-        );
-      })}
-      {note && <span className="drawer-note">{note}</span>}
+
+          <div className="drawer-detail" role="group" aria-label={activeProfile.label}>
+            <div className="drawer-detail-head">
+              <Mark profile={activeProfile} small />
+              <span className="drawer-detail-title">{activeProfile.label}</span>
+              {isViewingSelected && <span className="drawer-detail-badge">当前已选</span>}
+              {activeChoices && activeChoices.models.length > 0 && (
+                <span className="drawer-detail-count">{activeChoices.models.length} 个型号</span>
+              )}
+            </div>
+            <div className="drawer-detail-list">
+              {activeChoices === undefined && <div className="drawer-note drawer-empty">正在读取…</div>}
+              {(activeChoices === null || activeChoices?.models.length === 0) && (
+                <button
+                  type="button"
+                  className="drawer-model-opt"
+                  aria-label="默认"
+                  aria-pressed={samePick(pick, { profileId: activeProfile.id, model: null })}
+                  onClick={() => onPick({ profileId: activeProfile.id, model: null }, true)}
+                >
+                  <span className="drawer-model-name">默认</span>
+                  {samePick(pick, { profileId: activeProfile.id, model: null }) && (
+                    <span className="drawer-model-check" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                    </span>
+                  )}
+                </button>
+              )}
+              {activeChoices?.models.map((m) => {
+                const pressed = pick.profileId === activeProfile.id && (pick.model === m.id || (pick.model === null && !!m.isDefault));
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className="drawer-model-opt"
+                    aria-label={m.label}
+                    aria-pressed={pressed}
+                    title={m.description}
+                    onClick={() => onPick({ profileId: activeProfile.id, model: m.id }, !!m.isDefault)}
+                  >
+                    <div className="drawer-model-info">
+                      <span className="drawer-model-name">{m.label}</span>
+                      {m.description && <span className="drawer-model-desc">{m.description}</span>}
+                    </div>
+                    <span className="drawer-model-state" aria-hidden="true">
+                      {pressed ? (
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                      ) : (
+                        <span className="drawer-model-pick">选用</span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {note && <span className="drawer-note drawer-foot-note">{note}</span>}
     </div>
   );
 }

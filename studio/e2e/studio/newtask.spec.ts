@@ -252,7 +252,7 @@ test("creates a task from the blank task page and streams the first reply", asyn
   await expect(page.getByTestId("scope-hint")).toContainText("不指定项目：在公共目录里运行");
   await pickDraftProject(page, "alpha");
   await expect(page.getByTestId("scope-hint")).toContainText("在 alpha 里运行");
-  // The model control opens the grouped catalog directly.
+  // The model control opens the master-detail catalog directly.
   const modelButton = page.getByTestId("all-models");
   const drawer = page.getByTestId("model-drawer");
   const codex = drawer.getByRole("group", { name: "Mock 模型", exact: true }).getByRole("button", { name: "Mock Model", exact: true });
@@ -262,13 +262,15 @@ test("creates a task from the blank task page and streams the first reply", asyn
   await expect(drawer).toBeVisible();
   await expect(page.getByTestId("model-tile")).toHaveCount(0);
   await expect(codex).toHaveAttribute("aria-pressed", "true");
-  await expect(claude).toBeVisible();
+  await expect(drawer.getByRole("tab", { name: "Mock Claude" })).toBeVisible();
   await screenshot(studio.app, "studio", "new-task-model-picker", page);
+  await drawer.getByRole("tab", { name: "Mock Claude" }).click();
   await claude.click();
   await expect(drawer).toHaveCount(0);
   await expect(modelButton).toBeFocused();
   await modelButton.click();
   await expect(claude).toHaveAttribute("aria-pressed", "true");
+  await drawer.getByRole("tab", { name: "Mock 模型" }).click();
   await codex.click();
   await page.getByTestId("effort").click();
   await page.getByRole("slider", { name: "推理强度" }).press("Home");

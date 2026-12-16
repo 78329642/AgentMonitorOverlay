@@ -126,19 +126,13 @@
 .rg-modal-content { display: flex; flex-direction: column; max-height: 80vh; container: routing-models / inline-size; }
 .rg-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--settings-border-strong); }
 .rg-modal-head h3 { margin: 0; font-size: 17px; }
-.rg-modal .model-drawer { min-height: 0; overflow-y: auto; gap: 0; padding: 6px 24px 10px; border: 0; background: transparent; scrollbar-width: thin; scrollbar-color: var(--settings-border-strong) transparent; }
-.rg-modal .drawer-row { display: grid; grid-template-columns: minmax(0, 132px) minmax(0, 1fr); align-items: start; gap: 8px 18px; padding: 12px 0; }
-.rg-modal .drawer-row + .drawer-row { border-top: 1px solid var(--settings-border); }
-.rg-modal .drawer-acct { width: auto; min-height: 32px; gap: 8px; color: var(--text); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-.rg-modal .drawer-models { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 32px; }
-.rg-modal .drawer-models .chip.small { max-width: 100%; min-height: 32px; height: auto; padding: 5px 11px; font-size: 13px; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
+.rg-modal .model-drawer { min-height: 0; border: 0; background: transparent; }
+.rg-modal .drawer-split { max-height: 60vh; }
 .rg-page input[type="radio"] { accent-color: var(--primary); }
 
 @container settings-page (max-width: 560px) {
   .rg-pool-editor { grid-template-columns: minmax(0, 1fr); }
 }
 @container routing-models (max-width: 520px) {
-  .rg-modal-head, .rg-modal .model-drawer { padding-inline: 16px; }
-  .rg-modal .drawer-row { grid-template-columns: minmax(0, 1fr); }
-  .rg-modal .drawer-acct { min-height: 24px; }
+  .rg-modal-head { padding-inline: 16px; }
 }
