@@ -285,6 +285,8 @@ export interface Session {
    * null: no turn has ended yet. Absent: from a Host before it — readers take updatedAt.
    */
   endedAt?: Timestamp | null;
+  /** For a Bot turn reported to its caller, the previous end that still counts for unread indicators. */
+  previousAttentionAt?: Timestamp | null;
 }
 
 /** The statuses a session is in once a turn has ended. */

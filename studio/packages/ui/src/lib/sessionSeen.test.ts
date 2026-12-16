@@ -10,6 +10,15 @@ function memory(): Pick<Storage, "getItem" | "setItem"> & { data: Map<string, st
 const at = (id: string, status: Session["status"], updatedAt: string, extra: Partial<Session> = {}): Session => ({ ...exampleSessions[0]!, id, status, updatedAt, archivedAt: null, kind: "main", ...extra });
 
 describe("sessions the person has not looked at", () => {
+  it("does not count a reported Bot reply or clear an earlier unread chat", () => {
+    const data = { since: "2026-12-16T08:00:00Z", seen: {} };
+    const bot = at("bot", "idle", "2026-12-16T10:00:00Z", { endedAt: "2026-12-16T10:00:00Z", previousAttentionAt: null });
+    expect(unseenSessions([bot], data)).toEqual([]);
+    const earlier = { ...bot, previousAttentionAt: "2026-12-16T09:00:00Z" };
+    expect(unseenSessions([earlier], data)).toEqual([earlier]);
+    expect(unseenSessions([earlier], { ...data, seen: { bot: "2026-12-16T09:30:00Z" } })).toEqual([]);
+  });
+
   it("starts keeping from now, so what ended before counts as seen", () => {
     const store = memory();
     const first = readSeen(store);

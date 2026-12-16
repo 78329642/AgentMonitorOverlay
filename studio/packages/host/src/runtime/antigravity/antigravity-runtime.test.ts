@@ -242,6 +242,16 @@ describe("AntigravityRuntime lifecycle (mock ACP)", () => {
     expect(agents[1]?.markdown).toContain("第二轮");
   });
 
+  it("resumes the original session after a live ACP process loses it", async () => {
+    const { store, ws, task, runtime } = setup();
+    const session = await runtime.startSession({ taskId: task.id, topicId: null, profileId: PROFILE.id, workspace: ws, text: "[[lose-session]]" });
+    await waitFor(() => store.getSession(session.id)?.status === "error");
+    await runtime.sendMessage(session.id, "恢复后");
+    await waitFor(() => store.getSession(session.id)?.status === "idle");
+    expect(store.getSession(session.id)?.runtimeRef).toBe(session.runtimeRef);
+    expect(store.listItems(session.id).filter(i => i.type === "turn").map(i => i.state)).toEqual(["failed", "completed"]);
+  });
+
   it("shows approval card in default ask mode and auto-approves in full-access", async () => {
     const { store, ws, task, runtime } = setup();
     const session = await runtime.startSession({ taskId: task.id, topicId: null, profileId: "antigravity", workspace: ws, text: "执行 [[ask: npm test]]" });

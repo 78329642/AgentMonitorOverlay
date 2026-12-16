@@ -220,6 +220,10 @@ async function handle(method, params) {
     const images = blocks.filter((b) => b.type === "image").length;
     const msgId = `m-${s.turns}`;
 
+    if (text.includes("[[lose-session]]")) {
+      sessions.delete(s.id);
+      throw new Error(`Session not found: ${s.id}`);
+    }
     if (text.includes("[[auth-err]]")) throw Object.assign(new Error("Authentication required"), { code: -32000 });
 
     notify(s.id, { sessionUpdate: "agent_thought_chunk", messageId: msgId, content: { type: "text", text: "分析需求…" } });

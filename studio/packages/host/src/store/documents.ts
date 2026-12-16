@@ -1,3 +1,4 @@
+import { recordDecision } from "./topic-memory.js";
 import type { DatabaseSync } from "node:sqlite";
 import type { ViewPack, Annotation, CanvasCallout, CanvasDoc, ChatMark, ChecklistItem, DecisionRequest, FileMark, GitReviewComment, Id, MailMessage, ScheduleProposal, Relay, TaskNote, TaskPlan, TodoItem, TopicDoc } from "@amo-studio/protocol";
 import { str, type Row } from "./rows.js";
@@ -8,6 +9,7 @@ import { str, type Row } from "./rows.js";
  */
 export abstract class DocumentStore {
   abstract readonly db: DatabaseSync;
+  abstract transaction<T>(fn: () => T): T;
 
   // 查看包 (2026-10-23)
 
@@ -335,9 +337,11 @@ export abstract class DocumentStore {
   }
 
   putDecision(d: DecisionRequest): void {
-    this.db
-      .prepare("INSERT INTO decisions (id, session_id, task_id, state, body, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, body = excluded.body")
-      .run(d.id, d.sessionId, d.taskId, d.state, JSON.stringify(d), d.createdAt);
+    this.transaction(() => {
+      this.db.prepare("INSERT INTO decisions (id, session_id, task_id, state, body, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, body = excluded.body")
+        .run(d.id, d.sessionId, d.taskId, d.state, JSON.stringify(d), d.createdAt);
+      recordDecision(this.db, d);
+    });
   }
 
   getDecision(id: Id): DecisionRequest | undefined {

@@ -34,6 +34,8 @@ import { filesRoutes } from "./files/routes.js";
 import { openInRoutes } from "./openin/routes.js";
 import { marksRoutes } from "./marks/routes.js";
 import { marksTools } from "./marks/mcp.js";
+import { topicMemoryRoutes } from "./topicmemory/routes.js";
+import { topicMemoryTools } from "./topicmemory/mcp.js";
 import { topicDocsRoutes } from "./topicdocs/routes.js";
 import { topicDocsTools } from "./topicdocs/mcp.js";
 import { guideTools } from "./guide/mcp.js";
@@ -99,6 +101,7 @@ export const FEATURES: readonly HostFeature[] = [
   { name: "files", routes: filesRoutes },
   { name: "openin", routes: openInRoutes },
   { name: "marks", routes: marksRoutes, tools: marksTools },
+  { name: "topicmemory", routes: topicMemoryRoutes, tools: topicMemoryTools },
   { name: "topicdocs", routes: topicDocsRoutes, tools: topicDocsTools },
   { name: "guide", routes: () => [], tools: guideTools },
   { name: "taskplans", routes: taskPlansRoutes, tools: taskPlansTools },

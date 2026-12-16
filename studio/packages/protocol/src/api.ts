@@ -274,7 +274,7 @@ export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 export type OptionalFeature = "planning";
 
 export const OPTIONAL_FEATURES: readonly { id: OptionalFeature; label: string; hint: string }[] = [
-  { id: "planning", label: "整体待办与调度", hint: "画布侧栏的整体待办、调度 agent 和它的提案" },
+  { id: "planning", label: "调度提案", hint: "在看板上查看、批准或拒绝调度 agent 的开工提案" },
 ];
 
 /**
@@ -836,6 +836,10 @@ export interface HostRoutes
   "POST /api/topics": { req: { title: string; workspaceIds?: Id[] }; res: Topic };
   "PATCH /api/topics/:id": { req: { title?: string; workspaceIds?: Id[]; description?: string }; res: Topic };
   /** A topic's documents (stage 16), oldest first. */
+  "GET /api/settings/topic-memory": { req: void; res: import("./topic-memory.js").TopicMemoryPreferences };
+  "PUT /api/settings/topic-memory": { req: { topicId: string | null; options: import("./topic-memory.js").TopicMemoryOptions | null }; res: import("./topic-memory.js").TopicMemoryPreferences };
+  "GET /api/topics/:id/memory": { req: void; res: import("./topic-memory.js").TopicMemoryView };
+  "POST /api/topics/:id/memory": { req: import("./topic-memory.js").TopicMemoryAction; res: { ok: true } };
   "GET /api/topics/:id/docs": { req: void; res: TopicDoc[] };
   "POST /api/topics/:id/docs": { req: { title: string; body?: string }; res: TopicDoc };
   "PATCH /api/topic-docs/:id": { req: { title?: string; body?: string }; res: TopicDoc };

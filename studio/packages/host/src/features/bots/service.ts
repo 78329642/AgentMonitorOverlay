@@ -1552,6 +1552,16 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
         await this.f.sessions.inbox.put(sourceId, `【Bot 回信】${payload}${more}\n请结合用户要求核对反馈并继续答复。`, undefined, itemId,
           { purpose: "notification", ...(peer ? { afterTurn: true } : {}), botLetter: { kind: "reply", heading, text: result, ...(peer ? { peerRequestId: request.id } : {}) } });
       }
+      if (!peer && request.status === "completed" && request.sessionId && this.store.getItem(itemId)?.sessionId === sourceId) {
+        // Recovery can deliver an old reply after a new conversation has already finished.
+        const message = this.store.getItem(inboxId(request.id));
+        const [turn] = this.store.findItems(request.sessionId, "turn", {}, { newest: true, limit: 1 });
+        if (turn?.type === "turn" && turn.state === "completed" && message?.raw?.turnId === turn.turnId) {
+          this.store.db.prepare("UPDATE sessions SET reply_reported = 1 WHERE id = ? AND status IN ('idle', 'completed')").run(request.sessionId);
+          const session = this.store.getSession(request.sessionId);
+          if (session?.previousAttentionAt !== undefined) this.publish({ type: "session.upserted", session });
+        }
+      }
       this.store.db.prepare("UPDATE studio_bot_requests SET data = json_set(data, '$.reported', json('true')) WHERE id = ?").run(request.id);
     }).catch((err: unknown) => this.log(`Bot reply delivery failed: ${String(err)}`));
   }

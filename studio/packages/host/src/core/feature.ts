@@ -30,6 +30,7 @@ export type FeatureName =
   | "openIn"
   | "marks"
   | "topicDocs"
+  | "topicMemory"
   | "taskPlans"
   | "worktrees"
   | "orchestration"

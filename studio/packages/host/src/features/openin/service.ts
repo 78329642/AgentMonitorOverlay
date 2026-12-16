@@ -125,12 +125,12 @@ export class OpenInFeature extends Feature {
     }
   }
 
-  /** An image or video for a local preview. */
+  /** Local preview files served as bytes. */
   previewMedia(pathIn: unknown, workspaceId: unknown): { path: string; mime: string; size: number } {
     const path = this.resolve(pathIn, workspaceId);
     const ext = extname(path).toLowerCase();
-    const mime = PREVIEW_IMAGE_TYPES[ext] ?? PREVIEW_VIDEO_TYPES[ext] ?? ([".blend", ".fbx", ".obj"].includes(ext) ? "application/octet-stream" : undefined);
-    if (!mime) throw new HostError("bad_request", "only images, videos and models are served");
+    const mime = PREVIEW_IMAGE_TYPES[ext] ?? PREVIEW_VIDEO_TYPES[ext] ?? ([".blend", ".fbx", ".obj", ".xlsx", ".xls", ".xlsm", ".csv", ".tsv"].includes(ext) ? "application/octet-stream" : undefined);
+    if (!mime) throw new HostError("bad_request", "unsupported preview format");
     const info = statSync(path, { throwIfNoEntry: false });
     if (!info?.isFile()) throw new HostError("not_found", `${path} is not a file`);
     return { path, mime, size: info.size };

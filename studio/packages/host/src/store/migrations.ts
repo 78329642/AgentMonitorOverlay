@@ -1,6 +1,8 @@
 // Schema migrations, applied in order inside one transaction each. Never edit a shipped migration; add a new one.
 // A migration that rebuilds tables other tables point at runs with foreign keys off (checked again afterwards).
 
+import { topicMemorySchema } from "./topic-memory-schema.js";
+
 export type Migration = string | { sql: string; foreignKeysOff: true };
 
 export const MIGRATIONS: readonly Migration[] = [
@@ -697,5 +699,22 @@ export const MIGRATIONS: readonly Migration[] = [
   JOIN tasks t ON t.id = (made.value ->> '$.taskId')
   WHERE p.state = 'accepted' AND json_valid(p.body) AND (item.value ->> '$.routeBotDeclined') IS NOT NULL
     AND json_type(item.value, '$.holderReason') = 'text';
+  `,
+  // 60: A Bot reply delivered back to its caller must preserve any earlier unread chat.
+  `
+  ALTER TABLE sessions ADD COLUMN previous_attention_at TEXT;
+  ALTER TABLE sessions ADD COLUMN reply_reported INTEGER NOT NULL DEFAULT 0;
+  `,
+  // 61: 专题记忆的来源、增量队列、去重和归属变更。
+  topicMemorySchema,
+  // 62: An empty scope is the default. Only topics that opt out of inheritance keep a row.
+  `
+  CREATE TABLE IF NOT EXISTS tm_preferences (
+    scope TEXT PRIMARY KEY, topic TEXT UNIQUE REFERENCES topics(id) ON DELETE CASCADE,
+    minutes INTEGER NOT NULL CHECK(minutes BETWEEN 1 AND 1440), profile TEXT, model TEXT,
+    CHECK(scope = coalesce(topic,'')), CHECK(profile IS NOT NULL OR model IS NULL)
+  );
+  INSERT OR IGNORE INTO tm_preferences(scope,topic,minutes,profile)
+    SELECT topic,topic,5,profile FROM tm_settings WHERE profile IS NOT NULL OR generation>0;
   `,
 ];

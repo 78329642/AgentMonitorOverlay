@@ -28,6 +28,7 @@ import { ViewPacksFeature } from "./features/viewpacks/service.js";
 import { FilesFeature } from "./features/files/service.js";
 import { OpenInFeature } from "./features/openin/service.js";
 import { MarksFeature } from "./features/marks/service.js";
+import { TopicMemoryFeature } from "./features/topicmemory/service.js";
 import { TopicDocsFeature } from "./features/topicdocs/service.js";
 import { CanvasReviewFeature } from "./features/canvasreview/service.js";
 import { TaskPlansFeature } from "./features/taskplans/service.js";
@@ -88,6 +89,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
   readonly files: FilesFeature = new FilesFeature(this);
   readonly openIn: OpenInFeature = new OpenInFeature(this);
   readonly marks: MarksFeature = new MarksFeature(this);
+  readonly topicMemory: TopicMemoryFeature = new TopicMemoryFeature(this);
   readonly topicDocs: TopicDocsFeature = new TopicDocsFeature(this);
   readonly taskPlans: TaskPlansFeature = new TaskPlansFeature(this);
   readonly orchestration: OrchestrationFeature = new OrchestrationFeature(this);

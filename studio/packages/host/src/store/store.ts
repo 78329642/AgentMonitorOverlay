@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { collectSubtreeIds, ENDED_STATUSES, pruneLinks, type CanvasDoc, type HostEvent, type Id, type Session, type SessionItem, type SessionOptions, type Task, type TaskColumn, type TaskRemote, type Topic, type Workspace } from "@amo-studio/protocol";
+import { enqueueItem } from "./topic-memory.js";
 import { DocumentStore } from "./documents.js";
 import { ATTACHMENT_ID, str, strOrNull, toItem, toSession, toTask, toTopic, toWorkspace, type Row } from "./rows.js";
 import { MIGRATIONS } from "./migrations.js";
@@ -373,8 +374,10 @@ export class Store extends DocumentStore {
     const goal = patch.goal === undefined ? s.goal : patch.goal;
     const pendingHandoff = patch.pendingHandoff === undefined ? s.pendingHandoff : patch.pendingHandoff;
     const next: Session = { ...rest, ...(wake && (wake.loop || wake.limit) ? { wake } : {}), ...(goal === undefined ? {} : { goal }), ...(pendingHandoff ? { pendingHandoff } : {}) };
+    if (ended) delete next.previousAttentionAt;
+    const attention = ended ? ", previous_attention_at = CASE WHEN reply_reported THEN previous_attention_at ELSE ended_at END, reply_reported = 0" : "";
     this.db
-      .prepare("UPDATE sessions SET title = ?, status = ?, writer = ?, runtime = ?, runtime_ref = ?, profile_id = ?, options = ?, workspace_id = ?, cwd = ?, wake = ?, goal = ?, pending_handoff = ?, updated_at = ?, ended_at = ? WHERE id = ?")
+      .prepare(`UPDATE sessions SET title = ?, status = ?, writer = ?, runtime = ?, runtime_ref = ?, profile_id = ?, options = ?, workspace_id = ?, cwd = ?, wake = ?, goal = ?, pending_handoff = ?, updated_at = ?, ended_at = ?${attention} WHERE id = ?`)
       .run(next.title, next.status, next.writer, next.runtime, next.runtimeRef, next.profileId, JSON.stringify(next.options), next.workspaceId, next.cwd ?? null, next.wake ? JSON.stringify(next.wake) : null, next.goal === undefined ? null : JSON.stringify(next.goal), next.pendingHandoff ? JSON.stringify(next.pendingHandoff) : null, next.updatedAt, next.endedAt ?? null, id);
     return next;
   }
@@ -581,6 +584,7 @@ export class Store extends DocumentStore {
       this.db
         .prepare("INSERT INTO items (session_id, seq, id, type, created_at, body) VALUES (?, ?, ?, ?, ?, ?)")
         .run(item.sessionId, item.seq, item.id, item.type, item.createdAt, JSON.stringify(body));
+      if (item.type === "user" || (item.type === "agent" && !item.streaming)) enqueueItem(this.db, item);
       return item;
     });
   }
@@ -597,7 +601,10 @@ export class Store extends DocumentStore {
     if (current.sessionId !== item.sessionId || current.type !== item.type) throw new Error(`item ${item.id} cannot change session or type`);
     const next = { ...item, seq: current.seq } as SessionItem;
     const { seq: _seq, ...body } = next;
-    this.db.prepare("UPDATE items SET body = ? WHERE id = ?").run(JSON.stringify(body), item.id);
+    const replace = () => this.db.prepare("UPDATE items SET body = ? WHERE id = ?").run(JSON.stringify(body), item.id);
+    if (next.type === "user" || (next.type === "agent" && (!next.streaming || (current.type === "agent" && !current.streaming)))) {
+      this.transaction(() => { replace(); enqueueItem(this.db, next); });
+    } else replace();
     return next;
   }
 

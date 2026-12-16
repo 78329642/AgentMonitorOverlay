@@ -1,7 +1,7 @@
 import { isCommon, managementRoot, taskManagement, type BotLeadTerm, type Id, type Task } from "@amo-studio/protocol";
 import { textPreview } from "../../core/shared.js";
 import type { FeatureHost } from "../../core/feature.js";
-import { ROLE_DUTY, ROLE_NAME, roleFacts, roleReceipt, subjectFacts, type RoleFacts, type RoleSubject } from "../../core/role.js";
+import { memoryLines, ROLE_DUTY, ROLE_NAME, roleFacts, roleReceipt, subjectFacts, type RoleFacts, type RoleSubject } from "../../core/role.js";
 import { DISPATCH_MODEL_GUIDANCE, LEAD_DISPATCH_GUIDANCE, WORKFLOW_READING_GUIDE } from "./guide.js";
 import { isPlaneBotWorker, planeManagedScope, planeSharedUnityWorker, usesPlaneLeadTree, usesPlaneSharedCheckout, usesPlaneSharedUnity } from "../../store/plane-bot.js";
 import { leadPolicyRoot, usesLeadTree } from "../../store/lead-tree.js";
@@ -38,7 +38,7 @@ export function roleCard(service: CardHost, sessionId: Id): string {
 
 export function roleCardDelivery(service: CardHost, sessionId: Id): { text: string; received: () => void } {
   const facts = roleFacts(service, sessionId);
-  return { text: cardOf(service, facts), received: roleReceipt(service, facts) };
+  return { text: cardOf(service, facts, true), received: roleReceipt(service, facts) };
 }
 
 /** The card for a session about to start (Codex's developer instructions). */
@@ -52,7 +52,7 @@ export function botLeadRoleCardFor(service: CardHost, task: Task, term: BotLeadT
   return cardOf(service, { ...facts, role: "lead" });
 }
 
-function cardOf(service: CardHost, f: RoleFacts): string {
+function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
   const ws = service.store.getWorkspace(f.session.workspaceId);
   const lines: string[] = [`## 你在 AMO Studio 里的角色：${ROLE_NAME[f.role]}`, "", ROLE_DUTY[f.role], ""];
   if (f.task?.lead && f.role !== "lead") lines.push(ROLE_DUTY.lead, "");
@@ -133,6 +133,7 @@ function cardOf(service: CardHost, f: RoleFacts): string {
     const tasks = service.store.listTasks().filter((t) => t.topicId === f.topic!.id && !t.archivedAt);
     lines.push(`- 专题的主控：${leadsOf(service, f.topic.id)}`);
     lines.push(`- 专题里的任务：${tasks.length} 个${tasks.length ? `（${tasks.slice(0, 12).map(taskName).join("、")}${tasks.length > 12 ? "…" : ""}）` : ""}`);
+    lines.push(...memoryLines(service,f,delta).map(line => "- " + line));
     const docs = service.store.listTopicDocs(f.topic.id);
     lines.push(`- 专题文档：${docs.length} 篇（topic_docs 查看目录，指定 docId 读正文）。`);
   }

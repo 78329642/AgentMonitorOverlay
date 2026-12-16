@@ -805,6 +805,7 @@ it("lets only the originating agent dispatch a mention and delivers one reply ba
   const itemId = `bot-reply:${request.id}`;
   await vi.waitFor(() => expect(store.getItem(itemId)).toMatchObject({ sessionId: source, text: expect.stringContaining(question.slice(0, 60)) }));
   const letter = store.getItem(itemId);
+  expect(store.getSession(request.sessionId!)?.previousAttentionAt).toBeNull();
   if (letter?.type !== "user" || !letter.botLetter) throw new Error("Missing Bot reply");
   expect(letter.text).not.toContain(question);
   expect(letter.botLetter.text.length).toBeGreaterThan(6000);
@@ -839,7 +840,7 @@ it("binds every recipient to one mention without duplicating a delivery on retry
 });
 
 it("recovers a completed review if the Host stopped before the reply reached the source inbox", async () => {
-  const { host, root } = start();
+  const { host, root, store } = start();
   const bot = host.bots.save(input);
   const { session } = await host.tasks.createTask({ title: "Recovery source", firstSession: { profileId: "mock" } });
   const source = session!.id;
@@ -851,12 +852,17 @@ it("recovers a completed review if the Host stopped before the reply reached the
   await host.bots.mention(bot.id, { id: "recover-mention", sourceSessionId: source, text: "@审核员 检查重试" });
   const request = await host.bots.ask(source, "recover-mention", "检查重试");
   await vi.waitFor(() => expect(host.bots.requests(source)[0]?.status).toBe("completed"));
+  expect(store.getSession(request.sessionId!)?.previousAttentionAt).toBeUndefined();
   const recoveredStore = new Store(join(root, "studio.db"));
   const servers = new FakeServers(profiles);
   const recovered = new HostService(recoveredStore, new CodexRuntime({ store: recoveredStore, servers, profiles }), profiles, { commonDir: join(root, "common") });
   cleanup.push(async () => { recovered.duty.stop(); await servers.close(); recoveredStore.close(); });
   await vi.waitFor(() => expect(recovered.bots.requests(source)[0]?.reported).toBe(true));
   expect(recoveredStore.getItem(`bot-reply:${request.id}`)).toMatchObject({ sessionId: source });
+  expect(recoveredStore.getSession(request.sessionId!)?.previousAttentionAt).toBeNull();
+  recoveredStore.updateSession(request.sessionId!, { status: "running" });
+  expect(recoveredStore.updateSession(request.sessionId!, { status: "idle" }).previousAttentionAt).toBeUndefined();
+  expect(recoveredStore.getSession(request.sessionId!)?.previousAttentionAt).toBeUndefined();
   expect(recoveredStore.findItems(source, "user")).toHaveLength(2);
 });
 

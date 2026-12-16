@@ -130,7 +130,8 @@ export function runningSubs(id: string, subs: ReadonlyMap<string, readonly Sessi
 
 /** When the session or one of its subagents last ended a turn. */
 function lastChange(s: Session, subs: ReadonlyMap<string, readonly Session[]>): string {
-  return (subs.get(s.id) ?? []).reduce((at, x) => (endedOf(x) > at ? endedOf(x) : at), endedOf(s));
+  const attention = s.previousAttentionAt === undefined ? endedOf(s) : s.previousAttentionAt ?? "";
+  return (subs.get(s.id) ?? []).reduce((at, x) => (endedOf(x) > at ? endedOf(x) : at), attention);
 }
 
 /**

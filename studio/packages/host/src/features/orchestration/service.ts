@@ -3,6 +3,7 @@ import { managementRoot, retainsDelivery, taskManagement, TASK_LESSON_MAX, UNITY
 import { Feature } from "../../core/feature.js";
 import { isLocalLeadSession } from "../../core/bot-lead-access.js";
 import { HostError, sessionMoving, textPage, textPreview } from "../../core/shared.js";
+import { recordResult } from "../../store/topic-memory.js";
 import { newId } from "../../store/store.js";
 import { taskDispatchRoute } from "../../store/task-dispatch-route.js";
 import { assertPlaneManagedBase, inPlaneBotWorktree, isPlaneBotWorker, planeBotWorkspaceId, planeManagedMemberVersion, planeManagedScope, usesPlaneSharedCheckout, usesPlaneSharedTree } from "../../store/plane-bot.js";
@@ -276,7 +277,14 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
     if (text === undefined) throw new HostError("bad_request", "指定记录没有回复或运行错误正文。");
     return textPage(text, offset);
   }
-  private saveResults(taskId: Id, results: TaskResult[]): void { this.store.setKv(RESULTS_KEY + taskId, JSON.stringify(results)); }
+  private saveResults(taskId: Id, results: TaskResult[]): void {
+    this.store.transaction(() => {
+      const previous = this.results(taskId).at(-1);
+      const latest = results.at(-1);
+      this.store.setKv(RESULTS_KEY + taskId, JSON.stringify(results));
+      if (latest && (previous?.id !== latest.id || latest.state !== previous.state || latest.review !== previous.review)) recordResult(this.store.db, latest);
+    });
+  }
   private notices(): Notice[] { return JSON.parse(this.store.getKv(OUTBOX_KEY)?.value ?? "[]") as Notice[]; }
   private saveNotices(notices: Notice[]): void { this.store.setKv(OUTBOX_KEY, JSON.stringify(notices)); }
 

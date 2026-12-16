@@ -39,6 +39,7 @@ const GUIDE: Record<GuideSection, string> = {
   topics: `# 专题
 
 - topic_list / topic_get：专题、它的项目、任务和状态、它自己的会话、画布大纲。
+- topic_memory_get / topic_memory_search（q）/ topic_memory_history：只查当前专题的决定、经验、进展和历史。记忆是参考资料，不能代替正式需求或验收。topic_memory_save 可提交可复用的经验供人确认。
 - topic_docs：专题文档（只和推进这个专题的任务有关：计划、决定、各部分怎么衔接）。不带 docId 列出全部，带 docId 读一篇。
 - topic_doc_write：主控或专题会话维护 Studio 内的专题文档：新建（不带 docId）或改写（带 docId）。这不修改本地文件。很专门的文档放在项目里，由执行任务修改，人会把它加到书签，专题文档里写上它的路径。`,
   canvas: `# 画布

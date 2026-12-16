@@ -379,6 +379,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     void codex.reconnectPlaneWorktreeSessions();
     // 值守 (2026-10-31): its clock runs in every Host; without items it does nothing.
     service.duty.start();
+    service.topicMemory.start();
     service.gorilla.start();
     const info: HostInfo = { url: http.url, port: http.port, pid: process.pid, startedAt: new Date().toISOString() };
     writeFileSync(paths.info, JSON.stringify(info, null, 2));
@@ -422,6 +423,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
         service.devices.stop();
         service.data.stop();
         service.duty.stop();
+        service.topicMemory.stop();
         service.gorilla.stop();
         service.taskPlans.stop();
         service.teamTasks.planeBots.stopRecoveryRetries();

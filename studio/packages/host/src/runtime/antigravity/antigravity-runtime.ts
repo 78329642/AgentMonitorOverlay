@@ -848,6 +848,11 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
 
   private finishTurn(sessionId: Id, live: Live, stopReason: string, error?: string): void {
     if (this.live.get(sessionId) !== live || !live.inflight) return;
+    // agy can outlive its language server. Reconnect on the next send without replaying work.
+    if (error && /^session not found(?::|$)/i.test(error.trim())) {
+      live.restartPending = true;
+      error = "Antigravity 会话连接已失效，请重新发送。下次发送时会尝试恢复原会话。";
+    }
     live.inflight = false;
     const stopMode = live.stopping;
     live.stopping = null;

@@ -761,6 +761,10 @@ test("the project agent sends context through MCP, receives the Bot reply and an
   } });
   const { page, app } = studio;
   await studio.api("POST", "/api/bots", { name: "审核员", purpose: "审核代码", memory: "", profileId: "codex-mock", workspaceId: null, enabled: true });
+  await page.getByRole("button", { name: "更多工具", exact: true }).click();
+  const openedFocus = app.waitForEvent("window");
+  await page.getByRole("button", { name: /^Focus/ }).click();
+  const focus = await openedFocus;
   await studio.api("POST", "/api/tasks", { title: "讨论方案", firstSession: { profileId: "codex-mock" } });
   await page.getByTestId("task-card").filter({ hasText: "讨论方案" }).click();
   const input = page.getByRole("textbox", { name: "输入消息" });
@@ -772,6 +776,10 @@ test("the project agent sends context through MCP, receives the Bot reply and an
   const reply = page.getByTestId("bot-request");
   await expect(reply).toHaveCount(1);
   const continuation = page.getByText("我已核对审核员的结论，第二个方案可以保留。", { exact: true });
+  await expect(page.getByTestId("bots-nav").getByRole("button", { name: "审核员", exact: true })).toHaveAccessibleDescription("空闲");
+  await expect(focus.getByTestId("focus-bot-replies")).toHaveCount(0);
+  await expect(focus.getByText("有新回复")).toHaveCount(0);
+  await screenshot(app, "studio", "focus-bot-reported", focus, "focus");
   expect(await reply.evaluate((el, answer) => !!(el.compareDocumentPosition(answer as Node) & Node.DOCUMENT_POSITION_FOLLOWING), await continuation.elementHandle())).toBe(true);
   await expect(reply.locator("summary")).toContainText("请审查第二个方案的重试逻辑");
   await expect(reply.locator(".bot-reply-body")).toBeHidden();
@@ -786,6 +794,8 @@ test("the project agent sends context through MCP, receives the Bot reply and an
   await expect(reply.locator(".bot-reply-body")).toBeHidden();
   await expect(page.getByTestId("msg-user").locator(".bot-mention-chip").filter({ hasText: "审核员" })).toBeVisible();
   await screenshot(app, "studio", "bot-agent-reply", page);
+  await page.getByTestId("msg-user").locator(".bot-mention-chip").filter({ hasText: "审核员" }).click();
+  await expect(page.getByRole("heading", { name: "审核员", exact: true })).toBeVisible();
 });
 
 test("two similarly named mentions share one source message and receive distinct replies", async () => {
@@ -836,6 +846,19 @@ test("two similarly named mentions share one source message and receive distinct
   expect(direct).toHaveLength(2);
   expect(direct.find((r) => r.botName === "审核员2")?.destination).toBe("new");
   expect(direct.find((r) => r.botName === "审核员")?.destination).toBe("home");
+  await expect(input).toHaveText("");
+  await input.press("ArrowUp");
+  await expect(input.locator(".bot-mention-chip")).toHaveText(botNames);
+  await input.getByRole("button", { name: "审核员2，发送设置" }).click();
+  await expect(page.getByLabel("目标聊天")).toHaveValue("new");
+  await expect(page.getByLabel("由当前 AI 转交")).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await input.press("Control+End");
+  await input.press("ArrowUp");
+  await input.getByRole("button", { name: "审核员2，发送设置" }).click();
+  await expect(page.getByLabel("目标聊天")).toHaveValue("home");
+  await expect(page.getByLabel("由当前 AI 转交")).toBeChecked();
+  await expect(replies).toHaveCount(4);
 });
 
 test("group chat routes its default, explicit mentions and all-member replies independently", async () => {

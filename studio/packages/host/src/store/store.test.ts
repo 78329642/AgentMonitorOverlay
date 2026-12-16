@@ -29,7 +29,12 @@ function makeStore(path = ":memory:"): Store {
   return store;
 }
 
+function removeBotReplyAttentionSchema(store: Store): void {
+  store.db.exec("ALTER TABLE sessions DROP COLUMN previous_attention_at; ALTER TABLE sessions DROP COLUMN reply_reported;");
+}
+
 function removePlaneManagedSchema(store: Store): void {
+  removeBotReplyAttentionSchema(store);
   store.db.exec(`
     DROP TABLE gorilla_board_dispatches;
     DROP TABLE local_gorilla_board_links;
@@ -115,6 +120,7 @@ describe("Store", () => {
   it("indexes unfinished items when reopening a v55 database without changing its history", () => {
     const path = tempDbPath();
     const old = makeStore(path);
+    removeBotReplyAttentionSchema(old);
     old.db.exec("DROP INDEX IF EXISTS items_unfinished; DELETE FROM schema_migrations WHERE version >= 56;");
     expect(old.schemaVersion()).toBe(55);
     const { main, other } = seed(old);
@@ -155,6 +161,7 @@ describe("Store", () => {
     const old = makeStore(path);
     const { task, ws } = seed(old);
     const other = old.createTask({ title: "Other", workspaceId: ws.id });
+    removeBotReplyAttentionSchema(old);
     old.db.exec("DELETE FROM schema_migrations WHERE version >= 59");
     const body = {
       tasks: [{ key: "a", routeBotDeclined: "old-bot", holderReason: "只改文案" }, { key: "b" }],
@@ -170,6 +177,7 @@ describe("Store", () => {
   it("stops queued 协作流程 stages and drops the flow tables when reopening a v57 database", () => {
     const path = tempDbPath();
     const old = makeStore(path);
+    removeBotReplyAttentionSchema(old);
     old.db.exec(`DELETE FROM schema_migrations WHERE version >= 58; ${MIGRATIONS[56] as string}`);
     expect(old.schemaVersion()).toBe(57);
     const { main } = seed(old);
@@ -205,6 +213,7 @@ describe("Store", () => {
     const old = makeStore(path);
     const { ws, task } = seed(old);
     old.updateTask(task.id, { column: "done" });
+    removeBotReplyAttentionSchema(old);
     old.db.exec("DROP TABLE gorilla_board_dispatches; DROP TABLE local_gorilla_board_links; ALTER TABLE plane_bot_jobs DROP COLUMN start_branch; ALTER TABLE sessions DROP COLUMN pending_handoff; ALTER TABLE tasks DROP COLUMN lead_mode; DROP TABLE plane_bot_run_queue; DELETE FROM schema_migrations WHERE version >= 49;");
     const add = old.db.prepare(`INSERT INTO plane_bot_jobs
       (id, request_id, source, viewer_id, item_id, bot_id, workspace_id, prompt, item_data, manual_intake, root_task_id, sent_result_id, archived_at)
@@ -227,6 +236,7 @@ describe("Store", () => {
     const old = makeStore(path);
     const workspace = old.addWorkspace({ path: "C:/sandbox/local", name: "local" });
     const legacy = old.createTask({ title: "旧主控", workspaceId: workspace.id, lead: true });
+    removeBotReplyAttentionSchema(old);
     old.db.exec("DROP TABLE gorilla_board_dispatches; DROP TABLE local_gorilla_board_links; ALTER TABLE plane_bot_jobs DROP COLUMN start_branch; ALTER TABLE sessions DROP COLUMN pending_handoff; ALTER TABLE tasks DROP COLUMN lead_mode; DELETE FROM schema_migrations WHERE version >= 50;");
     open.pop()!.close();
 
