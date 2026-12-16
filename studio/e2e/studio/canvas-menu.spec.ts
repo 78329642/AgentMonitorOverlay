@@ -42,6 +42,18 @@ test("canvas right-click: descriptions, colour marks, 连依赖, notes and group
   await expect(card("伤害统计")).toHaveAttribute("data-color", "red");
   await expect.poll(async () => (await canvas()).nodes.find((n) => n.kind === "task" && n.taskId === damage.id)?.color).toBe("red");
 
+  // Status from the card's menu: review -> done directly on the canvas, without dragging on the board.
+  await studio.api("PATCH", `/api/tasks/${damage.id}`, { column: "review" });
+  await expect(card("伤害统计")).toContainText("待审阅");
+  await card("伤害统计").click({ button: "right" });
+  await expect(menu.getByTestId("menu-status-review")).toHaveAttribute("aria-checked", "true");
+  await expect(menu.getByTestId("menu-status-done")).toHaveAttribute("aria-checked", "false");
+  await screenshot(studio.app, "canvas-menu", "canvas-menu-status", page);
+  await menu.getByTestId("menu-status-done").click();
+  await expect(menu).toHaveCount(0);
+  await expect(card("伤害统计")).toContainText("完成");
+  await expect.poll(async () => (await studio!.api<{ tasks: Task[] }>("GET", "/api/state")).tasks.find((t) => t.id === damage.id)?.column).toBe("done");
+
   // 添加说明… writes the task's own description.
   await card("装甲车").click({ button: "right" });
   await menu.getByTestId("menu-describe").click();
@@ -118,11 +130,11 @@ test("canvas right-click: descriptions, colour marks, 连依赖, notes and group
   await expect(group).toHaveCount(0);
   await expect(page.getByTestId("canvas-card")).toHaveCount(2);
 
-  // 全部显示 fits what is on the canvas; Escape closes a menu.
-  await page.mouse.click(vbox.x + vbox.width - 60, vbox.y + vbox.height - 60, { button: "right" });
+  // 全部显示 fits what is on the canvas; Escape closes a menu (click empty canvas clear of the bottom-right minimap).
+  await page.mouse.click(vbox.x + vbox.width - 60, vbox.y + 140, { button: "right" });
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
-  await page.mouse.click(vbox.x + vbox.width - 60, vbox.y + vbox.height - 60, { button: "right" });
+  await page.mouse.click(vbox.x + vbox.width - 60, vbox.y + 140, { button: "right" });
   await menu.getByTestId("menu-fit").click();
   await expect(page.getByTestId("zoom-label")).not.toHaveText("");
 

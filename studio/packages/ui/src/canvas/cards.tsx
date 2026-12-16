@@ -60,7 +60,7 @@ function cardColumnLook(column: TaskColumn | undefined, status: SessionStatus | 
   if (column && (!status || status === "idle" || status === "completed")) return COLUMN_LOOK[column];
 }
 
-export function TaskCard({ node, task, sessions, profiles, choices, workspaces, selected, flag, linking, handles, onOpen, onDetails, onMouseDown, onContextMenu, onMouseEnter, onMouseLeave, manager, management, dimmed, hoverDimmed, hoverFocused, onLocateManager, contextHint, runLabel, deliveryLabel, waitingOn, flowState, bots = [] }: CardEvents & CardModels & { node: CanvasNode; task: Task; bots?: readonly StudioBot[]; sessions: readonly Session[]; workspaces: readonly Workspace[]; linking: boolean; onOpen(): void; onDetails?(): void; onMouseEnter?(): void; onMouseLeave?(): void; manager?: Task; management?: { directLeadCount: number; workerCount: number; pending: number }; dimmed?: boolean; hoverDimmed?: boolean; hoverFocused?: boolean; onLocateManager?(): void; contextHint?: ContextHint; runLabel?: string; deliveryLabel?: string; waitingOn?: string; flowState?: string }) {
+export function TaskCard({ node, task, sessions, profiles, choices, workspaces, selected, flag, linking, handles, onOpen, onDetails, onMouseDown, onContextMenu, onMouseEnter, onMouseLeave, manager, management, dimmed, hoverDimmed, hoverFocused, radarActive, pingKind, onLocateManager, contextHint, runLabel, deliveryLabel, waitingOn, flowState, bots = [] }: CardEvents & CardModels & { node: CanvasNode; task: Task; bots?: readonly StudioBot[]; sessions: readonly Session[]; workspaces: readonly Workspace[]; linking: boolean; onOpen(): void; onDetails?(): void; onMouseEnter?(): void; onMouseLeave?(): void; manager?: Task; management?: { directLeadCount: number; workerCount: number; pending: number; toggle?: () => void; progress?: { done: number; total: number } }; dimmed?: boolean; hoverDimmed?: boolean; hoverFocused?: boolean; radarActive?: boolean; pingKind?: "running" | "review"; onLocateManager?(): void; contextHint?: ContextHint; runLabel?: string; deliveryLabel?: string; waitingOn?: string; flowState?: string }) {
   const own = taskSessions(task, sessions);
   const status = taskStatus(own);
   const sessionLook = taskSessionLook(own, status);
@@ -97,7 +97,10 @@ export function TaskCard({ node, task, sessions, profiles, choices, workspaces, 
       data-color={node.color}
       data-callout={flag}
       data-role={role}
+      data-folded={management?.progress ? "true" : undefined}
       data-status={cardStatus}
+      data-radar-active={radarActive ? "true" : undefined}
+      data-ping={pingKind}
       data-sessions-archived={!live && own.length > 0 ? "true" : undefined}
       data-returned={returned ? "true" : undefined}
       onMouseDown={onMouseDown}
@@ -113,6 +116,12 @@ export function TaskCard({ node, task, sessions, profiles, choices, workspaces, 
     >
       {!archived && <span className="canvas-card-beam" aria-hidden="true" />}
       {!archived && <span className="canvas-card-accent" aria-hidden="true" />}
+      {management?.toggle && !archived && (
+        <button type="button" className="canvas-fold" aria-expanded={!management.progress} title={management.progress ? "展开分支" : "收起分支"}
+          onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); management.toggle?.(); }}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d={management.progress ? "M3 6l5 5 5-5" : "M3 10l5-5 5 5"} /></svg>
+        </button>
+      )}
       <span className="canvas-card-title">
         {archived && (
           <span className="archived-mark" title="任务已归档：打开只能查看，在任务页「恢复任务」可放回看板" data-testid="canvas-card-archived">
@@ -145,9 +154,12 @@ export function TaskCard({ node, task, sessions, profiles, choices, workspaces, 
       {task.managerTaskId && <button type="button" className="link-btn canvas-manager" title="定位直属主控" onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onLocateManager?.(); }}>直属：{manager?.title || "主控不可用"}</button>}
       {task.lead && management && <span className="canvas-management-summary" data-testid="canvas-management-summary">
         {term && <span className="canvas-lead-identity"><BotAvatar name={term.name} avatar={term.avatar} size={14} /><span title={term.name}>{task.managerTaskId ? "中控" : "总主控"} · {term.name}</span></span>}
-        {runLabel ? `${runLabel} · ${management.pending} 项待确认` : <>直属主控 {management.directLeadCount} · 下辖执行 {management.workerCount}<br />待确认 {management.pending} 项</>}
+        {management.progress ? <span className="canvas-fold-progress">
+          <progress aria-label="执行卡完成进度" value={management.progress.done} max={management.progress.total || 1} />
+          {management.progress.done}/{management.progress.total} 执行卡完成 · {management.pending} 项待确认
+        </span> : runLabel ? `${runLabel} · ${management.pending} 项待确认` : <>直属主控 {management.directLeadCount} · 下辖执行 {management.workerCount}<br />待确认 {management.pending} 项</>}
       </span>}
-      {task.description && lines > 0 && (
+      {!management?.progress && task.description && lines > 0 && (
         <span className="canvas-card-desc" title={task.description} style={lines !== 2 ? { WebkitLineClamp: lines } : undefined} data-testid="canvas-card-desc">
           {task.description}
         </span>

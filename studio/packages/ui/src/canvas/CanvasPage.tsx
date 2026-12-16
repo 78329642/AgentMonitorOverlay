@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { CANVAS_LINK_LABEL_MAX, CANVAS_SIDES, ITEM_CARD, REVIEW_STATUSES, isManagedBy, taskManagement, workspacesActivity, type CanvasCallout, type CanvasColor, type CanvasDoc, type CanvasGroup, type CanvasItem, type CanvasLink, type CanvasNode, type CanvasSide, type Id, type Point, type ModelProfile, type Rect, type ReviewStatus, type Session, type Task, type Topic, type Workspace } from "@amo-studio/protocol";
+import { leadBucketOf } from "../board/leadTree.js";
+import { CANVAS_LINK_LABEL_MAX, CANVAS_SIDES, ITEM_CARD, REVIEW_STATUSES, isManagedBy, taskManagement, workspacesActivity, type CanvasCallout, type CanvasColor, type CanvasDoc, type CanvasGroup, type CanvasItem, type CanvasLink, type CanvasNode, type CanvasSide, type Id, type Point, type ModelProfile, type Rect, type ReviewStatus, type Session, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
 import { call, HostApiError } from "../host/client.js";
 import { useCallouts } from "./useCallouts.js";
 import { CalloutDialog, CalloutLayer, calloutFlags, ItemCard, ItemDetail, itemActivity, ITEM_MIN, TalkTab } from "./review.js";
@@ -33,7 +34,7 @@ import { useReviewChanges } from "./useReviewChanges.js";
 import { continuingThread, reviewRelations } from "./review-relations.js";
 import { ReviewRelations } from "./ReviewRelations.js";
 import { useCanvasReturns } from "./useCanvasReturns.js";
-import { taskStatus } from "../lib/status.js";
+import { COLUMN_NAMES, taskStatus } from "../lib/status.js";
 import { dependencyFlow, managementFlow } from "./task-flow.js";
 import { usePrerequisites } from "../task/prerequisites.js";
 import { useTaskFlow, workflowRoots } from "./useTaskFlow.js";
@@ -48,6 +49,8 @@ import type { LeadAttentionTarget } from "../bots/lead-navigation.js";
 import { useBots } from "../bots/roster.js";
 import { HolderSwitchDialog } from "../task/HolderTag.js";
 import { holderSwitchBlock } from "../task/holder.js";
+import { CanvasEdgeBeacons, CanvasMinimap, CanvasRadarPill } from "./CanvasStatusRadar.js";
+import { classifyRadarCard, computeEdgeBeacons, isRectInViewport, type MinimapCard, type RadarBeacon, type RadarItem, type RadarKind } from "./radar.js";
 
 export { CARD_H, CARD_W, NOTE_H, NOTE_W } from "./cards.js";
 
@@ -63,6 +66,7 @@ const MINI_VIEW_KEY = "amo.canvasMiniView";
 const SIDE_KEY = "amo.canvasSidebar";
 const SIDE_W_KEY = "amo.canvasSidebarWidth";
 const SIDE_TAB_KEY = "amo.canvasSideTab";
+const MINIMAP_KEY = "amo.canvasMinimap";
 export const SIDE_W = { def: 320, min: 260, max: 560 };
 
 const readKey = readStored;
@@ -185,6 +189,19 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const prerequisites = usePrerequisites(link);
   const [animateFlow, setAnimateFlow] = useState(() => readKey("amo.canvasFlowAnimation") !== "0");
   const [hoveredTaskId, setHoveredTaskId] = useState<Id | null>(null);
+  // Active card locator (2026-12-16): top radar pill, off-screen beacons, spotlight dimming, and minimap (open by default).
+  const [minimapOpen, setMinimapOpenState] = useState(() => readKey(MINIMAP_KEY) !== "0");
+  const setMinimapOpen = (on: boolean) => {
+    setMinimapOpenState(on);
+    writeKey(MINIMAP_KEY, on ? "1" : "0");
+  };
+  const [spotlight, setSpotlight] = useState(false);
+  const [radarOpen, setRadarOpen] = useState(false);
+  const [radarCycle, setRadarCycle] = useState<{ running: number; review: number }>({ running: -1, review: -1 });
+  const [pingCard, setPingCard] = useState<{ id: Id; kind: RadarKind } | null>(null);
+  const pingTimer = useRef<number | undefined>(undefined);
+  const beaconCycleRef = useRef<Map<string, number>>(new Map());
+  useEffect(() => () => { if (pingTimer.current !== undefined) window.clearTimeout(pingTimer.current); }, []);
   const sessionsByTask = useMemo(() => {
     const grouped = new Map<Id, Session[]>();
     for (const session of sessions) {
@@ -396,7 +413,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
     const el = viewport.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if ((e.target as HTMLElement | null)?.closest?.(".ref-picker, .canvas-detail, .lead-narrow-cards")) return;
+      if ((e.target as HTMLElement | null)?.closest?.(".ref-picker, .canvas-detail, .lead-narrow-cards, .canvas-radar-popover")) return;
       e.preventDefault();
       const box = el.getBoundingClientRect();
       zoomAt(e.clientX - box.left, e.clientY - box.top, e.deltaY < 0 ? 1.1 : 1 / 1.1);
@@ -710,6 +727,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
     e.preventDefault();
     (document.activeElement as HTMLElement | null)?.blur?.();
     setPicking(false);
+    setRadarOpen(false);
     setLinkFrom(null);
     setDrag({ kind: "pan", button: e.button, sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y });
   };
@@ -720,6 +738,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
     e.preventDefault();
     (document.activeElement as HTMLElement | null)?.blur?.();
     setPicking(false);
+    setRadarOpen(false);
     setLinkFrom(null);
     const append = e.ctrlKey || e.metaKey || e.shiftKey;
     const base = append ? new Set([...selectedIds, ...(selection ? [selection.id] : [])]) : new Set<Id>();
@@ -832,6 +851,15 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
     setPicking(false);
     setMenu({ x: e.clientX, y: e.clientY, label, entries });
   };
+  const setTaskColumn = (task: Task, column: TaskColumn) => {
+    if (task.column === column) return;
+    void call(link, "PATCH /api/tasks/:id", { id: task.id }, { column })
+      .then((updated) => {
+        if (updated.column !== column) setNotice({ text: `任务当前仍为「${COLUMN_NAMES[updated.column]}」（可能还有未完成的子任务或待验收交付）` });
+      })
+      .catch(failed("没能修改状态"));
+  };
+  const statusOf = (task: Task): MenuEntry => ({ kind: "status", value: task.column, onPick: (c) => setTaskColumn(task, c) });
   const colorOf = (target: { kind: "group" | "node"; id: Id }, value: CanvasColor | undefined): MenuEntry => ({ kind: "colors", value, onPick: (c) => edit((d) => setColor(d, target, c)) });
   const groupItems = (node: CanvasNode): MenuEntry[] => (node.groupId ? [item("移出分组", () => edit((d) => outOfGroup(d, node.id, nodeSize(node))))] : []);
   const centreItem = (node: CanvasNode) => item("居中显示", () => centreOf({ ...node.pos, ...nodeSize(node) }));
@@ -943,6 +971,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
     }
     openMenu(e, "任务卡片", [
       colorOf({ kind: "node", id: node.id }, node.color),
+      ...(!task.remote ? [statusOf(task), SEP] : []),
       item(task.description ? "编辑说明…" : "添加说明…", () => setDescribing(task.id), { testId: "menu-describe" }),
       item("打开任务", () => onOpenTask(task.id)),
       item("连依赖：选它之后的任务…", () => setLinkFrom(task.id), { hint: "再点一张任务卡片：那个任务要等这个做完才开始", testId: "menu-link" }),
@@ -960,6 +989,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
     const live = target && !target.archivedAt;
     openMenu(e, "引用卡片", [
       colorOf({ kind: "node", id: node.id }, node.color),
+      ...(live && !target.remote ? [statusOf(target), SEP] : []),
       ...(live ? [item(target.description ? "编辑说明…" : "添加说明…", () => setDescribing(target.id)), item("打开任务", () => onOpenTask(target.id))] : []),
       ...groupItems(node),
       centreItem(node),
@@ -1080,6 +1110,124 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
     const statusSig = tasks.map((t) => `${t.id}:${flowStatus.get(t.id) ?? ""}:${taskFlow.results.get(t.id)?.state ?? ""}:${(prerequisites?.[t.id] ?? []).length}`).join("|");
     return `${relations.management ? 1 : 0}:${relations.dependency ? 1 : 0}:${shown?.edges.length ?? 0}:${posSig}:${statusSig}`;
   }, [cardOf, tasks, flowStatus, taskFlow.results, prerequisites, relations.management, relations.dependency, shown?.edges.length]);
+
+  // Active card radar data (2026-12-16): running & review lists, off-screen beacons, and minimap cards.
+  const groupTitleById = useMemo(() => new Map((shown?.groups ?? []).map((g) => [g.id, g.title])), [shown?.groups]);
+  const radarItems = useMemo<RadarItem[]>(() => {
+    if (!shown) return [];
+    const list: RadarItem[] = [];
+    for (const node of shown.nodes) {
+      if (node.kind !== "task" || !visibleNode(node)) continue;
+      const task = cardTaskById.get(node.taskId);
+      if (!task || task.archivedAt) continue;
+      const status = flowStatus.get(task.id) ?? null;
+      const rootPage = taskFlow.homes.get(task.id);
+      const deliveryLabel = rootPage?.pendingUserReviewResultId ? "待你验收" : taskFlow.results.get(task.id)?.state === "submitted" ? "已提交 · 待验收" : taskFlow.rows.get(task.id)?.acceptedCurrent ? "已验收" : undefined;
+      const waitingOn = taskFlow.rows.get(task.id)?.waitingForWorktree?.length ? "等待接入前置改动" : (prerequisites?.[task.id]?.length ? "等待前置任务" : undefined);
+      const cardFlow = task.managerTaskId ? managementFlow(task, status, taskFlow.results.get(task.id), decisions.some((q) => q.taskId === task.id && q.routedToTaskId === task.managerTaskId)) : null;
+      const classified = classifyRadarCard({ task, status, flowState: cardFlow?.state, deliveryLabel, waitingOn });
+      if (!classified) continue;
+      const rect = rectOf(node);
+      list.push({
+        nodeId: node.id,
+        taskId: task.id,
+        title: task.title || "未命名任务",
+        kind: classified.kind,
+        subLabel: classified.subLabel,
+        groupTitle: node.groupId ? groupTitleById.get(node.groupId) : undefined,
+        rect,
+        inView: isRectInViewport(rect, view, area),
+      });
+    }
+    return list;
+  }, [shown, visibleNode, cardTaskById, flowStatus, taskFlow.homes, taskFlow.results, taskFlow.rows, prerequisites, decisions, groupTitleById, rectOf, view, area]);
+  const radarRunning = useMemo(() => radarItems.filter((item) => item.kind === "running"), [radarItems]);
+  const radarReview = useMemo(() => radarItems.filter((item) => item.kind === "review"), [radarItems]);
+  const radarActiveTaskIds = useMemo(() => new Set(radarItems.map((item) => item.taskId)), [radarItems]);
+  const edgeBeacons = useMemo(
+    () => (compact || taskList ? [] : computeEdgeBeacons(radarItems, view, area, { minimapOpen })),
+    [compact, taskList, radarItems, view, area, minimapOpen],
+  );
+  const minimapCards = useMemo<MinimapCard[]>(() => {
+    if (!shown) return [];
+    const byTask = new Map(radarItems.map((item) => [item.taskId, item.kind]));
+    const cards: MinimapCard[] = [];
+    for (const node of shown.nodes) {
+      if (!visibleNode(node)) continue;
+      let tone: MinimapCard["tone"] = "normal";
+      if (node.kind === "task") {
+        const kind = byTask.get(node.taskId);
+        const st = flowStatus.get(node.taskId);
+        tone = kind ?? (st === "error" || st === "interrupted" ? "error" : "normal");
+      }
+      cards.push({ id: node.id, rect: rectOf(node), tone });
+    }
+    return cards;
+  }, [shown, visibleNode, radarItems, flowStatus, rectOf]);
+
+  const triggerPing = useCallback((id: Id, kind: RadarKind) => {
+    if (pingTimer.current !== undefined) window.clearTimeout(pingTimer.current);
+    setPingCard(null);
+    requestAnimationFrame(() => {
+      setPingCard({ id, kind });
+      pingTimer.current = window.setTimeout(() => setPingCard(null), 1200);
+    });
+  }, []);
+
+  const locateRadarItem = useCallback((item: RadarItem) => {
+    locateTask(item.taskId, false);
+    triggerPing(item.nodeId, item.kind);
+  }, [locateTask, triggerPing]);
+
+  const cycleRadar = useCallback((kind: RadarKind, dir: 1 | -1) => {
+    const list = kind === "running" ? radarRunning : radarReview;
+    if (!list.length) return;
+    setRadarCycle((prev) => {
+      const cur = prev[kind];
+      const next = cur < 0 || cur >= list.length ? (dir > 0 ? 0 : list.length - 1) : (cur + dir + list.length) % list.length;
+      locateRadarItem(list[next]!);
+      return { ...prev, [kind]: next };
+    });
+  }, [radarRunning, radarReview, locateRadarItem]);
+
+  const selectBeacon = useCallback((beacon: RadarBeacon) => {
+    if (!beacon.items.length) return;
+    const prev = beaconCycleRef.current.get(beacon.id) ?? -1;
+    const next = (prev + 1) % beacon.items.length;
+    beaconCycleRef.current.set(beacon.id, next);
+    locateRadarItem(beacon.items[next]!);
+  }, [locateRadarItem]);
+
+  const jumpFromMinimap = useCallback((worldX: number, worldY: number) => {
+    const box = viewport.current?.getBoundingClientRect();
+    const w = box?.width ?? area.w;
+    const h = box?.height ?? area.h;
+    if (!w || !h) return;
+    setView((v) => ({ ...v, x: w / 2 - worldX * v.k, y: h / 2 - worldY * v.k }));
+  }, [area.w, area.h]);
+
+  useEffect(() => {
+    if (compact || taskList) return;
+    const onRadarKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+      if (typing || overlayOpen || e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === "1") { e.preventDefault(); cycleRadar("running", 1); return; }
+        if (e.key === "2") { e.preventDefault(); cycleRadar("review", 1); return; }
+        if (e.key === "f" || e.key === "F") { e.preventDefault(); setSpotlight((v) => !v); return; }
+      }
+      if (e.key === "Escape") {
+        if (radarOpen) { e.preventDefault(); setRadarOpen(false); return; }
+        if (spotlight && !selection && !selectedIds.size && !selectedLines.size && !linkFrom) {
+          e.preventDefault();
+          setSpotlight(false);
+        }
+      }
+    };
+    window.addEventListener("keydown", onRadarKey);
+    return () => window.removeEventListener("keydown", onRadarKey);
+  }, [compact, taskList, overlayOpen, cycleRadar, radarOpen, spotlight, selection, selectedIds.size, selectedLines.size, linkFrom]);
   const describedTask = describing ? anyTaskById.get(describing) : undefined;
   const holderTask = holderOf ? anyTaskById.get(holderOf) : undefined;
   // The 详情框's card (or group) in the viewport's pixels: the box sits beside it wherever the view has put it.
@@ -1172,6 +1320,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
         data-linking={linkFrom ? "true" : undefined}
         data-connecting={drawing ? "true" : undefined}
         data-animate-flow={animateFlow ? "true" : "false"}
+        data-spotlight={spotlight ? "true" : undefined}
       >
         <div className="canvas-world" ref={world} data-testid="canvas-world" data-management={selectedScope ? "selected" : undefined} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }} onMouseDownCapture={(e) => {
           // 中键优先平移，避免卡片、连线或编辑框截走拖动事件；工具栏和详情框不在 world 内。
@@ -1257,7 +1406,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
               if (d === undefined || !to) return null;
               const flow = managementFlow(t, flowStatus.get(t.id) ?? null, taskFlow.results.get(t.id), decisions.some((q) => q.taskId === t.id && q.routedToTaskId === t.managerTaskId));
               const hoverDim = !!hoverFocusId && t.id !== hoverFocusId && t.managerTaskId !== hoverFocusId;
-              return <g key={`management-${t.id}`} className={`${selectedScope && !selectedScope.has(t.id) ? "management-dimmed" : ""}${hoverDim ? " nebula-dimmed" : ""}${flow ? " has-flow" : ""}`.trim() || undefined} data-flow-task-id={t.id}>
+              return <g key={`management-${t.id}`} className={`${selectedScope && !selectedScope.has(t.id) ? "management-dimmed" : ""}${hoverDim ? " nebula-dimmed" : ""}${flow ? " has-flow" : ""}`.trim() || undefined} data-flow-task-id={t.id} data-radar-active={radarActiveTaskIds.has(t.id) || (t.managerTaskId && radarActiveTaskIds.has(t.managerTaskId)) ? "true" : undefined}>
                 <path d={d} fill="none" className={`canvas-management-line${selectedScope?.has(t.id) ? " active" : ""}${selectedTask?.id === t.managerTaskId ? " direct" : ""}`} markerEnd={flow ? undefined : "url(#amo-management-arrow)"} data-testid="canvas-management-line" />
                 <FlowOverlay d={d} at={{ x: to.x + to.w / 2, y: to.y - 23 }} flow={flow} animate={animateFlow} />
               </g>;
@@ -1297,7 +1446,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
               const flow = source && target ? dependencyFlow(source, target, flowStatus.get(e.to) ?? null, prerequisites ? (prerequisites[e.to] ?? []).includes(e.from) : undefined) : null;
               const hoverDim = !!hoverFocusId && e.from !== hoverFocusId && e.to !== hoverFocusId;
               return (
-                <g key={e.id} className={`${!selectedLines.has(`edge:${e.id}`) && selectedScope && !(selectedScope.has(e.from) && selectedScope.has(e.to)) ? "management-dimmed" : ""}${hoverDim ? " nebula-dimmed" : ""}${flow ? " has-flow" : ""}`.trim() || undefined}>
+                <g key={e.id} className={`${!selectedLines.has(`edge:${e.id}`) && selectedScope && !(selectedScope.has(e.from) && selectedScope.has(e.to)) ? "management-dimmed" : ""}${hoverDim ? " nebula-dimmed" : ""}${flow ? " has-flow" : ""}`.trim() || undefined} data-radar-active={radarActiveTaskIds.has(e.from) || radarActiveTaskIds.has(e.to) ? "true" : undefined}>
                   <path d={d} fill="none" className={`canvas-edge${selectedLines.has(`edge:${e.id}`) ? " selected" : ""}`} markerEnd={flow ? undefined : "url(#amo-arrow)"} data-testid="canvas-edge" data-edge-id={e.id} />
                   <FlowOverlay d={d} at={mid} flow={flow} animate={animateFlow} />
                   {/* A wider, invisible path takes the right-click and marquee hit test. */}
@@ -1375,6 +1524,9 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
             const task = cardTaskById.get(node.taskId);
             if (!task) return null;
             const tree = task.lead ? taskManagement(tasks, task.id) : null;
+            const folded = foldedBranches.has(task.id);
+            const workers = tree && folded ? taskManagement(allTasks, task.id, { includeCompletedArchives: true }).descendants.filter((child) => !child.lead) : [];
+            const done = workers.filter((child) => leadBucketOf(child, sessionsByTask.get(child.id) ?? [], Number(decisions.some((d) => d.taskId === child.id))).bucket === "done").length;
             const rootPage = taskFlow.homes.get(task.id);
             const scope = tree && new Set([task.id, ...tree.descendants.map((t) => t.id)]);
             const pending = scope ? new Set([
@@ -1394,11 +1546,13 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
                 profiles={profiles}
                 choices={modelChoices}
                 manager={task.managerTaskId ? anyTaskById.get(task.managerTaskId) : undefined}
-                management={tree ? { directLeadCount: tree.directLeadCount, workerCount: tree.workerCount, pending } : undefined}
+                management={tree ? { directLeadCount: tree.directLeadCount, workerCount: tree.workerCount, pending, toggle: tree.descendants.length || folded ? () => toggleFold(task.id) : undefined, progress: folded ? { done, total: workers.length } : undefined } : undefined}
                 contextHint={contextHints.hints.get(task.id)}
                 dimmed={!!selectedScope && !selectedScope.has(task.id)}
                 hoverDimmed={!!hoverConnected && !hoverConnected.has(task.id)}
                 hoverFocused={hoverFocusId === task.id}
+                radarActive={radarActiveTaskIds.has(task.id)}
+                pingKind={pingCard?.id === node.id ? pingCard.kind : undefined}
                 flowState={cardFlow?.state}
                 onMouseEnter={() => setHoveredTaskId(task.id)}
                 onMouseLeave={() => setHoveredTaskId((cur) => (cur === task.id ? null : cur))}
@@ -1479,6 +1633,29 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
         </div>
         <NebulaFxLayer viewportRef={viewport} worldRef={world} view={view} animate={animateFlow} revision={fxRevision} />
 
+        {!compact && !taskList && (
+          <>
+            <CanvasEdgeBeacons beacons={edgeBeacons} onSelect={selectBeacon} />
+            <CanvasRadarPill
+              running={radarRunning}
+              review={radarReview}
+              cycleIndex={radarCycle}
+              selectedTaskId={selectedTask?.id}
+              popoverOpen={radarOpen}
+              spotlight={spotlight}
+              offsetDown={!!linkFrom || (area.w > 0 && area.w < 1180)}
+              onCycle={cycleRadar}
+              onTogglePopover={() => setRadarOpen((v) => !v)}
+              onToggleSpotlight={() => setSpotlight((v) => !v)}
+              onLocate={locateRadarItem}
+              onOpenTask={(taskId) => onOpenTask(taskId)}
+            />
+            {minimapOpen && minimapCards.length > 0 && (
+              <CanvasMinimap cards={minimapCards} view={view} area={area} spotlight={spotlight} onJump={jumpFromMinimap} />
+            )}
+          </>
+        )}
+
         <div className="canvas-tools" onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
           {!compact && (
           <>
@@ -1549,6 +1726,25 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
           <button type="button" className="canvas-reset" onClick={() => setView({ x: 0, y: 0, k: 1 })}>
             复位
           </button>
+          {!compact && !taskList && (
+            <>
+              <span className="canvas-zoom-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className={`canvas-minimap-toggle${minimapOpen ? " is-active" : ""}`}
+                aria-pressed={minimapOpen}
+                aria-label={minimapOpen ? "隐藏状态热力小图" : "显示状态热力小图"}
+                title={minimapOpen ? "隐藏状态热力小图" : "显示状态热力小图"}
+                onClick={() => setMinimapOpen(!minimapOpen)}
+                data-testid="canvas-minimap-toggle"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <rect x="12" y="11" width="6" height="5" rx="1" fill="currentColor" fillOpacity="0.3" />
+                </svg>
+              </button>
+            </>
+          )}
         </div>
         {!compact && <div className="canvas-hint">中键移动视角 · 左键拖动卡片 · 空白处框选 · Ctrl／Shift 点击或框选多选 · 滚轮缩放 · Del 删除 · 双击打开任务 · 右键更多操作</div>}
         {!compact && !taskList && (
