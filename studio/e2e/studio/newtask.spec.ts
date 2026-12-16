@@ -524,9 +524,27 @@ test("@ in the first sentence refers to a task (and its sessions) without changi
   const bubble = page.getByTestId("msg-user").first();
   await expect(bubble.getByTestId("msg-mention")).toHaveText(["@冰冻炮迭代复核", "@beta"]);
   await expect(bubble.getByTestId("msg-mention-brief")).toHaveAttribute("title", new RegExp(`AMO 任务 ${ref.id}`));
+  await screenshot(studio.app, "studio", "chat-mention-links", page);
+  await bubble.getByRole("button", { name: "@beta" }).click();
+  await expect(page.locator(".board")).toBeVisible();
+  await expect(page.locator(".nav-scope-row[aria-current=true]")).toContainText("beta");
   const state = await studio.api<StateSnapshot>("GET", "/api/state");
   const made = state.tasks.find((t) => t.id !== ref.id)!;
   expect(made.workspaceId).toBe((await studio.api<StudioSettings>("GET", "/api/settings")).commonWorkspace.id);
+});
+
+test("专题提及打开对应画布", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  await studio.api<Topic>("POST", "/api/topics", { title: "联调专题", workspaceIds: [] });
+  await page.getByRole("button", { name: "+ 新任务" }).click();
+  const text = page.getByLabel("第一句话");
+  await text.pressSequentially("查看 @联调");
+  await page.getByTestId("suggest").getByRole("option", { name: /联调专题/ }).click();
+  await text.press("Enter");
+  await page.getByTestId("msg-user").getByRole("button", { name: "@联调专题" }).click();
+  await expect(page.getByTestId("canvas-world")).toBeVisible();
+  await expect(page.locator(".nav-scope-row[aria-current=true]")).toContainText("联调专题");
 });
 
 test("/ 开子会话… on the new-task page: the setup goes with the first sentence and survives leaving the page", async () => {

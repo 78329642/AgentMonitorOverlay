@@ -83,6 +83,17 @@ test("inserts images, URLs and files at the caret and sends the matching real at
   await expect(agent).toContainText(file);
   await expect(agent).not.toContainText("[[amo:");
   await screenshot(studio!.app, "studio", "inline-resources-sent", page);
+  const recalled = page.getByLabel("输入消息");
+  await recalled.press("ArrowUp");
+  const chips = recalled.getByTestId("inline-resource");
+  await expect(chips).toHaveCount(4);
+  await expect(chips.nth(0)).toHaveAttribute("title", "设计稿.png");
+  await expect(chips.nth(1)).toHaveAttribute("title", "https://example.com/design?q=中文");
+  await expect(chips.nth(2)).toHaveAttribute("title", file);
+  await expect(chips.nth(3)).toHaveAttribute("title", "补充图.png");
+  await expect(recalled.locator('[data-state="ready"]')).toHaveCount(4);
+  await recalled.press("ArrowDown");
+  await expect(recalled).toHaveText("");
 
   const copy = sent.getByRole("button", { name: "复制消息" });
   await expect(copy).toHaveCSS("opacity", "0");
@@ -230,6 +241,11 @@ test("session composer keeps @ completion, multiline text, and IME Enter from su
   await message.press("Enter");
   await expect(page.getByTestId("msg-user").last()).toContainText("下一行");
   await expect(page.getByTestId("msg-user").last().locator(".msg-url")).toHaveAttribute("title", "https://example.com");
+  await message.press("ArrowUp");
+  await expect(message.getByTestId("inline-resource")).toHaveAttribute("title", "https://example.com");
+  await screenshot(studio!.app, "studio", "composer-history-url", page);
+  await message.press("ArrowDown");
+  await expect(message).toHaveText("");
 });
 
 test("switching between two nonempty session drafts cannot undo into the other session", async () => {

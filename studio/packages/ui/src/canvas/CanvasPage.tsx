@@ -3,12 +3,11 @@ import { CANVAS_LINK_LABEL_MAX, CANVAS_SIDES, ITEM_CARD, REVIEW_STATUSES, isMana
 import { call, HostApiError } from "../host/client.js";
 import { useCallouts } from "./useCallouts.js";
 import { CalloutDialog, CalloutLayer, calloutFlags, ItemCard, ItemDetail, itemActivity, ITEM_MIN, TalkTab } from "./review.js";
+import { TopicMemoryTab } from "./TopicMemoryTab.js";
 import { CanvasSidebar, sidebarTabs, type SidebarTab } from "./CanvasSidebar.js";
 import { CanvasDetail, type CanvasSelection } from "./CanvasDetail.js";
 import { useDragWidth } from "../lib/dragWidth.js";
 import { AgentTab } from "./AgentTab.js";
-import { TodoTab } from "../planning/TodoTab.js";
-import { useFeature } from "../lib/features.js";
 import type { HostLink } from "../host/client.js";
 import { addGroup, addLink, arrowBetween, contentBounds, deleteGroup, deleteGroupAndCards, duplicateNote, edgePanVelocity, gridStyle, GROUP_HEADER, groupContents, linkCurve, moveGroup, moveNode, nearestSide, outOfGroup, removeEdge, removeLink, resizeGroup, resizeNode, reverseEdge, reverseLink, setColor, setLinkLabel, sidePoint, updateGroup } from "./geometry.js";
 import { useCanvas } from "./useCanvas.js";
@@ -109,7 +108,7 @@ interface CanvasPageProps {
   topics?: readonly Topic[];
   sessions: readonly Session[];
   workspaces: readonly Workspace[];
-  onOpenTask(taskId: Id, sessionId?: Id): void;
+  onOpenTask(taskId: Id, sessionId?: Id, passage?: import("../host/client.js").Passage): void;
   /** "在专题里新建任务": the draft task page with this topic picked. */
   onNewTask?(center?: Point): void;
   /** A question to open once the canvas has it (from Focus); `nav` changes with each ask. */
@@ -204,15 +203,14 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
     setSelectionState(next);
     setDetailFocus(false);
   };
-  const planning = useFeature("planning");
   const [sideOpen, setSideOpenState] = useState(() => readKey(SIDE_KEY) !== "0");
   const setSideOpen = (on: boolean) => {
     setSideOpenState(on);
     writeKey(SIDE_KEY, on ? "1" : "0");
   };
   const sideW = useDragWidth(SIDE_W_KEY, SIDE_W.def, SIDE_W.min, SIDE_W.max, true);
-  const [tabState, setTabState] = useState(() => readKey(SIDE_TAB_KEY) as SidebarTab | null);
-  const tabIds = sidebarTabs({ todoTab: planning, talkTab: true, docsTab: true, marksTab: true }).map(([id]) => id);
+  const [tabState, setTabState] = useState(() => { const saved = readKey(SIDE_TAB_KEY); return saved === "todo" ? "talk" : saved as SidebarTab | null; });
+  const tabIds = sidebarTabs({ memoryTab: true, talkTab: true, docsTab: true, marksTab: true }).map(([id]) => id);
   const tab: SidebarTab = tabState && tabIds.includes(tabState) ? tabState : tabIds[0]!;
   const setTab = (next: SidebarTab) => {
     setTabState(next);
@@ -1558,7 +1556,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
             type="button"
             className="btn-ghost small sidebar-toggle canvas-side-toggle"
             aria-pressed={sideOpen}
-            title={sideOpen ? "收起侧栏" : "显示侧栏：整体待办、沟通、文档、书签、agent 视角"}
+            title={sideOpen ? "收起侧栏" : "显示侧栏：专题记忆、沟通、文档、书签、agent 视角"}
             onMouseDown={(e) => e.stopPropagation()}
             onContextMenu={(e) => e.stopPropagation()}
             onClick={() => setSideOpen(!sideOpen)}
@@ -1643,7 +1641,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
               width={sideW.width}
               tab={tab}
               onTab={setTab}
-              todoTab={planning ? <TodoTab link={link} workspaces={workspaces} profiles={profiles} onOpenTask={onOpenTask} activity={activity} topicId={topic.id} /> : undefined}
+              memoryTab={<TopicMemoryTab tasks={tasks} prerequisites={prerequisites} key={topic.id} link={link} topicId={topic.id} profiles={profiles} readOnly={!!topic.archivedAt} onOpenTask={onOpenTask} />}
               agentTab={<AgentTab link={link} topicId={topic.id} />}
               docsTab={<DocsTab link={link} topicId={topic.id} readOnly={!!topic.archivedAt} />}
               marksTab={<TopicBookmarks link={link} state={{ tasks: allTasks, sessions, topics, workspaces }} topicId={topic.id} />}

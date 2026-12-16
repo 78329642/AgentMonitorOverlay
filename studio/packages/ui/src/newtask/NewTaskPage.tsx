@@ -17,6 +17,7 @@ import { FastToggle, Mark, nextEffort, pickLabel, RISKY_PERMISSIONS } from "../c
 import { EffortPicker, useUltraGuard, withEffort } from "../chat/EffortPicker.js";
 import { DSH_FULL_ACCESS, SandboxHint } from "../settings/SandboxHint.js";
 import { draftText, LOCAL_LEAD_MODEL_REQUIRED, submitDraft, supportsLocalLead, useTaskDraft, type CreateTaskFromDraft, type TaskDraft, type WorktreeChoice } from "./draft.js";
+import { rememberInput } from "../task/inputHistory.js";
 import { Modal } from "../lib/Modal.js";
 import { ModelDrawer, tilePicks } from "./ModelRow.js";
 import { LeadWorktreeDialog, WorktreeDialog } from "./WorktreeDialog.js";
@@ -319,7 +320,9 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
       const title = rest.title.trim() || (resume ? resume.title : resourceTitle(draft.text)) || "";
       // 草稿会跨页面复用，点击位置只属于本次打开的专题。
       const center = scope.kind === "topic" && scope.id === draft.topicId ? canvasCenter : undefined;
+      const at = Date.now();
       const created = await submitDraft(link, { ...rest, title, text, localLead, canvasCenter: center, ...(executorBot ? { pick: { profileId, model: null }, options: {} } : {}) }, file, images, resume?.id, setups, runtime, worktree, dialog?.create);
+      if (created.session) rememberInput(created.session.id, draft.text, new Map(Object.entries(draft.refs ?? {})), { at, sent: text });
       setResume(null);
       attach.reset();
       reset({ projectId: draft.projectId, topicId: draft.topicId });

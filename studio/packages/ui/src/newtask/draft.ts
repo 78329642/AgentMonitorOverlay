@@ -89,6 +89,7 @@ function cleanRefs(refs: object): Record<string, MentionPick> {
     }
     if (!p || typeof p !== "object" || !("id" in p) || typeof p.id !== "string") continue;
     if (p.kind === "task") out[name] = { kind: "task", id: p.id };
+    else if (p.kind === "topic") out[name] = { kind: "topic", id: p.id };
     else if (p.kind === "session") out[name] = { kind: "session", id: p.id, taskId: typeof p.taskId === "string" ? p.taskId : null };
     else if (p.kind === "project" && typeof p.path === "string") out[name] = { kind: "project", id: p.id, path: p.path };
   }

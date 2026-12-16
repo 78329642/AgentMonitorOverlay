@@ -41,6 +41,7 @@ const GRAPH: Record<string, string[]> = {
   taskplans: ["canvas", "collab", "orchestration", "sessions", "sharedcontext", "tasks", "topics"],
   tasks: ["canvas", "config", "mcp", "sessions"],
   teamtasks: ["attachments", "botleads", "bots", "gorilla", "orchestration", "sessions", "tasks", "topicdocs", "topics"],
+  topicmemory: ["config"],
   topics: ["tasks"],
   worktrees: ["taskplans", "tasks", "teamtasks"],
 };

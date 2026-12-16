@@ -50,7 +50,8 @@ test("settings groups default expanded, allow independent collapse, remember sta
   await expect(group("模型与会话")).toHaveAttribute("aria-expanded", "true");
   await expect(nav.getByRole("tab", { name: "提示词模板", exact: true })).toHaveAttribute("aria-selected", "true");
   await search.fill("模型");
-  await expect(nav.getByRole("tab")).toHaveCount(6);
+  await expect(nav.getByRole("tab")).toHaveCount(7);
+  await expect(nav.getByRole("tab", { name: /专题记忆/ })).toBeVisible();
   await expect(nav.getByRole("tab", { name: /主控派工组/ })).toBeVisible();
   await nav.getByRole("tab", { name: "子会话", exact: true }).click();
   await dialog.getByLabel("清空设置搜索").click();
@@ -98,7 +99,7 @@ test("settings reopens the last page and exposes every group's pages", async () 
   const dialog = page.getByRole("dialog", { name: "设置", exact: true });
   const groups = [
     ["通用", ["界面", "外观皮肤", "项目与目录", "便签"]],
-    ["模型与会话", ["模型与渠道", "子会话", "主控派工组", "提示词模板", "额度", "用量统计"]],
+    ["模型与会话", ["模型与渠道", "子会话", "专题记忆", "主控派工组", "提示词模板", "额度", "用量统计"]],
     ["工具与自动化", ["MCP", "技能展览", "Bots", "Git 编辑器", "值守", "设备连接"]],
     ["高级设置", ["网络", "功能开关", "测试功能"]],
     ["数据与维护", ["数据管理", "工作树管理", "维护"]],

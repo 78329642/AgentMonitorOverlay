@@ -1,4 +1,5 @@
 import { Activity, useEffect, useState, useRef } from "react";
+import { MentionNavigation, MentionTopics } from "./attach/MentionNavigation.js";
 import { DeviceContext, useDeviceDesk, type DeviceDesk } from "./devices/useDeviceDesk.js";
 import { ComputerSwitch, DeviceInbox, PendingButton } from "./devices/DeviceSwitch.js";
 import { DesktopWorkspace } from "./devices/DesktopWorkspace.js";
@@ -22,7 +23,7 @@ import { useOpenDecisions } from "./collab/DecisionPanel.js";
 import { decisionNeedsPerson } from "./focus/managedAttention.js";
 import { useChecklist } from "./collab/ChecklistPanel.js";
 import { usePendingProposals } from "./planning/ProposalsPanel.js";
-import { useTodos } from "./planning/TodoTab.js";
+import { useTodos } from "./planning/useTodos.js";
 import { SettingsDialog, type SettingsPage } from "./settings/SettingsDialog.js";
 import { ToolVersionContext, UpdateNotice, useToolVersions } from "./settings/ToolVersions.js";
 import { useSettings } from "./settings/useSettings.js";
@@ -435,6 +436,18 @@ export function App() {
 
   return (
     <FeaturesProvider disabled={disabled}>
+    <MentionTopics.Provider value={state.topics}>
+    <MentionNavigation.Provider value={(kind, id) => {
+      if (kind === "机器人") setView({ kind: "bots", botId: id });
+      else if (kind === "项目") setView({ kind: "board" }, { kind: "workspace", id });
+      else if (kind === "专题") setView({ kind: "canvas" }, { kind: "topic", id });
+      else if (kind === "任务") setView({ kind: "task", taskId: id, nav: Date.now() });
+      else if (kind === "会话") {
+        const session = state.sessions.find(s => s.id === id);
+        if (session?.taskId) setView({ kind: "task", taskId: session.taskId, sessionId: id, nav: Date.now() });
+        else if (session?.topicId) setView({ kind: "canvas" }, { kind: "topic", id: session.topicId });
+      }
+    }}>
     <DeviceContext.Provider value={desk}>
     <div className="app">
       {/* Activity preserves local editors and scroll positions while suspending their shortcuts and subscriptions. */}
@@ -605,6 +618,8 @@ export function App() {
       )}
     </div>
     </DeviceContext.Provider>
+    </MentionNavigation.Provider>
+    </MentionTopics.Provider>
     </FeaturesProvider>
   );
 }

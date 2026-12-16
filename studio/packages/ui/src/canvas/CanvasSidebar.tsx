@@ -2,15 +2,14 @@ import type { ReactNode } from "react";
 import { useContentFade } from "../shell/motion.js";
 
 export type { CanvasSelection } from "./CanvasDetail.js";
-export type SidebarTab = "todo" | "talk" | "docs" | "marks" | "agent";
+export type SidebarTab = "memory" | "talk" | "docs" | "marks" | "agent";
 
 interface CanvasSidebarProps {
   tab: SidebarTab;
   onTab(tab: SidebarTab): void;
   /** Its width, dragged at its left edge (CanvasPage). */
   width: number;
-  /** Rendered for the "整体待办" and "agent 视角" tabs (S3-05). */
-  todoTab?: ReactNode;
+  memoryTab?: ReactNode;
   agentTab?: ReactNode;
   /** 文档 (stage 16): the topic's documents. */
   docsTab?: ReactNode;
@@ -22,10 +21,9 @@ interface CanvasSidebarProps {
 }
 
 /** The tabs there are, in order: [id, name, the short name a narrow sidebar shows]. */
-export function sidebarTabs(props: Pick<CanvasSidebarProps, "todoTab" | "talkTab" | "docsTab" | "marksTab">): Array<[SidebarTab, string, string]> {
+export function sidebarTabs(props: Pick<CanvasSidebarProps, "memoryTab" | "talkTab" | "docsTab" | "marksTab">): Array<[SidebarTab, string, string]> {
   const all: Array<[SidebarTab, string, string, unknown]> = [
-    // 整体待办 belongs to the planning feature: no tab while it is turned off.
-    ["todo", "整体待办", "待办", props.todoTab],
+    ["memory", "专题记忆", "记忆", props.memoryTab],
     ["talk", "沟通", "沟通", props.talkTab],
     ["docs", "文档", "文档", props.docsTab],
     ["marks", "书签", "书签", props.marksTab],
@@ -35,7 +33,7 @@ export function sidebarTabs(props: Pick<CanvasSidebarProps, "todoTab" | "talkTab
 }
 
 /**
- * Right column of the canvas (2026-10-29 redesign): whole-picture todos, the talk on the cards, the topic's documents and
+ * Right column of the canvas (2026-10-29 redesign): the talk on the cards, the topic's documents and
  * bookmarks, and the agent's view, under one row of tabs ruled off from the content. The selection's details are not here
  * any more: they float beside the card (CanvasDetail). Shown and hidden by 侧栏 on the canvas, its width dragged.
  */
@@ -59,7 +57,7 @@ export function CanvasSidebar(props: CanvasSidebarProps) {
         ))}
       </div>
       <div ref={body} className="canvas-side-body" role="tabpanel" aria-label={tabs.find(([id]) => id === tab)?.[1]}>
-        {tab === "todo" && props.todoTab}
+        {tab === "memory" && props.memoryTab}
         {tab === "talk" && props.talkTab}
         {tab === "docs" && props.docsTab}
         {tab === "marks" && props.marksTab}

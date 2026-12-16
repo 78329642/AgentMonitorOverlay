@@ -25,6 +25,7 @@ import "./chat/pickers.css";
 import "./chat/options.css";
 import "./review/review.css";
 import "./canvas/canvas.css";
+import "./canvas/topic-memory.css";
 import "./panorama/panorama.css";
 import "./collab/collab.css";
 import "./planning/planning.css";

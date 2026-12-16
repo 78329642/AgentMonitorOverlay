@@ -27,7 +27,7 @@ export const canvasView: ViewDef<"canvas"> = {
         {...(view.taskId ? { focusTask: { id: view.taskId, nav: view.nav ?? 0, attention: view.attention } } : {})}
         {...(view.back ? { onBack: () => setView(view.back!), backLabel: view.back.kind === "task" ? "原对话" : view.back.kind === "bots" ? "Bots" : "看板" } : {})}
         {...(view.callout ? { openCallout: { id: view.callout, nav: view.nav ?? 0 } } : {})}
-        onOpenTask={(taskId, sessionId) => setView({ kind: "task", taskId, ...(sessionId ? { sessionId } : {}), back: { ...view, topicId: topic.id } })}
+        onOpenTask={(taskId, sessionId, passage) => setView({ kind: "task", taskId, ...(passage ? { passage } : {}), ...(sessionId ? { sessionId } : {}), back: { ...view, topicId: topic.id } })}
         onNewTask={(canvasCenter) => setView({ kind: "new", topicId: topic.id, canvasCenter, back: { ...view, topicId: topic.id } })}
       />
     );

@@ -84,7 +84,7 @@ test("the canvas sidebar: 侧栏 shows and hides it and is kept; its width is dr
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(side).toHaveCSS("width", "320px");
   const tabs = side.getByRole("tab");
-  await expect(tabs).toHaveText(["整体待办", "沟通", "文档", "书签", "agent 视角"], { useInnerText: true });
+  await expect(tabs).toHaveText(["专题记忆", "沟通", "文档", "书签", "agent 视角"], { useInnerText: true });
   await expect(page.getByRole("tab", { name: "详情" })).toHaveCount(0);
   const tops = await tabs.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   expect(new Set(tops).size).toBe(1);
@@ -123,7 +123,7 @@ test("the canvas sidebar: 侧栏 shows and hides it and is kept; its width is dr
   await drag(page, { x: h.x + 3, y: h.y + 200 }, { x: h.x + 600, y: h.y + 200 });
   await expect(side).toHaveCSS("width", "260px");
   // Narrow: the long names shorten, still one row.
-  await expect(tabs).toHaveText(["待办", "沟通", "文档", "书签", "agent"], { useInnerText: true });
+  await expect(tabs).toHaveText(["记忆", "沟通", "文档", "书签", "agent"], { useInnerText: true });
   const narrowTops = await tabs.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   expect(new Set(narrowTops).size).toBe(1);
   expect(await side.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);

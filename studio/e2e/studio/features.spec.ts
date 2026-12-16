@@ -18,29 +18,32 @@ test("turn planning off and on again", async () => {
   const { page } = studio;
   await studio.api<Topic>("POST", "/api/topics", { title: "专题甲" });
 
-  // On by default: the canvas's 整体待办.
   await page.getByRole("button", { name: "画布" }).click();
-  await expect(page.getByRole("tab", { name: "整体待办" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "整体待办" })).toHaveCount(0);
 
-  // Off: it goes away; the dialog lists it.
-  await page.getByRole("button", { name: "设置" }).click();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "设置" });
   await selectSettingsPage(dialog, "功能开关");
   // 扩展包 was removed (2026-10-31).
   await expect(dialog.getByTestId("feature-packs")).toHaveCount(0);
+  await expect(dialog.getByTestId("feature-planning")).toBeChecked();
   await dialog.getByTestId("feature-planning").uncheck();
   await expect(dialog.getByTestId("feature-planning")).not.toBeChecked();
   await screenshot(studio.app, "stage-11", "R4-features-off", page);
   await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("side-tab-memory")).toBeVisible();
   await expect(page.getByRole("tab", { name: "整体待办" })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "沟通" })).toBeVisible();
   expect((await studio.api<{ disabledFeatures: string[] }>("GET", "/api/settings")).disabledFeatures).toEqual(["planning"]);
 
   // On again.
-  await page.getByRole("button", { name: "设置" }).click();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
   await dialog.getByTestId("feature-planning").check();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("tab", { name: "整体待办" })).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("side-tab-memory")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "整体待办" })).toHaveCount(0);
 });
 
 // 命令行适配 (2026-11-06): Python's UTF-8 variables and the Windows command lines for every agent, on by default; one
