@@ -755,6 +755,10 @@ it("combines task capabilities per turn without adopting an identity, private me
   const last = () => JSON.stringify(servers.fakes.get("mock")!.calls.filter(c => c.method === "turn/start").at(-1)?.params);
   expect(last()).toContain(first.purpose);
   expect(last()).toContain(second.purpose);
+  expect(last()).toContain("与本次请求相关的职责转化为具体步骤和验收条件");
+  expect(last()).toContain("交付前逐项核对验收条件");
+  expect(last()).toContain("项目经验仅供参考");
+  expect(last()).toContain("不扩大任务范围");
   expect(last()).toContain("Local project knowledge");
   expect(store.findItems(session.id, "notice")).toContainEqual(expect.objectContaining({ level: "warning", message: expect.stringContaining("Missing plugin") }));
   expect(last()).not.toContain(input.memory);
