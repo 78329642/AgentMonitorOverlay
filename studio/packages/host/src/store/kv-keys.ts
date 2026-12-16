@@ -98,6 +98,8 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "dsh:config-options", scope: "global", owner: "runtime/dsh/install.ts", what: "DSH 上次给的模型和选项（API Key）" },
   { key: "dsh:config-options:account", scope: "global", owner: "runtime/dsh/install.ts", what: "同上，用桌面版账号时" },
   { key: "antigravity:choices", scope: "global", owner: "runtime/antigravity/antigravity-runtime.ts", what: "Antigravity 上次返回的模型和思考强度选项" },
+  { key: "claude:remote-models:", scope: "profile", owner: "runtime/claude/claude-runtime.ts", what: "Claude / GLM / 第三方 Anthropic 兼容渠道拉取到的远端模型列表" },
+  { key: "deepseek:remote-models", scope: "global", owner: "runtime/deepseek/deepseek-runtime.ts", what: "DeepSeek API 直连拉取到的远端模型列表" },
   { key: "duty.items", scope: "global", owner: "features/duty/service.ts", what: "值守项" },
   { key: "duty.runs", scope: "global", owner: "features/duty/service.ts", what: "值守的运行记录" },
   { key: "duty.found", scope: "global", owner: "features/duty/service.ts", what: "值守检查上次找到的" },
@@ -134,6 +136,8 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "team-board:intake-center", scope: "global", owner: "features/teamtasks/intake-center.ts", what: "Studio 自动接单总开关、规则和智能分配范围" },
   { key: "gorilla.chat.config", scope: "global", owner: "features/gorilla/service.ts", what: "猩球聊天机器人身份、权限与启动配置，连接凭据另存" },
   { key: "gorilla.chat.receipt:", scope: "global", owner: "features/gorilla/service.ts", what: "猩球聊天消息与回复记录，用于去重和恢复发送" },
+  { key: "gorilla.chat.watch:", scope: "global", owner: "features/gorilla/chat-watch.ts", what: "按群保存的限时会话监听，停止或更换权限时撤销" },
+  { key: "gorilla.chat.mention:", scope: "global", owner: "features/gorilla/chat-watch.ts", what: "监听期间的群提及和引用回复回执，按机器人、群和消息去重" },
   // 远程
   // Per session, task, project: deleted with it (Store.purge)
   { key: "role-stamp:", scope: "session", owner: "core/role.ts", what: "会话上次看到的角色卡" },

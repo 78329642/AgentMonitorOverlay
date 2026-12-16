@@ -157,4 +157,14 @@ export class ChannelsFeature extends Feature {
       throw new HostError("bad_request", err instanceof Error ? err.message : String(err));
     }
   }
+
+  /** Pulls remote models for an existing third-party DSH channel and saves them back to the channel's model list. */
+  async syncRemoteModels(profileId: string): Promise<string[]> {
+    const saveModels = this.run(() => this.registry.beginModelSync(profileId));
+    const { models } = await this.siteModels({ id: profileId });
+    if (!models.length) throw new HostError("bad_request", "远端没有返回可用模型");
+    this.run(() => saveModels(models));
+    this.changed();
+    return models;
+  }
 }

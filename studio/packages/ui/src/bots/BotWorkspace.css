@@ -1,5 +1,5 @@
 .bot-workspace { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; container-type: inline-size; }
-.bot-workspace-conversation { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; }
+.bot-workspace-conversation { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; position: relative; }
 .bot-workspace-panel {
   flex: 0 0 clamp(304px, 38cqw, 510px);
   min-width: 0;
@@ -218,17 +218,69 @@
 .bot-workspace:has(.bot-workspace-tickets .plane-bot-job-page) > .bot-workspace-conversation { display: none; }
 .bot-workspace-panel:has(.plane-bot-job-page) { position: relative; flex: 1; width: auto; border-left: 0; box-shadow: none; }
 
-.bot-suggestion { display: grid; gap: 4px; margin-bottom: 6px; padding: 8px 9px; border: 1px solid var(--border); border-radius: var(--r-m); background: var(--panel); font-size: 12px; }
+.bot-suggestion { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-bottom: 6px; padding: 8px 9px; border: 1px solid var(--border); border-radius: var(--r-m); background: var(--panel); font-size: 12px; }
 .bot-suggestion header { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .bot-suggestion header svg { flex: none; width: 13px; height: 13px; color: var(--primary); }
 .bot-suggestion header strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .bot-suggestion header time { flex: none; color: var(--text-dim); font-size: 11px; }
 .bot-suggestion p { margin: 0; color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-.bot-suggestion-links, .bot-item-links { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.bot-suggestion-links, .bot-item-links { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none; }
 .bot-suggestion-action > summary { width: fit-content; color: var(--text-dim); font-size: 11px; cursor: pointer; }
 .bot-suggestion-action > p { margin-top: 2px; padding-left: 8px; border-left: 2px solid var(--border); color: var(--text); }
 .bot-suggestion-links code, .bot-suggestion-links .link-btn, .bot-item-links code, .bot-item-links .link-btn { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; text-align: left; }
 .bot-suggestion-actions { display: flex; gap: 6px; margin-top: 2px; }
+
+/* 建议极简标题列表 + 左侧锚定可缩放浮层 (2026-12-16) */
+.bot-suggestion-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.bot-suggestion-row { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; min-height: 32px; padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--r-m); background: var(--panel); color: var(--text); font: inherit; font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
+.bot-suggestion-row:hover { background: var(--chip); border-color: var(--border-strong, var(--border)); }
+.bot-suggestion-row.is-active { background: color-mix(in srgb, var(--primary) 14%, var(--panel)); border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
+.bot-suggestion-row > svg:first-child { flex: none; width: 13px; height: 13px; color: var(--primary); }
+.bot-suggestion-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-suggestion-row > svg:last-child { flex: none; width: 13px; height: 13px; color: var(--text-dim); opacity: .75; }
+.bot-suggestion-row:hover > svg:last-child, .bot-suggestion-row.is-active > svg:last-child { color: var(--text); opacity: 1; }
+
+.bot-suggestion-popover-layer { position: absolute; inset: 0; z-index: 25; display: flex; align-items: flex-start; justify-content: flex-end; padding: 12px; pointer-events: auto; }
+.bot-suggestion-popover { position: relative; display: flex; flex-direction: column; min-width: 260px; min-height: 220px; border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--border-strong, var(--border))); border-radius: 14px; background: var(--panel-raised); color: var(--text); box-shadow: 0 18px 54px rgb(0 0 0 / .42); overflow: hidden; animation: bot-suggestion-slide 150ms cubic-bezier(.16, 1, .3, 1); }
+@keyframes bot-suggestion-slide { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: translateX(0); } }
+.bot-suggestion-popover-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 12px 14px 10px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; }
+.bot-suggestion-popover-title-wrap { flex: 1; min-width: 0; }
+.bot-suggestion-popover-kicker { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 500; color: var(--primary); }
+.bot-suggestion-popover-kicker svg { width: 12px; height: 12px; flex: none; }
+.bot-suggestion-popover-kicker time { color: var(--text-dim); font-weight: 400; }
+.bot-suggestion-popover-head h3 { margin: 4px 0 0; font-size: 14px; font-weight: 650; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.bot-suggestion-popover-tools { display: flex; align-items: center; gap: 2px; flex: none; }
+
+.bot-suggestion-popover-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+.bot-suggestion-popover-body::-webkit-scrollbar { width: 7px; height: 7px; }
+.bot-suggestion-popover-body::-webkit-scrollbar-track { background: transparent; }
+.bot-suggestion-popover-body::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: color-mix(in srgb, var(--text) 18%, transparent) padding-box; }
+.bot-suggestion-popover-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bot-suggestion-popover-label { font-size: 11px; font-weight: 600; color: var(--text-dim); }
+.bot-suggestion-popover-reason { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot-suggestion-inline-code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11.5px; padding: 1px 5px; border-radius: 5px; background: var(--chip); color: var(--text); }
+.bot-suggestion-popover-action { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); font-size: 12.5px; line-height: 1.6; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot-suggestion-popover-links { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.bot-suggestion-popover-links li { max-width: 100%; }
+.bot-suggestion-link-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--text-dim); font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; line-height: 1.3; text-align: left; }
+button.bot-suggestion-link-chip { cursor: pointer; transition: background 140ms ease, color 140ms ease, border-color 140ms ease; }
+button.bot-suggestion-link-chip:hover { background: var(--chip); color: var(--text); border-color: var(--border-strong, var(--border)); }
+.bot-suggestion-link-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-suggestion-link-chip > svg { flex: none; }
+
+.bot-suggestion-popover-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); background: var(--panel); flex: none; }
+.bot-suggestion-popover-pager { display: flex; align-items: center; gap: 2px; font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.bot-suggestion-popover-actions { display: flex; align-items: center; gap: 8px; }
+
+.bot-suggestion-resize-left { position: absolute; top: 10px; bottom: 16px; left: 0; width: 7px; cursor: ew-resize; z-index: 4; }
+.bot-suggestion-resize-left::after { content: ""; position: absolute; left: 2px; top: 50%; transform: translateY(-50%); width: 3px; height: 32px; border-radius: 99px; background: color-mix(in srgb, var(--text-dim) 28%, transparent); transition: background 140ms ease, height 140ms ease; }
+.bot-suggestion-resize-left:hover::after, .bot-suggestion-popover.is-resizing-w .bot-suggestion-resize-left::after { background: var(--primary); height: 50px; }
+.bot-suggestion-resize-bottom { position: absolute; left: 16px; right: 12px; bottom: 0; height: 7px; cursor: ns-resize; z-index: 4; }
+.bot-suggestion-resize-bottom::after { content: ""; position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); width: 36px; height: 3px; border-radius: 99px; background: color-mix(in srgb, var(--text-dim) 24%, transparent); transition: background 140ms ease, width 140ms ease; }
+.bot-suggestion-resize-bottom:hover::after, .bot-suggestion-popover.is-resizing-h .bot-suggestion-resize-bottom::after { background: var(--primary); width: 56px; }
+.bot-suggestion-resize-corner { position: absolute; left: 0; bottom: 0; width: 16px; height: 16px; cursor: nesw-resize; z-index: 5; display: flex; align-items: flex-end; justify-content: flex-start; padding: 3px; color: color-mix(in srgb, var(--text-dim) 45%, transparent); transition: color 140ms ease; }
+.bot-suggestion-resize-corner:hover, .bot-suggestion-popover.is-resizing-both .bot-suggestion-resize-corner { color: var(--primary); }
+@media (prefers-reduced-motion: reduce) { .bot-suggestion-popover { animation: none; } }
 
 /* Bot 持卡 step 7 (2026-12-11): the 开专题提案 cards a Bot files under its own reply in his chat. */
 .bot-topic-proposals { display: grid; gap: 6px; margin: 6px 0; }

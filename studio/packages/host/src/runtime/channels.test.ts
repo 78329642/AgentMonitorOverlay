@@ -155,4 +155,24 @@ describe("ChannelRegistry", () => {
     // Built-in balance queries read the profile's own key.
     expect(registry({ "glm-5.2": "g" }).r.balanceOf("claude-glm")).toMatchObject({ key: "g" });
   });
+
+  it("syncs remote models onto a third-party DSH channel and clears Claude remote cache on baseUrl change", () => {
+    const { r, store } = registry();
+    const dsh = r.create({ kind: "dsh", label: "DSH Relay", baseUrl: "https://dsh.example", key: "k", models: ["old-model"] });
+    const synced = r.beginModelSync(dsh.id)(["deepseek-v4-pro", "deepseek-v5"]);
+    expect(synced.models).toEqual(["deepseek-v4-pro", "deepseek-v5"]);
+    expect(r.dshProviders[dsh.id]?.models).toEqual(["deepseek-v4-pro", "deepseek-v5"]);
+    const oldSite = r.beginModelSync(dsh.id);
+    r.update(dsh.id, { baseUrl: "https://new.example" });
+    expect(() => oldSite(["stale"])).toThrow("渠道配置已更改");
+    const beforeEdit = r.beginModelSync(dsh.id);
+    r.update(dsh.id, { models: ["manual"] });
+    expect(() => beforeEdit(["stale"])).toThrow("渠道配置已更改");
+    expect(r.dshProviders[dsh.id]?.models).toEqual(["manual"]);
+
+    const claude = r.create({ kind: "claude", label: "Claude Relay", baseUrl: "https://c1.example", key: "k" });
+    store.setKv(`claude:remote-models:${claude.id}`, JSON.stringify(["remote-a"]));
+    r.update(claude.id, { baseUrl: "https://c2.example" });
+    expect(store.getKv(`claude:remote-models:${claude.id}`)?.value).toBe("");
+  });
 });

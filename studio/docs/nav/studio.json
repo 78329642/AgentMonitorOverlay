@@ -618,7 +618,7 @@
       "anchors": [
         { "label": "主窗口", "path": "studio/packages/ui/src/App.tsx", "anchor": "export function App" },
         { "label": "单行顶栏、视图导航和更多工具", "path": "studio/packages/ui/src/shell/TopBar.tsx", "anchor": "export function TopBar" },
-        { "label": "收起左栏的机器人头像与主聊天", "path": "studio/packages/ui/src/bots/BotsNav.tsx", "anchor": "if (rail) return avatars" },
+        { "label": "收起左栏的机器人头像与主聊天", "path": "studio/packages/ui/src/bots/BotsNav.tsx", "anchor": "if (rail) {" },
         { "label": "最近会话与待处理快捷入口", "path": "studio/packages/ui/src/shell/WorkbenchShortcuts.tsx", "anchor": "export function ShortcutMenu" },
         { "label": "视图表", "path": "studio/packages/ui/src/features.ts", "anchor": "export const VIEWS" },
         { "label": "读 Host 数据", "path": "studio/packages/ui/src/host/live.ts", "anchor": "export function useLiveResource" },

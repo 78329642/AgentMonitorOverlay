@@ -1,0 +1,914 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AMO Studio · 方案 E（左下微环点 + 玻璃浮卡）5 版精修变体</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+
+    :root {
+      color-scheme: dark light;
+      --font-ui: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+
+      --page-bg: #080a0f;
+      --card-bg: #0f1219;
+      --nav-bg: #13161f;
+      --surface: #191d28;
+      --surface-hover: rgba(255, 255, 255, 0.055);
+      --border: rgba(255, 255, 255, 0.075);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --divider: rgba(255, 255, 255, 0.055);
+      --text: #eef1f7;
+      --text-dim: #8f99ad;
+      --text-faint: #5e677a;
+      --primary: #6c8cff;
+
+      /* 现有 AMO 状态色 */
+      --st-help: #f59e0b;
+      --st-help-bg: rgba(245, 158, 11, 0.14);
+      --st-working: #34d399;
+      --st-unread: #ff453a;
+
+      /* 方案 E 建议色系 */
+      --champagne: #e8cc84;
+      --champagne-bright: #f6e3b0;
+      --champagne-glow: rgba(232, 204, 132, 0.45);
+      --aurora: #b299ff;
+      --aurora-glow: rgba(167, 139, 250, 0.48);
+
+      --glass-bg: rgba(17, 21, 31, 0.92);
+      --glass-border: rgba(255, 255, 255, 0.15);
+      --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+
+    html[data-theme="light"] {
+      --page-bg: #eff2f7;
+      --card-bg: #ffffff;
+      --nav-bg: #f6f7fb;
+      --surface: #ffffff;
+      --surface-hover: rgba(15, 23, 42, 0.05);
+      --border: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --divider: rgba(15, 23, 42, 0.06);
+      --text: #0f172a;
+      --text-dim: #475569;
+      --text-faint: #64748b;
+      --primary: #3b5bdb;
+
+      --st-help: #d97706;
+      --st-help-bg: rgba(217, 119, 6, 0.11);
+      --st-working: #059669;
+      --st-unread: #e11d48;
+
+      --champagne: #b0791c;
+      --champagne-bright: #926010;
+      --champagne-glow: rgba(176, 121, 28, 0.22);
+      --aurora: #6d28d9;
+      --aurora-glow: rgba(109, 40, 217, 0.22);
+
+      --glass-bg: rgba(255, 255, 255, 0.95);
+      --glass-border: rgba(15, 23, 42, 0.13);
+      --shadow-pop: 0 14px 34px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.06);
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-ui);
+      background: var(--page-bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 180ms ease, color 180ms ease;
+    }
+
+    /* 吸顶控制台 */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 28px;
+      background: color-mix(in srgb, var(--card-bg) 86%, transparent);
+      backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-left {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .topbar h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+    }
+    .topbar .sub {
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .seg {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 9px;
+      background: color-mix(in srgb, var(--text) 5.5%, transparent);
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+    .seg button {
+      border: 0;
+      background: transparent;
+      color: var(--text-dim);
+      font: 500 12px/1 var(--font-ui);
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .seg button:hover { color: var(--text); }
+    .seg button[aria-pressed="true"] {
+      background: var(--card-bg);
+      color: var(--text);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    }
+
+    /* 主网格 */
+    .wrap {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 24px 28px 72px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(580px, 1fr));
+      gap: 22px;
+    }
+    @media (max-width: 640px) {
+      .grid { grid-template-columns: 1fr; }
+      .wrap { padding: 16px; }
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 22px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+      transition: border-color 180ms ease;
+    }
+    .card:hover { border-color: var(--border-strong); }
+
+    .title-line {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+    }
+    .letter {
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 7px;
+      display: inline-grid;
+      place-items: center;
+      font: 700 11px/1 var(--font-mono);
+      background: color-mix(in srgb, var(--text) 7%, transparent);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .card h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+    .pill-tag {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: 999px;
+      color: var(--text-dim);
+      border: 1px solid var(--border);
+      background: color-mix(in srgb, var(--text) 3%, transparent);
+    }
+    .card-desc {
+      margin: 6px 0 0;
+      font-size: 12.5px;
+      color: var(--text-dim);
+      line-height: 1.55;
+    }
+
+    /* 真实侧栏舞台 */
+    .stage {
+      display: grid;
+      grid-template-columns: 52px minmax(0, 1fr);
+      gap: 14px;
+      align-items: stretch;
+    }
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+    .col-cap {
+      font-size: 11px;
+      font-weight: 550;
+      color: var(--text-faint);
+      display: flex;
+      justify-content: space-between;
+      padding: 0 2px;
+    }
+
+    .rail {
+      width: 48px;
+      background: var(--nav-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+    }
+    .expanded {
+      background: var(--nav-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 7px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    /* 基础 Rail 按钮 & 头像框 */
+    .rail-btn {
+      position: relative;
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      transition: background-color 140ms ease;
+    }
+    .rail-btn:hover { background: var(--surface-hover); }
+
+    .av-frame {
+      position: relative;
+      z-index: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px;
+      border-radius: 50%;
+      background: var(--surface);
+      border: 1px solid color-mix(in srgb, var(--border-strong) 85%, transparent);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.26);
+    }
+    .av-frame[data-frame="squircle"] { border-radius: 8px; }
+    .av-frame[data-frame="squircle"] .av-img { border-radius: 6px; }
+    .av-frame.is-exp { border-radius: 8px; }
+    .av-frame.is-exp .av-img { border-radius: 6px; }
+    .av-frame.is-exp[data-frame="circle"] { border-radius: 50%; }
+    .av-frame.is-exp[data-frame="circle"] .av-img { border-radius: 50%; }
+
+    .av-img {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: block;
+      object-fit: cover;
+      background: #b3dbf4;
+    }
+    .av-frame.is-exp .av-img { width: 26px; height: 26px; }
+
+    /* 现有状态（红点未读 / 绿点工作 / 橙点需要你 / 分段环 / 双通道） */
+    .st-unread {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--st-unread);
+      box-shadow: 0 0 0 2px var(--nav-bg);
+      z-index: 4;
+      pointer-events: none;
+    }
+    .st-dot {
+      position: absolute;
+      right: 3px;
+      bottom: 3px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      box-shadow: 0 0 0 2px var(--nav-bg);
+      z-index: 4;
+      pointer-events: none;
+    }
+    .st-ring {
+      position: absolute;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      pointer-events: none;
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.7px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.7px));
+    }
+    .st-split-h {
+      position: absolute;
+      top: 1px;
+      right: 1px;
+      min-width: 13px;
+      height: 13px;
+      padding: 0 3px;
+      border-radius: 99px;
+      background: var(--st-help);
+      color: #09090b;
+      font: 800 8.5px/13px var(--font-mono);
+      text-align: center;
+      box-shadow: 0 0 0 1.5px var(--nav-bg);
+      z-index: 4;
+      pointer-events: none;
+    }
+    .st-split-a {
+      position: absolute;
+      bottom: 1px;
+      right: 1px;
+      width: 9.5px;
+      height: 9.5px;
+      border-radius: 50%;
+      border: 1.7px solid var(--st-working);
+      border-top-color: transparent;
+      box-shadow: 0 0 0 1.5px var(--nav-bg);
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    /* 展开行 */
+    .exp-row {
+      position: relative;
+      height: 41px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 0 9px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background-color 140ms ease;
+    }
+    .exp-row:hover { background: var(--surface-hover); }
+    .exp-av {
+      position: relative;
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .exp-copy {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .exp-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      line-height: 17px;
+    }
+    .exp-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .exp-unread-dot {
+      width: 5.5px;
+      height: 5.5px;
+      border-radius: 50%;
+      background: var(--st-unread);
+      flex: none;
+    }
+    .exp-status {
+      margin-left: auto;
+      font-size: 11px;
+      font-weight: 550;
+      white-space: nowrap;
+      flex: none;
+    }
+    .exp-status.idle { color: var(--text-faint); font-weight: 450; }
+    .exp-status.working { color: var(--st-working); }
+    .exp-status.help {
+      color: var(--st-help);
+      background: var(--st-help-bg);
+      padding: 0 5px;
+      border-radius: 4px;
+    }
+    .exp-sub {
+      font-size: 11px;
+      color: var(--text-dim);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .exp-sub time {
+      margin-left: auto;
+      font-size: 10px;
+      color: var(--text-faint);
+      flex: none;
+    }
+
+    /* 展开态名称旁的极轻星标（E 系列标志） */
+    .e-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 2.5px;
+      font: 550 10.5px/1 var(--font-mono);
+      color: var(--champagne);
+      flex: none;
+    }
+    .e-meta.is-aurora { color: var(--aurora); }
+    .e-meta svg { width: 9px; height: 9px; fill: currentColor; }
+
+    /* ================================================================
+       E1 · 香槟空心微环（原 E 精修版）
+       ================================================================ */
+    .e1-ring {
+      position: absolute;
+      left: 2px;
+      bottom: 2px;
+      width: 7.5px;
+      height: 7.5px;
+      border-radius: 50%;
+      background: var(--nav-bg);
+      border: 1.6px solid var(--champagne);
+      box-shadow: 0 0 0 1.6px var(--nav-bg), 0 0 6px var(--champagne-glow);
+      z-index: 5;
+      pointer-events: none;
+    }
+    .e1-ring.is-exp { left: -2px; bottom: -2px; width: 8px; height: 8px; }
+
+    /* ================================================================
+       E2 · 双核星瞳微环（外细环 + 中心微星核）
+       ================================================================ */
+    .e2-ring {
+      position: absolute;
+      left: 1.5px;
+      bottom: 1.5px;
+      width: 8.5px;
+      height: 8.5px;
+      border-radius: 50%;
+      background: var(--nav-bg);
+      border: 1.25px solid var(--champagne);
+      box-shadow: 0 0 0 1.6px var(--nav-bg), 0 0 6px var(--champagne-glow);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+      pointer-events: none;
+    }
+    .e2-ring::after {
+      content: "";
+      width: 2.6px;
+      height: 2.6px;
+      border-radius: 50%;
+      background: var(--champagne-bright);
+    }
+    .e2-ring.is-exp { left: -2.5px; bottom: -2.5px; width: 9px; height: 9px; }
+
+    /* ================================================================
+       E3 · 极光冷紫微环（与橙色「需要你」零色相混淆）
+       ================================================================ */
+    .e3-ring {
+      position: absolute;
+      left: 2px;
+      bottom: 2px;
+      width: 7.5px;
+      height: 7.5px;
+      border-radius: 50%;
+      background: var(--nav-bg);
+      border: 1.6px solid var(--aurora);
+      box-shadow: 0 0 0 1.6px var(--nav-bg), 0 0 7px var(--aurora-glow);
+      z-index: 5;
+      pointer-events: none;
+    }
+    .e3-ring.is-exp { left: -2px; bottom: -2px; width: 8px; height: 8px; }
+
+    /* ================================================================
+       E4 · 左下微星点（同样轻巧体量，换成曲线四角星）
+       ================================================================ */
+    .e4-star {
+      position: absolute;
+      left: 1px;
+      bottom: 1px;
+      width: 10px;
+      height: 10px;
+      color: var(--champagne-bright);
+      filter: drop-shadow(0 0 1.4px var(--nav-bg)) drop-shadow(0 0 1px var(--nav-bg)) drop-shadow(0 0 4px var(--champagne-glow));
+      z-index: 5;
+      pointer-events: none;
+    }
+    .e4-star.is-exp { left: -3px; bottom: -3px; width: 11px; height: 11px; }
+    .e4-star svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+
+    /* ================================================================
+       E5 · 左下贴边月牙弧光（顺着头像轮廓生长，零凸出）
+       ================================================================ */
+    .e5-arc {
+      position: absolute;
+      inset: 1px;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .e5-arc.is-exp { inset: -3px; }
+    .e5-arc svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+    /* 高质感毛玻璃悬浮建议卡 */
+    .peek-host { position: relative; }
+    .peek-card {
+      position: absolute;
+      left: calc(100% + 10px);
+      top: 50%;
+      transform: translateY(-50%) translateX(-4px);
+      width: 262px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--shadow-pop);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      z-index: 30;
+      transition: opacity 155ms ease-out, transform 155ms ease-out, visibility 155ms;
+      text-align: left;
+    }
+    .peek-host:hover .peek-card,
+    .peek-host:focus-within .peek-card {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(-50%) translateX(0);
+    }
+    .peek-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--champagne);
+      margin-bottom: 6px;
+    }
+    .peek-top.is-aurora { color: var(--aurora); }
+    .peek-top svg { width: 10px; height: 10px; fill: currentColor; }
+    .peek-top span:last-child { margin-left: auto; color: var(--text-faint); font-weight: 450; }
+    .peek-title { margin: 0 0 3px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+    .peek-reason { margin: 0; font-size: 11px; color: var(--text-dim); line-height: 1.5; }
+    .peek-more {
+      margin-top: 7px;
+      padding-top: 6px;
+      border-top: 1px solid var(--divider);
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--text-faint);
+    }
+    .peek-more b { color: var(--text); font-weight: 550; }
+
+    .notes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .note {
+      font-size: 11px;
+      color: var(--text-dim);
+      background: color-mix(in srgb, var(--text) 4.5%, transparent);
+      border: 1px solid var(--border);
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <h1>方案 E · 左下微环点 + 玻璃浮卡 — 5 版精修</h1>
+      <span class="sub">已修复头像渲染问题 · 保持轻若无物的左下微标 + 名称旁纯星标 + 悬停直读建议卡</span>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="明暗主题">
+        <button type="button" data-theme-btn="dark" aria-pressed="true">深色</button>
+        <button type="button" data-theme-btn="light" aria-pressed="false">浅色</button>
+      </div>
+      <div class="seg" role="group" aria-label="头像框">
+        <button type="button" data-frame-btn="circle" aria-pressed="true">圆形</button>
+        <button type="button" data-frame-btn="squircle" aria-pressed="false">方圆</button>
+      </div>
+      <div class="seg" role="group" aria-label="现有状态指示">
+        <button type="button" data-style-btn="badge" aria-pressed="true">角标+点</button>
+        <button type="button" data-style-btn="ring" aria-pressed="false">分段环</button>
+        <button type="button" data-style-btn="split" aria-pressed="false">双通道</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="grid" id="grid"></section>
+  </main>
+
+  <script>
+    const STAR_SVG = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0.8 C8.5 5.4 10.6 7.5 15.2 8 C10.6 8.5 8.5 10.6 8 15.2 C7.5 10.6 5.4 8.5 0.8 8 C5.4 7.5 7.5 5.4 8 0.8 Z"/></svg>`;
+
+    const BOTS = [
+      {
+        name: "架构巡检官",
+        img: "../packages/ui/src/bots/mascots/V101.webp",
+        status: "idle",
+        statusText: "空闲",
+        unread: false,
+        suggestions: 1,
+        preview: "每晚自动巡检模块依赖与死代码",
+        time: "12m",
+        topSuggestion: { title: "合并重复的权限校验工具", reason: "发现 3 个 feature 里各写了一套相同校验，建议抽到共享层" }
+      },
+      {
+        name: "质量守护",
+        img: "../packages/ui/src/bots/mascots/V105.webp",
+        status: "idle",
+        statusText: "空闲",
+        unread: false,
+        suggestions: 3,
+        preview: "负责回归用例补齐与边界排查",
+        time: "1h",
+        topSuggestion: { title: "补充断网重连的单测用例", reason: "最近两次回归都在离线恢复路径漏测，建议新增 2 条用例" }
+      },
+      {
+        name: "前端搭档",
+        img: "../packages/ui/src/bots/mascots/V112.webp",
+        status: "working",
+        statusText: "工作中",
+        unread: true,
+        suggestions: 2,
+        preview: "正在调整侧栏动画和浅色对比度…",
+        time: "刚刚",
+        topSuggestion: { title: "统一弹窗 Esc 关闭行为", reason: "检查到 2 个设置子弹窗未绑定 Esc，建议顺手统一" }
+      },
+      {
+        name: "工单管家",
+        img: "../packages/ui/src/bots/mascots/V118.webp",
+        status: "help",
+        statusText: "需要你",
+        unread: false,
+        suggestions: 1,
+        preview: "等你确认 TALUO-42 的发布范围",
+        time: "3m",
+        topSuggestion: { title: "把高频排查步骤沉淀为模板", reason: "本周重复处理了 4 次同类工单，可固化为快捷指令" }
+      },
+      {
+        name: "文档助手",
+        img: "../packages/ui/src/bots/mascots/V124.webp",
+        status: "idle",
+        statusText: "空闲",
+        unread: false,
+        suggestions: 0,
+        preview: "暂无新建议（对照组）",
+        time: "2h",
+        topSuggestion: null
+      }
+    ];
+
+    const VARIANTS = [
+      {
+        id: "e1",
+        letter: "E1",
+        tag: "纯正 E 版 · 空心 vs 实心语法",
+        title: "香槟空心微环（Champagne Ring）",
+        desc: "最纯粹的方案 E：左下角 7.5px 空心香槟金微环，和右上红点、右下绿点形成「实心状态点 vs 空心建议环」的清晰语言，展开态名称旁极轻 ✦ N。",
+        aurora: false,
+        notes: ["实心状态 vs 空心建议", "极度克制耐看", "悬停直读建议浮卡"]
+      },
+      {
+        id: "e2",
+        letter: "E2",
+        tag: "星瞳双核 · 更有存在感",
+        title: "双核星瞳微环（Target Dot-in-Ring）",
+        desc: "保留 E1 的左下微环位置，中心添一颗 2.6px 柔和星核（像精密准星），在亮色与暗色下都比纯空心环更好抓眼球，但依然小巧精致不挡脸。",
+        aurora: false,
+        notes: ["亮浅主题下更清晰", "精密表盘微核感", "体量仅 8.5px"]
+      },
+      {
+        id: "e3",
+        letter: "E3",
+        tag: "极光冷紫 · 零撞橙色",
+        title: "极光冷紫微环（Aurora Ring）",
+        desc: "与 E1 完全相同的比例和轻盈感，把香槟金换成冷调星紫。看第 4 个「需要你（橙标）+ 1 建议」：左下冷紫空心环 vs 右下橙色实心点，100% 零色相混淆。",
+        aurora: true,
+        notes: ["彻底避开橙/黄告警色", "AI 灵感冷光感", "展开态 ✦ N 同步冷紫"]
+      },
+      {
+        id: "e4",
+        letter: "E4",
+        tag: "同位微星 · 呼应主页星标",
+        title: "左下微星点（Micro-Spark）",
+        desc: "保留左下角位置与轻巧体量，把空心小圆环换成一枚 10px 无底曲线四角星，和展开态的 ✦ N 以及 Bot 主页建议区图标 100% 形状统一。",
+        aurora: false,
+        notes: ["形状与建议区 100% 统一", "无圆底零厚重感", "不遮动物眼睛耳朵"]
+      },
+      {
+        id: "e5",
+        letter: "E5",
+        tag: "贴边月牙弧 · 零凸出",
+        title: "左下月牙弧光（Corner Crescent Arc）",
+        desc: "顺着头像左下边缘勾勒一条 1.8px 细香槟金弯弧，完全贴合头像轮廓生长、零外凸圆点；多条建议时弧边伴一颗微小星尘，极其优雅。",
+        aurora: false,
+        notes: ["贴合轮廓零凸出", "高级微光弧线", "单条/多条有细微层次"]
+      }
+    ];
+
+    let styleMode = "badge";
+    let frameMode = "circle";
+
+    function existingStatusHtml(bot) {
+      let html = "";
+      if (bot.unread && !(styleMode === "split" && bot.status === "help")) {
+        html += `<span class="st-unread" aria-label="有新回复"></span>`;
+      }
+      if (bot.status === "idle") return html;
+      const col = bot.status === "working" ? "var(--st-working)" : "var(--st-help)";
+      if (styleMode === "badge") {
+        html += `<span class="st-dot" style="background:${col}"></span>`;
+      } else if (styleMode === "ring") {
+        const bg = bot.status === "working"
+          ? `conic-gradient(var(--st-working) 0deg 260deg, transparent 260deg 360deg)`
+          : `var(--st-help)`;
+        html += `<span class="st-ring" style="background:${bg}"></span>`;
+      } else if (styleMode === "split") {
+        if (bot.status === "help") html += `<span class="st-split-h">1</span>`;
+        else if (bot.status === "working") html += `<span class="st-split-a"></span>`;
+      }
+      return html;
+    }
+
+    function indicatorHtml(verId, bot, isExp) {
+      if (!bot.suggestions) return "";
+      const expCls = isExp ? " is-exp" : "";
+      if (verId === "e1") return `<span class="e1-ring${expCls}"></span>`;
+      if (verId === "e2") return `<span class="e2-ring${expCls}"></span>`;
+      if (verId === "e3") return `<span class="e3-ring${expCls}"></span>`;
+      if (verId === "e4") return `<span class="e4-star${expCls}">${STAR_SVG}</span>`;
+      if (verId === "e5") {
+        const multiDot = bot.suggestions > 1
+          ? `<circle cx="4.2" cy="22.8" r="1.35" fill="var(--champagne-bright)" />`
+          : "";
+        return `
+          <span class="e5-arc${expCls}" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M4.2 19.5 A12.6 12.6 0 0 0 12.5 27.8" stroke="var(--champagne)" stroke-width="2" stroke-linecap="round" style="filter:drop-shadow(0 0 3px var(--champagne-glow))" />
+              ${multiDot}
+            </svg>
+          </span>
+        `;
+      }
+      return "";
+    }
+
+    function peekHtml(ver, bot) {
+      if (!bot.topSuggestion) return "";
+      return `
+        <div class="peek-card" role="tooltip">
+          <div class="peek-top${ver.aurora ? " is-aurora" : ""}">${STAR_SVG}<span>${bot.suggestions} 条建议</span><span>${bot.name}</span></div>
+          <p class="peek-title">${bot.topSuggestion.title}</p>
+          <p class="peek-reason">${bot.topSuggestion.reason}</p>
+          <div class="peek-more">
+            <span>${bot.suggestions > 1 ? `还有 ${bot.suggestions - 1} 条建议` : "主动巡检发现"}</span>
+            <b>点击查看 →</b>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const grid = document.getElementById("grid");
+      grid.innerHTML = VARIANTS.map((v) => {
+        const railHtml = BOTS.map((bot) => `
+          <button type="button" class="rail-btn${bot.suggestions ? " peek-host" : ""}" title="${bot.name} · ${bot.statusText}${bot.suggestions ? ` · ${bot.suggestions} 条建议` : ""}">
+            ${existingStatusHtml(bot)}
+            <span class="av-frame" data-frame="${frameMode}">
+              <img class="av-img" src="${bot.img}" alt="${bot.name}" draggable="false" />
+            </span>
+            ${indicatorHtml(v.id, bot, false)}
+            ${peekHtml(v, bot)}
+          </button>
+        `).join("");
+
+        const expHtml = BOTS.map((bot) => `
+          <div class="exp-row${bot.suggestions ? " peek-host" : ""}" tabindex="0">
+            <span class="exp-av">
+              <span class="av-frame is-exp" data-frame="${frameMode}">
+                <img class="av-img" src="${bot.img}" alt="${bot.name}" draggable="false" />
+              </span>
+              ${indicatorHtml(v.id, bot, true)}
+            </span>
+            <span class="exp-copy">
+              <span class="exp-top">
+                <span class="exp-name">${bot.name}</span>
+                ${bot.unread ? `<span class="exp-unread-dot" title="有新回复"></span>` : ""}
+                ${bot.suggestions ? `<span class="e-meta${v.aurora ? " is-aurora" : ""}">${STAR_SVG}${bot.suggestions}</span>` : ""}
+                <span class="exp-status ${bot.status}">${bot.statusText}</span>
+              </span>
+              <span class="exp-sub"><span>${bot.preview}</span><time>${bot.time}</time></span>
+            </span>
+            ${peekHtml(v, bot)}
+          </div>
+        `).join("");
+
+        return `
+          <article class="card">
+            <div>
+              <div class="title-line">
+                <span class="letter">${v.letter}</span>
+                <h2>${v.title}</h2>
+                <span class="pill-tag">${v.tag}</span>
+              </div>
+              <p class="card-desc">${v.desc}</p>
+            </div>
+
+            <div class="stage">
+              <div class="col">
+                <span class="col-cap">收起</span>
+                <div class="rail">${railHtml}</div>
+              </div>
+              <div class="col">
+                <span class="col-cap">
+                  <span>展开（含「需要你+建议」与「无建议」对照）</span>
+                  <span>悬停前 4 个头像预览浮卡</span>
+                </span>
+                <div class="expanded">${expHtml}</div>
+              </div>
+            </div>
+
+            <div class="notes">
+              ${v.notes.map((n) => `<span class="note">${n}</span>`).join("")}
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    document.querySelectorAll("[data-theme-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.documentElement.dataset.theme = btn.dataset.themeBtn;
+        document.querySelectorAll("[data-theme-btn]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      });
+    });
+    document.querySelectorAll("[data-frame-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        frameMode = btn.dataset.frameBtn;
+        document.querySelectorAll("[data-frame-btn]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        render();
+      });
+    });
+    document.querySelectorAll("[data-style-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        styleMode = btn.dataset.styleBtn;
+        document.querySelectorAll("[data-style-btn]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        render();
+      });
+    });
+
+    render();
+  </script>
+</body>
+</html>

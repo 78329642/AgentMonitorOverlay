@@ -13,7 +13,7 @@ import { botContextBlock, RuntimeBase, type SessionRuntimeApi, type SendOptions,
 import { queueMessagePurpose } from "../message-purpose.js";
 import { DEEPSEEK_PERMISSIONS } from "../choices.js";
 import { botPromptText, newChatOptions, updatedChatOptions } from "../../features/bots/data.js";
-import { deepSeekClient, deepSeekFailure } from "./api.js";
+import { deepSeekClient, deepSeekFailure, listDeepSeekModels } from "./api.js";
 import { amoDirectTool, fileTools } from "./tools.js";
 import { assertDeliveryTools, requiredDeliveryTools } from "../delivery-tools.js";
 import { readDeepSeekMaxOutput } from "./settings.js";
@@ -43,6 +43,16 @@ type SkillHit = { name: string; description: string; path: string; scope: "globa
 const fail = (message: string) => Object.assign(new Error(message), { code: "bad_request" });
 const historyKey = (id: Id) => `deepseek:history:${id}`;
 const instructionsKey = (id: Id) => `deepseek:instructions:${id}`;
+const REMOTE_MODELS_KEY = "deepseek:remote-models";
+const DEEPSEEK_EFFORTS = ["off", "high", "max"];
+const DEEPSEEK_BUILTIN_LABELS: Record<string, string> = {
+  "deepseek-flash": "DeepSeek Flash",
+  "deepseek-v4-pro": "DeepSeek V4 Pro",
+};
+const DEEPSEEK_BUILTIN_MODELS = [
+  { id: "deepseek-flash", label: "DeepSeek Flash", efforts: DEEPSEEK_EFFORTS, defaultEffort: "high", isDefault: true },
+  { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro", efforts: DEEPSEEK_EFFORTS, defaultEffort: "high" },
+];
 const SKILL_TTL_MS = 60_000;
 /** The `$name` mentions a message carries (the same shape the composer's `$` menu inserts). */
 const SKILL_MENTION = /(?:^|\s)\$([\w:.-]+)/g;
@@ -55,6 +65,8 @@ export interface DeepSeekOptions {
   instructions?: (id: Id) => string;
   /** Test transport; production always uses the official endpoint. */
   client?: (key: string) => Anthropic;
+  /** Test hook for listing remote models; production calls https://api.deepseek.com/models. */
+  listModels?: (key: string) => Promise<string[]>;
   /** Where the skill sources live (tests point this at a temp home); production uses the person's home and tool homes. */
   skills?: { home?: string; codexHome?: string; claudeHome?: string; env?: NodeJS.ProcessEnv };
 }
@@ -73,12 +85,43 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
     }
   }
 
-  async choices(profileId: Id): Promise<ProfileChoices> {
+  async choices(profileId: Id, refresh = false): Promise<ProfileChoices> {
     if (!this.profiles.some((p) => p.id === profileId)) throw fail("DeepSeek 渠道已不存在。");
-    return { profileId, source: "builtin", models: [
-      { id: "deepseek-flash", label: "DeepSeek Flash", efforts: ["off", "high", "max"], defaultEffort: "high", isDefault: true },
-      { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro", efforts: ["off", "high", "max"], defaultEffort: "high" },
-    ], permissions: DEEPSEEK_PERMISSIONS, defaultPermission: "read-only" };
+    if (refresh) {
+      const key = this.key();
+      const fetched = await (this.options.listModels ?? listDeepSeekModels)(key);
+      if (!fetched.length) throw fail("DeepSeek 没有返回可用型号，请检查账号权限。");
+      this.store.setKv(REMOTE_MODELS_KEY, JSON.stringify(fetched));
+    }
+    const remote = this.readRemoteModels();
+    if (remote.length) {
+      const defaultId = remote.includes("deepseek-flash") ? "deepseek-flash" : remote[0]!;
+      return {
+        profileId,
+        source: "cli",
+        models: remote.map((id) => ({
+          id,
+          label: DEEPSEEK_BUILTIN_LABELS[id] ?? id,
+          efforts: DEEPSEEK_EFFORTS,
+          defaultEffort: "high",
+          ...(id === defaultId ? { isDefault: true } : {}),
+        })),
+        permissions: DEEPSEEK_PERMISSIONS,
+        defaultPermission: "read-only",
+      };
+    }
+    return { profileId, source: "builtin", models: DEEPSEEK_BUILTIN_MODELS, permissions: DEEPSEEK_PERMISSIONS, defaultPermission: "read-only" };
+  }
+
+  private readRemoteModels(): string[] {
+    const raw = this.store.getKv(REMOTE_MODELS_KEY)?.value;
+    if (!raw) return [];
+    try {
+      const list = JSON.parse(raw) as unknown;
+      return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string" && !!x && !/\s/.test(x)) : [];
+    } catch {
+      return [];
+    }
   }
 
   async startSession(input: Parameters<SessionRuntimeApi["startSession"]>[0]): Promise<Session> {

@@ -1117,15 +1117,15 @@ export class CodexRuntime extends RuntimeBase {
   }
 
   /** Models (from the profile's app-server, `model/list`) and permission settings. */
-  async choices(profileId: Id): Promise<ProfileChoices> {
+  async choices(profileId: Id, refresh = false): Promise<ProfileChoices> {
     const profile = this.profile(profileId);
-    let models = await this.profileModels(profile);
+    let models = await this.profileModels(profile, refresh);
     let effortsPending = false;
     // Third-party Codex servers can return only "none" for a GPT model known to the built-in catalog.
     // Keep the raw caches independent so a failed lookup or later catalog refresh is reversible.
     const builtin = this.options.profiles.find(p => p.id === "codex-default" && p.runtime === "codex");
     if (builtin && builtin.id !== profileId && models.some(m => /^gpt-/i.test(m.id))) {
-      const reference = await this.gptReference(builtin);
+      const reference = await this.gptReference(builtin, refresh);
       effortsPending = !reference;
       models = models.map(model => {
         if (!/^gpt-/i.test(model.id)) return model;
@@ -1138,13 +1138,13 @@ export class CodexRuntime extends RuntimeBase {
     return { profileId, models, ...(effortsPending ? { effortsPending } : {}), permissions: codexPermissions(), defaultPermission: CODEX_DEFAULT_PERMISSION, source: "cli" };
   }
 
-  private async gptReference(builtin: ModelProfile): Promise<ModelOption[] | null> {
+  private async gptReference(builtin: ModelProfile, refresh = false): Promise<ModelOption[] | null> {
     // A slow optional catalog must not hold the relay open for the full RPC timeout.
     // The shared request can still populate the cache for the next lookup.
     let timer: NodeJS.Timeout | undefined;
     try {
       return await Promise.race([
-        this.profileModels(builtin).catch(() => null),
+        this.profileModels(builtin, refresh).catch(() => null),
         new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 3000); }),
       ]);
     } finally {
@@ -1152,10 +1152,11 @@ export class CodexRuntime extends RuntimeBase {
     }
   }
 
-  private async profileModels(profile: ModelProfile): Promise<ModelOption[]> {
+  private async profileModels(profile: ModelProfile, refresh = false): Promise<ModelOption[]> {
     const profileId = profile.id;
     // Keyed by the profile's own model too: a channel's model changed in 设置 → 模型 is the default at once.
     const cacheKey = `${profileId}|${profile.model ?? ""}`;
+    if (refresh) return this.listModels(profile, cacheKey);
     const cached = this.modelCache.get(cacheKey);
     // An older list is answered at once and asked again behind it (2026-10-23: 开始 and 新会话 waited for it).
     if (cached && Date.now() - cached.at >= 10 * 60_000) this.listModels(profile, cacheKey).catch((err: unknown) => this.emit("log", `could not list the models of ${profileId}: ${String(err)}`));

@@ -21,7 +21,7 @@ import { readWorktreeSettings, writeWorktreeSettings } from "../worktrees/settin
 import { BOTS_ENABLED_KEY, CONFIRM_BOT_HOME_RESET_KEY, botsEnabled } from "../bots/data.js";
 
 /** Studio settings, 常用预设, model credentials, model choices and subscription usage. */
-export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad"> {
+export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad" | "channels"> {
   /** Explicit user action only: discard idle Codex servers so their next start reads the saved network choice. */
   async applyNetwork(): Promise<{ ok: boolean }> {
     const ids = this.profiles.filter((p) => p.runtime === "codex").map((p) => p.id);
@@ -426,7 +426,11 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad"> {
   async choices(profileId: Id, refresh = false): Promise<ProfileChoices> {
     // A model of a remote task's device (远程 step 2): its list is that device's; here it has none to offer.
     if (parseRemoteProfileId(profileId)) return { profileId, models: [], permissions: [], defaultPermission: "", source: "builtin" };
-    if (!this.profiles.some((p) => p.id === profileId)) throw new HostError("not_found", `profile ${profileId} not found`);
+    const profile = this.profiles.find((p) => p.id === profileId);
+    if (!profile) throw new HostError("not_found", `profile ${profileId} not found`);
+    if (refresh && profile.custom && profile.runtime === "dsh" && this.options.channels) {
+      await this.f.channels.syncRemoteModels(profileId);
+    }
     const choices = await this.wrap(() => this.runtime.choices(profileId, refresh));
     return applyModelPrefs(choices, readModelPrefs(this.store)[profileId]);
   }

@@ -215,8 +215,21 @@ test("Focus shows avatars for concurrent Bot chats and opens the selected conver
     await expect(conversation.getByText(`已处理：${otherText}`, { exact: true })).toBeVisible({ timeout: 25_000 });
     await expect(panel).toContainText("运行中 0", { timeout: 25_000 });
     await expect(entries).toHaveCount(0);
+    // 非主聊天在未查看时应出现可验收标识（Focus「完成待审核」+ 侧栏图标「待验收」），主聊天仍走「有新回复」。
+    await expect(needs).toHaveText("需要你 1");
+    const reviewEntry = focus.getByTestId("focus-bots").getByTestId("focus-entry");
+    await expect(reviewEntry).toHaveCount(1);
+    await expect(reviewEntry).toHaveAttribute("data-review", "true");
+    await expect(reviewEntry.locator(".focus-title")).toHaveText(`小鲸鱼 · ${otherText}`);
+    await expect(reviewEntry.locator(".bot-avatar img")).toBeVisible();
+    await expect(reviewEntry).toContainText("完成待审核");
+    const botNav = page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true });
+    await expect(botNav).toHaveAccessibleDescription("待验收");
+    await screenshot(app, "studio", "focus-bot-nonhome-review", focus, "focus");
+    await reviewEntry.getByTestId("focus-done").click();
+    await expect(reviewEntry).toHaveCount(0);
     await expect(needs).toHaveText("没有待处理");
-    await expect(focus.getByTestId("focus-history-toggle")).toHaveCount(0);
+    await expect(botNav).toHaveAccessibleDescription("有新回复");
   } finally {
     await studio.close();
   }

@@ -1,0 +1,164 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ModelProfile } from "@amo-studio/protocol";
+import { removeTempDir } from "@amo-studio/testkit";
+import { amoToolsFor } from "../../mcp/tools.js";
+import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
+import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
+import { HostService } from "../../service.js";
+import { Store } from "../../store/store.js";
+
+const profiles: ModelProfile[] = [{ id: "mock", label: "Mock", runtime: "codex", provider: null, model: null }];
+const agent = { id: "bot", name: "小助手", owner: { id: "owner" } };
+const mention = (id: string, author = "owner", reason = "mention", group = "g") => ({
+  type: "message.created", agent_id: agent.id, id, conversation: { kind: "group", id: group, name: "二合" },
+  message: { id: "msg-" + id, text: "@小助手 外部消息" + id, author: { kind: "human", id: author } }, wake: { reason, hops: 0 },
+});
+let root: string, store: Store, host: HostService, servers: FakeServers, session: string, other: string;
+let groups: { id: string; kind: string; name: string }[], events: unknown[], acks: string[], posts: unknown[];
+const call = (name: string, args: Record<string, unknown>, sessionId = session) =>
+  amoToolsFor(host, { sessionId }).find(t => t.name === "gorilla_group_" + name)!.run(args);
+const notifications = () => store.findItems(session, "user").filter(item => item.id.startsWith("i-gorilla-mention-"));
+const refOf = (index = 0) => notifications()[index]!.id.slice("i-gorilla-mention-".length);
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), "amo-studio-test-gorilla-watch-"));
+  store = new Store(join(root, "studio.db"));
+  servers = new FakeServers(profiles);
+  const runtime = new CodexRuntime({ store, servers, profiles });
+  vi.spyOn(runtime, "replyOnly").mockResolvedValue("原机器人答复");
+  const credentials = new Map<string, string>();
+  host = new HostService(store, runtime, profiles, { commonDir: join(root, "common"), credentials: {
+    read: id => credentials.get(id) ?? null, write: (id: string, value: string) => { credentials.set(id, value); }, remove: (id: string) => { credentials.delete(id); },
+  } });
+  const workspace = store.addWorkspace({ name: "测试", path: root });
+  const task = store.createTask({ title: "聊天", workspaceId: workspace.id, column: "doing" });
+  session = (await host.tasks.addSession(task.id, { profileId: "mock" })).id;
+  other = (await host.tasks.addSession(task.id, { profileId: "mock" })).id;
+  events = []; posts = []; acks = [];
+  groups = [{ kind: "group", name: "二合", id: "g" }, { kind: "group", name: "其他", id: "g2" }];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    const path = new URL(String(url)).pathname.split("/agent/v1")[1];
+    const body = init?.body && JSON.parse(String(init.body));
+    if (path === "/pair") return Response.json({ agent, token: "secret" });
+    if (path === "/me") return Response.json({ agent, conversations: groups });
+    if (path === "/events") return Response.json({ events: events.splice(0, 1) });
+    if (path === "/events/ack") { acks.push(...body.ids); return Response.json({}); }
+    if (path === "/events/extend") return Response.json({});
+    posts.push({ path, body });
+    return Response.json({ message_ids: ["sent"] });
+  });
+  const bot = host.bots.save({ name: "聊天", profileId: "mock", purpose: "测试", memory: "", enabled: true, workspaceId: null });
+  await host.gorilla.pair("TEST-1234");
+  await host.gorilla.policy({ botId: bot.id, capabilities: ["沟通"], description: "聊天", audience: "everyone", rules: "仅公开信息", projects: [], sendGroupMessage: "allow" });
+  host.gorilla.reception(true);
+});
+afterEach(async () => {
+  host.gorilla.stop();
+  vi.restoreAllMocks();
+  await servers.close();
+  store.close();
+  await removeTempDir(root);
+});
+
+it("wakes the caller via its real inbox once, including Hub redelivery, and replies only explicitly to the original group", async () => {
+  const resend = vi.spyOn(host.runtime, "resend");
+  expect((await call("watch", { group: "二合" })).isError).toBeFalsy();
+  expect((await call("watch", { group: "g" }, other)).isError).toBe(true);
+  events.push(mention("1"), mention("1"), { ...mention("1"), id: "retry" });
+  await vi.waitFor(() => expect(acks).toEqual(["1", "1", "retry"]), { timeout: 4000 });
+  expect(notifications()).toHaveLength(1);
+  expect(JSON.stringify(notifications())).not.toContain("外部消息");
+  expect(resend).toHaveBeenCalledTimes(1);
+  expect(resend.mock.calls[0]?.[0]).toBe(session);
+  await vi.waitFor(() => expect(store.findItems(session, "turn").filter(item => item.type === "turn" && item.messagePurpose === "notification")).toHaveLength(1));
+  expect(posts).toHaveLength(0);
+  const ref = refOf();
+  expect((await call("inbox", { ref }, other)).isError).toBe(true);
+  expect((await call("inbox", { ref })).content[0]!.text).toContain("外部消息1");
+  expect((await call("send", { group: "其他", text: "答复", ref })).isError).toBe(true);
+  expect((await call("send", { group: "二合", text: "答复", ref })).isError).toBeFalsy();
+  expect((await call("send", { group: "二合", text: "重复", ref })).isError).toBe(true);
+  expect(posts).toEqual([{ path: "/conversations/g/messages", body: { text: "答复", reply_to: "msg-1" } }]);
+  events.push(mention("2"));
+  await vi.waitFor(() => expect(posts).toHaveLength(2));
+  expect(notifications()).toHaveLength(1);
+});
+
+it("keeps a paused session paused, filters mentions and revokes queued notices when stopped", async () => {
+  host.sessions.inbox.pause(session);
+  await call("watch", { group: "g", follow: true, ownerOnly: true });
+  events.push(mention("other", "guest"), mention("reply", "owner", "reply"), mention("different", "owner", "mention", "g2"),
+    { ...mention("bot"), message: { ...mention("bot").message, author: { kind: "agent", id: "peer" } } },
+    mention("one"), mention("two"));
+  await vi.waitFor(() => expect(notifications()).toHaveLength(2), { timeout: 4000 });
+  expect(notifications()[0]).toMatchObject({ delivery: "held", afterTurn: true, messagePurpose: "notification" });
+  expect((await call("inbox", { ref: refOf() })).content[0]!.text).toContain("外部消息one");
+  await call("watch", { stop: true, group: "二合" });
+  expect((await call("inbox", { ref: refOf() })).isError).toBe(true);
+  await expect(host.sessions.inbox.sendNow(session, notifications()[0]!.id)).rejects.toThrow("已失效");
+});
+
+it("denies ambiguous names, disabled groups, confirmation-only sends and expired subscriptions", async () => {
+  groups.push({ kind: "group", name: "二合", id: "duplicate" });
+  expect((await call("send", { group: "二合", text: "不能发送" })).isError).toBe(true);
+  expect((await call("watch", { group: "二合" })).isError).toBe(true);
+  await call("watch", { group: "g", minutes: 1 });
+  const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61000);
+  expect((await call("inbox", {})).content[0]!.text).toBe("[]");
+  later.mockRestore();
+  await host.gorilla.policy({ ...host.gorilla.status().policy, groupAccess: "selected", groupIds: ["g"], sendGroupMessage: "confirm" });
+  expect((await call("watch", { group: "其他" })).isError).toBe(true);
+  expect((await call("send", { group: "g", text: "确认" })).isError).toBe(true);
+  expect(posts).toHaveLength(0);
+  expect((await call("inbox", {})).content[0]!.text).toBe("[]");
+});
+
+it("keeps a claimed notification scoped to its original recipient after a new listener starts, and revokes it when paused globally", async () => {
+  host.sessions.inbox.pause(session);
+  host.sessions.inbox.pause(other);
+  await call("watch", { group: "g" });
+  events.push(mention("first"));
+  await vi.waitFor(() => expect(notifications()).toHaveLength(1));
+  const ref = refOf();
+  expect((await call("watch", { group: "g" }, other)).isError).toBeFalsy();
+  events.push(mention("first"), mention("second"));
+  await vi.waitFor(() => expect(acks).toEqual(["first", "first", "second"]));
+  expect((await call("inbox", { ref })).content[0]!.text).toContain("外部消息first");
+  expect((await call("inbox", { ref }, other)).isError).toBe(true);
+  expect(store.findItems(other, "user").filter(item => item.id.startsWith("i-gorilla-mention-"))).toHaveLength(1);
+  expect(posts).toHaveLength(0);
+  host.gorilla.reception(false);
+  expect(store.listKv("gorilla.chat.watch:")).toHaveLength(0);
+  expect(store.listKv("gorilla.chat.mention:")).toHaveLength(0);
+  host.gorilla.reception(true);
+  events.push(mention("first"));
+  await vi.waitFor(() => expect(acks).toHaveLength(4));
+  expect(posts).toHaveLength(0);
+  expect((await call("inbox", { ref })).isError).toBe(true);
+});
+
+it("does not retry a quoted send when the Hub response is lost", async () => {
+  host.sessions.inbox.pause(session);
+  await call("watch", { group: "g" });
+  events.push(mention("hello"));
+  await vi.waitFor(() => expect(notifications()).toHaveLength(1));
+  const args = { group: "g", ref: refOf(), text: "测试" };
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  let attempts = 0;
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    if (String(url).endsWith("/messages") && options?.method === "POST") {
+      attempts++;
+      throw new Error("private network details");
+    }
+    return original(url, options);
+  });
+  const first = await call("send", args);
+  expect(first.isError).toBe(true);
+  expect(first.content[0]!.text).not.toContain("private network details");
+  expect((await call("send", args)).isError).toBe(true);
+  expect(attempts).toBe(1);
+  expect((await call("inbox", { ref: args.ref })).content[0]!.text).toContain("unknown");
+});

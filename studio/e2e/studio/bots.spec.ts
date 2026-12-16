@@ -30,7 +30,7 @@ test("collapsed rail opens bot chats below the merged toolbar", async () => {
   const rail = page.getByRole("group", { name: "机器人聊天" });
   await expect(rail.getByRole("button")).toHaveCount(2);
   await expect(page.locator(".topbar .view-tabs")).toBeVisible();
-  await page.getByRole("button", { name: "深色模式" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.getByRole("button", { name: "更多工具" }).click();
   await expect(page.getByTestId("topbar-marks")).toBeVisible();
   await expect(page.locator(".scope-nav.collapsed")).toHaveCSS("width", "48px");
@@ -76,7 +76,7 @@ test("Bot sidebar keeps a finished reply unread until its chat is opened", async
   await expect(row).toHaveAccessibleDescription("工作中");
   await own.page.getByRole("button", { name: /全部任务/ }).click();
   await expect(row).toHaveAccessibleDescription("有新回复");
-  await own.page.getByRole("button", { name: "深色模式", exact: true }).click();
+  await expect(own.page.locator("html")).toHaveAttribute("data-theme", "dark");
   await screenshot(own.app, "studio", "bots-unread-reply", own.page);
   const fold = nav.getByRole("button", { name: "Bots", exact: true });
   await fold.click();
@@ -210,7 +210,7 @@ test("reports every manual memory run even when there is still nothing new", asy
   const itemId = `duty-bot-memory:${bot.id}`;
   // Disable the schedule so only clicks can add a run, regardless of the test's local time.
   await studio.api("PATCH", `/api/duty/items/${itemId}`, { enabled: false });
-  await page.getByRole("button", { name: "深色模式", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await openBotsWorkbench(page);
   await page.getByRole("button", { name: "管理 Bots", exact: true }).click();
   const settings = page.getByTestId("studio-bots-settings");
@@ -320,7 +320,7 @@ test("automatically saves Bot settings across tabs, Bot switches and window size
   await expect(memory).toHaveValue(/先核对用户能感知的功能回归。.*审查结论优先写影响范围。/s);
   await dialog.getByRole("button", { name: "关闭设置" }).click();
 
-  await page.getByRole("button", { name: "深色模式", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.getByRole("button", { name: "管理 Bots", exact: true }).click();
   const first = roster.getByRole("button", { name: "审核员", exact: true });
   await first.click();
@@ -542,7 +542,7 @@ test("Bot uses GPT effort levels on a relay advertising only none", async () => 
   writeFileSync(config, `model_catalog_json = ${JSON.stringify(relay)}\n${readFileSync(config, "utf8")}`);
   const channel = await studio.api<{ id: string }>("POST", "/api/channels", { kind: "codex", label: "测试中转", baseUrl: mock!.baseUrl, model, key: "mock-channel-key" });
   const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "中转验证", purpose: "检查文本", memory: "", profileId: channel.id, model, workspaceId: null, enabled: true });
-  await page.getByRole("button", { name: "深色模式", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await openBotsWorkbench(page);
   await page.getByRole("button", { name: "管理 Bots", exact: true }).click();
   const settings = page.getByTestId("studio-bots-settings");
@@ -551,9 +551,11 @@ test("Bot uses GPT effort levels on a relay advertising only none", async () => 
   await settings.getByTestId("effort").click();
   const picker = page.getByRole("dialog", { name: "选择推理强度" });
   const slider = picker.getByRole("slider");
-  await expect(slider).toHaveAttribute("max", "6");
+  // 持续模式有独立开关，普通滑轨只包含 low 到 ultra 六档。
+  await expect(slider).toHaveAttribute("max", "5");
   await expect(slider).toHaveAttribute("aria-valuetext", "中");
-  await slider.click();
+  const bounds = (await slider.boundingBox())!;
+  await slider.click({ position: { x: bounds.width * 3 / 5, y: bounds.height / 2 } });
   await expect(slider).toHaveAttribute("aria-valuetext", "超高");
   await picker.screenshot({ path: "screenshots/studio/bot-relay-gpt.png" });
   await expect.poll(async () => (await studio!.api<StudioBot[]>("GET", "/api/bots"))[0]).toMatchObject({ profileId: channel.id, model, effort: "xhigh" });
@@ -592,7 +594,7 @@ test("Bot settings explain a fixed effort and let the user choose another model"
 test("creates a Bot from settings and routes a task mention to its own main chat", async () => {
   studio = await launchStudio({ taskSidebar: false, dsh: true });
   const { page, app } = studio;
-  await page.getByRole("button", { name: "深色模式", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await openBotsWorkbench(page);
   await expect(page.getByLabel("Bots 工作台")).toBeVisible();
   await page.getByRole("button", { name: "管理 Bots", exact: true }).click();
@@ -601,11 +603,14 @@ test("creates a Bot from settings and routes a task mention to its own main chat
   await page.getByRole("dialog", { name: "Bot 模板" }).getByRole("button", { name: "使用模板" }).click();
   const create = page.getByRole("dialog", { name: "新建 Bot" });
   const avatarPreview = create.getByTestId("bot-avatar-preview");
-  // 新建时预填一个 Orca 形象；点头像展开形象网格。
-  await expect(avatarPreview.locator(".bot-avatar img")).toHaveAttribute("src", /\.svg/);
+  // 随机预填可能来自原有 SVG 或新增的 WebP 形象。
+  await expect(avatarPreview.locator(".bot-avatar img")).toHaveAttribute("src", /\.(svg|webp)$/);
   await avatarPreview.getByRole("button", { name: "选择形象" }).click();
   const mascots = create.getByRole("radiogroup", { name: "形象" });
-  await expect(mascots.getByRole("radio")).toHaveCount(19);
+  await expect(mascots.getByRole("radio")).toHaveCount(49);
+  await mascots.getByRole("radio", { name: "形象 V101" }).click();
+  await expect(avatarPreview.locator(".bot-avatar img")).toHaveAttribute("src", /V101.*\.webp$/);
+  await expect.poll(() => avatarPreview.locator(".bot-avatar img").evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
   await mascots.getByRole("radio", { name: "形象 B1" }).click();
   await expect(mascots.getByRole("radio", { name: "形象 B1" })).toHaveAttribute("aria-checked", "true");
   await expect(avatarPreview.locator(".bot-avatar img")).toHaveAttribute("src", /B1.*\.svg/);
@@ -750,7 +755,7 @@ test("creates a Bot from settings and routes a task mention to its own main chat
   const chats = await studio.api<Session[]>("GET", `/api/bots/${bot!.id}/chats`);
   expect(chats).toHaveLength(2);
   await screenshot(app, "studio", "bot-home-header-dark", page);
-  await page.getByRole("button", { name: "深色模式", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await screenshot(app, "studio", "bot-home-header-light", page);
 });
 
@@ -871,9 +876,7 @@ test("group chat routes its default, explicit mentions and all-member replies in
     return { kind: "text", text: request.lastUserText.includes("你是 代码审核员。") ? "已检查改动，发现一处需要补充的空值处理。" : "已复核现有用例，可以补一条空输入测试。" };
   } });
   const { page, app } = studio;
-  const theme = page.getByRole("button", { name: "深色模式", exact: true });
-  await theme.click();
-  await expect(theme).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const base = { memory: "", profileId: "codex-mock", workspaceId: null, enabled: true };
   const code = await studio.api<StudioBot>("POST", "/api/bots", { ...base, name: "代码审核员", purpose: "检查实现和改动风险。" });
   const regression = await studio.api<StudioBot>("POST", "/api/bots", { ...base, name: "回归审核员", purpose: "检查回归用例和覆盖范围。" });
@@ -983,7 +986,7 @@ test("group Bots see peer replies and ask another runtime to answer in the same 
     return { kind: "text", text: req.lastUserText.includes(`${forwarded}${question}`) ? "我在，收到审核员的消息了。" : earlier };
   } });
   const { page, app } = studio;
-  await page.getByRole("button", { name: "深色模式", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const base = { memory: "", workspaceId: null, enabled: true };
   const reviewer = await studio.api<StudioBot>("POST", "/api/bots", { ...base, profileId: "codex-mock", name: "审核员", purpose: "审核并回答群组问题。" });
   const peer = await studio.api<StudioBot>("POST", "/api/bots", { ...base, profileId: "claude-mock", name: "Claude", purpose: "复核并回答群组问题。" });
@@ -1074,7 +1077,7 @@ test("opted-in Bots follow group mentions, contact a peer in private and receive
 test("the group and Bot context menus apply their actions in the sidebar and settings", async () => {
   studio = await launchStudio({ taskSidebar: false });
   const { page, app } = studio;
-  await page.getByRole("button", { name: "深色模式", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const base = { purpose: "检查改动。", memory: "", profileId: "codex-mock", workspaceId: null, enabled: true };
   const code = await studio.api<StudioBot>("POST", "/api/bots", { ...base, name: "代码审核员" });
   const regression = await studio.api<StudioBot>("POST", "/api/bots", { ...base, name: "回归审核员" });
@@ -1241,7 +1244,7 @@ test("the Bots section folds independently and remembers sorting and filters", a
 test("the sidebar creates a blank Bot and previews templates, links and imported Markdown", async () => {
   studio = await launchStudio();
   const { page, app } = studio;
-  await page.getByRole("button", { name: "深色模式" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   let menu = await creationMenu(page);
   await screenshot(app, "studio", "bots-sidebar-create-menu", page);
   await menu.getByRole("menuitem", { name: "从空白开始" }).click();
@@ -1336,23 +1339,32 @@ test("a patrol files suggestions with clues on the Bot home page, where they can
   await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
   const home = page.getByTestId("bot-workspace");
   const section = home.locator("details").filter({ has: page.locator("summary", { hasText: "建议" }) });
-  const adopted = section.getByRole("article", { name: titles[0] });
-  const dismissed = section.getByRole("article", { name: titles[1] });
-  await expect(adopted).toContainText("巡视时发现：补写发布说明。");
-  await expect(adopted).toContainText("studio/CHANGELOG.md");
-  await expect(dismissed).toBeVisible();
-  // What 采纳 would prefill can be read on the card first.
-  await adopted.locator("summary", { hasText: "建议做法" }).click();
-  await expect(adopted).toContainText("请补写发布说明，改完告诉我改了哪些文件。");
+  const adoptedRow = section.getByRole("listitem", { name: titles[0] });
+  const dismissedRow = section.getByRole("listitem", { name: titles[1] });
+  await expect(adoptedRow).toBeVisible();
+  await expect(dismissedRow).toBeVisible();
+
+  // Clicking a compact title opens the anchored resizable popover with full reason, action and links.
+  await adoptedRow.click();
+  const dialog = home.getByRole("dialog", { name: titles[0] });
+  await expect(dialog).toContainText("巡视时发现：补写发布说明。");
+  await expect(dialog).toContainText("studio/CHANGELOG.md");
+  await expect(dialog).toContainText("请补写发布说明，改完告诉我改了哪些文件。");
   await screenshot(app, "studio", "bots-suggestions", page);
 
-  await dismissed.getByRole("button", { name: "忽略", exact: true }).click();
-  await expect(dismissed).toHaveCount(0);
+  await dismissedRow.click();
+  const dismissDialog = home.getByRole("dialog", { name: titles[1] });
+  await dismissDialog.getByRole("button", { name: "忽略", exact: true }).click();
+  await expect(dismissedRow).toHaveCount(0);
+
+  // After dismissing one, the popover stays open on the remaining suggestion; adopting sends it directly in a new chat.
+  await expect(dialog).toBeVisible();
   const adoptedId = (await suggestions()).find((entry) => entry.title === titles[0])!.id;
-  await adopted.getByRole("button", { name: "采纳", exact: true }).click();
-  const input = page.getByRole("textbox", { name: "聊天消息", exact: true });
-  await expect(input).toContainText("请补写发布说明，改完告诉我改了哪些文件。");
-  await expect(input).toContainText("studio/CHANGELOG.md");
+  await dialog.getByRole("button", { name: "采纳", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(home.locator(".bot-workspace-conversation")).toContainText("请补写发布说明，改完告诉我改了哪些文件。");
+  await expect(home.locator(".bot-workspace-conversation")).toContainText("studio/CHANGELOG.md");
+  await expect(home.locator(".bot-workspace-conversation")).toContainText("好的。");
   await screenshot(app, "studio", "bots-suggestion-adopted", page);
   expect(await suggestions()).toEqual([]);
   // A second adopt (another window, a late click) is refused instead of prefilling it again.

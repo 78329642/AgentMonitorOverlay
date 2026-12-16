@@ -80,7 +80,7 @@ test("Antigravity settings, session conversation, and approval card work via ACP
   await expect(dialog.getByTestId("antigravity-section")).toContainText("本机 Antigravity CLI（agy）");
   await expect(dialog.getByTestId("channel-page")).toContainText("Gemini 4 Neon");
   await expect(dialog.getByTestId("auto-compact-antigravity")).toBeVisible();
-  await dialog.getByTestId("antigravity-models-reload").click();
+  await dialog.getByTestId("model-pull-remote").click();
   await expect(dialog.getByTestId("channel-page")).toContainText("Gemini 4 Carbon");
   // Switching default / hiding models updates immediately from cached choices without refreshing the page.
   await dialog.getByRole("button", { name: "隐藏 Orchestrator (Neon)" }).click();

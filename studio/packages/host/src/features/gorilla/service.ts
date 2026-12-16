@@ -7,6 +7,8 @@ import { assertBotsEnabled } from "../bots/data.js";
 import type { CredentialStore } from "../../runtime/credentials.js";
 import { GorillaTeamBoard } from "./board.js";
 import { agentIdentity, chatEvent, eventEnvelope, GorillaChatHub, HubFailure, type ChatEvent } from "./chat-hub.js";
+import { groupAllowed } from "./chat-group.js";
+import { GroupSessions } from "./chat-watch.js";
 import { discussionHistory, discussionReply, discussionSchema, nextDiscussion, shouldSummarize, type Discussion, type DiscussionHistory } from "./chat-discussion.js";
 import { columnLabel, GorillaChatActions, mentionedWorkspaces, operationPreview, operationSchema, TASK_RUN_TEXT_MAX, type ChatOperation } from "./chat-actions.js";
 import { hash, hubPolicy, policyKey, readChatPolicy } from "./chat-policy.js";
@@ -30,6 +32,7 @@ const receiptSchema = z.object({
   actor: z.string().optional(),
   ownerDm: z.boolean().optional(),
   conversationKind: z.enum(["dm", "group", "channel"]).optional(),
+  wakeReason: z.string().optional(),
   discussion: discussionSchema.optional(),
   planThread: z.string().optional(),
   planReplyIds: z.array(z.string()).optional(),
@@ -48,9 +51,17 @@ function decode<T>(raw: string | undefined | null, schema: z.ZodType<T>): T | un
   try { return schema.parse(JSON.parse(raw)); } catch { return undefined; }
 }
 
-export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "tasks" | "topics"> {
+export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "tasks" | "topics" | "sessions"> {
   readonly board = new GorillaTeamBoard(this.host);
   readonly hub = new GorillaChatHub();
+  readonly groupSessions = new GroupSessions(this.host, this.hub, () => {
+    const config = this.config;
+    const token = config && this.token(config);
+    if (!config?.enabled || !config.policy || !token || !this.active || this.active.signal.aborted) {
+      throw new HostError("conflict", "请先在猩球办公设置中配对并开启机器人聊天。");
+    }
+    return { robot: config.robot, policy: config.policy, token, signal: this.active.signal };
+  });
   private readonly actions = new GorillaChatActions(this.host);
   private active?: AbortController;
   private onlineState: GorillaChatStatus["state"] = "paused";
@@ -74,6 +85,9 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
   }
 
   private save(config: Config): void {
+    const previous = this.config;
+    if (!config.enabled || !config.policy || !previous?.policy || previous.robot.id !== config.robot.id ||
+      policyKey(previous.policy) !== policyKey(config.policy)) this.groupSessions.prune(true);
     this.store.setKv(CONFIG_KEY, JSON.stringify(config));
     this.publish({ type: "gorilla.chat.changed" });
   }
@@ -141,8 +155,7 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
   }
 
   private groupAllowed(policy: GorillaChatPolicy, conversationId: string): boolean {
-    if (policy.groupAccess === "off") return false;
-    return policy.groupAccess !== "selected" || !!policy.groupIds?.includes(conversationId);
+    return groupAllowed(policy, conversationId);
   }
 
   private pendingActions(config: Config, receipts: Receipt[]) {
@@ -380,6 +393,7 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
 
   start(onHostStartup = true): void {
     if (this.active || this.stopped) return;
+    if (onHostStartup) this.groupSessions.prune();
     const config = this.config;
     if (!config?.policy || !config.enabled || (onHostStartup && !config.startup)) return;
     const token = this.token(config);
@@ -486,6 +500,11 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
     const ownerSessionId = data.conversation.kind === "dm" && data.message.author.id === config.robot.ownerId ? this.liveSession(config.ownerSessionId)?.id : undefined;
     const key = this.receiptPrefix(config.robot.id) + hash(id);
     let receipt = decode(this.store.getKv(key)?.value, receiptSchema);
+    if (!receipt && human && group && !discussion && data.wake.reason === "mention" && data.message.text?.trim() &&
+        await this.groupSessions.route(data)) {
+      await this.hub.request("POST", "/events/ack", z.unknown(), { token, signal, body: { ids: [id], done: true } });
+      return;
+    }
     if (receipt && (receipt.sent || receipt.reviewed || receipt.action?.state === "revoked" || ((receipt.firstSentAt || receipt.action?.state === "approved" || receipt.action?.state === "rejected") && !this.matchesPolicy(config, receipt)))) {
       await this.hub.request("POST", "/events/ack", z.unknown(), { token, signal, body: { ids: [id], done: true } });
       return;
@@ -505,6 +524,7 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
       receipt = { id, robotId: config.robot.id, policyKey: policyKey(policy), conversationId: data.conversation.id, conversationKind: data.conversation.kind, messageId: data.message.id, conversation: data.conversation.name || (data.conversation.kind === "dm" ? "私聊" : "群聊"), question, reply: "", at: new Date().toISOString(), sent: false, ownerSessionId,
         ...(data.message.author.name ? { actor: data.message.author.name.slice(0, 100) } : { actor: data.message.author.id.slice(0, 100) }) };
       receipt.ownerDm = ownerDm;
+      receipt.wakeReason = data.wake.reason;
       let stage = "prepare";
       try {
         // Discussion turns never enter command parsing, project lookup, attachment handling or local session history.

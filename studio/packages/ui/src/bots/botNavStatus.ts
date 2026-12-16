@@ -86,7 +86,7 @@ function buildRingSegments(entries: readonly BotNavStatusEntry[], total: number,
 }
 
 /** 汇总每个机器人所有活跃聊天（主聊天会话、带队任务、工单、Worker）的状态分布，供折叠态分段环与展开态芯片组共用。 */
-export function botNavStatusDetails(tasks: readonly Task[], sessions: readonly Session[], workers: BotSidebarData["workers"], decisions: readonly DecisionRequest[], leadWork: ReturnType<typeof useLeadWorkStatus>, planeJobs: readonly PlaneBotAttention[], tickets: ReadonlyMap<Id, readonly BotNavTicket[]>, maxSegments = MAX_RING_SEGMENTS) {
+export function botNavStatusDetails(tasks: readonly Task[], sessions: readonly Session[], workers: BotSidebarData["workers"], decisions: readonly DecisionRequest[], leadWork: ReturnType<typeof useLeadWorkStatus>, planeJobs: readonly PlaneBotAttention[], tickets: ReadonlyMap<Id, readonly BotNavTicket[]>, maxSegments = MAX_RING_SEGMENTS, reviewSessionIds?: ReadonlySet<Id>) {
   const perBot = new Map<Id, Map<string, BotNavStatus>>();
   function record(botId: Id | undefined, slot: string, status: BotNavStatus) {
     if (!botId) return;
@@ -147,6 +147,7 @@ export function botNavStatusDetails(tasks: readonly Task[], sessions: readonly S
     liveSessions.add(session.id);
     if (needsPerson(session.status)) record(owner(session.taskId), slotFor(session.taskId, session.id), "help");
     else if (session.status === "running") record(owners.get(session.taskId), slotFor(session.taskId, session.id), "working");
+    else if (reviewSessionIds?.has(session.id)) record(owners.get(session.taskId), slotFor(session.taskId, session.id), session.status === "error" || session.status === "interrupted" ? "help" : "review");
   }
   for (const decision of decisions) {
     if (decision.audience === "plane-requester" && decision.planeDelivery?.state === "posted") continue;
@@ -178,8 +179,8 @@ export function botNavStatusDetails(tasks: readonly Task[], sessions: readonly S
   return details;
 }
 
-export function botNavStatuses(tasks: readonly Task[], sessions: readonly Session[], workers: BotSidebarData["workers"], decisions: readonly DecisionRequest[], leadWork: ReturnType<typeof useLeadWorkStatus>, planeJobs: readonly PlaneBotAttention[], tickets: ReadonlyMap<Id, readonly BotNavTicket[]>) {
-  const details = botNavStatusDetails(tasks, sessions, workers, decisions, leadWork, planeJobs, tickets);
+export function botNavStatuses(tasks: readonly Task[], sessions: readonly Session[], workers: BotSidebarData["workers"], decisions: readonly DecisionRequest[], leadWork: ReturnType<typeof useLeadWorkStatus>, planeJobs: readonly PlaneBotAttention[], tickets: ReadonlyMap<Id, readonly BotNavTicket[]>, reviewSessionIds?: ReadonlySet<Id>) {
+  const details = botNavStatusDetails(tasks, sessions, workers, decisions, leadWork, planeJobs, tickets, MAX_RING_SEGMENTS, reviewSessionIds);
   const states = new Map<Id, BotNavStatus>();
   for (const [botId, detail] of details) {
     if (detail.primary !== "idle") states.set(botId, detail.primary);

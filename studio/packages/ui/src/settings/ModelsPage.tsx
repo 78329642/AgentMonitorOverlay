@@ -10,7 +10,6 @@ import { DshSection } from "./DshSection.js";
 import { ClaudeCodeSection } from "./ClaudeCodeSection.js";
 import { ClaudeAccountsSection } from "./ClaudeAccountsSection.js";
 import { useProfiles } from "../lib/balance.js";
-import { reloadProfileChoices } from "../lib/choices.js";
 
 /** What each 「+ … 方案」 adds. */
 const ADD_HINT = {
@@ -67,17 +66,15 @@ export function ModelsPage({ link, settings }: { link: HostLink; settings: Studi
     ) : profile?.runtime === "pi" ? (
       <section className="settings-section" aria-label="Pi 配置" data-testid="pi-section">
         <span className="settings-heading">本机 Pi</span>
-        <span className="settings-hint">沿用本机 Pi 的模型和登录。在终端运行 pi，用 /login 登录；第三方接口在 Pi 的 models.json 中配置。改完登录或配置后，点「重新读取型号」。</span>
+        <span className="settings-hint">沿用本机 Pi 的模型和登录。在终端运行 pi，用 /login 登录；第三方接口在 Pi 的 models.json 中配置。改完登录或配置后，点下方「拉取远端模型」。</span>
         <span className="settings-hint">Pi 的文件和命令可以完全访问本机；暂不支持 Studio 的只读会话和终端接管。</span>
-        <button type="button" className="btn-ghost small" onClick={() => reloadProfileChoices(profile.id)} data-testid="pi-models-reload">重新读取型号</button>
         {profile.unavailable && <span className="form-error">{profile.unavailable}</span>}
       </section>
     ) : profile?.runtime === "antigravity" ? (
       <section className="settings-section" aria-label="Antigravity 配置" data-testid="antigravity-section">
         <span className="settings-heading">本机 Antigravity CLI（agy）</span>
-        <span className="settings-hint">复用本机 Antigravity App / agy CLI 的登录态（也可通过 GEMINI_API_KEY 认证）。未登录时在终端运行 agy 或 agy acp --login 登录后，点「重新读取型号」。</span>
+        <span className="settings-hint">复用本机 Antigravity App / agy CLI 的登录态（也可通过 GEMINI_API_KEY 认证）。未登录时在终端运行 agy 或 agy acp --login 登录后，点下方「拉取远端模型」。</span>
         <span className="settings-hint">通过外部 ACP 客户端连接时提供账号可用的 Gemini 系列型号；支持只读主控；暂不支持终端接管和会话分支。</span>
-        <button type="button" className="btn-ghost small" onClick={() => reloadProfileChoices(profile.id)} data-testid="antigravity-models-reload">重新读取型号</button>
         {profile.unavailable && <span className="form-error">{profile.unavailable}</span>}
       </section>
     ) : undefined;

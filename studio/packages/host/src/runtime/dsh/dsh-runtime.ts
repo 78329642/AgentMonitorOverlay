@@ -631,17 +631,25 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     } finally { if (live.visionRequest === controller) live.visionRequest = undefined; }
   }
 
-  async choices(profileId: Id): Promise<ProfileChoices> {
+  async choices(profileId: Id, refresh = false): Promise<ProfileChoices> {
     const profile = this.profile(profileId);
-    let config = this.cachedOptions(profile);
+    const own = this.ownModels(profile);
+    let config = refresh && !own ? null : this.cachedOptions(profile);
     if (!config) {
       // Asked on this profile's own sign-in (a third-party channel's key, or the built-in one's account or key).
-      await this.probe(profile).catch(() => undefined);
+      if (refresh && !own) {
+        try {
+          await this.probe(profile);
+        } catch (err) {
+          throw this.explain(err);
+        }
+      } else {
+        await this.probe(profile).catch(() => undefined);
+      }
       config = this.cachedOptions(profile);
     }
     const base = { profileId, permissions: DSH_PERMISSIONS, defaultPermission: DSH_DEFAULT_PERMISSION };
     // A channel with its own model names: those (the efforts are DSH's).
-    const own = this.ownModels(profile);
     if (own) return { ...base, models: channelModels(own, profile.model, config), source: "builtin" };
     return { ...base, models: config ? this.modelsOf(profile, config) : [], source: config ? "cli" : "builtin" };
   }

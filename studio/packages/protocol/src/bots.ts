@@ -84,7 +84,8 @@ export interface BotSkillCatalog {
 }
 
 /** Orca v1.4.274's mascots, stored as `mascot:<id>` like Orca does; ids are never renamed. */
-export const BOT_MASCOT_IDS = ["A1", "B1", "D1", "E1", "F1", "G1", "H1", "H2", "I1", "J1", "K2", "L2", "M1", "N1", "O1", "P3", "Q1", "R3", "S2", "T1"] as const;
+export const BOT_MASCOT_IDS = ["A1", "B1", "D1", "E1", "F1", "G1", "H1", "H2", "I1", "J1", "K2", "L2", "M1", "N1", "O1", "P3", "Q1", "R3", "S2", "T1",
+  "V101", "V102", "V103", "V104", "V105", "V106", "V107", "V108", "V109", "V110", "V111", "V112", "V113", "V114", "V115", "V116", "V117", "V118", "V119", "V120", "V121", "V122", "V123", "V124", "V125", "V126", "V127", "V128", "V129", "V130"] as const;
 export type BotMascotId = typeof BOT_MASCOT_IDS[number];
 /** Orca retired S2 from its picker; a Bot that already wears it keeps it. */
 export const PICKABLE_BOT_MASCOT_IDS: readonly BotMascotId[] = BOT_MASCOT_IDS.filter((id) => id !== "S2");
@@ -115,11 +116,18 @@ export interface StudioBot extends BotInput {
 
 export type BotDraftContent = Pick<BotInput, "name" | "purpose" | "memory" | "avatar">;
 
+export interface BotSuggestionSummary {
+  count: number;
+  latestTitle: string;
+}
+
 export interface BotSidebarData {
   previews: Record<Id, string>;
   workers: { botId: Id; taskId: Id }[];
   /** Recent session snippets, when a single Bot is selected. */
   chatPreviews?: Record<Id, string>;
+  /** Open suggestions summary per Bot (2026-12-16): powers avatar ring & rail Dock/Drawer previews. */
+  suggestions?: Record<Id, BotSuggestionSummary>;
 }
 
 export type BotDestination = "home" | "new" | { sessionId: Id };

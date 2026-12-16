@@ -22,6 +22,8 @@ export type SkinMotion = "smooth" | "snappy";
 export type SkinMode = "dark" | "light";
 export type SkinBotStatusStyle = "ring" | "badge" | "split" | "bar" | "dock" | "dots" | "pill";
 export type SkinBotFrameStyle = "circle" | "squircle" | "double" | "none";
+/** 收起态侧栏机器人名称识别方式（2026-12-16 用户定）：悬停浮层抽屉（V3）或 Dock 药丸 + Alt 全员亮牌（V10）。 */
+export type SkinBotRailNameMode = "none" | "drawer" | "dock";
 export type SkinBotWorkingAnim = "spin" | "pulse" | "none";
 export type SkinBotExpandedMulti = "chips" | "dots" | "preview";
 export type SkinCanvasPattern = "dots" | "grid" | "plain";
@@ -71,6 +73,7 @@ export interface SkinBotStatusColors {
 
 export interface SkinBotStatusConfig {
   frame: SkinBotFrameStyle;
+  railName: SkinBotRailNameMode;
   style: SkinBotStatusStyle;
   thickness: number; // 1.2..3.8 px
   gap: number; // 0..3.5 px
@@ -213,6 +216,7 @@ export const DEFAULT_LIGHT_SKIN_ID = "default-light";
 
 export const DEFAULT_BOT_STATUS: SkinBotStatusConfig = {
   frame: "circle",
+  railName: "dock",
   style: "badge",
   thickness: 1.8,
   gap: 2,
@@ -827,6 +831,7 @@ function normalizeBotStatus(v: unknown): SkinBotStatusConfig {
   const c = (b.colors && typeof b.colors === "object" ? b.colors : {}) as Record<string, unknown>;
   return {
     frame: oneOf(b.frame, ["circle", "squircle", "double", "none"], DEFAULT_BOT_STATUS.frame),
+    railName: oneOf(b.railName, ["none", "drawer", "dock"], DEFAULT_BOT_STATUS.railName),
     style: oneOf(b.style, ["ring", "badge", "split", "bar", "dock", "dots", "pill"], DEFAULT_BOT_STATUS.style),
     thickness: num(b.thickness, 1.2, 3.8, DEFAULT_BOT_STATUS.thickness),
     gap: num(b.gap, 0, 3.5, DEFAULT_BOT_STATUS.gap),

@@ -28,6 +28,21 @@ export function reloadProfileChoices(profileId: string): void {
   cache.delete(profileId);
   window.dispatchEvent(new Event(CHANGED));
 }
+
+/**
+ * Pulls the latest model list from the remote endpoint / CLI without clearing the currently displayed list.
+ * On success, replaces the in-memory and persisted caches and broadcasts to all pickers; on failure, leaves
+ * existing caches intact and rethrows so the caller can show an inline error.
+ */
+export async function refreshProfileChoices(link: HostLink, profileId: string): Promise<ProfileChoices> {
+  const choices = await call(link, "GET /api/profiles/:id/choices", { id: profileId }, undefined, { refresh: "1" });
+  const resolved = Promise.resolve(choices);
+  cache.set(profileId, resolved);
+  if (choices.effortsPending) void retryEfforts(link, profileId, resolved);
+  else writeStoredJson(storedKey(profileId), choices);
+  window.dispatchEvent(new Event(CHANGED));
+  return choices;
+}
 onHostEvent((e) => {
   if (e.type === "profiles.updated") return dropChoices();
   if (e.type !== "settings.updated") return;

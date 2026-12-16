@@ -430,6 +430,11 @@ describe("CodexRuntime", () => {
     const c = await runtime.choices("p-default");
     expect(c.models.find((m) => m.id === "fake-model")).toMatchObject({ isDefault: true, fast: { tier: "priority", description: "2x speed, increased usage" } });
     expect(c.models.find((m) => m.id === "fake-slow")!.fast).toBeUndefined();
+    const beforeCalls = servers.fakes.get("p-default")!.calls.filter((x) => x.method === "model/list").length;
+    await runtime.choices("p-default");
+    expect(servers.fakes.get("p-default")!.calls.filter((x) => x.method === "model/list").length).toBe(beforeCalls);
+    await runtime.choices("p-default", true);
+    expect(servers.fakes.get("p-default")!.calls.filter((x) => x.method === "model/list").length).toBe(beforeCalls + 1);
 
     const tiers = () => servers.fakes.get("p-default")!.calls.filter((x) => x.method === "turn/start").map((x) => (x.params as { serviceTier?: string }).serviceTier ?? "(inherit)");
     const s = await runtime.startSession({ taskId, topicId: null, profileId: "p-default", workspace, text: "one" });

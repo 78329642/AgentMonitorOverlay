@@ -59,6 +59,7 @@ import { deviceRoutes } from "./devices/routes.js";
 import { statsRoutes } from "./stats/routes.js";
 import { teamTasksRoutes } from "./teamtasks/routes.js";
 import { gorillaRoutes } from "./gorilla/routes.js";
+import { gorillaTools } from "./gorilla/mcp.js";
 import { teamTasksTools } from "./teamtasks/mcp.js";
 import { dutyRoutes } from "./duty/routes.js";
 import { dutyTools } from "./duty/mcp.js";
@@ -116,7 +117,7 @@ export const FEATURES: readonly HostFeature[] = [
   { name: "devices", routes: deviceRoutes },
   { name: "stats", routes: statsRoutes },
   { name: "teamtasks", routes: teamTasksRoutes, tools: teamTasksTools },
-  { name: "gorilla", routes: gorillaRoutes },
+  { name: "gorilla", routes: gorillaRoutes, tools: gorillaTools },
   { name: "duty", routes: dutyRoutes, tools: dutyTools },
   { name: "bots", routes: botsRoutes, tools: botsTools },
   { name: "botleads", routes: botLeadsRoutes },

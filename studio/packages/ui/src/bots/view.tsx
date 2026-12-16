@@ -16,6 +16,9 @@ import { useSettings } from "../settings/useSettings.js";
 import { PlaneBotJobs } from "../teamtasks/PlaneBotJobs.js";
 import { usePlaneBotAttention } from "../teamtasks/planeBotAttention.js";
 import { useLeadWorkStatus } from "../focus/leadAttention.js";
+import { replyNeedsPerson } from "../focus/managedAttention.js";
+import { unseenSessions, useSessionSeen, withGrants } from "../lib/sessionSeen.js";
+import { needsPerson } from "../lib/status.js";
 import type { LeadCanvasOpen } from "./LeadAppointment.js";
 import { leadCanvasView } from "./lead-navigation.js";
 import { onHostEvent, onHostReconnect } from "../host/events.js";
@@ -144,8 +147,14 @@ function BotsWorkbench({ link, state, decisions, botId, online, onPick, onNewCha
     reloadOn: (event) => event.type === "bots.changed" || event.type === "data.purged" || event.type === "task.upserted" || event.type === "session.upserted",
     reloadDelay: 250,
   }, [link, online]);
+  const seen = useSessionSeen();
+  const seenData = useMemo(() => withGrants(seen, tasks, sessions), [seen, tasks, sessions]);
+  const reviewSessionIds = useMemo(
+    () => new Set(unseenSessions(sessions, seenData).filter((session) => !needsPerson(session.status) && replyNeedsPerson(session, tasks, sessions, bots)).map((session) => session.id)),
+    [sessions, seenData, tasks, bots],
+  );
   const ticketsByTask = useMemo(() => botNavTickets(planeJobs), [planeJobs]);
-  const navStatuses = botNavStatuses(tasks, sessions, sidebarData.workers, decisions, leadWork, planeJobs, ticketsByTask);
+  const navStatuses = botNavStatuses(tasks, sessions, sidebarData.workers, decisions, leadWork, planeJobs, ticketsByTask, reviewSessionIds);
   const [requests, setRequests] = useState<BotRequest[]>([]);
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);

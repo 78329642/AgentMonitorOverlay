@@ -1238,3 +1238,17 @@ it("keeps a Bot's items to its own chats and sends the person's answer to the it
   await host.bots.remove(bot.id);
   expect(store.getKv(`bots.items:${bot.id}`)).toBeFalsy();
 });
+
+it("includes open suggestion counts and latest titles in sidebar data", () => {
+  const { host } = start();
+  const bot = host.bots.save({ ...input, name: "巡检助手" });
+  expect(host.bots.sidebar().suggestions?.[bot.id]).toBeUndefined();
+  const first = host.bots.suggestions.add(bot.id, null, { title: "合并重复校验", reason: "三处相同逻辑", action: "抽取公共模块" }, 1_000);
+  const second = host.bots.suggestions.add(bot.id, null, { title: "补齐离线单测", reason: "回归漏测", action: "增加两条断网用例" }, 2_000);
+  expect(host.bots.sidebar().suggestions?.[bot.id]).toEqual({ count: 2, latestTitle: "补齐离线单测" });
+  expect(host.bots.sidebar(bot.id).suggestions?.[bot.id]).toEqual({ count: 2, latestTitle: "补齐离线单测" });
+  host.bots.suggestions.settle(bot.id, second.suggestion.id, "dismiss", 3_000);
+  expect(host.bots.sidebar().suggestions?.[bot.id]).toEqual({ count: 1, latestTitle: "合并重复校验" });
+  host.bots.suggestions.settle(bot.id, first.suggestion.id, "adopt", 4_000);
+  expect(host.bots.sidebar().suggestions?.[bot.id]).toBeUndefined();
+});

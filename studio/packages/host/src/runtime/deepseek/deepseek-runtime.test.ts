@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { removeTempDir, startMockAnthropic, TINY_PNG_BASE64, type ClaudeMockScript, type ClaudeMockServer } from "@amo-studio/testkit";
 import type { ModelProfile, Session } from "@amo-studio/protocol";
 import { Store } from "../../store/store.js";
@@ -35,7 +35,11 @@ function streamOnce(...chunks: string[]) {
   }), { headers: { "content-type": "text/event-stream" } }));
 }
 
-beforeEach(async () => {
+// Rebinding a recently closed mock port can make fetch reuse a stale keep-alive socket on Windows.
+beforeAll(async () => { mock = await startMockAnthropic({ script: (req) => script(req) }); });
+afterAll(async () => { await mock.close(); });
+beforeEach(() => {
+  mock.requests.length = 0;
   root = mkdtempSync(join(tmpdir(), "amo-studio-test-deepseek-"));
   mkdirSync(join(root, "ws"));
   // The `$` menu reads skills from disk: a temp home keeps the person's own skills out of the test.
@@ -47,11 +51,10 @@ beforeEach(async () => {
   workspace = store.addWorkspace({ name: "direct", path: join(root, "ws") });
   task = store.createTask({ title: "API direct", workspaceId: workspace.id });
   script = (req) => ({ kind: "text", text: `reply ${req.lastUserText}`, thinking: "thinking" });
-  mock = await startMockAnthropic({ script: (req) => script(req) });
   deliveryHost = undefined;
   runtime = new DeepSeekRuntime(store, profiles, { credentials: { read: () => "test-key" }, client: (key) => deepSeekClient(key, mock.baseUrl), tools: (sessionId) => deliveryHost ? amoToolsFor(deliveryHost, { sessionId }) : [], skills: { home: join(root, "home"), env: {} } });
 });
-afterEach(async () => { vi.restoreAllMocks(); await runtime.closeAll(); await mock.close(); store.close(); removeTempDir(root); });
+afterEach(async () => { vi.restoreAllMocks(); await runtime.closeAll(); store.close(); removeTempDir(root); });
 
 function testImage() {
   const path = join(workspace.path, "sample.png"), bytes = Buffer.from(TINY_PNG_BASE64, "base64");
@@ -362,4 +365,22 @@ it("tells the model which SKILL.md a $mention points at", async () => {
   const path = (await runtime.listCommands(s.id)).commands.find((c) => c.name === "impeccable")!.skillPath!;
   expect(system).toContain(`- $impeccable → ${path}`);
   expect(store.listItems(s.id).find((i) => i.type === "user")).toMatchObject({ text: "用 $impeccable 把这一页重做" });
+});
+
+it("pulls remote DeepSeek models on refresh, persists them, and accepts them when starting sessions", async () => {
+  const listModels = vi.fn(async () => ["deepseek-flash", "deepseek-v5-preview"]);
+  runtime = new DeepSeekRuntime(store, profiles, {
+    credentials: { read: () => "test-key" },
+    client: (key) => deepSeekClient(key, mock.baseUrl),
+    listModels,
+    skills: { home: join(root, "home"), env: {} },
+  });
+  expect((await runtime.choices(profiles[0]!.id)).models.map((m) => m.id)).toEqual(["deepseek-flash", "deepseek-v4-pro"]);
+  const refreshed = await runtime.choices(profiles[0]!.id, true);
+  expect(listModels).toHaveBeenCalledWith("test-key");
+  expect(refreshed.models.map((m) => m.id)).toEqual(["deepseek-flash", "deepseek-v5-preview"]);
+  expect(refreshed.models[0]).toMatchObject({ id: "deepseek-flash", label: "DeepSeek Flash", isDefault: true });
+  // Persisted across reads without calling remote again.
+  expect((await runtime.choices(profiles[0]!.id)).models.map((m) => m.id)).toEqual(["deepseek-flash", "deepseek-v5-preview"]);
+  expect(listModels).toHaveBeenCalledTimes(1);
 });

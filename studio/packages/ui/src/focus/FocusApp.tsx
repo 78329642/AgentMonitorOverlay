@@ -166,7 +166,7 @@ export function FocusApp() {
   useEffect(() => void (liveSessionsId !== null && subsOpen.keepOnly(new Set(liveSessionsId.split("|")))), [liveSessionsId]);
   const subs = live ? subsByParent(live.sessions) : new Map<string, Session[]>();
   const unseen = live ? unseenSessions(live.sessions, seenData).filter((s) => !planeWorkers.has(s.taskId ?? "")) : [];
-  const finished = live ? unseen.filter((s) => !waiting.includes(s) && replyNeedsPerson(s, live.tasks, live.sessions)) : [];
+  const finished = live ? unseen.filter((s) => !waiting.includes(s) && replyNeedsPerson(s, live.tasks, live.sessions, botsEnabled ? bots : undefined)) : [];
   // Seen means reviewed (我知道了, 在工作台打开, or looked at in the workbench) and it leaves at once, open or not
   // (2026-10-26: an entry kept while open looked unreviewed for half an hour after 在工作台打开, then vanished when its
   // title folded it). Opening it here no longer counts as seeing it.
@@ -492,11 +492,13 @@ export function FocusApp() {
   const regularAttention: ReactNode[] = [];
   for (const s of shown) {
     const task = taskOf(s);
+    const chat = botChat(s);
     const row = <FocusEntry
       key={s.id}
       link={link}
       session={s}
-      title={title(s)}
+      title={chat?.title ?? title(s)}
+      avatar={chat?.avatar}
       leadRole={task?.lead ? leadRole(task) : undefined}
       open={s.id === openId}
       plainQuestion={plain.has(s.id)}

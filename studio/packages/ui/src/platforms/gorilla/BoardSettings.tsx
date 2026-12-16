@@ -63,10 +63,11 @@ function IconTip() {
   );
 }
 
-export function BoardSettings({ link, enabled, pendingCard, onConnected, onStatus }: {
+export function BoardSettings({ link, enabled, pendingCard, session: controlledSession, onConnected, onStatus }: {
   link: HostLink;
   enabled: boolean | undefined;
   pendingCard?: GorillaCardSelection;
+  session?: "ready" | "login" | "unavailable";
   onConnected?(status: GorillaRobotStatus): void;
   onStatus(status: GorillaRobotStatus): void;
 }) {
@@ -81,7 +82,8 @@ export function BoardSettings({ link, enabled, pendingCard, onConnected, onStatu
   const [toggleBusy, setToggleBusy] = useState(false);
   const [toggleError, setToggleError] = useState("");
   const [shownEnabled, setShownEnabled] = useState(enabled);
-  const [session, setSession] = useState<"ready" | "login" | "unavailable">();
+  const [localSession, setLocalSession] = useState<"ready" | "login" | "unavailable">();
+  const session = controlledSession ?? localSession;
   const pending = useRef(false);
   useEffect(() => setShownEnabled(enabled), [enabled]);
 
@@ -96,14 +98,15 @@ export function BoardSettings({ link, enabled, pendingCard, onConnected, onStatu
   }, [link, onStatus]);
 
   useEffect(() => {
+    if (controlledSession !== undefined) return;
     const api = window.amo?.teamGorilla;
     if (!api) return;
     let live = true;
-    const refresh = () => void api.checkSession().then((value) => { if (live) setSession(value); }, () => { if (live) setSession("unavailable"); });
+    const refresh = () => void api.checkSession().then((value) => { if (live) setLocalSession(value); }, () => { if (live) setLocalSession("unavailable"); });
     refresh();
     const off = api.onSignInClosed(refresh);
     return () => { live = false; off(); };
-  }, []);
+  }, [controlledSession]);
 
   async function toggle(next: boolean) {
     setShownEnabled(next);
@@ -290,7 +293,9 @@ export function BoardSettings({ link, enabled, pendingCard, onConnected, onStatu
 
         {window.amo?.teamGorilla && <SettingCard title="看板网页登录">
           <SettingField label={session === "ready" ? "已登录" : session === "login" ? "未登录" : session === "unavailable" ? "暂时无法检查登录" : "检查登录中…"} hint="打开原单、指派和编辑看板时使用你的猩球账号。">
-            {session !== undefined && session !== "ready" && <button type="button" className="btn-ghost small" onClick={() => { void window.amo?.teamGorilla?.signIn().catch((cause) => setError(teamBoardMessage(cause))); }}>登录猩球办公</button>}
+            {session === "ready"
+              ? <span className="gorilla-status-pill" data-state="connected">登录态有效</span>
+              : session !== undefined && <button type="button" className="btn-ghost small" onClick={() => { void window.amo?.teamGorilla?.signIn().catch((cause) => setError(teamBoardMessage(cause))); }}>登录猩球办公</button>}
           </SettingField>
         </SettingCard>}
 

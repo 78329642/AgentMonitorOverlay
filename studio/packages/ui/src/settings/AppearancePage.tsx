@@ -384,6 +384,9 @@ function BotsTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
       <Row title="头像框风格" hint="给机器人头像加上常驻底座框（折叠态与展开态同步），有状态时边框自然着色。">
         <Seg label="头像框风格" value={bs.frame} options={[["circle", "精致圆框"], ["squircle", "圆角方框"], ["double", "双层底座"], ["none", "无框"]]} onChange={(v) => patch({ frame: v })} />
       </Row>
+      <Row title="收起态名称提示" hint="左栏收起后识别同名或同头像机器人：悬停浮层抽屉（整列展开）或 Dock 药丸（悬停伸出，按住 Alt 全员亮牌）。">
+        <Seg label="收起态名称提示" value={bs.railName} options={[["dock", "Dock 药丸 + Alt"], ["drawer", "悬停浮层抽屉"], ["none", "原生气泡"]]} onChange={(v) => patch({ railName: v })} />
+      </Row>
       <Row title="折叠态指示形态">
         <div className="skin-bot-styles" role="radiogroup" aria-label="折叠态指示形态">
           {BOT_STATUS_STYLES.map((s) => (

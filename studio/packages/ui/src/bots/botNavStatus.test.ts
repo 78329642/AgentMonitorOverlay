@@ -98,3 +98,26 @@ it("aggregates multiple concurrent chat and ticket states per Bot and caps ring 
   expect(capped.segments).toHaveLength(6);
   expect(new Set(capped.segments)).toEqual(new Set(["help", "review", "working", "queued"]));
 });
+
+it("marks unseen finished non-home Bot chats as review and failed ones as help", () => {
+  const now = "2026-12-16T00:00:00.000Z";
+  const tasks: Task[] = [
+    { id: "home", title: "Bot", description: "", workspaceId: "ws", topicId: null, column: "doing", createdAt: now, updatedAt: now, archivedAt: null, botId: "b-1" },
+  ];
+  const sessions: Session[] = [
+    { id: "s-home", taskId: "home", topicId: null, parentId: null, kind: "main", runtime: "codex", profileId: "p", workspaceId: "ws", title: "主聊天", status: "idle", writer: "workbench", runtimeRef: "r1", options: {}, createdAt: now, updatedAt: now, archivedAt: null },
+    { id: "s-extra", taskId: "home", topicId: null, parentId: null, kind: "main", runtime: "codex", profileId: "p", workspaceId: "ws", title: "额外聊天", status: "completed", writer: "workbench", runtimeRef: "r2", options: {}, createdAt: now, updatedAt: now, archivedAt: null },
+    { id: "s-err", taskId: "home", topicId: null, parentId: null, kind: "main", runtime: "codex", profileId: "p", workspaceId: "ws", title: "出错聊天", status: "error", writer: "workbench", runtimeRef: "r3", options: {}, createdAt: now, updatedAt: now, archivedAt: null },
+  ];
+  const leadWork = { reviews: [], unfinished: new Set<string>() };
+  const reviewOnly = botNavStatusDetails(tasks, sessions, [], [], leadWork, [], new Map(), 6, new Set(["s-extra"])).get("b-1")!;
+  expect(reviewOnly.primary).toBe("review");
+  expect(reviewOnly.entries).toEqual([{ status: "review", count: 1 }]);
+  expect(reviewOnly.segments).toEqual(["review"]);
+
+  const mixed = botNavStatusDetails(tasks, sessions, [], [], leadWork, [], new Map(), 6, new Set(["s-extra", "s-err"])).get("b-1")!;
+  expect(mixed.primary).toBe("help");
+  expect(mixed.entries).toEqual([{ status: "help", count: 1 }, { status: "review", count: 1 }]);
+
+  expect(botNavStatusDetails(tasks, sessions, [], [], leadWork, [], new Map(), 6, new Set()).get("b-1")).toBeUndefined();
+});

@@ -261,8 +261,25 @@ export class ChannelRegistry {
       if (x.visionFallback?.profileId === id && c.baseUrl !== before.baseUrl) delete x.visionFallback;
       return x;
     }));
+    if (usesClaudeCode(c.kind) && (c.baseUrl !== before.baseUrl || this.keyOf(c) !== keyBefore)) this.options.kv.setKv(`claude:remote-models:${id}`, "");
     const routingChanged = c.baseUrl !== before.baseUrl || c.model !== before.model || String(c.models ?? []) !== String(before.models ?? []) || c.label !== before.label || c.keyFrom !== before.keyFrom || this.keyOf(c) !== keyBefore;
     return { channel: this.view(c), routingChanged };
+  }
+
+  /** Keep the request's configuration private and preserve edits made while the site was responding. */
+  beginModelSync(id: string): (models: string[]) => ModelChannel {
+    const before = this.require(id);
+    if (before.kind !== "dsh") throw new ChannelError("bad_request", "只有 DSH 渠道支持同步渠道模型列表");
+    const key = this.keyOf(before);
+    return (models) => {
+      const current = this.require(id);
+      if (current.baseUrl !== before.baseUrl || this.keyOf(current) !== key || JSON.stringify(current.models) !== JSON.stringify(before.models)) {
+        throw new ChannelError("bad_request", "渠道配置已更改，请重新拉取模型");
+      }
+      const c = { ...current, models: modelList(models.slice(0, CHANNEL_MODELS_MAX)) };
+      this.save(this.stored().map((x) => (x.id === id ? c : x)));
+      return this.view(c);
+    };
   }
 
   /** Removes the channel and its own saved keys; the caller checks no session uses it. */
@@ -273,6 +290,7 @@ export class ChannelRegistry {
       store.remove(keyId(c.id));
       store.remove(accessId(c.id));
     }
+    if (usesClaudeCode(c.kind)) this.options.kv.setKv(`claude:remote-models:${id}`, "");
     const remaining = this.stored().filter((x) => x.id !== id);
     for (const x of remaining) if (x.visionFallback?.profileId === id) delete x.visionFallback;
     this.save(remaining);

@@ -54,6 +54,7 @@ export function FocusEntry({
   link,
   session,
   title,
+  avatar,
   leadRole,
   plainQuestion,
   open,
@@ -67,6 +68,7 @@ export function FocusEntry({
   link: HostLink;
   session: Session;
   title: string;
+  avatar?: ReactNode;
   leadRole?: string | undefined;
   plainQuestion?: boolean;
   open: boolean;
@@ -103,6 +105,7 @@ export function FocusEntry({
           ) : (
             <>
               <StatusWord tone={word.tone} word={word.word} />
+              {avatar}
               <span className="focus-row-text">
                 <span className="focus-row-head">
                   <span className="focus-title">{title}</span>
@@ -116,7 +119,7 @@ export function FocusEntry({
                       {cut} 个子会话被中断
                     </b>
                   )}
-                  {session.title ? ` · ${session.title}` : ""}
+                  {!avatar && session.title ? ` · ${session.title}` : ""}
                 </span>
               </span>
             </>

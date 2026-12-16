@@ -5,8 +5,8 @@ import { IconPeople } from "../chat/icons.js";
 export const TranscriptBots = createContext<readonly StudioBot[]>([]);
 
 // Orca 的形象自带 128×128 天蓝底（SVG 里的 --avatar-bg 默认 #b3dbf4），按文件 URL 引用，不内联进脚本。
-const MASCOTS = import.meta.glob<string>("./mascots/*.svg", { eager: true, query: "?url", import: "default" });
-export const botMascotUrl = (id: BotMascotId): string => MASCOTS[`./mascots/${id}.svg`]!;
+const MASCOTS = import.meta.glob<string>(["./mascots/*.svg", "./mascots/*.webp"], { eager: true, query: "?url&no-inline", import: "default" });
+export const botMascotUrl = (id: BotMascotId): string => MASCOTS[`./mascots/${id}.svg`] ?? MASCOTS[`./mascots/${id}.webp`]!;
 
 /** 头像要显示的图片地址；null 表示显示默认线条脸（包括较新版本才有的形象编号）。 */
 export function botAvatarSrc(avatar: string | null | undefined): string | null {

@@ -255,7 +255,13 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     const workers = this.store.db.prepare(`SELECT r.bot_id AS botId, w.task_id AS taskId
       FROM studio_bot_workers w JOIN studio_bot_requests r ON r.id = w.request_id`).all() as BotSidebarData["workers"];
     const previews = Object.fromEntries(latest.flatMap(({ id, preview }) => preview ? [[id, preview.replace(/\s+/gu, " ").trim()]] : []));
-    if (!botId) return { previews, workers };
+    const botIds = this.store.db.prepare(`SELECT id FROM studio_bots WHERE ${activeBot}`).all() as { id: Id }[];
+    const suggestions: NonNullable<BotSidebarData["suggestions"]> = {};
+    for (const { id } of botIds) {
+      const open = this.suggestions.list(id);
+      if (open.length) suggestions[id] = { count: open.length, latestTitle: open[0]!.title };
+    }
+    if (!botId) return { previews, workers, suggestions };
     const taskId = this.botRow(botId)?.task_id;
     const chats = !taskId ? [] : this.store.db.prepare(`SELECT s.id, (
       SELECT substr(CASE WHEN i.type = 'agent' THEN json_extract(i.body, '$.markdown') ELSE json_extract(i.body, '$.text') END, 1, 180)
@@ -265,7 +271,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     ) AS preview FROM sessions s
       WHERE s.task_id = ? AND s.kind = 'main' AND s.parent_id IS NULL ORDER BY s.updated_at DESC LIMIT 100`).all(taskId) as { id: Id; preview: string | null }[];
     const chatPreviews = Object.fromEntries(chats.flatMap(({ id, preview }) => preview ? [[id, preview.replace(/\s+/gu, " ").trim()]] : []));
-    return { previews, workers, chatPreviews };
+    return { previews, workers, chatPreviews, suggestions };
   }
 
   bot(id: Id): StudioBot {

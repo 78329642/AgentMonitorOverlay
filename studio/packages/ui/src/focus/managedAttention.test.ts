@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exampleSessions, exampleTasks, type DecisionRequest, type Session, type Task } from "@amo-studio/protocol";
+import { exampleSessions, exampleTasks, planeTicketChatId, type DecisionRequest, type Session, type StudioBot, type Task } from "@amo-studio/protocol";
 import { decisionNeedsPerson, replyNeedsPerson } from "./managedAttention.js";
 
 const task = (id: string, lead = false, managerTaskId: string | null = null): Task => ({ ...exampleTasks[0]!, id, lead, managerTaskId });
@@ -29,5 +29,25 @@ describe("managed workflow attention", () => {
 
   it("preserves all runtime questions, approvals, review requests, failures and interruptions", () => {
     for (const status of ["awaiting-approval", "awaiting-answer", "awaiting-review", "error", "interrupted"] as const) expect(replyNeedsPerson(session("worker", status), tree, [session("root")])).toBe(true);
+  });
+
+  it("exposes completed non-home Bot chats for review while keeping home, ticket and peer chats quiet", () => {
+    const botTask: Task = { ...task("bot-task"), botId: "b-1" };
+    const bot: StudioBot = {
+      id: "b-1", name: "小鲸鱼", purpose: "协助", memory: "", profileId: "p", workspaceId: null, enabled: true, taskId: botTask.id, homeSessionId: "s-home",
+    };
+    const home: Session = { ...session(botTask.id, "idle"), id: "s-home" };
+    const nonHome: Session = { ...session(botTask.id, "completed"), id: "s-extra" };
+    const ticket: Session = { ...session(botTask.id, "idle"), id: planeTicketChatId("job-1") };
+    const peer: Session = { ...nonHome, id: "s-peer", botConversation: true };
+    const all = [home, nonHome, ticket, peer];
+
+    expect(replyNeedsPerson(nonHome, [botTask], all, [bot])).toBe(true);
+    expect(replyNeedsPerson(home, [botTask], all, [bot])).toBe(false);
+    expect(replyNeedsPerson(ticket, [botTask], all, [bot])).toBe(false);
+    expect(replyNeedsPerson(peer, [botTask], all, [bot])).toBe(false);
+    // Conservative while bots have not loaded yet so home chat does not flash as reviewable.
+    expect(replyNeedsPerson(home, [botTask], all)).toBe(false);
+    expect(replyNeedsPerson(nonHome, [botTask], all)).toBe(false);
   });
 });

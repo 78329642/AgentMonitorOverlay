@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { HostLink } from "../host/client.js";
-import { loadChoices, reloadProfileChoices } from "./choices.js";
+import { loadChoices, refreshProfileChoices, reloadProfileChoices } from "./choices.js";
 
 const call = vi.hoisted(() => vi.fn());
 vi.mock("../host/client.js", () => ({ call }));
@@ -42,4 +42,24 @@ it("ignores a late retry after a channel refresh", async () => {
   finish();
   await vi.advanceTimersByTimeAsync(0);
   expect(await loadChoices(link, "changed")).toEqual(ready);
+});
+
+it("refreshes remote choices in place without clearing existing cache on failure", async () => {
+  const dispatchEvent = vi.fn(), setItem = vi.fn();
+  vi.stubGlobal("window", { dispatchEvent });
+  vi.stubGlobal("localStorage", { setItem });
+  const initial = { profileId: "p1", models: [{ id: "m-1", label: "M1", efforts: [] }], permissions: [], defaultPermission: "", source: "cli" as const };
+  const updated = { ...initial, models: [...initial.models, { id: "m-2", label: "M2", efforts: [] }] };
+  call.mockResolvedValueOnce(initial).mockRejectedValueOnce(new Error("timeout")).mockResolvedValueOnce(updated);
+
+  expect(await loadChoices(link, "p1")).toEqual(initial);
+  await expect(refreshProfileChoices(link, "p1")).rejects.toThrow("timeout");
+  // Existing cache remains intact when refresh fails.
+  expect(await loadChoices(link, "p1")).toEqual(initial);
+
+  expect(await refreshProfileChoices(link, "p1")).toEqual(updated);
+  expect(call).toHaveBeenLastCalledWith(link, "GET /api/profiles/:id/choices", { id: "p1" }, undefined, { refresh: "1" });
+  expect(await loadChoices(link, "p1")).toEqual(updated);
+  expect(setItem).toHaveBeenLastCalledWith("amo.choices.p1", JSON.stringify(updated));
+  expect(dispatchEvent).toHaveBeenCalledOnce();
 });

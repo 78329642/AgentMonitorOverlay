@@ -218,6 +218,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
       catch { return false; }
     };
     this.sessions.inbox.validateProducerMessage = (item) => {
+      this.gorilla.groupSessions.validate(item);
       this.bots.validatePeerMessage(item);
       this.orchestration.validateMessage(item);
       this.teamTasks.planeBots.validateContinuation(item);

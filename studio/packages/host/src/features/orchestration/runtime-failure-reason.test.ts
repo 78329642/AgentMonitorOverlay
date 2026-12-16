@@ -114,12 +114,15 @@ it("sends the full managed lead card in Claude model input at launch, resume, fo
   const session = leadSession(lead);
   const stamp = (id: string) => host.service.store.getKv(`role-stamp:${id}`)?.value;
   const idle = (id: string) => vi.waitFor(() => expect(host.service.store.getSession(id)?.status).toBe("idle"), { timeout: 45_000 });
-  const requestHasCard = (id: string, from: number) => {
+  // A worker's reply can wake its lead between two requests. Check the actual user turn, even when its card is missing.
+  const requestHasCard = (id: string, text: string) => {
     const card = roleCard(host.service, id);
-    const system = receipts[from]?.options.systemPrompt;
-    expect(receipts[from]?.context).toContain(card);
-    expect(receipts[from]?.context).toContain("【AMO 当前角色卡】");
+    const receipt = receipts.find((item) => item.text === text);
+    const system = receipt?.options.systemPrompt;
+    expect(receipt?.context).toContain(card);
+    expect(receipt?.context).toContain("【AMO 当前角色卡】");
     expect(system).toMatchObject({ type: "preset", preset: "claude_code", append: expect.stringContaining("PROJECT-LOCAL-CONSTRAINT") });
+    return receipt!;
   };
   expect(stamp(session.id)).toBeUndefined();
   const receipts: Array<{ text: string; options: sdk.Options; context: string; beforeResponse?: string }> = [];
@@ -130,10 +133,10 @@ it("sends the full managed lead card in Claude model input at launch, resume, fo
   await host.service.runtime.sendMessage(session.id, "long card opening");
   await idle(session.id);
   expect(roleCard(host.service, session.id).length).toBeGreaterThan(2500);
-  requestHasCard(session.id, 0);
-  expect(receipts[0]?.beforeResponse).toBeUndefined();
+  const opening = requestHasCard(session.id, "long card opening");
+  expect(opening.beforeResponse).toBeUndefined();
   expect(JSON.parse(stamp(session.id)!)).toMatchObject({ role: "lead", description: store.getTask(lead.id)?.description });
-  expect(receipts[0]?.options).toMatchObject({ permissionMode: "plan", allowDangerouslySkipPermissions: false, allowedTools: expect.arrayContaining(["mcp__amo__amo_whoami"]) });
+  expect(opening.options).toMatchObject({ permissionMode: "plan", allowDangerouslySkipPermissions: false, allowedTools: expect.arrayContaining(["mcp__amo__amo_whoami"]) });
   expect(vi.mocked(sdk.createSdkMcpServer).mock.calls[0]?.[0]).toMatchObject({ alwaysLoad: true });
 
   const description = "恢复时读取这一版管理约束";
@@ -141,11 +144,10 @@ it("sends the full managed lead card in Claude model input at launch, resume, fo
   await host.shutdown();
   host = await boot();
   vi.mocked(transcripts.hasTranscript).mockReturnValue(true);
-  let from = receipts.length;
   await host.service.runtime.sendMessage(session.id, "long card resume");
   await idle(session.id);
-  requestHasCard(session.id, from);
-  expect(receipts[from]?.options.resume).toBe(session.runtimeRef);
+  const resume = requestHasCard(session.id, "long card resume");
+  expect(resume.options.resume).toBe(session.runtimeRef);
   expect(JSON.parse(stamp(session.id)!)).toMatchObject({ role: "lead", description });
 
   const worker = host.service.store.createTask({ title: "受管执行", description, workspaceId: workspace.id, topicId: lead.topicId, managerTaskId: lead.id });
@@ -159,21 +161,18 @@ it("sends the full managed lead card in Claude model input at launch, resume, fo
   vi.mocked(sdk.forkSession).mockResolvedValue({ sessionId: randomUUID() });
   const branch = await host.service.runtime.fork(workerSession.id);
   expect(stamp(branch.id)).toBeUndefined();
-  from = receipts.length;
   await host.service.runtime.sendMessage(branch.id, "long card fork");
   await idle(branch.id);
-  requestHasCard(branch.id, from);
+  requestHasCard(branch.id, "long card fork");
   expect(JSON.parse(stamp(branch.id)!)).toMatchObject({ role: "fork", description });
 
-  from = receipts.length;
   await host.service.runtime.runCommand!(branch.id, "compact", "");
   await idle(branch.id);
-  expect(receipts[from]).toMatchObject({ text: "/compact", context: "" });
+  expect(receipts).toContainEqual(expect.objectContaining({ text: "/compact", context: "" }));
   expect(host.service.store.listItems(branch.id)).toContainEqual(expect.objectContaining({ type: "compaction", state: "completed", trigger: "manual" }));
-  from = receipts.length;
   await host.service.runtime.sendMessage(branch.id, "after compaction");
   await idle(branch.id);
-  requestHasCard(branch.id, from);
+  requestHasCard(branch.id, "after compaction");
 }, 120_000);
 
 it("acknowledges Claude composer and inbox cards only after a main-model response", async () => {

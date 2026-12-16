@@ -1,0 +1,1124 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AMO Studio · 建议提示融入「Dock 药丸」与「悬停浮层抽屉」原型</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+
+    :root {
+      color-scheme: dark light;
+      --font-ui: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+
+      --page-bg: #080a0f;
+      --card-bg: #0f1219;
+      --bg-nav: #13161f;
+      --panel-raised: #1a1f2c;
+      --chip: rgba(255, 255, 255, 0.06);
+      --selected: rgba(108, 140, 255, 0.15);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --divider: rgba(255, 255, 255, 0.06);
+      --text: #eef1f7;
+      --text-dim: #929cb0;
+      --text-faint: #626b7e;
+      --primary: #6c8cff;
+
+      /* 现有 AMO 状态色 */
+      --st-help: #f59e0b;
+      --st-help-bg: rgba(245, 158, 11, 0.15);
+      --st-working: #34d399;
+      --st-unread: #ff3b30;
+
+      /* 建议微标色系 */
+      --sug: #e8cc84;
+      --sug-bright: #f7e4b4;
+      --sug-soft: rgba(232, 204, 132, 0.12);
+      --sug-border: rgba(232, 204, 132, 0.34);
+      --sug-glow: rgba(232, 204, 132, 0.45);
+    }
+
+    html[data-accent="aurora"] {
+      --sug: #b299ff;
+      --sug-bright: #d4c4ff;
+      --sug-soft: rgba(167, 139, 250, 0.14);
+      --sug-border: rgba(167, 139, 250, 0.38);
+      --sug-glow: rgba(167, 139, 250, 0.48);
+    }
+
+    html[data-theme="light"] {
+      --page-bg: #eff2f7;
+      --card-bg: #ffffff;
+      --bg-nav: #f6f7fb;
+      --panel-raised: #ffffff;
+      --chip: rgba(15, 23, 42, 0.055);
+      --selected: rgba(59, 91, 219, 0.1);
+      --border: rgba(15, 23, 42, 0.085);
+      --border-strong: rgba(15, 23, 42, 0.17);
+      --divider: rgba(15, 23, 42, 0.065);
+      --text: #0f172a;
+      --text-dim: #475569;
+      --text-faint: #64748b;
+      --primary: #3b5bdb;
+
+      --st-help: #d97706;
+      --st-help-bg: rgba(217, 119, 6, 0.12);
+      --st-working: #059669;
+      --st-unread: #e11d48;
+
+      --sug: #b0791c;
+      --sug-bright: #926010;
+      --sug-soft: rgba(176, 121, 28, 0.1);
+      --sug-border: rgba(176, 121, 28, 0.32);
+      --sug-glow: rgba(176, 121, 28, 0.2);
+    }
+    html[data-theme="light"][data-accent="aurora"] {
+      --sug: #6d28d9;
+      --sug-bright: #5b21b6;
+      --sug-soft: rgba(109, 40, 217, 0.09);
+      --sug-border: rgba(109, 40, 217, 0.28);
+      --sug-glow: rgba(109, 40, 217, 0.2);
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-ui);
+      background: var(--page-bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 180ms ease, color 180ms ease;
+    }
+
+    /* 吸顶控制台 */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 16px;
+      padding: 12px 24px;
+      background: color-mix(in srgb, var(--card-bg) 88%, transparent);
+      backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar h1 {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+    }
+    .topbar .sub {
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      align-items: center;
+    }
+    .seg {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 9px;
+      background: color-mix(in srgb, var(--text) 5.5%, transparent);
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+    .seg button {
+      border: 0;
+      background: transparent;
+      color: var(--text-dim);
+      font: 500 11.5px/1 var(--font-ui);
+      padding: 6px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .seg button:hover { color: var(--text); }
+    .seg button[aria-pressed="true"] {
+      background: var(--card-bg);
+      color: var(--text);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+    }
+
+    /* 主布局：三块交互演示区 */
+    .wrap {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 24px 24px 72px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 1120px) {
+      .wrap { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .panel-tag {
+      display: inline-block;
+      font: 650 10.5px/1 var(--font-mono);
+      padding: 4px 7px;
+      border-radius: 6px;
+      background: var(--chip);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      margin-bottom: 6px;
+    }
+    .panel h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 650;
+    }
+    .panel-desc {
+      margin: 5px 0 0;
+      font-size: 12px;
+      color: var(--text-dim);
+      line-height: 1.55;
+    }
+
+    .action-toggle {
+      flex: none;
+      border: 1px solid var(--border-strong);
+      background: var(--panel-raised);
+      color: var(--text-dim);
+      font: 550 11.5px/1 var(--font-ui);
+      padding: 7px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+    .action-toggle:hover { color: var(--text); background: var(--chip); }
+    .action-toggle[aria-pressed="true"] {
+      color: var(--sug);
+      border-color: var(--sug-border);
+      background: var(--sug-soft);
+    }
+
+    /* 模拟工作台窗口框架 */
+    .mock-window {
+      position: relative;
+      height: 360px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: color-mix(in srgb, var(--page-bg) 70%, var(--card-bg));
+      display: flex;
+      overflow: hidden;
+    }
+    .mock-main {
+      flex: 1;
+      min-width: 0;
+      padding: 18px 18px 18px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: radial-gradient(circle at 80% 15%, color-mix(in srgb, var(--primary) 6%, transparent), transparent 60%);
+    }
+    .mock-hint {
+      font-size: 11.5px;
+      color: var(--text-faint);
+      line-height: 1.6;
+      max-width: 220px;
+    }
+    .mock-hint strong { color: var(--text-dim); font-weight: 600; }
+    .mock-skeleton {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      opacity: 0.25;
+    }
+    .mock-skeleton i {
+      display: block;
+      height: 8px;
+      border-radius: 4px;
+      background: var(--text-dim);
+    }
+
+    /* ================================================================
+       真实收起态 Rail（48px，来自 nav.css）
+       ================================================================ */
+    .rail-col {
+      position: relative;
+      width: 48px;
+      flex: none;
+      background: var(--bg-nav);
+      border-right: 1px solid var(--border);
+      padding: 10px 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      z-index: 2;
+    }
+    .rail-sep {
+      width: 22px;
+      height: 1px;
+      background: var(--border);
+      margin: 2px 0;
+    }
+    .rail-nav-icon {
+      width: 30px;
+      height: 28px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      color: var(--text-faint);
+    }
+    .rail-nav-icon svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.6; }
+
+    .rail-bots {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+    .rail-btn {
+      position: relative;
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+    .rail-btn:hover, .rail-btn.is-hover { background: var(--chip); }
+    .rail-btn[aria-current="true"] {
+      background: var(--selected);
+      border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+    }
+
+    /* 头像框与真实尺寸 */
+    .av-frame {
+      position: relative;
+      z-index: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px;
+      border-radius: 50%;
+      background: var(--panel-raised);
+      border: 1px solid color-mix(in srgb, var(--border-strong) 88%, transparent);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.28);
+    }
+    .av-frame[data-frame="squircle"] { border-radius: 8px; }
+    .av-frame[data-frame="squircle"] .av-img { border-radius: 6px; }
+    .av-frame.is-exp { border-radius: 8px; }
+    .av-frame.is-exp .av-img { border-radius: 6px; }
+    .av-frame.is-exp[data-frame="circle"] { border-radius: 50%; }
+    .av-frame.is-exp[data-frame="circle"] .av-img { border-radius: 50%; }
+    .av-img {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: block;
+      object-fit: cover;
+      background: #b3dbf4;
+    }
+    .av-frame.is-exp .av-img { width: 26px; height: 26px; }
+
+    /* 现有状态指示 */
+    .st-unread {
+      position: absolute; top: 2px; right: 2px; width: 8.5px; height: 8.5px;
+      border-radius: 50%; background: var(--st-unread); box-shadow: 0 0 0 2px var(--bg-nav);
+      z-index: 4; pointer-events: none;
+    }
+    .st-dot {
+      position: absolute; right: 3px; bottom: 3px; width: 7.5px; height: 7.5px;
+      border-radius: 50%; box-shadow: 0 0 0 2px var(--bg-nav); z-index: 4; pointer-events: none;
+    }
+    .st-ring {
+      position: absolute; width: 30px; height: 30px; border-radius: 50%; pointer-events: none;
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.2px), #000 calc(100% - 1.9px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 2.2px), #000 calc(100% - 1.9px));
+    }
+    .st-split-h {
+      position: absolute; top: 1px; right: 1px; min-width: 13px; height: 13px; padding: 0 3px;
+      border-radius: 99px; background: var(--st-help); color: #09090b;
+      font: 800 8.5px/13px var(--font-mono); text-align: center; box-shadow: 0 0 0 1.5px var(--bg-nav);
+      z-index: 4; pointer-events: none;
+    }
+    .st-split-a {
+      position: absolute; bottom: 1px; right: 1px; width: 9.5px; height: 9.5px;
+      border-radius: 50%; border: 1.7px solid var(--st-working); border-top-color: transparent;
+      box-shadow: 0 0 0 1.5px var(--bg-nav); z-index: 4; pointer-events: none;
+    }
+
+    /* ================================================================
+       方案 E 左下微标（可实时切换 E1/E2/E4/E5）
+       ================================================================ */
+    .e1-ring {
+      position: absolute; left: 2px; bottom: 2px; width: 7.5px; height: 7.5px;
+      border-radius: 50%; background: var(--bg-nav); border: 1.6px solid var(--sug);
+      box-shadow: 0 0 0 1.6px var(--bg-nav), 0 0 6px var(--sug-glow); z-index: 5; pointer-events: none;
+    }
+    .e1-ring.is-exp { left: -2px; bottom: -2px; width: 8px; height: 8px; }
+
+    .e2-ring {
+      position: absolute; left: 1.5px; bottom: 1.5px; width: 8.5px; height: 8.5px;
+      border-radius: 50%; background: var(--bg-nav); border: 1.25px solid var(--sug);
+      box-shadow: 0 0 0 1.6px var(--bg-nav), 0 0 6px var(--sug-glow);
+      display: inline-flex; align-items: center; justify-content: center; z-index: 5; pointer-events: none;
+    }
+    .e2-ring::after { content: ""; width: 2.6px; height: 2.6px; border-radius: 50%; background: var(--sug-bright); }
+    .e2-ring.is-exp { left: -2.5px; bottom: -2.5px; width: 9px; height: 9px; }
+
+    .e4-star {
+      position: absolute; left: 1px; bottom: 1px; width: 10px; height: 10px;
+      color: var(--sug-bright);
+      filter: drop-shadow(0 0 1.4px var(--bg-nav)) drop-shadow(0 0 1px var(--bg-nav)) drop-shadow(0 0 4px var(--sug-glow));
+      z-index: 5; pointer-events: none;
+    }
+    .e4-star.is-exp { left: -3px; bottom: -3px; width: 11px; height: 11px; }
+    .e4-star svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+
+    .e5-arc { position: absolute; inset: 1px; pointer-events: none; z-index: 5; }
+    .e5-arc.is-exp { inset: -3px; }
+    .e5-arc svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+    /* ================================================================
+       模式 1：现有 Dock 药丸（nav-rail-dock-pill）融入建议提示
+       ================================================================ */
+    @keyframes dock-in {
+      from { opacity: 0; transform: translateY(-50%) translateX(-6px); }
+      to { opacity: 1; transform: translateY(-50%) translateX(0); }
+    }
+    .dock-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .dock-pill {
+      position: absolute;
+      left: 52px;
+      transform: translateY(-50%);
+      background: color-mix(in srgb, var(--panel-raised) 96%, var(--bg-nav));
+      border: 1px solid var(--border-strong);
+      border-left: 0;
+      box-shadow: 6px 6px 22px rgba(0, 0, 0, 0.36);
+      color: var(--text);
+      animation: dock-in 130ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+    }
+    /* 单行态（Alt 全员亮牌 或 无建议的 Bot） */
+    .dock-pill.is-single {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 26px;
+      padding: 0 10px 0 9px;
+      border-radius: 0 99px 99px 0;
+      white-space: nowrap;
+    }
+    /* 双层态（单个悬停且有建议：自然展开第二行建议预览，不另起浮层） */
+    .dock-pill.is-rich {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 208px;
+      max-width: 248px;
+      padding: 7px 11px 8px 10px;
+      border-radius: 0 11px 11px 0;
+      border-color: color-mix(in srgb, var(--sug) 35%, var(--border-strong));
+    }
+    .dock-row-top {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .dock-state { font-size: 10.5px; font-weight: 600; opacity: 0.92; }
+    .dock-sug-count {
+      display: inline-flex;
+      align-items: center;
+      gap: 2.5px;
+      font: 600 10.5px/1 var(--font-mono);
+      color: var(--sug);
+      margin-left: auto;
+    }
+    .dock-sug-count svg { width: 9px; height: 9px; fill: currentColor; }
+    .dock-sug-preview {
+      padding-top: 5px;
+      border-top: 1px solid var(--divider);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .dock-sug-title {
+      font-size: 11.5px;
+      font-weight: 550;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .dock-sug-more {
+      font-size: 10.5px;
+      color: var(--text-faint);
+    }
+
+    /* ================================================================
+       模式 2：现有悬停浮层抽屉（nav-rail-bots-drawer）融入建议提示
+       ================================================================ */
+    @keyframes drawer-in {
+      from { opacity: 0; transform: translateX(-6px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .drawer-overlay {
+      position: absolute;
+      left: 0;
+      top: 44px;
+      bottom: 10px;
+      width: 236px;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      background: color-mix(in srgb, var(--bg-nav) 95%, var(--panel-raised));
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border-strong);
+      border-left: 0;
+      border-radius: 0 12px 12px 0;
+      box-shadow: 10px 6px 30px rgba(0, 0, 0, 0.42);
+      z-index: 25;
+      animation: drawer-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    }
+    .drawer-overlay[hidden] { display: none; }
+    .drawer-row {
+      position: relative;
+      width: 100%;
+      padding: 5px 8px 5px 2px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 140ms ease;
+    }
+    .drawer-row:hover { background: var(--chip); }
+    .drawer-av {
+      position: relative;
+      flex: none;
+      width: 34px;
+      height: 34px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .drawer-copy {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .drawer-top {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      line-height: 1.25;
+    }
+    .drawer-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .drawer-meta {
+      font-size: 10.5px;
+      color: var(--text-dim);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .drawer-sug-line {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10.5px;
+      color: var(--sug);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .drawer-sug-line svg { width: 8.5px; height: 8.5px; fill: currentColor; flex: none; }
+    .drawer-sug-line span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--text-dim);
+    }
+
+    /* ================================================================
+       模式 3：展开态完整侧栏（256px，同步对照）
+       ================================================================ */
+    .exp-col {
+      width: 100%;
+      background: var(--bg-nav);
+      padding: 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .exp-sec-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-dim);
+    }
+    .exp-sec-head .rule { flex: 1; height: 1px; background: var(--divider); }
+    .exp-row {
+      position: relative;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 0 9px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background-color 140ms ease;
+    }
+    .exp-row:hover { background: var(--chip); }
+    .exp-av { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+    .exp-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .exp-top { display: flex; align-items: center; gap: 5px; line-height: 17px; }
+    .exp-name { font-size: 12.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .exp-unread-dot { width: 5.5px; height: 5.5px; border-radius: 50%; background: var(--st-unread); flex: none; }
+    .exp-status { margin-left: auto; font-size: 11px; font-weight: 550; white-space: nowrap; flex: none; }
+    .exp-status.idle { color: var(--text-faint); font-weight: 450; }
+    .exp-status.working { color: var(--st-working); }
+    .exp-status.help { color: var(--st-help); background: var(--st-help-bg); padding: 0 5px; border-radius: 4px; }
+    .exp-sub { font-size: 11px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 5px; }
+    .exp-sub time { margin-left: auto; font-size: 10px; color: var(--text-faint); flex: none; }
+
+    .e-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 2.5px;
+      font: 550 10.5px/1 var(--font-mono);
+      color: var(--sug);
+      flex: none;
+    }
+    .e-meta svg { width: 9px; height: 9px; fill: currentColor; }
+
+    /* 说明脚注 */
+    .foot-points {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .foot-chip {
+      font-size: 11px;
+      color: var(--text-dim);
+      background: var(--chip);
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>建议提示融入皮肤现有两种收起态模式 · 交互原型</h1>
+      <div class="sub">零重复浮层 — 把「左下微标 + 建议预览」自然接进现有的 <strong>Dock 药丸 + Alt</strong> 与 <strong>悬停浮层抽屉</strong>，并与展开态同步</div>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="主题">
+        <button type="button" data-theme-btn="dark" aria-pressed="true">深色</button>
+        <button type="button" data-theme-btn="light" aria-pressed="false">浅色</button>
+      </div>
+      <div class="seg" role="group" aria-label="微标形态">
+        <button type="button" data-mark-btn="e1" aria-pressed="true">E1 空心环</button>
+        <button type="button" data-mark-btn="e2" aria-pressed="false">E2 星瞳环</button>
+        <button type="button" data-mark-btn="e4" aria-pressed="false">E4 微星</button>
+        <button type="button" data-mark-btn="e5" aria-pressed="false">E5 月牙弧</button>
+      </div>
+      <div class="seg" role="group" aria-label="建议色">
+        <button type="button" data-accent-btn="gold" aria-pressed="true">香槟金</button>
+        <button type="button" data-accent-btn="aurora" aria-pressed="false">极光紫</button>
+      </div>
+      <div class="seg" role="group" aria-label="现有状态">
+        <button type="button" data-style-btn="badge" aria-pressed="true">角标+点</button>
+        <button type="button" data-style-btn="ring" aria-pressed="false">分段环</button>
+        <button type="button" data-style-btn="split" aria-pressed="false">双通道</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- 1. Dock 药丸 + Alt 模式 -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <span class="panel-tag">railName: "dock"（默认气泡）</span>
+          <h2>Dock 药丸 + Alt 全员亮牌</h2>
+          <p class="panel-desc">悬停单个有建议的头像时，现有 Dock 药丸顺滑延出第二行展示最新建议标题；按住 <code>Alt</code> 全员亮牌时自动收为单行药丸 + <code>✦ N</code>，绝不互相遮挡。</p>
+        </div>
+        <button type="button" class="action-toggle" id="altToggle" aria-pressed="false">模拟 Alt 亮牌</button>
+      </div>
+
+      <div class="mock-window" id="dockWindow">
+        <aside class="rail-col">
+          <div class="rail-nav-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></div>
+          <div class="rail-sep"></div>
+          <div class="rail-bots" id="dockRail"></div>
+        </aside>
+        <div class="mock-main">
+          <div class="mock-hint">
+            <strong>直接互动试试：</strong><br />
+            1. 鼠标移到左侧任意头像上，看 Dock 药丸如何带出建议内容<br />
+            2. 按住键盘 <strong>Alt</strong>（或点右上角按钮），看全员亮牌时的紧凑单行态
+          </div>
+          <div class="mock-skeleton">
+            <i style="width:72%"></i>
+            <i style="width:90%"></i>
+            <i style="width:54%"></i>
+          </div>
+        </div>
+        <div class="dock-layer" id="dockLayer"></div>
+      </div>
+
+      <div class="foot-points">
+        <span class="foot-chip">单悬停：双层药丸读建议</span>
+        <span class="foot-chip">Alt 全员亮牌：单行紧凑不重叠</span>
+        <span class="foot-chip">无建议 Bot：保持原单行药丸</span>
+      </div>
+    </section>
+
+    <!-- 2. 悬停浮层抽屉模式 -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <span class="panel-tag">railName: "drawer"（另一个）</span>
+          <h2>悬停浮层抽屉</h2>
+          <p class="panel-desc">鼠标移入收起态机器人列表时，原地滑出毛玻璃抽屉。头像左下保留同款微标，行内名称旁显 <code>✦ N</code>，并在状态下方附一行克制的建议标题预览。</p>
+        </div>
+        <button type="button" class="action-toggle" id="drawerPin" aria-pressed="true">锁定抽屉</button>
+      </div>
+
+      <div class="mock-window" id="drawerWindow">
+        <aside class="rail-col" id="drawerTrigger">
+          <div class="rail-nav-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></div>
+          <div class="rail-sep"></div>
+          <div class="rail-bots" id="drawerRail"></div>
+        </aside>
+        <div class="mock-main">
+          <div class="mock-hint" style="margin-left:auto;text-align:right">
+            取消右上角「锁定抽屉」后<br />把鼠标移入左侧头像列体验滑出
+          </div>
+          <div class="mock-skeleton">
+            <i style="width:65%;margin-left:auto"></i>
+            <i style="width:85%;margin-left:auto"></i>
+          </div>
+        </div>
+        <div class="drawer-overlay" id="drawerOverlay"></div>
+      </div>
+
+      <div class="foot-points">
+        <span class="foot-chip">原地展开，头像位置零跳动</span>
+        <span class="foot-chip">一眼扫完所有 Bot 的建议</span>
+        <span class="foot-chip">和展开态视觉语言 100% 一致</span>
+      </div>
+    </section>
+
+    <!-- 3. 展开态对照 -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <span class="panel-tag">Expanded Sidebar（展开态）</span>
+          <h2>展开态侧栏同步效果</h2>
+          <p class="panel-desc">展开时头像左下保留同款微标，名称旁自然跟一枚极轻 <code>✦ N</code>（无笨重底框），悬停或点击即可直达 Bot 主页建议区；第 5 个为无建议对照。</p>
+        </div>
+      </div>
+
+      <div class="mock-window">
+        <div class="exp-col">
+          <div class="exp-sec-head">
+            <span>▾ Bots</span>
+            <span class="rule"></span>
+            <span style="font-size:10.5px;color:var(--sug)">✦ 7</span>
+          </div>
+          <div id="expandedList"></div>
+        </div>
+      </div>
+
+      <div class="foot-points">
+        <span class="foot-chip">收起 / 展开同角位左下微标</span>
+        <span class="foot-chip">名称旁纯 ✦ N 呼吸感好</span>
+        <span class="foot-chip">Bots 头部顺带汇总总建议数</span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const STAR_SVG = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0.8 C8.5 5.4 10.6 7.5 15.2 8 C10.6 8.5 8.5 10.6 8 15.2 C7.5 10.6 5.4 8.5 0.8 8 C5.4 7.5 7.5 5.4 8 0.8 Z"/></svg>`;
+
+    const BOTS = [
+      {
+        id: "b1",
+        name: "架构巡检官",
+        img: "../packages/ui/src/bots/mascots/V101.webp",
+        status: "idle",
+        statusText: "空闲",
+        unread: false,
+        suggestions: 1,
+        preview: "每晚自动巡检模块依赖与死代码",
+        time: "12m",
+        topSuggestion: "合并重复的权限校验工具"
+      },
+      {
+        id: "b2",
+        name: "质量守护",
+        img: "../packages/ui/src/bots/mascots/V105.webp",
+        status: "idle",
+        statusText: "空闲",
+        unread: false,
+        suggestions: 3,
+        preview: "负责回归用例补齐与边界排查",
+        time: "1h",
+        topSuggestion: "补充断网重连的单测用例"
+      },
+      {
+        id: "b3",
+        name: "前端搭档",
+        img: "../packages/ui/src/bots/mascots/V112.webp",
+        status: "working",
+        statusText: "工作中",
+        unread: true,
+        suggestions: 2,
+        preview: "正在调整侧栏动画和浅色对比度…",
+        time: "刚刚",
+        topSuggestion: "统一弹窗 Esc 关闭行为"
+      },
+      {
+        id: "b4",
+        name: "工单管家",
+        img: "../packages/ui/src/bots/mascots/V118.webp",
+        status: "help",
+        statusText: "需要你",
+        unread: false,
+        suggestions: 1,
+        preview: "等你确认 TALUO-42 的发布范围",
+        time: "3m",
+        topSuggestion: "把高频排查步骤沉淀为模板"
+      },
+      {
+        id: "b5",
+        name: "文档助手",
+        img: "../packages/ui/src/bots/mascots/V124.webp",
+        status: "idle",
+        statusText: "空闲",
+        unread: false,
+        suggestions: 0,
+        preview: "暂无新建议（对照组）",
+        time: "2h",
+        topSuggestion: null
+      }
+    ];
+
+    let markMode = "e1";
+    let styleMode = "badge";
+    let dockHoverId = "b3"; // 默认高亮第 3 个展示双层 Dock 药丸效果
+    let altPeek = false;
+    let drawerPinned = true;
+    let drawerHovered = false;
+
+    function existingStatusHtml(bot) {
+      let html = "";
+      if (bot.unread && !(styleMode === "split" && bot.status === "help")) {
+        html += `<span class="st-unread" aria-label="有新回复"></span>`;
+      }
+      if (bot.status === "idle") return html;
+      const col = bot.status === "working" ? "var(--st-working)" : "var(--st-help)";
+      if (styleMode === "badge") {
+        html += `<span class="st-dot" style="background:${col}"></span>`;
+      } else if (styleMode === "ring") {
+        const bg = bot.status === "working"
+          ? `conic-gradient(var(--st-working) 0deg 260deg, transparent 260deg 360deg)`
+          : `var(--st-help)`;
+        html += `<span class="st-ring" style="background:${bg}"></span>`;
+      } else if (styleMode === "split") {
+        if (bot.status === "help") html += `<span class="st-split-h">1</span>`;
+        else if (bot.status === "working") html += `<span class="st-split-a"></span>`;
+      }
+      return html;
+    }
+
+    function suggestionMarkHtml(bot, isExp) {
+      if (!bot.suggestions) return "";
+      const expCls = isExp ? " is-exp" : "";
+      if (markMode === "e1") return `<span class="e1-ring${expCls}"></span>`;
+      if (markMode === "e2") return `<span class="e2-ring${expCls}"></span>`;
+      if (markMode === "e4") return `<span class="e4-star${expCls}">${STAR_SVG}</span>`;
+      const multiDot = bot.suggestions > 1
+        ? `<circle cx="4.2" cy="22.8" r="1.35" fill="var(--sug-bright)" />`
+        : "";
+      return `
+        <span class="e5-arc${expCls}" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="M4.2 19.5 A12.6 12.6 0 0 0 12.5 27.8" stroke="var(--sug)" stroke-width="2" stroke-linecap="round" style="filter:drop-shadow(0 0 3px var(--sug-glow))" />
+            ${multiDot}
+          </svg>
+        </span>
+      `;
+    }
+
+    function statusColor(bot) {
+      if (bot.status === "working") return "var(--st-working)";
+      if (bot.status === "help") return "var(--st-help)";
+      return "var(--text-faint)";
+    }
+
+    function renderDockPills() {
+      const layer = document.getElementById("dockLayer");
+      const rail = document.getElementById("dockRail");
+      const winRect = document.getElementById("dockWindow").getBoundingClientRect();
+      const buttons = [...rail.querySelectorAll("button[data-bot-id]")];
+
+      const targets = altPeek
+        ? buttons
+        : buttons.filter((btn) => btn.dataset.botId === dockHoverId);
+
+      layer.innerHTML = targets.map((btn) => {
+        const bot = BOTS.find((b) => b.id === btn.dataset.botId);
+        if (!bot) return "";
+        const r = btn.getBoundingClientRect();
+        const top = Math.round(r.top - winRect.top + r.height / 2);
+        const showState = bot.status !== "idle" || bot.unread;
+        const stateLabel = bot.status !== "idle" ? bot.statusText : (bot.unread ? "有新回复" : "");
+
+        // Alt 全员亮牌 或 无建议：紧凑单行药丸
+        if (altPeek || !bot.suggestions) {
+          return `
+            <div class="dock-pill is-single" style="top:${top}px">
+              <span>${bot.name}</span>
+              ${showState ? `<span class="dock-state" style="color:${statusColor(bot)}">${stateLabel}</span>` : ""}
+              ${bot.suggestions ? `<span class="dock-sug-count">${STAR_SVG}${bot.suggestions}</span>` : ""}
+            </div>
+          `;
+        }
+
+        // 单悬停且有建议：自然延展第二行建议预览
+        return `
+          <div class="dock-pill is-rich" style="top:${top}px">
+            <div class="dock-row-top">
+              <span>${bot.name}</span>
+              ${showState ? `<span class="dock-state" style="color:${statusColor(bot)}">${stateLabel}</span>` : ""}
+              <span class="dock-sug-count">${STAR_SVG}${bot.suggestions} 建议</span>
+            </div>
+            <div class="dock-sug-preview">
+              <span class="dock-sug-title">${bot.topSuggestion}</span>
+              ${bot.suggestions > 1 ? `<span class="dock-sug-more">还有 ${bot.suggestions - 1} 条建议 · 点击查看</span>` : `<span class="dock-sug-more">点击打开 Bot 主页查看</span>`}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderAll() {
+      // 1. Dock Rail
+      const dockRail = document.getElementById("dockRail");
+      dockRail.innerHTML = BOTS.map((bot) => `
+        <button type="button" class="rail-btn${!altPeek && dockHoverId === bot.id ? " is-hover" : ""}" data-bot-id="${bot.id}">
+          ${existingStatusHtml(bot)}
+          <span class="av-frame" data-frame="circle"><img class="av-img" src="${bot.img}" alt="${bot.name}" draggable="false" /></span>
+          ${suggestionMarkHtml(bot, false)}
+        </button>
+      `).join("");
+
+      dockRail.querySelectorAll("button[data-bot-id]").forEach((btn) => {
+        btn.addEventListener("mouseenter", () => {
+          dockHoverId = btn.dataset.botId;
+          dockRail.querySelectorAll("button").forEach((b) => b.classList.toggle("is-hover", !altPeek && b === btn));
+          renderDockPills();
+        });
+      });
+
+      // 2. Drawer Rail + Overlay
+      const drawerRail = document.getElementById("drawerRail");
+      drawerRail.innerHTML = BOTS.map((bot) => `
+        <button type="button" class="rail-btn" data-bot-id="${bot.id}">
+          ${existingStatusHtml(bot)}
+          <span class="av-frame" data-frame="circle"><img class="av-img" src="${bot.img}" alt="${bot.name}" draggable="false" /></span>
+          ${suggestionMarkHtml(bot, false)}
+        </button>
+      `).join("");
+
+      const drawerOverlay = document.getElementById("drawerOverlay");
+      drawerOverlay.hidden = !(drawerPinned || drawerHovered);
+      drawerOverlay.innerHTML = BOTS.map((bot) => `
+        <button type="button" class="drawer-row">
+          <span class="drawer-av">
+            ${existingStatusHtml(bot)}
+            <span class="av-frame" data-frame="circle"><img class="av-img" src="${bot.img}" alt="${bot.name}" draggable="false" /></span>
+            ${suggestionMarkHtml(bot, false)}
+          </span>
+          <span class="drawer-copy">
+            <span class="drawer-top">
+              <strong class="drawer-name">${bot.name}</strong>
+              ${bot.suggestions ? `<span class="e-meta">${STAR_SVG}${bot.suggestions}</span>` : ""}
+              <span class="drawer-meta" style="margin-left:auto;color:${statusColor(bot)}">${bot.statusText}</span>
+            </span>
+            ${bot.suggestions
+              ? `<span class="drawer-sug-line">${STAR_SVG}<span>${bot.topSuggestion}</span></span>`
+              : `<span class="drawer-meta">${bot.preview}</span>`}
+          </span>
+        </button>
+      `).join("");
+
+      // 3. Expanded Sidebar
+      const expandedList = document.getElementById("expandedList");
+      expandedList.innerHTML = BOTS.map((bot) => `
+        <div class="exp-row" tabindex="0">
+          <span class="exp-av">
+            <span class="av-frame is-exp" data-frame="circle"><img class="av-img" src="${bot.img}" alt="${bot.name}" draggable="false" /></span>
+            ${suggestionMarkHtml(bot, true)}
+          </span>
+          <span class="exp-copy">
+            <span class="exp-top">
+              <span class="exp-name">${bot.name}</span>
+              ${bot.unread ? `<span class="exp-unread-dot" title="有新回复"></span>` : ""}
+              ${bot.suggestions ? `<span class="e-meta">${STAR_SVG}${bot.suggestions}</span>` : ""}
+              <span class="exp-status ${bot.status}">${bot.statusText}</span>
+            </span>
+            <span class="exp-sub"><span>${bot.preview}</span><time>${bot.time}</time></span>
+          </span>
+        </div>
+      `).join("");
+
+      requestAnimationFrame(renderDockPills);
+    }
+
+    // 控件事件
+    document.querySelectorAll("[data-theme-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.documentElement.dataset.theme = btn.dataset.themeBtn;
+        document.querySelectorAll("[data-theme-btn]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      });
+    });
+    document.querySelectorAll("[data-mark-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        markMode = btn.dataset.markBtn;
+        document.querySelectorAll("[data-mark-btn]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        renderAll();
+      });
+    });
+    document.querySelectorAll("[data-accent-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.dataset.accentBtn === "aurora") document.documentElement.dataset.accent = "aurora";
+        else delete document.documentElement.dataset.accent;
+        document.querySelectorAll("[data-accent-btn]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      });
+    });
+    document.querySelectorAll("[data-style-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        styleMode = btn.dataset.styleBtn;
+        document.querySelectorAll("[data-style-btn]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        renderAll();
+      });
+    });
+
+    const altBtn = document.getElementById("altToggle");
+    altBtn.addEventListener("click", () => {
+      altPeek = !altPeek;
+      altBtn.setAttribute("aria-pressed", String(altPeek));
+      renderAll();
+    });
+
+    const drawerPinBtn = document.getElementById("drawerPin");
+    drawerPinBtn.addEventListener("click", () => {
+      drawerPinned = !drawerPinned;
+      drawerPinBtn.setAttribute("aria-pressed", String(drawerPinned));
+      renderAll();
+    });
+
+    const drawerTrigger = document.getElementById("drawerTrigger");
+    const drawerOverlay = document.getElementById("drawerOverlay");
+    let drawerCloseTimer = null;
+    const openDrawer = () => {
+      if (drawerCloseTimer) clearTimeout(drawerCloseTimer);
+      drawerHovered = true;
+      drawerOverlay.hidden = false;
+    };
+    const closeDrawer = () => {
+      if (drawerCloseTimer) clearTimeout(drawerCloseTimer);
+      drawerCloseTimer = setTimeout(() => {
+        drawerHovered = false;
+        if (!drawerPinned) drawerOverlay.hidden = true;
+      }, 90);
+    };
+    drawerTrigger.addEventListener("mouseenter", openDrawer);
+    drawerTrigger.addEventListener("mouseleave", closeDrawer);
+    drawerOverlay.addEventListener("mouseenter", openDrawer);
+    drawerOverlay.addEventListener("mouseleave", closeDrawer);
+
+    // 真实键盘 Alt 监听，和真实 Studio 一样
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Alt" && !e.repeat) {
+        altPeek = true;
+        altBtn.setAttribute("aria-pressed", "true");
+        renderAll();
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.key === "Alt") {
+        altPeek = false;
+        altBtn.setAttribute("aria-pressed", "false");
+        renderAll();
+      }
+    });
+    window.addEventListener("blur", () => {
+      if (altPeek) {
+        altPeek = false;
+        altBtn.setAttribute("aria-pressed", "false");
+        renderAll();
+      }
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>

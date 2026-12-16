@@ -11,6 +11,31 @@
 .bot-nav-avatars, .bot-nav-tools { display: flex; align-items: center; }
 .bot-nav-avatars { gap: 3px; padding-inline: 4px; }
 .bot-nav-avatars small { color: var(--text-dim); font-size: var(--fs-cap); }
+.bot-nav-folded-av { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+.bot-suggestion-ring.is-expanded {
+  position: absolute; left: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--bg-nav); border: 1.6px solid light-dark(#b0791c, #e8cc84);
+  box-shadow: 0 0 0 1.6px var(--bg-nav), 0 0 6px light-dark(rgba(176, 121, 28, 0.22), rgba(232, 204, 132, 0.45));
+  z-index: 4; pointer-events: none;
+}
+.bot-nav-profile:hover .bot-suggestion-ring.is-expanded {
+  background: var(--chip);
+  box-shadow: 0 0 0 1.6px var(--chip), 0 0 6px light-dark(rgba(176, 121, 28, 0.22), rgba(232, 204, 132, 0.45));
+}
+.bot-nav-profile[aria-current="true"] .bot-suggestion-ring.is-expanded {
+  background: var(--selected);
+  box-shadow: 0 0 0 1.6px var(--selected), 0 0 6px light-dark(rgba(176, 121, 28, 0.22), rgba(232, 204, 132, 0.45));
+}
+.bot-suggestion-ring.is-folded {
+  position: absolute; left: -1.5px; bottom: -1.5px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--bg-nav); border: 1.3px solid light-dark(#b0791c, #e8cc84);
+  box-shadow: 0 0 0 1.2px var(--bg-nav); z-index: 3; pointer-events: none;
+}
+.bot-suggestion-meta {
+  display: inline-flex; align-items: center; gap: 2.5px; flex: none;
+  font: 550 10.5px/1 var(--font-code); color: light-dark(#b0791c, #e8cc84);
+}
+.bot-suggestion-meta svg { width: 9px; height: 9px; fill: currentColor; stroke: none; flex: none; }
 .bot-icon-button { flex: none; display: inline-grid; place-items: center; width: 23px; height: 25px; padding: 0; border: 0; border-radius: var(--r-m); background: transparent; color: var(--text-dim); cursor: pointer; }
 .bot-icon-button:hover:not(:disabled) { background: var(--chip); color: var(--text); }
 .bot-icon-button:is([aria-pressed="true"], [aria-expanded="true"]) { color: var(--primary); background: var(--selected); }
@@ -99,13 +124,13 @@
 }
 @container (max-width: 170px) {
   .bot-nav-ticket-short { display: inline; }
-  .bot-nav-ticket-full, .bot-nav-item[data-tickets] .bot-nav-title .bot-nav-status svg { display: none; }
+  .bot-nav-ticket-full, .bot-nav-title .bot-nav-status svg { display: none; }
   .bot-nav-item[data-tickets] { grid-template-columns: 36px minmax(0, 1fr) 6px; }
   .bot-nav-item[data-tickets]:has(.bot-nav-title .bot-nav-status[data-state="archivable"]) { grid-template-rows: 37px 21px auto; }
   .bot-nav-item[data-tickets]:has(.bot-nav-title .bot-nav-status[data-state="archivable"]) .bot-nav-profile { height: 58px; }
   .nav-row.bot-nav-profile { gap: 6px; padding-inline: 6px; }
   .bot-nav-profile > .bot-avatar-ring-wrap { margin-inline: 0; }
-  .bot-nav-profile > .bot-avatar-ring-wrap > .bot-avatar { max-width: 24px; max-height: 24px; }
+  .bot-nav-profile .bot-avatar-frame .bot-avatar { max-width: 24px; max-height: 24px; }
   .bot-nav-title:has(.bot-nav-status[data-state="archivable"]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 4px; }
   .bot-nav-title .bot-nav-status[data-state="archivable"] { grid-column: 1 / -1; justify-self: start; margin-inline-start: 0; }
   .bot-nav-copy:has(.bot-nav-status[data-state="archivable"]) .bot-nav-secondary { display: none; }
@@ -188,7 +213,7 @@
 .bot-avatar-trigger { display: inline-grid; padding: 0; border: 0; border-radius: var(--r-l); background: none; cursor: pointer; }
 .bot-avatar-trigger:hover .bot-avatar { filter: brightness(.95); }
 .bot-avatar-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.bot-mascot-grid { flex: 1 0 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-m); background: var(--panel-raised); }
+.bot-mascot-grid { max-height: 280px; overflow-y: auto; flex: 1 0 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-m); background: var(--panel-raised); }
 .bot-mascot-grid button { aspect-ratio: 1; padding: 0; border: 2px solid transparent; border-radius: var(--r-l); overflow: hidden; background: none; cursor: pointer; }
 .bot-mascot-grid button:hover { border-color: var(--border); }
 .bot-mascot-grid button[aria-checked="true"] { border-color: var(--primary); }

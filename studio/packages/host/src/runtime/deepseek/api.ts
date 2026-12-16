@@ -52,9 +52,20 @@ function deepSeekEvent(frame: string): string {
   return `event: error\ndata: ${JSON.stringify({ type: "error", error: { message }, message: `DeepSeek 等待生成超时：${message}` })}`;
 }
 
-export async function checkDeepSeekKey(key: string): Promise<void> {
+export async function listDeepSeekModels(key: string): Promise<string[]> {
   const response = await fetch("https://api.deepseek.com/models", { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000), redirect: "error" });
   if (!response.ok) throw new Error(`DeepSeek 连接失败（HTTP ${response.status}），请检查 Key、余额和网络。`);
   const body = await response.json() as { data?: unknown };
-  if (!Array.isArray(body.data) || !body.data.length) throw new Error("DeepSeek 没有返回可用型号，请检查账号权限。");
+  const raw = Array.isArray(body.data) ? body.data : [];
+  const models: string[] = [];
+  for (const item of raw) {
+    const id = typeof item === "string" ? item : (item as { id?: unknown } | null)?.id;
+    if (typeof id === "string" && id && !/\s/.test(id) && !models.includes(id)) models.push(id);
+  }
+  if (!models.length) throw new Error("DeepSeek 没有返回可用型号，请检查账号权限。");
+  return models;
+}
+
+export async function checkDeepSeekKey(key: string): Promise<void> {
+  await listDeepSeekModels(key);
 }

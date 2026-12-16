@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { ModelPrefs, ModelProfile, StudioSettings } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink } from "../host/client.js";
-import { effortLabel, modelName, useProfileChoices } from "../lib/choices.js";
+import { effortLabel, modelName, refreshProfileChoices, useProfileChoices } from "../lib/choices.js";
 import { IconCheck, IconChevronRight } from "../chat/icons.js";
 import { SettingField, SettingSwitch } from "./SettingField.js";
 import { useProfiles } from "../lib/balance.js";
@@ -23,10 +23,39 @@ export function ModelDefaultsSection({ link, settings, profile }: { link: HostLi
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [pullStatus, setPullStatus] = useState<string | null>(null);
+  const [pullError, setPullError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPullStatus(null);
+    setPullError(null);
+  }, [profileId]);
 
   const listed = choices?.models.map((m) => m.id).join("\n") ?? "";
   // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the list by content
   useEffect(() => setOrder(listed ? listed.split("\n") : []), [listed]);
+
+  async function pullRemoteModels() {
+    if (!profileId || refreshing) return;
+    const beforeIds = new Set([
+      ...(choices?.models.map((m) => m.id) ?? []),
+      ...(choices?.hiddenModels?.map((m) => m.id) ?? []),
+    ]);
+    setRefreshing(true);
+    setPullStatus(null);
+    setPullError(null);
+    try {
+      const next = await refreshProfileChoices(link, profileId);
+      const afterIds = [...next.models.map((m) => m.id), ...(next.hiddenModels?.map((m) => m.id) ?? [])];
+      const added = beforeIds.size ? afterIds.filter((id) => !beforeIds.has(id)).length : 0;
+      setPullStatus(added > 0 ? `已拉取远端模型，共 ${afterIds.length} 个（新增 ${added} 个）` : `已是最新，共 ${afterIds.length} 个`);
+    } catch (err) {
+      setPullError(err instanceof HostApiError ? err.message : String(err));
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   async function save(patch: ModelPrefs) {
     if (!profileId) return;
@@ -124,7 +153,21 @@ export function ModelDefaultsSection({ link, settings, profile }: { link: HostLi
           {profile.runtime === "deepseek" ? "恢复型号顺序和默认" : "恢复 CLI 的顺序和默认"}
         </button>}
       </div>
-      {loadError && <span className="form-error" role="alert">{loadError}</span>}
+      {loadError && (
+        <div className="model-pull-row">
+          <span className="form-error" role="alert">{loadError}</span>
+          <button
+            type="button"
+            className="btn-ghost small"
+            disabled={refreshing || !!profile.unavailable}
+            title={profile.unavailable ? `当前渠道不可用：${profile.unavailable}` : "实时从远端拉取最新可用型号"}
+            onClick={() => void pullRemoteModels()}
+            data-testid="model-pull-remote"
+          >
+            {refreshing ? "拉取中…" : "拉取远端模型"}
+          </button>
+        </div>
+      )}
       {!choices && !loadError && <span className="settings-hint">正在读取可选型号…</span>}
       {choices && (
         <>
@@ -166,8 +209,22 @@ export function ModelDefaultsSection({ link, settings, profile }: { link: HostLi
           )}
           <div className="model-pref-head model-list-head">
             <h3>可选型号 <span>{models.length}</span></h3>
-            <span className="settings-hint">拖动排序</span>
+            <div className="model-list-actions">
+              <span className="settings-hint">拖动排序</span>
+              <button
+                type="button"
+                className="btn-ghost small"
+                disabled={refreshing || !!profile.unavailable}
+                title={profile.unavailable ? `当前渠道不可用：${profile.unavailable}` : "实时从远端拉取最新可用型号"}
+                onClick={() => void pullRemoteModels()}
+                data-testid="model-pull-remote"
+              >
+                {refreshing ? "拉取中…" : "拉取远端模型"}
+              </button>
+            </div>
           </div>
+          {pullStatus && <span className="settings-hint model-pull-feedback" role="status" data-testid="model-pull-status">{pullStatus}</span>}
+          {pullError && <span className="form-error model-pull-feedback" role="alert" data-testid="model-pull-error">{pullError}</span>}
           <div className="model-order" role="list" aria-label="型号顺序" data-testid="model-order">
             {models.map((m, i) => (
               <div

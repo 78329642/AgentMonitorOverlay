@@ -4,7 +4,8 @@ import { resolve as resolvePath } from "node:path";
 import { createSdkMcpServer, deleteSession, forkSession, getSessionInfo, query, renameSession, tool, type HookCallbackMatcher, type HookEvent, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { inTurn, parseSlashCommand, type ApprovalDecision, type Attachment, type ChatSettings, type Id, type ModelOption, type ModelProfile, type ProfileChoices, type QuestionReply, type Session, type SessionItem, type SessionOptions, type UserDelivery, type SlashCommandList, type SlashCommandResult, type Workspace, type AccountUsage, type McpApply, type OutsideSessionList, type OutsideSessionPreview, type ContextBreakdown } from "@amo-studio/protocol";
 import { readChatSettings } from "../chat-settings.js";
-import { CLAUDE_BUILTIN_MODELS, CLAUDE_DEFAULT_PERMISSION, claudePermissionMode, claudePermissions } from "../choices.js";
+import { CLAUDE_BUILTIN_MODELS, CLAUDE_DEFAULT_PERMISSION, CLAUDE_EFFORTS, claudePermissionMode, claudePermissions } from "../choices.js";
+import { listSiteModels } from "../site-models.js";
 import type { Store } from "../../store/store.js";
 import type { CredentialReader } from "../credentials.js";
 import { RuntimeBase, STOP_GRACE_MS, type NewItemBody, type ReplyOnlyInput, type SendMode, type SendOptions, type SessionRuntimeApi } from "../runtime.js";
@@ -92,6 +93,8 @@ export interface ClaudeRuntimeOptions {
   amoInstructions?: () => string;
   /** MCP 设置 (2026-11-04): the session's other MCP servers. Without it, only amo (strict with the local login, as before). */
   mcp?: McpSource;
+  /** Test hook for fetching remote models from an Anthropic-compatible baseUrl; defaults to site-models.listSiteModels. */
+  listSiteModels?: (baseUrl: string, key: string) => Promise<string[]>;
 }
 
 /** How long after a process is up its MCP servers' statuses are read (they connect in the background). */
@@ -681,14 +684,53 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     return session;
   }
 
-  /** Models: the provider's own list (GLM), or Claude Code's list for the account (asked without a model call). */
-  async choices(profileId: Id): Promise<ProfileChoices> {
+  /** Models: the provider's own list (GLM / custom Anthropic relays, or remote models pulled from baseUrl), or Claude Code's list for the account. */
+  async choices(profileId: Id, refresh = false): Promise<ProfileChoices> {
     const profile = this.profile(profileId);
     const provider = profile.provider ? this.options.providers[profile.provider] : undefined;
     const permissions = claudePermissions(provider?.baseUrl);
     const base = { profileId, permissions, defaultPermission: CLAUDE_DEFAULT_PERMISSION };
+    if (provider?.baseUrl) {
+      if (refresh) {
+        const key = profile.credentialId ? this.options.credentials.read(profile.credentialId) : null;
+        if (!key) throw Object.assign(new Error("这个渠道还没有保存 API Key，无法拉取远端模型"), { code: "bad_request" });
+        const url = provider.baseUrl;
+        const fetched = await (this.options.listSiteModels ?? listSiteModels)(url, key);
+        if (!profile.provider || this.options.providers[profile.provider]?.baseUrl !== url || !profile.credentialId || this.options.credentials.read(profile.credentialId) !== key) {
+          throw Object.assign(new Error("渠道配置已更改，请重新拉取模型"), { code: "bad_request" });
+        }
+        if (!fetched.length) throw Object.assign(new Error("远端没有返回可用模型"), { code: "bad_request" });
+        this.store.setKv(`claude:remote-models:${profileId}`, JSON.stringify(fetched));
+      }
+      const remote = this.readRemoteModels(profileId);
+      if (remote.length) {
+        const known = new Map((provider.models ?? []).map((m) => [m.id, m]));
+        const ids = profile.model && !remote.includes(profile.model) ? [profile.model, ...remote] : remote;
+        const defaultId = profile.model && ids.includes(profile.model) ? profile.model : ids[0];
+        const models: ModelOption[] = ids.map((id) => {
+          const baseModel = known.get(id);
+          return {
+            id,
+            label: baseModel?.label ?? id,
+            ...(baseModel?.description ? { description: baseModel.description } : {}),
+            efforts: baseModel?.efforts ?? CLAUDE_EFFORTS,
+            ...(id === defaultId ? { isDefault: true } : {}),
+          };
+        });
+        return { ...base, models, source: "cli" };
+      }
+    }
     if (provider?.models) return { ...base, models: provider.models.map((m) => ({ ...m, ...(m.id === profile.model ? { isDefault: true } : {}) })), source: "builtin" };
     const cacheKey = `${profileId}|${this.newHome(profile).login}|${this.isSubscription(profile) ? this.accounts.currentId() : ""}`;
+    if (refresh) {
+      try {
+        return { ...base, models: await this.askModelsFor(profile, cacheKey), source: "cli" };
+      } catch (err) {
+        const detail = firstLine(err);
+        this.emit("log", `could not ask Claude Code for its models (${profileId}): ${detail}`);
+        throw Object.assign(new Error(`拉取 Claude 远端模型失败：${detail}`), { code: "runtime_error" });
+      }
+    }
     const cached = this.modelCache.get(cacheKey);
     // An older list is answered at once and asked again behind it: asking starts a CLI, seconds that 开始 and 新会话
     // waited for (2026-10-23).
@@ -701,6 +743,17 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     } catch (err) {
       this.emit("log", `could not ask Claude Code for its models (${profileId}): ${firstLine(err)}`);
       return { ...base, models: CLAUDE_BUILTIN_MODELS, source: "builtin" };
+    }
+  }
+
+  private readRemoteModels(profileId: Id): string[] {
+    const raw = this.store.getKv(`claude:remote-models:${profileId}`)?.value;
+    if (!raw) return [];
+    try {
+      const list = JSON.parse(raw) as unknown;
+      return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string" && !!x && !/\s/.test(x)) : [];
+    } catch {
+      return [];
     }
   }
 

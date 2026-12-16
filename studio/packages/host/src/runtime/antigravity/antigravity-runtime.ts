@@ -421,6 +421,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
       try {
         payload = await this.probeChoices();
       } catch (err) {
+        if (refresh) throw err;
         probeErr = err;
         payload = this.readCachedChoices();
       }

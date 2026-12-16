@@ -276,8 +276,102 @@
 .nav-rail-bots [data-anim="pulse"] { animation: bot-ring-pulse 1.6s ease-in-out infinite; }
 @keyframes bot-ring-spin { to { transform: rotate(360deg); } }
 @keyframes bot-ring-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes nav-rail-dock-in { from { opacity: 0; transform: translateY(-50%) translateX(-6px); } to { opacity: 1; transform: translateY(-50%) translateX(0); } }
+@keyframes nav-rail-drawer-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: translateX(0); } }
+/* 收起态机器人名称提示：V10 Dock 药丸 + Alt 全员亮牌 & V3 悬停浮层抽屉（2026-12-16 用户定，可在皮肤设置切换） */
+.nav-rail-dock-layer { position: fixed; inset: 0; pointer-events: none; z-index: 65; }
+.nav-rail-dock-pill {
+  position: fixed; transform: translateY(-50%);
+  display: inline-flex; flex-direction: column; justify-content: center;
+  min-height: 26px; padding: 0 10px 0 9px;
+  border-radius: 0 99px 99px 0;
+  background: color-mix(in srgb, var(--panel-raised) 96%, var(--bg-nav));
+  border: 1px solid var(--border-strong); border-left: 0;
+  box-shadow: 6px 4px 18px rgba(0, 0, 0, 0.36);
+  color: var(--text); font-size: 12px; font-weight: 600; white-space: nowrap;
+  animation: nav-rail-dock-in 130ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+}
+.nav-rail-dock-pill.is-rich {
+  gap: 5px; min-width: 204px; max-width: 256px; padding: 7px 11px 8px 10px;
+  border-radius: 0 11px 11px 0;
+  border-color: color-mix(in srgb, light-dark(#b0791c, #e8cc84) 38%, var(--border-strong));
+}
+.nav-rail-dock-pill.is-active { border-color: color-mix(in srgb, var(--primary) 50%, var(--border-strong)); }
+.nav-rail-dock-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.nav-rail-dock-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.nav-rail-dock-state { font-size: 10.5px; font-weight: 600; opacity: 0.92; }
+.nav-rail-dock-sug {
+  display: inline-flex; align-items: center; gap: 2.5px; margin-left: auto; flex: none;
+  font: 600 10.5px/1 var(--font-code); color: light-dark(#b0791c, #e8cc84);
+}
+.nav-rail-dock-sug svg { width: 9.5px; height: 9.5px; fill: currentColor; stroke: none; flex: none; }
+.nav-rail-dock-sug-preview {
+  display: flex; flex-direction: column; gap: 2px; padding-top: 5px;
+  border-top: 1px solid var(--divider); white-space: normal;
+}
+.nav-rail-dock-sug-title {
+  font-size: 11.5px; font-weight: 550; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.nav-rail-dock-sug-more { font-size: 10.5px; font-weight: 450; color: var(--text-faint); }
+.nav-rail-bots-drawer {
+  position: fixed; z-index: 64; width: 228px; padding: 4px 6px;
+  align-items: stretch; gap: 4px;
+  background: color-mix(in srgb, var(--bg-nav) 94%, var(--panel-raised));
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong); border-left: 0;
+  border-radius: 0 12px 12px 0;
+  box-shadow: 10px 4px 28px rgba(0, 0, 0, 0.42);
+  overflow-y: auto; scrollbar-width: thin;
+  animation: nav-rail-drawer-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.nav-rail-drawer-row {
+  position: relative; flex: none; width: 100%; min-height: 36px; padding: 2px 8px 2px 1px;
+  border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text);
+  display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+.nav-rail-drawer-row.is-bot-tall { min-height: 42px; }
+.nav-rail-drawer-row:hover { background: var(--chip); }
+.nav-rail-drawer-row[aria-current="true"] {
+  background: var(--selected); border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+}
+.nav-rail-drawer-row[data-paused] .bot-avatar { filter: grayscale(0.8); opacity: 0.55; }
+.nav-rail-drawer-av {
+  position: relative; flex: none; width: 34px; height: 34px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.nav-rail-drawer-av.is-bot-tall { width: 40px; height: 42px; flex-direction: column; justify-content: flex-start; padding-top: 2px; gap: 2px; }
+.nav-rail-drawer-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; gap: 2px; }
+.nav-rail-drawer-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.nav-rail-drawer-name { font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-rail-drawer-state { margin-left: auto; flex: none; font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+.nav-rail-drawer-meta { font-size: 10.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-rail-drawer-sug {
+  display: flex; align-items: center; gap: 4px; font-size: 10.5px; color: light-dark(#b0791c, #e8cc84);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.nav-rail-drawer-sug svg { width: 9px; height: 9px; fill: currentColor; stroke: none; flex: none; }
+.nav-rail-drawer-sug span { overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }
+/* 机器人有建议（E1 左下香槟空心微环，2026-12-16 用户定）：与右上未读红点、右下状态点形成「实心状态 vs 空心建议」语义。 */
+.nav-rail-bots .bot-suggestion-ring {
+  position: absolute; left: 2px; bottom: 2px; width: 7.5px; height: 7.5px; border-radius: 50%;
+  background: var(--bg-nav); border: 1.6px solid light-dark(#b0791c, #e8cc84);
+  box-shadow: 0 0 0 1.6px var(--bg-nav), 0 0 6px light-dark(rgba(176, 121, 28, 0.22), rgba(232, 204, 132, 0.45));
+  z-index: 5; pointer-events: none;
+}
+.nav-rail-bots .nav-rail-btn[aria-current="true"] .bot-suggestion-ring,
+.nav-rail-drawer-row[aria-current="true"] .bot-suggestion-ring {
+  background: var(--selected);
+  box-shadow: 0 0 0 1.6px var(--selected), 0 0 6px light-dark(rgba(176, 121, 28, 0.22), rgba(232, 204, 132, 0.45));
+}
+.nav-rail-bots .nav-rail-btn:hover .bot-suggestion-ring,
+.nav-rail-drawer-row:hover .bot-suggestion-ring {
+  background: var(--chip);
+  box-shadow: 0 0 0 1.6px var(--chip), 0 0 6px light-dark(rgba(176, 121, 28, 0.22), rgba(232, 204, 132, 0.45));
+}
 @media (prefers-reduced-motion: reduce) {
-  .nav-rail-bots [data-anim] { animation: none; }
+  .nav-rail-bots [data-anim], .nav-rail-dock-pill, .nav-rail-bots-drawer { animation: none; }
 }
 .nav-rail-host {
   width: 34px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent;

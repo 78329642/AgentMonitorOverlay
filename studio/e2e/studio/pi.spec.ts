@@ -17,7 +17,7 @@ test("Pi settings and a complete session use the native RPC adapter", async () =
   await dialog.locator('[data-testid="channel-nav"][data-id="pi"]').click();
   await expect(dialog.getByTestId("pi-section")).toContainText("本机 Pi");
   await expect(dialog.getByTestId("channel-page")).toContainText("Pi 测试模型");
-  await dialog.getByTestId("pi-models-reload").click();
+  await dialog.getByTestId("model-pull-remote").click();
   await expect(dialog.getByTestId("channel-page")).toContainText("Pi 测试模型");
   await screenshot(app, "studio", "pi-settings", page);
   await page.keyboard.press("Escape");

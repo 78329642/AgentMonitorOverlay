@@ -66,6 +66,8 @@ export function BotWorkspace({ bot, context, selectedSession, onCanvas, children
   const [expanded, expand] = useState(true);
   const [sharing, setSharing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [workspaceEl, setWorkspaceEl] = useState<HTMLDivElement | null>(null);
+  const [conversationEl, setConversationEl] = useState<HTMLDivElement | null>(null);
   const heading = useRef<HTMLButtonElement>(null);
   const collapsed = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -143,14 +145,23 @@ export function BotWorkspace({ bot, context, selectedSession, onCanvas, children
   function newChat(initialText?: string) {
     setView({ kind: "bots", botId: bot.id, chat: "new", initialText, nav: Date.now() });
   }
+  async function adoptSuggestion(text: string) {
+    try {
+      const session = await call(link, "POST /api/bots/:id/chat", { id: bot.id }, { id: crypto.randomUUID(), text });
+      openSession(session);
+    } catch (error) {
+      toastError(error);
+      newChat(text);
+    }
+  }
   function openHome() {
     if (home) { openSession(home); return; }
     setView({ kind: "bots", botId: bot.id, chat: "empty-home" });
   }
   function showSettings(section: "overview" | "automation" = "overview") { setTab("home"); setSettings(section); }
 
-  return <div className="bot-workspace" data-expanded={expanded} data-testid="bot-workspace">
-    <div className="bot-workspace-conversation">{children}</div>
+  return <div ref={setWorkspaceEl} className="bot-workspace" data-expanded={expanded} data-testid="bot-workspace">
+    <div ref={setConversationEl} className="bot-workspace-conversation">{children}</div>
     {!expanded && <div className="bot-workspace-rail">
       <button type="button" ref={collapsed} className="bot-workspace-icon" aria-label="展开 Bot 侧栏" aria-expanded={false} title="展开 Bot 侧栏" onClick={() => { expand(true); requestAnimationFrame(() => heading.current?.focus()); }}><PanelIcon name="panel" /></button>
       {(reviewSummary.all.fileCount > 0 || canQuickGit) && (
@@ -249,7 +260,7 @@ export function BotWorkspace({ bot, context, selectedSession, onCanvas, children
             <BotLessonSection link={link} bot={bot} workspaces={workspaces} />
 
             <div className="bot-bento-tile span-2">
-              <BotSuggestionSection link={link} bot={bot} onAdopt={newChat}>
+              <BotSuggestionSection link={link} bot={bot} online={online} anchorContainer={conversationEl} fallbackContainer={workspaceEl} onAdopt={adoptSuggestion}>
                 <button type="button" className="bot-workspace-line" disabled={!bot.enabled} onClick={() => newChat("介绍你能帮我做哪些事，以及开始前需要我提供什么。")}><IconSparkle /><span>了解 {bot.name} 能帮你做什么</span></button>
                 {workspace && !isCommon(workspace) && <button type="button" className="bot-workspace-line" disabled={!bot.enabled}
                   onClick={() => newChat(`请检查「${workspace.name}」最近的改动，列出需要我关注的问题。`)}><IconSearch /><span>检查「{workspace.name}」最近的改动</span></button>}

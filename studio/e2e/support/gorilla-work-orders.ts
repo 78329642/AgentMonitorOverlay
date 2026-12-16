@@ -19,8 +19,10 @@ export async function gorillaWorkOrders(additionalItems: { id: string; number: s
   const itemComments = new Map(workItems.map((entry) => [entry.id, entry === item ? comments : []]));
   const remote = createServer(async (request, response) => {
     const send = (body: object, status = 200) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+    const urlPath = request.url?.split("?")[0];
+    if (urlPath === "/ai/api/board/me") return send({ visible: true });
     if (request.headers.authorization !== `Bearer ${token}`) return send({}, 401);
-    const path = request.url?.split("?")[0]?.replace("/ai/api/board/agent/", "");
+    const path = urlPath?.replace("/ai/api/board/agent/", "");
     if (path === "me") return send({ robot });
     if (path === "projects") return send({ projects: [project] });
     if (path === "tasks") return send({ tasks: workItems.map(({ id, stateId }) => ({ id, role: stateId })) });

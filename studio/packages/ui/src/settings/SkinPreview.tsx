@@ -109,7 +109,7 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
           </div>
           <div className="skin-mock-body" data-side={side}>
             {side === "rail" ? (
-              <div className="skin-mock-rail">
+              <div className="skin-mock-rail" data-rail-name={bs.railName}>
                 {PREVIEW_BOTS.map((bot) => {
                   const info = summarizePreviewBot(bot.chats, bs.maxSegments);
                   const state = bot.paused ? "paused" : (info.primary ?? "idle");
@@ -164,6 +164,18 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
                         </span>
                       )}
                       {bot.unread && !(bs.style === "split" && info.human > 0) && <span className="skin-m-unread" style={{ background: bs.colors.unread }} />}
+                      {bs.railName === "dock" && bot.selected && (
+                        <span className="skin-m-dock-pill">
+                          <span>{bot.name}</span>
+                          <i className="skin-m-dock-alt">Alt</i>
+                        </span>
+                      )}
+                      {bs.railName === "drawer" && (
+                        <span className="skin-m-drawer-copy">
+                          <strong>{bot.name}</strong>
+                          <span>{bot.paused ? "已暂停" : state === "idle" ? "空闲" : BOT_SHORT_LABELS[state]}</span>
+                        </span>
+                      )}
                     </div>
                   );
                 })}

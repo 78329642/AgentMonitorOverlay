@@ -13,8 +13,17 @@ function initGitWorkspace(dir: string) {
   run("commit", "--allow-empty", "-qm", "initial");
 }
 
-test("猩球平台页集中显示团队任务开关、看板钥匙与聊天配对", async () => {
-  const studio = await launchStudio();
+test("猩球平台页未登录时全量拦截，登录后集中显示团队任务开关、看板钥匙与聊天配对", async () => {
+  const authFixture = createServer((request, response) => {
+    const path = new URL(request.url ?? "/", "http://127.0.0.1");
+    const signedIn = request.headers.cookie?.includes("gorilla_fixture=active");
+    if (path.pathname === "/ai/api/board/me") return response.writeHead(signedIn ? 200 : 401, { "content-type": "application/json" }).end('{"visible":true}');
+    if (path.pathname === "/api/v1/auth/login") return response.writeHead(302, { location: "/", "set-cookie": "gorilla_fixture=active; HttpOnly; Path=/" }).end();
+    if (path.pathname === "/") return response.end("已登录猩球办公");
+    return response.writeHead(404).end();
+  });
+  const authPort = await listenInStudioRange(authFixture);
+  const studio = await launchStudio({ env: { AMO_STUDIO_TEST_GORILLA_ORIGIN: `http://127.0.0.1:${authPort}` } });
   try {
     const { page, app } = studio;
     await studio.api("PUT", "/api/settings", { teamTasksEnabled: true });
@@ -62,6 +71,24 @@ test("猩球平台页集中显示团队任务开关、看板钥匙与聊天配�
     await page.getByRole("navigation", { name: "范围" }).getByRole("button", { name: "团队任务", exact: true }).click();
     await page.getByRole("button", { name: "团队任务设置", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "设置", exact: true });
+
+    // 未登录时全量拦截，不显示平台功能导航，也不提前轮询团队任务接口
+    const loginGate = settings.getByTestId("gorilla-login-gate");
+    await expect(loginGate).toBeVisible();
+    await expect(loginGate.getByText("先登录猩球办公账号")).toBeVisible();
+    await expect(settings.getByRole("navigation", { name: "猩球办公平台功能" })).toHaveCount(0);
+    expect(requests.filter((path) => path.startsWith("/api/team-board/gorilla/"))).toEqual([]);
+    await screenshot(app, "studio", "gorilla-settings-login-gate", page);
+
+    // 亮色模式登录门禁截图
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    await screenshot(app, "studio", "gorilla-settings-login-gate-light", page);
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+
+    // 点击登录完成授权后自动进入完整平台配置
+    await loginGate.getByRole("button", { name: "登录猩球办公" }).click();
+    await expect(loginGate).toHaveCount(0);
+
     const dialog = settings.locator("[aria-label='团队任务设置']");
     const nav = settings.getByRole("navigation", { name: "猩球办公平台功能" });
     await expect(nav.getByRole("button")).toHaveCount(2);
@@ -237,6 +264,7 @@ test("猩球平台页集中显示团队任务开关、看板钥匙与聊天配�
     await expect(studio.api("GET", "/api/team-board/gorilla/dispatch")).rejects.toThrow(/404/);
   } finally {
     await studio.close();
+    await new Promise<void>((done) => authFixture.close(() => done()));
   }
 });
 

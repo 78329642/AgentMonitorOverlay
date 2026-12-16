@@ -1,4 +1,4 @@
-import { isManagedBy, managementRoot, type DecisionRequest, type PlaneBotAttention, type Session, type StateSnapshot, type Task } from "@amo-studio/protocol";
+import { isManagedBy, managementRoot, planeTicketChatJobId, type DecisionRequest, type PlaneBotAttention, type Session, type StateSnapshot, type StudioBot, type Task } from "@amo-studio/protocol";
 import { needsPerson } from "../lib/status.js";
 import { planeBotNeedsAttention, planeBotTaskIds } from "../teamtasks/planeBotAttention.js";
 
@@ -21,8 +21,15 @@ export function pendingPrompts(state: StateSnapshot | null, decisions: readonly 
   return { waiting, asks, planeNeeds, planeWorkers: workers };
 }
 
-export function isBotConversation(session: Session, tasks: readonly Task[]): boolean {
-  return !!session.botConversation || tasks.some((task) => task.id === session.taskId && !!task.botId);
+export function isBotConversation(session: Session, tasks: readonly Task[], bots?: readonly StudioBot[]): boolean {
+  if (session.botConversation) return true;
+  const task = tasks.find((t) => t.id === session.taskId && !!t.botId);
+  if (!task) return false;
+  // Plane 工单聊天由 planeNeeds 单独提示；机器人主聊天走「有新回复」；bots 未加载前保守跳过，避免主聊天闪烁。
+  if (planeTicketChatJobId(session.id)) return true;
+  const bot = bots?.find((item) => item.id === task.botId);
+  if (!bot) return true;
+  return session.id === bot.homeSessionId;
 }
 
 /** Only an explicitly routed business decision belongs to the manager; legacy and runtime questions stay visible. */
@@ -32,9 +39,9 @@ export function decisionNeedsPerson(decision: DecisionRequest, tasks: readonly T
 }
 
 /** A normal managed reply is reviewed by its lead. Failures and blocking runtime requests remain visible. */
-export function replyNeedsPerson(session: Session, tasks: readonly Task[], sessions: readonly Session[]): boolean {
+export function replyNeedsPerson(session: Session, tasks: readonly Task[], sessions: readonly Session[], bots?: readonly StudioBot[]): boolean {
   if (session.status !== "idle" && session.status !== "completed") return true;
-  if (isBotConversation(session, tasks)) return false;
+  if (isBotConversation(session, tasks, bots)) return false;
   if (!session.taskId) return true;
   const root = managementRoot(tasks, session.taskId);
   if (!root) return true;

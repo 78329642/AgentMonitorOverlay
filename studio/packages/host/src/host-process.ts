@@ -374,13 +374,14 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
       },
     });
     mcp = { url: `${http.url}/mcp`, token: mcpToken };
+    // Restored inbox rows check their Gorilla connection before the first dispatch.
+    service.gorilla.start();
     // Recovering a queued Plane job may start the profile's app-server immediately. Its MCP URL is fixed at launch.
     service.startWorkflows();
     void codex.reconnectPlaneWorktreeSessions();
     // 值守 (2026-10-31): its clock runs in every Host; without items it does nothing.
     service.duty.start();
     service.topicMemory.start();
-    service.gorilla.start();
     const info: HostInfo = { url: http.url, port: http.port, pid: process.pid, startedAt: new Date().toISOString() };
     writeFileSync(paths.info, JSON.stringify(info, null, 2));
 

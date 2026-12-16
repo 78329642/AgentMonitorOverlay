@@ -5,12 +5,12 @@ import { botAvatarSrc, botMascotUrl, randomBotMascot } from "./BotAvatar.js";
 it("shuffles to a different pickable mascot", () => {
   expect(randomBotMascot(null, () => 0)).toBe("mascot:A1");
   expect(randomBotMascot("mascot:A1", () => 0)).toBe("mascot:B1");
-  expect(randomBotMascot(null, () => 0.9999)).toBe("mascot:T1");
+  expect(randomBotMascot(null, () => 0.9999)).toBe("mascot:V130");
   for (let i = 0; i < 50; i++) expect(randomBotMascot("mascot:H2")).not.toMatch(/H2|S2/);
 });
 
-it("resolves every Orca mascot to its bundled picture", () => {
-  for (const id of BOT_MASCOT_IDS) expect(botMascotUrl(id)).toMatch(new RegExp(`${id}.*\\.svg`));
+it("resolves every mascot to its bundled picture", () => {
+  for (const id of BOT_MASCOT_IDS) expect(botMascotUrl(id)).toMatch(new RegExp(`${id}.*\\.${id.startsWith("V") ? "webp" : "svg"}`));
   expect(botAvatarSrc("mascot:A1")).toBe(botMascotUrl("A1"));
 });
 

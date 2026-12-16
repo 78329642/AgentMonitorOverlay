@@ -105,6 +105,7 @@ describe("normalizeSkin", () => {
     expect(s.name).toBe("我的皮肤");
     expect(s.mode).toBe("dark");
     expect(s.botStatus.style).toBe("badge");
+    expect(s.botStatus.railName).toBe("dock");
     expect(s.botStatus.maxSegments).toBe(6);
     expect(s.statusColors.running).toBe("#34d399");
     expect(s.id).toMatch(/^skin-/);
@@ -121,10 +122,11 @@ describe("normalizeSkin", () => {
       brand: "#5b7cfa",
       base: "black",
       mode: "light",
-      botStatus: { style: "split", thickness: 99, glow: -10, maxSegments: 12, colors: { working: "#22D3EE", help: "bad" } },
+      botStatus: { style: "split", railName: "drawer", thickness: 99, glow: -10, maxSegments: 12, colors: { working: "#22D3EE", help: "bad" } },
     })!;
     expect(s.mode).toBe("light");
     expect(s.botStatus.style).toBe("split");
+    expect(s.botStatus.railName).toBe("drawer");
     expect(s.botStatus.thickness).toBe(3.8);
     expect(s.botStatus.glow).toBe(0);
     expect(s.botStatus.maxSegments).toBe(8);
