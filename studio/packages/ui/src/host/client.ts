@@ -61,6 +61,7 @@ declare global {
       /** Pending items, independent of whether the Focus window is open. */
       setTaskbarBadge?(count: number, image: string | null): void;
       /** Writes text to the system clipboard (Electron); works without window focus. */
+      copyFile?(path: string): Promise<void>;
       copyText?(text: string): Promise<void>;
       copyMessage?(input: { text: string; html: string; png?: Uint8Array }): Promise<void>;
       /** The 便签 program (2026-10-30): text and pictures together. */

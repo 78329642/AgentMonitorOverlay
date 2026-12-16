@@ -234,6 +234,13 @@ export function FileLinks({
             ],
             [{ label: t.dir ? "在资源管理器中打开" : "在资源管理器中显示", key: "E", run: () => reveal(t) }],
             [
+              !t.dir && !!window.amo?.copyFile && {
+                label: "复制源文件", key: "F", title: "复制文件后，可在资源管理器中粘贴",
+                run: () => void window.amo!.copyFile!(t.file.path).then(
+                  () => showToast({ text: "已复制源文件，可在资源管理器中粘贴" }),
+                  () => showToast({ text: "复制源文件失败，请检查文件是否存在或剪贴板是否被占用" }),
+                ),
+              },
               { label: "复制路径", key: "C", run: () => void copyText(t.file.path) },
               copyName,
               !t.dir && { label: "加书签", key: "B", run: () => void markOrShow(link, t.file, t.line, sessionId ?? undefined).catch(fail) },

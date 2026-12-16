@@ -1,12 +1,14 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, shell, Tray } from "electron";
 import { installTeamGorillaView } from "./platforms/gorilla/board-view.js";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { connectHost, HostStartError, keepHostAlive, putHostJson, readHostJson, requestShutdown, stopHost, waitForExit, type HostConnection, type HostLinkOptions } from "./host-link.js";
 import { createFocusWindow, displays, mainBounds, pagePressed, recoverLostClicks, refitFocusWindow, rescaleFocusWindow, ShellPrefs, trackFocusDrag, UI_SCALES, uiScaleOk } from "./focus-window.js";
 import { centreIn, displayFor } from "./placement.js";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolveDataDir, writePortableConfig } from "./paths.js";
 import { runSetup, SETUP_TEMP_PROFILE } from "./setup.js";
@@ -439,6 +441,19 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
     if (process.platform === "win32") mainWindow.setOverlayIcon(overlay, count ? `${count} 项待处理` : "");
     else app.setBadgeCount(count);
     if (testMode) (globalThis as { __amoTaskbarBadge?: unknown }).__amoTaskbarBadge = { count, image: overlay?.toDataURL() ?? null };
+  });
+  ipcMain.handle("amo:copy-file", async (_event, path: unknown) => {
+    if (typeof path !== "string" || !isAbsolute(path) || !(await stat(path)).isFile()) throw new Error("Invalid file");
+    const file = resolve(path);
+    if (testMode) {
+      (globalThis as { __amoCopiedFile?: string }).__amoCopiedFile = file;
+      return;
+    }
+    // Explorer needs CF_HDROP. Pass the filename as data, including quotes and PowerShell metacharacters.
+    await promisify(execFile)(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), [
+      "-NoProfile", "-NonInteractive", "-STA", "-Command",
+      "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; $files = New-Object System.Collections.Specialized.StringCollection; [void]$files.Add($env:AMO_COPY_FILE); [System.Windows.Forms.Clipboard]::SetFileDropList($files)",
+    ], { windowsHide: true, timeout: 10000, env: { ...process.env, AMO_COPY_FILE: file } });
   });
   ipcMain.handle("amo:copy", (_event, text: unknown) => {
     if (typeof text !== "string") return;
