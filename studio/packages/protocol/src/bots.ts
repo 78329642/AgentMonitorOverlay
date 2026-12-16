@@ -22,7 +22,13 @@ export interface BotInput {
   preferences?: BotPreferences;
 }
 
+export function acceptsBotMessages(bot?: BotInput): boolean {
+  return !!bot?.enabled && bot.preferences?.receiveMessages !== false;
+}
+
 export interface BotPreferences {
+  /** Incoming mentions, group messages and Bot questions. Defaults to true. */
+  receiveMessages?: boolean;
   allowGroupAsk: boolean;
   /** Opt in to autonomous questions with other opted-in local Bots (handoffs ended 2026-12-11; work goes on cards). */
   allowPeerCollaboration?: boolean;

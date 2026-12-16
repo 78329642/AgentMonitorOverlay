@@ -47,13 +47,15 @@ export function BotReceptionSettings({ draft, enabled, disabled, supportsPlane =
   return <div className="bot-settings-details bot-reception-settings">
     {!enabled && <p className="settings-hint">本机的 Bots 已停用，开启后才会应用这里的设置。</p>}
     <section className="bot-settings-card" aria-label="消息">
-      <h4>消息</h4>
-      <BotPreference label="接收消息" hint="关闭会暂停新消息、值守和主控操作，并从 @ 列表隐藏此 Bot。" checked={draft.enabled} disabled={disabled}
-        onChange={(value) => change("enabled", value)} />
+      <h4>消息与运行</h4>
+      <BotPreference label="接收消息" hint="只控制 @、群聊和 Bot 提问。主聊天和值守不受影响。" checked={preferences.receiveMessages !== false} disabled={disabled}
+        onChange={(receiveMessages) => change("preferences", { ...preferences, receiveMessages })} />
+      <BotPreference label="暂停机器人" hint="暂停聊天、值守、主控和新接单，保留原设置。" checked={!draft.enabled} disabled={disabled}
+        onChange={(paused) => change("enabled", !paused)} />
     </section>
     <section className="bot-settings-card" aria-label="猩球工单">
       <h4>猩球工单</h4>
-      <BotPreference label="接收 猩球工单" hint={!supportsPlane ? "当前模型渠道不能接收 猩球工单，请选择可用的本机模型。" : draft.enabled ? "开启后，可在团队看板把新工单交给此 Bot。已接工单可继续处理。" : "恢复接收消息后，这项设置才会生效。"}
+      <BotPreference label="接收 猩球工单" hint={!supportsPlane ? "当前模型渠道不能接收 猩球工单，请选择可用的本机模型。" : draft.enabled ? "允许团队看板分配新工单。关闭不影响已接工单。" : "恢复机器人后，这项设置才会生效。"}
         checked={supportsPlane && acceptsPlane} disabled={disabled || !supportsPlane} onChange={(allowPlaneIntake) => change("preferences", { ...preferences, allowPlaneIntake })} />
       <label className="bot-preference">
         <span><strong>同时执行工单数</strong><small className={valid ? "settings-hint" : "form-error"} id={limitHint}>
@@ -177,7 +179,7 @@ export function BotWorkspaceSettingsOverview({ botId, link, draft, state, shared
         <WorkspaceSettingsRow label="模型" icon={<IconAgent />} value={draft.model ?? profile?.label ?? "请选择模型"} onOpen={runtime} />
         <WorkspaceSettingsRow label="权限" icon={<IconShield />} value={permissionLabels[draft.permission ?? defaultBotPermission(profile?.runtime ?? "")] ?? "自定义权限"} onOpen={runtime} />
         <WorkspaceSettingsRow label="电脑" icon={<IconEnvironment />} value="本地 Windows" onOpen={runtime} />
-        <WorkspaceSettingsRow label="接收与接单" icon={<IconCheck />} value={draft.enabled ? "消息开启" : "消息暂停"} onOpen={() => open("reception")} />
+        <WorkspaceSettingsRow label="接收与接单" icon={<IconCheck />} value={draft.enabled && preferences.receiveMessages !== false ? "消息开启" : "消息暂停"} onOpen={() => open("reception")} />
         {workspace && <WorkspaceSettingsRow label="默认项目" icon={<IconPlan />} value={workspace.name} onOpen={runtime} />}
       </div>
     </section>

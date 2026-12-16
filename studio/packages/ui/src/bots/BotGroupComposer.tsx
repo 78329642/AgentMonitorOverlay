@@ -1,3 +1,4 @@
+import { acceptsBotMessages } from "@amo-studio/protocol";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import type { StudioBot } from "@amo-studio/protocol";
@@ -62,7 +63,7 @@ export function BotGroupComposer({ ref, link, groupId, members, onSend }: {
   const inFlight = useRef(false);
   const [error, setError] = useState("");
   const input = useRef<ResourceInputHandle>(null);
-  const enabled = members.filter((bot) => bot.enabled);
+  const enabled = members.filter((bot) => acceptsBotMessages(bot));
   const selected = enabled.find((bot) => mode ? mode === `bot:${bot.id}` : bot.id === enabled[0]?.id);
   const choice: GroupReplyChoice = selected ? `bot:${selected.id}` : mode === "all" ? "all" : "mentions";
   const choiceLabel = selected?.name ?? (choice === "all" ? "所有 Bots" : "仅在被提及时");
@@ -81,7 +82,7 @@ export function BotGroupComposer({ ref, link, groupId, members, onSend }: {
   }
 
   const mentions = useComposerMentions({
-    link, text, setText: draft, bots: [...enabled.filter((bot) => bot.name.normalize("NFKC").toLowerCase() !== EVERYONE), { id: EVERYONE, name: EVERYONE, purpose: "提及所有已启用成员" }],
+    link, text, setText: draft, bots: [...enabled.filter((bot) => bot.name.normalize("NFKC").toLowerCase() !== EVERYONE), { id: EVERYONE, name: EVERYONE, purpose: "提及所有接收消息的成员" }],
     tasks: NO_OPTIONS, sessions: NO_OPTIONS, current: null, workspaceId: null, templates: false, onFile: () => {}, onFind: () => {},
   });
 
@@ -96,7 +97,7 @@ export function BotGroupComposer({ ref, link, groupId, members, onSend }: {
   }
 
   useImperativeHandle(ref, () => ({ replyTo(bot) {
-    if (bot.enabled) {
+    if (acceptsBotMessages(bot)) {
       choose(`bot:${bot.id}`);
       if (bot.name.normalize("NFKC").toLowerCase() === EVERYONE) input.current?.focus();
       else insertMention(bot.name);

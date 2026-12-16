@@ -1,3 +1,4 @@
+import { acceptsBotMessages } from "@amo-studio/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BotGroup, BotGroupPost, BotRequest, StudioBot } from "@amo-studio/protocol";
 import { mentionSpans } from "../attach/mentions.js";
@@ -112,7 +113,7 @@ function BotGroupChat({ link, group, bots, onOpen }: { link: HostLink; group: Bo
                   if (!reply) return <div className="bot-group-reply-hold" key={id}><BotAvatar name={bot?.name ?? "Bot"} avatar={bot?.avatar} size={24} />
                     <strong>{bot?.name ?? "Bot"}</strong><span>{post.dispatchComplete === false ? "正在分派" : "未分派"}</span></div>;
                   return <GroupReply key={id} reply={reply} bot={bot} onOpen={onOpen}
-                    onReply={bot?.enabled && group.memberIds.includes(id) ? () => composer.current?.replyTo(bot) : undefined}
+                    onReply={bot && acceptsBotMessages(bot) && group.memberIds.includes(id) ? () => composer.current?.replyTo(bot) : undefined}
                     onStop={async () => {
                       await call(link, "POST /api/bot-groups/:id/posts/:postId/replies/:botId/stop", { id: group.id, postId: post.id, botId: id });
                       reload();
@@ -128,7 +129,7 @@ function BotGroupChat({ link, group, bots, onOpen }: { link: HostLink; group: Bo
         <header><h3>群组成员</h3><button className="bot-icon-button" type="button" aria-label="关闭群组信息" onClick={() => setOverview(false)}><IconX /></button></header>
         <ul>{members.map((member) => <li key={member.id}>
           <BotAvatar name={member.name} avatar={member.avatar} size={29} /><span><strong>{member.name}</strong>
-            {(!member.enabled || member.purpose) && <small>{member.enabled ? member.purpose : "已暂停"}</small>}</span>
+            {(!acceptsBotMessages(member) || member.purpose) && <small>{!member.enabled ? "已暂停" : acceptsBotMessages(member) ? member.purpose : "消息已关闭"}</small>}</span>
         </li>)}</ul>
         {!members.length && <p>群组还没有成员。</p>}
         <button type="button" className="btn-ghost small" onClick={() => setEditing(true)}>管理成员</button>

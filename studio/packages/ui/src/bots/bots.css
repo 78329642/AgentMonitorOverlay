@@ -426,7 +426,9 @@ button.bot-settings-summary-row:hover { color: var(--primary); }
 .bot-save-error p { width: 100%; margin: 0; }
 
 @container settings-page (max-width: 600px) {
-  .bot-reception-settings .bot-preference { padding-block: 6px; }
+  .bot-reception-settings .bot-preference { padding-block: 4px; }
+  .bot-reception-settings .bot-preference small { margin-top: 1px; line-height: 1.35; }
+  .bot-reception-settings .bot-settings-card { padding-block: 5px 2px; }
   .bots-settings { --bot-editor-gutter: 16px; grid-template-columns: minmax(0, 1fr); }
   .bots-settings[data-editing="false"] { display: block; overflow-y: auto; }
   .bots-settings[data-editing="true"] > .bot-settings-rail, .bot-settings-general { display: none; }

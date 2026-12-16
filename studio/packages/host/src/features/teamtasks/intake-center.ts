@@ -106,7 +106,7 @@ export function intakeCenter(host: Host): Omit<IntakeCenterView, "lastCheck" | "
     const profile = host.profiles.find((p) => p.id === bot.profileId);
     const active = available && bot.enabled && !!profile && !profile.unavailable && !parseRemoteProfileId(profile.id);
     const canDispatch = !!(active && !profile.hidden && supportsIsolatedReply(profile.runtime) && host.runtime.replyOnly);
-    const blocked = !available ? "本机 Bots 已停用" : !bot.enabled ? "已暂停接收消息"
+    const blocked = !available ? "本机 Bots 已停用" : !bot.enabled ? "机器人已暂停"
       : bot.preferences?.allowPlaneIntake === false ? "已关闭接收猩球工单"
       : !active || !supportsLeadRuntime(profile.runtime) ? "本机模型不可用" : undefined;
     return { id, name: bot.name, blocked, canDispatch };

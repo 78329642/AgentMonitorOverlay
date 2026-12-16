@@ -997,6 +997,11 @@ it("starts a separate worktree-scoped chat and rejects an unrelated chat destina
 it("uses the existing duty scheduler to run a Bot in a new chat", async () => {
   const { host } = start();
   const bot = host.bots.save(input);
+  const home = await host.bots.home(bot.id);
+  host.bots.save({ changes: { preferences: { ...DEFAULT_BOT_PREFERENCES, receiveMessages: false } } }, bot.id);
+  await expect(host.bots.request(bot.id, { id: "blocked", destination: "home", text: "external" })).rejects.toThrow("已关闭接收消息");
+  expect((await host.bots.home(bot.id)).id).toBe(home.id);
+  await host.bots.newChat(bot.id, { id: "direct-allowed", text: "direct" });
   const duty = host.duty.create({ title: "Scheduled review", schedule: { daily: "08:00" }, action: { kind: "bot", botId: bot.id, prompt: "Check the daily fixture" } });
   const item = duty.items.find((i) => i.action.kind === "bot" && !i.action.job)!;
   host.duty.runNow(item.id);

@@ -79,7 +79,7 @@ function validateDraft(draft: Draft, candidates: readonly StudioBot[], workspace
   if (!draft.botId || !candidates.some((bot) => bot.id === draft.botId)) return "请选择处理消息的 Studio Bot";
   if (!draft.description.trim()) return "请先在「资料与连接」填写一句介绍";
   if (!draft.capabilities.some((item) => item.trim())) return "请先在「资料与连接」添加至少 1 个能力标签";
-  const peers = candidates.filter((bot) => bot.id !== draft.botId && bot.preferences?.allowGroupAsk !== false);
+  const peers = candidates.filter((bot) => bot.id !== draft.botId && bot.preferences?.receiveMessages !== false && bot.preferences?.allowGroupAsk !== false);
   for (const project of draft.projects) {
     const live = workspaces.find((workspace) => workspace.id === project.workspaceId && !workspace.archivedAt && !workspace.builtin);
     if (!live) return "请先移除已归档或不可用的项目";
@@ -121,7 +121,7 @@ export function ChatSettings({ link, initialBotId, profiles, workspaces, current
   const fadeRef = useRef<number | undefined>(undefined);
 
   const candidates = bots.filter((bot) => bot.enabled && profiles.some((profile) => profile.id === bot.profileId && supportsIsolatedReply(profile.runtime)));
-  const peers = candidates.filter((bot) => bot.id !== draft.botId && bot.preferences?.allowGroupAsk !== false);
+  const peers = candidates.filter((bot) => bot.id !== draft.botId && bot.preferences?.receiveMessages !== false && bot.preferences?.allowGroupAsk !== false);
   const candidatesRef = useRef(candidates);
   const workspacesRef = useRef(workspaces);
   candidatesRef.current = candidates;

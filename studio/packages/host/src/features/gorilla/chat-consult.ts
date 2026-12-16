@@ -9,7 +9,7 @@ function member(host: ConsultHost, id: string, reviewer: boolean) {
   assertBotsEnabled(host.store);
   const bot = host.bots.bot(id);
   const profile = host.profiles.find((entry) => entry.id === bot.profileId);
-  if (!bot.enabled || !supportsIsolatedReply(profile?.runtime) || !host.runtime.replyOnly || (reviewer && bot.preferences?.allowGroupAsk === false)) {
+  if (!bot.enabled || !supportsIsolatedReply(profile?.runtime) || !host.runtime.replyOnly || (reviewer && (bot.preferences?.receiveMessages === false || bot.preferences?.allowGroupAsk === false))) {
     throw new HostError("conflict", "咨询成员不可用，请检查 Bot 是否已启用、接受提问并使用 Codex 或 Claude 渠道。");
   }
   return bot;

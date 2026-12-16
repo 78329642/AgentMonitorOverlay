@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { DEFAULT_BOT_PREFERENCES, GORILLA_SOURCE_PREFIX, TASK_DESCRIPTION_MAX, botMentionNames, defaultBotPermission, inTurn, isCommon, type BotDestination, type BotGroup, type BotGroupPost, type BotInput, type BotItem, type BotLesson, type BotPeerKind, type BotPeerReplyStage, type BotPeerRequest, type BotPreferences, type BotRequest, type BotSidebarData, type Id, type NewSessionInput, type Session, type SessionItem, type StudioBot, type Task, type TaskResult } from "@amo-studio/protocol";
+import { acceptsBotMessages, DEFAULT_BOT_PREFERENCES, GORILLA_SOURCE_PREFIX, TASK_DESCRIPTION_MAX, botMentionNames, defaultBotPermission, inTurn, isCommon, type BotDestination, type BotGroup, type BotGroupPost, type BotInput, type BotItem, type BotLesson, type BotPeerKind, type BotPeerReplyStage, type BotPeerRequest, type BotPreferences, type BotRequest, type BotSidebarData, type Id, type NewSessionInput, type Session, type SessionItem, type StudioBot, type Task, type TaskResult } from "@amo-studio/protocol";
 import { autoIntakeRules } from "./auto-intake.js";
 import { Feature } from "../../core/feature.js";
 import { boundedText, handoffReference, HostError, isRemoteCopy, textPreview } from "../../core/shared.js";
@@ -34,7 +34,7 @@ interface BotRow {
 }
 
 type GroupRequest = { groupId: Id; postId: Id };
-type SavedRequest = BotRequest & { group?: GroupRequest; planningWorkspace?: Id; direct?: true; attachments?: Id[]; peerMentions?: true; mentionsDispatched?: true };
+type SavedRequest = BotRequest & { group?: GroupRequest; planningWorkspace?: Id; direct?: true; duty?: true; attachments?: Id[]; peerMentions?: true; mentionsDispatched?: true };
 type WorkerTarget = { workspaceId: Id; topicId?: Id; title: string; commit?: string; text: string; link(task: Task): void };
 
 interface RequestRow {
@@ -83,17 +83,20 @@ function botPreferences(value: unknown, previous?: BotPreferences): BotPreferenc
   if (value === undefined) return previous;
   const data = value as Partial<BotPreferences> | null;
   if (!data || typeof data.allowGroupAsk !== "boolean" || (data.inactiveDays !== 5 && data.inactiveDays !== 7 && data.inactiveDays !== 14)
+      || (data.receiveMessages !== undefined && typeof data.receiveMessages !== "boolean")
       || (data.allowPlaneIntake !== undefined && typeof data.allowPlaneIntake !== "boolean")
       || (data.allowPeerCollaboration !== undefined && typeof data.allowPeerCollaboration !== "boolean")
       || !data.notifications || typeof data.notifications.approval !== "boolean" || typeof data.notifications.completed !== "boolean" || typeof data.notifications.failed !== "boolean") {
     throw new HostError("bad_request", "请检查 Bot 的接收、访问、自动化和通知设置。");
   }
+  const receiveMessages = data.receiveMessages ?? previous?.receiveMessages;
   const allowPlaneIntake = data.allowPlaneIntake ?? previous?.allowPlaneIntake;
   const planeConcurrency = data.planeConcurrency === undefined ? previous?.planeConcurrency : data.planeConcurrency;
   if (planeConcurrency !== undefined && (!Number.isSafeInteger(planeConcurrency) || planeConcurrency < 1)) {
     throw new HostError("bad_request", "同时执行工单数必须是正整数。");
   }
   return { allowGroupAsk: data.allowGroupAsk, allowPeerCollaboration: data.allowPeerCollaboration ?? previous?.allowPeerCollaboration ?? false,
+    ...(receiveMessages !== undefined ? { receiveMessages } : {}),
     ...(allowPlaneIntake !== undefined ? { allowPlaneIntake } : {}),
     ...(planeConcurrency !== undefined ? { planeConcurrency } : {}),
     ...autoIntakeRules(data.autoIntake === undefined ? previous?.autoIntake : data.autoIntake), inactiveDays: data.inactiveDays, notifications: {
@@ -446,7 +449,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
         try { items = this.items.list(bot.id); } catch (error) { this.log(`Bot patrol items for ${bot.id} skipped: ${String(error)}`); }
         try { clues = await patrolClues(this.store, bot, { ...this.suggestions.titles(bot.id), items }, 20_000 - action.prompt.length - 2); }
         catch (error) { this.log(`Bot patrol clues for ${bot.id} skipped: ${String(error)}`); }
-        const request = await this.request(bot.id, { id, destination: "new", text: clues ? `${action.prompt}\n\n${clues}` : action.prompt });
+        const request = await this.request(bot.id, { id, destination: "new", text: clues ? `${action.prompt}\n\n${clues}` : action.prompt }, false, undefined, undefined, false, undefined, true);
         if (request.status === "failed" || !request.sessionId) return { ok: false, summary: request.result ?? "未能启动 Bot。" };
         return { ok: true, summary: `已派给「${bot.name}」`, sessionId: request.sessionId, taskId: request.taskId };
       },
@@ -846,7 +849,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       const record = previous ?? { id, text, targetIds, createdAt: new Date().toISOString() };
       if (!previous) {
         assertBotsEnabled(this.store);
-        if (targetIds.some((target) => !group.memberIds.includes(target) || !this.findBot(target)?.enabled)) throw new HostError("bad_request", "请选择已启用的群组成员。");
+        if (targetIds.some((target) => !group.memberIds.includes(target) || !acceptsBotMessages(this.findBot(target)))) throw new HostError("bad_request", "请选择已启用的群组成员。");
         this.insertGroupPost(groupId, record);
       }
       await this.dispatchPost(group, record);
@@ -877,7 +880,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       const sourcePost = this.groupPost(groupId, postId);
       if (!sourcePost || sourcePost.author && !kind) throw new HostError("bad_request", "请直接回复这条 Bot 提问。收到用户的新消息后可以继续转问。");
       if (botId === request.botId || !group.memberIds.includes(botId) || !group.memberIds.includes(request.botId)
-        || !this.findBot(botId)?.enabled || !this.findBot(request.botId)?.enabled) {
+        || !acceptsBotMessages(this.findBot(botId)) || !this.findBot(request.botId)?.enabled) {
         throw new HostError("bad_request", "请选择这个群里另一位已启用的成员。");
       }
       if (this.findBot(botId)?.preferences?.allowGroupAsk === false) throw new HostError("read_only", "这个 Bot 不接收其他 Bot 的提问。");
@@ -963,7 +966,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       if (!this.group(group.id).memberIds.includes(botId)) return;
       const prior = this.getRequest(id);
       const bot = this.findBot(botId);
-      if (!bot?.enabled || !botsEnabled(this.store) || (record.author && bot.preferences?.allowGroupAsk === false && !prior)) return;
+      if (!bot || !acceptsBotMessages(bot) || !botsEnabled(this.store) || (record.author && bot.preferences?.allowGroupAsk === false && !prior)) return;
       const chat = this.store.db.prepare("SELECT session_id FROM studio_bot_group_chats WHERE group_id = ? AND bot_id = ?").get(group.id, botId) as { session_id: Id | null } | undefined;
       const session = chat?.session_id ? this.store.getSession(chat.session_id) : undefined;
       const destination: BotDestination = prior?.destination ?? (session && !session.archivedAt ? { sessionId: session.id } : "new");
@@ -973,7 +976,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
           !!record.peer && !record.automaticMention, { groupId: group.id, postId: record.id }, undefined, false, record.peer);
       } catch (error) {
         // A Bot can be paused or removed while its earlier dispatch holds its lock.
-        if (!this.findBot(botId)?.enabled || !botsEnabled(this.store)) return;
+        if (!acceptsBotMessages(this.findBot(botId)) || !botsEnabled(this.store)) return;
         throw error;
       }
       if (!this.findBot(botId)) return;
@@ -1044,7 +1047,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     assertBotsEnabled(this.store);
     const bots = recipients.map((r) => this.bot(r.botId));
     const source = this.requireSession(boundedText(raw.sourceSessionId, "发起会话", 200));
-    if (bots.some((bot) => !bot.enabled) || isRemoteCopy(source) || source.kind === "sub" || isBotTask(this.store, source.taskId) || source.archivedAt || source.writer === "terminal-handoff") {
+    if (bots.some((bot) => !acceptsBotMessages(bot)) || isRemoteCopy(source) || source.kind === "sub" || isBotTask(this.store, source.taskId) || source.archivedAt || source.writer === "terminal-handoff") {
       throw new HostError("bad_request", "当前会话不能代为派发 Bot 请求。");
     }
     const text = boundedText(raw.text, "消息", 20_000);
@@ -1082,7 +1085,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
   }
 
   private peerEnabled(bot: StudioBot): boolean {
-    return bot.enabled && bot.preferences?.allowPeerCollaboration === true && (!bot.taskId || this.localPeerTask(bot.taskId));
+    return acceptsBotMessages(bot) && bot.preferences?.allowPeerCollaboration === true && (!bot.taskId || this.localPeerTask(bot.taskId));
   }
 
   private peerActor(sessionId: Id): { session: Session; bot: StudioBot } {
@@ -1235,7 +1238,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     throw new HostError("conflict", sent.result ?? "这条消息未能开启聊天，请重试。");
   }
 
-  async request(id: Id, raw: Record<string, unknown>, reportToSource = false, group?: GroupRequest, planningWorkspace?: Id, direct = false, peer?: BotPeerRequest): Promise<BotRequest> {
+  async request(id: Id, raw: Record<string, unknown>, reportToSource = false, group?: GroupRequest, planningWorkspace?: Id, direct = false, peer?: BotPeerRequest, duty = false): Promise<BotRequest> {
     const requestId = boundedText(raw.id, "请求编号", 80);
     if (!/^[\w-]+$/u.test(requestId)) throw new HostError("bad_request", "请求编号有误。");
     return this.serial(id, async () => {
@@ -1250,7 +1253,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       const destination = this.destination(raw.destination);
       const previous = this.getRequest(requestId);
       if (previous) {
-        if (previous.botId !== bot.id || previous.sourceSessionId !== (source?.id ?? null) || previous.text !== text || JSON.stringify(previous.destination) !== JSON.stringify(destination) || previous.planningWorkspace !== planningWorkspace || (previous.direct === true) !== direct
+        if (previous.botId !== bot.id || previous.sourceSessionId !== (source?.id ?? null) || previous.text !== text || JSON.stringify(previous.destination) !== JSON.stringify(destination) || previous.planningWorkspace !== planningWorkspace || (previous.direct === true) !== direct || (previous.duty === true) !== duty
           || JSON.stringify(previous.attachments ?? []) !== JSON.stringify(attachments)
           || JSON.stringify(previous.group) !== JSON.stringify(group) || JSON.stringify(previous.peer) !== JSON.stringify(peer)) {
           throw new HostError("conflict", "请求编号已用于另一条 Bot 消息。");
@@ -1264,9 +1267,10 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       }
       assertBotsEnabled(this.store);
       if (!bot.enabled) throw new HostError("conflict", "这个 Bot 已停用。");
+      if (!direct && !planningWorkspace && !duty && !acceptsBotMessages(bot)) throw new HostError("conflict", "这个 Bot 已关闭接收消息。");
       if (source?.taskId && source.taskId === bot.taskId) throw new HostError("bad_request", "请在当前 Bot 会话直接发送消息。");
       const peerMentions = group && this.peerEnabled(bot);
-      const queued: SavedRequest = { id: requestId, botId: id, botName: bot.name, sourceSessionId: source?.id ?? null, destination, sessionId: null, text, createdAt: new Date().toISOString(), status: "queued", ...(reportToSource ? { reportToSource: true } : {}), ...(group ? { group } : {}), ...(peer ? { peer } : {}), ...(peerMentions ? { peerMentions: true } : {}), ...(planningWorkspace ? { planningWorkspace } : {}), ...(direct ? { direct: true } : {}), ...(attachments.length ? { attachments } : {}) };
+      const queued: SavedRequest = { id: requestId, botId: id, botName: bot.name, sourceSessionId: source?.id ?? null, destination, sessionId: null, text, createdAt: new Date().toISOString(), status: "queued", ...(reportToSource ? { reportToSource: true } : {}), ...(group ? { group } : {}), ...(peer ? { peer } : {}), ...(peerMentions ? { peerMentions: true } : {}), ...(planningWorkspace ? { planningWorkspace } : {}), ...(duty ? { duty: true } : {}), ...(direct ? { direct: true } : {}), ...(attachments.length ? { attachments } : {}) };
       this.store.db.prepare("INSERT INTO studio_bot_requests (id, bot_id, source_session_id, created_at, data) VALUES (?, ?, ?, ?, ?)").run(requestId, id, queued.sourceSessionId, queued.createdAt, JSON.stringify(queued));
       if (peer) this.publish({ type: "bots.changed" });
       return this.deliver(queued);
@@ -1510,6 +1514,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       assertBotsEnabled(this.store);
       if (!bot.enabled) throw new HostError("conflict", "这个 Bot 已停用。");
       const source = request.sourceSessionId ? this.store.getSession(request.sourceSessionId) : undefined;
+      if (!request.direct && !request.planningWorkspace && !request.duty && !acceptsBotMessages(bot)) throw new HostError("conflict", "这个 Bot 已关闭接收消息。");
       if (request.sourceSessionId && (!source || source.archivedAt)) throw new HostError("conflict", "发起会话已不可用。");
       const peer = request.peer;
       if (peer && (!source || this.peerActor(source.id).bot.id !== peer.senderBotId || !this.peerEnabled(bot))) {
@@ -1526,6 +1531,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       if (request.planningWorkspace && (!supportsReadOnlyBotRuntime(session.runtime) || session.options.permission !== defaultBotPermission(session.runtime))) throw new HostError("conflict", "Bot 的权限已变更，请检查只读设置。");
       assertBotsEnabled(this.store);
       if (!currentBot.enabled) throw new HostError("conflict", "这个 Bot 已停用。");
+      if (!request.direct && !request.planningWorkspace && !request.duty && !acceptsBotMessages(currentBot)) throw new HostError("conflict", "这个 Bot 已关闭接收消息。");
       if (!currentBot.taskId || session.taskId !== currentBot.taskId || session.archivedAt || session.kind !== "main" || !supportsBotRuntime(session.runtime)) {
         throw new HostError("bad_request", "请选择该 Bot 的有效聊天。");
       }
@@ -1578,7 +1584,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     }
     const members = group.memberIds.filter((id) => id !== request.botId).flatMap((botId) => {
       const bot = this.findBot(botId);
-      return bot?.enabled && bot.preferences?.allowGroupAsk !== false ? [{ botId, name: bot.name }] : [];
+      return bot && acceptsBotMessages(bot) && bot.preferences?.allowGroupAsk !== false ? [{ botId, name: bot.name }] : [];
     });
     const routing = !post.author && members.length && [
       `【可以联系的群成员】${JSON.stringify(members)}`,

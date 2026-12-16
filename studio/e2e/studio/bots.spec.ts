@@ -404,7 +404,7 @@ test("Bot reception settings show and save message and Plane intake independentl
   const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "工单助手", avatar: "mascot:G1", purpose: "协助跟进工单和答复消息。", memory: "", profileId: "codex-mock", workspaceId: null, enabled: true });
   const savedReception = async () => {
     const saved = (await studio!.api<StudioBot[]>("GET", "/api/bots")).find(({ id }) => id === bot.id);
-    return [saved?.enabled, saved?.preferences?.allowPlaneIntake];
+    return [saved?.preferences?.receiveMessages !== false, saved?.preferences?.allowPlaneIntake];
   };
   await openBotsWorkbench(page);
   await page.getByRole("button", { name: "管理 Bots", exact: true }).click();
@@ -451,7 +451,16 @@ test("Bot reception settings show and save message and Plane intake independentl
   await expect(status).toContainText("消息暂停");
   await intake.check();
   await expect.poll(savedReception).toEqual([false, true]);
+  await expect(status).toContainText("接单开启");
+  const pause = settings.getByRole("switch", { name: "暂停机器人", exact: true });
+  await expect(pause).not.toBeChecked();
+  await pause.check();
+  const running = async () => (await studio!.api<StudioBot[]>("GET", "/api/bots")).find(row => row.id === bot.id)?.enabled;
+  await expect.poll(running).toBe(false);
   await expect(status).toContainText("接单暂停");
+  await pause.uncheck();
+  await expect.poll(running).toBe(true);
+  await expect(messages).not.toBeChecked();
   await messages.check();
   await expect.poll(savedReception).toEqual([true, true]);
   await expect(status).toContainText("接单开启");

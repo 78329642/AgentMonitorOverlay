@@ -289,7 +289,7 @@ export function BotWorkspace({ bot, context, selectedSession, onCanvas, children
           </div>
           <div className="bot-bento-tile">
             <div className="bot-bento-kicker"><span>当前状态</span></div>
-            <div style={{ fontSize: "12.5px", fontWeight: 600 }}>{bot.enabled ? "可接收请求" : "已暂停"}</div>
+            <div style={{ fontSize: "12.5px", fontWeight: 600 }}>{!bot.enabled ? "已暂停" : bot.preferences?.receiveMessages === false ? "消息已关闭" : "可接收请求"}</div>
             <div className="bot-bento-sub">{online === false ? "Host 未连接" : "本机在线"}</div>
           </div>
         </div>}

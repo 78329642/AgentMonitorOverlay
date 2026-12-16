@@ -254,8 +254,9 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
   </>;
   const selectedProfile = state.profiles.find((profile) => profile.id === draft.profileId && !profile.unavailable);
   const supportsPlane = !selectedProfile || supportsLeadRuntime(selectedProfile.runtime);
-  const acceptsMessages = enabled && draft.enabled;
-  const acceptsPlane = acceptsMessages && supportsPlane && preferences.allowPlaneIntake !== false;
+  const activeBot = enabled && draft.enabled;
+  const acceptsMessages = activeBot && preferences.receiveMessages !== false;
+  const acceptsPlane = activeBot && supportsPlane && preferences.allowPlaneIntake !== false;
   const hasFeedback = Boolean(actionError || error || saving || saved || Object.keys(changes).length);
   const memorySupported = supportsBotMemory(selectedProfile?.runtime);
   const deleteBot = () => setAskDelete(true);
@@ -337,9 +338,9 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
         </div>)}
       </section>}
     </div>
-    {((acceptsMessages && !workspace) || hasFeedback) && <footer className="bot-editor-actions">
+    {((activeBot && !workspace) || hasFeedback) && <footer className="bot-editor-actions">
       {!askReset && feedback}
-      {acceptsMessages && !workspace && <div className="settings-row">
+      {activeBot && !workspace && <div className="settings-row">
         <button type="button" className="btn-ghost small" disabled={busy} onClick={() => void openHome(false)}>打开主聊天</button>
         {!!selected.homeSessionId && <button type="button" className="btn-ghost small" disabled={busy} onClick={() => {
           if (confirmReset) { setActionError(""); setAskReset(true); }

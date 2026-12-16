@@ -1,3 +1,4 @@
+import { acceptsBotMessages } from "@amo-studio/protocol";
 import { botMentionNames, type StudioBot } from "@amo-studio/protocol";
 
 export type GroupReplyChoice = "all" | "mentions" | `bot:${string}`;
@@ -8,7 +9,7 @@ export function groupMentionNames(text: string, members: readonly StudioBot[]): 
 
 export function groupReplyTargets(text: string, members: readonly StudioBot[], choice: GroupReplyChoice): string[] {
   const mentioned = groupMentionNames(text, members);
-  const enabled = members.filter((bot) => bot.enabled);
+  const enabled = members.filter((bot) => acceptsBotMessages(bot));
   if (mentioned.includes(EVERYONE)) return enabled.map((bot) => bot.id);
   if (mentioned.length) return enabled.filter((bot) => mentioned.includes(bot.name)).map((bot) => bot.id);
   if (choice === "all") return enabled.map((bot) => bot.id);
