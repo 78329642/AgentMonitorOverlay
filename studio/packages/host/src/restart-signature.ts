@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+export { RELAY_VERSION } from "./relay/wire.js";
 
 // These have no watcher, pending request, constructor side effect or instance state beyond
 // their FeatureHost. The declaration files stay in the Runtime compatibility check.

@@ -95,6 +95,32 @@ export interface ConnectOptions {
 }
 
 export class CodexRpcClient extends EventEmitter<CodexRpcClientEvents> {
+  // The daemon owns the initialized native connection. This end keeps the usual
+  // request promises and settings cache, but never sends a second initialize.
+  private relay?: (message: RelayRpc) => void;
+  static relayed(send: (message: RelayRpc) => void, settings?: Map<string, Record<string, unknown>>): CodexRpcClient {
+    const client = new CodexRpcClient();
+    client.relay = send;
+    for (const [id, setting] of settings ?? []) client.threadSettings.set(id, setting);
+    return client;
+  }
+
+  get relaySettings() { return this.threadSettings; }
+  get pendingRequests() { return this.pending.size; }
+  receiveRelay(message: RelayRpc) {
+    if (this.relay && !this.closed) this.receive(message);
+  }
+
+  /** Stop reading native output while the replacement Runtime is offline and its buffer is full. */
+  pauseOutput(paused: boolean) {
+    if (paused) this.ws?.pause();
+    else this.ws?.resume();
+  }
+
+  private send(message: RelayRpc) {
+    if (this.relay) this.relay(message);
+    else this.ws!.send(JSON.stringify(message));
+  }
   private ws: WebSocket | undefined;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
@@ -109,7 +135,7 @@ export class CodexRpcClient extends EventEmitter<CodexRpcClientEvents> {
   }
 
   get isOpen(): boolean {
-    return !this.closed && this.ws?.readyState === WebSocket.OPEN;
+    return !this.closed && (!!this.relay || this.ws?.readyState === WebSocket.OPEN);
   }
 
   private async open(options: ConnectOptions): Promise<void> {
@@ -171,7 +197,12 @@ export class CodexRpcClient extends EventEmitter<CodexRpcClientEvents> {
         reject(new RpcError(method, -32000, `timed out after ${timeoutMs} ms`));
       }, timeoutMs) : undefined;
       this.pending.set(id, { method, resolve: resolve as (v: unknown) => void, reject, timer });
-      this.ws!.send(JSON.stringify({ id, method, params }));
+      try { this.send({ id, method, params, ...(this.relay ? { timeoutMs } : {}) }); }
+      catch (err) {
+        if (timer) clearTimeout(timer);
+        this.pending.delete(id);
+        reject(err);
+      }
     });
   }
 
@@ -213,17 +244,17 @@ export class CodexRpcClient extends EventEmitter<CodexRpcClientEvents> {
   }
 
   notify(method: string, params?: unknown): void {
-    if (this.isOpen) this.ws!.send(JSON.stringify(params === undefined ? { method } : { method, params }));
+    if (this.isOpen) this.send(params === undefined ? { method } : { method, params });
   }
 
   /** Answers a server request. */
   respond(id: codex.RequestId, result: unknown): void {
-    if (this.isOpen) this.ws!.send(JSON.stringify({ id, result }));
+    if (this.isOpen) this.send({ id, result });
   }
 
   /** Answers a server request with a JSON-RPC error (Studio could not handle it). */
   respondError(id: codex.RequestId, code: number, message: string): void {
-    if (this.isOpen) this.ws!.send(JSON.stringify({ id, error: { code, message } }));
+    if (this.isOpen) this.send({ id, error: { code, message } });
   }
 
   close(): void {
@@ -233,12 +264,16 @@ export class CodexRpcClient extends EventEmitter<CodexRpcClientEvents> {
   }
 
   private onMessage(raw: string): void {
-    let msg: { id?: number | string; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string; data?: unknown } };
+    let msg: RelayRpc;
     try {
       msg = JSON.parse(raw);
     } catch {
       return;
     }
+    this.receive(msg);
+  }
+
+  private receive(msg: RelayRpc): void {
     if (msg.id !== undefined && msg.method === undefined) {
       const p = this.pending.get(Number(msg.id));
       if (!p) return;
@@ -249,7 +284,12 @@ export class CodexRpcClient extends EventEmitter<CodexRpcClientEvents> {
         if (p.method === "thread/start" || p.method === "thread/resume" || p.method === "thread/fork") {
           const result = msg.result as Record<string, unknown> | undefined;
           const thread = result?.thread as { id?: string } | undefined;
-          if (thread?.id) this.threadSettings.set(thread.id, { ...result, effort: result?.reasoningEffort, sandboxPolicy: result?.sandbox });
+          if (thread?.id && result) {
+            // A resume response can contain the entire transcript and inline images.
+            // Neither the settings cache nor a transfer needs a second copy.
+            const { thread: _history, ...settings } = result;
+            this.threadSettings.set(thread.id, { ...settings, effort: result.reasoningEffort, sandboxPolicy: result.sandbox });
+          }
         }
         p.resolve(msg.result);
       }
@@ -274,4 +314,13 @@ export class CodexRpcClient extends EventEmitter<CodexRpcClientEvents> {
     }
     this.emit("close");
   }
+}
+
+export interface RelayRpc {
+  timeoutMs?: number;
+  id?: number | string;
+  method?: string;
+  params?: unknown;
+  result?: unknown;
+  error?: { code: number; message: string; data?: unknown };
 }

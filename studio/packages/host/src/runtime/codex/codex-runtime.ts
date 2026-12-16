@@ -20,7 +20,7 @@ import { personsMessage, unreadDelivery, withDelivery } from "../items.js";
 import { isBotConversationInput, queueMessagePurpose } from "../message-purpose.js";
 import type { CodexServerHandle } from "./server-manager.js";
 import { codexUsage, reviewTarget, STANDARD_TIER, toModelOption, type CodexModel, type CodexSkill, type GetAccountRateLimitsResponse } from "./account.js";
-import { CodexAsks } from "./asks.js";
+import { CodexAsks, type KeptAsks } from "./asks.js";
 import { CodexEvents } from "./events.js";
 import { composeHandoffContext } from "@amo-studio/protocol";
 import { buildHandoffDigest } from "../../features/sessions/handoff.js";
@@ -53,7 +53,14 @@ export interface CodexServers {
   on(event: "ready", listener: (handle: CodexServerHandle) => void): unknown;
 }
 
+export interface CodexCheckpoint {
+  sessions: Map<Id, SessionState>;
+  asks: KeptAsks;
+  policies: Map<Id, Map<Id, string>>;
+}
+
 export interface CodexRuntimeOptions {
+  kept?: { snapshot: CodexCheckpoint; handles: Map<string, CodexServerHandle> };
   store: Store;
   servers: CodexServers;
   profiles: readonly ModelProfile[];
@@ -136,15 +143,59 @@ export class CodexRuntime extends RuntimeBase {
       (sessionId, completed) => void this.afterTurn(sessionId, completed),
       this.turnCharges,
     );
-    this.asks.cancelStale();
+    const kept = options.kept;
+    if (kept) {
+      for (const [id, state] of kept.snapshot.sessions) this.state.set(id, state);
+      this.asks.restore(kept.snapshot.asks, kept.handles);
+      for (const [profile, handle] of kept.handles) {
+        this.attach(handle);
+        this.appliedThreadPolicies.set(handle.client, kept.snapshot.policies.get(profile) ?? new Map());
+        // The connection still has all its subscriptions. Resuming an already finished
+        // thread before the relay drains would mark its unseen final reply interrupted.
+        this.restoring.set(handle.client, Promise.resolve());
+      }
+    } else this.asks.cancelStale();
     // Sessions not running any more (the last Host stopped mid-turn): close what that turn left open.
     for (const s of this.store.listSessions()) {
-      if (s.runtime === "codex" && !inTurn(s.status)) this.settleTurn(s.id, false);
+      if (s.runtime === "codex" && !inTurn(s.status) && !kept?.snapshot.sessions.has(s.id)) this.settleTurn(s.id, false);
     }
     options.servers.on("ready", (handle) => {
       this.attach(handle);
       void this.restore(handle).catch((err: unknown) => this.emit("log", `resubscribe failed: ${String(err)}`));
     });
+  }
+
+  checkpoint(handles: Map<string, CodexServerHandle>): CodexCheckpoint | undefined {
+    // A failover callback closes over its original dispatch guard. Wait for the next
+    // output rather than transferring that authority, or starting the message twice.
+    if (this.goalMutations.size) return;
+    const sessions = new Map<Id, SessionState>();
+    for (const [id, state] of this.state) {
+      if (state.failover || state.unconfirmedActive) return;
+      const session = this.store.getSession(id);
+      if (session && handles.has(session.profileId) && (inTurn(session.status) || this.hasBackgroundWork(id) || state.text.size)) {
+        if (this.blockedRestores.has(id)) return;
+        sessions.set(id, state);
+      }
+    }
+    const policies = new Map<Id, Map<Id, string>>();
+    for (const [id, handle] of handles) {
+      const known = this.appliedThreadPolicies.get(handle.client);
+      if (known) policies.set(id, known);
+    }
+    return { sessions, policies, asks: this.asks.checkpoint() };
+  }
+
+  /** Deltas are transient. Seed the new window's snapshot with the complete prefix,
+   * including text the daemon received while no workbench was connected. */
+  publishStreamingText(): void {
+    for (const state of this.state.values()) {
+      for (const [native, text] of state.text) {
+        const item = state.items.get(native);
+        if (item) this.updateItem(item, row => row.type === "agent" && row.streaming ? { ...row, markdown: text }
+          : row.type === "reasoning" && row.streaming ? { ...row, text } : row);
+      }
+    }
   }
 
   hasBackgroundWork(sessionId: Id): boolean {

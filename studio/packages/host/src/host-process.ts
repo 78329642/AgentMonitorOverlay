@@ -28,7 +28,10 @@ import { shellHelpEnv } from "./runtime/agent-env.js";
 import { readNetwork } from "./runtime/network.js";
 import { recordRole, roleCard, roleCardDelivery, roleCardFor } from "./features/guide/role.js";
 import { McpIdentities } from "./mcp/identity.js";
-import { CodexServerManager } from "./runtime/codex/server-manager.js";
+import { CodexServerManager, type CodexServerManagerOptions } from "./runtime/codex/server-manager.js";
+import { SessionRelay } from "./relay/client.js";
+import { RELAY_VERSION } from "./relay/wire.js";
+import { isRemoteCopy, sessionMoving } from "./core/shared.js";
 import { WindowsCredentialReader, type CredentialReader } from "./runtime/credentials.js";
 import { BUILTIN_BALANCES, BUILTIN_PROFILES, CODEX_PROVIDERS, type CodexProviderDef } from "./runtime/profiles.js";
 import { ChannelRegistry } from "./runtime/channels.js";
@@ -40,6 +43,8 @@ import { WindowsTerminalLauncher, type TerminalLauncher } from "./terminal/launc
 // shell can find it, and keeps its API token in host-token (read by the shell, never logged).
 
 export interface HostInfo {
+  relay?: number;
+  relayPid?: number;
   businessSignature?: string;
   handover?: number;
   schema?: number;
@@ -203,7 +208,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
   let store: Store | undefined;
   let pruning: NodeJS.Timeout | undefined;
   let http: HostServer | undefined;
-  let manager: CodexServerManager | undefined;
+  let manager: CodexServerManager | SessionRelay | undefined;
   let claude: ClaudeRuntime | undefined;
   let dsh: DshRuntime | undefined;
   let pi: PiRuntime | undefined;
@@ -245,26 +250,28 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
         p.runtime === "deepseek" ? (credentials.read(p.credentialId ?? "deepseek-v4") ? undefined : "请先保存 DeepSeek API Key") : p.runtime === "dsh" && !options.dshAgent ? (dshUnavailable(liveKv) ?? undefined) : p.runtime === "claude" && !findClaudeCode() ? CLAUDE_CODE_MISSING : p.runtime === "pi" && !options.pi?.command ? (piUnavailable() ?? undefined) : p.runtime === "antigravity" && !options.antigravity?.agent ? (agyUnavailable() ?? undefined) : undefined,
     });
     const profiles = channels.profiles;
-    manager = options.servers
-      ? undefined
-      : new CodexServerManager({
-          dataDir: paths.codex,
-          profiles,
-          credentials,
-          cwd: options.dataDir,
-          ...(options.codexEnv ? { env: options.codexEnv } : {}),
-          providers: channels.codexProviders,
-          mcp: () => mcp,
-          // MCP 设置: Studio's servers that are on, when a server starts (not passed to running ones).
-          extraMcp: (): Record<string, McpServerSpec> => service.mcp.codexServers(),
-          // 命令行适配 (设置 → 功能): a server started after the switch changes has it.
-          baseEnv: () => shellHelpEnv(liveKv),
-          network: () => readNetwork(liveKv),
-        });
+    const serverConfig: CodexServerManagerOptions = {
+      dataDir: paths.codex,
+      profiles,
+      credentials,
+      cwd: options.dataDir,
+      ...(options.codexEnv ? { env: options.codexEnv } : {}),
+      providers: channels.codexProviders,
+      mcp: () => mcp,
+      // MCP 设置: Studio's servers that are on, when a server starts (not passed to running ones).
+      extraMcp: (): Record<string, McpServerSpec> => service.mcp.codexServers(),
+      // 命令行适配 (设置 → 功能): a server started after the switch changes has it.
+      baseEnv: () => shellHelpEnv(liveKv),
+      network: () => readNetwork(liveKv),
+    };
+    const relay = !options.servers && options.separateHost && options.restartSignature
+      ? await SessionRelay.open(serverConfig, token, options.port) : undefined;
+    manager = options.servers ? undefined : relay ?? new CodexServerManager(serverConfig);
     const servers = options.servers ?? manager!;
     // Only app-servers Studio launches have the AMO MCP configured; threads then name their session to it.
     const identities = new McpIdentities(store);
     const codex = new CodexRuntime({
+      kept: relay?.kept,
       store,
       servers,
       profiles,
@@ -376,6 +383,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     });
     // The features' and the runtimes' lines (a 停止 that did not take, a message that failed or hung…) into host.log.
     service.on("log", (line) => console.log(line));
+    relay?.on("log", (line) => service.log(line));
     const pendingMcpSecrets = service.mcp.migrateLegacySecrets();
     if (pendingMcpSecrets) console.warn(`有 ${pendingMcpSecrets} 个 MCP 的旧密钥未能迁移到 Windows 凭据管理器，请检查后重新保存。`);
     const serverOptions: HostServerOptions = {
@@ -390,15 +398,38 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
       ...(options.version ? { version: options.version } : {}),
       // 完全退出 / 重启 Studio (2026-10-29): the mark first, so a shell that sees the Host go quiet knows it was asked to
       // stop (host-link.ts) and quits with it instead of starting it again; then the same shutdown as SIGTERM.
-      onShutdown: (running) => {
-        console.log(`Asked to stop over HTTP${running ? ` (interrupting ${running} sessions at work)` : ""}`);
+      park: relay && (async (request) => {
+        // A normal quit, an old launcher, and another process with only the MCP
+        // token can never opt a live session into the transfer protocol.
+        if (request.relay !== RELAY_VERSION || request.expectedRuntimePid !== process.pid || request.expectedPid !== self?.info.pid) return false;
+        const reserved = () => {
+          try {
+            const next = JSON.parse(readFileSync(join(options.dataDir, "runtime-handover.json"), "utf8"));
+            const lock = JSON.parse(readFileSync(join(options.dataDir, "restart.lock"), "utf8"));
+            return next.pid === request.successorPid && next.coordinator === lock.pid && next.relay === RELAY_VERSION &&
+              Number.isSafeInteger(next.pid) && next.pid > 0 && Number.isSafeInteger(lock.pid) && lock.pid > 0 && pidAlive(next.pid) && pidAlive(lock.pid);
+          } catch { return false; }
+        };
+        return relay.park((handles) => {
+          if (!reserved() || runtime.pendingStarts()) return;
+          for (const s of liveStore.listSessions()) {
+            if (isRemoteCopy(s)) continue;
+            if (runtime.hasPendingDispatch(s.id)) return;
+            if (!sessionMoving(s) && !runtime.hasBackgroundWork(s.id, s.runtime)) continue;
+            if (s.runtime !== "codex" || !s.runtimeRef || !handles.has(s.profileId)) return;
+          }
+          return codex.checkpoint(handles);
+        }, (held) => runtime.setTransferring(held));
+      }),
+      onShutdown: (running, keepServers) => {
+        console.log(keepServers ? "Transferring live sessions to the replacement Runtime." : `Asked to stop over HTTP${running ? ` (interrupting ${running} sessions at work)` : ""}`);
         try {
           writeFileSync(paths.exit, JSON.stringify({ pid: self?.info.pid ?? process.pid, runtimePid: self?.info.runtimePid, reason: "shutdown", at: new Date().toISOString() }));
         } catch (err) {
           console.error(`could not write ${paths.exit}:`, err);
         }
         void self
-          ?.shutdown()
+          ?.shutdown({ keepServers })
           .catch((err: unknown) => console.error("stopping the Host failed:", err))
           .finally(() => options.exit?.());
       },
@@ -417,11 +448,16 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     service.gorilla.start();
     // Recovering a queued Plane job may start the profile's app-server immediately. Its MCP URL is fixed at launch.
     service.startWorkflows();
+    if (relay && resident) {
+      await relay.serve(resident.runtimePort);
+      codex.publishStreamingText();
+    }
     void codex.reconnectPlaneWorktreeSessions();
     // 值守 (2026-10-31): its clock runs in every Host; without items it does nothing.
     service.duty.start();
     service.topicMemory.start();
     const info: HostInfo = {
+      ...(relay ? { relay: RELAY_VERSION, relayPid: relay.endpoint.pid } : {}),
       url: http.url, port: http.port, pid: resident?.hostPid ?? process.pid, startedAt: new Date().toISOString(),
       ...(options.restartSignature ? { restartSignature: options.restartSignature, launchPid: process.ppid } : {}),
       ...(resident ? {
@@ -502,7 +538,8 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     await pi?.closeAll();
     await antigravity?.closeAll();
     await deepseek?.closeAll();
-    await manager?.stopAll();
+    if (manager instanceof SessionRelay) manager.disconnect();
+    else await manager?.stopAll();
     store?.close();
     release();
     throw err;

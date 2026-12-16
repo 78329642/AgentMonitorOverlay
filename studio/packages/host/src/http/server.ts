@@ -18,7 +18,8 @@ export interface HostServerOptions extends DesktopOptions {
   mcpIdentities?: McpIdentities;
   version?: string;
   businessBuild?: BusinessBuild;
-  onShutdown?: (running: number) => void;
+  park?: (request: Record<string, unknown>) => Promise<boolean>;
+  onShutdown?: (running: number, keepServers?: boolean) => void;
 }
 
 export async function startHostServer(options: HostServerOptions): Promise<HostServer> {
@@ -35,6 +36,7 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
     (sessionMoving(s) || service.runtime.hasPendingDispatch?.(s.id) || service.runtime.hasBackgroundWork?.(s.id, s.runtime))).length +
     (service.runtime.pendingStarts?.() ?? 0);
   let shuttingDown = false;
+  let parking = false;
   let writes = 0;
   const routes: Route[] = [
     route("GET /api/state", () => service.snapshot()),
@@ -48,19 +50,28 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
     // The platform never sends it (AGENTS.md, constraint 6).
     ...(options.onShutdown
       ? [
-          route("POST /api/shutdown", (ctx) => {
+          route("POST /api/shutdown", async (ctx) => {
             const expected = obj(ctx.body).expectedPid;
             if (expected !== undefined && expected !== hostPid()) return new JsonReply(409, { ok: false, error: { code: "conflict", message: "后台进程已变更，未关闭。" } });
             const running = runningCount();
             if (writes && obj(ctx.body).interrupt !== true) return new JsonReply(409, { ok: false, running, error: { code: "conflict", message: "后台还有请求正在处理，没有关闭后台。" } });
-            if (running > 0 && obj(ctx.body).interrupt !== true) return new JsonReply(409, { ok: false, running, error: { code: "conflict", message: `${running} 个会话正在进行，没有关闭后台` } });
+            if (parking || shuttingDown) return new JsonReply(409, { ok: false, running, error: { code: "conflict", message: "执行服务正在交接或关闭。" } });
+            let kept = false;
+            if (running > 0 && obj(ctx.body).interrupt !== true) {
+              if (options.park && obj(ctx.body).relay !== undefined) {
+                parking = true;
+                try { kept = await options.park(obj(ctx.body)); }
+                finally { parking = false; }
+              }
+              if (!kept) return new JsonReply(409, { ok: false, running, error: { code: "conflict", message: `${running} 个会话正在进行，没有关闭后台` } });
+            }
             if (!shuttingDown) {
               shuttingDown = true;
               service.runtime.beginShutdown?.();
               // After the answer has gone out: stopping closes every connection.
-              setTimeout(() => options.onShutdown!(running), 100);
+              setTimeout(() => options.onShutdown!(running, kept), 100);
             }
-            return { ok: true, running };
+            return { ok: true, running, ...(kept ? { kept } : {}) };
           }),
         ]
       : []),
@@ -71,7 +82,7 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
   return {
     routes: [...routes, ...FEATURES.flatMap((f) => f.routes(service))],
     core: routes,
-    stopping: () => shuttingDown,
+    stopping: () => shuttingDown || parking,
     log: (line) => service.log(line),
     devUiDir: () => service.config.devUiDir(),
     subscribe(since, emit) {
@@ -94,7 +105,7 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
       };
     },
     async mcp(req, res, body) {
-      if (shuttingDown) throw new HostError("conflict", "后台正在关闭，请在重启完成后重试。");
+      if (shuttingDown || parking) throw new HostError("conflict", "后台正在关闭，请在重启完成后重试。");
       writes++;
       try {
         await handleMcpRequest(service, req, res, body, options.mcpIdentities);
@@ -103,7 +114,7 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
     },
     async invoke(target, context) {
       const write = context.method !== "GET" && target.path !== "/api/shutdown";
-      if (write && shuttingDown) throw new HostError("conflict", "后台正在关闭，请在重启完成后重试。");
+      if (write && (shuttingDown || parking)) throw new HostError("conflict", "后台正在关闭，请在重启完成后重试。");
       if (write) writes++;
       try {
         const id = context.params.id;

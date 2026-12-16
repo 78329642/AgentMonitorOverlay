@@ -11,7 +11,7 @@
 | 开发目录 | `G:\PROJECT\AgentMonitorOverlay\studio`（桌面快捷方式「AMO Source」指这里的 `start-studio.cmd`） |
 | 分支 | `master` 是主线；旧版 AMO 在标签 `amo-legacy-final` |
 | 常设 worktree | 都是 master 的 detached worktree：值守目录 `G:\PROJECT\AgentMonitorOverlay-duty`（值守修问题、`release land`）、打包目录 `G:\PROJECT\AgentMonitorOverlay-release`（自动打包跑 `release auto --if-due`）。别的 worktree 是各任务自己的（`git worktree list` 看） |
-| 用户在用的 Studio | 源码版和独立版分开运行。重启前先核对本工作区的数据目录、Host 和会话数。托盘可只重启界面。源码版由人双击 `restart-amo.bat`，会话运行中可换兼容的业务和工作台。执行服务更新会预检并等待空闲交接，等待中可按 Ctrl+C 取消。旧版第一次启用需空闲后重启。详见 `plans/done/resident-runtime.md`。独立版沿用旧数据选择，不删除旧安装。 |
+| 用户在用的 Studio | 源码版和独立版分开运行。重启前先核对本工作区的数据目录、Host 和会话数。托盘可只重启界面。源码版由人双击 `restart-amo.bat`，可换兼容的业务和工作台。新版执行服务能接管独立托管的 Codex 会话。第一次启用、协议不兼容或仍有无法交接的工作时等空闲，Ctrl+C 可取消等待。详见 `plans/done/resident-runtime.md`。独立版沿用旧数据选择，不删除旧安装。 |
 | 开发版 | `npm start`（先 build 再开窗口），数据在 `studio\.data`。`host.json` 中 `pid` 是工作台 Host，`runtimePid` 是持有数据库锁的执行服务。`npm run host:stop` 会终止执行服务和进行中的会话。 |
 | 帮用户重启开发版 | **先问用户，而且只在没有会话运行时做**。`npm run build` → `npm run host:stop` → 结束 `electron.exe packages/app` 主进程（命令行不含 `--type=`）→ 备份 `.data\studio.db*` 到 `.data\backup-before-<名字>-<日期>` → 在 PowerShell 里先删掉匹配 `^(CLAUDE|ANTHROPIC_|AMO_STUDIO_|NO_COLOR$|FORCE_COLOR$|COLOR$|TERM$)` 的环境变量（Claude Code 工具 shell 带的，Studio 会传给维护终端）→ `Start-Process node_modules\electron\dist\electron.exe packages/app`（工作目录 `studio`）→ 用 `.data/host-token` 在 node 脚本里查 `GET /api/state` 核对任务和会话数（不打印令牌）。只改界面时让用户按 Ctrl+R 即可 |
 | 验证 | `npm run verify` 与 `npm run e2e`，后者覆盖 Studio、便签、Reviewer。低优先级运行，最多 6 个 worker。 |

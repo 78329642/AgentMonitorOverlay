@@ -74,15 +74,20 @@ async function waitForExit(...pids) {
   }
 }
 
-async function requestShutdown(host) {
+async function requestShutdown(host, successor) {
   if (!sameHost(host, currentHost())) throw new Error("构建期间后台已切换，请重新运行。");
   const token = readFileSync(join(dataDir, "host-token"), "utf8").trim();
   const response = await fetch(new URL("/api/shutdown", host.url), {
     method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ expectedPid: host.pid }), signal: AbortSignal.timeout(10000), redirect: "error",
+    body: JSON.stringify({ expectedPid: host.pid, ...(successor ? { expectedRuntimePid: host.runtimePid, relay: host.relay, successorPid: successor.pid } : {}) }),
+    signal: AbortSignal.timeout(successor ? 70000 : 10000), redirect: "error",
   });
   if (response.status === 409) return false;
   if (!response.ok) throw new Error(`关闭后台失败（HTTP ${response.status}）。`);
+  if (successor && (await response.json()).kept) {
+    successor.keptPid = host.relayPid;
+    note("Codex 已由独立进程托管，正在切换执行服务。");
+  }
   return true;
 }
 
@@ -222,16 +227,18 @@ async function restart() {
       process.on("SIGINT", cancel);
       try {
         successor = await prepareRuntime({ root: studioRoot, stage, electron, env: launchEnvironment(), port: host.port, signature, business: business.signature });
+        const canTransfer = host.relay && host.relay === successor.relay && alive(host.relayPid);
         await retireWhenIdle({
           signal: controller.signal,
           probe: () => health(host),
           shutdown: () => requestShutdown(host),
+          transfer: canTransfer ? () => requestShutdown(host, successor) : undefined,
           check() {
             successor.check();
             checkOwner(host);
             if (shell?.pid !== currentShell()?.pid || !sameHost(host, currentHost())) throw new Error("等待期间窗口或后台已切换，未关闭后台。");
           },
-          progress: (count) => note(count ? `还有 ${count} 个会话或后台任务。可以继续操作，空闲后本次重启将接着完成。` : "正在等待已受理的请求处理完。"),
+          progress: (count) => note(count ? canTransfer ? "正在等尚不能交接的请求或其他模型任务结束，已托管的 Codex 会话可以继续。" : `当前版本不支持在线交接，还有 ${count} 个会话或后台任务，空闲后继续更新。` : "正在等待已受理的请求处理完。"),
         });
       } finally { process.off("SIGINT", cancel); }
     }
@@ -273,6 +280,7 @@ async function restart() {
         await successor.activate();
         attached = currentHost();
         if (attached?.runtimePid !== successor.pid || attached.url !== host.url || attached.restartSignature !== signature ||
+            (successor.keptPid && attached.relayPid !== successor.keptPid) ||
             attached.schema !== successor.schema || attached.businessSignature !== business.signature) throw new Error("执行服务交接回执与候选版本不一致。");
       }
       await launch(attached, host?.port, attempt, install ? signature : kept.restartSignature);

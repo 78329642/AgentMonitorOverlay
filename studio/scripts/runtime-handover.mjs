@@ -30,7 +30,7 @@ function receipt(child, expected, timeoutMs) {
 // Wait only as part of the user's running command. No timer is installed in Studio.
 // A new message between the health probe and the shutdown request is protected by the
 // original Runtime's admission gate. Never use interrupt or retry after an identity change.
-export async function retireWhenIdle({ probe, shutdown, check, signal, progress, delayMs = 1500 }) {
+export async function retireWhenIdle({ probe, shutdown, transfer, check, signal, progress, delayMs = 1500 }) {
   let last;
   for (;;) {
     signal?.throwIfAborted();
@@ -38,7 +38,7 @@ export async function retireWhenIdle({ probe, shutdown, check, signal, progress,
     const { running } = await probe();
     signal?.throwIfAborted();
     check();
-    if (!running && await shutdown()) return;
+    if (running ? await transfer?.() : await shutdown()) return;
     if (last !== running) progress(running);
     last = running;
     try { await delay(delayMs, undefined, { signal }); }
@@ -81,17 +81,18 @@ export async function prepareRuntime({ root, stage, electron, env, port, signatu
     const ready = await receipt(child, "prepared", 120000);
     if (ready.signature !== signature || ready.business !== business) throw new Error("候选进程的代码版本与本次构建不一致。");
     const temp = reservation + "." + process.pid + ".tmp";
-    writeFileSync(temp, JSON.stringify({ coordinator: process.pid, pid: child.pid }));
+    writeFileSync(temp, JSON.stringify({ coordinator: process.pid, pid: child.pid, relay: ready.relay }));
     renameSync(temp, reservation);
     return {
       pid: child.pid,
+      relay: ready.relay,
       schema: ready.schema,
       previousSchema: ready.previousSchema,
       activating: false,
       check() {
         if (!child.connected || child.exitCode !== null) throw new Error("候选执行服务已退出，取消交接。");
         const owner = JSON.parse(readFileSync(reservation, "utf8"));
-        if (owner.coordinator !== process.pid || owner.pid !== child.pid) throw new Error("交接预约已变更，取消本次切换。");
+        if (owner.coordinator !== process.pid || owner.pid !== child.pid || owner.relay !== ready.relay) throw new Error("交接预约已变更，取消本次切换。");
       },
       async verifyFinal() {
         this.check();

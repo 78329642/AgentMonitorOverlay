@@ -46,7 +46,7 @@ async function verifyDatabase(stage, { schema, migrations }) {
 
 async function prepare(stage) {
   if (!process.send || !data || dirname(stage) !== join(root, "build") || !/^restart-[a-zA-Z0-9]{6}$/.test(stage.split(/[\\/]/).at(-1))) throw new Error("候选进程需要独立构建与启动器。");
-  const { restartSignature, businessBuild } = await load(stage, "restart-signature.js");
+  const { restartSignature, businessBuild, RELAY_VERSION } = await load(stage, "restart-signature.js");
   const check = (dir) => ({
     signature: restartSignature(dir),
     business: businessBuild(join(dir, "packages/host/dist")).signature,
@@ -56,7 +56,7 @@ async function prepare(stage) {
   await load(stage, "host-process.js");
   const original = read("host.json");
   const schema = await verifyDatabase(stage, original);
-  process.send({ type: "prepared", ...version, ...schema });
+  process.send({ type: "prepared", ...version, ...schema, relay: RELAY_VERSION });
   const receive = () => new Promise((done) => process.once("message", done));
   let action = await receive();
   if (schema.schema !== schema.previousSchema) {

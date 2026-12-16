@@ -8,6 +8,11 @@ import { approvalKey, ELICITATION, isApprovalMethod, USER_INPUT, type CodexCore,
 /** Codex's 完全访问 (never + danger-full-access), as the session's permission option. */
 const FULL_ACCESS = "full-auto";
 
+export interface KeptAsks {
+  approvals: [string, Omit<PendingApproval, "client">][];
+  questions: [Id, PendingQuestion][];
+}
+
 // What waits for the person in a Codex session (stage 16 split out of codex-runtime.ts): approvals (broadcast, first
 // answer wins), request_user_input and MCP forms (question items), request_user_input_async (a card; the answer is the
 // next message), and the session's status while they wait.
@@ -18,6 +23,32 @@ export class CodexAsks {
   private readonly questions = new Map<Id, PendingQuestion>();
 
   constructor(private readonly core: CodexCore) {}
+
+  // Only a handover of the *same* live RPC connection can reuse an approval receipt.
+  // A newly spawned server can reuse request numbers and must take cancelStale instead.
+  checkpoint(): KeptAsks {
+    return {
+      approvals: [...this.approvals].map(([key, { client: _connection, ...a }]) => [key, a]),
+      questions: [...this.questions],
+    };
+  }
+
+  restore(snapshot: KeptAsks, handles: Map<string, CodexServerHandle>): void {
+    for (const [key, a] of snapshot.approvals) {
+      const session = this.core.store.getSession(a.sessionId);
+      const item = this.core.store.getItem(a.itemId);
+      const handle = handles.get(a.profileId);
+      if (!handle || session?.profileId !== a.profileId || session.runtimeRef !== a.threadId ||
+          item?.type !== "approval" || item.sessionId !== a.sessionId || item.approvalId !== a.approvalId) throw new Error("接管时审批身份不匹配。");
+      this.approvals.set(key, { ...a, client: handle.client });
+    }
+    for (const [key, q] of snapshot.questions) {
+      const item = this.core.store.getItem(q.itemId);
+      if (!handles.has(q.profileId) || this.core.store.getSession(q.sessionId)?.profileId !== q.profileId ||
+          item?.type !== "question" || item.sessionId !== q.sessionId || item.state !== "pending") throw new Error("接管时提问身份不匹配。");
+      this.questions.set(key, q);
+    }
+  }
 
   onServerRequest(handle: CodexServerHandle, r: ServerRequest): void {
     const scope = r.params as { threadId?: string; serverName?: string };

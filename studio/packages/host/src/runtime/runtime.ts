@@ -234,14 +234,20 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
   private readonly goalStopVersions = new Map<Id, number>();
   private readonly goalPreparing = new Map<Id, () => void>();
   private stopping = false;
+  private transferring = false;
   private starting = 0;
 
   beginShutdown(): void {
     this.stopping = true;
   }
 
+  /** Scheduled work shares the same admission fence as user sends during a live restart. */
+  setTransferring(value: boolean): void {
+    this.transferring = value;
+  }
+
   private requireRunningHost(): void {
-    if (this.stopping) throw Object.assign(new Error("后台正在关闭，请在重启完成后重试。"), { code: "conflict" });
+    if (this.stopping || this.transferring) throw Object.assign(new Error("后台正在关闭，请在重启完成后重试。"), { code: "conflict" });
   }
 
   // A new session may not have an id yet. Standalone model replies never get one.

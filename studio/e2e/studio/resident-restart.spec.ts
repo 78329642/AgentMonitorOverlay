@@ -54,7 +54,7 @@ test("替换 Host 和桌面端时保留 Runtime、流式回复、待审批和正
   writeFileSync(join(home, "config.toml"), "[features]\nplugins = false\n");
   const mock = await startMockModel();
   const env = { ...process.env, AMO_HOME: join(root, "amo-home"), AMO_LOCAL_HOME: join(root, "amo-local"),
-    AMO_STUDIO_TEST: "1", AMO_STUDIO_DATA_DIR: data, AMO_STUDIO_PORT: "0", AMO_STUDIO_UI_DIR: join(studioBuild, "packages/ui/dist"),
+    AMO_STUDIO_TEST: "1", AMO_STUDIO_VERSION: "dev", AMO_STUDIO_DATA_DIR: data, AMO_STUDIO_PORT: "0", AMO_STUDIO_UI_DIR: join(studioBuild, "packages/ui/dist"),
     AMO_STUDIO_TEST_PROVIDER_URL: mock.baseUrl, AMO_STUDIO_TEST_CATALOG: MOCK_MODEL_CATALOG, AMO_STUDIO_TEST_CODEX_HOME: home };
   // Own the Runtime outside Playwright so closing the Electron process cannot end it.
   const child = spawn(process.execPath, [join(studioBuild, "packages/host/dist/bin.js")], { env, windowsHide: true, stdio: ["ignore", "ignore", "ignore", "ipc"] });
@@ -98,6 +98,9 @@ test("替换 Host 和桌面端时保留 Runtime、流式回复、待审批和正
   try {
     await expect.poll(() => existsSync(join(data, "host.json")), { timeout: 20000 }).toBe(true);
     const first = await open();
+    const relayPid = info("host").relayPid;
+    expect(relayPid).toBeGreaterThan(0);
+    expect(relayPid).not.toBe(child.pid);
     const firstPid = info("shell").pid;
     const ws = await first.api<Workspace>("POST", "/api/workspaces", { path: first.workspace("restart") });
     const start = (title: string, text: string) => first.api<{ session: Session }>("POST", "/api/tasks", {
@@ -140,6 +143,7 @@ test("替换 Host 和桌面端时保留 Runtime、流式回复、待审批和正
     await detach(second);
     await replaceHost();
     const third = await open();
+    expect(info("host").relayPid).toBe(relayPid);
     expect(await groups()).toBe(1);
     await expect(third.page.getByTestId("msg-agent").last()).toContainText("MOCK-DONE", { timeout: 30000 });
     const result = await items(command);

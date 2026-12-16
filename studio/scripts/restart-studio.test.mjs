@@ -10,6 +10,17 @@ import { activate, createStage, verifyStage } from "./restart-files.mjs";
 import { retireWhenIdle } from "./runtime-handover.mjs";
 
 describe("用户发起的执行服务换版", () => {
+  it("托管会话允许交接时不等空闲，遇到暂时不能交接的调用后复查", async () => {
+    let attempts = 0;
+    await retireWhenIdle({
+      probe: async () => ({ running: 3 }), check() {}, delayMs: 1,
+      shutdown: async () => { throw new Error("不能关闭运行中的会话"); },
+      transfer: async () => ++attempts === 2,
+      progress: (count) => expect(count).toBe(3),
+    });
+    expect(attempts).toBe(2);
+  });
+
   it("在空闲检查与关闭之间有新工作时保留原服务，等下次空闲再交接", async () => {
     const counts = [2, 0, 1, 0];
     const seen = [];
