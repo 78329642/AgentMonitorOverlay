@@ -45,8 +45,8 @@
 .skin-panel { min-width: 0; border: 1px solid var(--settings-border); border-radius: 10px; background: var(--settings-card); overflow: hidden; }
 .skin-panel-head { min-height: 44px; padding: 7px 12px 7px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--settings-divider); }
 .skin-panel-head h3 { margin: 0; font-size: 13.5px; font-weight: 650; }
-.skin-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; padding: 4px; border-bottom: 1px solid var(--settings-divider); background: var(--settings-well); }
-.skin-tab { height: 28px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--text-dim); font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.skin-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; padding: 4px; border-bottom: 1px solid var(--settings-divider); background: var(--settings-well); }
+.skin-tab { height: 28px; padding: 0 3px; border: 0; border-radius: 6px; background: transparent; color: var(--text-dim); font: inherit; font-size: 11px; font-weight: 500; cursor: pointer; white-space: nowrap; }
 .skin-tab:hover { color: var(--text); }
 .skin-tab[aria-selected="true"] { color: var(--text); background: var(--settings-card); box-shadow: var(--settings-shadow-seg); font-weight: 650; }
 .skin-controls { padding: 4px 14px 12px; }
@@ -148,6 +148,15 @@
 
 /* 机器人状态定制控件 */
 .skin-bot-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+
+/* 超链接 5 版形态选择卡 */
+.skin-link-styles { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.skin-link-style-card { display: flex; flex-direction: column; gap: 3px; padding: 7px 10px; border: 1px solid var(--settings-border); border-radius: 8px; background: var(--settings-well); color: var(--text); text-align: left; font: inherit; cursor: pointer; transition: border-color 0.14s, background-color 0.14s; }
+.skin-link-style-card:hover { border-color: var(--settings-border-strong); background: var(--settings-card-hover); }
+.skin-link-style-card[aria-checked="true"] { border-color: var(--primary); background: var(--tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 55%, transparent); }
+.skin-link-style-head { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.skin-link-style-code { padding: 0 5px; border-radius: 4px; font-family: var(--font-code); font-size: 10.5px; font-weight: 650; color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); line-height: 16px; }
+.skin-link-style-desc { font-size: 11px; color: var(--text-dim); line-height: 1.4; }
 .skin-bot-preset { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; border: 1px solid var(--settings-border); border-radius: 8px; background: var(--settings-well); color: var(--text); text-align: left; font: inherit; cursor: pointer; }
 .skin-bot-preset:hover { border-color: var(--settings-border-strong); background: var(--settings-card-hover); }
 .skin-bot-preset strong { font-size: 12px; font-weight: 600; }
@@ -165,9 +174,13 @@
 .skin-mock-states i { width: 6px; height: 6px; border-radius: 50%; }
 .skin-mock-canvas { height: 42px; margin-top: 4px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--m-line); border-radius: var(--m-radius); background-color: var(--m-canvas); background-image: radial-gradient(var(--m-dot) 1px, transparent 1px); background-size: 9px 9px; }
 .skin-mock-canvas span { padding: 2px 6px; border: 1px solid var(--m-line-strong); border-radius: min(var(--m-radius), 5px); background: var(--m-panel); font-size: 10px; }
-.skin-mock-chat { min-width: 0; display: grid; align-content: start; gap: var(--m-gap); padding: calc(var(--m-gap) + 2px); background: var(--m-chat); }
-.skin-mock-user { justify-self: end; max-width: 86%; padding: 6px 10px; background: var(--m-bubble); border: 1px solid var(--m-bubble-border); border-radius: var(--m-radius); box-shadow: var(--m-shadow); }
-.skin-mock-reply { color: var(--m-reply); line-height: var(--m-lh); overflow-wrap: anywhere; }
+.skin-mock-chat { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--m-gap); padding: calc(var(--m-gap) + 2px); background: var(--m-chat); }
+.skin-mock-user { justify-self: end; max-width: 92%; padding: 6px 10px; background: var(--m-bubble); border: 1px solid var(--m-bubble-border); border-radius: var(--m-radius); box-shadow: var(--m-shadow); line-height: 1.75; }
+.skin-mock-reply { color: var(--m-reply); line-height: 1.75; overflow-wrap: anywhere; }
+.skin-mock .amo-ref { display: inline-flex; align-items: center; max-width: 100%; vertical-align: middle; font-size: 0.96em; line-height: 1.45; overflow-wrap: anywhere; }
+.skin-mock .amo-ref::before { flex: none; }
+.skin-mock:not([data-link-style="split-badge"]) .amo-ref::before { width: 11px; height: 11px; margin-right: 2.5px; }
+.skin-mock .amo-ref .file-link-icon { width: 11px; height: 11px; vertical-align: -1.5px; }
 .skin-mock-link { color: var(--m-link); text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
 .skin-mock-code { padding: 1px 5px; border-radius: 4px; border: 1px solid var(--m-code-border); background: var(--m-code-bg); color: var(--m-code-ink); font-family: var(--m-code); font-size: 0.88em; }
 .skin-mock-pre { margin: 6px 0 0; padding: 7px 9px; border: 1px solid var(--m-code-border); border-radius: var(--m-radius); background: var(--m-code-bg); color: var(--m-code-ink); font-family: var(--m-code); font-size: 10.5px; line-height: 1.45; white-space: pre-wrap; }

@@ -30,6 +30,34 @@ export type SkinComposerStyle = "floating" | "flat" | "accent";
 export type SkinProcessStyle = "minimal" | "card" | "rail";
 export type SkinNavActiveStyle = "fill" | "bar" | "outline";
 export type SkinScrollbarStyle = "thin" | "hidden" | "accent";
+export type SkinLinkStyle = "ink-glyph" | "soft-chip" | "split-badge" | "underline-accent" | "prism-outline";
+export type SkinLinkPalette = "semantic" | "brand" | "dual";
+
+export interface SkinLinkColors {
+  task: string;
+  topic: string;
+  project: string;
+  session: string;
+  bot: string;
+  file: string;
+  url: string;
+  skill: string;
+  action: string;
+  anno: string;
+}
+
+export interface SkinLinkConfig {
+  /** 5 版统一超链接形态：轻墨微标 / 柔和芯片 / 双段语义标 / 极简底线 / 微光棱镜。 */
+  style: SkinLinkStyle;
+  /** 配色策略：semantic（10 类语义分色）/ brand（围绕品牌色相和谐偏移）/ dual（站内主色 + 文件外链青色）。 */
+  palette: SkinLinkPalette;
+  /** 长会话超链接最大宽度（12..44 ch），防止超长会话标题撑破行内排版。 */
+  sessionMaxCh: number;
+  /** 是否在超链接前缀显示类型图标。 */
+  showIcon: boolean;
+  /** 语义分色模式下各类超链接基础色（自动推导深浅并保底 WCAG 4.5:1）。 */
+  colors: SkinLinkColors;
+}
 
 export interface SkinBotStatusColors {
   help: string;
@@ -98,6 +126,8 @@ export interface SkinConfig {
   linkMode: "brand" | "custom";
   linkColor: string;
   linkBrightness: number; // 0..100
+  /** 统一超链接系统（2026-12-16）：覆盖任务/专题/项目/会话/Bot/文件/目录/网页/技能/指令/批注的形态与语义色板。 */
+  linkConfig: SkinLinkConfig;
   uiFont: SkinFontPreset;
   codeFont: SkinMonoPreset;
   customCodeFont?: string;
@@ -149,6 +179,35 @@ export const SKIN_CODE_FONTS: Record<Exclude<SkinMonoPreset, "custom">, { label:
 export const SKIN_BRAND_PRESETS: [string, string][] = [["靛蓝", "#5b7cfa"], ["海蓝", "#2584ec"], ["亮青", "#1aabbc"], ["翠绿", "#2ea873"], ["琥珀", "#d98a2b"], ["玫红", "#d95b96"]];
 export const SKIN_LINK_PRESETS: [string, string][] = [["亮青", "#22b8cf"], ["天蓝", "#4dabf7"], ["薄荷", "#38d9a9"], ["暖金", "#f0b44c"], ["淡紫", "#b197fc"]];
 
+export const SKIN_LINK_STYLES: ReadonlyArray<{ id: SkinLinkStyle; code: string; name: string; desc: string }> = [
+  { id: "ink-glyph", code: "V1", name: "轻墨微标", desc: "无外框，专属图标 + 语义色 + 柔和下划线" },
+  { id: "soft-chip", code: "V2", name: "柔和芯片", desc: "淡色圆角标签，多实体混排一目了然" },
+  { id: "split-badge", code: "V3", name: "双段语义标", desc: "左侧类型短标 + 右侧名称，同名也不混" },
+  { id: "underline-accent", code: "V4", name: "极简底线", desc: "高对比亮字 + 图标 + 底部语义指示线" },
+  { id: "prism-outline", code: "V5", name: "微光棱镜", desc: "玻璃基底 + 左侧类型色棱，联动皮肤泛光" },
+];
+
+export const DEFAULT_LINK_COLORS: SkinLinkColors = {
+  task: "#5b8cff",
+  topic: "#a875ff",
+  project: "#2cc88a",
+  session: "#38bdf8",
+  bot: "#ec6fa0",
+  file: "#22b8cf",
+  url: "#60a5fa",
+  skill: "#f59e0b",
+  action: "#d946ef",
+  anno: "#eab308",
+};
+
+export const DEFAULT_LINK_CONFIG: SkinLinkConfig = {
+  style: "ink-glyph",
+  palette: "semantic",
+  sessionMaxCh: 24,
+  showIcon: true,
+  colors: DEFAULT_LINK_COLORS,
+};
+
 export const DEFAULT_SKIN_ID = "default";
 export const DEFAULT_LIGHT_SKIN_ID = "default-light";
 
@@ -196,6 +255,7 @@ const SHAPE: Omit<SkinConfig, "id" | "name" | "brand" | "base"> = {
   linkMode: "custom",
   linkColor: "#22b8cf",
   linkBrightness: 42,
+  linkConfig: DEFAULT_LINK_CONFIG,
   uiFont: "system",
   codeFont: "jetbrains",
   chatFontSize: 14,
@@ -217,12 +277,18 @@ const SHAPE: Omit<SkinConfig, "id" | "name" | "brand" | "base"> = {
   customCssEnabled: false,
 };
 
-function preset(patch: Partial<SkinConfig> & Pick<SkinConfig, "id" | "name" | "brand" | "base">): SkinConfig {
+function preset(patch: Partial<Omit<SkinConfig, "linkConfig">> & Pick<SkinConfig, "id" | "name" | "brand" | "base"> & { linkConfig?: Partial<Omit<SkinLinkConfig, "colors">> & { colors?: Partial<SkinLinkColors> } }): SkinConfig {
+  const fileColor = patch.linkConfig?.colors?.file ?? patch.linkColor ?? DEFAULT_LINK_COLORS.file;
   return {
     ...structuredClone(SHAPE),
     ...patch,
     statusColors: { ...SHAPE.statusColors, ...patch.statusColors },
     diffColors: { ...SHAPE.diffColors, ...patch.diffColors },
+    linkConfig: {
+      ...structuredClone(DEFAULT_LINK_CONFIG),
+      ...patch.linkConfig,
+      colors: { ...DEFAULT_LINK_COLORS, file: fileColor, ...patch.linkConfig?.colors },
+    },
     botStatus: {
       ...structuredClone(DEFAULT_BOT_STATUS),
       ...patch.botStatus,
@@ -233,7 +299,7 @@ function preset(patch: Partial<SkinConfig> & Pick<SkinConfig, "id" | "name" | "b
 }
 
 export const BUILTIN_SKINS: readonly SkinConfig[] = [
-  preset({ id: DEFAULT_SKIN_ID, name: "AMO 暗夜", mode: "dark", brand: "#5b7cfa", base: "black" }),
+  preset({ id: DEFAULT_SKIN_ID, name: "AMO 暗夜", mode: "dark", brand: "#5b7cfa", base: "black", linkConfig: { style: "ink-glyph", palette: "semantic" } }),
   preset({
     id: "starlight",
     name: "星夜靛蓝",
@@ -252,6 +318,7 @@ export const BUILTIN_SKINS: readonly SkinConfig[] = [
     linkMode: "custom",
     linkColor: "#38bdf8",
     linkBrightness: 56,
+    linkConfig: { style: "prism-outline", palette: "semantic" },
     bubble: "gradient",
     codeStyle: "card",
     composerStyle: "accent",
@@ -261,11 +328,11 @@ export const BUILTIN_SKINS: readonly SkinConfig[] = [
     radius: 10,
     botStatus: { ...DEFAULT_BOT_STATUS },
   }),
-  preset({ id: DEFAULT_LIGHT_SKIN_ID, name: "AMO 浅灰", mode: "light", brand: "#4361ee", base: "black", linkMode: "brand" }),
-  preset({ id: "paper", name: "纸感编辑部", mode: "light", brand: "#3d6cb9", base: "warm", uiFont: "editorial", linkMode: "brand", radius: 4, borderLevel: "crisp" }),
-  preset({ id: "cyan", name: "深海青", mode: "dark", brand: "#1aabbc", base: "cool", surfaceBg: "glow", panelStyle: "glass", linkMode: "brand", linkBrightness: 52, bubble: "gradient" }),
-  preset({ id: "forest", name: "森林苔", mode: "dark", brand: "#2ea873", base: "forest", surfaceBg: "dots", linkColor: "#38d9a9", linkBrightness: 40, codeStyle: "card" }),
-  preset({ id: "amber", name: "暖琥珀", mode: "dark", brand: "#d98a2b", base: "warm", linkColor: "#f0b44c", linkBrightness: 44, contrast: "high", bubble: "neutral", radius: 12, density: "comfortable", panelStyle: "elevated" }),
+  preset({ id: DEFAULT_LIGHT_SKIN_ID, name: "AMO 浅灰", mode: "light", brand: "#4361ee", base: "black", linkMode: "brand", linkConfig: { style: "soft-chip", palette: "semantic" } }),
+  preset({ id: "paper", name: "纸感编辑部", mode: "light", brand: "#3d6cb9", base: "warm", uiFont: "editorial", linkMode: "brand", linkConfig: { style: "underline-accent", palette: "brand" }, radius: 4, borderLevel: "crisp" }),
+  preset({ id: "cyan", name: "深海青", mode: "dark", brand: "#1aabbc", base: "cool", surfaceBg: "glow", panelStyle: "glass", linkMode: "brand", linkBrightness: 52, linkConfig: { style: "prism-outline", palette: "brand" }, bubble: "gradient" }),
+  preset({ id: "forest", name: "森林苔", mode: "dark", brand: "#2ea873", base: "forest", surfaceBg: "dots", linkColor: "#38d9a9", linkBrightness: 40, linkConfig: { style: "split-badge", palette: "semantic" }, codeStyle: "card" }),
+  preset({ id: "amber", name: "暖琥珀", mode: "dark", brand: "#d98a2b", base: "warm", linkColor: "#f0b44c", linkBrightness: 44, linkConfig: { style: "soft-chip", palette: "semantic" }, contrast: "high", bubble: "neutral", radius: 12, density: "comfortable", panelStyle: "elevated" }),
 ];
 
 export const isBuiltinSkin = (id: string) => BUILTIN_SKINS.some((s) => s.id === id);
@@ -322,6 +389,71 @@ export function ensureContrast(color: string, bg: string, min: number): string {
   return mix(color, toward, hi);
 }
 
+function hexToHsl(hex: string): [number, number, number] {
+  const [r = 0, g = 0, b = 0] = channels(hex).map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+  }
+  return [h * 360, s * 100, l * 100];
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = s / 100;
+  const lit = l / 100;
+  const a = sat * Math.min(lit, 1 - lit);
+  const f = (n: number) => {
+    const k = (n + hue / 30) % 12;
+    return lit - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)));
+  };
+  return "#" + [f(0), f(8), f(4)].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+}
+
+const BRAND_LINK_SHIFTS: Record<keyof SkinLinkColors, number> = {
+  task: 0,
+  topic: 38,
+  project: -58,
+  session: -24,
+  bot: 105,
+  file: -42,
+  url: 16,
+  skill: 155,
+  action: 72,
+  anno: 142,
+};
+
+function deriveLinkColors(skin: SkinConfig, mode: SkinMode, chatHex: string, liftColor: (c: string) => string): SkinLinkColors {
+  const dark = mode === "dark";
+  const toward = dark ? "#ffffff" : "#000000";
+  const lc = skin.linkConfig ?? DEFAULT_LINK_CONFIG;
+  const [bh, bs] = hexToHsl(skin.brand);
+  const baseL = dark ? 64 : 42;
+  const raw = {} as SkinLinkColors;
+  const keys = Object.keys(DEFAULT_LINK_COLORS) as (keyof SkinLinkColors)[];
+  if (lc.palette === "brand") {
+    for (const k of keys) raw[k] = hslToHex(bh + BRAND_LINK_SHIFTS[k], Math.min(78, Math.max(46, bs)), baseL);
+  } else if (lc.palette === "dual") {
+    for (const k of keys) raw[k] = k === "file" || k === "url" ? lc.colors.file : skin.brand;
+  } else {
+    for (const k of keys) raw[k] = lc.colors[k];
+  }
+  const out = {} as SkinLinkColors;
+  for (const k of keys) {
+    const safe = ensureContrast(raw[k], chatHex, 4.5);
+    out[k] = ensureContrast(liftColor(mix(safe, toward, skin.linkBrightness * 0.0065)), chatHex, 4.5);
+  }
+  return out;
+}
+
 // ---- 推导 ----------------------------------------------------------------------------------------------------------
 
 /** 一个模式下由皮肤推出来的全部颜色；编辑器的预览和写进窗口的 CSS 用的是同一份。 */
@@ -344,6 +476,7 @@ export interface SkinPalette {
   ctaHover: string;
   ctaInk: string;
   link: string;
+  links: SkinLinkColors;
   ink: string;
   reply: string;
   muted: string;
@@ -387,6 +520,7 @@ export function deriveSkin(skin: SkinConfig, mode: SkinMode): SkinPalette {
   const accent = liftColor(ensureContrast(skin.brand, base.panel, 4.5));
   const linkBase = skin.linkMode === "custom" ? skin.linkColor : skin.brand;
   const link = liftColor(mix(ensureContrast(linkBase, chatHex, 4.5), toward, skin.linkBrightness * 0.0065));
+  const links = deriveLinkColors(skin, mode, chatHex, liftColor);
   const ctaInk = contrastRatio(skin.brand, "#ffffff") >= 3 ? "#ffffff" : "#111318";
   const high = skin.contrast === "high";
   const ink = dark ? liftColor(high ? "#ffffff" : "#f1f3f7") : high ? "#0d0f14" : "#1b2028";
@@ -442,6 +576,7 @@ export function deriveSkin(skin: SkinConfig, mode: SkinMode): SkinPalette {
     ctaHover: mix(skin.brand, toward, 0.12),
     ctaInk,
     link,
+    links,
     ink,
     reply,
     muted,
@@ -497,10 +632,12 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
   const l = deriveSkin(skin, "light");
   const dPanel = SKIN_BASES[skin.base].dark.panel;
   const lPanel = SKIN_BASES[skin.base].light.panel;
-  const ld = (k: keyof SkinPalette) => (l[k] === d[k] ? l[k] : `light-dark(${l[k]}, ${d[k]})`);
+  const ld = (k: Exclude<keyof SkinPalette, "links">) => (l[k] === d[k] ? l[k] : `light-dark(${l[k]}, ${d[k]})`);
+  const ldLink = (k: keyof SkinLinkColors) => (l.links[k] === d.links[k] ? l.links[k] : `light-dark(${l.links[k]}, ${d.links[k]})`);
   const density = DENSITY[skin.density];
   const r = skin.radius;
   const ui = SKIN_UI_FONTS[skin.uiFont].css;
+  const lc = skin.linkConfig ?? DEFAULT_LINK_CONFIG;
   const vars: [string, string][] = [
     ["--bg", ld("bg")],
     ["--bg-header", ld("header")],
@@ -560,7 +697,22 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
     ["--chat-caption", ld("faint")],
     ["--chat-brand", ld("accent")],
     ["--chat-brand-dim", ld("accentHover")],
-    ["--chat-file-link", ld("link")],
+    ["--chat-mention", ldLink("task")],
+    ["--chat-file-link", ldLink("file")],
+    ["--amo-ref-task", ldLink("task")],
+    ["--amo-ref-topic", ldLink("topic")],
+    ["--amo-ref-project", ldLink("project")],
+    ["--amo-ref-session", ldLink("session")],
+    ["--amo-ref-bot", ldLink("bot")],
+    ["--amo-ref-file", ldLink("file")],
+    ["--amo-ref-folder", ldLink("file")],
+    ["--amo-ref-image", ldLink("file")],
+    ["--amo-ref-url", ldLink("url")],
+    ["--amo-ref-skill", ldLink("skill")],
+    ["--amo-ref-action", ldLink("action")],
+    ["--amo-ref-anno", ldLink("anno")],
+    ["--amo-ref-session-max", `${lc.sessionMaxCh}ch`],
+    ["--amo-ref-glow", (skin.glowIntensity / 100).toFixed(2)],
     ["--chat-code-bg", ld("codeBg")],
     ["--chat-hairline", ld("line")],
     ["--chat-input-bg", ld("panel")],
@@ -584,7 +736,7 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
   // 对话区：workbench.css 在深色下单独写死了底色、正文和代码块，这里一起接过来。
   // 设置窗口有自己的一套底色（settings.css 的 .modal.settings-modal），也接到皮肤上。
   out.push(`:root[data-skin] .modal.settings-modal { --settings-canvas: ${ld("bgSolid")}; --settings-card: ${ld("panel")}; --settings-card-hover: ${ld("raised")}; --settings-well: ${ld("chip")}; --settings-active: ${ld("selected")}; --settings-border: ${ld("line")}; --settings-border-strong: ${ld("lineStrong")}; --settings-divider: ${ld("line")}; }`);
-  out.push(`:root[data-skin] .thread-col { background: ${ld("chat")}; --chat-file-link: ${ld("link")}; }`);
+  out.push(`:root[data-skin] .thread-col { background: ${ld("chat")}; --chat-file-link: ${ldLink("file")}; --chat-mention: ${ldLink("task")}; }`);
   out.push(`:root[data-skin] .thread-col .msg-agent { color: ${ld("reply")}; }`);
   out.push(`:root[data-skin] .thread-col .msg-agent .md-code:not(a *) { background: ${ld("codeBg")}; border-color: ${ld("codeBorder")}; color: ${ld("codeInk")}; }`);
   out.push(`:root[data-skin] .msg-agent .md-pre, :root[data-skin] .msg-agent .md-codeblock { background: ${ld("codeBg")}; border-color: ${ld("codeBorder")}; }`);
@@ -698,6 +850,30 @@ function normalizeBotStatus(v: unknown): SkinBotStatusConfig {
   };
 }
 
+function normalizeLinkConfig(v: unknown, fallbackLinkMode: "brand" | "custom", fallbackLinkColor: string): SkinLinkConfig {
+  const lc = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const c = (lc.colors && typeof lc.colors === "object" ? lc.colors : {}) as Record<string, unknown>;
+  const fallbackPalette: SkinLinkPalette = fallbackLinkMode === "brand" ? "brand" : "semantic";
+  return {
+    style: oneOf(lc.style, ["ink-glyph", "soft-chip", "split-badge", "underline-accent", "prism-outline"], DEFAULT_LINK_CONFIG.style),
+    palette: oneOf(lc.palette, ["semantic", "brand", "dual"], fallbackPalette),
+    sessionMaxCh: Math.round(num(lc.sessionMaxCh, 12, 44, DEFAULT_LINK_CONFIG.sessionMaxCh)),
+    showIcon: lc.showIcon !== false,
+    colors: {
+      task: hex(c.task, DEFAULT_LINK_COLORS.task),
+      topic: hex(c.topic, DEFAULT_LINK_COLORS.topic),
+      project: hex(c.project, DEFAULT_LINK_COLORS.project),
+      session: hex(c.session, DEFAULT_LINK_COLORS.session),
+      bot: hex(c.bot, DEFAULT_LINK_COLORS.bot),
+      file: hex(c.file, fallbackLinkColor),
+      url: hex(c.url, DEFAULT_LINK_COLORS.url),
+      skill: hex(c.skill, DEFAULT_LINK_COLORS.skill),
+      action: hex(c.action, DEFAULT_LINK_COLORS.action),
+      anno: hex(c.anno, DEFAULT_LINK_COLORS.anno),
+    },
+  };
+}
+
 /** 存着的或导入的皮肤 → 完整的 SkinConfig；没有主色或底色基调不认识时返回 null，其余字段缺了或坏了用默认值。 */
 export function normalizeSkin(raw: unknown): SkinConfig | null {
   if (!raw || typeof raw !== "object") return null;
@@ -707,6 +883,9 @@ export function normalizeSkin(raw: unknown): SkinConfig | null {
   const st = (s.statusColors && typeof s.statusColors === "object" ? s.statusColors : {}) as Record<string, unknown>;
   const df = (s.diffColors && typeof s.diffColors === "object" ? s.diffColors : {}) as Record<string, unknown>;
   const ov = (s.overrides && typeof s.overrides === "object" ? s.overrides : {}) as Record<string, unknown>;
+  const linkMode = oneOf(s.linkMode, ["brand", "custom"], "custom");
+  const linkColor = hex(s.linkColor, SHAPE.linkColor);
+  const linkConfig = normalizeLinkConfig(s.linkConfig, linkMode, linkColor);
   return {
     id: typeof s.id === "string" && s.id ? s.id.slice(0, 64) : newSkinId(),
     name: typeof s.name === "string" && s.name.trim() ? s.name.trim().slice(0, 24) : "我的皮肤",
@@ -737,9 +916,10 @@ export function normalizeSkin(raw: unknown): SkinConfig | null {
     canvasEdge: oneOf(s.canvasEdge, ["solid", "dashed", "glow"], "solid"),
     focusOpacity: num(s.focusOpacity, 65, 100, SHAPE.focusOpacity),
     focusGlow: s.focusGlow === true,
-    linkMode: oneOf(s.linkMode, ["brand", "custom"], "custom"),
-    linkColor: hex(s.linkColor, SHAPE.linkColor),
+    linkMode,
+    linkColor: linkConfig.colors.file,
     linkBrightness: num(s.linkBrightness, 0, 100, SHAPE.linkBrightness),
+    linkConfig,
     uiFont: oneOf(s.uiFont, ["system", "sans", "editorial"], "system"),
     codeFont: oneOf(s.codeFont, ["jetbrains", "cascadia", "consolas", "custom"], "jetbrains"),
     ...(typeof s.customCodeFont === "string" ? { customCodeFont: safeFontName(s.customCodeFont) } : {}),
@@ -879,6 +1059,9 @@ export function applySkin(skin: SkinConfig = activeSkin()): void {
   current = skin;
   const root = document.documentElement;
   root.dataset.theme = skin.mode;
+  const lc = skin.linkConfig ?? DEFAULT_LINK_CONFIG;
+  root.dataset.linkStyle = lc.style;
+  root.dataset.linkIcons = lc.showIcon ? "on" : "off";
   if (typeof window !== "undefined") {
     const solidBg = deriveSkin(skin, skin.mode).bgSolid;
     (window as Window & { amo?: { setWindowBg?: (hex: string) => void } }).amo?.setWindowBg?.(solidBg);

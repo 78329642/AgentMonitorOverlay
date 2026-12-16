@@ -5,6 +5,40 @@ import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 let studio: Studio | undefined;
 test.afterEach(async () => { await studio?.close(); studio = undefined; });
 
+test("skins: preview all five link styles and restore saved references after reload", async () => {
+  studio = await launchStudio();
+  const { page, app } = studio;
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "设置", exact: true });
+  await dialog.getByRole("tab", { name: "外观皮肤" }).click();
+  await dialog.getByRole("tab", { name: "超链接", exact: true }).click();
+  const mock = dialog.locator(".skin-mock").first();
+  const task = mock.locator('[data-ref-kind="task"]').first();
+  const visuals = new Set<string>();
+  for (const style of ["ink-glyph", "soft-chip", "underline-accent", "prism-outline", "split-badge"]) {
+    await dialog.getByTestId(`skin-link-style-${style}`).click();
+    await expect(mock).toHaveAttribute("data-link-style", style);
+    await expect(task).toBeVisible();
+    expect(await mock.locator(".skin-mock-chat").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    visuals.add(await task.evaluate(el => {
+      const css = getComputedStyle(el);
+      return [css.borderLeftWidth, css.borderBottomWidth, css.textDecorationLine, getComputedStyle(el, "::before").content].join("/");
+    }));
+  }
+  expect(visuals.size).toBe(5);
+  await screenshot(app, "studio", "skin-link-styles", page);
+  await dialog.getByLabel("长会话截断宽度").press("End");
+  await expect(mock).toHaveCSS("--amo-ref-session-max", "44ch");
+  await dialog.getByLabel("在超链接前显示专属类型图标").uncheck();
+  await dialog.getByRole("radio", { name: "极简双色" }).click();
+  await dialog.getByTestId("skin-save").click();
+  await expect(page.locator("html")).toHaveAttribute("data-link-style", "split-badge");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-link-style", "split-badge");
+  await expect(page.locator("html")).toHaveAttribute("data-link-icons", "off");
+  await expect(page.locator("html")).toHaveCSS("--amo-ref-session-max", "44ch");
+});
+
 // 自定义外观（2026-12-10，plans/done/studio-custom-skin.md）：界面页的快捷卡换皮肤，外观皮肤页调参数、预览、保存。
 test("skins: quick switch, edit a preset into a copy, preview both modes and go back to the default", async () => {
   studio = await launchStudio();

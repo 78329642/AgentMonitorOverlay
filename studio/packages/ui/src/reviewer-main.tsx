@@ -22,6 +22,7 @@ import "./marks/marks.css";
 import "./files/files.css";
 import "./viewer/viewer.css";
 import "./viewpacks/viewpacks.css";
+import "./styles/refLinks.css";
 import { applyTheme, followThemeChanges } from "./lib/theme.js";
 import { applySkin, followSkinChanges } from "./lib/skin.js";
 import { installWallpaperLoader } from "./lib/skinWallpaper.js";

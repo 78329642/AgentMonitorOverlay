@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { IconFileSolid } from "../attach/icons.js";
 import { botMascotUrl } from "../bots/BotAvatar.js";
 import { BOT_SHORT_LABELS, botStatusGlowFilter, botStatusRingBackground, botStatusRingBloom } from "../bots/botStatusVisual.js";
 import { BOT_NAV_STATUS_LABELS, type ActiveBotStatus } from "../bots/botNavStatus.js";
@@ -55,7 +56,8 @@ function backgroundLayer(skin: SkinConfig, mode: SkinMode, wallpaper?: string): 
 export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }: { skin: SkinConfig; mode?: SkinMode; side?: "rail" | "expanded"; wallpaper?: string }) {
   const p = deriveSkin(skin, mode);
   const bs = skin.botStatus;
-  const linkRatio = contrastRatio(p.link, p.chatHex);
+  const lc = skin.linkConfig;
+  const linkRatio = Math.min(contrastRatio(p.link, p.chatHex), ...Object.values(p.links).map((c) => contrastRatio(c, p.chatHex)));
   const textRatio = contrastRatio(p.reply, p.chatHex);
   const bubble = skin.bubble === "gradient" ? `linear-gradient(135deg, ${p.bubble}, ${p.bubbleTo})` : p.bubble;
   const ui = SKIN_UI_FONTS[skin.uiFont].css;
@@ -66,6 +68,13 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
     "--m-link": p.link, "--m-ink": p.ink, "--m-reply": p.reply, "--m-muted": p.muted, "--m-line": p.line,
     "--m-line-strong": p.lineStrong, "--m-selected": p.selected, "--m-bubble": bubble, "--m-bubble-border": p.bubbleBorder,
     "--m-code-bg": p.codeBg, "--m-code-ink": p.codeInk, "--m-code-border": p.codeBorder, "--m-selection": p.selection,
+    "--panel": p.panel, "--border": p.line, "--text": p.ink, "--chat-label": p.ink, "--r-m": `${skin.radius}px`,
+    "--amo-ref-task": p.links.task, "--amo-ref-topic": p.links.topic, "--amo-ref-project": p.links.project,
+    "--amo-ref-session": p.links.session, "--amo-ref-bot": p.links.bot, "--amo-ref-file": p.links.file,
+    "--amo-ref-folder": p.links.file, "--amo-ref-image": p.links.file, "--amo-ref-url": p.links.url,
+    "--amo-ref-skill": p.links.skill, "--amo-ref-action": p.links.action, "--amo-ref-anno": p.links.anno,
+    "--amo-ref-session-max": `${lc.sessionMaxCh}ch`,
+    "--amo-ref-glow": (skin.glowIntensity / 100).toFixed(2),
     "--m-shadow": skin.panelStyle === "elevated" ? `0 4px 12px ${p.shadow}` : "none",
     "--m-glow": skin.glowIntensity > 0 ? `inset 0 1px 0 rgba(255,255,255,0.2), 0 0 ${Math.round(6 + (skin.glowIntensity / 100) * 14)}px ${rgba(skin.brand, +(0.22 + (skin.glowIntensity / 100) * 0.42).toFixed(2))}` : "none",
     "--m-blur": skin.panelStyle === "glass" && skin.surfaceBg !== "solid" ? "blur(10px)" : "none",
@@ -90,7 +99,7 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
         <span className="skin-metric" data-warn={linkRatio < 4.5 || undefined}>链接 {linkRatio.toFixed(1)}:1 {grade(linkRatio, 7)}</span>
         <span className="skin-metric" data-warn={textRatio < 4.5 || undefined}>正文 {textRatio.toFixed(1)}:1 {grade(textRatio, 7)}</span>
       </div>
-      <div className="skin-mock" style={style} data-nav-active={skin.navActiveStyle} data-composer={skin.composerStyle} data-process={skin.processStyle} data-canvas-pattern={skin.canvasPattern} data-canvas-edge={skin.canvasEdge} aria-hidden="true">
+      <div className="skin-mock" style={style} data-link-style={lc.style} data-link-icons={lc.showIcon ? "on" : "off"} data-nav-active={skin.navActiveStyle} data-composer={skin.composerStyle} data-process={skin.processStyle} data-canvas-pattern={skin.canvasPattern} data-canvas-edge={skin.canvasEdge} aria-hidden="true">
         <div className="skin-mock-layer" style={bg.layer} />
         <div className="skin-mock-layer" style={bg.scrim} />
         <div className="skin-mock-inner">
@@ -208,10 +217,19 @@ export function SkinPreview({ skin, mode = skin.mode, side = "rail", wallpaper }
               </div>
             )}
             <div className="skin-mock-chat">
-              <div className="skin-mock-user" style={{ boxShadow: "var(--m-glow)" }}>窗口和显示组件是在哪绑定的？</div>
+              <div className="skin-mock-user" style={{ boxShadow: "var(--m-glow)" }}>
+                把 <span className="amo-ref mention-token" data-ref-kind="task" data-ref-tag="任务">@Merge主玩法</span>{" "}
+                <span className="amo-ref mention-token" data-ref-kind="topic" data-ref-tag="专题">@服务器联调</span>{" "}
+                <span className="amo-ref mention-token" data-ref-kind="project" data-ref-tag="项目">@Jellybean</span>{" "}
+                和 <span className="amo-ref mention-token" data-ref-kind="session" data-ref-tag="会话"><span className="amo-ref-label">@直接升级主控开搞并将具体实现交给执行任务</span></span> 对齐一下。
+              </div>
               <div className="skin-mock-process">已读取 skin.ts · 3 处变量同步</div>
               <div className="skin-mock-reply">
-                参考文档 <span className="skin-mock-link">Doc/ai/WindowPatterns.md</span>，里面说明了 <span className="skin-mock-code">SettingsDialog</span> 与主题变量的绑定方式。
+                参考 <span className="amo-ref file-link" data-ref-kind="file" data-ref-tag="文件"><IconFileSolid />error-context.md</span>、
+                <span className="amo-ref file-chip msg-url" data-ref-kind="url" data-ref-tag="网页"><span className="amo-ref-label">github.com</span></span>、
+                <span className="amo-ref skill-token" data-ref-kind="skill" data-ref-tag="技能">$code-review</span> 与{" "}
+                <span className="amo-ref mention-token" data-ref-kind="action" data-ref-tag="指令">@快速提交</span>，
+                普通代码如 <span className="skin-mock-code">compileSkinCss</span> 保持中性底。
                 <pre className="skin-mock-pre">applySkin(activeSkin()); // 主窗口与 Focus 一起换</pre>
                 <div className="skin-mock-diff">
                   <span style={{ color: skin.diffColors.add, background: `color-mix(in srgb, ${skin.diffColors.add} 16%, transparent)` }}>+ applySkin(starlight);</span>

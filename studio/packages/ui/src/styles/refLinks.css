@@ -1,0 +1,495 @@
+/* 统一超链接与引用系统（2026-12-16）：
+   覆盖全部 12 类行内超链接/引用（任务、专题、项目、会话、Bot、文件、目录、图片、外部网页、技能、动作指令、批注），
+   通过 :root[data-link-style]（或预览容器 [data-link-style]）无缝切换 5 版皮肤形态：
+   - ink-glyph        (V1 轻墨微标，默认)
+   - soft-chip        (V2 柔和芯片)
+   - split-badge      (V3 双段语义标)
+   - underline-accent (V4 极简底线)
+   - prism-outline    (V5 微光棱镜)
+   图标与双段短标通过伪元素呈现，不改动 DOM 文本节点，确保 contentEditable 光标、撤销与测试完全无损。 */
+
+:root {
+  --amo-ref-task: #749bff;
+  --amo-ref-topic: #bd93ff;
+  --amo-ref-project: #41d99a;
+  --amo-ref-session: #52c7fa;
+  --amo-ref-bot: #f582a9;
+  --amo-ref-file: #36d0df;
+  --amo-ref-folder: #36d0df;
+  --amo-ref-image: #36d0df;
+  --amo-ref-url: #7db4ff;
+  --amo-ref-skill: #f6ad55;
+  --amo-ref-action: #e884f8;
+  --amo-ref-anno: #f3c13a;
+  --amo-ref-session-max: 24ch;
+  --amo-ref-glow: 0.35;
+
+  /* 16x16 线性图标（用于纯 CSS mask-image，跟随 --rc 实时变色） */
+  --amo-icon-task: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.2' y='2.2' width='11.6' height='11.6' rx='2.5'/%3E%3Cpath d='M5.2 8.2 7.1 10.1 10.9 6.1'/%3E%3C/svg%3E");
+  --amo-icon-topic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.55' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='4' cy='4.2' r='1.7'/%3E%3Ccircle cx='12' cy='4.2' r='1.7'/%3E%3Ccircle cx='8' cy='11.8' r='1.7'/%3E%3Cpath d='M5.6 4.7 10.4 4.7M4.9 5.7 7.1 10.3M11.1 5.7 8.9 10.3'/%3E%3C/svg%3E");
+  --amo-icon-project: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.55' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 1.8 13.5 4.8v6.4L8 14.2 2.5 11.2V4.8Z'/%3E%3Cpath d='M8 8 13.5 4.8M8 8 2.5 4.8M8 8v6.2'/%3E%3C/svg%3E");
+  --amo-icon-session: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.55' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3.2h10a1.3 1.3 0 0 1 1.3 1.3v6.2a1.3 1.3 0 0 1-1.3 1.3H6.6L3.4 14.2V12H3a1.3 1.3 0 0 1-1.3-1.3V4.5A1.3 1.3 0 0 1 3 3.2Z'/%3E%3Cpath d='M5.2 6.8h5.6M5.2 9.2h3.6'/%3E%3C/svg%3E");
+  --amo-icon-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='5.8'/%3E%3Cpath d='M2.4 8h11.2M8 2.2c1.7 1.6 2.5 3.6 2.5 5.8S9.7 12.2 8 13.8C6.3 12.2 5.5 10.2 5.5 8S6.3 3.8 8 2.2Z'/%3E%3C/svg%3E");
+  --amo-icon-skill: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.55' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.1 9.4 6.1 13.5 7.5 9.4 8.9 8 13 6.6 8.9 2.5 7.5 6.6 6.1Z'/%3E%3C/svg%3E");
+  --amo-icon-action: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.2 1.8 3.6 8.8h4.2l-1 5.4 5.6-7H8.2Z'/%3E%3C/svg%3E");
+  --amo-icon-anno: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.55' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.2h8v11.6L8 11l-4 2.8Z'/%3E%3C/svg%3E");
+}
+
+:root[data-theme="light"] {
+  --amo-ref-task: #2b59c9;
+  --amo-ref-topic: #703dd4;
+  --amo-ref-project: #127c53;
+  --amo-ref-session: #0b73aa;
+  --amo-ref-bot: #b93265;
+  --amo-ref-file: #0d7a88;
+  --amo-ref-folder: #0d7a88;
+  --amo-ref-image: #0d7a88;
+  --amo-ref-url: #2563eb;
+  --amo-ref-skill: #b35a08;
+  --amo-ref-action: #9d1fb8;
+  --amo-ref-anno: #9c6207;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) {
+    --amo-ref-task: #2b59c9;
+    --amo-ref-topic: #703dd4;
+    --amo-ref-project: #127c53;
+    --amo-ref-session: #0b73aa;
+    --amo-ref-bot: #b93265;
+    --amo-ref-file: #0d7a88;
+    --amo-ref-folder: #0d7a88;
+    --amo-ref-image: #0d7a88;
+    --amo-ref-url: #2563eb;
+    --amo-ref-skill: #b35a08;
+    --amo-ref-action: #9d1fb8;
+    --amo-ref-anno: #9c6207;
+  }
+}
+
+/* ---- 1. 语义颜色映射 -------------------------------------------------------------------------------------------- */
+
+.amo-ref {
+  --rc: var(--amo-ref-task, var(--primary));
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, text-decoration-color 0.14s ease;
+}
+.amo-ref[data-ref-kind="task"]    { --rc: var(--amo-ref-task); --amo-ref-icon: var(--amo-icon-task); }
+.amo-ref[data-ref-kind="topic"]   { --rc: var(--amo-ref-topic); --amo-ref-icon: var(--amo-icon-topic); }
+.amo-ref[data-ref-kind="project"] { --rc: var(--amo-ref-project); --amo-ref-icon: var(--amo-icon-project); }
+.amo-ref[data-ref-kind="session"] { --rc: var(--amo-ref-session); --amo-ref-icon: var(--amo-icon-session); }
+.amo-ref[data-ref-kind="bot"]     { --rc: var(--amo-ref-bot); }
+.amo-ref[data-ref-kind="file"]    { --rc: var(--amo-ref-file); }
+.amo-ref[data-ref-kind="folder"]  { --rc: var(--amo-ref-folder); }
+.amo-ref[data-ref-kind="image"]   { --rc: var(--amo-ref-image); }
+.amo-ref.msg-image img,
+.amo-ref.resource-image[data-state="ready"] {
+  border-color: color-mix(in srgb, var(--rc) 45%, transparent);
+}
+.amo-ref.msg-image:hover img,
+.amo-ref.resource-image[data-state="ready"]:hover { border-color: var(--rc); }
+.amo-ref[data-ref-kind="url"]     { --rc: var(--amo-ref-url); --amo-ref-icon: var(--amo-icon-url); }
+.amo-ref[data-ref-kind="skill"]   { --rc: var(--amo-ref-skill); --amo-ref-icon: var(--amo-icon-skill); }
+.amo-ref[data-ref-kind="action"]  { --rc: var(--amo-ref-action); --amo-ref-icon: var(--amo-icon-action); }
+.amo-ref[data-ref-kind="anno"]    { --rc: var(--amo-ref-anno); --amo-ref-icon: var(--amo-icon-anno); }
+
+/* 已有内嵌图标统一跟随语义色 */
+.amo-ref .file-link-icon,
+.amo-ref.md-link[href] > svg:first-child {
+  color: var(--rc);
+  opacity: 0.9;
+}
+
+/* 通过纯 CSS ::before 为无内嵌图标的文本引用挂载专属 SVG 图标（不影响 textContent 与光标）。
+   使用 :where() 保持低特异性，让 V3 split-badge 的短标能无冲突接管 ::before。 */
+:where(.amo-ref[data-ref-kind]:not([data-ref-kind="bot"]):not([data-ref-kind="file"]):not([data-ref-kind="folder"]):not([data-ref-kind="image"]):not(.md-link[href]):not(.resource-url))::before {
+  content: "";
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-right: 3.5px;
+  vertical-align: -2px;
+  flex: none;
+  background-color: var(--rc);
+  -webkit-mask: var(--amo-ref-icon) center / contain no-repeat;
+  mask: var(--amo-ref-icon) center / contain no-repeat;
+}
+
+/* 关闭图标开关（V3 双段语义标保留文字类型短标，仅隐藏 SVG 图标；主窗口与 .skin-mock 预览区互相隔离） */
+:root[data-link-icons="off"] .amo-ref:not(.skin-mock *) :where(.file-link-icon, .resource-kind),
+:root[data-link-icons="off"] .amo-ref.md-link[href]:not(.skin-mock *) > svg:first-child,
+.skin-mock[data-link-icons="off"] .amo-ref :where(.file-link-icon, .resource-kind),
+.skin-mock[data-link-icons="off"] .amo-ref.md-link[href] > svg:first-child {
+  display: none;
+}
+:root[data-link-icons="off"]:not([data-link-style="split-badge"]) .amo-ref[data-ref-kind]:not(.skin-mock *)::before,
+.skin-mock[data-link-icons="off"]:not([data-link-style="split-badge"]) .amo-ref[data-ref-kind]::before {
+  display: none;
+}
+
+/* 外部网页统一尾部 ↗ 外链标（输入框的 resource-url 已有 .resource-kind，排除免重复） */
+.amo-ref[data-ref-kind="url"]:not(.resource-url)::after {
+  content: "↗";
+  display: inline-block;
+  margin-left: 2px;
+  font-size: 0.8em;
+  line-height: 1;
+  opacity: 0.78;
+}
+
+/* 长会话在已发送消息气泡和预览中按 --amo-ref-session-max 自动单行省略，不撑散整段话 */
+:is(.msg-user, .msg-agent, .skin-mock) .amo-ref[data-ref-kind="session"] {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(var(--amo-ref-session-max, 24ch), 100%);
+  vertical-align: bottom;
+}
+:is(.msg-user, .msg-agent, .skin-mock) .amo-ref[data-ref-kind="session"] > .amo-ref-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 统一清理原有各组件的冲突硬编码底色/边框，让 5 版形态接管 */
+.msg-user .amo-ref.file-chip.msg-url,
+.amo-ref.file-chip.msg-url {
+  height: auto;
+  max-width: min(280px, 100%);
+  margin: 0 2px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rc);
+  font: inherit;
+  vertical-align: baseline;
+  gap: 0;
+}
+.amo-ref.file-chip.msg-url .amo-ref-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.amo-ref.mention-token,
+.amo-ref.skill-token {
+  margin: 0 1px;
+  background: transparent;
+  box-shadow: none;
+}
+.msg-user button.skill-token { font: inherit; }
+.msg-user span.skill-token { cursor: text; }
+.amo-ref.mention-link {
+  text-align: left;
+  background: transparent;
+  line-height: inherit;
+}
+.amo-ref.anno-ref.sent {
+  display: inline-flex;
+  align-items: center;
+  height: auto;
+  line-height: 1.4;
+  border-color: color-mix(in srgb, var(--rc) 32%, transparent);
+  background: color-mix(in srgb, var(--rc) 13%, transparent);
+  color: var(--rc);
+}
+
+/* ============================================================================
+   V1 · 轻墨微标 (ink-glyph，默认)
+   无厚重底框，专属图标 + 语义色 + 柔和下划线；hover 浮现淡底并拉实下划线
+   ============================================================================ */
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .amo-ref:not(.resource-image):not(.skin-mock *),
+.skin-mock[data-link-style="ink-glyph"] .amo-ref:not(.resource-image) {
+  color: var(--rc);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 4px;
+  padding: 0 3px;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--rc) 42%, transparent);
+  text-underline-offset: 3.5px;
+  text-decoration-thickness: 1px;
+}
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .amo-ref[data-ref-kind="url"]:not(.skin-mock *),
+.skin-mock[data-link-style="ink-glyph"] .amo-ref[data-ref-kind="url"] {
+  text-decoration-style: dashed;
+}
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .amo-ref:is([data-ref-kind="skill"], [data-ref-kind="action"]):not(.skin-mock *),
+.skin-mock[data-link-style="ink-glyph"] .amo-ref:is([data-ref-kind="skill"], [data-ref-kind="action"]) {
+  text-decoration-style: dotted;
+}
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .amo-ref:not(.resource-image):not(.skin-mock *):is(:hover, :focus-visible),
+.skin-mock[data-link-style="ink-glyph"] .amo-ref:not(.resource-image):is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--rc) 13%, transparent);
+  text-decoration-color: var(--rc);
+}
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .amo-ref.bot-mention-chip:not(.skin-mock *),
+.skin-mock[data-link-style="ink-glyph"] .amo-ref.bot-mention-chip {
+  padding: 0 5px 0 2px;
+  gap: 4px;
+  border-radius: 99px;
+  vertical-align: -2px;
+  line-height: 20px;
+  font-size: inherit;
+}
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .amo-ref.file-link-code:not(.skin-mock *),
+.skin-mock[data-link-style="ink-glyph"] .amo-ref.file-link-code {
+  text-decoration: none;
+}
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .amo-ref.file-link-code:not(.skin-mock *) .md-code,
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .amo-ref.resource-file:not(.skin-mock *) .resource-label,
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .msg-files .amo-ref.file-chip:not(.skin-mock *) .file-chip-name,
+.skin-mock[data-link-style="ink-glyph"] .amo-ref :is(.md-code, .resource-label, .file-chip-name) {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--rc) 42%, transparent);
+  text-underline-offset: 3.5px;
+  text-decoration-thickness: 1px;
+}
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .amo-ref:not(.skin-mock *):is(:hover, :focus-visible) :is(.md-code, .resource-label, .file-chip-name),
+.skin-mock[data-link-style="ink-glyph"] .amo-ref:is(:hover, :focus-visible) :is(.md-code, .resource-label, .file-chip-name) {
+  text-decoration-color: var(--rc);
+}
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .amo-ref.resource-url:not(.skin-mock *) {
+  height: 22px;
+  margin: 0 2px;
+  padding: 0 2px;
+  vertical-align: baseline;
+}
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .amo-ref.resource-url:not(.skin-mock *) .resource-kind {
+  width: auto;
+  color: var(--rc);
+  font-size: 12px;
+}
+:root:is(:not([data-link-style]), [data-link-style="ink-glyph"]) .amo-ref.anno-ref.sent:not(.skin-mock *),
+.skin-mock[data-link-style="ink-glyph"] .amo-ref.anno-ref.sent {
+  background: color-mix(in srgb, var(--rc) 14%, transparent);
+  border-radius: 99px;
+  padding: 0 7px;
+  text-decoration: none;
+}
+
+/* ============================================================================
+   V2 · 柔和芯片 (soft-chip)
+   统一 13% 语义淡底 + 1px 柔边圆角标签，Bot 胶囊自然融入同族
+   ============================================================================ */
+:root[data-link-style="soft-chip"] .amo-ref:not(.resource-image):not(.skin-mock *),
+.skin-mock[data-link-style="soft-chip"] .amo-ref:not(.resource-image) {
+  color: var(--rc);
+  background: color-mix(in srgb, var(--rc) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rc) 28%, transparent);
+  border-radius: min(var(--r-m, 6px), 8px);
+  padding: 0.5px 6px 1px;
+  box-shadow: none;
+  text-decoration: none;
+}
+:root[data-link-style="soft-chip"] .amo-ref[data-ref-kind="bot"]:not(.skin-mock *),
+.skin-mock[data-link-style="soft-chip"] .amo-ref[data-ref-kind="bot"] {
+  border-radius: 999px;
+  padding: 1px 8px 1px 3px;
+  vertical-align: -2px;
+}
+:root[data-link-style="soft-chip"] .amo-ref[data-ref-kind="action"]:not(.skin-mock *),
+.skin-mock[data-link-style="soft-chip"] .amo-ref[data-ref-kind="action"] {
+  border-style: dashed;
+}
+:root[data-link-style="soft-chip"] .amo-ref:not(.resource-image):not(.skin-mock *):is(:hover, :focus-visible),
+.skin-mock[data-link-style="soft-chip"] .amo-ref:not(.resource-image):is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--rc) 22%, transparent);
+  border-color: color-mix(in srgb, var(--rc) 56%, transparent);
+}
+:root[data-link-style="soft-chip"] .amo-ref:not(.skin-mock *) :is(.md-code, .resource-label, .file-chip-name),
+.skin-mock[data-link-style="soft-chip"] .amo-ref :is(.md-code, .resource-label, .file-chip-name) {
+  text-decoration: none;
+}
+:root[data-link-style="soft-chip"] .amo-ref:not(.skin-mock *):is(:hover, :focus-visible) :is(.md-code, .resource-label, .file-chip-name),
+.skin-mock[data-link-style="soft-chip"] .amo-ref:is(:hover, :focus-visible) :is(.md-code, .resource-label, .file-chip-name) {
+  text-decoration: underline;
+  text-underline-offset: 2.5px;
+}
+:root[data-link-style="soft-chip"] .amo-ref:is(.resource-file, .resource-url):not(.skin-mock *) {
+  height: 23px;
+  padding: 0 5px;
+  margin: 0 2px;
+  vertical-align: -1px;
+}
+
+/* ============================================================================
+   V3 · 双段语义标 (split-badge)
+   左侧类型短标（任务/专题/项目/会话/文件/网页/技能/指令）+ 右侧高对比实体名
+   ============================================================================ */
+:root[data-link-style="split-badge"] .amo-ref:not(.resource-image):not(.skin-mock *),
+.skin-mock[data-link-style="split-badge"] .amo-ref:not(.resource-image) {
+  color: var(--chat-label, var(--text));
+  background: color-mix(in srgb, var(--panel, #14161b) 82%, var(--rc) 8%);
+  border: 1px solid color-mix(in srgb, var(--rc) 34%, var(--border, rgba(255, 255, 255, 0.14)));
+  border-radius: min(var(--r-m, 6px), 8px);
+  padding: 0.5px 6px 1px 0;
+  box-shadow: none;
+  text-decoration: none;
+}
+:root[data-link-style="split-badge"] .amo-ref:not(.resource-image):not(.skin-mock *)::before,
+.skin-mock[data-link-style="split-badge"] .amo-ref:not(.resource-image)::before {
+  content: attr(data-ref-tag);
+  display: inline-block;
+  width: auto;
+  height: auto;
+  -webkit-mask: none;
+  mask: none;
+  padding: 0 5px;
+  margin-right: 5px;
+  font-family: var(--font-ui, inherit);
+  font-size: 0.78em;
+  font-weight: 650;
+  line-height: 1.45;
+  vertical-align: 0.5px;
+  color: var(--rc);
+  background: color-mix(in srgb, var(--rc) 18%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--rc) 28%, transparent);
+  border-radius: calc(min(var(--r-m, 6px), 8px) - 1px) 0 0 calc(min(var(--r-m, 6px), 8px) - 1px);
+}
+:root[data-link-style="split-badge"] .amo-ref:not(.resource-image):not(.skin-mock *):is(:hover, :focus-visible),
+.skin-mock[data-link-style="split-badge"] .amo-ref:not(.resource-image):is(:hover, :focus-visible) {
+  border-color: var(--rc);
+  background: color-mix(in srgb, var(--panel, #14161b) 68%, var(--rc) 16%);
+}
+:root[data-link-style="split-badge"] .amo-ref:not(.resource-image):not(.skin-mock *):is(:hover, :focus-visible)::before,
+.skin-mock[data-link-style="split-badge"] .amo-ref:not(.resource-image):is(:hover, :focus-visible)::before {
+  background: color-mix(in srgb, var(--rc) 28%, transparent);
+}
+:root[data-link-style="split-badge"] .amo-ref:not(.skin-mock *) :is(.md-code, .resource-label, .file-chip-name),
+.skin-mock[data-link-style="split-badge"] .amo-ref :is(.md-code, .resource-label, .file-chip-name) {
+  color: inherit;
+  text-decoration: none;
+}
+:root[data-link-style="split-badge"] .amo-ref.bot-mention-chip:not(.skin-mock *),
+.skin-mock[data-link-style="split-badge"] .amo-ref.bot-mention-chip {
+  padding: 0 7px 0 0;
+  gap: 4px;
+  vertical-align: -2px;
+}
+:root[data-link-style="split-badge"] .amo-ref:is(.resource-file, .resource-url):not(.skin-mock *) {
+  height: 23px;
+  padding: 0 5px 0 0;
+  margin: 0 2px;
+  vertical-align: -1px;
+}
+:root[data-link-style="split-badge"] .amo-ref:is(.resource-file, .resource-url):not(.skin-mock *)::before {
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  margin-right: 4px;
+}
+
+/* ============================================================================
+   V4 · 极简底线 (underline-accent)
+   中性亮字保可读性，靠图标 + 底部 1.5px 类型色指示线分层（站内实线 / 外链虚线 / 指令点线）
+   ============================================================================ */
+:root[data-link-style="underline-accent"] .amo-ref:not(.resource-image):not(.skin-mock *),
+.skin-mock[data-link-style="underline-accent"] .amo-ref:not(.resource-image) {
+  color: var(--chat-label, var(--text));
+  background: transparent;
+  border: 0;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--rc) 72%, transparent);
+  border-radius: 2px 2px 0 0;
+  padding: 0 3px 1px;
+  box-shadow: none;
+  text-decoration: none;
+}
+:root[data-link-style="underline-accent"] .amo-ref:is([data-ref-kind="file"], [data-ref-kind="folder"], [data-ref-kind="url"], [data-ref-kind="skill"], [data-ref-kind="action"]):not(.skin-mock *),
+.skin-mock[data-link-style="underline-accent"] .amo-ref:is([data-ref-kind="file"], [data-ref-kind="folder"], [data-ref-kind="url"], [data-ref-kind="skill"], [data-ref-kind="action"]) {
+  color: var(--rc);
+}
+:root[data-link-style="underline-accent"] .amo-ref[data-ref-kind="url"]:not(.skin-mock *),
+.skin-mock[data-link-style="underline-accent"] .amo-ref[data-ref-kind="url"] {
+  border-bottom-style: dashed;
+}
+:root[data-link-style="underline-accent"] .amo-ref:is([data-ref-kind="skill"], [data-ref-kind="action"]):not(.skin-mock *),
+.skin-mock[data-link-style="underline-accent"] .amo-ref:is([data-ref-kind="skill"], [data-ref-kind="action"]) {
+  border-bottom-style: dotted;
+  border-bottom-width: 2px;
+}
+:root[data-link-style="underline-accent"] .amo-ref:not(.resource-image):not(.skin-mock *):is(:hover, :focus-visible),
+.skin-mock[data-link-style="underline-accent"] .amo-ref:not(.resource-image):is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--rc) 14%, transparent);
+  border-bottom-color: var(--rc);
+  color: var(--rc);
+}
+:root[data-link-style="underline-accent"] .amo-ref:not(.skin-mock *) :is(.md-code, .resource-label, .file-chip-name),
+.skin-mock[data-link-style="underline-accent"] .amo-ref :is(.md-code, .resource-label, .file-chip-name) {
+  text-decoration: none;
+  color: inherit;
+}
+:root[data-link-style="underline-accent"] .amo-ref.bot-mention-chip:not(.skin-mock *),
+.skin-mock[data-link-style="underline-accent"] .amo-ref.bot-mention-chip {
+  padding: 0 5px 1px 2px;
+  vertical-align: -2px;
+  border-radius: 3px 3px 0 0;
+}
+:root[data-link-style="underline-accent"] .amo-ref:is(.resource-file, .resource-url):not(.skin-mock *) {
+  height: 22px;
+  padding: 0 2px 1px;
+  margin: 0 2px;
+  vertical-align: baseline;
+}
+
+/* ============================================================================
+   V5 · 微光棱镜 (prism-outline)
+   玻璃基底 + 左侧 2.5px 类型色书签棱 + 悬停微光（联动皮肤泛光强度）
+   ============================================================================ */
+:root[data-link-style="prism-outline"] .amo-ref:not(.resource-image):not(.skin-mock *),
+.skin-mock[data-link-style="prism-outline"] .amo-ref:not(.resource-image) {
+  color: var(--chat-label, var(--text));
+  background: color-mix(in srgb, var(--panel, #14161b) 78%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rc) 30%, var(--border, rgba(255, 255, 255, 0.14)));
+  border-left: 2.5px solid var(--rc);
+  border-radius: 3px min(var(--r-m, 6px), 8px) min(var(--r-m, 6px), 8px) 3px;
+  padding: 0.5px 7px 1px 5px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  text-decoration: none;
+}
+:root[data-link-style="prism-outline"] .amo-ref[data-ref-kind="action"]:not(.skin-mock *),
+.skin-mock[data-link-style="prism-outline"] .amo-ref[data-ref-kind="action"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rc) 18%, transparent), color-mix(in srgb, var(--panel, #14161b) 82%, transparent));
+}
+:root[data-link-style="prism-outline"] .amo-ref:not(.resource-image):not(.skin-mock *):is(:hover, :focus-visible),
+.skin-mock[data-link-style="prism-outline"] .amo-ref:not(.resource-image):is(:hover, :focus-visible) {
+  color: var(--rc);
+  border-color: color-mix(in srgb, var(--rc) 72%, var(--border, rgba(255, 255, 255, 0.2)));
+  background: color-mix(in srgb, var(--rc) 15%, var(--panel, #14161b));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 0 calc(14px * var(--amo-ref-glow, 0.35)) color-mix(in srgb, var(--rc) 38%, transparent);
+}
+:root[data-link-style="prism-outline"] .amo-ref:not(.skin-mock *) :is(.md-code, .resource-label, .file-chip-name),
+.skin-mock[data-link-style="prism-outline"] .amo-ref :is(.md-code, .resource-label, .file-chip-name) {
+  color: inherit;
+  text-decoration: none;
+}
+:root[data-link-style="prism-outline"] .amo-ref.bot-mention-chip:not(.skin-mock *),
+.skin-mock[data-link-style="prism-outline"] .amo-ref.bot-mention-chip {
+  padding: 1px 8px 1px 4px;
+  vertical-align: -2px;
+}
+:root[data-link-style="prism-outline"] .amo-ref:is(.resource-file, .resource-url):not(.skin-mock *) {
+  height: 23px;
+  padding: 0 6px 0 5px;
+  margin: 0 2px;
+  vertical-align: -1px;
+}
+
+/* ---- 输入框内的通用微调 ------------------------------------------------------------------------------------------ */
+.resource-input .amo-ref.resource-file .resource-open,
+.resource-input .amo-ref.resource-url .resource-open {
+  gap: 4px;
+  font-size: inherit;
+  line-height: 20px;
+}
+.resource-input .amo-ref.resource-url .resource-remove {
+  width: 16px;
+  height: 18px;
+  opacity: 0;
+}
+.resource-input .amo-ref.resource-url:hover .resource-remove,
+.resource-input .amo-ref.resource-url .resource-remove:focus-visible {
+  opacity: 1;
+}

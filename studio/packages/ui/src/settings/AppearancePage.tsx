@@ -4,9 +4,9 @@ import { call, type HostLink } from "../host/client.js";
 import { PET_SKINS } from "../focus/petSkin.js";
 import { BOT_STATUS_PRESETS, BOT_STATUS_STYLES } from "../bots/botStatusVisual.js";
 import {
-  activeSkin, applySkin, BUILTIN_SKINS, DEFAULT_SKIN_ID, deleteCustomSkin, isBuiltinSkin, newSkinId, normalizeSkin, saveCustomSkin, setActiveSkin,
-  setCustomCssPaused, SKIN_BASES, SKIN_BRAND_PRESETS, SKIN_CODE_FONTS, SKIN_LINK_PRESETS, SKIN_UI_FONTS, useSkins,
-  type SkinBotStatusColors, type SkinBotStatusConfig, type SkinConfig, type SkinSurfaceOverrides,
+  activeSkin, applySkin, BUILTIN_SKINS, DEFAULT_LINK_COLORS, DEFAULT_SKIN_ID, deleteCustomSkin, isBuiltinSkin, newSkinId, normalizeSkin, saveCustomSkin, setActiveSkin,
+  setCustomCssPaused, SKIN_BASES, SKIN_BRAND_PRESETS, SKIN_CODE_FONTS, SKIN_LINK_STYLES, SKIN_UI_FONTS, useSkins,
+  type SkinBotStatusColors, type SkinBotStatusConfig, type SkinConfig, type SkinLinkColors, type SkinLinkConfig, type SkinSurfaceOverrides,
 } from "../lib/skin.js";
 import { compressWallpaper, loadWallpaper, pruneWallpapers, putWallpaper } from "../lib/skinWallpaper.js";
 import { SettingsPageActions } from "./PageActions.js";
@@ -17,8 +17,8 @@ import "./appearance.css";
 // 右栏同时预览深色和浅色。改动先只在这一页（和打开「同步到当前窗口」时的这个窗口），点「保存并应用」才存下来；
 // 改内置预设保存时另存为一套自己的皮肤。
 
-type TabId = "colors" | "surface" | "reading" | "bots" | "shape";
-const TABS: [TabId, string][] = [["colors", "配色"], ["surface", "背景层次"], ["reading", "阅读对话"], ["bots", "机器人状态"], ["shape", "形态进阶"]];
+type TabId = "colors" | "surface" | "reading" | "links" | "bots" | "shape";
+const TABS: [TabId, string][] = [["colors", "配色"], ["surface", "背景层次"], ["reading", "阅读对话"], ["links", "超链接"], ["bots", "机器人"], ["shape", "形态进阶"]];
 type PreviewSide = "rail" | "expanded";
 
 const sameSkin = (a: SkinConfig, b: SkinConfig | undefined) => !!b && JSON.stringify(a) === JSON.stringify(b);
@@ -208,24 +208,22 @@ function SurfaceTab({ draft, edit, wallpaper, onStatus }: { draft: SkinConfig; e
   );
 }
 
-function ReadingTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
-  const brightId = useId();
+function ReadingTab({ draft, edit, onOpenLinks }: { draft: SkinConfig; edit: Edit; onOpenLinks: () => void }) {
   const uiFontId = useId();
   const codeFontId = useId();
   const customFontId = useId();
   const sizeId = useId();
+  const currentStyle = SKIN_LINK_STYLES.find((s) => s.id === draft.linkConfig.style) ?? SKIN_LINK_STYLES[0]!;
   return (
     <>
-      <Row title="文件链接配色">
-        <Seg label="文件链接配色" value={draft.linkMode} options={[["custom", "独立色相"], ["brand", "跟随品牌色"]]} onChange={(v) => edit("linkMode", v)} />
-      </Row>
-      {draft.linkMode === "custom" && (
-        <Row title="链接基础色">
-          <Swatches label="链接基础色" value={draft.linkColor} presets={SKIN_LINK_PRESETS} onChange={(v) => edit("linkColor", v)} />
-        </Row>
-      )}
-      <Row title="文件链接亮度" htmlFor={brightId} aside={<output>{draft.linkBrightness}%</output>} hint="只改对话里的文件链接，按钮和侧栏不变。">
-        <Range id={brightId} value={draft.linkBrightness} min={0} max={100} onChange={(v) => edit("linkBrightness", v)} />
+      <Row
+        title="超链接与引用风格"
+        aside={<button type="button" className="btn-ghost small" onClick={onOpenLinks}>去「超链接」细调 →</button>}
+        hint="任务、专题、项目、会话、Bot、文件、网页、技能、指令与批注均已纳入统一超链接体系。"
+      >
+        <div className="skin-inline" style={{ alignItems: "center" }}>
+          <span className="settings-hint">当前：{currentStyle.code} {currentStyle.name} · {draft.linkConfig.palette === "semantic" ? "语义分色" : draft.linkConfig.palette === "brand" ? "品牌和谐" : "极简双色"}</span>
+        </div>
       </Row>
       <div className="skin-row skin-two">
         <div>
@@ -267,6 +265,90 @@ function ReadingTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
       </Row>
       <Row title="思考与工具调用行">
         <Seg label="思考与工具调用行" value={draft.processStyle} options={[["minimal", "极简行"], ["card", "柔和卡片"], ["rail", "左侧竖线"]]} onChange={(v) => edit("processStyle", v)} />
+      </Row>
+    </>
+  );
+}
+
+const LINK_COLOR_ITEMS: ReadonlyArray<[keyof SkinLinkColors, string]> = [
+  ["task", "任务 @"], ["topic", "专题 @"],
+  ["project", "项目 @"], ["session", "会话 @"],
+  ["bot", "机器人 @"], ["file", "文件与目录"],
+  ["url", "外部网页"], ["skill", "技能 $"],
+  ["action", "快捷指令"], ["anno", "对话批注"],
+];
+
+function LinksTab({ draft, edit }: { draft: SkinConfig; edit: Edit }) {
+  const lc = draft.linkConfig;
+  const brightId = useId();
+  const maxChId = useId();
+  const patch = (next: Partial<SkinLinkConfig>) => {
+    const merged: SkinLinkConfig = { ...lc, ...next, colors: { ...lc.colors, ...next.colors } };
+    edit("linkConfig", merged);
+    if (next.palette === "brand") edit("linkMode", "brand");
+    else if (next.palette === "semantic" || next.palette === "dual") edit("linkMode", "custom");
+    if (next.colors?.file) edit("linkColor", next.colors.file);
+  };
+  const setColor = (k: keyof SkinLinkColors, v: string) => {
+    patch({ palette: "semantic", colors: { ...lc.colors, [k]: v } });
+  };
+  return (
+    <>
+      <Row title="超链接视觉形态（5 版自由切换）" hint="同时作用于消息气泡、AI 回复与底部输入框草稿态，右侧实时预览同步联动。">
+        <div className="skin-link-styles" role="radiogroup" aria-label="超链接视觉形态">
+          {SKIN_LINK_STYLES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="radio"
+              className="skin-link-style-card"
+              aria-checked={lc.style === s.id}
+              data-testid={`skin-link-style-${s.id}`}
+              onClick={() => patch({ style: s.id })}
+            >
+              <span className="skin-link-style-head">
+                <span className="skin-link-style-code">{s.code}</span>
+                <strong>{s.name}</strong>
+              </span>
+              <span className="skin-link-style-desc">{s.desc}</span>
+            </button>
+          ))}
+        </div>
+      </Row>
+      <Row title="配色策略" hint="所有类型的最终颜色都会按当前对话底色自动保底 WCAG 4.5:1 对比度。">
+        <Seg
+          label="超链接配色策略"
+          value={lc.palette}
+          options={[["semantic", "语义分色"], ["brand", "品牌和谐"], ["dual", "极简双色"]]}
+          onChange={(v) => patch({ palette: v })}
+        />
+      </Row>
+      <Row title="图标与排版细节">
+        <label className="skin-switch-row">
+          <span>在超链接前显示专属类型图标</span>
+          <input type="checkbox" className="settings-switch" checked={lc.showIcon} onChange={(e) => patch({ showIcon: e.target.checked })} />
+        </label>
+        <div className="skin-slider-grid">
+          <div className="skin-slider-cell">
+            <div className="skin-row-title"><label htmlFor={brightId}>超链接亮度</label><output>{draft.linkBrightness}%</output></div>
+            <Range id={brightId} value={draft.linkBrightness} min={0} max={100} onChange={(v) => edit("linkBrightness", v)} />
+          </div>
+          <div className="skin-slider-cell">
+            <div className="skin-row-title"><label htmlFor={maxChId}>长会话截断宽度</label><output>{lc.sessionMaxCh} ch</output></div>
+            <Range id={maxChId} value={lc.sessionMaxCh} min={12} max={44} step={2} onChange={(v) => patch({ sessionMaxCh: v })} />
+          </div>
+        </div>
+      </Row>
+      <Row
+        title="各类型独立语义色"
+        aside={<button type="button" className="btn-ghost small" onClick={() => patch({ palette: "semantic", colors: { ...DEFAULT_LINK_COLORS } })}>恢复推荐色</button>}
+        hint={lc.palette !== "semantic" ? "当前为自动推导模式；点选任意颜色会自动切回「语义分色」。" : "区分任务、专题、项目、会话、Bot、文件、网页、技能、快捷指令与批注。"}
+      >
+        <div className="skin-kv-grid" data-off={lc.palette !== "semantic" || undefined}>
+          {LINK_COLOR_ITEMS.map(([k, label]) => (
+            <ColorCell key={k} label={label} value={lc.colors[k]} onChange={(v) => setColor(k, v)} />
+          ))}
+        </div>
       </Row>
     </>
   );
@@ -507,6 +589,11 @@ function AiSkinPanel({ link, profiles, draft, onApplied, onClose }: {
         },
         statusColors: { ...baseSeed.statusColors, ...(res.skin.statusColors as object | undefined) },
         diffColors: { ...baseSeed.diffColors, ...(res.skin.diffColors as object | undefined) },
+        linkConfig: {
+          ...baseSeed.linkConfig,
+          ...(res.skin.linkConfig as object | undefined),
+          colors: { ...baseSeed.linkConfig.colors, ...((res.skin.linkConfig as Record<string, unknown> | undefined)?.colors as object | undefined) },
+        },
         botStatus: {
           ...baseSeed.botStatus,
           ...(res.skin.botStatus as object | undefined),
@@ -579,7 +666,7 @@ export function AppearancePage({ link, profiles = [] }: { link?: HostLink; profi
   const [aiOpen, setAiOpen] = useState(false);
   const [ioOpen, setIoOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [status, setStatus] = useState("选一套皮肤，或在下面五个分页里自由调整；点「保存并应用」后生效。");
+  const [status, setStatus] = useState("选一套皮肤，或在下面六个分页里自由调整；点「保存并应用」后生效。");
   const source = useMemo(() => skins.find((s) => s.id === selectedId), [skins, selectedId]);
   const dirty = !sameSkin(draft, source);
   const builtin = selectedId !== null && isBuiltinSkin(selectedId);
@@ -674,6 +761,7 @@ export function AppearancePage({ link, profiles = [] }: { link?: HostLink; profi
       panelStyle: pick(["flat", "elevated", "glass"] as const),
       bubble: pick(["tinted", "neutral", "outline", "gradient"] as const),
       radius: pick([0, 4, 7, 12, 16]),
+      linkConfig: { ...d.linkConfig, style: pick(SKIN_LINK_STYLES).id, palette: pick(["semantic", "brand", "dual"] as const) },
       botStatus: { ...d.botStatus, style, glow: pick([0, 25, 55, 80]) },
     }));
     setStatus("已生成一组随机灵感配色与状态样式，不满意可点「撤销修改」。");
@@ -723,7 +811,8 @@ export function AppearancePage({ link, profiles = [] }: { link?: HostLink; profi
           <div className="skin-controls" role="tabpanel" aria-label={TABS.find(([id]) => id === tab)![1]}>
             {tab === "colors" && <ColorsTab draft={draft} edit={edit} />}
             {tab === "surface" && <SurfaceTab draft={draft} edit={edit} wallpaper={wallpaper} onStatus={setStatus} />}
-            {tab === "reading" && <ReadingTab draft={draft} edit={edit} />}
+            {tab === "reading" && <ReadingTab draft={draft} edit={edit} onOpenLinks={() => setTab("links")} />}
+            {tab === "links" && <LinksTab draft={draft} edit={edit} />}
             {tab === "bots" && <BotsTab draft={draft} edit={edit} />}
             {tab === "shape" && <ShapeTab draft={draft} edit={edit} cssPaused={cssPaused} />}
           </div>

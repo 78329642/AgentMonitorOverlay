@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BUILTIN_SKINS, compileSkinCss, contrastRatio, customSkins, deriveSkin, ensureContrast, normalizeHex, normalizeSkin, type SkinConfig } from "./skin.js";
+import { BUILTIN_SKINS, compileSkinCss, contrastRatio, customSkins, DEFAULT_LINK_COLORS, deriveSkin, ensureContrast, normalizeHex, normalizeSkin, SKIN_LINK_STYLES, type SkinConfig } from "./skin.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -25,6 +25,9 @@ describe("skin colours", () => {
       for (const mode of ["dark", "light"] as const) {
         const p = deriveSkin(s, mode);
         expect(contrastRatio(p.link, p.chatHex), `${s.id} ${mode} link`).toBeGreaterThanOrEqual(4.5);
+        for (const [kind, color] of Object.entries(p.links)) {
+          expect(contrastRatio(color, p.chatHex), `${s.id} ${mode} link.${kind}`).toBeGreaterThanOrEqual(4.5);
+        }
         expect(contrastRatio(p.reply, p.chatHex), `${s.id} ${mode} text`).toBeGreaterThanOrEqual(7);
         expect(contrastRatio(p.ink, p.chatHex), `${s.id} ${mode} ink`).toBeGreaterThanOrEqual(7);
       }
@@ -55,6 +58,16 @@ describe("compileSkinCss", () => {
     const css = compileSkinCss(skin({ radius: 12, chatFontSize: 15 }));
     expect(css).toMatch(/--primary: light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\);/);
     expect(css).toContain("--r-m: 12px;");
+    expect(css).toContain("--amo-ref-task:");
+    expect(css).toContain("--amo-ref-topic:");
+    expect(css).toContain("--amo-ref-project:");
+    expect(css).toContain("--amo-ref-session:");
+    expect(css).toContain("--amo-ref-file:");
+    expect(css).toContain("--amo-ref-url:");
+    expect(css).toContain("--amo-ref-skill:");
+    expect(css).toContain("--amo-ref-action:");
+    expect(css).toContain("--amo-ref-anno:");
+    expect(css).toContain("--amo-ref-session-max: 24ch;");
     expect(css).toContain(".thread-col {");
     expect(css).toContain("font-size: 15px");
     // light-dark() takes colours only: no gradient or shadow inside it.
@@ -117,6 +130,41 @@ describe("normalizeSkin", () => {
     expect(s.botStatus.maxSegments).toBe(8);
     expect(s.botStatus.colors.working).toBe("#22d3ee");
     expect(s.botStatus.colors.help).toBe("#f59e0b");
+  });
+
+  it("normalizes linkConfig across all 5 styles, 3 palettes and clamps sessionMaxCh", () => {
+    expect(SKIN_LINK_STYLES.map((x) => x.id)).toEqual(["ink-glyph", "soft-chip", "split-badge", "underline-accent", "prism-outline"]);
+    const s = normalizeSkin({
+      brand: "#5b7cfa",
+      base: "black",
+      linkConfig: {
+        style: "prism-outline",
+        palette: "dual",
+        sessionMaxCh: 99,
+        showIcon: false,
+        colors: { task: "#123456", topic: "bad", file: "#00AABB" },
+      },
+    })!;
+    expect(s.linkConfig.style).toBe("prism-outline");
+    expect(s.linkConfig.palette).toBe("dual");
+    expect(s.linkConfig.sessionMaxCh).toBe(44);
+    expect(s.linkConfig.showIcon).toBe(false);
+    expect(s.linkConfig.colors.task).toBe("#123456");
+    expect(s.linkConfig.colors.topic).toBe(DEFAULT_LINK_COLORS.topic);
+    expect(s.linkConfig.colors.file).toBe("#00aabb");
+    expect(s.linkColor).toBe("#00aabb");
+    // 旧皮肤仅带 linkMode: "brand" 时自动推导为 brand 配色策略
+    const legacy = normalizeSkin({ brand: "#3d6cb9", base: "warm", linkMode: "brand" })!;
+    expect(legacy.linkConfig.palette).toBe("brand");
+    expect(legacy.linkConfig.style).toBe("ink-glyph");
+    // 三种配色策略均保底 4.5:1
+    for (const palette of ["semantic", "brand", "dual"] as const) {
+      const p = deriveSkin(skin({ linkConfig: { ...s.linkConfig, palette } }), "dark");
+      if (palette === "dual") expect(new Set(Object.values(p.links)).size).toBe(2);
+      for (const [k, c] of Object.entries(p.links)) {
+        expect(contrastRatio(c, p.chatHex), `${palette}.${k}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 
   it("reads stored custom skins, dropping broken ones and built-in ids", () => {
