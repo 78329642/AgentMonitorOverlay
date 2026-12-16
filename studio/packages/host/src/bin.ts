@@ -9,6 +9,7 @@ import { StoreTooNewError } from "./store/store.js";
 import { CLAUDE_FAST_NOTE, CLAUDE_FAST_TIER } from "./runtime/claude/probe.js";
 import { HOST_START_FAILED, type HostStartFailedMessage } from "@amo-studio/protocol";
 import { HostPortInUseError } from "./http/server.js";
+import { businessBuild, restartSignature, type BusinessBuild } from "./restart-signature.js";
 
 // Command-line entry: `node packages/host/dist/bin.js`. The Electron shell starts it the same way (S1-08).
 // Env: AMO_STUDIO_DATA_DIR (default studio/.data), AMO_STUDIO_PORT (default 47900), AMO_STUDIO_UI_DIR,
@@ -122,7 +123,20 @@ if (process.env.AMO_STUDIO_TEST !== "1") {
 }
 
 try {
+  // Missing source-only packages must never prevent a standalone Host from starting.
+  let signature: string | undefined;
+  let business: BusinessBuild | undefined;
+  if (process.env.AMO_STUDIO_VERSION === "dev") {
+    try {
+      business = businessBuild(join(studioRoot, "packages/host/dist"));
+      signature = restartSignature(studioRoot);
+    }
+    catch (error) { console.warn("Cannot verify desktop-only updates:", error); }
+  }
   const host = await startHost({
+    separateHost: true,
+    businessBuild: business,
+    restartSignature: signature,
     dataDir,
     ...(process.env.AMO_STUDIO_PORT ? { port: Number(process.env.AMO_STUDIO_PORT) } : {}),
     ...(process.env.AMO_STUDIO_UI_DIR ? { uiDir: process.env.AMO_STUDIO_UI_DIR } : {}),

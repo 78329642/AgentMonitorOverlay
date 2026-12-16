@@ -704,7 +704,7 @@ export interface HostRoutes
    * answers 409 `{ ok: false, running }` unless `interrupt` is true (the person agreed to cut them). Accepted, the Host
    * writes host-exit.json and stops; a shell on it quits too.
    */
-  "POST /api/shutdown": { req: { interrupt?: boolean }; res: { ok: true; running: number } };
+  "POST /api/shutdown": { req: { interrupt?: boolean; expectedPid?: number }; res: { ok: true; running: number } };
   "POST /api/workspaces": { req: { path: string; name?: string }; res: Workspace };
   "DELETE /api/workspaces/:id": { req: void; res: { ok: true } };
   /** Local Git branches available for a new task's checkout. */

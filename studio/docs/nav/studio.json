@@ -6,7 +6,7 @@
       "label": "Host 进程和 feature 框架",
       "aliases": ["Host", "HostService", "feature", "Feature<", "FEATURES", "feature-deps", "host-process", "常驻后台"],
       "category": "host",
-      "purpose": "Studio 的常驻后台（会话都在里面）：host-process 组装 Store、渠道、四个 runtime 和 RuntimeRouter，再建 HostService；HostService 持有约 37 个 feature（features/<名字>/service.ts），每个 feature 在类上声明它用到的别的 feature，依赖图由测试守着。",
+      "purpose": "Studio 常驻执行服务在 host-process 组装 Store、渠道、六个模型适配器、RuntimeRouter 和 HostService。HostService 持有 features/<名字>/service.ts 中的功能，依赖图由测试守着。桌面 HTTP Host 独立运行，切换入口见 app.sourceLaunch。",
       "steps": [
         "新 feature：建 features/<名字>/（service.ts 里 `class XxxFeature extends Feature<\"用到的 feature\">`，routes.ts、可选 mcp.ts），在 HostService 上加字段，在 features/index.ts 的 FEATURES 加一行。",
         "一个 feature 要用另一个：加进它的 Feature<…>，再把这条边加进 feature-deps.test.ts 的 GRAPH；成环的不让加白名单。",

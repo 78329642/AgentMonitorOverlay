@@ -51,7 +51,7 @@ export type FeatureName =
   | "botLeads";
 
 /** The Host without its features: the store, the runtimes, the event stream and the helpers every feature shares. */
-export type HostCore = Omit<HostService, FeatureName>;
+export type HostCore = Omit<HostService, FeatureName | "business">;
 
 /**
  * The Host as a feature (or a part of one, or a module of its folder) may use it: its core, and the features `D` it

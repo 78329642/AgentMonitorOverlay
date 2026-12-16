@@ -55,6 +55,7 @@ import { ArchivedRuntime } from "./runtime/archived.js";
 import { RuntimeRouter } from "./runtime/runtime.js";
 import { DispatchTiming } from "./core/dispatch-timing.js";
 import type { Feature, FeatureName } from "./core/feature.js";
+import type { businessServices } from "./restart-signature.js";
 import { HostError, TEAM_TASKS_ENABLED_KEY, type HostServiceEvents } from "./core/shared.js";
 
 // The composition root behind the Host API: the store, the runtimes and the event stream, the helpers every feature
@@ -67,7 +68,20 @@ export class HostService extends EventEmitter<HostServiceEvents> {
   readonly dispatchTiming = new DispatchTiming(this);
   /** Studio windows listening to the event socket (the HTTP server counts them): 外部打开 Review needs one. */
   liveWindows = 0;
-  readonly projects: ProjectsFeature = new ProjectsFeature(this);
+  // A generation is exchanged as a unit. Old requests keep their receiver; all new calls,
+  // including native MCP tools, resolve through these getters to the installed generation.
+  business: Pick<HostService, typeof businessServices[number]> = {
+    projects: new ProjectsFeature(this),
+    review: new ReviewFeature(this),
+    promptTemplates: new PromptTemplatesFeature(this),
+    attachments: new AttachmentsFeature(this),
+    scratchpad: new ScratchpadFeature(this),
+    viewPacks: new ViewPacksFeature(this),
+    topicDocs: new TopicDocsFeature(this),
+    cli: new CliFeature(this),
+    stats: new StatsFeature(this),
+  };
+  get projects(): ProjectsFeature { return this.business.projects; }
   readonly config: ConfigFeature = new ConfigFeature(this);
   /** Claude 多账号 (2026-11-03): the Claude subscription's accounts, signing in and switching. */
   readonly claudeAccounts: ClaudeAccountsFeature = new ClaudeAccountsFeature(this);
@@ -78,28 +92,28 @@ export class HostService extends EventEmitter<HostServiceEvents> {
   readonly collab: CollabFeature = new CollabFeature(this);
   readonly canvases: CanvasFeature = new CanvasFeature(this);
   readonly canvasReview: CanvasReviewFeature = new CanvasReviewFeature(this);
-  readonly review: ReviewFeature = new ReviewFeature(this);
-  readonly promptTemplates: PromptTemplatesFeature = new PromptTemplatesFeature(this);
+  get review(): ReviewFeature { return this.business.review; }
+  get promptTemplates(): PromptTemplatesFeature { return this.business.promptTemplates; }
   /** MCP 设置 (2026-11-04): which MCP servers sessions get besides amo. */
   readonly mcp: McpFeature = new McpFeature(this);
-  readonly attachments: AttachmentsFeature = new AttachmentsFeature(this);
-  readonly scratchpad: ScratchpadFeature = new ScratchpadFeature(this);
+  get attachments(): AttachmentsFeature { return this.business.attachments; }
+  get scratchpad(): ScratchpadFeature { return this.business.scratchpad; }
   readonly gitReview: GitReviewFeature = new GitReviewFeature(this);
-  readonly viewPacks: ViewPacksFeature = new ViewPacksFeature(this);
+  get viewPacks(): ViewPacksFeature { return this.business.viewPacks; }
   readonly files: FilesFeature = new FilesFeature(this);
   readonly openIn: OpenInFeature = new OpenInFeature(this);
   readonly marks: MarksFeature = new MarksFeature(this);
   readonly topicMemory: TopicMemoryFeature = new TopicMemoryFeature(this);
-  readonly topicDocs: TopicDocsFeature = new TopicDocsFeature(this);
+  get topicDocs(): TopicDocsFeature { return this.business.topicDocs; }
   readonly taskPlans: TaskPlansFeature = new TaskPlansFeature(this);
   readonly orchestration: OrchestrationFeature = new OrchestrationFeature(this);
   readonly sharedContext: SharedContextFeature = new SharedContextFeature(this);
   readonly relays: RelaysFeature = new RelaysFeature(this);
   readonly chatFiles: ChatFilesFeature = new ChatFilesFeature(this);
-  readonly cli: CliFeature = new CliFeature(this);
+  get cli(): CliFeature { return this.business.cli; }
   readonly data: DataFeature = new DataFeature(this);
   readonly worktrees: WorktreesFeature = new WorktreesFeature(this);
-  readonly stats: StatsFeature = new StatsFeature(this);
+  get stats(): StatsFeature { return this.business.stats; }
   readonly channels: ChannelsFeature = new ChannelsFeature(this);
   readonly dsh: DshFeature = new DshFeature(this);
   readonly maintenance: MaintenanceFeature = new MaintenanceFeature(this);

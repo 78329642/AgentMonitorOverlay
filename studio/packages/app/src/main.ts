@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { connectHost, HostStartError, keepHostAlive, putHostJson, readHostJson, requestShutdown, stopHost, waitForExit, type HostConnection, type HostLinkOptions } from "./host-link.js";
 import { createFocusWindow, displays, mainBounds, pagePressed, recoverLostClicks, refitFocusWindow, rescaleFocusWindow, ShellPrefs, trackFocusDrag, UI_SCALES, uiScaleOk } from "./focus-window.js";
 import { centreIn, displayFor } from "./placement.js";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolveDataDir, writePortableConfig } from "./paths.js";
@@ -42,6 +42,9 @@ import type { UpdateAction, ReleaseRequest, VersionView } from "./version-view.j
 const here = dirname(fileURLToPath(import.meta.url));
 const studioRoot = resolve(here, "..", "..", "..");
 const testMode = process.env.AMO_STUDIO_TEST === "1";
+// A blocking error dialog here would prevent the restart script from reopening the previous build.
+const managedRestart = process.env.AMO_STUDIO_RESTART === "1";
+delete process.env.AMO_STUDIO_RESTART;
 /** Window and taskbar icon (the exe's own icon is set when packaging). */
 const APP_ICON = join(here, "..", "assets", "icon.png");
 /** Studio's version, handed to the Host it starts; "dev" from the sources. */
@@ -220,7 +223,8 @@ async function quitCompletely(): Promise<void> {
       focusWindow?.hide();
       tray?.setToolTip("AMO Studio · 正在退出…");
       trace?.note("host", `完全退出: the Host is stopping${answer.running ? ` (${answer.running} sessions interrupted)` : ""}`);
-      if (conn.pid && !(await waitForExit(conn.pid, 30_000))) trace?.note("host", "完全退出: the Host still runs after 30 s; quitting anyway");
+      const owner = conn.runtimePid ?? conn.pid;
+      if (owner && !(await waitForExit(owner, 30_000))) trace?.note("host", "完全退出: the Runtime still runs after 30 s; quitting anyway");
     }
     appQuitting = true;
     app.quit();
@@ -229,8 +233,16 @@ async function quitCompletely(): Promise<void> {
   }
 }
 
+function restartDesktop() {
+  // Only the production shell has a detached Host. Keep its live streams, approvals and tools connected.
+  if (testMode || !host || appQuitting || quittingCompletely) return;
+  appQuitting = true;
+  app.relaunch({ args: [...process.argv.slice(1).filter((arg) => !arg.startsWith("--amo-expect-host=")), "--amo-expect-host=" + host.pid] });
+  app.quit();
+}
+
 function trayItems(devUi = false): Array<{ label: string; click: () => void } | { type: "separator" }> {
-  return [{ label: "打开 Studio", click: showMain }, ...(devUi ? [{ label: "恢复安装版界面", click: () => void leaveDevUi() }] : []), { type: "separator" as const }, { label: "完全退出", click: () => void quitCompletely() }];
+  return [{ label: "打开 Studio", click: showMain }, { label: "重启界面（会话继续）", click: restartDesktop }, ...(devUi ? [{ label: "恢复安装版界面", click: () => void leaveDevUi() }] : []), { type: "separator" as const }, { label: "完全退出", click: () => void quitCompletely() }];
 }
 
 /**
@@ -281,9 +293,12 @@ function createTray(): void {
 
 /** The running Studio for this data directory. */
 const shellFile = join(dataDir, "shell.json");
-function writeShellFile(): void {
+const startedAt = new Date().toISOString();
+function writeShellFile(ready = false): void {
   try {
-    writeFileSync(shellFile, JSON.stringify({ pid: process.pid, exe: process.execPath, version: STUDIO_VERSION, startedAt: new Date().toISOString() }, null, 2));
+    const temp = shellFile + "." + process.pid + ".tmp";
+    writeFileSync(temp, JSON.stringify({ pid: process.pid, hostPid: host?.pid, ready, exe: process.execPath, desktopRestart: !testMode, version: STUDIO_VERSION, startedAt }, null, 2));
+    renameSync(temp, shellFile);
   } catch {
     // Diagnostic only.
   }
@@ -306,7 +321,8 @@ async function prepareUpdateRestart() {
   const reply = await requestShutdown(conn, false);
   if (!reply.ok) throw new Error(reply.reason === "running" ? "还有会话正在运行，暂不重启。" : "后台没有正常退出，请稍后重试。");
   stopKeepAlive?.();
-  if (conn.pid && !(await waitForExit(conn.pid, 30_000))) throw new Error("后台还没有退出，未打开新版本。");
+  const owner = conn.runtimePid ?? conn.pid;
+  if (owner && !(await waitForExit(owner, 30_000))) throw new Error("后台还没有退出，未打开新版本。");
 }
 
 function installVersionIpc() {
@@ -389,17 +405,26 @@ function installVersionIpc() {
 }
 
 const quitAsked = (argv: readonly string[]) => argv.includes("--amo-quit");
+const detachAsked = (argv: readonly string[]) => argv.some((arg) => arg.startsWith("--amo-detach-desktop="));
 
-if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
+if (!app.requestSingleInstanceLock() || quitAsked(process.argv) || detachAsked(process.argv)) {
   app.quit();
 } else {
   app.on("second-instance", (_event, argv) => {
+    // The restart script owns relaunch and rollback. A delayed signal cannot close its replacement.
+    if (detachAsked(argv)) {
+      if (host && (!testMode || !host.child) && !quittingCompletely && argv.includes("--amo-detach-desktop=" + process.pid)) app.quit();
+      return;
+    }
     if (quitAsked(argv)) return void quitCompletely();
     // A user launched Studio again: bring the existing window forward, also out of the tray (never happens in tests).
     if (mainWindow && !testMode) bringForward(mainWindow);
   });
 
   ipcMain.handle("amo:host", () => (host ? { url: host.url, token: host.token } : null));
+  ipcMain.on("amo:workbench-ready", (event, url: unknown) => {
+    if (!appQuitting && host && host.url === url && mainWindow?.webContents === event.sender && event.senderFrame === event.sender.mainFrame) writeShellFile(true);
+  });
   installVersionIpc();
   installTeamGorillaView(() => mainWindow);
   // The pages draw the title bar and its window buttons (minimise, maximise / restore, close), each for its own window
@@ -662,7 +687,9 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
         attached: testMode,
         version: STUDIO_VERSION,
       };
-      host = await connectHost(link);
+      const expectedPid = process.env.AMO_STUDIO_EXPECT_HOST ?? process.argv.find((arg) => arg.startsWith("--amo-expect-host="))?.split("=")[1];
+      delete process.env.AMO_STUDIO_EXPECT_HOST;
+      host = await connectHost(expectedPid ? { ...link, expectedPid: Number(expectedPid) } : link);
       if (dataChoice.source === "previous" && dataChoice.configPath) writePortableConfig(dataChoice.configPath, { dataDir });
       writeShellFile();
       // The Host crashed or was killed: start it again; the windows reconnect and say what happened.
@@ -670,8 +697,10 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
         link,
         current: () => host!,
         onRestarted: (conn) => {
+          const retained = !!conn.runtimePid && host?.runtimePid === conn.runtimePid;
           host = conn;
-          for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("amo:host-restarted");
+          writeShellFile();
+          for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("amo:host-restarted", retained);
         },
         // Also into logs/resize-trace.log (2026-10-27): the shell runs detached, so its console went nowhere.
         log: (line) => {
@@ -760,7 +789,7 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv)) {
       console.error("AMO Studio failed to start:", err);
       // Said to the person, not only logged (2026-10-28): the shell runs detached, and without a window it just
       // vanished. A Host that said why in words (data of a newer Studio) is shown as it is. Tests only log.
-      if (!testMode) {
+      if (!testMode && !managedRestart) {
         const detail = err instanceof Error ? err.message : String(err);
         const text = err instanceof HostStartError ? (err.forPerson ?? `Studio 的后台（Host）没能启动：${detail}\n\n记录在 ${join(dataDir, "host.log")}。`) : `启动时出错：${detail}`;
         dialog.showErrorBox("AMO Studio 没能启动", text);

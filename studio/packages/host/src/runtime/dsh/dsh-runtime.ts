@@ -262,6 +262,11 @@ const AUTO_STALL_MS = 10 * 60_000;
 const AUTO_STOP_MS = 3000;
 
 export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
+  hasBackgroundWork(sessionId: Id): boolean {
+    const live = this.live.get(sessionId);
+    return this.starting.has(sessionId) || this.goalMutations.has(sessionId) || !!(live?.inflight || live?.auto || live?.queue.length || live?.waiting.size || live?.visionRequest);
+  }
+
   private readonly vision = new DeepSeekVision();
   private readonly channelIds = new WeakMap<AcpConnection, { id: string; declaredImages: boolean }>();
   private readonly live = new Map<Id, Live>();

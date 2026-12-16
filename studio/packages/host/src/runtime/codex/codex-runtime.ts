@@ -147,6 +147,11 @@ export class CodexRuntime extends RuntimeBase {
     });
   }
 
+  hasBackgroundWork(sessionId: Id): boolean {
+    const state = this.state.get(sessionId);
+    return !!(state?.activeTurnId || state?.compacting || state?.unconfirmedActive || state?.failover?.preparing || state?.sent.size || this.goalMutations.has(sessionId));
+  }
+
   /** Approvals waiting in the session (their request ids). */
   pendingApprovals(sessionId: Id): string[] {
     return this.asks.pendingApprovals(sessionId);

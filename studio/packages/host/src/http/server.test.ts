@@ -68,6 +68,30 @@ const ok = async <T>(method: string, path: string, body?: unknown) => {
   return r.data;
 };
 
+describe("关闭期间的会话保护", () => {
+  it("先接收的写请求阻止关闭；一旦接受关闭，REST、MCP 和内部投递都不能再启动工作", async () => {
+    await http.close();
+    let entered!: () => void, release!: () => void;
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    let stopped = 0;
+    http = await startHostServer({ service, token: TOKEN, onShutdown: () => { stopped++; },
+      extraRoutes: [async () => { entered(); await pending; return { ok: true }; }] });
+    expect((await api("POST", "/api/shutdown", { expectedPid: process.pid + 1 })).status).toBe(409);
+    const admitted = api("POST", "/api/test-long-write", {});
+    await started;
+    try {
+      expect((await api("POST", "/api/shutdown", {})).status).toBe(409);
+    } finally { release(); }
+    expect((await admitted).status).toBe(200);
+    expect((await api("POST", "/api/shutdown", {})).status).toBe(200);
+    expect((await api("POST", "/api/sessions/missing/messages", { text: "late" })).status).toBe(409);
+    expect((await api("POST", "/mcp", {})).status).toBe(409);
+    expect(() => service.runtime.sendMessage("missing", "late")).toThrow("后台正在关闭");
+    await until(() => stopped === 1, "shutdown callback");
+  });
+});
+
 const until = async (pred: () => Promise<boolean> | boolean, label: string, timeoutMs = 5000) => {
   const start = Date.now();
   while (!(await pred())) {

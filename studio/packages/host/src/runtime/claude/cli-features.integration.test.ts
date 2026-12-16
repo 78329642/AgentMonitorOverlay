@@ -118,6 +118,7 @@ describe("Claude Code CLI features", () => {
     const s = await start("[[bg: ping -n 60 127.0.0.1]]");
     await approve(s.id);
     await until(() => ofType(s.id, "background").length === 1 && idle(s.id), "background item");
+    expect(runtime.hasBackgroundWork(s.id)).toBe(true);
     const bg = ofType(s.id, "background")[0]!;
     await runtime.stopBackground(s.id, bg.taskId);
     await until(() => ofType(s.id, "background")[0]!.state !== "running", "stopped", 30_000);

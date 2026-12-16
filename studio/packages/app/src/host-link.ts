@@ -13,6 +13,8 @@ export interface HostConnection {
   child: ChildProcess | null;
   /** The Host's process (host.json), to tell it was asked to stop (stoppedOnPurpose) and to wait for it to end. */
   pid?: number;
+  /** The resident Runtime owns the data directory and supervises the HTTP Host. */
+  runtimePid?: number;
 }
 
 export interface HostLinkOptions {
@@ -22,6 +24,8 @@ export interface HostLinkOptions {
   port?: number;
   /** Tests: keep the Host attached so it can be stopped with the app. */
   attached?: boolean;
+  /** Desktop-only restart: never substitute another Host if the original is busy. */
+  expectedPid?: number;
   /** Studio's version, handed to a Host this shell starts. */
   version?: string;
   timeoutMs?: number;
@@ -53,10 +57,10 @@ function readJson<T>(file: string): T | null {
  * Whether the Host answers. 2026-10-27: /api/health (was /api/state, the whole state) with a longer wait: a Host busy
  * for a moment (just started, resuming sessions) was taken for a dead one.
  */
-async function ping(url: string, token: string, timeoutMs = 1500): Promise<boolean> {
+async function ping(url: string, token: string, timeoutMs = 1500, expectedPid?: number): Promise<boolean> {
   try {
     const res = await fetch(`${url}/api/health`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
-    return res.ok;
+    return res.ok && (expectedPid === undefined || (await res.json() as { pid?: number }).pid === expectedPid);
   } catch {
     return false;
   }
@@ -72,17 +76,30 @@ function alive(pid: number): boolean {
   }
 }
 
-function current(dataDir: string): { url: string; token: string; pid: number } | null {
-  const info = readJson<{ url: string; pid: number }>(join(dataDir, "host.json"));
+function current(dataDir: string): { url: string; token: string; pid: number; runtimePid?: number } | null {
+  const info = readJson<{ url: string; pid: number; runtimePid?: number }>(join(dataDir, "host.json"));
   const tokenFile = join(dataDir, "host-token");
   if (!info || !existsSync(tokenFile)) return null;
-  return { url: info.url, pid: info.pid, token: readFileSync(tokenFile, "utf8").trim() };
+  return { url: info.url, pid: info.pid, runtimePid: info.runtimePid, token: readFileSync(tokenFile, "utf8").trim() };
 }
 
 export async function connectHost(options: HostLinkOptions): Promise<HostConnection> {
   mkdirSync(options.dataDir, { recursive: true });
   const existing = current(options.dataDir);
-  if (existing && (await ping(existing.url, existing.token))) return { url: existing.url, token: existing.token, child: null, pid: existing.pid };
+  if (options.expectedPid !== undefined) {
+    if (!existing || existing.pid !== options.expectedPid || !await ping(existing.url, existing.token, 10000, options.expectedPid)) throw new HostStartError("未能连接原后台，未另起后台。");
+    return { ...existing, child: null };
+  }
+  if (existing && (await ping(existing.url, existing.token, 1500, existing.pid))) return { ...existing, child: null };
+  if (existing?.runtimePid && alive(existing.runtimePid)) {
+    // A listener swap temporarily leaves the desktop port unbound. Never compete for its DB.
+    for (let i = 0; i < 50 && alive(existing.runtimePid); i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      const next = current(options.dataDir);
+      if (next && next.runtimePid === existing.runtimePid && await ping(next.url, next.token, 500, next.pid)) return { ...next, child: null };
+    }
+    if (alive(existing.runtimePid)) throw new HostStartError("执行服务仍在运行，工作台 Host 暂未接通。没有启动第二个执行服务。");
+  }
 
   const log = openSync(join(options.dataDir, "host.log"), "a");
   let child: ChildProcess;
@@ -117,17 +134,18 @@ export async function connectHost(options: HostLinkOptions): Promise<HostConnect
     if (child.exitCode !== null) {
       // Exit code 3: another Host owns the data dir (started concurrently); use it.
       const other = current(options.dataDir);
-      if (other && (await ping(other.url, other.token))) return { url: other.url, token: other.token, child: null, pid: other.pid };
+      if (other && (await ping(other.url, other.token, 1500, other.pid))) return { ...other, child: null };
       // Its message is sent before it exits, but may be read just after the exit is seen.
       for (let i = 0; i < 10 && refusal.message === null; i++) await new Promise((r) => setTimeout(r, 50));
       if (refusal.message !== null) throw new HostStartError(refusal.message, refusal.message);
       throw new HostStartError(`Host exited with code ${child.exitCode}; see ${join(options.dataDir, "host.log")}`);
     }
     const info = current(options.dataDir);
-    if (info && info.pid === child.pid && (await ping(info.url, info.token))) return { url: info.url, token: info.token, child, pid: info.pid };
+    if (info && (info.runtimePid ?? info.pid) === child.pid && await ping(info.url, info.token, 1500, info.pid)) return { ...info, child };
     await new Promise((r) => setTimeout(r, 150));
   }
-  child.kill();
+  // A published Runtime may already be serving agents while its HTTP worker is recovering.
+  if (current(options.dataDir)?.runtimePid !== child.pid) child.kill();
   throw new HostStartError("Host did not start in time");
 }
 
@@ -167,7 +185,8 @@ export function keepHostAlive(options: KeepAliveOptions): () => void {
   const needed = options.misses ?? 3;
   const answerMs = options.answerMs ?? 5000;
   const isAlive = options.isAlive ?? (() => {
-    const pid = current(options.link.dataDir)?.pid;
+    const info = current(options.link.dataDir);
+    const pid = info?.runtimePid ?? info?.pid;
     return typeof pid === "number" && alive(pid);
   });
   let busySince: number | null = null;
@@ -182,6 +201,13 @@ export function keepHostAlive(options: KeepAliveOptions): () => void {
     busy = true;
     try {
       const conn = options.current();
+      const nextInfo = conn.runtimePid ? current(options.link.dataDir) : null;
+      if (nextInfo && nextInfo.runtimePid === conn.runtimePid && nextInfo.pid !== conn.pid && await ping(nextInfo.url, nextInfo.token, answerMs, nextInfo.pid)) {
+        misses = 0;
+        busySince = null;
+        if (!stopped) options.onRestarted({ ...nextInfo, child: conn.child });
+        return;
+      }
       if (await ping(conn.url, conn.token, answerMs)) {
         if (busySince !== null) options.log(`Host answers again after ${Math.round((Date.now() - busySince) / 1000)} s`);
         busySince = null;
@@ -189,7 +215,7 @@ export function keepHostAlive(options: KeepAliveOptions): () => void {
         return;
       }
       // Asked to stop: at the first missed answer, without waiting for more.
-      if (options.onStopped && (options.stoppedOnPurpose ?? ((c) => stoppedOnPurpose(options.link.dataDir, c.pid)))(conn)) {
+      if (options.onStopped && (options.stoppedOnPurpose ?? ((c) => stoppedOnPurpose(options.link.dataDir, c.pid, c.runtimePid)))(conn)) {
         stopped = true;
         clearInterval(timer);
         options.log("Host was asked to stop (host-exit.json); not starting it again");
@@ -234,9 +260,10 @@ export function keepHostAlive(options: KeepAliveOptions): () => void {
 }
 
 /** Whether the Host with this pid was asked to stop: POST /api/shutdown wrote host-exit.json naming it (a crash does not). */
-export function stoppedOnPurpose(dataDir: string, pid: number | undefined): boolean {
+export function stoppedOnPurpose(dataDir: string, pid: number | undefined, runtimePid?: number): boolean {
   if (!pid) return false;
-  return readJson<{ pid?: unknown }>(join(dataDir, "host-exit.json"))?.pid === pid;
+  const exit = readJson<{ pid?: unknown; runtimePid?: unknown }>(join(dataDir, "host-exit.json"));
+  return exit?.pid === pid || (!!runtimePid && exit?.runtimePid === runtimePid);
 }
 
 export type ShutdownAnswer =
@@ -253,7 +280,7 @@ export async function requestShutdown(conn: HostConnection, interrupt: boolean, 
     const res = await fetch(`${conn.url}/api/shutdown`, {
       method: "POST",
       headers: { authorization: `Bearer ${conn.token}`, "content-type": "application/json" },
-      body: JSON.stringify(interrupt ? { interrupt: true } : {}),
+      body: JSON.stringify({ expectedPid: conn.pid, ...(interrupt ? { interrupt: true } : {}) }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     const body = (await res.json().catch(() => null)) as { running?: unknown; error?: { message?: unknown } } | null;

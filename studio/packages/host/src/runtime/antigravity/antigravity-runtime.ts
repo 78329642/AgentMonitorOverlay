@@ -215,6 +215,11 @@ function pickPermissionOption(options: readonly PermissionOption[], decision: Ap
 
 /** Antigravity sessions running through `agy acp --process-per-session`. */
 export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi {
+  hasBackgroundWork(sessionId: Id): boolean {
+    const live = this.live.get(sessionId);
+    return this.starting.has(sessionId) || this.serials.has(sessionId) || !!(live?.inflight || live?.queue.length || live?.waiting.size);
+  }
+
   private readonly live = new Map<Id, Live>();
   private readonly starting = new Map<Id, Promise<Live>>();
   private readonly serials = new Map<Id, Promise<unknown>>();

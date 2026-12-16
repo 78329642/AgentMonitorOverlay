@@ -101,6 +101,10 @@ export interface SessionRuntimeApi {
   /** Current execution eligibility can change without expiring a saved message. */
   setExecutionValidation?(validate: (sessionId: Id, purpose: MessagePurpose, confirmedEarly?: readonly Id[]) => void): void;
   hasPendingDispatch?(sessionId: Id): boolean;
+  /** Work which can outlive the visible turn (e.g. a Claude background command). */
+  hasBackgroundWork?(sessionId: Id, runtime: SessionRuntime): boolean;
+  pendingStarts?(): number;
+  beginShutdown?(): void;
   /** Reconfigure an existing native thread and commit its new role only after the restrictions are verified. */
   promoteLeadThread?(sessionId: Id, recheck: () => void, commit: () => void): Promise<void>;
   moveWorktreeThread?(sessionId: Id, cwd: string, recheck: () => void, commit: () => void): Promise<void>;
@@ -221,6 +225,36 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
   private readonly dispatching = new Map<Id, { purpose: MessagePurpose; done: Promise<void> }>();
   private readonly goalStopVersions = new Map<Id, number>();
   private readonly goalPreparing = new Map<Id, () => void>();
+  private stopping = false;
+  private starting = 0;
+
+  beginShutdown(): void {
+    this.stopping = true;
+  }
+
+  private requireRunningHost(): void {
+    if (this.stopping) throw Object.assign(new Error("后台正在关闭，请在重启完成后重试。"), { code: "conflict" });
+  }
+
+  // A new session may not have an id yet. Standalone model replies never get one.
+  pendingStarts(): number {
+    return this.starting;
+  }
+
+  private trackStart<T>(start: () => Promise<T>): Promise<T> {
+    this.requireRunningHost();
+    this.starting++;
+    try {
+      return start().finally(() => { this.starting--; });
+    } catch (error) {
+      this.starting--;
+      throw error;
+    }
+  }
+
+  hasBackgroundWork(sessionId: Id, runtime: SessionRuntime): boolean {
+    return !!(this.runtimes[runtime] ?? this.fallback)?.hasBackgroundWork?.(sessionId, runtime);
+  }
 
   /** One Host-owned context assembler for every runtime, including first messages and resumed sessions. */
   setMessageContext(context: NonNullable<RuntimeRouter["context"]>): void {
@@ -348,7 +382,7 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
     const runtime = this.forProfile(input.profileId);
     if (!runtime) throw profileGone(input.profileId);
     if (!runtime.replyOnly) throw new Error("这个模型渠道暂不支持独立文本推理。");
-    return runtime.replyOnly(input);
+    return this.trackStart(() => runtime.replyOnly!(input));
   }
 
   private requireProfileRuntime(profileId: Id): SessionRuntimeApi {
@@ -365,11 +399,16 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
   }
 
   startSession(input: Parameters<SessionRuntimeApi["startSession"]>[0], checkReplacement?: () => void) {
+    return this.trackStart(() => this.launchSession(input, checkReplacement));
+  }
+
+  private launchSession(input: Parameters<SessionRuntimeApi["startSession"]>[0], checkReplacement?: () => void) {
     const purpose = input.firstMessagePurpose ?? (input.text?.trim() ? "work" : undefined);
     if ((checkReplacement && (input.text || purpose !== "reopen" || !input.taskId)) || (input.reopenSessionId && (!checkReplacement || input.leadSessionId))) {
       throw new Error("A replacement must be provisioned before sending its first message");
     }
     const checkStart = (freeze: boolean, owner = input) => {
+      this.requireRunningHost();
       this.checkLeadStart(owner);
       if (!owner.taskId) return;
       if (!input.leadSessionId && taskExecutor(this.store, owner.taskId)) assertBotTaskEnabled(this.store, owner.taskId);
@@ -429,6 +468,7 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
     return this.dispatchMessage(sessionId, purpose, () => this.forSession(sessionId).sendMessage(sessionId, input, images, { ...options, purpose, beforeDispatch }));
   }
   private checkSessionStart(sessionId: Id, purpose: MessagePurpose, confirmedEarly?: readonly Id[]): void {
+    this.requireRunningHost();
     this.checkLeadTurn(sessionId);
     const session = this.store.getSession(sessionId);
     if (!session?.taskId) return;
@@ -609,7 +649,7 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
   }
   fork(sessionId: Id, profileId?: Id, target?: ForkTarget) {
     this.checkLeadBoundary(sessionId);
-    return this.forSession(sessionId).fork(sessionId, profileId, target);
+    return this.trackStart(() => this.forSession(sessionId).fork(sessionId, profileId, target));
   }
 
   promoteLeadThread(sessionId: Id, recheck: () => void, commit: () => void): Promise<void> {
@@ -711,6 +751,7 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
     return r.getGoal ? r.getGoal(sessionId) : { goal: null, unavailable: "这个 Agent 尚未接入原生 Goal。" };
   }
   async setGoal(sessionId: Id, input: SessionGoalUpdate, beforeDispatch?: () => void): Promise<SessionGoalState> {
+    if (input.status !== "paused") this.requireRunningHost();
     const r = this.forSession(sessionId);
     if (!r.setGoal) throw Object.assign(new Error("这个 Agent 尚未接入原生 Goal。"), { code: "bad_request" });
     if (this.store.getSession(sessionId)?.kind === "sub") throw Object.assign(new Error("子 agent 的生命周期由父会话管理，不能单独控制 Goal。"), { code: "bad_request" });

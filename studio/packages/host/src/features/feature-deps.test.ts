@@ -72,12 +72,12 @@ const isApi = (file: string) => /\/(routes|mcp)\.ts$/.test(rel(file)) || !folder
 const files = sources(FEATURES);
 const text = new Map(files.map((f) => [f, readFileSync(f, "utf8")]));
 
-/** HostService field → the folder of its feature (service.ts `readonly x: XFeature = new XFeature(this)`). */
+/** Both permanent fields and replaceable service getters declare the feature class. */
 function featureFolders(): Map<string, string> {
   const classFolder = new Map<string, string>();
   for (const f of files) for (const m of text.get(f)!.matchAll(/export class (\w+) extends Feature\b/g)) classFolder.set(m[1]!, folderOf(f)!);
   const out = new Map<string, string>();
-  for (const m of readFileSync(join(SRC, "service.ts"), "utf8").matchAll(/readonly (\w+): (\w+) = new \w+\(this\)/g)) {
+  for (const m of readFileSync(join(SRC, "service.ts"), "utf8").matchAll(/(?:readonly|get) (\w+)(?:\(\))?: (\w+Feature)\b/g)) {
     const folder = classFolder.get(m[2]!);
     if (folder) out.set(m[1]!, folder);
   }

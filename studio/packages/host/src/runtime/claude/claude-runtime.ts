@@ -1354,6 +1354,11 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     return true;
   }
 
+  hasBackgroundWork(sessionId: Id): boolean {
+    const live = this.live.get(sessionId);
+    return !!live && (!this.canRestart(live) || live.undelivered.size > 0);
+  }
+
   /** Nothing of the process's own is under way: no turn, approval, question, background command or running agent. */
   private canRestart(live: Live): boolean {
     if (live.running || live.background.size || live.approvals.size || live.questions.size) return false;

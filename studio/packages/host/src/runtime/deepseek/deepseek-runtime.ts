@@ -73,6 +73,10 @@ export interface DeepSeekOptions {
 
 /** API direct owns its native history. A session's runtime is fixed even when the channel's source changes. */
 export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
+  hasBackgroundWork(sessionId: Id): boolean {
+    return this.running.has(sessionId) || !!this.queues.get(sessionId)?.length;
+  }
+
   private readonly running = new Map<Id, Running>();
   private readonly queues = new Map<Id, Pending[]>();
   private readonly skillCache = new Map<string, { at: number; hits: SkillHit[] }>();

@@ -65,6 +65,13 @@ const NO_LINK = { url: "", token: "" };
 
 export function App() {
   const host = useHostState();
+  // Only a mounted workbench with a snapshot and a live event stream can confirm a restart.
+  const liveUrl = host.kind === "ready" && host.live ? host.link.url : null;
+  useEffect(() => {
+    if (!liveUrl) return;
+    window.amo?.workbenchReady?.(liveUrl);
+    return window.amo?.onHostRestarted?.(() => window.amo?.workbenchReady?.(liveUrl));
+  }, [liveUrl]);
   const computers = useDeviceDesk(host.kind === "ready" ? host.link : null);
   const remote = !!computers.selected;
   const paired = computers.peers.length > 0;

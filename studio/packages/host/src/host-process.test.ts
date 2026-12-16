@@ -13,6 +13,7 @@ import { TERMINAL_TOKEN_ENV } from "./service.js";
 import { MIGRATIONS } from "./store/migrations.js";
 import { StoreTooNewError } from "./store/store.js";
 import { RecordingTerminalLauncher } from "./terminal/launcher.js";
+import { businessServices } from "./restart-signature.js";
 
 // Each test boots a fresh server, and the OS may hand out a port that a closed server just used. A pooled keep-alive
 // socket to that old server would then fail ("fetch failed"), so test requests never reuse connections.
@@ -57,6 +58,25 @@ async function call<T>(host: RunningHost, method: string, path: string, body?: u
 }
 
 describe("Host process", () => {
+  it("only the reserved successor can open the live database during handover", async () => {
+    mkdirSync(dataDir, { recursive: true });
+    const reservation = join(dataDir, "runtime-handover.json");
+    writeFileSync(reservation, JSON.stringify({ pid: process.ppid, coordinator: process.pid }));
+    await expect(boot()).rejects.toBeInstanceOf(HostAlreadyRunningError);
+    expect(existsSync(hostPaths(dataDir).db)).toBe(false);
+    writeFileSync(reservation, JSON.stringify({ pid: process.pid, coordinator: process.ppid }));
+    const host = await boot();
+    expect(host.service.store.schemaVersion()).toBe(MIGRATIONS.length);
+  });
+
+  it("reloadable features hold only their host reference; watchers and native handles must stay in the Runtime", async () => {
+    const { service } = await boot();
+    expect(Object.keys(service.business)).toEqual([...businessServices]);
+    for (const name of businessServices) {
+      expect(service[name]).toBe(service.business[name]);
+      expect(Reflect.ownKeys(service[name]), name).toEqual(["host"]);
+    }
+  });
   it("clears the event pruning timer on a bind failure and can retry in the same process", async () => {
     const occupied = createServer();
     const port = await listenInStudioRange(occupied);
@@ -129,6 +149,26 @@ describe("Host process", () => {
     const host = await boot({ version: "0.9.4" });
     const res = await fetch(`${host.info.url}/api/health`);
     expect(await res.json()).toEqual({ ok: true, pid: process.pid, running: 0, version: "0.9.4" });
+  });
+
+  it("保护空闲会话中的后台工作、正在发送的消息和还没有会话编号的启动请求", async () => {
+    const host = await boot();
+    const workspace = await call<Workspace>(host, "POST", "/api/workspaces", { path: join(root, "ws") });
+    const { session } = await call<{ session: Session }>(host, "POST", "/api/tasks", { workspaceId: workspace.id, firstSession: { profileId: "p-ds" } });
+    const runtime = host.service.runtime;
+    const health = () => call<{ running: number }>(host, "GET", "/api/health");
+    expect((await health()).running).toBe(0);
+    const background = vi.spyOn(runtime, "hasBackgroundWork").mockImplementation((id) => id === session.id);
+    expect((await health()).running).toBe(1);
+    const sending = vi.spyOn(runtime, "hasPendingDispatch").mockImplementation((id) => id === session.id);
+    expect((await health()).running).toBe(1);
+    background.mockRestore();
+    await expect(call(host, "POST", "/api/shutdown", {})).rejects.toThrow("409");
+    sending.mockRestore();
+    const starting = vi.spyOn(runtime, "pendingStarts").mockReturnValue(1);
+    await expect(call(host, "POST", "/api/shutdown", {})).rejects.toThrow("409");
+    starting.mockRestore();
+    expect((await health()).running).toBe(0);
   });
 
   it("POST /api/shutdown needs the token, refuses while sessions are at work unless told to interrupt them, then stops the Host and marks why (2026-10-29)", async () => {

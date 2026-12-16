@@ -17,6 +17,7 @@ declare global {
   interface Window {
     amo?: {
       host(): Promise<{ url: string; token: string } | null>;
+      workbenchReady?(url: string): void;
       versions?: {
         status(): Promise<VersionStatus>;
         update(action: UpdateAction): Promise<void>;
@@ -129,7 +130,7 @@ declare global {
       };
       /** Workbench: Focus asked to show a task. */
       onNavigate?(cb: (target: { taskId: string; sessionId?: string; passage?: Passage; topicId?: string; calloutId?: string }) => void): () => void;
-      onHostRestarted?(cb: () => void): () => void;
+      onHostRestarted?(cb: (retained: boolean) => void): () => void;
       /** The 便签 program's windows (packages/notes, 2026-10-23); absent inside Studio. */
       notes?: {
         openSettings(): Promise<void>;

@@ -17,6 +17,7 @@ function onDesktopEvent<T extends unknown[]>(channel: string, cb: (...args: T) =
 
 electron.contextBridge.exposeInMainWorld("amo", {
   host: (): Promise<{ url: string; token: string } | null> => electron.ipcRenderer.invoke("amo:host"),
+  workbenchReady: (url: string) => electron.ipcRenderer.send("amo:workbench-ready", url),
   versions: {
     status: () => electron.ipcRenderer.invoke("amo:versions"),
     update: (action: unknown) => electron.ipcRenderer.invoke("amo:versions-update", action),
@@ -177,8 +178,8 @@ electron.contextBridge.exposeInMainWorld("amo", {
   /** The real path of a dropped or picked file (File.path is gone in recent Electron); "" for in-memory files. */
   pathForFile: (file: File): string => electron.webUtils.getPathForFile(file),
   /** The Host stopped unexpectedly and the shell started it again. */
-  onHostRestarted: (cb: () => void): (() => void) => {
-    const listener = () => cb();
+  onHostRestarted: (cb: (retained: boolean) => void): (() => void) => {
+    const listener = (_event: unknown, retained: boolean) => cb(retained);
     electron.ipcRenderer.on("amo:host-restarted", listener);
     return () => electron.ipcRenderer.removeListener("amo:host-restarted", listener);
   },

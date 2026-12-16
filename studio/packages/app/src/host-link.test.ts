@@ -12,6 +12,15 @@ import { connectHost, HostStartError, keepHostAlive, stoppedOnPurpose } from "./
 let root = "";
 afterEach(() => root && removeTempDir(root));
 
+it("只重启窗口时拒绝误连其他后台，也不启动替代进程", async () => {
+  root = mkdtempSync(join(tmpdir(), "amo-studio-test-restart-"));
+  const options = { dataDir: root, hostBin: "must-not-start", expectedPid: process.pid };
+  await expect(connectHost(options)).rejects.toThrow("未能连接原后台");
+  writeFileSync(join(root, "host-token"), "fixture");
+  writeFileSync(join(root, "host.json"), JSON.stringify({ pid: process.pid + 1, url: "http://127.0.0.1:47999" }));
+  await expect(connectHost(options)).rejects.toThrow("未能连接原后台");
+});
+
 describe("keepHostAlive", () => {
   it("leaves a Host alone that does not answer while its process runs, and says so once", async () => {
     root = mkdtempSync(join(tmpdir(), "amo-studio-test-keepalive-"));

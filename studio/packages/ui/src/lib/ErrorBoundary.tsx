@@ -124,6 +124,8 @@ export function WindowBoundary({ children, title }: { children: ReactNode; title
 export function HostErrorToast() {
   const show = (text: string, sticky = false) => showToast({ text, error: true, key: "host-error", testId: "host-error", sticky });
   useEffect(() => onHostEvent((e) => e.type === "host.error" && show(`Host 内部出错，已记录到 host.log，会话照常运行：${e.message}`)), []);
-  useEffect(() => window.amo?.onHostRestarted?.(() => show("Host 意外退出，已自动重新启动。Codex 会话会接着运行；Claude 会话正在进行的回复被中断了，发一条消息即可继续。", true)), []);
+  useEffect(() => window.amo?.onHostRestarted?.((retained) => show(retained
+    ? "Host 意外退出，已自动重新启动。执行服务一直在运行，会话已保留。"
+    : "Host 意外退出，已自动重新启动。执行服务也已重启，请检查进行中的会话。", true)), []);
   return null;
 }

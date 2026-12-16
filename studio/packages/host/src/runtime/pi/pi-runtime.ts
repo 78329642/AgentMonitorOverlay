@@ -68,6 +68,11 @@ export function piCommands(result: Value): SlashCommand[] {
 
 /** Pi keeps its own native session; Studio owns message validity and queue boundaries. */
 export class PiRuntime extends RuntimeBase implements SessionRuntimeApi {
+  hasBackgroundWork(sessionId: Id): boolean {
+    const live = this.live.get(sessionId);
+    return this.starting.has(sessionId) || this.serials.has(sessionId) || !!(live?.inflight || live?.queue.length || live?.dialogs.size);
+  }
+
   private readonly live = new Map<Id, Live>();
   private readonly starting = new Map<Id, Promise<Live>>();
   private readonly serials = new Map<Id, Promise<unknown>>();

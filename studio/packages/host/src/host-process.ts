@@ -1,8 +1,12 @@
-import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { MIGRATIONS } from "./store/migrations.js";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOST_DEFAULT_PORT, inTurn, type ModelProfile } from "@amo-studio/protocol";
-import { startHostServer, type HostServer } from "./http/server.js";
+import { startHostServer, type HostServer, type HostServerOptions } from "./http/server.js";
+import { startResidentServer, type ResidentServer } from "./http/resident.js";
+import { HOST_BRIDGE_VERSION } from "./http/runtime-bridge.js";
+import type { BusinessBuild } from "./restart-signature.js";
 import { CodexRuntime, type CodexServers } from "./runtime/codex/codex-runtime.js";
 import { BUILTIN_CLAUDE_PROVIDERS, type ClaudeProviderDef } from "./runtime/claude/claude-env.js";
 import { ClaudeRuntime } from "./runtime/claude/claude-runtime.js";
@@ -36,6 +40,15 @@ import { WindowsTerminalLauncher, type TerminalLauncher } from "./terminal/launc
 // shell can find it, and keeps its API token in host-token (read by the shell, never logged).
 
 export interface HostInfo {
+  businessSignature?: string;
+  handover?: number;
+  schema?: number;
+  migrations?: string;
+  runtimePid?: number;
+  runtimePort?: number;
+  bridge?: number;
+  launchPid?: number;
+  restartSignature?: string;
   url: string;
   port: number;
   pid: number;
@@ -43,6 +56,10 @@ export interface HostInfo {
 }
 
 export interface StartHostOptions {
+  businessBuild?: BusinessBuild;
+  /** The Studio executable owns a resident Runtime. Embedded Reviewer and library users stay inline. */
+  separateHost?: boolean;
+  restartSignature?: string;
   dataDir: string;
   port?: number;
   uiDir?: string;
@@ -144,6 +161,15 @@ function pidAlive(pid: number): boolean {
 /** Takes the lock, clearing it when the owner is gone. Returns a release function. */
 function acquireLock(dataDir: string): () => void {
   const { lock } = hostPaths(dataDir);
+  // A verified successor is waiting. Until it takes the lock another launch must not
+  // sneak into the interval between the old owner's exit and the new owner's startup.
+  const reservation = join(dataDir, "runtime-handover.json");
+  if (existsSync(reservation)) {
+    const { coordinator, pid } = JSON.parse(readFileSync(reservation, "utf8"));
+    if (pid !== process.pid && Number.isSafeInteger(pid) && pid > 0 && Number.isSafeInteger(coordinator) && coordinator > 0 && pidAlive(coordinator) && pidAlive(pid)) {
+      throw new HostAlreadyRunningError(readHostInfo(dataDir));
+    }
+  }
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const fd = openSync(lock, "wx");
@@ -349,7 +375,8 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     });
     // The features' and the runtimes' lines (a 停止 that did not take, a message that failed or hung…) into host.log.
     service.on("log", (line) => console.log(line));
-    http = await startHostServer({
+    const serverOptions: HostServerOptions = {
+      businessBuild: options.businessBuild,
       service,
       token,
       mcpToken,
@@ -363,7 +390,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
       onShutdown: (running) => {
         console.log(`Asked to stop over HTTP${running ? ` (interrupting ${running} sessions at work)` : ""}`);
         try {
-          writeFileSync(paths.exit, JSON.stringify({ pid: process.pid, reason: "shutdown", at: new Date().toISOString() }));
+          writeFileSync(paths.exit, JSON.stringify({ pid: self?.info.pid ?? process.pid, runtimePid: self?.info.runtimePid, reason: "shutdown", at: new Date().toISOString() }));
         } catch (err) {
           console.error(`could not write ${paths.exit}:`, err);
         }
@@ -372,8 +399,17 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
           .catch((err: unknown) => console.error("stopping the Host failed:", err))
           .finally(() => options.exit?.());
       },
-    });
-    mcp = { url: `${http.url}/mcp`, token: mcpToken };
+    };
+    let resident: ResidentServer | undefined;
+    const publish = (pid: number, businessSignature = options.businessBuild?.signature) => {
+      const next = { ...info, pid, businessSignature, startedAt: new Date().toISOString() };
+      writeFileSync(paths.info + ".tmp", JSON.stringify(next, null, 2));
+      renameSync(paths.info + ".tmp", paths.info);
+      Object.assign(info, next);
+    };
+    if (options.separateHost) resident = await startResidentServer(serverOptions, publish);
+    http = resident ?? await startHostServer(serverOptions);
+    mcp = { url: resident ? `http://127.0.0.1:${resident.runtimePort}/mcp` : `${http.url}/mcp`, token: mcpToken };
     // Restored inbox rows check their Gorilla connection before the first dispatch.
     service.gorilla.start();
     // Recovering a queued Plane job may start the profile's app-server immediately. Its MCP URL is fixed at launch.
@@ -382,8 +418,15 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     // 值守 (2026-10-31): its clock runs in every Host; without items it does nothing.
     service.duty.start();
     service.topicMemory.start();
-    const info: HostInfo = { url: http.url, port: http.port, pid: process.pid, startedAt: new Date().toISOString() };
-    writeFileSync(paths.info, JSON.stringify(info, null, 2));
+    const info: HostInfo = {
+      url: http.url, port: http.port, pid: resident?.hostPid ?? process.pid, startedAt: new Date().toISOString(),
+      ...(options.restartSignature ? { restartSignature: options.restartSignature, launchPid: process.ppid } : {}),
+      ...(resident ? {
+        runtimePid: process.pid, runtimePort: resident.runtimePort, bridge: HOST_BRIDGE_VERSION, handover: 1,
+        schema: store.schemaVersion(), migrations: createHash("sha256").update(JSON.stringify(MIGRATIONS)).digest("hex"),
+      } : {}),
+    };
+    publish(info.pid);
 
     let stopped = false;
     const finalStore = store;

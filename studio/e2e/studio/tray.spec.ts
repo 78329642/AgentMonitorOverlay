@@ -43,7 +43,7 @@ test("× hides the workbench while Studio and the Host keep running; 打开 Stud
   expect(first).toMatchObject({ ok: true, running: 0, version: "dev" });
   const hostPid = first.pid;
   expect(JSON.parse(readFileSync(join(dataDir, "shell.json"), "utf8"))).toMatchObject({ pid: shellPid, version: "dev" });
-  expect(await tray(s)).toEqual(["打开 Studio", "—", "完全退出"]);
+  expect(await tray(s)).toEqual(["打开 Studio", "重启界面（会话继续）", "—", "完全退出"]);
 
   // ---- ×: the window is hidden, not closed; the app and the Host go on.
   await page.getByRole("group", { name: "窗口" }).getByRole("button", { name: "关闭" }).click();

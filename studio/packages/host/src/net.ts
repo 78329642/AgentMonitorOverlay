@@ -29,12 +29,13 @@ export function listenOnPort(server: Server, port: number, host = "127.0.0.1"): 
 }
 
 /** Listens on a free port of the range (random start, then the next ones) and returns it. */
-export async function listenInStudioRange(server: Server, host = "127.0.0.1", range: readonly [number, number] = STUDIO_SPARE_PORTS): Promise<number> {
+export async function listenInStudioRange(server: Server, host = "127.0.0.1", range: readonly [number, number] = STUDIO_SPARE_PORTS, avoidPort?: number): Promise<number> {
   const [lo, hi] = range;
   const count = hi - lo + 1;
   const first = Math.floor(Math.random() * count);
   for (let i = 0; i < count; i++) {
     const port = lo + ((first + i) % count);
+    if (port === avoidPort) continue;
     try {
       await listenOnPort(server, port, host);
       return port;

@@ -4,17 +4,28 @@
     {
       "id": "app.sourceLaunch",
       "label": "源码版启动与双击重启",
-      "aliases": ["启动", "重启", "bat", "restart-amo", "start-studio", "源码版", "端口冲突"],
+      "aliases": ["启动", "重启", "bat", "restart-amo", "start-studio", "源码版", "端口冲突", "Runtime", "常驻执行服务", "无感重启", "进程接管"],
       "category": "app",
-      "purpose": "start-studio.cmd 启动开发版；根目录 restart-amo.bat 构建并重启当前工作区，固定使用 studio/.data。重启复用后台健康检查和关闭接口，有运行中会话时拒绝，关闭后备份数据库，优先沿用端口并避开其他版本占用。",
+      "purpose": "start-studio.cmd 启动开发版。根目录 restart-amo.bat 在 studio/build 独立构建，固定使用 studio/.data。可在线换兼容的业务、HTTP Host 和界面。执行服务换版时预检数据库副本，旧版继续工作，空闲后由候选进程接管。",
       "anchors": [
         { "label": "双击重启入口", "path": "restart-amo.bat" },
         { "label": "构建与重启", "path": "studio/scripts/restart-studio.mjs", "anchor": "async function restart()" },
+        { "label": "独立构建与检查源码改动", "path": "studio/scripts/restart-build.mjs", "anchor": "function inputs()" },
+        { "label": "切换和回退", "path": "studio/scripts/restart-files.mjs", "anchor": "export function activate(" },
+        { "label": "后台兼容性检查", "path": "studio/packages/host/src/restart-signature.ts", "anchor": "export function restartSignature(" },
+        { "label": "常驻执行服务与 Host 接管", "path": "studio/packages/host/src/http/resident.ts", "anchor": "export async function startResidentServer" },
+        { "label": "无状态业务和路由", "path": "studio/packages/host/src/http/business.ts", "anchor": "export async function prepareBusiness" },
+        { "label": "执行服务等待与交接", "path": "studio/scripts/runtime-handover.mjs", "anchor": "export async function retireWhenIdle" },
+        { "label": "候选进程和数据库预检", "path": "studio/scripts/standby-runtime.mjs", "anchor": "async function verifyDatabase" },
+        { "label": "IPC 和窗口事件订阅", "path": "studio/packages/host/src/http/host-child.ts", "anchor": "export class HostChild" },
+        { "label": "工作台 HTTP 和 WebSocket", "path": "studio/packages/host/src/desktop/server.ts", "anchor": "export async function startDesktopServer" },
+        { "label": "托盘重启界面", "path": "studio/packages/app/src/main.ts", "anchor": "function restartDesktop()" },
+        { "label": "工作台接通事件流", "path": "studio/packages/ui/src/App.tsx", "anchor": "workbenchReady?." },
         { "label": "启动入口", "path": "studio/start-studio.ps1" },
         { "label": "会话保护", "path": "studio/packages/host/src/http/server.ts", "anchor": "route(\"POST /api/shutdown\"" }
       ],
       "related": ["host.structure"],
-      "next": ["studio/scripts/restart-studio.mjs", "studio/packages/app/src/host-link.ts"]
+      "next": ["studio/plans/done/resident-runtime.md", "studio/scripts/restart-studio.mjs", "studio/packages/app/src/host-link.ts", "studio/e2e/studio/resident-restart.spec.ts"]
     }
   ]
 }

@@ -12,6 +12,8 @@ import { fakeAcpAgent, MOCK_MODEL_CATALOG, removeTempDir, startMockAnthropic, st
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const studioRoot = resolve(here, "..", "..");
+/** Exercise the staged executables without installing them over a working Studio. */
+export const studioBuild = process.env.AMO_E2E_BUILD_DIR ? resolve(process.env.AMO_E2E_BUILD_DIR) : studioRoot;
 
 export interface Studio {
   app: ElectronApplication;
@@ -71,7 +73,7 @@ export async function launchStudio(
       }
     : {};
   const app = await _electron.launch({
-    ...programLaunch("app", join(studioRoot, "packages", "app", "dist", "main.js")),
+    ...programLaunch("app", join(studioBuild, "packages", "app", "dist", "main.js")),
     env: {
       ...withoutDataDir(process.env),
       AMO_STUDIO_TEST: "1",

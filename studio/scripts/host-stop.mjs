@@ -14,10 +14,16 @@ if (!existsSync(infoFile)) {
   process.exit(0);
 }
 const info = JSON.parse(readFileSync(infoFile, "utf8"));
-const script = `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(info.pid)}").CommandLine`;
+// The public Host is disposable. Only the Runtime owns the database lock and the provider tree.
+const owner = info.runtimePid ?? info.pid;
+const lock = join(dataDir, "host.lock");
+if (!Number.isSafeInteger(owner) || owner <= 0 || (existsSync(lock) && Number(readFileSync(lock, "utf8")) !== owner)) {
+  throw new Error("The Runtime owner changed. No process was stopped.");
+}
+const script = `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(owner)}").CommandLine`;
 const commandLine = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" }).trim();
-if (!commandLine.replaceAll("\\", "/").includes("packages/host/dist/bin.js")) {
-  console.log(`pid ${info.pid} is not an AMO Studio Host any more; clearing stale files.`);
+if (!/packages\/host\/dist\/bin\.js|scripts\/standby-runtime\.mjs/.test(commandLine.replaceAll("\\", "/"))) {
+  console.log(`pid ${owner} is not an AMO Studio Host any more; clearing stale files.`);
   rmSync(infoFile, { force: true });
   rmSync(join(dataDir, "host.lock"), { force: true });
   process.exit(0);
@@ -26,22 +32,22 @@ if (!commandLine.replaceAll("\\", "/").includes("packages/host/dist/bin.js")) {
 // cleared only once the Host itself is gone (a Host left running keeps its data dir).
 let failed = "";
 try {
-  execFileSync("taskkill", ["/pid", String(info.pid), "/T", "/F"], { stdio: "pipe", encoding: "utf8" });
+  execFileSync("taskkill", ["/pid", String(owner), "/T", "/F"], { stdio: "pipe", encoding: "utf8" });
 } catch (err) {
   failed = String(err.stderr || err.message || err).trim();
 }
 const running = (() => {
   try {
-    process.kill(Number(info.pid), 0);
+    process.kill(Number(owner), 0);
     return true;
   } catch (err) {
     return err.code === "EPERM";
   }
 })();
 if (running) {
-  console.error(`Could not stop the Host (pid ${info.pid}): ${failed || "it is still running"}`);
+  console.error(`Could not stop the Host (pid ${owner}): ${failed || "it is still running"}`);
   process.exit(1);
 }
 rmSync(infoFile, { force: true });
 rmSync(join(dataDir, "host.lock"), { force: true });
-console.log(`Stopped AMO Studio Host (pid ${info.pid}) and its app-servers.${failed ? ` (Some of its processes could not be ended: ${failed.split("\n")[0]})` : ""}`);
+console.log(`Stopped AMO Studio Host (pid ${owner}) and its app-servers.${failed ? ` (Some of its processes could not be ended: ${failed.split("\n")[0]})` : ""}`);
