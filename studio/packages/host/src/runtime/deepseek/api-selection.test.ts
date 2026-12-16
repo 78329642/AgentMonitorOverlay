@@ -93,7 +93,9 @@ it("runs the actual Host's AMO tools with the direct session's identity over HTT
   } finally { await host?.shutdown(); host = undefined; await mock.close(); }
 });
 
-it("lets read-only managed DeepSeek workers submit their own delivery without other write tools", async () => {
+// Four sequential turns plus Host startup and shutdown. Keep each turn bounded independently.
+const turnTimeout = 5_000;
+it("lets read-only managed DeepSeek workers submit their own delivery without other write tools", { timeout: 4 * turnTimeout + 5_000 }, async () => {
   root = mkdtempSync(join(tmpdir(), "amo-studio-test-direct-delivery-"));
   const workspacePath = join(root, "ws");
   mkdirSync(workspacePath);
@@ -123,7 +125,7 @@ it("lets read-only managed DeepSeek workers submit their own delivery without ot
     expect(worker.options.permission).toBe("read-only");
     const settled = (sessionId: string, turns: number) => vi.waitFor(() => {
       expect(store.findItems(sessionId, "turn").filter((item) => item.type === "turn").map((item) => item.state)).toEqual(Array(turns).fill("completed"));
-    }, { timeout: 5_000 });
+    }, { timeout: turnTimeout });
 
     await service.sessions.sendMessage(worker.id, "写文件探针");
     await settled(worker.id, 1);
