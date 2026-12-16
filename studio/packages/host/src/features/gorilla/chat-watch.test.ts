@@ -53,6 +53,9 @@ beforeEach(async () => {
     if (path === "/events/ack") { acks.push(...body.ids); return Response.json({}); }
     if (path === "/events/extend") return Response.json({});
     posts.push({ path, body });
+    if (path === "/people/find") return body.job_num === "403" ? new Response(null, { status: 403 }) : Response.json({ person: { user_id: "u", name: "甲", private: "hidden" } });
+    if (path === "/dm") return Response.json({ conversation_id: "direct" });
+    if (path === "/conversations/direct/messages" && body.text === "timeout") throw new Error("timeout");
     return Response.json({ message_ids: ["sent"] });
   });
   const bot = host.bots.save({ name: "聊天", profileId: "mock", purpose: "测试", memory: "", enabled: true, workspaceId: null });
@@ -66,6 +69,32 @@ afterEach(async () => {
   await servers.close();
   store.close();
   await removeTempDir(root);
+});
+
+it("looks up OA identifiers without creating a conversation or exposing extra fields", async () => {
+  const find = amoToolsFor(host, { sessionId: session }).find(t => t.name === "gorilla_people_find")!;
+  for (const field of ["job_num", "email", "employee_id"]) {
+    const value = field === "email" ? "a@example.com" : "001";
+    const result = JSON.stringify(await find.run({ field, value }));
+    expect(result).toContain("user_id");
+    expect(result).not.toContain("hidden");
+    expect(posts.at(-1)).toEqual({ path: "/people/find", body: { [field]: value } });
+  }
+  expect(JSON.stringify(await find.run({ field: "job_num", value: "403" }))).toContain("HUB_REACH_PEOPLE_AGENTS");
+  expect((await find.run({ field: "user_id", value: "u" })).isError).toBe(true);
+  expect(posts).toHaveLength(4);
+});
+
+it("requires approval for DM and never retries an uncertain message", async () => {
+  const send = amoToolsFor(host, { sessionId: session }).find(t => t.name === "gorilla_dm_send")!;
+  expect(send.autoApprove).toBe(false);
+  expect(JSON.stringify(await send.run({ user_id: "u", text: "你好" }))).toContain("sent");
+  expect(posts).toEqual([{ path: "/dm", body: { user_id: "u" } }, { path: "/conversations/direct/messages", body: { text: "你好" } }]);
+  expect(JSON.stringify(await send.run({ user_id: "u", text: "timeout" }))).toContain("勿重复发送");
+  expect(posts).toHaveLength(4);
+  vi.spyOn(host.gorilla.hub, "request").mockResolvedValueOnce({ agent: { ...agent, id: "other" } });
+  expect((await send.run({ user_id: "u", text: "你好" })).isError).toBe(true);
+  expect(posts).toHaveLength(4);
 });
 
 it("reads only the requested authorized group's public member fields without sending", async () => {

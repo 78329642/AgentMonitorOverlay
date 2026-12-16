@@ -4,7 +4,7 @@ import { z } from "zod";
 import { Feature, type FeatureHost } from "../../core/feature.js";
 import { HostError, isRemoteCopy } from "../../core/shared.js";
 import { GroupError, groupAllowed, postGroupText, resolveGroup } from "./chat-group.js";
-import type { ChatEvent, GorillaChatHub } from "./chat-hub.js";
+import { agentIdentity, HubFailure, type ChatEvent, type GorillaChatHub } from "./chat-hub.js";
 import { hash, policyKey } from "./chat-policy.js";
 
 const WATCH = "gorilla.chat.watch:";
@@ -93,6 +93,50 @@ export class GroupSessions extends Feature<"sessions"> {
     } catch (error) {
       throw new HostError("bad_request", error instanceof GroupError ? error.message : "无法核对猩球群，请检查网络与配对。");
     }
+  }
+
+  private async withPeople<T>(sessionId: string, run: (c: Connection, check: () => void) => Promise<T>) {
+    if (!this.eligible(sessionId)) throw new HostError("read_only", "请选择未归档的本地执行任务主会话。");
+    const c = this.connect();
+    const check = () => {
+      c.signal.throwIfAborted();
+      if (!this.eligible(sessionId) || this.connect().signal !== c.signal) throw new GroupError("会话或猩球配置已变更。");
+    };
+    try {
+      const { agent } = await this.hub.request("GET", "/me", z.object({ agent: agentIdentity }), { token: c.token, signal: c.signal });
+      if (agent.id !== c.robot.id || agent.owner?.id !== c.robot.ownerId) throw new GroupError("猩球机器人或主人已变更。");
+      check();
+      return await run(c, check);
+    } catch (error) {
+      if (error instanceof HubFailure && error.status === 403) throw new HostError("read_only", "猩球拒绝访问，请联系管理员核对机器人的 HUB_REACH_PEOPLE_AGENTS 权限。");
+      if (error instanceof HubFailure && error.status === 404) throw new HostError("bad_request", "未找到可联系的猩球用户，请核对标识及消息账号状态。");
+      throw new HostError("bad_request", error instanceof GroupError ? error.message : "无法访问猩球人员服务，请检查网络与配对。");
+    }
+  }
+
+  async findPerson(sessionId: string, field: string, value: string) {
+    if (!["email", "job_num", "employee_id"].includes(field) || !value.trim()) throw new HostError("bad_request", "请指定邮箱、工号或 OA 员工 ID。");
+    return this.withPeople(sessionId, async ({ token, signal }, check) => {
+      const schema = z.object({ person: z.object({ user_id: z.string().min(1), name: z.string().min(1) }) });
+      const { person } = await this.hub.request("POST", "/people/find", schema, { token, signal, body: { [field]: value.trim() } });
+      check();
+      return person;
+    });
+  }
+
+  async sendDirect(sessionId: string, userId: string, text: string) {
+    if (!userId.trim() || !text.trim() || text.trim().length > 1800) throw new HostError("bad_request", "请指定收件人和 1 至 1800 字的私聊消息。");
+    return this.withPeople(sessionId, async ({ token, signal }, check) => {
+      const { conversation_id } = await this.hub.request("POST", "/dm", z.object({ conversation_id: z.string().min(1).max(200).regex(/^[^./?#\\]+$/u) }), { token, signal, body: { user_id: userId.trim() } });
+      check();
+      try {
+        const path = "/conversations/" + encodeURIComponent(conversation_id) + "/messages";
+        const { message_ids } = await this.hub.request("POST", path, z.object({ message_ids: z.array(z.string().min(1)).min(1) }), { token, signal, body: { text: text.trim() } });
+        return { conversation_id, message_ids };
+      } catch {
+        throw new GroupError("没有拿到私聊消息回执，请先核对私聊，勿重复发送。");
+      }
+    });
   }
 
   async members(sessionId: string, name: string) {
