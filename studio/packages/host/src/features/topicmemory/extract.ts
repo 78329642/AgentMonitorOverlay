@@ -33,13 +33,13 @@ const instructions = [
   "只有用户明确改掉自己的旧决定才填 replaces（旧记忆 id）。矛盾无法确定时填 conflict 为 true，不覆盖。"
 ].join("\n");
 
-export async function modelFindings(profileId: string, model: string | null, parts: Part[], prior: TopicMemoryEntry[], signal: AbortSignal,
+export async function modelFindings(profileId: string, model: string | null, effort: string | null | undefined, parts: Part[], prior: TopicMemoryEntry[], signal: AbortSignal,
   reply: (input: ReplyOnlyInput) => Promise<string>): Promise<Finding[]> {
   const cwd = await mkdtemp(join(tmpdir(), "amo-topic-memory-"));
   try {
     const text = JSON.stringify({ prior: prior.map(({ id, text }) => ({ id, text: text.slice(0, 130) })), inputs: parts.map(({ source, text }, index) => ({ index, source, text })) });
     signal.throwIfAborted();
-    const raw = await reply({ profileId, cwd, instructions, text, options: model ? { model } : {}, signal });
+    const raw = await reply({ profileId, cwd, instructions, text, options: { ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, signal });
     signal.throwIfAborted();
     if (raw.length > 48000) throw new Error("oversize");
     const parsed = schema.parse(JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/iu, "$1")));

@@ -717,4 +717,6 @@ export const MIGRATIONS: readonly Migration[] = [
   INSERT OR IGNORE INTO tm_preferences(scope,topic,minutes,profile)
     SELECT topic,topic,5,profile FROM tm_settings WHERE profile IS NOT NULL OR generation>0;
   `,
+  // 63: Optional reasoning effort for automatic topic memory.
+  `ALTER TABLE tm_preferences ADD COLUMN effort TEXT;`,
 ];

@@ -44,9 +44,9 @@ export class TopicMemoryFeature extends Feature<"config"> {
   }
 
   private resolved(topic: string | null): TopicMemoryPreferences {
-    const row = this.db.prepare("SELECT scope,minutes,profile,model FROM tm_preferences WHERE scope IN (?, '') ORDER BY scope DESC LIMIT 1").get(topic);
+    const row = this.db.prepare("SELECT scope,minutes,profile,model,effort FROM tm_preferences WHERE scope IN (?, '') ORDER BY scope DESC LIMIT 1").get(topic);
     if (!row) return { ...initial, inherited: topic !== null };
-    return { intervalMinutes: Number(row.minutes), profileId: row.profile as string | null, model: row.model as string | null,
+    return { intervalMinutes: Number(row.minutes), profileId: row.profile as string | null, effort: row.effort as string | null, model: row.model as string | null,
       inherited: topic !== null && row.scope === "" };
   }
 
@@ -66,10 +66,12 @@ export class TopicMemoryFeature extends Feature<"config"> {
         if (typeof value.profileId !== "string" || !value.profileId) throw new HostError("bad_request", "请选择整理渠道。");
         this.checkChannel(value.profileId);
       }
-      if (value.model !== null) {
-        if (!value.profileId || typeof value.model !== "string" || !value.model.trim()) throw new HostError("bad_request", "请选择有效型号。");
+      if (value.model !== null || value.effort != null) {
+        if (!value.profileId || (value.model !== null && (typeof value.model !== "string" || !value.model.trim()))) throw new HostError("bad_request", "请选择有效型号。");
         const catalog = await this.f.config.choices(value.profileId);
-        if (!catalog.models.some(m => m.id === value.model)) throw new HostError("bad_request", "该渠道没有这个可用型号，请重新选择。");
+        const selected = value.model === null ? catalog.models.find(m => m.isDefault) ?? catalog.models[0] : catalog.models.find(m => m.id === value.model);
+        if (value.effort != null && (!selected?.efforts.includes(value.effort) || value.effort === "persistent")) throw new HostError("bad_request", "请选择该型号支持的思考强度。");
+        if (!selected) throw new HostError("bad_request", "该渠道没有这个可用型号，请重新选择。");
         if (topic) this.requireLiveTopic(topic);
         this.checkChannel(value.profileId);
       }
@@ -82,8 +84,8 @@ export class TopicMemoryFeature extends Feature<"config"> {
     // Stop outstanding requests for affected topics before their replies can be applied under a new choice.
     for (const [id, control] of this.running) if (topic === id || (topic === null && this.resolved(id).inherited)) control.abort();
     if (value) {
-      this.db.prepare("INSERT INTO tm_preferences(scope,topic,minutes,profile,model) VALUES(?,?,?,?,?) ON CONFLICT(scope) DO UPDATE SET minutes=excluded.minutes,profile=excluded.profile,model=excluded.model")
-        .run(topic ?? "",topic,value.intervalMinutes,value.profileId,value.model);
+      this.db.prepare("INSERT INTO tm_preferences(scope,topic,minutes,profile,model,effort) VALUES(?,?,?,?,?,?) ON CONFLICT(scope) DO UPDATE SET minutes=excluded.minutes,profile=excluded.profile,model=excluded.model,effort=excluded.effort")
+        .run(topic ?? "",topic,value.intervalMinutes,value.profileId,value.model,value.effort ?? null);
     } else this.db.prepare("DELETE FROM tm_preferences WHERE scope=?").run(topic ?? "");
     const affected = topic ? "topic=?" : "topic NOT IN (SELECT topic FROM tm_preferences WHERE topic IS NOT NULL)";
     const args = topic ? [topic] : [];
@@ -103,7 +105,7 @@ export class TopicMemoryFeature extends Feature<"config"> {
     const queue = this.db.prepare("SELECT count(*) AS pending,min(queued) AS oldest FROM tm_queue WHERE topic=?").get(id)!;
     const entries = memories(this.db, id, query, 41);
     return { entries: entries.slice(0,40), more: entries.length > 40, pending: Number(queue.pending), oldest: queue.oldest as string | null,
-      paused: !!s.paused, profileId: s.profileId, model: s.model, intervalMinutes: s.intervalMinutes, inherited: s.inherited, lastError: s.error, checked: s.checked, running: this.running.has(id) };
+      paused: !!s.paused, profileId: s.profileId, model: s.model, effort: s.effort, intervalMinutes: s.intervalMinutes, inherited: s.inherited, lastError: s.error, checked: s.checked, running: this.running.has(id) };
   }
 
   suggest(sessionId: string, text: string) {
@@ -265,7 +267,7 @@ export class TopicMemoryFeature extends Feature<"config"> {
       if (parts.length && config.profileId) {
         this.checkChannel(config.profileId);
         const model = config.model ?? readModelPrefs(this.store)[config.profileId]?.model ?? this.requireProfile(config.profileId).model;
-        findings = await modelFindings(config.profileId,model,parts,prior,AbortSignal.any([control.signal, AbortSignal.timeout(120000)]),input => this.runtime.replyOnly!(input));
+        findings = await modelFindings(config.profileId,model,config.effort,parts,prior,AbortSignal.any([control.signal, AbortSignal.timeout(120000)]),input => this.runtime.replyOnly!(input));
       } else findings = localFindings(parts);
       if (control.signal.aborted || !this.valid(topic,config)) return;
       this.store.transaction(() => {

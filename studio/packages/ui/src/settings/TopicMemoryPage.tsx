@@ -2,7 +2,8 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { Check, Layers3 } from "lucide-react";
 import type { Task, ModelProfile, Topic, TopicMemoryPreferences } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
-import { useProfileChoices } from "../lib/choices.js";
+import { defaultModel, useProfileChoices } from "../lib/choices.js";
+import { EffortPicker } from "../chat/EffortPicker.js";
 import { ModelRow } from "../newtask/ModelRow.js";
 import { pickable } from "../lib/profiles.js";
 import { SettingActions, SettingCard, SettingField } from "./SettingField.js";
@@ -64,6 +65,7 @@ export function MemoryPreferencesForm({ link, profiles, topicId, saved, compact,
   const id = useId();
   const [minutes, setMinutes] = useState(String(saved.intervalMinutes));
   const [channel, setChannel] = useState(saved.profileId ?? "");
+  const [effort, setEffort] = useState(saved.effort ?? "");
   const [model, setModel] = useState(saved.model ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -72,22 +74,26 @@ export function MemoryPreferencesForm({ link, profiles, topicId, saved, compact,
   const missing = !!channel && !channels.some(p => p.id === channel);
   const { choices, error: loadError } = useProfileChoices(link, missing ? null : channel);
   const [open, setOpen] = useState(false);
+  const selected = choices && (model ? choices.models.find(m => m.id === model) : defaultModel(choices));
+  const efforts = selected?.efforts.filter(e => e !== "persistent") ?? [];
   const absent = !!model && !choices?.models.some(m => m.id === model);
   const pick = (profileId: string, modelId: string | null) => {
     changed();
+    if (channel !== profileId || model !== (modelId ?? "")) setEffort("");
     setChannel(profileId);
     setModel(modelId ?? "");
     setOpen(false);
   };
   const interval = Number(minutes);
   const invalid = !Number.isInteger(interval) || interval < 1 || interval > 1440;
-  const dirty = interval !== saved.intervalMinutes || channel !== (saved.profileId ?? "") || model !== (saved.model ?? "");
+  const dirty = effort !== (saved.effort ?? "") || interval !== saved.intervalMinutes || channel !== (saved.profileId ?? "") || model !== (saved.model ?? "");
   const changed = () => { setMessage(""); setError(""); };
   useEffect(() => {
     setMinutes(String(saved.intervalMinutes));
     setChannel(saved.profileId ?? "");
+    setEffort(saved.effort ?? "");
     setModel(saved.model ?? "");
-  }, [saved.intervalMinutes, saved.profileId, saved.model, saved.inherited]);
+  }, [saved.intervalMinutes, saved.profileId, saved.model, saved.effort, saved.inherited]);
 
   async function apply(reset = false) {
     changed();
@@ -95,7 +101,7 @@ export function MemoryPreferencesForm({ link, profiles, topicId, saved, compact,
     onBusy?.(true);
     try {
       const result = await call(link,"PUT /api/settings/topic-memory",{},{
-        topicId, options: reset ? null : { intervalMinutes: interval, profileId: channel || null, model: model || null },
+        topicId, options: reset ? null : { intervalMinutes: interval, profileId: channel || null, model: model || null, effort: effort || null },
       });
       onSave(result);
       window.dispatchEvent(new CustomEvent(memoryPreferencesChanged));
@@ -116,6 +122,11 @@ export function MemoryPreferencesForm({ link, profiles, topicId, saved, compact,
       {channel && !missing && <button type="button" className="chip small" aria-pressed={!model} onClick={() => pick(channel,null)}>跟随当前渠道默认型号</button>}
     </div>
   </fieldset>;
+  const strength = channel && !missing && selected && (efforts.length > 0 || effort) ? (
+    <EffortPicker key={channel + "/" + selected.id} efforts={efforts} value={effort || null} fallback={selected.defaultEffort}
+      isGpt={channels.find(p => p.id === channel)?.runtime === "codex"} modelLabel={selected.label} fastControl={null} disabled={busy}
+      onChange={next => { changed(); setEffort(next ?? ""); }} onOpen={() => setOpen(false)} onModel={() => setOpen(true)} />
+  ) : null;
   const fields = <>
     {field("整理间隔","minutes","可选 1 至 1440 分钟。没有新增内容时不调用模型。",<div className="memory-interval">
       {!compact && <div className="memory-presets" role="group" aria-label="常用间隔">
@@ -126,6 +137,8 @@ export function MemoryPreferencesForm({ link, profiles, topicId, saved, compact,
     </div>)}
     {compact ? picker : <SettingField stack label="整理模型" hint={notice}>{picker}</SettingField>}
     {compact && <span>{notice}</span>}
+    {strength && (compact ? <div className="memory-preference"><span>思考强度</span>{strength}</div>
+      : <SettingField label="思考强度"><div>{strength}</div></SettingField>)}
   </>;
   const feedback = invalid ? "请输入 1 至 1440 的整数分钟。" : missing ? "原渠道不可用，请重新选择。" : loadError || (absent && choices ? "原型号不可用，请重新选择。" : error);
   const status = feedback ? <span role="alert" className="memory-alert">{feedback}</span> : message ? <span role="status" className="memory-saved">{message}</span> : dirty && <span role="status" className="settings-hint">修改尚未保存</span>;

@@ -22,6 +22,7 @@ export interface TopicMemoryOptions {
   intervalMinutes: number;
   profileId: string | null;
   model: string | null;
+  effort?: string | null;
 }
 export interface TopicMemoryPreferences extends TopicMemoryOptions {
   inherited: boolean;

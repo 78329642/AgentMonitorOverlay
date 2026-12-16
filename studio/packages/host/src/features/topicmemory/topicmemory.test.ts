@@ -48,9 +48,10 @@ describe("专题记忆", () => {
     const memory = host.topicMemory;
     const x = session(task("独立配置"));
     const y = session(task("跟随默认",b));
-    vi.spyOn(host.config,"choices").mockResolvedValue({ profileId:"p",defaultPermission:"",permissions:[],source:"builtin",models:[{id:"small",label:"轻量",efforts:[]}] });
+    vi.spyOn(host.config,"choices").mockResolvedValue({ profileId:"p",defaultPermission:"",permissions:[],source:"builtin",models:[{id:"small",label:"轻量",efforts:["high"]}] });
     const reply = vi.spyOn(runtime,"replyOnly").mockResolvedValue("[]");
-    const custom = { intervalMinutes:3,profileId:"p",model:"small" };
+    const custom = { intervalMinutes:3,profileId:"p",model:"small",effort:"high" };
+    await expect(memory.configure(a,{...custom,effort:"low"})).rejects.toThrow("思考强度");
     await memory.configure(a,custom);
     await memory.configure(null,{intervalMinutes:1,profileId:null,model:null});
     vi.useFakeTimers({toFake:["Date"]});
@@ -64,7 +65,7 @@ describe("专题记忆", () => {
     vi.advanceTimersByTime(120_000);
     await memory.tick(true);
     expect(reply).toHaveBeenCalledTimes(1);
-    expect(reply.mock.calls[0]![0]).toMatchObject({profileId:"p",options:{model:"small"}});
+    expect(reply.mock.calls[0]![0]).toMatchObject({profileId:"p",options:{model:"small",effort:"high"}});
     expect(memory.view(a).pending).toBe(0);
     store.close();
     open();
