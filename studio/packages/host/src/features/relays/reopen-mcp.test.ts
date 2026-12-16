@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { backup } from "node:sqlite";
@@ -10,6 +11,7 @@ import type { ModelProfile, Session, Task, TaskResult } from "@amo-studio/protoc
 import { mockCodexProvider, removeTempDir, startMockModel } from "@amo-studio/testkit";
 import { startHostServer, type HostServer } from "../../http/server.js";
 import { MCP_SESSION_HEADER, McpIdentities } from "../../mcp/identity.js";
+import { listenInStudioRange } from "../../net.js";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
 import { resolveCodexCommand } from "../../runtime/codex/command.js";
 import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
@@ -22,7 +24,7 @@ import { Store } from "../../store/store.js";
 const profiles: ModelProfile[] = [{ id: "test", label: "测试", runtime: "codex", provider: null, model: "test-model" }];
 const crashConfig = process.env.AMO_TEST_REOPEN_CRASH_FIXTURE;
 type CrashPhase = "before-inbox" | "after-turn-rpc";
-type CrashFixture = { phase: CrashPhase; dbPath: string; checkpointPath: string; managerId: string; taskId: string; url: string; port: number; token: string; hostPort: number };
+type CrashFixture = { phase: CrashPhase; dbPath: string; checkpointPath: string; managerId: string; taskId: string; url: string; port: number; token: string; hostPortPath: string };
 const crashMessage = "从已经冻结的 B 恢复首轮";
 let folder: string, store: Store, servers: FakeServers, service: HostService, http: HostServer, identities: McpIdentities;
 let ancestor: Session, manager: Session, source: Session, downstream: Task, contextId: string;
@@ -43,11 +45,11 @@ async function ok<T = unknown>(session: Session, name: string, args: Record<stri
   return JSON.parse(result.text!) as T;
 }
 
-async function openHost(dbPath: string, port = 0) {
+async function openHost(dbPath: string) {
   store = new Store(dbPath);
   identities = new McpIdentities(store);
   service = new HostService(store, new CodexRuntime({ store, servers, profiles, identities }), profiles, { commonDir: join(folder, "common") });
-  http = await startHostServer({ service, token: "fixture-ui", mcpToken: "fixture-mcp", mcpIdentities: identities, port });
+  http = await startHostServer({ service, token: "fixture-ui", mcpToken: "fixture-mcp", mcpIdentities: identities, port: 0 });
 }
 
 const message = (session: Session, taskId: string, text: string, purpose: "work" | "reopen" | "inquiry") =>
@@ -283,7 +285,8 @@ it.skipIf(!crashConfig)("publishes the persisted reopen checkpoint for a forced 
   servers = new FakeServers(profiles, { mcp: () => http ? { url: `${http.url}/mcp`, token: "fixture-mcp" } : null });
   const client = await CodexRpcClient.connect({ url: fixture.url, token: fixture.token });
   servers.handles.set("test", { profileId: "test", url: fixture.url, token: fixture.token, port: fixture.port, client });
-  await openHost(fixture.dbPath, fixture.hostPort);
+  await openHost(fixture.dbPath);
+  writeFileSync(fixture.hostPortPath, String(http.port));
   if (fixture.phase === "before-inbox") {
     const put = service.sessions.inbox.put.bind(service.sessions.inbox);
     vi.spyOn(service.sessions.inbox, "put").mockImplementation((sessionId, text, ...rest) => {
@@ -336,9 +339,25 @@ it.skipIf(!!crashConfig).each<CrashPhase>(["before-inbox", "after-turn-rpc"])("h
   const codexHome = join(folder, "codex-home");
   mkdirSync(codexHome);
   const executable = resolveCodexCommand();
-  const mcpUrl = `${http.url}/mcp`;
-  const hostPort = Number(new URL(mcpUrl).port);
   await http.close();
+  // Codex keeps one MCP URL across the crash. Keep its listener bound in the parent
+  // while each Host independently acquires a free Studio port.
+  const hostPortPath = join(folder, "host-port");
+  let childActive = true;
+  let recoveredPort: number | undefined;
+  const bridge = createServer((req, res) => {
+    const port = childActive && existsSync(hostPortPath) ? Number(readFileSync(hostPortPath, "utf8")) : recoveredPort;
+    if (!port || req.url !== "/mcp") return res.writeHead(503).end();
+    const upstream = httpRequest({ host: "127.0.0.1", port, path: "/mcp", method: req.method, headers: req.headers, agent: false }, (reply) => {
+      res.writeHead(reply.statusCode!, reply.headers);
+      reply.on("error", () => res.destroy());
+      reply.pipe(res);
+    });
+    upstream.on("error", () => res.headersSent ? res.destroy() : res.writeHead(502).end());
+    res.on("close", () => upstream.destroy());
+    req.pipe(upstream);
+  });
+  const mcpUrl = `http://127.0.0.1:${await listenInStudioRange(bridge)}/mcp`;
   const native = new CodexServerManager({
     dataDir: join(folder, "codex"), cwd: folder, env: { CODEX_HOME: codexHome }, portRange: [47940, 47949],
     profiles: [{ ...profiles[0]!, provider: "amo-mock", model: "mock-model", credentialId: "mock" }],
@@ -348,7 +367,7 @@ it.skipIf(!!crashConfig).each<CrashPhase>(["before-inbox", "after-turn-rpc"])("h
   });
   try {
     const handle = await native.ensure("test");
-    writeFileSync(configPath, JSON.stringify({ phase, dbPath, checkpointPath, managerId: manager.id, taskId: downstream.id, url: handle.url, port: handle.port, token: handle.token, hostPort } satisfies CrashFixture));
+    writeFileSync(configPath, JSON.stringify({ phase, dbPath, checkpointPath, managerId: manager.id, taskId: downstream.id, url: handle.url, port: handle.port, token: handle.token, hostPortPath } satisfies CrashFixture));
     const studio = fileURLToPath(new URL("../../../../../", import.meta.url));
     // Threads keep the runner and its fixture in the same child process, so a forced exit leaves no worker behind.
     const child = spawn(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "packages/host/src/features/relays/reopen-mcp.test.ts", "--pool=threads", "--maxWorkers=1", "-t", "publishes the persisted reopen checkpoint"], {
@@ -367,6 +386,7 @@ it.skipIf(!!crashConfig).each<CrashPhase>(["before-inbox", "after-turn-rpc"])("h
       }, { timeout: 15_000 });
       if (phase === "before-inbox") expect(mock.requests.filter((request) => JSON.stringify(request).includes(crashMessage))).toHaveLength(0);
     } finally {
+      childActive = false;
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
       await exited;
     }
@@ -421,7 +441,8 @@ it.skipIf(!!crashConfig).each<CrashPhase>(["before-inbox", "after-turn-rpc"])("h
       return emit(event, ...args);
     }) : undefined;
     servers.handles.set("test", { ...handle, client });
-    await openHost(dbPath, Number(new URL(mcpUrl).port));
+    await openHost(dbPath);
+    recoveredPort = http.port;
     if (phase === "after-turn-rpc") {
       expect(store.getRelay(relayId)).toMatchObject({ state: "failed", sessionId: checkpoint.sessionId, error: expect.stringContaining("无法确认重开首轮是否已发送") });
       expect(store.getItem(checkpoint.itemId)).toMatchObject({ sessionId: checkpoint.sessionId, type: "user" });
@@ -484,6 +505,8 @@ it.skipIf(!!crashConfig).each<CrashPhase>(["before-inbox", "after-turn-rpc"])("h
     await ok(replacement, "context_adopt", basis());
     expect(await review(await submit(replacement, "中断恢复交付"))).toMatchObject({ state: "accepted", sessionId: replacement.id, prerequisiteResultIds: [b.id] });
   } finally {
+    bridge.close();
+    bridge.closeAllConnections();
     await native.stopAll();
     await mock.close();
   }
