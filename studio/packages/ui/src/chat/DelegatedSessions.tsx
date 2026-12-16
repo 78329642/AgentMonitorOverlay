@@ -46,7 +46,7 @@ export function DelegationRow({ itemId, onOpen }: { itemId: string; onOpen(id: s
   </details>;
 }
 
-export function DelegationDock({ summary, profiles, onLocate, onOpen }: { summary: DelegationSummary; profiles: readonly ModelProfile[]; onLocate(id: string): void; onOpen(id: string): void }) {
+export function DelegationDock({ summary, profiles, onOpen }: { summary: DelegationSummary; profiles: readonly ModelProfile[]; onOpen(id: string): void }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -64,7 +64,7 @@ export function DelegationDock({ summary, profiles, onLocate, onOpen }: { summar
     <div id={listId} className="delegation-summary" data-testid="delegation-summary-list" hidden={!open}>
       <div className="delegation-summary-head"><strong>子会话进度</strong><span>已回传 {delivered} / {summary.rows.length}</span></div>
       {summary.rows.map((row) => <div className="delegation-summary-line" key={row.item.id}>
-        <button type="button" className="delegation-entry" onClick={() => { setOpen(false); onLocate(row.item.id); }}>
+        <button type="button" className="delegation-entry" disabled={!row.session} onClick={() => { setOpen(false); onOpen(row.item.childSessionId); }}>
           <Identity row={row} profiles={profiles} /><Status row={row} />
           <span className="delegation-chevron" aria-hidden="true"><IconChevronRight /></span>
         </button>

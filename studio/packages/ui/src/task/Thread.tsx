@@ -14,7 +14,7 @@ import { readSelection, type SelectionAnchor } from "../lib/selection.js";
 import { ReplyNav } from "./ReplyNav.js";
 import { navHistory } from "../shell/navHistory.js";
 import { FindBar } from "../gitreview/FindBar.js";
-import { REVEAL_ITEM_EVENT, Transcript, TranscriptSkills, type DeliveryAction } from "../chat/Transcript.js";
+import { Transcript, TranscriptSkills, type DeliveryAction } from "../chat/Transcript.js";
 import { SubagentStatusContext } from "../chat/ProcessRows.js";
 import { DelegationDock, DelegationRows } from "../chat/DelegatedSessions.js";
 import { delegationProgress, withDelegationHistory } from "../chat/delegations.js";
@@ -46,7 +46,7 @@ import { ContextHint } from "../chat/ContextHint.js";
 import { QuestionSeatContext } from "../chat/questions/QuestionRecord.js";
 import { AnnotationBubble, contentRect, SelectionBar, type BubbleTarget, type ContentRect } from "../review/AnnotationBubble.js";
 import { annotationAt, annotationRect, flashAnnotation, highlightsSupported, useAnnotationHighlights } from "../review/highlights.js";
-import { pinScroll, READ_HERE_EVENT } from "../lib/scrollPin.js";
+import { READ_HERE_EVENT } from "../lib/scrollPin.js";
 import { checkDrawnAfterSend } from "../chat/drawnCheck.js";
 import { readPlaceOf, restoreReadPlace, type ReadPlace } from "./readPlace.js";
 import { unansweredPrompt } from "./takeBack.js";
@@ -285,25 +285,6 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     onJump(id);
   };
 
-  const locateDelegation = (id: string) => {
-    const container = scroller.current;
-    if (!container) return;
-    const locate = (retry: boolean) => {
-      if (scroller.current !== container || !container.isConnected) return;
-      const row = container.querySelector<HTMLDetailsElement>(`details[data-item-id="${CSS.escape(id)}"]`);
-      if (!row) {
-        if (retry) {
-          window.dispatchEvent(new CustomEvent(REVEAL_ITEM_EVENT, { detail: id }));
-          requestAnimationFrame(() => requestAnimationFrame(() => locate(false)));
-        }
-        return;
-      }
-      row.open = true;
-      row.querySelector("summary")?.focus({ preventScroll: true });
-      pinScroll(container, () => row.getBoundingClientRect().top - container.getBoundingClientRect().top - 16);
-    };
-    requestAnimationFrame(() => locate(true));
-  };
   const botSend = useRef<{ key: string; id: string } | undefined>(undefined);
   const [sendingBot, setSendingBot] = useState(false);
   const [changingCapability, setChangingCapability] = useState(false);
@@ -1045,7 +1026,7 @@ ${d}` : restored));
       </div>
       {session && goal && (
         <div className="composer-dock" {...dropTarget}>
-          {delegations.summary && <DelegationDock key={session.id} summary={delegations.summary} profiles={profiles} onLocate={locateDelegation} onOpen={openFromTranscript} />}
+          {delegations.summary && <DelegationDock key={session.id} summary={delegations.summary} profiles={profiles} onOpen={openFromTranscript} />}
           {planReview && !readOnly && (
             <PlanReviewBar
               link={link}

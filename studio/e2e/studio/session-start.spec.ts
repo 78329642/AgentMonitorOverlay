@@ -85,13 +85,9 @@ test("the caller shows a live child above the composer while it is idle", async 
   await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
   await screenshot(app, "studio", "delegation-summary-light", page);
   await list.getByRole("button", { name: /接入代码/ }).click();
-  await expect(row).toHaveAttribute("open", "");
-  await expect(row.locator("summary")).toBeFocused();
-  await expect(composer).toHaveText("动画再快一点");
-  await row.getByRole("button", { name: "打开子会话" }).click();
   await expect(page.getByTestId("thread")).toContainText("[[delegation-delay]]");
   await page.getByRole("button", { name: "后退", exact: true }).click();
-  await expect(row).toHaveAttribute("open", "");
+  await expect(row).not.toHaveAttribute("open", "");
   await expect(composer).toHaveText("动画再快一点");
   await expect(row).toContainText("本轮已回传", { timeout: 25_000 });
   await expect(progress).toHaveCount(0, { timeout: 20_000 });
