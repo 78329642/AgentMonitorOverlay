@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Session, SessionItem } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { useSessionItems } from "../host/useSessionItems.js";
@@ -127,9 +127,21 @@ export function FocusEntry({
         </button>
         {pin}
       </div>
-      {open && <FocusDetail link={link} session={session} {...(plainQuestion || (toReview && finished) ? { onDone } : {})} />}
+      {open && (toReview && !plainQuestion
+        ? <ReviewActions session={session} {...(finished ? { onDone } : {})} />
+        : <FocusDetail link={link} session={session} {...(plainQuestion ? { onDone } : {})} />)}
     </div>
   );
+}
+
+function ReviewActions({ session, onDone }: { session: Session; onDone?(): void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    ref.current?.closest(".focus-entry")?.scrollIntoView({ block: "nearest" });
+  }, []);
+  return <div ref={ref} className="focus-detail"><div className="focus-actions">
+    <SessionActions session={session} onDone={onDone} />
+  </div></div>;
 }
 
 /** The session's latest content and what can be done about it; `children` adds actions (取消置顶). */
@@ -168,6 +180,16 @@ export function FocusDetail({ link, session, onDone, children }: { link: HostLin
             批准
           </button>
         )}
+        <SessionActions session={session} onDone={onDone} />
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function SessionActions({ session, onDone }: { session: Session; onDone: (() => void) | undefined }) {
+  return (
+    <>
         <button
           type="button"
           className="focus-btn"
@@ -183,8 +205,6 @@ export function FocusDetail({ link, session, onDone, children }: { link: HostLin
             我知道了
           </button>
         )}
-        {children}
-      </div>
-    </div>
+    </>
   );
 }

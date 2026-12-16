@@ -144,6 +144,7 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
 
 /* Entry cards: crisp 9px surface with a flush 3px semantic left bar */
 .focus-entry {
+  flex-shrink: 0;
   --tone: var(--border-strong);
   position: relative;
   background: var(--panel);

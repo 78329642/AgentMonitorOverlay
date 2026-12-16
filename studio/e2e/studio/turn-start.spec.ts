@@ -76,6 +76,7 @@ test("Focus lists replies that ended while the session was not on screen, until 
   const { page, app } = studio;
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理", { timeout: 30_000 });
@@ -92,7 +93,7 @@ test("Focus lists replies that ended while the session was not on screen, until 
   const bot = focus.getByTestId("focus-bot");
   await expect(bot).toHaveText(/^1 个完成待审核/);
   await expect(bot).toHaveClass(/calm/);
-  await expect(focus.getByTestId("focus-snippet")).toContainText("MOCK: 在后台回复");
+  await expect(focus.getByRole("button", { name: "在工作台打开" })).toBeInViewport();
   await screenshot(app, "stage-14", "focus-replied", focus, "focus");
 
   // Opened in the workbench: seen, gone from Focus.
@@ -109,7 +110,7 @@ test("Focus lists replies that ended while the session was not on screen, until 
   // A finished entry may already be open; the row's click only opens or folds it.
   const row = focus.getByTestId("focus-entry").locator(".focus-row");
   if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
-  await expect(focus.getByTestId("focus-snippet")).toContainText("MOCK: 再回复一次");
+  await expect(focus.getByTestId("focus-done")).toBeInViewport();
   await expect(focus.getByTestId("focus-entry")).toHaveCount(1);
   await focus.getByTestId("focus-done").click();
   await expect(focus.getByTestId("focus-entry")).toHaveCount(0, { timeout: 15_000 });

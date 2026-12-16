@@ -17,6 +17,7 @@ test.afterEach(async () => {
 
 async function openFocus(s: Studio): Promise<Page> {
   const opened = s.app.waitForEvent("window");
+  await s.page.getByRole("button", { name: "更多工具" }).click();
   await s.page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理", { timeout: 30_000 });
@@ -121,12 +122,15 @@ test("opened to deal with it — from Focus or from the board — a long reply o
   await expect(entries).toHaveCount(1, { timeout: 60_000 });
   await studio.api("POST", "/api/tasks", { title: "长回复二", workspaceId: ws.id, firstSession: { profileId: "codex-mock", text: LONG } });
   await expect(entries).toHaveCount(2, { timeout: 60_000 });
-  // (A new session is idle for an instant before it starts: wait for its reply, shown in the entry that opens.)
-  await expect(entries.filter({ hasText: "长回复二" }).getByTestId("focus-snippet")).toContainText("MOCK: 第 1 段", { timeout: 60_000 });
+  const second = entries.filter({ hasText: "长回复二" });
+  await expect(second.getByTestId("focus-done")).toBeInViewport({ ratio: 1, timeout: 60_000 });
+  await expect(second.getByTestId("focus-snippet")).toHaveCount(0);
 
   // In Focus, opening the second one counts as seeing it; going on to the workbench from there still offers the hint.
   const first = entries.filter({ hasText: "长回复一" });
+  await focus.locator(".focus-list").evaluate((list) => { list.style.maxHeight = "120px"; });
   await first.getByRole("button", { name: /长回复一/ }).click();
+  await expect(first.getByTestId("focus-done")).toBeInViewport({ ratio: 1 });
   await first.getByRole("button", { name: "在工作台打开" }).click();
   await expect(page.getByTestId("task-title")).toHaveText("长回复一");
   const hint = page.getByTestId("turn-start-hint");

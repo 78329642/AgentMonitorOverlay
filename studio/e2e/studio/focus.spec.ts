@@ -15,6 +15,32 @@ test.afterEach(async () => {
 
 const focusIgnore = (s: Studio) => s.app.evaluate(() => (globalThis as { __amoFocusIgnore?: boolean }).__amoFocusIgnore);
 
+test("Focus cycles running sessions on repeated clicks", async () => {
+  studio = await launchStudio({ mockScript: () => ({ kind: "text", text: "完成", waitMs: 20000 }) });
+  const { page, app, api } = studio;
+  const ws = await api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
+  const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具" }).click();
+  await page.getByRole("button", { name: /^Focus/ }).click();
+  const focus = await opened;
+  const pill = focus.getByTestId("focus-running");
+  for (const [i, title] of ["检查资源", "检查配置"].entries()) {
+    await api("POST", "/api/tasks", { title, workspaceId: ws.id, firstSession: { profileId: "codex-mock", text: title } });
+    await expect(pill).toHaveText("运行中 " + (i + 1));
+  }
+  await screenshot(app, "studio", "focus-running-cycle", focus, "focus");
+  const jump = async (title: string) => {
+    await pill.click();
+    await expect(page.getByTestId("task-title")).toHaveText(title);
+  };
+  await jump("检查配置");
+  await jump("检查资源");
+  await jump("检查配置");
+  await focus.waitForTimeout(3100);
+  await jump("检查配置");
+  await jump("检查资源");
+});
+
 test("Focus follows a drag without entering Windows' native window move", async () => {
   studio = await launchStudio();
   const { app, page, dataDir } = studio;
@@ -601,14 +627,17 @@ test("Focus: 「我知道了」 counts a 完成待审核 entry as reviewed witho
   await expect(entry).toHaveAttribute("data-review", "true");
   await expect(entry).toContainText("完成待审核");
   // The newest entry opens by itself.
-  await expect(focus.getByTestId("focus-snippet")).toContainText("MOCK: hello review");
+  const jump = entry.getByRole("button", { name: "在工作台打开" });
+  await expect(jump).toBeInViewport({ ratio: 1 });
+  await expect(entry.getByTestId("focus-snippet")).toHaveCount(0);
   // Its title only folds and opens it (2026-10-26): it is not reviewed by that, and stays.
   await entry.locator(".focus-row").click();
-  await expect(focus.getByTestId("focus-snippet")).toHaveCount(0);
+  await expect(jump).toHaveCount(0);
   await page.waitForTimeout(300);
   await expect(entry).toHaveCount(1);
   await entry.locator(".focus-row").click();
-  await expect(focus.getByTestId("focus-snippet")).toContainText("MOCK: hello review");
+  await expect(jump).toBeInViewport({ ratio: 1 });
+  await screenshot(app, "studio", "focus-review-actions", focus, "focus");
   await focus.getByTestId("focus-done").click();
   await expect(entry).toHaveCount(0);
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理");

@@ -67,6 +67,7 @@ export function FocusApp() {
   const [pop, setPop] = useState(false);
   const [passthrough, setPassthrough] = useState(readFocusPassthrough);
   const dragPointer = useRef<number | null>(null);
+  const runningClick = useRef<{ key: string; at: number } | null>(null);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const decisions = useOpenDecisions(host.kind === "ready" ? host.link : NO_LINK);
   const pending = usePendingProposals(host.kind === "ready" ? host.link : NO_LINK);
@@ -536,15 +537,21 @@ export function FocusApp() {
     else if (gorilla[0]) openGorilla(gorilla[0]);
     else void window.amo?.openInWorkbench?.({ taskId: "" });
   };
-  const openFirstRunning = () => {
-    const firstRoot = workingRoots.values().next().value;
-    if (firstRoot) {
-      openWorkingRoot(firstRoot);
-      return;
+  const openNextRunning = () => {
+    const targets = new Map<string, () => void>();
+    for (const root of workingRoots.values()) targets.set("root:" + root.id, () => openWorkingRoot(root));
+    for (const s of [...pinned.filter((s) => s.status === "running"), ...working, ...progressSessions.filter((s) => s.status === "running")]) {
+      targets.set(s.id, () => goTo(s.id, s.taskId));
     }
-    const s = pinned.find((item) => item.status === "running") ?? working[0] ?? progressSessions.find((item) => item.status === "running");
-    if (s) goTo(s.id, s.taskId);
-    else void window.amo?.openInWorkbench?.({ show: true });
+    if (!targets.size) return;
+    // 会话更新可能改变排序，用上一次打开的 ID 定位下一项。
+    const keys = [...targets.keys()];
+    const last = runningClick.current;
+    const at = performance.now();
+    const previous = last && at - last.at <= 3000 ? keys.indexOf(last.key) : -1;
+    const key = keys[(previous + 1) % keys.length]!;
+    runningClick.current = { key, at };
+    targets.get(key)!();
   };
   caught.current = () => (demo ? setDemo(null) : openFirst());
   const slotMood: BotMood = demo && demo !== "angry" ? demo : calm ? "calm" : "alert";
@@ -600,7 +607,7 @@ export function FocusApp() {
             <span className="focus-dim" data-testid="focus-needs">没有待处理</span>
           )}
           {running > 0 ? (
-            <button type="button" className="focus-running-pill" title="在工作台打开当前运行中的会话" onClick={openFirstRunning} data-testid="focus-running">
+            <button type="button" className="focus-running-pill" title="在工作台打开运行中的会话，3 秒内再次点击切换到下一项" onClick={openNextRunning} data-testid="focus-running">
               <span className="focus-running-dot" aria-hidden="true" />
               运行中 {running}
             </button>
