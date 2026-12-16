@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "topics": [
+    {
+      "id": "studio.topicMemory",
+      "label": "专题记忆与定时增量整理",
+      "aliases": ["专题记忆", "增量记忆", "整理间隔", "整理型号", "整理渠道", "topic_memory_get", "topic_memory_search", "topic_memory_history", "topic_memory_save"],
+      "category": "workflow",
+      "purpose": "按专题收集消息和交付依据，在画布查看、修订和追溯。Host 默认本机提取，可由人单独选择渠道。角色卡只引用本专题的记忆。",
+      "steps": [
+        "设置 → 模型与会话 → 专题记忆与画布共用配置表单，默认 5 分钟。主机按专题解析默认和覆盖值，时钟每分钟检查到期队列。",
+        "改采集先查 Store 的 appendItem、replaceItem、putDecision 和编排服务的 saveResults。任务跨专题后旧会话序号下限防止回填串用。",
+        "检查多专题轮转、空闲零模型调用、归档和暂停、原位修订、失败保留与人工修订保护。不要用事件日志代替持久队列。",
+        "模型只读经筛选的文字，Agent 提交的经验由人确认。角色卡不能把原会话的直接答复再送回去，不能代替共同需求和验收。"
+      ],
+      "anchors": [
+        { "label": "消息登记", "path": "studio/packages/host/src/store/topic-memory.ts", "anchor": "export function enqueueItem" },
+        { "label": "归属隔离与索引", "path": "studio/packages/host/src/store/topic-memory-schema.ts", "anchor": "tm_move" },
+        { "label": "调度与人工操作", "path": "studio/packages/host/src/features/topicmemory/service.ts", "anchor": "export class TopicMemoryFeature" },
+        { "label": "模型和本机提取", "path": "studio/packages/host/src/features/topicmemory/extract.ts", "anchor": "export function localFindings" },
+        { "label": "角色卡", "path": "studio/packages/host/src/core/role.ts", "anchor": "export function memoryLines" },
+        { "label": "全局和单专题设置", "path": "studio/packages/ui/src/settings/TopicMemoryPage.tsx", "anchor": "export function MemoryPreferencesForm" },
+        { "label": "画布侧栏", "path": "studio/packages/ui/src/canvas/TopicMemoryTab.tsx", "anchor": "export function TopicMemoryTab" },
+        { "label": "回归", "path": "studio/e2e/studio/topic-memory.spec.ts" }
+      ],
+      "related": ["studio.topics","studio.sessions","studio.canvas","studio.managedWorkflow"],
+      "next": ["studio/plans/done/topic-memory.md"]
+    }
+  ]
+}

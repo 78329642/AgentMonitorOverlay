@@ -1,0 +1,111 @@
+import { expect, test } from "@playwright/test";
+import type { Topic, Workspace, TopicMemoryView } from "@amo-studio/protocol";
+import { selectSettingsPage } from "../support/settings.js";
+import { launchStudio, screenshot } from "../support/studio.js";
+
+test("专题记忆可设置全局间隔、具体型号，专题可单独覆盖后恢复默认", async () => {
+  const studio = await launchStudio();
+  try {
+    const { page, app } = studio;
+    const topic = await studio.api<Topic>("POST","/api/topics",{ title: "合成玩法" });
+    const path = "/api/topics/" + topic.id + "/memory";
+    const view = () => studio.api<TopicMemoryView>("GET",path);
+    await page.getByRole("button",{ name:"画布", exact:true }).click();
+    const panel = page.getByTestId("topic-memory");
+    await expect(panel).toContainText("每 5 分钟整理");
+    const ws = await studio.api<Workspace>("POST","/api/workspaces",{path:studio.workspace("alpha")});
+    for (const [title, done, review] of [["合成玩法",24,5],["配置检查",2,0],["界面验收",0,2]] as const) {
+      const target = title === topic.title ? topic : await studio.api<Topic>("POST","/api/topics",{title});
+      for (let i=0; i<done+review; i++) await studio.api("POST","/api/tasks",{title:title + (i+1),topicId:target.id,workspaceId:ws.id,column:i<done?"done":"review"});
+    }
+    await expect(panel.getByLabel("当前看板")).toContainText("29 个任务");
+    await screenshot(app,"studio","topic-memory-overview",page);
+    const dialog = page.getByRole("dialog",{ name:"设置", exact:true });
+    await page.getByRole("button",{ name:"设置", exact:true }).click();
+    await selectSettingsPage(dialog,"专题记忆");
+    const minutes = dialog.getByLabel("整理间隔",{ exact:true });
+    const picker = dialog.getByTestId("model-drawer");
+    const save = dialog.getByRole("button",{ name:"保存设置",exact:true });
+    await expect(minutes).toHaveValue("5");
+    await minutes.fill("0");
+    await expect(save).toBeDisabled();
+    await minutes.fill("17");
+    await dialog.getByTestId("all-models").click();
+    const choice = picker.getByRole("group",{name:"Mock Claude"}).getByRole("button",{name:/mock-claude-b/});
+    await expect(choice).toBeVisible();
+    await screenshot(app,"studio","topic-memory-picker",page);
+    await choice.click();
+    await expect(dialog.locator(".model-row [aria-pressed=true]")).toContainText("mock-claude-b");
+    await save.click();
+    await expect(dialog).toContainText("已保存，下次整理生效");
+    await expect.poll(view).toMatchObject({ intervalMinutes:17, inherited:true, profileId:"claude-mock",model:"mock-claude-b" });
+    await screenshot(app,"studio","topic-memory-settings",page);
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    await screenshot(app,"studio","topic-memory-settings-light",page);
+    await dialog.getByRole("button",{ name:/合成玩法/ }).click();
+    await dialog.getByRole("button",{ name:"10 分钟", exact:true }).click();
+    await dialog.getByText("本机提取 · 不调用模型").click();
+    await save.click();
+    await expect.poll(view).toMatchObject({ intervalMinutes:10, inherited:false, profileId:null,model:null });
+    await dialog.getByRole("button",{ name:"关闭设置" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(panel).toContainText("每 10 分钟整理");
+    await panel.getByRole("button",{ name:"整理方式" }).click();
+    await panel.getByRole("button",{ name:"沿用默认设置" }).click();
+    await expect(panel).toContainText("每 17 分钟整理");
+    await expect(panel.locator(".model-row [aria-pressed=true]")).toContainText("mock-claude-b");
+    await panel.getByTestId("all-models").click();
+    await expect(panel.getByTestId("model-drawer").getByRole("group",{name:"Mock Claude"}).getByRole("button",{name:/mock-claude-b/})).toHaveAttribute("aria-pressed","true");
+    await screenshot(app,"studio","topic-memory-picker-compact",page);
+    await panel.getByTestId("all-models").click();
+    await panel.getByLabel("整理间隔").fill("3");
+    await panel.getByRole("button",{ name:"保存设置" }).click();
+    await expect.poll(view).toMatchObject({ intervalMinutes:3, inherited:false, model:"mock-claude-b" });
+    await screenshot(app,"studio","topic-memory-custom",page);
+  } finally { await studio.close(); }
+});
+
+test("专题记忆只在本专题显示，可整理、编辑、置顶、搜索、回看和暂停", async () => {
+  const studio = await launchStudio();
+  try {
+    const { page } = studio;
+    const ws = await studio.api<Workspace>("POST","/api/workspaces",{ path: studio.workspace("alpha") });
+    const topic = await studio.api<Topic>("POST","/api/topics",{ title: "合成玩法" });
+    const path = "/api/topics/" + topic.id + "/memory";
+    await studio.api("POST","/api/tasks",{ title: "棋盘规格", workspaceId: ws.id, topicId: topic.id, firstSession: { profileId: "codex-mock", text: "棋盘统一改为 8 行 7 列，旧存档需要兼容。" } });
+    await expect.poll(async () => (await studio.api<TopicMemoryView>("GET",path)).pending).toBeGreaterThan(0);
+    await page.getByRole("button",{ name: "画布", exact: true }).click();
+    await page.getByTestId("side-tab-memory").click();
+    const memory = page.getByTestId("topic-memory");
+    const button = (name: string) => memory.getByRole("button",{ name, exact: true });
+    await button("立即整理").click();
+    await expect(memory.getByTestId("memory-note").first()).toContainText("棋盘统一改为");
+    await button("＋ 添加记忆").click();
+    await memory.getByLabel("记忆内容").fill("奖励按首次合成发放。");
+    await button("保存").click();
+    const note = memory.getByTestId("memory-note").filter({ hasText:"首次合成" });
+    await note.getByText("置顶",{ exact:true }).click();
+    await expect(note).toContainText("已置顶");
+    await note.getByText("编辑").click();
+    await memory.getByLabel("记忆内容").fill("首次合成只发一次奖励，重新登录后不能重复领取。");
+    await button("保存").click();
+    await expect(note).toContainText("重新登录");
+    await screenshot(studio.app,"studio","topic-memory",page);
+    await button("进展").click();
+    await expect(memory).toContainText("当前看板");
+    await button("历史").click();
+    await expect(memory).toContainText("奖励按首次合成发放");
+    await button("全部").click();
+    await memory.getByLabel("搜索专题记忆").fill("棋盘");
+    await expect(note).toHaveCount(0);
+    await button("整理方式").click();
+    await memory.getByRole("checkbox").uncheck();
+    await expect(memory).toContainText("自动整理已暂停");
+    await expect.poll(async () => (await studio.api<TopicMemoryView>("GET",path)).paused).toBe(true);
+    await screenshot(studio.app,"studio","topic-memory-options",page);
+    await memory.getByTitle("查看来源任务").first().click();
+    await expect(page.getByTestId("msg-user").first()).toContainText("棋盘统一改为");
+    const other = await studio.api<Topic>("POST","/api/topics",{ title: "另一个专题" });
+    expect((await studio.api<TopicMemoryView>("GET","/api/topics/" + other.id + "/memory")).entries).toEqual([]);
+  } finally { await studio.close(); }
+});

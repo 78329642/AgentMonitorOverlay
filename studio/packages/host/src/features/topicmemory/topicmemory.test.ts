@@ -1,0 +1,313 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelProfile, SessionItem, Task } from "@amo-studio/protocol";
+import { removeTempDir } from "@amo-studio/testkit";
+import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
+import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
+import { HostService } from "../../service.js";
+import { newId, Store } from "../../store/store.js";
+import { recordResult } from "../../store/topic-memory.js";
+import { roleCard, roleCardDelivery, roleUpdate } from "../guide/role.js";
+import { amoToolsFor } from "../../mcp/tools.js";
+
+const profiles: ModelProfile[] = [{ id: "p", label: "Mock", runtime: "codex", provider: null, model: null }];
+let root: string, store: Store, host: HostService, servers: FakeServers, runtime: CodexRuntime;
+let a: string, b: string, ws: string;
+function open() {
+  store = new Store(join(root,"studio.db"));
+  runtime = new CodexRuntime({ store, servers, profiles });
+  host = new HostService(store,runtime,profiles,{ commonDir: join(root,"common") });
+}
+const task = (title: string, topicId = a, managerTaskId?: string) => store.createTask({ title, topicId, workspaceId: ws, managerTaskId });
+const session = (t: Task) => store.createSession({ taskId: t.id, topicId: null, parentId: null, kind: "main", runtime: "codex", profileId: "p", workspaceId: ws, title: "", status: "idle", writer: "workbench", runtimeRef: null });
+const stamp = (sessionId: string) => ({ id: newId("i"), sessionId, createdAt: new Date().toISOString() });
+const say = (sessionId: string,text: string) => store.appendItem({ ...stamp(sessionId),type:"user",text });
+const run = (topic = a) => host.topicMemory.change(topic,{ action:"run" });
+const model = (topic = a) => host.topicMemory.change(topic,{ action:"settings",profileId:"p" });
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(),"amo-topic-memory-test-"));
+  servers = new FakeServers(profiles);
+  open();
+  ws = store.addWorkspace({ path: join(root,"project"), name:"project" }).id;
+  a = store.createTopic({ title:"甲" }).id;
+  b = store.createTopic({ title:"乙" }).id;
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  host.topicMemory.stop();
+  await servers.close();
+  store.close();
+  removeTempDir(root);
+});
+
+describe("专题记忆", () => {
+  it("全局与独立专题按各自间隔整理，固定型号传入请求，重启后保留选择", async () => {
+    const memory = host.topicMemory;
+    const x = session(task("独立配置"));
+    const y = session(task("跟随默认",b));
+    vi.spyOn(host.config,"choices").mockResolvedValue({ profileId:"p",defaultPermission:"",permissions:[],source:"builtin",models:[{id:"small",label:"轻量",efforts:[]}] });
+    const reply = vi.spyOn(runtime,"replyOnly").mockResolvedValue("[]");
+    const custom = { intervalMinutes:3,profileId:"p",model:"small" };
+    await memory.configure(a,custom);
+    await memory.configure(null,{intervalMinutes:1,profileId:null,model:null});
+    vi.useFakeTimers({toFake:["Date"]});
+    say(x.id,"确定采用第一版");
+    say(y.id,"确定采用第二版");
+    vi.advanceTimersByTime(60_000);
+    await memory.tick(true);
+    expect(memory.view(a).pending).toBe(1);
+    expect(memory.view(b).pending).toBe(0);
+    expect(reply).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(120_000);
+    await memory.tick(true);
+    expect(reply).toHaveBeenCalledTimes(1);
+    expect(reply.mock.calls[0]![0]).toMatchObject({profileId:"p",options:{model:"small"}});
+    expect(memory.view(a).pending).toBe(0);
+    store.close();
+    open();
+    expect(host.topicMemory.preferences(a)).toEqual({...custom,inherited:false});
+    expect(host.topicMemory.preferences(b)).toMatchObject({intervalMinutes:1,inherited:true});
+    await host.topicMemory.configure(a,null);
+    expect(host.topicMemory.preferences(a)).toEqual(host.topicMemory.preferences(b));
+    await host.topicMemory.configure(null,null);
+    expect(host.topicMemory.preferences(a)).toMatchObject({intervalMinutes:5,profileId:null,model:null});
+  });
+
+  it("无效的间隔、型号与专题拒绝保存，暂停不改变继承关系",async () => {
+    const memory = host.topicMemory;
+    vi.spyOn(host.config,"choices").mockResolvedValue({profileId:"p",defaultPermission:"",permissions:[],source:"builtin",models:[]});
+    const local = {intervalMinutes:20,profileId:null,model:null};
+    for (const intervalMinutes of [0,-1,2.5,1441]) await expect(memory.configure(null,{...local,intervalMinutes})).rejects.toThrow("间隔");
+    await expect(memory.configure(a,{...local,model:"missing"})).rejects.toThrow("型号");
+    await expect(memory.configure(a,{...local,profileId:"p",model:"missing"})).rejects.toThrow("型号");
+    await expect(memory.configure("missing",local)).rejects.toThrow();
+    await memory.change(a,{action:"settings",paused:true});
+    await memory.configure(null,local);
+    expect(memory.view(a)).toMatchObject({...local,paused:true,inherited:true});
+    await memory.configure(a,{...local,intervalMinutes:1});
+    await memory.change(a,{action:"settings",paused:false});
+    expect(memory.view(a)).toMatchObject({intervalMinutes:1,paused:false,inherited:false});
+  });
+
+  it("五分钟检查，仅处理发生变化的任务，模型批次有限且不重复扫历史", async () => {
+    const tasks = store.transaction(() => Array.from({ length:1000 },(_,i) => task("任务 " + i)));
+    const spy = vi.spyOn(runtime,"replyOnly").mockResolvedValue("[]");
+    const read = vi.spyOn(store,"getItem");
+    const list = vi.spyOn(store,"listTasks");
+    await model();
+    await host.topicMemory.tick();
+    expect(list).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(spy).not.toHaveBeenCalled();
+    const ids = store.transaction(() => tasks.slice(0,300).map(t => session(t).id));
+    for (const id of ids.slice(0,3)) say(id,"默认使用本地测试");
+    await host.topicMemory.tick();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(spy.mock.calls[0]![0].text).inputs).toHaveLength(3);
+    expect(read).toHaveBeenCalledTimes(3);
+    await host.topicMemory.tick();
+    expect(spy).toHaveBeenCalledTimes(1);
+    store.transaction(() => { for (const id of ids) say(id,"决定修改边界"); });
+    await host.topicMemory.tick();
+    expect(host.topicMemory.view(a).pending).toBe(270);
+    expect(JSON.parse(spy.mock.calls[1]![0].text).inputs).toHaveLength(30);
+    expect(list).not.toHaveBeenCalled();
+    await host.topicMemory.change(a,{ action:"settings", paused:true });
+    const other = session(task("另一个",b));
+    vi.useFakeTimers({ toFake:["setInterval","clearInterval","Date"] });
+    host.topicMemory.start();
+    say(other.id,"以后只在本地处理");
+    await vi.advanceTimersByTimeAsync(299999);
+    expect(host.topicMemory.view(b).pending).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(host.topicMemory.view(b).pending).toBe(0);
+    expect(host.topicMemory.view(a).pending).toBe(270);
+    host.topicMemory.stop();
+  });
+
+  it("仅收录最终回复、人的决定和明确经验，过滤凭据、工具和自动传话，重启续记", async () => {
+    const parent = task("主控");
+    store.updateTask(parent.id,{ lead:true });
+    const main = session(parent);
+    const child = session(task("执行",a,parent.id));
+    const draft = store.appendItem({ ...stamp(main.id),type:"agent",streaming:true,markdown:"已完成一半" });
+    store.appendItem({ ...stamp(child.id),type:"agent",streaming:false,markdown:"已完成普通工作" });
+    store.appendItem({ ...stamp(child.id),type:"user",text:"默认由主控安排",raw:{ runtime:"codex", method:"user/inbox" } });
+    store.appendItem({ ...stamp(child.id),type:"reasoning",streaming:false,text:"必须排除" });
+    say(main.id,"密码：不应保存");
+    await run();
+    expect(host.topicMemory.view(a).entries).toEqual([]);
+    store.replaceItem({ ...draft, type:"agent", streaming:false, markdown:"根因是配置未生效。" });
+    store.appendItem({ ...stamp(child.id),type:"agent",streaming:false,markdown:"经验：先核对配置。" });
+    say(child.id,"记住：不能删除旧存档");
+    say(child.id,"必须兼容旧版本");
+    expect(host.topicMemory.view(a)).toMatchObject({pending:3,entries:[{text:"不能删除旧存档",confirmed:true}]});
+    store.close();
+    open();
+    await host.topicMemory.tick();
+    expect(host.topicMemory.view(a).entries.map(n => n.text).sort()).toEqual(["不能删除旧存档","必须兼容旧版本","根因是配置未生效。","经验：先核对配置。"].sort());
+  });
+
+  it("原位修订和移动任务期间丢弃迟到的输出，补历史不越过专题边界", async () => {
+    const t = task("棋盘");
+    const s = session(t);
+    const item = say(s.id,"默认六行") as Extract<SessionItem,{type:"user"}>;
+    await model();
+    const reply = vi.spyOn(runtime,"replyOnly").mockImplementationOnce(async () => {
+      store.replaceItem({ ...item, text:"默认七行" });
+      return JSON.stringify([{ index:0, kind:"decision", text:item.text, evidence:item.text }]);
+    }).mockImplementationOnce(async () => {
+      store.updateTask(t.id,{topicId:b});
+      return JSON.stringify([{ index:0, kind:"decision", text:"默认七行", evidence:"默认七行" }]);
+    });
+    await run();
+    expect(host.topicMemory.view(a)).toMatchObject({entries:[], pending:1});
+    await run();
+    expect(reply).toHaveBeenCalledTimes(2);
+    expect(host.topicMemory.view(a)).toMatchObject({entries:[], pending:0});
+    await host.topicMemory.change(b,{action:"backfill",days:7});
+    expect(host.topicMemory.view(b)).toMatchObject({entries:[],pending:0});
+    say(s.id,"记住：新的专题使用八行");
+    expect(host.topicMemory.view(b).entries[0]?.text).toContain("八行");
+    store.updateTask(t.id,{topicId:a});
+    expect(host.topicMemory.view(b).entries).toEqual([]);
+  });
+
+  it("有证据才写入，失败保留游标，模型不能覆盖人工内容，同源不重复", async () => {
+    const s = session(task("活动"));
+    await host.topicMemory.change(a,{action:"add",kind:"decision",text:"保留旧表"});
+    const id = host.topicMemory.view(a).entries[0]!.id;
+    await model();
+    const text = "决定改为新表";
+    const message = say(s.id,text);
+    const reply = vi.spyOn(runtime,"replyOnly").mockResolvedValueOnce("bad response")
+      .mockResolvedValueOnce(JSON.stringify([{ index:0, kind:"decision", text, evidence:"不存在的依据" }]))
+      .mockResolvedValue(JSON.stringify([{ index:0, kind:"decision", text, evidence:text, replaces:id }]));
+    await run();
+    expect(host.topicMemory.view(a).pending).toBe(1);
+    await host.topicMemory.tick();
+    expect(reply).toHaveBeenCalledTimes(1);
+    await run();
+    expect(host.topicMemory.view(a).lastError).toBeTruthy();
+    await run();
+    const entries = host.topicMemory.view(a).entries;
+    expect(entries).toHaveLength(2);
+    expect(entries.find(n => n.itemId === message.id)?.conflict).toBe(true);
+    expect(entries.find(n => n.id === id)?.current).toBe(true);
+    await host.topicMemory.change(a,{ action:"delete",id:entries.find(n => n.itemId === message.id)!.id });
+    await host.topicMemory.change(a,{ action:"backfill",days:1 });
+    expect(host.topicMemory.view(a).pending).toBe(0);
+    expect(roleCard(host,s.id)).not.toContain(text);
+  });
+
+  it("同项目不同专题不会互读，角色卡只补新增记忆，候选需确认", async () => {
+    const x = session(task("甲任务")), y = session(task("乙任务",b));
+    say(x.id,"记住：棋盘八行");
+    const card = roleCardDelivery(host,x.id);
+    expect(card.text).toContain("棋盘八行");
+    card.received();
+    expect(roleCardDelivery(host,x.id).text).not.toContain("棋盘八行");
+    expect(roleCard(host,y.id)).not.toContain("棋盘八行");
+    say(x.id,"记住：棋盘七列");
+    const update = roleUpdate(host,x.id);
+    expect(update.lines.join(" ")).toContain("棋盘七列");
+    expect(update.lines.join(" ")).not.toContain("棋盘八行");
+    update.told();
+    expect(roleUpdate(host,x.id).lines).toEqual([]);
+    const tool = (sessionId: string, name: string) => amoToolsFor(host,{ sessionId }).find(t => t.name === name)!;
+    const read = await tool(y.id,"topic_memory_search").run({ q:"棋盘",topicId:a });
+    expect(JSON.stringify(read)).not.toContain("棋盘八行");
+    expect(JSON.stringify(await tool(x.id,"topic_memory_get").run({}))).toContain("棋盘八行");
+    await tool(y.id,"topic_memory_save").run({text:"优先核对协议"});
+    expect(roleCard(host,y.id)).not.toContain("优先核对协议");
+    const id = host.topicMemory.view(b).entries[0]!.id;
+    await expect(host.topicMemory.change(a,{action:"confirm",id})).rejects.toThrow();
+    await host.topicMemory.change(b,{action:"confirm",id});
+    expect(roleCard(host,y.id)).toContain("优先核对协议");
+    store.updateTopic(b,{archivedAt:new Date().toISOString()});
+    await expect(host.topicMemory.change(b,{action:"add",text:"新消息",kind:"lesson"})).rejects.toThrow();
+    expect(roleCard(host,y.id)).not.toContain("优先核对协议");
+  });
+
+  it("归档期间不写回，任务移动或删除不会把批次带入别的专题", async () => {
+    const t = task("测试");
+    const s = session(t);
+    say(s.id,"必须保留旧版");
+    await model();
+    vi.spyOn(runtime,"replyOnly").mockImplementationOnce(async () => {
+      store.updateTopic(a,{archivedAt:new Date().toISOString()});
+      return JSON.stringify([{ index:0, kind:"decision", text:"保留旧版", evidence:"保留旧版" }]);
+    });
+    await run();
+    expect(host.topicMemory.view(a)).toMatchObject({entries:[],pending:1});
+    store.updateTopic(a,{archivedAt:null});
+    await host.topicMemory.change(a,{action:"settings",profileId:null});
+    await run();
+    expect(host.topicMemory.view(a).pending).toBe(0);
+    expect(host.topicMemory.view(a).entries).toHaveLength(1);
+  });
+
+  it("长消息从上一次的分段继续，人工删除后原位更新和补记都不能恢复", async () => {
+    const s = session(task("长对话"));
+    const msg = say(s.id,"甲".repeat(6500) + "。以后使用短标题。");
+    await run();
+    expect(host.topicMemory.view(a).pending).toBe(1);
+    await host.topicMemory.tick();
+    const { entries, pending } = host.topicMemory.view(a);
+    expect(pending).toBe(0);
+    expect(entries[0]?.text).toBe("以后使用短标题。");
+    await host.topicMemory.change(a,{action:"delete",id:entries[0]!.id});
+    store.replaceItem({ ...msg, type:"user",text:"以后采用短标题。" });
+    await host.topicMemory.change(a,{action:"backfill",days:1});
+    await run();
+    expect(host.topicMemory.view(a)).toMatchObject({ entries:[], pending:0 });
+  });
+
+  it("多个专题轮转，同一专题不能并发整理，模型输入不混入其他专题", async () => {
+    const ids = [a,b,store.createTopic({title:"丙"}).id];
+    for (const id of ids) {
+      const own = session(task("测试",id));
+      say(own.id,"决定采用 " + id);
+      await model(id);
+    }
+    let active = 0, peak = 0;
+    const spy = vi.spyOn(runtime,"replyOnly").mockImplementation(async input => {
+      peak = Math.max(peak,++active);
+      await new Promise(resolve => setTimeout(resolve,20));
+      active--;
+      return "[]";
+    });
+    await Promise.all([host.topicMemory.tick(),host.topicMemory.tick()]);
+    expect(peak).toBe(2);
+    expect(spy).toHaveBeenCalledTimes(3);
+    for (const [input] of spy.mock.calls) expect(ids.filter(id => input.text.includes(id))).toHaveLength(1);
+    expect(ids.every(id => !host.topicMemory.view(id).pending)).toBe(true);
+  });
+
+  it("问题答复和正式交付立即记录，重开后保留历史，删除专题清理记录", () => {
+    const t = task("玩法");
+    const s = session(t);
+    const d = { ...stamp(s.id), taskId:t.id,question:"保留存档吗？",options:[],state:"open" as const, answer:null, answeredAt:null };
+    store.putDecision(d);
+    expect(host.topicMemory.view(a).entries[0]?.kind).toBe("question");
+    store.putDecision({...d,state:"answered",answer:"保留",answeredAt:new Date().toISOString()});
+    expect(host.topicMemory.view(a).entries[0]?.kind).toBe("decision");
+    store.updateTask(t.id,{column:"review"});
+    const result = { ...stamp(s.id),taskId:t.id,managerTaskId:null,summary:"棋盘迁移",verification:"单测通过",updatedAt:new Date().toISOString() };
+    recordResult(store.db,{...result,state:"submitted"});
+    expect(host.topicMemory.view(a).entries.some(n => n.text.includes("待验收"))).toBe(true);
+    recordResult(store.db,{...result,state:"accepted"});
+    expect(host.topicMemory.view(a).entries.some(n => n.text.includes("已验收"))).toBe(true);
+    store.updateTask(t.id,{column:"doing"});
+    expect(host.topicMemory.view(a).entries.some(n => n.text.includes("已验收"))).toBe(false);
+    expect(host.topicMemory.view(a,{history:true}).entries.some(n => n.text.includes("已验收"))).toBe(true);
+    store.updateTask(t.id,{topicId:b});
+    recordResult(store.db,{...result,state:"returned"});
+    expect(host.topicMemory.view(b,{history:true}).entries).toEqual([]);
+    store.purge({taskIds:[t.id],topicIds:[a],sessionIds:[s.id],workspaceIds:[]});
+    expect(store.db.prepare("SELECT count(*) AS n FROM tm_notes").get()?.n).toBe(0);
+  });
+});
