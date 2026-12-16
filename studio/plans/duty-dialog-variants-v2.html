@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AMO Studio 值守界面 · 第二批 5 版方案（V6–V10）</title>
+<style>
+  :root {
+    --font-sans: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+    --radius-xl: 16px;
+    --radius-lg: 12px;
+    --radius-md: 9px;
+    --radius-sm: 6px;
+    --ease: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  [data-theme="dark"] {
+    --page-bg: #07090d;
+    --surface: #0e1117;
+    --surface-2: #141821;
+    --surface-3: #1b212e;
+    --surface-hover: rgba(255, 255, 255, 0.045);
+    --border: rgba(255, 255, 255, 0.075);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text: #f1f5f9;
+    --text-dim: #94a3b8;
+    --text-faint: #64748b;
+    --primary: #638eff;
+    --primary-soft: rgba(99, 142, 255, 0.14);
+    --primary-border: rgba(99, 142, 255, 0.36);
+    --ok: #22c55e;
+    --ok-soft: rgba(34, 197, 94, 0.13);
+    --ok-border: rgba(34, 197, 94, 0.32);
+    --warn: #f59e0b;
+    --warn-soft: rgba(245, 158, 11, 0.13);
+    --bad: #f87171;
+    --bad-soft: rgba(248, 113, 113, 0.13);
+    --bad-border: rgba(248, 113, 113, 0.34);
+    --tag-bg: rgba(255, 255, 255, 0.06);
+    --shadow: 0 28px 70px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --ring-bg: #0e1117;
+  }
+
+  [data-theme="light"] {
+    --page-bg: #eef2f7;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --surface-3: #f1f5f9;
+    --surface-hover: rgba(15, 23, 42, 0.04);
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-dim: #475569;
+    --text-faint: #64748b;
+    --primary: #2563eb;
+    --primary-soft: rgba(37, 99, 235, 0.10);
+    --primary-border: rgba(37, 99, 235, 0.30);
+    --ok: #15803d;
+    --ok-soft: rgba(21, 128, 61, 0.10);
+    --ok-border: rgba(21, 128, 61, 0.28);
+    --warn: #b45309;
+    --warn-soft: rgba(180, 83, 9, 0.10);
+    --bad: #dc2626;
+    --bad-soft: rgba(220, 38, 38, 0.09);
+    --bad-border: rgba(220, 38, 38, 0.28);
+    --tag-bg: #eef2f7;
+    --shadow: 0 22px 54px rgba(15, 23, 42, 0.10), 0 0 0 1px rgba(15, 23, 42, 0.06);
+    --ring-bg: #ffffff;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--page-bg); color: var(--text);
+    font-family: var(--font-sans); font-size: 13px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font-family: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  }
+
+  /* Prototype bar */
+  .proto-bar {
+    position: sticky; top: 0; z-index: 40;
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+  .proto-brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; margin-right: 4px; }
+  .proto-tabs { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+  .proto-tab {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-dim);
+    font-size: 12.5px; font-weight: 550;
+    transition: background var(--ease), border-color var(--ease), color var(--ease);
+  }
+  .proto-tab:hover { background: var(--surface-3); color: var(--text); }
+  .proto-tab[aria-selected="true"] { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); }
+  .proto-tab .badge { font-family: var(--font-mono); font-size: 11px; opacity: 0.85; }
+  .theme-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 11px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-dim);
+    font-size: 12px; font-weight: 550;
+  }
+  .theme-btn:hover { background: var(--surface-3); color: var(--text); }
+
+  .stage { max-width: 1120px; margin: 22px auto 48px; padding: 0 20px; }
+  .variant-intro {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+    margin-bottom: 16px; padding: 12px 16px;
+    border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border);
+  }
+  .variant-intro h1 { margin: 0 0 3px; font-size: 15px; font-weight: 650; }
+  .variant-intro p { margin: 0; color: var(--text-dim); font-size: 12.5px; }
+  .variant-pills { display: flex; gap: 6px; flex-shrink: 0; flex-wrap: wrap; }
+  .pill { padding: 3px 9px; border-radius: 999px; background: var(--tag-bg); color: var(--text-dim); font-size: 11.5px; font-weight: 500; }
+
+  /* Shared Modal Shell */
+  .duty-modal {
+    margin: 0 auto; width: 100%; max-width: 820px;
+    background: var(--surface); border-radius: var(--radius-xl);
+    box-shadow: var(--shadow); border: 1px solid var(--border);
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+  .duty-modal.wide { max-width: 960px; }
+  .modal-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 13px 18px; border-bottom: 1px solid var(--border);
+  }
+  .modal-title { font-size: 14.5px; font-weight: 650; display: inline-flex; align-items: center; gap: 8px; }
+  .spacer { flex: 1; }
+  .link-btn {
+    border: 0; background: transparent; color: var(--text-dim);
+    font-size: 12px; padding: 4px 8px; border-radius: 6px;
+    transition: background var(--ease), color var(--ease);
+  }
+  .link-btn:hover { background: var(--surface-3); color: var(--text); }
+
+  /* Shared Atoms */
+  .svg-icon { width: 15px; height: 15px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .svg-icon.sm { width: 13px; height: 13px; }
+  .svg-icon.xs { width: 11px; height: 11px; }
+  .spin { animation: spin 0.85s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .mono { font-family: var(--font-mono); }
+  .dim { color: var(--text-dim); }
+  .faint { color: var(--text-faint); }
+
+  .tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 1px 7px; border-radius: 5px;
+    background: var(--tag-bg); color: var(--text-dim);
+    font-size: 11px; font-weight: 500; white-space: nowrap;
+  }
+  .tag.accent { background: var(--primary-soft); color: var(--primary); }
+  .tag.ok { background: var(--ok-soft); color: var(--ok); }
+  .tag.bad { background: var(--bad-soft); color: var(--bad); }
+  .tag.warn { background: var(--warn-soft); color: var(--warn); }
+
+  .dot {
+    width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; display: inline-block;
+    background: var(--text-faint);
+  }
+  .dot.ok { background: var(--ok); }
+  .dot.bad { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+  .dot.running { background: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+
+  .switch { display: inline-flex; align-items: center; flex-shrink: 0; }
+  .switch input {
+    appearance: none; width: 28px; height: 16px; border-radius: 999px;
+    background: var(--surface-3); border: 1px solid var(--border-strong);
+    position: relative; cursor: pointer; margin: 0;
+    transition: background var(--ease), border-color var(--ease);
+  }
+  .switch input::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 10px; height: 10px; border-radius: 50%; background: var(--text-dim);
+    transition: transform var(--ease), background var(--ease);
+  }
+  .switch input:checked { background: var(--primary); border-color: var(--primary); }
+  .switch input:checked::after { transform: translateX(12px); background: #fff; }
+
+  .btn-run {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 10px; border-radius: 7px;
+    border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text);
+    font-size: 12px; font-weight: 500; flex-shrink: 0;
+    transition: background var(--ease), border-color var(--ease), color var(--ease);
+  }
+  .btn-run:hover:not(:disabled) { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); }
+  .btn-run:disabled { opacity: 0.55; cursor: default; }
+  .btn-run.icon-only { padding: 5px; width: 26px; height: 26px; justify-content: center; }
+
+  .avatar {
+    position: relative; width: 28px; height: 28px; border-radius: 8px;
+    overflow: hidden; flex-shrink: 0; background: var(--surface-3);
+    border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center;
+  }
+  .avatar.xs { width: 20px; height: 20px; border-radius: 5px; }
+  .avatar.sm { width: 24px; height: 24px; border-radius: 7px; }
+  .avatar.lg { width: 36px; height: 36px; border-radius: 10px; }
+  .avatar.xl { width: 42px; height: 42px; border-radius: 12px; }
+  .avatar.round { border-radius: 50%; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  .kind-icon {
+    width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--surface-3); color: var(--text-dim); border: 1px solid var(--border);
+  }
+  .kind-icon.sm { width: 24px; height: 24px; border-radius: 7px; }
+  .kind-icon.session { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-border); }
+  .kind-icon.command { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+
+  /* =========================================================
+     V6: Avatar Dock + Borderless Hairline Stream (Raycast Style)
+     ========================================================= */
+  .v6-dock {
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+    display: flex; align-items: center; gap: 8px;
+    overflow-x: auto;
+  }
+  .v6-dock-sep { width: 1px; height: 28px; background: var(--border); margin: 0 2px; flex-shrink: 0; }
+  .v6-dock-item {
+    border: 1px solid transparent; background: transparent;
+    padding: 5px 8px; border-radius: 10px;
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    min-width: 58px; max-width: 76px; flex-shrink: 0;
+    transition: background var(--ease), border-color var(--ease);
+  }
+  .v6-dock-item:hover { background: var(--surface-hover); }
+  .v6-dock-item[aria-pressed="true"] {
+    background: var(--primary-soft);
+    border-color: var(--primary-border);
+  }
+  .v6-dock-ring {
+    position: relative; padding: 2px; border-radius: 50%;
+    border: 1.5px solid transparent;
+  }
+  .v6-dock-item[aria-pressed="true"] .v6-dock-ring { border-color: var(--primary); }
+  .v6-dock-status {
+    position: absolute; right: 0; bottom: 0;
+    width: 9px; height: 9px; border-radius: 50%;
+    border: 2px solid var(--surface-2); background: var(--text-faint);
+  }
+  .v6-dock-status.ok { background: var(--ok); }
+  .v6-dock-status.bad { background: var(--bad); }
+  .v6-dock-label {
+    font-size: 11px; color: var(--text-dim); width: 100%;
+    text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .v6-dock-item[aria-pressed="true"] .v6-dock-label { color: var(--primary); font-weight: 600; }
+
+  .v6-stream { max-height: 540px; overflow-y: auto; }
+  .v6-sec-title {
+    padding: 10px 18px 5px;
+    font-size: 11px; font-weight: 650; color: var(--text-faint);
+    letter-spacing: 0.04em; text-transform: uppercase;
+    background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .v6-row {
+    padding: 10px 18px;
+    display: flex; align-items: center; gap: 11px;
+    border-bottom: 1px solid var(--border);
+    transition: background var(--ease);
+  }
+  .v6-row:hover { background: var(--surface-hover); }
+  .v6-row.disabled { opacity: 0.55; }
+  .v6-row-main { flex: 1; min-width: 0; }
+  .v6-row-top { display: flex; align-items: center; gap: 7px; }
+  .v6-row-top b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .v6-row-sub { font-size: 12px; color: var(--text-dim); display: flex; align-items: center; gap: 8px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* =========================================================
+     V7: Asymmetric Two-Column (Left: Tasks, Right: Bot Roster)
+     ========================================================= */
+  .v7-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.32fr) minmax(290px, 0.95fr);
+    min-height: 560px; max-height: 640px;
+  }
+  @media (max-width: 760px) { .v7-grid { grid-template-columns: 1fr; max-height: none; } }
+  .v7-col {
+    padding: 14px 16px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .v7-col > * { flex-shrink: 0; }
+  .v7-col.right {
+    border-left: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .v7-col-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-bottom: 8px; border-bottom: 1px solid var(--border);
+  }
+  .v7-col-title { font-size: 12.5px; font-weight: 650; display: inline-flex; align-items: center; gap: 6px; }
+  .v7-task {
+    padding: 11px 12px; border-radius: var(--radius-md);
+    border: 1px solid var(--border); background: var(--surface-2);
+    display: flex; flex-direction: column; gap: 6px;
+    transition: border-color var(--ease);
+  }
+  .v7-task:hover { border-color: var(--border-strong); }
+  .v7-task.bad { border-color: var(--bad-border); background: color-mix(in srgb, var(--bad-soft) 35%, var(--surface-2)); }
+  .v7-task.child { margin-left: 18px; }
+  .v7-bot-row {
+    padding: 9px 10px; border-radius: var(--radius-md);
+    background: var(--surface); border: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+    transition: border-color var(--ease);
+  }
+  .v7-bot-row:hover { border-color: var(--border-strong); }
+  .v7-bot-row.ok-highlight { border-color: var(--ok-border); }
+
+  /* =========================================================
+     V8: Bento Control Center (Tile Grid)
+     ========================================================= */
+  .v8-body {
+    padding: 16px 18px 18px;
+    display: flex; flex-direction: column; gap: 14px;
+    max-height: 650px; overflow-y: auto;
+  }
+  .v8-body > * { flex-shrink: 0; }
+  .v8-top-bento {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  }
+  @media (max-width: 720px) { .v8-top-bento { grid-template-columns: 1fr; } }
+  .v8-tile {
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    background: var(--surface-2); padding: 13px 14px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .v8-tile-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 650; }
+  .v8-mini-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);
+  }
+  .v8-mini-item.bad { border-color: var(--bad-border); }
+  .v8-bot-bento {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+  }
+  @media (max-width: 820px) { .v8-bot-bento { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .v8-bot-tile {
+    position: relative;
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    background: var(--surface); padding: 12px;
+    display: flex; flex-direction: column; gap: 8px;
+    transition: border-color var(--ease), background var(--ease);
+  }
+  .v8-bot-tile:hover { border-color: var(--primary-border); }
+  .v8-bot-tile.ok { border-color: var(--ok-border); }
+  .v8-bot-tile-top { display: flex; align-items: flex-start; justify-content: space-between; }
+  .v8-bot-tile-name { font-weight: 650; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .v8-bot-tile-sub { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .v8-bot-tile-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: auto; padding-top: 4px; border-top: 1px solid var(--border); }
+
+  /* =========================================================
+     V9: Triage-First Feed (Attention -> Active -> Quiet Wall)
+     ========================================================= */
+  .v9-body {
+    padding: 14px 18px 18px;
+    display: flex; flex-direction: column; gap: 14px;
+    max-height: 650px; overflow-y: auto;
+  }
+  .v9-body > * { flex-shrink: 0; }
+  .v9-sec-head {
+    display: flex; align-items: center; gap: 7px;
+    font-size: 12px; font-weight: 650; margin-bottom: 6px;
+  }
+  .v9-sec-head.bad { color: var(--bad); }
+  .v9-sec-head.ok { color: var(--ok); }
+  .v9-alert-card {
+    border: 1px solid var(--bad-border);
+    background: color-mix(in srgb, var(--bad-soft) 50%, var(--surface-2));
+    border-radius: var(--radius-md); padding: 11px 14px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .v9-active-list {
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .v9-active-card {
+    border: 1px solid var(--border); background: var(--surface-2);
+    border-radius: var(--radius-md); padding: 10px 13px;
+    display: flex; align-items: center; gap: 11px;
+  }
+  .v9-quiet-box {
+    border: 1px solid var(--border); background: var(--surface-2);
+    border-radius: var(--radius-lg); padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .v9-quiet-avatars {
+    display: flex; flex-wrap: wrap; gap: 8px;
+  }
+  .v9-quiet-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 5px 10px 5px 6px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--border);
+    font-size: 12px; color: var(--text-dim);
+    transition: border-color var(--ease), color var(--ease);
+  }
+  .v9-quiet-chip:hover { border-color: var(--primary-border); color: var(--text); }
+  .v9-quiet-chip[aria-expanded="true"] { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+  .v9-inspect-bar {
+    border-top: 1px solid var(--border); padding-top: 10px;
+    display: flex; align-items: center; gap: 10px;
+  }
+
+  /* =========================================================
+     V10: Linear-Style Ultra-Clean 1px Agenda + Inline Expand
+     ========================================================= */
+  .v10-body { max-height: 620px; overflow-y: auto; }
+  .v10-group-head {
+    padding: 9px 18px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; font-weight: 650; color: var(--text-dim);
+  }
+  .v10-row-wrap { border-bottom: 1px solid var(--border); }
+  .v10-row {
+    padding: 0 18px; min-height: 44px;
+    display: flex; align-items: center; gap: 10px;
+    cursor: pointer;
+    transition: background var(--ease);
+  }
+  .v10-row:hover { background: var(--surface-hover); }
+  .v10-row.disabled { opacity: 0.55; }
+  .v10-title { font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .v10-summary {
+    flex: 1; min-width: 0; font-size: 12px; color: var(--text-faint);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-align: right;
+  }
+  .v10-hover-run { opacity: 0.25; transition: opacity var(--ease); }
+  .v10-row:hover .v10-hover-run, .v10-row-wrap[data-open="true"] .v10-hover-run { opacity: 1; }
+  .v10-expand {
+    padding: 0 18px 12px 54px;
+    background: color-mix(in srgb, var(--surface-2) 60%, var(--surface));
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    font-size: 12px; color: var(--text-dim);
+  }
+</style>
+</head>
+<body>
+
+<header class="proto-bar">
+  <div class="proto-brand">
+    <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+    AMO 值守界面 · 第二批 5 版（V6–V10）
+  </div>
+  <nav class="proto-tabs" role="tablist">
+    <button class="proto-tab" role="tab" data-variant="v6" aria-selected="true"><span class="badge">V6</span>头像 Dock 极简流</button>
+    <button class="proto-tab" role="tab" data-variant="v7" aria-selected="false"><span class="badge">V7</span>左任务 · 右机器人墙</button>
+    <button class="proto-tab" role="tab" data-variant="v8" aria-selected="false"><span class="badge">V8</span>Bento 磁贴控制中心</button>
+    <button class="proto-tab" role="tab" data-variant="v9" aria-selected="false"><span class="badge">V9</span>异常与产出优先流</button>
+    <button class="proto-tab" role="tab" data-variant="v10" aria-selected="false"><span class="badge">V10</span>Linear 极简行内展开</button>
+  </nav>
+  <button type="button" class="theme-btn" id="themeToggle">
+    <svg class="svg-icon sm" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    <span id="themeLabel">切浅色</span>
+  </button>
+</header>
+
+<main class="stage">
+  <section class="variant-intro" id="variantIntro"></section>
+  <div id="mount"></div>
+</main>
+
+<script>
+const MASCOT_BASE = "../packages/ui/src/bots/mascots/";
+
+const BOTS = {
+  ceo: { id: "ceo", name: "魅魔工程Ceo", avatar: "G1.svg", role: "工程总主控" },
+  figma: { id: "figma", name: "同步Figma界面", avatar: "E1.svg", role: "设计稿同步" },
+  codex: { id: "codex", name: "公司Codex", avatar: "A1.svg", role: "代码审查" },
+  claude: { id: "claude", name: "公司Claude", avatar: "B1.svg", role: "方案架构" },
+  whale: { id: "whale", name: "小鲸鱼", avatar: "D1.svg", role: "巡检助手" },
+  git: { id: "git", name: "Git小管理", avatar: "F1.svg", role: "仓库维护" },
+  gorilla: { id: "gorilla", name: "猩球专用验收 1210-R1", avatar: "H1.svg", role: "工单验收" },
+  beauty: { id: "beauty", name: "AmoStudio美化大师", avatar: "I1.svg", role: "UI 打磨" },
+};
+
+const STATE = {
+  variant: "v6",
+  v6Filter: "all", // all | nonbot | botId
+  v9SelectedQuiet: "d-mem-codex",
+  v10Expanded: new Set(["d-session-1"]),
+  runningIds: new Set(),
+  items: [
+    { id: "d-cmd-2", title: "依赖安全漏洞扫描", kind: "command", enabled: false, schedule: "每天 09:00", desc: "命令：npm audit --audit-level=high", status: "bad", lastTime: "昨天 09:00", summary: "退出码 1 · 发现 2 个高危告警", nextTime: "" },
+    { id: "d-session-1", title: "每日 PR 与构建巡检", kind: "session", enabled: true, schedule: "每 2 小时", desc: "先跑脚本检查失败流水线，有异常才拉起 GPT 会话", status: "ok", lastTime: "18:00", summary: "无新增失败构建", nextTime: "20:00", byAgent: true },
+    { id: "d-cmd-1", title: "清理过期 Worktree 缓存", kind: "command", enabled: true, schedule: "每天 04:30", desc: "命令：node scripts/prune-worktrees.mjs --days 7", status: "ok", lastTime: "04:30", summary: "已释放 420 MB", nextTime: "12-17 04:30" },
+    { id: "d-builtin-1", title: "夜间维护与发布检查", kind: "builtin", builtin: true, enabled: true, schedule: "每天 02:00", desc: "Studio 内置维护任务 · 检查待发布提交", status: "skipped", lastTime: "02:00", summary: "今天没有待发布的改动", nextTime: "12-17 02:00" },
+    { id: "d-builtin-2", title: "自动打包便携版", kind: "builtin", builtin: true, parentId: "d-builtin-1", parentTitle: "夜间维护与发布检查", enabled: true, schedule: "每天 02:30", desc: "挂在「夜间维护与发布检查」下", status: "skipped", lastTime: "02:30", summary: "父项无新版本，跳过打包", nextTime: "12-17 02:30" },
+    { id: "d-bot-custom-1", title: "巡视未回复工单与待决事项", kind: "bot", botId: "ceo", job: "custom", enabled: true, schedule: "每 30 分钟", desc: "给 魅魔工程Ceo 发巡视消息，发现卡点生成建议", status: "ok", lastTime: "19:00", summary: "已检查 3 个活跃专题，一切正常", nextTime: "19:30" },
+    { id: "d-bot-custom-2", title: "检查 Figma 组件库变更", kind: "bot", botId: "figma", job: "custom", enabled: true, schedule: "每天 10:00", desc: "给 同步Figma界面 发消息核对最新设计令牌", status: "ok", lastTime: "10:00", summary: "对比 4 个页面，无未同步改动", nextTime: "12-17 10:00" },
+    { id: "d-mem-ceo", title: "魅魔工程Ceo · 整理记忆", kind: "bot", botId: "ceo", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", desc: "整理 Bot 记忆", status: "ok", lastTime: "03:00", summary: "已写入 5 条长期记忆。", nextTime: "12-17 03:00" },
+    { id: "d-mem-codex", title: "公司Codex · 整理记忆", kind: "bot", botId: "codex", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", desc: "整理 Bot 记忆", status: "skipped", lastTime: "03:00", summary: "没有新的直接聊天消息可整理。", nextTime: "12-17 03:00" },
+    { id: "d-mem-claude", title: "公司Claude · 整理记忆", kind: "bot", botId: "claude", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", desc: "整理 Bot 记忆", status: "skipped", lastTime: "03:00", summary: "没有新的直接聊天消息可整理。", nextTime: "12-17 03:00" },
+    { id: "d-mem-whale", title: "小鲸鱼 · 整理记忆", kind: "bot", botId: "whale", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", desc: "整理 Bot 记忆", status: "skipped", lastTime: "03:00", summary: "没有新的直接聊天消息可整理。", nextTime: "12-17 03:00" },
+    { id: "d-mem-figma", title: "同步Figma界面 · 整理记忆", kind: "bot", botId: "figma", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", desc: "整理 Bot 记忆", status: "skipped", lastTime: "03:00", summary: "没有新的直接聊天消息可整理。", nextTime: "12-17 03:00" },
+    { id: "d-mem-git", title: "Git小管理 · 整理记忆", kind: "bot", botId: "git", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", desc: "整理 Bot 记忆", status: "skipped", lastTime: "03:00", summary: "暂无新的长期偏好或约定。", nextTime: "12-17 03:00" },
+    { id: "d-mem-gorilla", title: "猩球专用验收 1210-R1 · 整理记忆", kind: "bot", botId: "gorilla", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", desc: "整理 Bot 记忆", status: "skipped", lastTime: "03:00", summary: "没有新的直接聊天消息可整理。", nextTime: "12-17 03:00" },
+    { id: "d-mem-beauty", title: "AmoStudio美化大师 · 整理记忆", kind: "bot", botId: "beauty", job: "memory", builtin: true, enabled: true, schedule: "每天 03:00", desc: "整理 Bot 记忆", status: "skipped", lastTime: "03:00", summary: "没有新的直接聊天消息可整理。", nextTime: "12-17 03:00" },
+  ],
+};
+
+const INTROS = {
+  v6: {
+    title: "V6 · 顶部机器人头像 Dock + 无边框极简流（Raycast 风格）",
+    desc: "去掉厚重卡片嵌套！顶部一排可点击的圆形机器人头像 Dock（带状态微光点），点谁就立刻过滤看谁；下方采用极简 1px 分割线流，清晰分出「常规值守」与「夜间记忆」，通透无压迫感。",
+    pills: ["头像 Dock 过滤", "零卡片噪音", "极简通透"],
+  },
+  v7: {
+    title: "V7 · 非对称双栏：左「任务与巡检」，右「机器人记忆墙」",
+    desc: "彻底告别上下滚屏！左栏专注显示真正需要盯着的会话、命令、系统自带与 Bot 巡检；右栏独立做成「机器人夜间值守墙」，大头像排开一目了然，不用折叠也不用切换 Tab。",
+    pills: ["左右分工", "一屏全览", "零折叠切换"],
+  },
+  v8: {
+    title: "V8 · Bento 控制中心磁贴（头像存在感最强）",
+    desc: "像 macOS 控制中心：上方两块磁贴并排呈现「系统/会话/命令」与「高频巡检」，下方是 4 列机器人大头像磁贴矩阵，每个机器人独立一张小卡片，开关和运行就在手边。",
+    pills: ["Bento 磁贴", "4 列头像矩阵", "视觉辨识度高"],
+  },
+  v9: {
+    title: "V9 · 状态优先流（异常置顶 → 有产出 → 静默头像墙）",
+    desc: "按运维直觉自动降噪：失败的放最顶红框提醒；最近有真实产出/写入记忆的展开展示；其余 9 个「上次跳过 · 无事发生」的自动压缩成底部一排机器人头像胶囊，点任意头像即可检视或单跑。",
+    pills: ["按状态降噪", "异常一眼可见", "静默压缩"],
+  },
+  v10: {
+    title: "V10 · Linear 极简 1px 行表 + 点击行内展开",
+    desc: "极致克制的极客风格：44px 紧凑单行，左侧状态灯 + 24px 机器人头像 + 名称，右侧对齐上次摘要与等宽周期，悬停浮现运行按钮；点击任意行才在行内展开详情，一屏装下全部 15 项。",
+    pills: ["Linear 极简", "44px 紧凑行", "行内展开"],
+  },
+};
+
+const ICONS = {
+  play: `<svg class="svg-icon xs" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
+  spin: `<svg class="svg-icon xs spin" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`,
+  terminal: `<svg class="svg-icon sm" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`,
+  chat: `<svg class="svg-icon sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
+  cpu: `<svg class="svg-icon sm" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>`,
+  grid: `<svg class="svg-icon sm" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>`,
+  alert: `<svg class="svg-icon sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+  spark: `<svg class="svg-icon sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`,
+  moon: `<svg class="svg-icon sm" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+  chev: `<svg class="svg-icon xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>`,
+};
+
+function botImg(botId, cls = "") {
+  const b = BOTS[botId];
+  return `<span class="avatar ${cls}" title="${b.name}"><img src="${MASCOT_BASE}${b.avatar}" alt="${b.name}" /></span>`;
+}
+function itemAvatar(item, cls = "") {
+  if (item.kind === "bot") return botImg(item.botId, cls);
+  const icon = item.kind === "session" ? ICONS.chat : item.kind === "command" ? ICONS.terminal : ICONS.cpu;
+  return `<span class="kind-icon ${item.kind} ${cls}">${icon}</span>`;
+}
+function statusDot(item) {
+  const cls = STATE.runningIds.has(item.id) ? "running" : item.status === "ok" ? "ok" : item.status === "bad" ? "bad" : "";
+  return `<span class="dot ${cls}"></span>`;
+}
+function runBtn(item, mode = "full") {
+  const r = STATE.runningIds.has(item.id);
+  if (mode === "icon") {
+    return `<button type="button" class="btn-run icon-only" data-run="${item.id}" title="立即运行" ${r ? "disabled" : ""}>${r ? ICONS.spin : ICONS.play}</button>`;
+  }
+  const text = mode === "short" ? (r ? "运行中" : "运行") : (r ? "运行中…" : "立即运行");
+  return `<button type="button" class="btn-run" data-run="${item.id}" ${r ? "disabled" : ""}>${r ? ICONS.spin : ICONS.play}${text}</button>`;
+}
+function headHtml() {
+  const on = STATE.items.filter((x) => x.enabled).length;
+  return `
+    <div class="modal-head">
+      <span class="modal-title">值守 <span class="tag mono">${on}/${STATE.items.length}</span></span>
+      <span class="spacer"></span>
+      <button type="button" class="link-btn">新建、编辑在设置里</button>
+      <button type="button" class="link-btn">关闭</button>
+    </div>
+  `;
+}
+
+/* =========================================================
+   V6: Avatar Dock + Borderless Hairline Stream
+   ========================================================= */
+function renderV6() {
+  const botIds = Object.keys(BOTS);
+  const dock = `
+    <div class="v6-dock">
+      <button type="button" class="v6-dock-item" data-v6-filter="all" aria-pressed="${STATE.v6Filter === "all"}">
+        <span class="v6-dock-ring"><span class="kind-icon" style="border-radius:50%;width:32px;height:32px">${ICONS.grid}</span></span>
+        <span class="v6-dock-label">全部 (${STATE.items.length})</span>
+      </button>
+      <button type="button" class="v6-dock-item" data-v6-filter="nonbot" aria-pressed="${STATE.v6Filter === "nonbot"}">
+        <span class="v6-dock-ring"><span class="kind-icon command" style="border-radius:50%;width:32px;height:32px">${ICONS.terminal}</span><span class="v6-dock-status bad"></span></span>
+        <span class="v6-dock-label">会话与命令</span>
+      </button>
+      <span class="v6-dock-sep"></span>
+      ${botIds.map((id) => {
+        const b = BOTS[id];
+        const mine = STATE.items.filter((x) => x.botId === id);
+        const hasOk = mine.some((x) => x.status === "ok");
+        return `
+          <button type="button" class="v6-dock-item" data-v6-filter="${id}" aria-pressed="${STATE.v6Filter === id}">
+            <span class="v6-dock-ring">
+              ${botImg(id, "round")}
+              <span class="v6-dock-status ${hasOk ? "ok" : ""}"></span>
+            </span>
+            <span class="v6-dock-label">${b.name}</span>
+          </button>
+        `;
+      }).join("")}
+    </div>
+  `;
+
+  const visible = STATE.items.filter((i) => {
+    if (STATE.v6Filter === "all") return true;
+    if (STATE.v6Filter === "nonbot") return i.kind !== "bot";
+    return i.botId === STATE.v6Filter;
+  });
+
+  const primary = visible.filter((i) => i.job !== "memory");
+  const memory = visible.filter((i) => i.job === "memory");
+
+  const renderRow = (item) => `
+    <div class="v6-row ${!item.enabled ? "disabled" : ""}">
+      <label class="switch"><input type="checkbox" data-toggle="${item.id}" ${item.enabled ? "checked" : ""} /></label>
+      ${itemAvatar(item, "round")}
+      <div class="v6-row-main">
+        <div class="v6-row-top">
+          <b>${item.title}</b>
+          ${item.byAgent ? `<span class="tag accent">AI 建的</span>` : ""}
+          ${item.builtin ? `<span class="tag">自带</span>` : ""}
+          <span class="mono faint" style="font-size:11.5px">${item.schedule}</span>
+        </div>
+        <div class="v6-row-sub">
+          ${statusDot(item)}
+          <span>${item.lastTime} · ${item.summary}</span>
+          ${item.enabled && item.nextTime ? `<span class="mono faint">下次 ${item.nextTime}</span>` : ""}
+        </div>
+      </div>
+      ${runBtn(item, "short")}
+    </div>
+  `;
+
+  return `
+    <div class="duty-modal wide">
+      ${headHtml()}
+      ${dock}
+      <div class="v6-stream">
+        ${primary.length ? `<div class="v6-sec-title"><span>常规与巡检值守</span><span class="mono">${primary.length}</span></div>${primary.map(renderRow).join("")}` : ""}
+        ${memory.length ? `<div class="v6-sec-title"><span>机器人夜间记忆整理（每天 03:00）</span><span class="mono">${memory.length}</span></div>${memory.map(renderRow).join("")}` : ""}
+      </div>
+    </div>
+  `;
+}
+
+/* =========================================================
+   V7: Asymmetric Two-Column (Left: Tasks, Right: Bot Wall)
+   ========================================================= */
+function renderV7() {
+  const leftItems = STATE.items.filter((i) => i.job !== "memory");
+  const rightItems = STATE.items.filter((i) => i.job === "memory");
+  return `
+    <div class="duty-modal wide">
+      ${headHtml()}
+      <div class="v7-grid">
+        <div class="v7-col">
+          <div class="v7-col-head">
+            <span class="v7-col-title">${ICONS.terminal} 会话、命令与机器人巡检</span>
+            <span class="tag mono">${leftItems.length} 项</span>
+          </div>
+          ${leftItems.map((item) => `
+            <div class="v7-task ${item.status === "bad" ? "bad" : ""} ${item.parentId ? "child" : ""}">
+              <div style="display:flex;align-items:center;gap:9px">
+                <label class="switch"><input type="checkbox" data-toggle="${item.id}" ${item.enabled ? "checked" : ""} /></label>
+                ${itemAvatar(item, "sm")}
+                <div style="min-width:0;flex:1">
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <b style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.title}</b>
+                    <span class="mono faint" style="font-size:11px">${item.schedule}</span>
+                  </div>
+                  <div class="dim" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.desc}</div>
+                </div>
+                ${runBtn(item, "icon")}
+              </div>
+              <div style="display:flex;align-items:center;gap:7px;padding-left:37px;font-size:11.5px" class="dim">
+                ${statusDot(item)}
+                <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.lastTime} · ${item.summary}</span>
+                ${item.enabled && item.nextTime ? `<span class="mono faint">下次 ${item.nextTime}</span>` : ""}
+              </div>
+            </div>
+          `).join("")}
+        </div>
+        <div class="v7-col right">
+          <div class="v7-col-head">
+            <span class="v7-col-title">${ICONS.moon} 机器人记忆整理</span>
+            <span class="mono faint" style="font-size:11.5px">每天 03:00 · ${rightItems.length} 个</span>
+          </div>
+          ${rightItems.map((item) => `
+            <div class="v7-bot-row ${item.status === "ok" ? "ok-highlight" : ""}">
+              ${botImg(item.botId, "lg round")}
+              <div style="min-width:0;flex:1">
+                <div style="display:flex;align-items:center;gap:6px">
+                  <b style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${BOTS[item.botId].name}</b>
+                  ${item.status === "ok" ? `<span class="tag ok">+5 条</span>` : ""}
+                </div>
+                <div class="dim" style="font-size:11.5px;display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                  ${statusDot(item)}<span style="overflow:hidden;text-overflow:ellipsis">${item.summary}</span>
+                </div>
+              </div>
+              <label class="switch"><input type="checkbox" data-toggle="${item.id}" ${item.enabled ? "checked" : ""} /></label>
+              ${runBtn(item, "icon")}
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* =========================================================
+   V8: Bento Control Center
+   ========================================================= */
+function renderV8() {
+  const work = STATE.items.filter((i) => i.kind === "session" || i.kind === "command");
+  const sys = STATE.items.filter((i) => i.kind === "builtin");
+  const botIds = Object.keys(BOTS);
+
+  return `
+    <div class="duty-modal wide">
+      ${headHtml()}
+      <div class="v8-body">
+        <div class="v8-top-bento">
+          <div class="v8-tile">
+            <div class="v8-tile-head"><span>定时会话与命令</span><span class="tag mono">${work.length}</span></div>
+            ${work.map((item) => `
+              <div class="v8-mini-item ${item.status === "bad" ? "bad" : ""}">
+                <label class="switch"><input type="checkbox" data-toggle="${item.id}" ${item.enabled ? "checked" : ""} /></label>
+                ${itemAvatar(item, "sm")}
+                <div style="min-width:0;flex:1">
+                  <div style="font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.title}</div>
+                  <div class="dim" style="font-size:11.5px;display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${statusDot(item)}<span>${item.summary}</span></div>
+                </div>
+                <span class="mono faint" style="font-size:11px">${item.schedule}</span>
+                ${runBtn(item, "icon")}
+              </div>
+            `).join("")}
+          </div>
+          <div class="v8-tile">
+            <div class="v8-tile-head"><span>Studio 系统自带</span><span class="tag mono">${sys.length}</span></div>
+            ${sys.map((item) => `
+              <div class="v8-mini-item">
+                <label class="switch"><input type="checkbox" data-toggle="${item.id}" ${item.enabled ? "checked" : ""} /></label>
+                ${itemAvatar(item, "sm")}
+                <div style="min-width:0;flex:1">
+                  <div style="font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.title}</div>
+                  <div class="dim" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.summary}</div>
+                </div>
+                <span class="mono faint" style="font-size:11px">${item.schedule}</span>
+                ${runBtn(item, "icon")}
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="v8-tile">
+          <div class="v8-tile-head">
+            <span>机器人值守矩阵（${botIds.length} 个机器人）</span>
+            <span class="dim" style="font-weight:400;font-size:11.5px">含巡检任务与 03:00 记忆整理</span>
+          </div>
+          <div class="v8-bot-bento">
+            ${botIds.map((id) => {
+              const b = BOTS[id];
+              const tasks = STATE.items.filter((x) => x.botId === id);
+              const main = tasks.find((x) => x.job !== "memory") || tasks[0];
+              const hasOk = tasks.some((x) => x.status === "ok");
+              const hasCustom = tasks.some((x) => x.job !== "memory");
+              return `
+                <div class="v8-bot-tile ${hasOk ? "ok" : ""}">
+                  <div class="v8-bot-tile-top">
+                    ${botImg(id, "xl")}
+                    <label class="switch"><input type="checkbox" data-toggle="${main.id}" ${main.enabled ? "checked" : ""} /></label>
+                  </div>
+                  <div>
+                    <div class="v8-bot-tile-name" title="${b.name}">${b.name}</div>
+                    <div class="v8-bot-tile-sub">${hasCustom ? `${tasks.length} 项（含巡检）` : "整理记忆 · 03:00"}</div>
+                  </div>
+                  <div class="v8-bot-tile-foot">
+                    <span style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px" class="dim">${statusDot(main)} ${hasOk ? "有更新" : "已跳过"}</span>
+                    ${runBtn(main, "icon")}
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* =========================================================
+   V9: Triage-First Feed (Attention -> Active -> Quiet Wall)
+   ========================================================= */
+function renderV9() {
+  const badItems = STATE.items.filter((i) => i.status === "bad");
+  const activeItems = STATE.items.filter((i) => i.status === "ok");
+  const quietItems = STATE.items.filter((i) => i.status === "skipped");
+  const selectedQuiet = quietItems.find((x) => x.id === STATE.v9SelectedQuiet) || quietItems[0];
+
+  return `
+    <div class="duty-modal wide">
+      ${headHtml()}
+      <div class="v9-body">
+        ${badItems.length ? `
+          <div>
+            <div class="v9-sec-head bad">${ICONS.alert} 需要处理（${badItems.length}）</div>
+            ${badItems.map((item) => `
+              <div class="v9-alert-card">
+                <label class="switch"><input type="checkbox" data-toggle="${item.id}" ${item.enabled ? "checked" : ""} /></label>
+                ${itemAvatar(item)}
+                <div style="flex:1;min-width:0">
+                  <div style="font-weight:650">${item.title} <span class="tag bad">上次失败</span> <span class="mono faint" style="font-size:11.5px">${item.schedule}</span></div>
+                  <div class="dim" style="font-size:12px">${item.lastTime} · ${item.summary}</div>
+                </div>
+                ${runBtn(item, "short")}
+              </div>
+            `).join("")}
+          </div>
+        ` : ""}
+
+        <div>
+          <div class="v9-sec-head ok">${ICONS.spark} 最近有产出 / 活跃巡检（${activeItems.length}）</div>
+          <div class="v9-active-list">
+            ${activeItems.map((item) => `
+              <div class="v9-active-card">
+                <label class="switch"><input type="checkbox" data-toggle="${item.id}" ${item.enabled ? "checked" : ""} /></label>
+                ${itemAvatar(item, "round")}
+                <div style="flex:1;min-width:0">
+                  <div style="display:flex;align-items:center;gap:7px">
+                    <b style="font-size:13px">${item.title}</b>
+                    <span class="mono faint" style="font-size:11.5px">${item.schedule}</span>
+                  </div>
+                  <div class="dim" style="font-size:12px">${item.lastTime} · <span style="color:var(--text)">${item.summary}</span> ${item.nextTime ? `<span class="mono faint">· 下次 ${item.nextTime}</span>` : ""}</div>
+                </div>
+                ${runBtn(item, "short")}
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <div>
+          <div class="v9-sec-head dim">${ICONS.moon} 静默待命 · 上次无新变更跳过（${quietItems.length}）</div>
+          <div class="v9-quiet-box">
+            <div class="v9-quiet-avatars">
+              ${quietItems.map((item) => `
+                <button type="button" class="v9-quiet-chip" data-v9-quiet="${item.id}" aria-expanded="${selectedQuiet && selectedQuiet.id === item.id}">
+                  ${itemAvatar(item, "xs round")}
+                  <span>${item.kind === "bot" ? BOTS[item.botId].name : item.title}</span>
+                </button>
+              `).join("")}
+            </div>
+            ${selectedQuiet ? `
+              <div class="v9-inspect-bar">
+                <label class="switch"><input type="checkbox" data-toggle="${selectedQuiet.id}" ${selectedQuiet.enabled ? "checked" : ""} /></label>
+                ${itemAvatar(selectedQuiet, "sm")}
+                <div style="flex:1;min-width:0">
+                  <div style="font-weight:600;font-size:12.5px">${selectedQuiet.title} <span class="mono faint" style="font-weight:400">${selectedQuiet.schedule}</span></div>
+                  <div class="dim" style="font-size:12px">${selectedQuiet.lastTime} · ${selectedQuiet.summary} · 下次 ${selectedQuiet.nextTime}</div>
+                </div>
+                ${runBtn(selectedQuiet, "short")}
+              </div>
+            ` : ""}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* =========================================================
+   V10: Linear Ultra-Clean 1px Agenda + Inline Expand
+   ========================================================= */
+function renderV10() {
+  const groups = [
+    { label: "会话 · 命令 · 系统自带", items: STATE.items.filter((i) => i.kind !== "bot") },
+    { label: "机器人值守（巡检与记忆）", items: STATE.items.filter((i) => i.kind === "bot") },
+  ];
+
+  return `
+    <div class="duty-modal wide">
+      ${headHtml()}
+      <div class="v10-body">
+        ${groups.map((g) => `
+          <div class="v10-group-head">
+            <span>${g.label}</span>
+            <span class="tag mono">${g.items.length}</span>
+          </div>
+          ${g.items.map((item) => {
+            const open = STATE.v10Expanded.has(item.id);
+            return `
+              <div class="v10-row-wrap" data-open="${open}">
+                <div class="v10-row ${!item.enabled ? "disabled" : ""}" data-v10-toggle="${item.id}">
+                  ${statusDot(item)}
+                  ${itemAvatar(item, "sm round")}
+                  <span class="v10-title">${item.title}</span>
+                  ${item.builtin ? `<span class="tag">自带</span>` : ""}
+                  ${item.byAgent ? `<span class="tag accent">AI</span>` : ""}
+                  <span class="v10-summary">${item.summary}</span>
+                  <span class="mono faint" style="font-size:11.5px;width:74px;text-align:right">${item.schedule}</span>
+                  <label class="switch" onclick="event.stopPropagation()"><input type="checkbox" data-toggle="${item.id}" ${item.enabled ? "checked" : ""} /></label>
+                  <span class="v10-hover-run" onclick="event.stopPropagation()">${runBtn(item, "icon")}</span>
+                </div>
+                ${open ? `
+                  <div class="v10-expand">
+                    <div>
+                      <div>${item.desc}</div>
+                      <div class="faint" style="margin-top:2px">上次执行：${item.lastTime} · ${item.summary}${item.nextTime ? ` · 下次 ${item.nextTime}` : ""}</div>
+                    </div>
+                    ${runBtn(item, "full")}
+                  </div>
+                ` : ""}
+              </div>
+            `;
+          }).join("")}
+        `).join("")}
+      </div>
+    </div>
+  `;
+}
+
+function render() {
+  const info = INTROS[STATE.variant];
+  document.getElementById("variantIntro").innerHTML = `
+    <div><h1>${info.title}</h1><p>${info.desc}</p></div>
+    <div class="variant-pills">${info.pills.map((p) => `<span class="pill">${p}</span>`).join("")}</div>
+  `;
+  document.querySelectorAll(".proto-tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.variant === STATE.variant)));
+  const mount = document.getElementById("mount");
+  if (STATE.variant === "v6") mount.innerHTML = renderV6();
+  else if (STATE.variant === "v7") mount.innerHTML = renderV7();
+  else if (STATE.variant === "v8") mount.innerHTML = renderV8();
+  else if (STATE.variant === "v9") mount.innerHTML = renderV9();
+  else mount.innerHTML = renderV10();
+}
+
+document.addEventListener("click", (e) => {
+  const tab = e.target.closest("[data-variant]");
+  if (tab) { STATE.variant = tab.dataset.variant; render(); return; }
+  const v6 = e.target.closest("[data-v6-filter]");
+  if (v6) { STATE.v6Filter = v6.dataset.v6Filter; render(); return; }
+  const v9 = e.target.closest("[data-v9-quiet]");
+  if (v9) { STATE.v9SelectedQuiet = v9.dataset.v9Quiet; render(); return; }
+  const v10 = e.target.closest("[data-v10-toggle]");
+  if (v10) {
+    const id = v10.dataset.v10Toggle;
+    if (STATE.v10Expanded.has(id)) STATE.v10Expanded.delete(id); else STATE.v10Expanded.add(id);
+    render(); return;
+  }
+  const run = e.target.closest("[data-run]");
+  if (run) {
+    const id = run.dataset.run;
+    if (STATE.runningIds.has(id)) return;
+    STATE.runningIds.add(id); render();
+    setTimeout(() => {
+      STATE.runningIds.delete(id);
+      const item = STATE.items.find((x) => x.id === id);
+      if (item) {
+        item.status = "ok"; item.lastTime = "刚刚";
+        item.summary = item.job === "memory" ? "手动整理完成，已写入 1 条新记忆。" : "手动运行完成。";
+      }
+      render();
+    }, 850);
+  }
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target.matches("[data-toggle]")) {
+    const item = STATE.items.find((x) => x.id === e.target.dataset.toggle);
+    if (item) item.enabled = e.target.checked;
+    render();
+  }
+});
+
+document.getElementById("themeToggle").addEventListener("click", () => {
+  const html = document.documentElement;
+  const next = html.dataset.theme === "dark" ? "light" : "dark";
+  html.dataset.theme = next;
+  document.getElementById("themeLabel").textContent = next === "dark" ? "切浅色" : "切深色";
+});
+
+render();
+</script>
+</body>
+</html>
