@@ -294,17 +294,17 @@
 .nav-rail-dock-pill.is-rich {
   gap: 5px; min-width: 204px; max-width: 256px; padding: 7px 11px 8px 10px;
   border-radius: 0 11px 11px 0;
-  border-color: color-mix(in srgb, light-dark(#b0791c, #e8cc84) 38%, var(--border-strong));
+  border-color: color-mix(in srgb, light-dark(#4f46e5, #818cf8) 42%, var(--border-strong));
 }
 .nav-rail-dock-pill.is-active { border-color: color-mix(in srgb, var(--primary) 50%, var(--border-strong)); }
 .nav-rail-dock-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .nav-rail-dock-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .nav-rail-dock-state { font-size: 10.5px; font-weight: 600; opacity: 0.92; }
 .nav-rail-dock-sug {
-  display: inline-flex; align-items: center; gap: 2.5px; margin-left: auto; flex: none;
-  font: 600 10.5px/1 var(--font-code); color: light-dark(#b0791c, #e8cc84);
+  display: inline-flex; align-items: center; gap: 3px; margin-left: auto; flex: none;
+  font: 600 10.5px/1 var(--font-code); color: light-dark(#4f46e5, #818cf8);
 }
-.nav-rail-dock-sug svg { width: 9.5px; height: 9.5px; fill: currentColor; stroke: none; flex: none; }
+.nav-rail-dock-sug svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; flex: none; }
 .nav-rail-dock-sug-preview {
   display: flex; flex-direction: column; gap: 2px; padding-top: 5px;
   border-top: 1px solid var(--divider); white-space: normal;
@@ -348,27 +348,32 @@
 .nav-rail-drawer-state { margin-left: auto; flex: none; font-size: 10.5px; font-weight: 600; white-space: nowrap; }
 .nav-rail-drawer-meta { font-size: 10.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav-rail-drawer-sug {
-  display: flex; align-items: center; gap: 4px; font-size: 10.5px; color: light-dark(#b0791c, #e8cc84);
+  display: flex; align-items: center; gap: 4px; font-size: 10.5px; color: light-dark(#4f46e5, #818cf8);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.nav-rail-drawer-sug svg { width: 9px; height: 9px; fill: currentColor; stroke: none; flex: none; }
+.nav-rail-drawer-sug svg { width: 10.5px; height: 10.5px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; flex: none; }
 .nav-rail-drawer-sug span { overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }
-/* 机器人有建议（E1 左下香槟空心微环，2026-12-16 用户定）：与右上未读红点、右下状态点形成「实心状态 vs 空心建议」语义。 */
+/* 机器人有建议（左下灵光四角星微章，2026-12-16 用户定）：复用建议区同款空心描边四角星，清晰醒目且与红/绿圆点截然不同。 */
 .nav-rail-bots .bot-suggestion-ring {
-  position: absolute; left: 2px; bottom: 2px; width: 7.5px; height: 7.5px; border-radius: 50%;
-  background: var(--bg-nav); border: 1.6px solid light-dark(#b0791c, #e8cc84);
-  box-shadow: 0 0 0 1.6px var(--bg-nav), 0 0 6px light-dark(rgba(176, 121, 28, 0.22), rgba(232, 204, 132, 0.45));
+  position: absolute; left: 0; bottom: 0; width: 13px; height: 13px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-nav); border: 1px solid color-mix(in srgb, light-dark(#4f46e5, #818cf8) 65%, transparent);
+  color: light-dark(#4f46e5, #818cf8);
+  box-shadow: 0 0 0 1.4px var(--bg-nav), 0 0 7px light-dark(rgba(79, 70, 229, 0.24), rgba(129, 140, 248, 0.48));
   z-index: 5; pointer-events: none;
+}
+.nav-rail-bots .bot-suggestion-ring svg {
+  width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linejoin: round;
 }
 .nav-rail-bots .nav-rail-btn[aria-current="true"] .bot-suggestion-ring,
 .nav-rail-drawer-row[aria-current="true"] .bot-suggestion-ring {
   background: var(--selected);
-  box-shadow: 0 0 0 1.6px var(--selected), 0 0 6px light-dark(rgba(176, 121, 28, 0.22), rgba(232, 204, 132, 0.45));
+  box-shadow: 0 0 0 1.4px var(--selected), 0 0 7px light-dark(rgba(79, 70, 229, 0.24), rgba(129, 140, 248, 0.48));
 }
 .nav-rail-bots .nav-rail-btn:hover .bot-suggestion-ring,
 .nav-rail-drawer-row:hover .bot-suggestion-ring {
   background: var(--chip);
-  box-shadow: 0 0 0 1.6px var(--chip), 0 0 6px light-dark(rgba(176, 121, 28, 0.22), rgba(232, 204, 132, 0.45));
+  box-shadow: 0 0 0 1.4px var(--chip), 0 0 7px light-dark(rgba(79, 70, 229, 0.24), rgba(129, 140, 248, 0.48));
 }
 @media (prefers-reduced-motion: reduce) {
   .nav-rail-bots [data-anim], .nav-rail-dock-pill, .nav-rail-bots-drawer { animation: none; }

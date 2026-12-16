@@ -13,29 +13,39 @@
 .bot-nav-avatars small { color: var(--text-dim); font-size: var(--fs-cap); }
 .bot-nav-folded-av { position: relative; display: inline-flex; align-items: center; justify-content: center; }
 .bot-suggestion-ring.is-expanded {
-  position: absolute; left: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--bg-nav); border: 1.6px solid light-dark(#b0791c, #e8cc84);
-  box-shadow: 0 0 0 1.6px var(--bg-nav), 0 0 6px light-dark(rgba(176, 121, 28, 0.22), rgba(232, 204, 132, 0.45));
+  position: absolute; left: -3px; bottom: -3px; width: 14px; height: 14px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-nav); border: 1px solid color-mix(in srgb, light-dark(#4f46e5, #818cf8) 65%, transparent);
+  color: light-dark(#4f46e5, #818cf8);
+  box-shadow: 0 0 0 1.4px var(--bg-nav), 0 0 7px light-dark(rgba(79, 70, 229, 0.24), rgba(129, 140, 248, 0.48));
   z-index: 4; pointer-events: none;
+}
+.bot-suggestion-ring.is-expanded svg {
+  width: 10.5px; height: 10.5px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linejoin: round;
 }
 .bot-nav-profile:hover .bot-suggestion-ring.is-expanded {
   background: var(--chip);
-  box-shadow: 0 0 0 1.6px var(--chip), 0 0 6px light-dark(rgba(176, 121, 28, 0.22), rgba(232, 204, 132, 0.45));
+  box-shadow: 0 0 0 1.4px var(--chip), 0 0 7px light-dark(rgba(79, 70, 229, 0.24), rgba(129, 140, 248, 0.48));
 }
 .bot-nav-profile[aria-current="true"] .bot-suggestion-ring.is-expanded {
   background: var(--selected);
-  box-shadow: 0 0 0 1.6px var(--selected), 0 0 6px light-dark(rgba(176, 121, 28, 0.22), rgba(232, 204, 132, 0.45));
+  box-shadow: 0 0 0 1.4px var(--selected), 0 0 7px light-dark(rgba(79, 70, 229, 0.24), rgba(129, 140, 248, 0.48));
 }
 .bot-suggestion-ring.is-folded {
-  position: absolute; left: -1.5px; bottom: -1.5px; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--bg-nav); border: 1.3px solid light-dark(#b0791c, #e8cc84);
+  position: absolute; left: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-nav); border: 1px solid color-mix(in srgb, light-dark(#4f46e5, #818cf8) 65%, transparent);
+  color: light-dark(#4f46e5, #818cf8);
   box-shadow: 0 0 0 1.2px var(--bg-nav); z-index: 3; pointer-events: none;
+}
+.bot-suggestion-ring.is-folded svg {
+  width: 7.5px; height: 7.5px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
 }
 .bot-suggestion-meta {
   display: inline-flex; align-items: center; gap: 2.5px; flex: none;
-  font: 550 10.5px/1 var(--font-code); color: light-dark(#b0791c, #e8cc84);
+  font: 600 11px/1 var(--font-code); color: light-dark(#4f46e5, #818cf8);
 }
-.bot-suggestion-meta svg { width: 9px; height: 9px; fill: currentColor; stroke: none; flex: none; }
+.bot-suggestion-meta svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linejoin: round; flex: none; }
 .bot-icon-button { flex: none; display: inline-grid; place-items: center; width: 23px; height: 25px; padding: 0; border: 0; border-radius: var(--r-m); background: transparent; color: var(--text-dim); cursor: pointer; }
 .bot-icon-button:hover:not(:disabled) { background: var(--chip); color: var(--text); }
 .bot-icon-button:is([aria-pressed="true"], [aria-expanded="true"]) { color: var(--primary); background: var(--selected); }

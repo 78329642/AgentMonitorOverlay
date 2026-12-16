@@ -338,7 +338,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
           {!bot.enabled ? "暂停" : (statusDetail.total > 1 ? `${BOT_SHORT_LABELS[state]}+${statusDetail.total - 1}` : BOT_SHORT_LABELS[state])}
         </span>}
         {hasNewReply && !(bs.style === "split" && humanCount > 0) && <span className="nav-rail-dot attention" aria-label="有新回复" style={{ background: bs.colors.unread }} />}
-        {suggestion && <span className="bot-suggestion-ring" aria-label={`${suggestion.count} 条建议`} />}
+        {suggestion && <span className="bot-suggestion-ring" aria-label={`${suggestion.count} 条建议`}><IconSparkle /></span>}
       </>;
       return { bot, home, state, multiTip, hasNewReply, suggestion, primaryCol, tall, active, badgeVisual };
     });
@@ -483,7 +483,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
       {folded ? <div className="bot-nav-avatars" aria-hidden="true" title={avatars.map(({ bot }) => bot.name).join("、")}>
         {avatars.slice(0, 3).map(({ bot, suggestion }) => <span className="bot-nav-folded-av" key={bot.id}>
           <BotAvatar name={bot.name} avatar={bot.avatar} size={17} />
-          {suggestion && <span className="bot-suggestion-ring is-folded" aria-hidden="true" />}
+          {suggestion && <span className="bot-suggestion-ring is-folded" aria-hidden="true"><IconSparkle /></span>}
         </span>)}
         {avatars.length > 3 && <small>+{avatars.length - 3}</small>}
       </div> : <div className="bot-nav-tools">
@@ -573,7 +573,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
                   style={bot.enabled && status !== "idle" ? ({ "--bot-frame-accent": status === "unread" ? bs.colors.unread : status === "paused" ? "var(--text-faint)" : bs.colors[status] } as CSSProperties) : undefined}>
                   <BotAvatar name={bot.name} avatar={bot.avatar} size={26} />
                 </span>
-                {suggestion && <span className="bot-suggestion-ring is-expanded" aria-hidden="true" />}
+                {suggestion && <span className="bot-suggestion-ring is-expanded" aria-hidden="true"><IconSparkle /></span>}
               </span>
               <span className="bot-nav-copy">
                 <span className="bot-nav-title"><strong>{bot.name}</strong>
