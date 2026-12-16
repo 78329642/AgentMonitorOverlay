@@ -118,6 +118,8 @@ export function QuickStart({
             placeholder="一句话开始新任务，@ 引用项目或任务"
             onChange={(text) => update({ text })}
             onSelect={mentions.track}
+            mentions={mentions.names}
+            mentionKinds={mentions.kinds}
             onKeyDown={(e) => {
               if (mentions.onKeyDown(e)) return;
               if (e.key === "Escape") {

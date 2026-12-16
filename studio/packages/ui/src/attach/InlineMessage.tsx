@@ -23,7 +23,7 @@ export function inlineMessage(text: string, images: readonly MessageImage[], fil
     let host = url;
     try { if (url) host = new URL(url).hostname; } catch { /* A malformed URL remains visible and inert below. */ }
     parts.push(url
-      ? <button key={`url-${match.index}`} type="button" className="file-chip msg-url" title={url} onClick={() => { if (/^https?:\/\//i.test(url)) void window.amo?.openExternal?.(url); }}>↗ {host}</button>
+      ? <button key={`url-${match.index}`} type="button" className="file-chip msg-url amo-ref" data-ref-kind="url" data-ref-tag="网页" title={url} onClick={() => { if (/^https?:\/\//i.test(url)) void window.amo?.openExternal?.(url); }}><span className="amo-ref-label">{host}</span></button>
       : image
       ? <MessageImages key={`image-${match.index}`} inline images={[image]} />
       : <MessageFiles key={`file-${match.index}`} inline files={[shownFile!]} />);

@@ -79,6 +79,7 @@ test("inserts images, URLs and files at the caret and sends the matching real at
   const agent = page.getByTestId("msg-agent").last();
   await expect(agent).toContainText("[images: 2]", { timeout: 30_000 });
   await expect(agent).toContainText("文中资源 1");
+  await expect(agent.locator('.md-link[data-ref-kind="url"]').first()).toHaveAttribute("href", "https://example.com/design?q=中文");
   await expect(agent).toContainText(file);
   await expect(agent).not.toContainText("[[amo:");
   await screenshot(studio!.app, "studio", "inline-resources-sent", page);

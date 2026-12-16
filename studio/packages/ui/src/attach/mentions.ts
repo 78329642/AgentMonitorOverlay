@@ -49,6 +49,7 @@ export interface SubSessionSpec {
 
 /** A reference or AMO action that keeps "@name" in the text and adds its details to the message. */
 export type MentionPick =
+  | { kind: "topic"; id: string }
   | { kind: "task" | "bot"; id: string }
   | { kind: "session"; id: string; taskId: string | null }
   | { kind: "project"; id: string; path: string }
@@ -190,7 +191,7 @@ export function withMentionRefs(message: string, picked: ReadonlyMap<string, Men
 }
 
 /** Where withMentionRefs' blocks start, each after a blank line ("子会话的开法（": before 2026-11-05). */
-const REF_HEADS = ["提到的任务：\n", "提到的会话：\n", "子会话的开法（", `「@${QUICK_COMMIT}」是人要你现在做的事`, "提到的项目：\n", "子会话的设定（"];
+const REF_HEADS = ["提到的任务：\n", "提到的会话：\n", "子会话的开法（", `「@${QUICK_COMMIT}」是人要你现在做的事`, "提到的项目：\n", "子会话的设定（", "提到的专题：\n"];
 
 /**
  * A sent message read back (2026-10-28): the person's text, the @ names it picked (each with what the message said of

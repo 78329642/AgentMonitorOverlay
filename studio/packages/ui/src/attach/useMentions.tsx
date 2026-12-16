@@ -9,6 +9,7 @@ import type { SlashAction } from "../chat/cli/slash.js";
 import type { FileRefItem } from "./refs.js";
 import { fileToken } from "./inlineResources.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
+import { mentionPickKind, type RefLinkKind } from "./refKinds.js";
 import { mentionGroups, mentionSpans, QUICK_COMMIT, subSessionName, subSessionSetups, withMentionRefs, type MentionGroup, type MentionOption, type MentionPick, type SubSessionSpec } from "./mentions.js";
 
 /**
@@ -232,6 +233,12 @@ export function useComposerMentions(input: {
     groups,
     /** The picked tasks' and sessions' names still in the text (coloured in the composer). */
     names: [...picked.keys()].filter((name) => text.includes(`@${name}`)),
+    /** Each picked @name's semantic kind for unified link styling in the composer. */
+    kinds: Object.fromEntries(
+      [...picked.entries()]
+        .filter(([name]) => text.includes(`@${name}`))
+        .map(([name, pick]): [string, RefLinkKind] => [name, mentionPickKind(pick)]),
+    ) as Record<string, RefLinkKind>,
     highlight: hl,
     choose,
     /** Keep the caret known (typing, clicking, arrow keys). */

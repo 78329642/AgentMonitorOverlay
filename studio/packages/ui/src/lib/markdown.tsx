@@ -195,7 +195,7 @@ export function parseBlocks(source: string, documentMode = false): Block[] {
 }
 
 // Angle brackets delimit destinations that contain spaces or parentheses, including Windows paths.
-const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(!\[[^\]]*\]\([^)\s]+\))|\[(?<linkLabel>[^\]]+)\]\((?:<(?<angleTarget>[^<>\r\n]+)>|(?<linkTarget>[^)<>\s]+))\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(!\[[^\]]*\]\([^)\s]+\))|\[(?<linkLabel>[^\]]+)\]\((?:<(?<angleTarget>[^<>\r\n]+)>|(?<linkTarget>[^)<>\s]+))\)|(https?:\/\/[^\s<>()（）【】，。；！？、]+[^\s<>()（）【】，。；！？、.,;:!?'"])/g;
 
 /**
  * Where an image of the Markdown loads from (2026-10-29: the viewer gives one, for pictures beside the file — a remote
@@ -294,7 +294,9 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
   const link = (
     <a
       href={safe ? href : undefined}
-      className="md-link"
+      className={safe ? "md-link amo-ref" : "md-link"}
+      data-ref-kind={safe ? "url" : undefined}
+      data-ref-tag={safe ? "网页" : undefined}
       title={href}
       onClick={(e) => {
         e.preventDefault();

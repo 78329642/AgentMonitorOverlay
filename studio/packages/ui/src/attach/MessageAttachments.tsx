@@ -25,11 +25,11 @@ export function MessageImages({ images, inline = false }: { images: readonly Mes
         const url = src(img);
         // Remote message attachments are already copied to this Host, including their local path (CopyImages).
         return url ? (
-          <button key={`${img.path}-${i}`} type="button" className="msg-image" title="查看大图" onClick={() => viewFile({ file: { path: img.path } }, null, files?.sessionId)}>
+          <button key={`${img.path}-${i}`} type="button" className="msg-image amo-ref resource-image" data-ref-kind="image" data-ref-tag="图片" title="查看大图" onClick={() => viewFile({ file: { path: img.path } }, null, files?.sessionId)}>
             <img src={url} alt={baseName(img.path)} loading="lazy" />
           </button>
         ) : (
-          <span key={`${img.path}-${i}`} className="file-chip" title={img.path}>
+          <span key={`${img.path}-${i}`} className="file-chip amo-ref" data-ref-kind="image" data-ref-tag="图片" title={img.path}>
             <IconFile />
             <span className="file-chip-name">{baseName(img.path)}</span>
           </span>
@@ -69,11 +69,14 @@ export function MessageFiles({ files, inline = false }: { files: readonly (strin
             path={path}
             line={ref.startLine ?? undefined}
             className="file-chip"
+            refKind="file"
             testId="msg-file"
             fallback={
               <button
                 type="button"
-                className="file-chip"
+                className="file-chip amo-ref"
+                data-ref-kind="file"
+                data-ref-tag="文件"
                 data-testid="msg-file"
                 title={`${tip}\n点击复制路径`}
                 onClick={() => {

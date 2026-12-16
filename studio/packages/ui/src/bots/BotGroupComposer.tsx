@@ -134,7 +134,7 @@ export function BotGroupComposer({ ref, link, groupId, members, onSend }: {
   return <form className="bot-group-compose-wrap" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="composer-card bot-group-composer">
-      <ResourceInput ref={input} value={text} resources={NO_OPTIONS} mentions={mentions.names} disabled={sending}
+      <ResourceInput ref={input} value={text} resources={NO_OPTIONS} mentions={mentions.names} mentionKinds={mentions.kinds} disabled={sending}
         aria-label="群组消息" placeholder="给群组发消息，输入 @ 可选成员" rows={2} onChange={draft} onSelect={mentions.track}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || mentions.onKeyDown(event)) return;

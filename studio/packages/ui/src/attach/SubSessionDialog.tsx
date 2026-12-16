@@ -202,7 +202,7 @@ export function SubSessionDialog({
       </details>
       {spec && (
         <span className="subsession-preview" data-testid="subsession-preview">
-          输入框里会出现：<span className="mention-token">@{subSessionTag(spec)}</span>
+          输入框里会出现：<span className="mention-token amo-ref" data-ref-kind="action" data-ref-tag="指令">@{subSessionTag(spec)}</span>
         </span>
       )}
       <div className="settings-row end">

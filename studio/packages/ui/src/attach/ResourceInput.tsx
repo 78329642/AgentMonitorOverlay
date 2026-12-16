@@ -1,6 +1,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type ClipboardEvent, type CSSProperties, type DragEventHandler, type KeyboardEvent, type Ref } from "react";
 import "./resourceInput.css";
 import { replaceResources } from "./inlineResources.js";
+import { mentionTargetKind, REF_KIND_TAGS, type RefLinkKind } from "./refKinds.js";
 import { skillTokens } from "./skillTokens.js";
 import { botAvatarHue, botAvatarSrc } from "../bots/BotAvatar.js";
 import { enterKey, useNewlineShortcut } from "../chat/inputPrefs.js";
@@ -41,6 +42,7 @@ export interface ResourceInputProps {
   "data-testid"?: string;
   resources: readonly InputResource[];
   mentions?: readonly string[];
+  mentionKinds?: Readonly<Record<string, RefLinkKind>>;
   botMentions?: readonly { id: string; name: string; avatar?: string | null }[];
   onBotSettings?(at: { id: string; x: number; y: number }): void;
   skills?: readonly { name: string; description?: string; skillPath?: string }[];
@@ -185,7 +187,9 @@ export function ResourceInput(props: ResourceInputProps) {
         if (skill) {
           const span = document.createElement("span");
           const source = latest.current.skills?.find((item) => item.name === skill.name);
-          span.className = "skill-token";
+          span.className = "skill-token amo-ref";
+          span.dataset.refKind = "skill";
+          span.dataset.refTag = REF_KIND_TAGS.skill;
           span.dataset.inputSkill = skill.name;
           span.setAttribute("role", "link");
           span.setAttribute("aria-label", `打开技能 ${skill.name}`);
@@ -196,11 +200,16 @@ export function ResourceInput(props: ResourceInputProps) {
           at = skill.end - offset;
         } else if (name) {
           const span = document.createElement("span");
-          span.className = "mention-token";
+          const kind = latest.current.mentionKinds?.[name] ?? mentionTargetKind(name);
+          span.className = "mention-token amo-ref";
+          span.dataset.refKind = kind;
+          span.dataset.refTag = REF_KIND_TAGS[kind];
           span.textContent = `@${name}`;
           const bot = latest.current.botMentions?.find((b) => b.name === name);
           if (bot) {
-            span.className = "bot-mention-chip";
+            span.className = "bot-mention-chip amo-ref";
+            span.dataset.refKind = "bot";
+            span.dataset.refTag = REF_KIND_TAGS.bot;
             span.dataset.resourceToken = `@${name}`;
             span.dataset.botSettings = bot.id;
             span.contentEditable = "false";
@@ -249,7 +258,9 @@ export function ResourceInput(props: ResourceInputProps) {
       plain(text.slice(at, pos), at);
       if (!next) break;
       const atom = document.createElement("span");
-      atom.className = `resource-atom resource-${next.kind}`;
+      atom.className = `resource-atom resource-${next.kind} amo-ref`;
+      atom.dataset.refKind = next.kind;
+      atom.dataset.refTag = REF_KIND_TAGS[next.kind];
       atom.contentEditable = "false";
       atom.dataset.resourceToken = next.token;
       atom.dataset.state = next.state ?? "ready";
@@ -372,7 +383,7 @@ export function ResourceInput(props: ResourceInputProps) {
     const el = root.current;
     if (!el || composing.current) return;
     // Editable skill spans must be redrawn as names change, including punctuation typed at their boundary.
-    const nextSignature = JSON.stringify([props.resources, props.mentions, props.botMentions, props.skills, props.skills?.length ? props.value : null]);
+    const nextSignature = JSON.stringify([props.resources, props.mentions, props.mentionKinds, props.botMentions, props.skills, props.skills?.length ? props.value : null]);
     const current = readNode(el);
     const focused = document.activeElement === el;
     let selection = restoreOnFocus.current && !focused ? held.current : selectionAt(el, held.current);

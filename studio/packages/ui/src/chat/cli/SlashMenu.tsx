@@ -74,7 +74,7 @@ export function useSlashCommands(input: {
     setHighlight(0);
   }, [key]);
 
-  const commands = list?.key === key ? list.commands : [];
+  const commands = useMemo(() => list?.key === key ? list.commands : [], [list, key]);
   const skills = useMemo(() => commands.filter((command) => command.group === "skill"), [commands]);
   const completionOnly = input.completionOnly || !sessionId || trigger === "$";
   const groups: Array<{ group: SlashCommandGroup | "amo"; commands: SlashOption[] }> = query !== null && discover
@@ -117,7 +117,7 @@ export function useSlashCommands(input: {
     input.onRun?.(c, "");
   };
 
-  return {
+  const skillLinks = useMemo(() => ({
     skills,
     openSkill(name: string) {
       const skill = skills.find((skill) => skill.name === name);
@@ -126,6 +126,10 @@ export function useSlashCommands(input: {
       if (session?.runtime === "remote" && session.taskId) viewRemoteFile(target, session.taskId, sessionId);
       else viewFile(target, session?.workspaceId ?? workspaceId, sessionId);
     },
+  }), [skills, session?.runtime, session?.taskId, session?.workspaceId, workspaceId, sessionId]);
+  return {
+    ...skillLinks,
+    skillLinks,
     trigger,
     completionOnly,
     actionSelected: !!selected && "select" in selected,

@@ -13,7 +13,7 @@ import { readSelection, type SelectionAnchor } from "../lib/selection.js";
 import { ReplyNav } from "./ReplyNav.js";
 import { navHistory } from "../shell/navHistory.js";
 import { FindBar } from "../gitreview/FindBar.js";
-import { REVEAL_ITEM_EVENT, Transcript, type DeliveryAction } from "../chat/Transcript.js";
+import { REVEAL_ITEM_EVENT, Transcript, TranscriptSkills, type DeliveryAction } from "../chat/Transcript.js";
 import { SubagentStatusContext } from "../chat/ProcessRows.js";
 import { DelegationDock, DelegationRows } from "../chat/DelegatedSessions.js";
 import { delegationProgress, withDelegationHistory } from "../chat/delegations.js";
@@ -861,6 +861,7 @@ ${d}` : restored));
               ))}
             <AttachLink.Provider value={link}>
               <TranscriptBots.Provider value={bots}>
+              <TranscriptSkills.Provider value={slash.skillLinks}>
               <QuestionSeatContext.Provider value={seat}>
                 {/* A remote session's approvals grey while its computer is away (or the grant is gone): they are checked again there. */}
                 <SubagentStatusContext.Provider value={subagentStatus}>
@@ -879,6 +880,7 @@ ${d}` : restored));
                   </BotConversation.Provider>
                 </SubagentStatusContext.Provider>
               </QuestionSeatContext.Provider>
+              </TranscriptSkills.Provider>
               </TranscriptBots.Provider>
             </AttachLink.Provider>
           </div>
@@ -1016,6 +1018,7 @@ ${d}` : restored));
                   slash.track(selection);
                 }}
                 mentions={mentions.names}
+                mentionKinds={mentions.kinds}
                 {...botTargets.input}
                 skills={slash.skills}
                 onOpenSkill={slash.openSkill}

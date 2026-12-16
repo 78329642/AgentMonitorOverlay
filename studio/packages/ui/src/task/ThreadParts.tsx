@@ -23,7 +23,7 @@ export function AnnotationRefChips({ refs, annotations }: { refs: AnnotationRefs
   return (
     <div className="anno-refs" aria-label="这条消息引用的批注" data-testid="annotation-refs">
       {refs.list.map((a) => (
-        <span key={a.id} className="anno-ref" title={`「${a.quote}」\n${a.note}`} data-testid="annotation-ref">
+        <span key={a.id} className="anno-ref amo-ref" data-ref-kind="anno" data-ref-tag="批注" title={`「${a.quote}」\n${a.note}`} data-testid="annotation-ref">
           <button type="button" className="anno-ref-name" onClick={() => flashAnnotation(a.id)}>
             批注{annotationNumber(a, annotations)}
           </button>

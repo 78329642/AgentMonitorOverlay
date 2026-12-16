@@ -21,6 +21,8 @@
         "密度",
         "附加 CSS",
         "链接亮度",
+        "超链接",
+        "引用样式",
         "导入导出皮肤"
       ],
       "category": "ui",
@@ -47,9 +49,19 @@
           "anchor": "export function AppearancePage"
         },
         {
-          "label": "设置 → 界面 的皮肤快捷卡",
+          "label": "超链接 → 五种样式和配色",
           "path": "studio/packages/ui/src/settings/AppearancePage.tsx",
-          "anchor": "export function SkinQuickRow"
+          "anchor": "function LinksTab"
+        },
+        {
+          "label": "行内引用的类型与短标签",
+          "path": "studio/packages/ui/src/attach/refKinds.ts",
+          "anchor": "export const REF_KIND_TAGS"
+        },
+        {
+          "label": "输入框、对话和预览共用的引用样式",
+          "path": "studio/packages/ui/src/styles/refLinks.css",
+          "anchor": ".amo-ref {"
         },
         {
           "label": "编辑页的深浅预览",

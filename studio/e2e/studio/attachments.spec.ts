@@ -30,6 +30,40 @@ async function openTask(s: Studio, dir: string, text = "hello") {
 const composer = (page: Page) => page.getByLabel("输入消息");
 const lastAgent = (page: Page) => page.getByTestId("msg-agent").last();
 
+test("split badges distinguish task, topic, project, session and file in one message", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("tab", { name: "外观皮肤" }).click();
+  await page.getByTestId("skin-card-forest").click();
+  await page.getByTestId("skin-save").click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("html")).toHaveAttribute("data-link-style", "split-badge");
+  const dir = studio.workspace("alpha");
+  const { session } = await openTask(studio, dir);
+  const file = join(dir, "error-context.md");
+  writeFileSync(file, "# Test");
+  const title = "请按主玩法联调计划梳理资源加载失败时的错误提示与恢复流程";
+  const text = [
+    `请核对 @MergeGame主玩法 和 @Merge服务器联调 的进度。\n项目 @JellybeanUnity ，参考 @${title} 和 【资源 1：error-context.md】。`,
+    "提到的专题：\n- @Merge服务器联调：AMO 专题 tp-demo",
+    `提到的项目：\n- @JellybeanUnity：AMO 项目 ws-demo，文件夹 ${dir}`,
+    "提到的任务：\n- @MergeGame主玩法：AMO 任务 task-demo",
+    `提到的会话：\n- @${title}：AMO 会话 s-demo，属于任务 task-demo`,
+    `引用文件：\n- ${file}（说明：文中资源 1）`,
+  ].join("\n\n");
+  await studio.api("POST", `/api/sessions/${session.id}/messages`, { text });
+  await expect(lastAgent(page)).toContainText("文中资源 1", { timeout: 30_000 });
+  const bubble = page.getByTestId("msg-user").last();
+  await expect(bubble.locator(".amo-ref")).toHaveCount(5);
+  expect(await bubble.locator(".amo-ref").first().evaluate(el => getComputedStyle(el, "::before").content)).toContain("任务");
+  expect(await bubble.locator(".amo-ref").evaluateAll(els => els.map(el => el.getAttribute("data-ref-tag")))).toEqual(["任务", "专题", "项目", "会话", "文件"]);
+  const link = bubble.locator('[data-ref-kind="session"]');
+  await expect(link).toHaveAttribute("title", new RegExp(title));
+  expect(await link.locator(".amo-ref-label").evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await bubble.screenshot({ path: "screenshots/studio/skin-link-message.png" });
+});
+
 test("composer recalls only the author's text and skips automatic context", async () => {
   studio = await launchStudio();
   const { page } = studio;

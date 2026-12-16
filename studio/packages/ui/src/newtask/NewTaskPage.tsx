@@ -625,6 +625,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               }}
               onSelect={(selection) => { mentions.track(selection); slash.track(selection); }}
               mentions={mentions.names}
+              mentionKinds={mentions.kinds}
               skills={slash.skills}
               onOpenSkill={slash.openSkill}
               onKeyDown={(e) => {

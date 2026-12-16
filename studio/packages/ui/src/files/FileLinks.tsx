@@ -265,6 +265,7 @@ export function FileLink({
   nested,
   allowDirectory = false,
   showIcon = false,
+  refKind,
   className,
   fallback,
   testId = "file-link",
@@ -280,6 +281,8 @@ export function FileLink({
   nested?: boolean;
   allowDirectory?: boolean;
   showIcon?: boolean;
+  /** Unified inline link skinning ("file" | "folder"); auto-enabled when showIcon is set. */
+  refKind?: "file" | "folder";
   className?: string;
   fallback?: ReactNode;
   testId?: string;
@@ -302,12 +305,14 @@ export function FileLink({
     if (!found.dir && (e.ctrlKey || e.metaKey)) ctx.editor(target);
     else ctx.open(target);
   };
+  const effectiveRefKind = refKind ?? (showIcon ? (found.dir ? "folder" : "file") : undefined);
   const props = {
-    className: `file-link${className ? ` ${className}` : ""}`,
+    className: `file-link${effectiveRefKind ? " amo-ref" : ""}${className ? ` ${className}` : ""}`,
     role: "link",
     "data-testid": testId,
     "data-file-link": "",
     "data-path": found.path,
+    ...(effectiveRefKind ? { "data-ref-kind": effectiveRefKind, "data-ref-tag": effectiveRefKind === "folder" ? "目录" : "文件" } : {}),
     title: `${where}\n${openHint} · 右键更多`,
     onClick: open,
     onContextMenu: (e: MouseEvent) => {

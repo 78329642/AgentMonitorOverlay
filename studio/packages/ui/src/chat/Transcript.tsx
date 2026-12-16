@@ -13,15 +13,18 @@ import type { TranscriptView } from "./prefs.js";
 import { AttachLink, MessageFiles, MessageImages } from "../attach/MessageAttachments.js";
 import { splitFileRefItems } from "../attach/refs.js";
 import { mentionSpans, splitMentionRefs } from "../attach/mentions.js";
+import { mentionTargetKind, REF_KIND_TAGS } from "../attach/refKinds.js";
 import { inlineMessage } from "../attach/InlineMessage.js";
 import { copySentMessage } from "../attach/messageClipboard.js";
 import { useFileLinks } from "../files/FileLinks.js";
+import { skillTokens } from "../attach/skillTokens.js";
+import type { SlashCommand } from "@amo-studio/protocol";
 import { BotAvatar, TranscriptBots } from "../bots/BotAvatar.js";
 import { BotConversation, BotReply } from "../bots/BotRequests.js";
 
 /** The line under a message whose @ names were explained to the model (2026-11-05: sub-session setups named too). */
 function mentionBrief(blocks: string): string {
-  const kinds = ["项目", "任务", "会话"].filter((k) => blocks.includes(`提到的${k}：`));
+  const kinds = ["项目", "专题", "任务", "会话"].filter((k) => blocks.includes(`提到的${k}：`));
   const sub = blocks.includes("子会话的设定（") || blocks.includes("子会话的开法（");
   if (!kinds.length && sub) return "AMO：已附上子会话设定";
   return `AMO：已附上提到的${kinds.join("、") || "任务、会话"}说明${sub ? "和子会话设定" : ""}`;
@@ -375,7 +378,10 @@ function StandaloneItem({ item, busy, highlights, onApprove }: { item: SessionIt
  * files it referenced (both read back from the text), and a small 「AMO 更新」 tag when the Host told the session what
  * changed about its task (2026-10-17; the tag shows the lines on hover).
  */
+export const TranscriptSkills = createContext<{ skills: readonly SlashCommand[]; openSkill(name: string): void } | null>(null);
+
 function UserBubble({ item }: { item: Extract<SessionItem, { type: "user" }> }) {
+  const skillLinks = useContext(TranscriptSkills);
   const link = useContext(AttachLink);
   const fileLinks = useFileLinks();
   const { text: withoutHandoff } = splitHandoffContext(item.text);
@@ -395,15 +401,38 @@ function UserBubble({ item }: { item: Extract<SessionItem, { type: "user" }> }) 
   const heading = letter && letter.kind !== "mention" ? letter.heading : undefined;
   const { text, names, commit, blocks } = splitMentionRefs(letter?.text ?? withRefs);
   const mentionNames = [...names.keys(), ...botNames.keys()];
+  // 只使用当前会话实际发现的技能，消息文本不能自行指定要打开的路径。
+  function renderText(part: string) {
+    if (!skillLinks?.skills.length || !/[$/]/.test(part)) return renderPlainFilePaths(part);
+    const { skills, openSkill } = skillLinks;
+    let at = 0;
+    const parts = [];
+    for (const token of skillTokens(part, skills)) {
+      if (part[token.start] === "/" && part !== text && !text.startsWith(part)) continue;
+      const skill = skills.find(s => s.name === token.name)!;
+      const label = part.slice(token.start, token.end);
+      const props = { className: "skill-token amo-ref", "data-ref-kind": "skill", "data-ref-tag": REF_KIND_TAGS.skill, title: skill.description };
+      parts.push(<Fragment key={token.start}>{renderPlainFilePaths(part.slice(at, token.start))}
+        <button type="button" {...props} aria-label={`打开技能 ${skill.name}`} onClick={() => openSkill(skill.name)}>{label}</button>
+      </Fragment>);
+      at = token.end;
+    }
+    return at ? [...parts, renderPlainFilePaths(part.slice(at))] : renderPlainFilePaths(part);
+  }
   const inline = inlineMessage(text, item.images ?? [], refs, (part) => mentionNames.length
     ? mentionSpans(part, mentionNames).map((p, i) => {
-      if (!p.mention) return <Fragment key={i}>{renderPlainFilePaths(p.text)}</Fragment>;
+      if (!p.mention) return <Fragment key={i}>{renderText(p.text)}</Fragment>;
       const name = p.text.slice(1);
       const bot = botNames.get(name);
-      return bot ? <span key={i} className="bot-mention-chip"><BotAvatar name={name} avatar={bot.avatar} size={18} />{name}</span>
-        : <span key={i} className="mention-token" title={names.get(name)} data-testid="msg-mention">{p.text}</span>;
+      const detail = names.get(name);
+      const kind = mentionTargetKind(name, detail);
+      const tag = REF_KIND_TAGS[kind];
+      const tip = kind === "session" ? (detail ? `${p.text}\n${detail}` : p.text) : detail;
+      const body = kind === "session" ? <span className="amo-ref-label">{p.text}</span> : p.text;
+      return bot ? <span key={i} className="bot-mention-chip amo-ref" data-ref-kind="bot" data-ref-tag={REF_KIND_TAGS.bot}><BotAvatar name={name} avatar={bot.avatar} size={18} />{name}</span>
+        : <span key={i} className="mention-token amo-ref" data-ref-kind={kind} data-ref-tag={tag} title={tip} data-testid="msg-mention">{body}</span>;
     })
-    : renderPlainFilePaths(part));
+    : renderText(part));
   const copyable = !!(text.trim() || item.images?.length || refs.length || annotations.length);
   return (
     <div className="msg-user-row" data-bot-letter={heading ? true : undefined}>
@@ -413,7 +442,7 @@ function UserBubble({ item }: { item: Extract<SessionItem, { type: "user" }> }) 
         {annotations.length > 0 && (
           <span className="msg-anno-refs">
             {annotations.map((r) => (
-              <span key={r.n} className="anno-ref sent" title={`「${r.quote}」\n${r.note}`} data-testid="msg-annotation-ref">
+              <span key={r.n} className="anno-ref sent amo-ref" data-ref-kind="anno" data-ref-tag={REF_KIND_TAGS.anno} title={`「${r.quote}」\n${r.note}`} data-testid="msg-annotation-ref">
                 批注{r.n}
               </span>
             ))}
