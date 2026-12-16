@@ -149,7 +149,7 @@ export class CodexRuntime extends RuntimeBase {
 
   hasBackgroundWork(sessionId: Id): boolean {
     const state = this.state.get(sessionId);
-    return !!(state?.activeTurnId || state?.compacting || state?.unconfirmedActive || state?.failover?.preparing || state?.sent.size || this.goalMutations.has(sessionId));
+    return !!(state?.activeTurnId || this.exclusiveTurn(sessionId) || state?.unconfirmedActive || state?.failover?.preparing || state?.sent.size || this.goalMutations.has(sessionId));
   }
 
   /** Approvals waiting in the session (their request ids). */
@@ -418,6 +418,7 @@ export class CodexRuntime extends RuntimeBase {
     this.checkGoalPurpose(session, options.purpose);
     if (session.runtimeRef) this.requireLeadThread(session);
     const handle = await this.handleFor(session.profileId);
+    if (this.exclusiveTurn(sessionId)) throw Object.assign(new Error("Codex 正在压缩上下文或审阅代码，请等这一轮结束后再发。"), { code: "conflict" });
     if (!session.runtimeRef) {
       const profile = this.profile(session.profileId);
       const workspace = this.store.getWorkspace(session.workspaceId);
@@ -1201,7 +1202,12 @@ export class CodexRuntime extends RuntimeBase {
    */
   steerable(sessionId: Id): boolean {
     const st = this.sessionState(sessionId);
-    return !!st.activeTurnId && !st.reviewTurns.has(st.activeTurnId) && !st.compacting;
+    return !!st.activeTurnId && !this.exclusiveTurn(sessionId);
+  }
+
+  exclusiveTurn(sessionId: Id): boolean {
+    const st = this.state.get(sessionId);
+    return !!(st?.compacting || st?.reviewTurns.size);
   }
 
   async interrupt(sessionId: Id, options: InterruptOptions = {}): Promise<void> {
@@ -1427,6 +1433,12 @@ export class CodexRuntime extends RuntimeBase {
    * wait for the running turn to end.
    */
   async runCommand(sessionId: Id, name: string, args: string): Promise<SlashCommandResult> {
+    // Skills call send(), which already owns this lock.
+    if (name === "compact" || name === "code-review") return this.withGoalMutation(sessionId, () => this.runCommandUnlocked(sessionId, name, args));
+    return this.runCommandUnlocked(sessionId, name, args);
+  }
+
+  private async runCommandUnlocked(sessionId: Id, name: string, args: string): Promise<SlashCommandResult> {
     const session = this.writable(sessionId);
     if (session.runtimeRef) this.requireLeadThread(session);
     const st = this.sessionState(sessionId);
@@ -1434,6 +1446,7 @@ export class CodexRuntime extends RuntimeBase {
       if (!session.runtimeRef) throw Object.assign(new Error("请先在当前模型渠道发一条消息，再运行此命令。"), { code: "conflict" });
       // Restored first: a turn a took-over app-server still runs is known only once the thread is resumed.
       const handle = await this.handleFor(session.profileId);
+      if (this.exclusiveTurn(sessionId)) throw Object.assign(new Error("回复还在生成，这一轮结束后再运行这个命令"), { code: "conflict" });
       await this.confirmActiveTurn(handle, session);
       if (st.activeTurnId || st.unconfirmedActive) throw Object.assign(new Error("回复还在生成，这一轮结束后再运行这个命令"), { code: "conflict" });
       if (this.blockedRestores.has(sessionId) || this.staleThreadPolicy(handle, session)) await this.resumeThread(handle, session, name === "compact" ? "inquiry" : "work");
@@ -1452,8 +1465,9 @@ export class CodexRuntime extends RuntimeBase {
         try { await handle.client.request("thread/compact/start", { threadId: session.runtimeRef! }); }
         catch (err) { st.compacting = false; throw err; }
       } else {
+        const seen = st.turnEvents;
         const r = (await handle.client.request("review/start", { threadId: session.runtimeRef!, target: reviewTarget(args), delivery: "inline" })) as unknown as { turn: { id: string } };
-        st.reviewTurns.add(r.turn.id);
+        if (st.turnEvents === seen || st.activeTurnId === r.turn.id) st.reviewTurns.add(r.turn.id);
       }
       return { mode: "start" };
     }
@@ -1497,7 +1511,7 @@ export class CodexRuntime extends RuntimeBase {
     // Steered and never read (now unsent, or held again for the inbox's): the turn (and Codex's copy of it) is gone.
     const st = this.state.get(sessionId);
     st?.sent.clear();
-    if (st) st.compacting = false;
+    if (st) { st.compacting = false; st.reviewTurns.clear(); }
     if (cut && notify) this.appendItem(sessionId, { type: "notice", level: "warning", message: "这一轮回复被中断了（Host 或 Codex 重启）。发一条消息即可接着对话。" });
   }
 
@@ -1536,6 +1550,9 @@ export class CodexRuntime extends RuntimeBase {
         this.turnCharges?.cancelSession(id);
         for (const m of st.sent.values()) this.updateItem(m.itemId, (it) => (it.type === "user" && it.delivery === "waiting" ? withDelivery(it, unreadDelivery(it)) : it));
         st.sent.clear();
+        // An acknowledged command may lose its turn/started on disconnect. Release the router reservation;
+        // handleFor will resubscribe and check the actual turn before any new input goes to this thread.
+        if (!st.activeTurnId && this.exclusiveTurn(id)) this.setStatus(id, "interrupted");
       }
     });
   }

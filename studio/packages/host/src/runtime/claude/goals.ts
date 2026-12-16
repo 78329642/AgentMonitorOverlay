@@ -162,6 +162,12 @@ export class ClaudeGoals {
     this.versions.set(id, (this.versions.get(id) ?? 0) + 1);
   }
 
+  forgetMissingThread(id: Id): void {
+    this.invalidate(id);
+    this.journals.delete(id);
+    this.record(id, null);
+  }
+
   activeOrPending(id: Id): boolean { const goal = this.core.store.getSession(id)?.goal; return goal?.status === "active" || goal?.lastReason === CLOSED_REASON || !!this.pending.get(id)?.args && this.pending.get(id)?.args !== "clear"; }
 
   closed(id: Id): void {

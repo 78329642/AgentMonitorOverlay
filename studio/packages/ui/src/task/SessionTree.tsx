@@ -13,6 +13,7 @@ import { needsPerson, relativeTime, SESSION_LOOK } from "../lib/status.js";
 import { wakeLabel } from "../chat/WakeBar.js";
 import { Mark } from "../chat/pickers.js";
 import { ArchiveIcon, formatDay } from "./Archived.js";
+import { ArchiveChildren } from "./ArchiveChildren.js";
 import { useStoredIds } from "../lib/storedIds.js";
 import { dutyOfSession, useDuty } from "../duty/duty.js";
 import { executionHolder } from "./holder.js";
@@ -218,6 +219,7 @@ export function SessionTree({ link, task, sessions, workspaces, profiles, select
       </div>
       {!embedded && selectedLive && <SessionDetail session={selectedLive} all={live} project={elsewhere(selectedLive)} model={modelOf(selectedLive)} letters={unread?.get(selectedLive.id) ?? 0} />}
 
+      {!closed && !remote && task.column !== "review" && sessions.some((s) => s.kind === "sub" || !!s.startedBy) && <ArchiveChildren key={task.id} link={link} taskId={task.id} />}
       {archivedRoots.length > 0 && (
         <div className="archived">
           <button type="button" className="archived-toggle" onClick={() => setShowArchived((v) => !v)} aria-expanded={showArchived} data-testid="archived-toggle">

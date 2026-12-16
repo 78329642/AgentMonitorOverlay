@@ -531,7 +531,14 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
     if (!session) return false;
     try {
       const referred = annotationRefs.list.map((a) => a.id);
-      await call(link, "POST /api/sessions/:id/messages", { id: session.id }, { text, ...(session.botLeadTerm ? { purpose: "inquiry" } : {}), ...(attachments.length ? { attachments } : {}), ...(referred.length ? { annotations: referred } : {}), ...(now ? { now: true } : {}), ...(afterTurn ? { afterTurn: true } : {}), ...(subsessions.length ? { subsessions } : {}) });
+      const post = (restartClaudeRef?: string) => call(link, "POST /api/sessions/:id/messages", { id: session.id }, { text, ...(session.botLeadTerm ? { purpose: "inquiry" } : {}), ...(attachments.length ? { attachments } : {}), ...(referred.length ? { annotations: referred } : {}), ...(now ? { now: true } : {}), ...(afterTurn ? { afterTurn: true } : {}), ...(subsessions.length ? { subsessions } : {}), ...(restartClaudeRef ? { restartClaudeRef } : {}) });
+      try {
+        await post();
+      } catch (err) {
+        if (!(err instanceof HostApiError) || err.details?.reason !== "claude-history-missing") throw err;
+        if (!window.confirm("找不到 Claude 的本地历史文件。要重新开始并发送这条消息吗？\n\nStudio 会保留聊天记录，但 Claude 看不到之前的对话，原有 Goal 也会清除。\n取消会保留输入，你可以恢复历史文件后再试。")) return false;
+        await post(err.details.ref);
+      }
       annotationRefs.sent();
       if (rootDeliveryPending) {
         setSentPulseKey((n) => n + 1);

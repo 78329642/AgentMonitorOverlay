@@ -453,6 +453,7 @@ export function App() {
         const session = state.sessions.find(s => s.id === id);
         if (session?.taskId) setView({ kind: "task", taskId: session.taskId, sessionId: id, nav: Date.now() });
         else if (session?.topicId) setView({ kind: "canvas" }, { kind: "topic", id: session.topicId });
+        else showToast({ text: "找不到来源会话，可能已归档或删除。", error: true });
       }
     }}>
     <DeviceContext.Provider value={desk}>

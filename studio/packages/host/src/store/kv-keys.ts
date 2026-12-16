@@ -22,6 +22,7 @@ export const CODEX_PROMOTED_THREAD_PREFIX = "codex-lead-promoted-thread:";
 export const SESSION_WORKTREE_SWITCH_PREFIX = "sessions.worktree-switch:";
 
 export const KV_KEYS: readonly KvKey[] = [
+  { key: "lead-digest:", scope: "session", owner: "features/orchestration/service.ts", what: "上次用户向主控发送消息时的下辖任务状态" },
   { key: "devices.direct.v1", scope: "global", owner: "features/devices/service.ts", what: "本机设备授权、证书和凭据引用" },
   { key: "deepseek:history:", scope: "session", owner: "runtime/deepseek/deepseek-runtime.ts", what: "DeepSeek API 直连的完整请求历史，随会话清理" },
   { key: "deepseek:instructions:", scope: "session", owner: "runtime/deepseek/deepseek-runtime.ts", what: "DeepSeek API 会话启动时的开发者指令" },
@@ -61,6 +62,7 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "settings:plane-worktree-retention-days", scope: "global", owner: "store/plane-bot.ts", what: "已接入的 猩球工单专题归档后，保留执行工作树的天数" },
   { key: "settings:worktrees", scope: "global", owner: "features/worktrees/settings.ts", what: "工作树创建、分支命名与自动清理设置（含按项目覆盖）" },
   { key: "settings:archived-task-retention-days", scope: "global", owner: "features/datamgmt/service.ts", what: "已归档任务的自动清理期限" },
+  { key: "data:pending-attachments", scope: "global", owner: "features/datamgmt/service.ts", what: "已删除归档中待核对引用的附件" },
   { key: "settings:agent-shell-help", scope: "global", owner: "runtime/agent-env.ts", what: "设置 → 功能 → 命令行适配：关掉时为 0（默认开）" },
   { key: "settings:quota-display", scope: "global", owner: "core/shared.ts", what: "设置 → 额度：各账号的额度显示在哪" },
   { key: "settings:quick-models", scope: "global", owner: "core/shared.ts", what: "设置 → 模型 → 快速选择" },

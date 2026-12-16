@@ -9,6 +9,7 @@ import { roleUpdate } from "../../core/role.js";
 import { fillDefaults, readModelPrefs } from "../../core/model-prefs.js";
 import { buildHandoffDigest } from "./handoff.js";
 import { SessionInbox } from "./inbox.js";
+import { childSelection, eligibleChildren } from "./archive-children.js";
 import { readSetups, rememberSetups } from "./setups.js";
 import { newId } from "../../store/store.js";
 import type { ContextBreakdown, SessionContextUsage, SessionForkOptions, SessionForkRequest, SessionGoalState, SessionGoalUpdate } from "@amo-studio/protocol";
@@ -38,6 +39,7 @@ type WorktreeSwitch = Pick<Session, "workspaceId" | "profileId" | "runtimeRef" |
 export class SessionsFeature extends Feature<"attachments" | "collab" | "config" | "review" | "tasks" | "sharedContext"> {
   /** Messages from agents and from Studio: held until the session is free (inbox.ts). */
   readonly inbox = new SessionInbox(this.host, this);
+  leadDigest?: (session: Session) => { lines: string[]; told(): void } | undefined;
 
   /** Terminals that hold a Claude session (handoff); closing one gives the session back. */
   private readonly handoffs = new Map<Id, TerminalHandle>();
@@ -211,7 +213,8 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     const update = this.roleUpdate(sessionId);
     // In-place cross-runtime handoff (2026-12-07): lazily carry budgeted context into the new runtime on the next send.
     const pendingHandoff = session.runtime !== "remote" ? session.pendingHandoff ?? null : null;
-    const message = composeRoleUpdate(text ?? "", update.lines);
+    const digest = options.fromPerson && session.kind === "main" && session.runtime !== "remote" ? this.leadDigest?.(session) : undefined;
+    const message = composeRoleUpdate(text ?? "", digest ? [...update.lines, ...digest.lines] : update.lines);
     const outboundText = pendingHandoff ? await this.prepareHandoff(session, message) : message;
     // 2026-11-05: a message the person sent right after 停止 (a DSH session) never came back and left no trace; the
     // composer had already cleared it. One that fails, or is still on its way after SLOW_SEND_MS, is written to host.log.
@@ -235,6 +238,8 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     }
     if (Date.now() - started >= SLOW_SEND_MS) this.log(`${sessionId} (${runtime}): the message went in after ${Date.now() - started} ms (${result.mode})`);
     update.told();
+    // A held message can still be cancelled or edited before delivery.
+    if (result.mode !== "queue") digest?.told();
     // A read-only question or automatic notice does not authorize resuming work the person deliberately paused.
     if (options.purpose !== "inquiry" && options.purpose !== "notification") {
       this.inbox.resume(sessionId);
@@ -622,6 +627,43 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
   async unarchive(sessionId: Id): Promise<Session[]> {
     this.requireSession(sessionId);
     return this.wrap(() => this.runtime.unarchive(sessionId));
+  }
+
+  finishedChildren(taskId: Id, days = 0): Session[] {
+    const task = this.requireTask(taskId);
+    if (task.archivedAt || task.remote || task.column === "review" || this.f.tasks.hasStartingSession(taskId)) return [];
+    return eligibleChildren(this, taskId, days);
+  }
+
+  async archiveChildren(taskId: Id, body: Record<string, unknown>): Promise<Session[]> {
+    const selected = childSelection(body.selected);
+    const days = body.days;
+    if (typeof days !== "number" || ![0, 1, 3, 7, 14].includes(days)) throw new HostError("bad_request", "请选择闲置天数。");
+    // No await between the final checks and the archive. Reject stale previews as a whole.
+    const changed = this.store.transaction(() => {
+      const rows = this.finishedChildren(taskId, days).filter((s) => selected.get(s.id) === s.updatedAt);
+      if (rows.length !== selected.size) throw new HostError("conflict", "会话状态已变化，本次未归档。请刷新列表后重新选择。");
+      return rows.flatMap((s) => this.store.archiveSubtree(s.id));
+    });
+    for (const session of changed) this.publish({ type: "session.upserted", session });
+    await this.runtime.finishArchive?.(changed).catch((error) => this.log(`子会话已归档，关闭运行时失败：${String(error)}`));
+    return changed;
+  }
+
+  async restoreChildren(taskId: Id, body: Record<string, unknown>): Promise<Session[]> {
+    const restored: Session[] = [];
+    for (const [id, stamp] of childSelection(body.selected)) {
+      const task = this.requireTask(taskId);
+      const s = this.store.getSession(id);
+      const parent = s && this.store.getSession(s.parentId ?? s.startedBy ?? "");
+      // A normal restore cascades. Never pull a later archive or an independently archived descendant into undo.
+      if (task.archivedAt || task.remote || !s || s.taskId !== taskId || s.archivedAt !== stamp || s.updatedAt !== stamp ||
+          s.holderRetired || s.botLeadTerm || isRemoteCopy(s) || !parent || parent.taskId !== taskId || parent.archivedAt ||
+          (s.kind !== "sub" && !(s.kind === "main" && s.startedBy)) ||
+          this.store.listSessions({ taskId }).some((child) => child.parentId === id)) continue;
+      restored.push(...await this.unarchive(id));
+    }
+    return restored;
   }
 
   async respondApproval(sessionId: Id, approvalId: string, decision: ApprovalDecision): Promise<void> {

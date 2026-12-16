@@ -1,11 +1,13 @@
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, unlinkSync } from "node:fs";
+import { setImmediate } from "node:timers/promises";
 import { join } from "node:path";
-import { collectSubtreeIds, isCommon, managementRoot, type ArchiveRetention, type ArchivedEntry, type DataKind, type Id, type PurgeSummary, type Session, type Task } from "@amo-studio/protocol";
+import { collectSubtreeIds, isCommon, managementRoot, type ArchiveRetention, type ArchivedEntry, type DataKind, type Id, type PurgeBatchSummary, type PurgeSummary, type Session, type Task } from "@amo-studio/protocol";
 import { HostError } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
 
 const KINDS: readonly DataKind[] = ["workspace", "topic", "task", "session"];
 const RETENTION_KEY = "settings:archived-task-retention-days";
+const PENDING_KEY = "data:pending-attachments";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** What one deletion takes: the ids by kind, plus its title. */
@@ -24,6 +26,8 @@ interface PurgeSet {
  */
 export class DataFeature extends Feature<"attachments" | "projects"> {
   private cleanupTimer: ReturnType<typeof setInterval> | undefined;
+  private cleanup = Promise.resolve();
+  private addedDuringScan?: Set<string>;
   retainedWorktreeTasks?: (topicId: Id) => ReadonlySet<Id>;
 
   retention(): ArchiveRetention {
@@ -42,7 +46,11 @@ export class DataFeature extends Feature<"attachments" | "projects"> {
   start(): void {
     if (this.cleanupTimer) return;
     const sweep = () => {
-      try { this.cleanupExpiredTasks(); }
+      try {
+        this.cleanupExpiredTasks();
+        const pending = this.pending();
+        if (pending.length) void this.cleanLater(pending).catch(err => this.log(`Attachment cleanup failed: ${String(err)}`));
+      }
       catch (err) { this.log(`Archived task cleanup failed: ${String(err)}`); }
     };
     this.cleanupTimer = setInterval(sweep, 60_000);
@@ -69,7 +77,7 @@ export class DataFeature extends Feature<"attachments" | "projects"> {
         if (retained.has(task.id)) continue;
       }
       try {
-        this.purge("task", task.id);
+        this.commit("task", task.id, this.resolve("task", task.id).set);
         deleted.push(task.id);
       } catch (err) {
         // A restored session or a managed task must keep its owner; retry on the next sweep after it is resolved.
@@ -117,38 +125,98 @@ export class DataFeature extends Feature<"attachments" | "projects"> {
 
   purge(kind: unknown, id: unknown): PurgeSummary {
     const { k, set } = this.resolve(kind, id);
-    return this.execute(k, String(id), set);
+    const { summary, attachmentIds } = this.commit(k, String(id), set);
+    const scan = this.store.unreferencedAttachments(attachmentIds, PENDING_KEY, false);
+    let step = scan.next();
+    while (!step.done) step = scan.next();
+    return { ...summary, attachments: this.finish(attachmentIds, step.value) };
   }
 
+  async purgeRequest(kind: unknown, id: unknown): Promise<PurgeSummary> {
+    const { k, set } = this.resolve(kind, id);
+    const { summary, attachmentIds } = this.commit(k, String(id), set);
+    return { ...summary, attachments: await this.cleanLater(attachmentIds) };
+  }
+
+  batch(entries: unknown, execute: false): PurgeBatchSummary;
+  batch(entries: unknown, execute: true): Promise<PurgeBatchSummary>;
   batch(entries: unknown, execute: boolean) {
     if (!Array.isArray(entries) || !entries.length) throw new HostError("bad_request", "请选择要删除的归档内容");
     const combined: PurgeSet = { title: "全部已归档内容", workspaceIds: [], topicIds: [], taskIds: [], sessionIds: [] };
+    const sessions = this.store.listSessions();
+    const tasks = this.store.listTasks();
     for (const entry of entries) {
       if (!entry || typeof entry !== "object") throw new HostError("bad_request", "归档条目格式无效");
-      const { set } = this.resolve(entry.kind, entry.id, false);
+      const { set } = this.resolve(entry.kind, entry.id, false, sessions, tasks);
       for (const key of ["workspaceIds", "topicIds", "taskIds", "sessionIds"] as const) combined[key].push(...set[key]);
     }
     for (const key of ["workspaceIds", "topicIds", "taskIds", "sessionIds"] as const) combined[key] = [...new Set(combined[key])];
     // Validate the union: archived managers and their managed tasks can be removed together, never partially.
-    this.checkNothingLive(combined, this.store.listSessions(), this.store.listTasks());
-    const { kind, id, title, ...summary } = execute ? this.execute("workspace", "batch", combined) : this.summary("workspace", "batch", combined);
-    return summary;
+    this.checkNothingLive(combined, sessions, tasks);
+    const counts = this.store.countItems(combined.sessionIds, combined.taskIds);
+    const { kind, id, title, ...summary } = execute ? this.commit("workspace", "batch", combined, counts).summary : this.summary("workspace", "batch", combined, counts);
+    if (!execute) return summary;
+    return this.cleanLater(counts.attachmentIds).then(attachments => ({ ...summary, attachments }));
   }
 
-  private execute(k: DataKind, id: Id, set: PurgeSet): PurgeSummary {
-    const summary = this.summary(k, id, set);
-    const { attachmentIds } = this.store.countItems(set.sessionIds, set.taskIds);
-    this.store.purge(set);
+  private commit(k: DataKind, id: Id, set: PurgeSet, counts = this.store.countItems(set.sessionIds, set.taskIds)) {
+    const { attachmentIds } = counts;
+    this.store.transaction(() => {
+      this.store.purge(set);
+      // Recovery after an exit between commit and the last page of the reference scan.
+      if (attachmentIds.length) this.store.setKv(PENDING_KEY, JSON.stringify([...new Set([...this.pending(), ...attachmentIds])]));
+    });
+    // A second deletion may remove a reference already seen on an earlier page. Leave its work pending.
+    for (const id of attachmentIds) this.addedDuringScan?.add(id);
     for (const ws of set.workspaceIds) this.f.projects.dropHints(ws);
     this.publish({ type: "data.purged", workspaceIds: set.workspaceIds, topicIds: set.topicIds, taskIds: set.taskIds, sessionIds: set.sessionIds });
-    // Pasted images nothing mentions any more.
-    let removed = 0;
-    for (const att of attachmentIds) if (!this.store.attachmentInUse(att) && this.removeAttachment(att)) removed++;
-    return { ...summary, attachments: removed };
+    return { summary: this.summary(k, id, set, counts), attachmentIds };
   }
 
-  private summary(kind: DataKind, id: Id, set: PurgeSet): PurgeSummary {
-    const { items, attachmentIds } = this.store.countItems(set.sessionIds, set.taskIds);
+  private pending(): string[] {
+    return JSON.parse(this.store.getKv(PENDING_KEY)?.value ?? "[]");
+  }
+
+  private cleanLater(ids: string[]): Promise<number> {
+    if (!ids.length) return Promise.resolve(0);
+    const work = this.cleanup.then(async () => {
+      const scan = this.store.unreferencedAttachments(ids, PENDING_KEY, true);
+      this.addedDuringScan = new Set();
+      try {
+        let step = scan.next();
+        while (!step.done) {
+          await setImmediate();
+          step = scan.next();
+        }
+        return this.finish(ids, step.value);
+      } finally {
+        this.addedDuringScan = undefined;
+      }
+    });
+    this.cleanup = work.then(() => {}, () => {});
+    return work;
+  }
+
+  private finish(ids: string[], unused: Set<string>): number {
+    if (!ids.length) return 0;
+    const dir = this.f.attachments.dir();
+    const removed = new Set<string>();
+    if (unused.size && existsSync(dir)) for (const name of readdirSync(dir)) {
+      const id = name.slice(0, 40);
+      if (unused.has(id) && name[40] === "." && name.length <= 46) {
+        unlinkSync(join(dir, name));
+        removed.add(id);
+      }
+    }
+    const done = new Set(ids);
+    const remaining = this.pending().filter(id => !done.has(id) || this.addedDuringScan?.has(id));
+    if (remaining.length) this.store.setKv(PENDING_KEY, JSON.stringify(remaining));
+    else this.store.deleteKv(PENDING_KEY);
+    return removed.size;
+  }
+
+  private summary(kind: DataKind, id: Id, set: PurgeSet, counts = this.store.countItems(set.sessionIds, set.taskIds)): PurgeSummary {
+    const { items, attachmentIds } = counts;
     return {
       kind,
       id,
@@ -163,12 +231,10 @@ export class DataFeature extends Feature<"attachments" | "projects"> {
   }
 
   /** The ids a deletion takes, after checking it is archived and nothing live depends on it. */
-  private resolve(kind: unknown, id: unknown, validate = true): { k: DataKind; set: PurgeSet } {
+  private resolve(kind: unknown, id: unknown, validate = true, sessions = this.store.listSessions(), tasks = this.store.listTasks()): { k: DataKind; set: PurgeSet } {
     if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) throw new HostError("bad_request", "kind must be workspace, topic, task or session");
     if (typeof id !== "string" || !id) throw new HostError("bad_request", "id is required");
     const k = kind as DataKind;
-    const sessions = this.store.listSessions();
-    const tasks = this.store.listTasks();
     let set: PurgeSet;
     if (k === "session") {
       const s = this.requireSession(id);
@@ -211,17 +277,4 @@ export class DataFeature extends Feature<"attachments" | "projects"> {
     if (child) throw new HostError("conflict", `会话「${child.title || "会话"}」是从要删除的会话分出来的，先删除或移走它`);
   }
 
-  /** Removes `<id>.<ext>` and `<id>.json` from the attachments folder. */
-  private removeAttachment(id: string): boolean {
-    const dir = this.f.attachments.dir();
-    if (!existsSync(dir)) return false;
-    let any = false;
-    for (const name of readdirSync(dir)) {
-      if (name === `${id}.json` || (name.startsWith(`${id}.`) && name.length - id.length <= 6)) {
-        rmSync(join(dir, name), { force: true });
-        any = true;
-      }
-    }
-    return any;
-  }
 }

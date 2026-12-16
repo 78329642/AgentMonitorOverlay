@@ -12,7 +12,7 @@ export function dataRoutes(service: HostService): Route[] {
     route("GET /api/data/purge", ({ query }) => service.data.preview(query.get("kind"), query.get("id"))),
     route("POST /api/data/purge", ({ body }) => {
       const b = obj(body);
-      return service.data.purge(b.kind, b.id);
+      return service.data.purgeRequest(b.kind, b.id);
     }),
   ];
 }

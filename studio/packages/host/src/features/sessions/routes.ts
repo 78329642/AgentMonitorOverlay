@@ -8,6 +8,9 @@ import { publicMessagePurpose } from "../../core/public-message-purpose.js";
 export function sessionsRoutes(service: HostService): Route[] {
   return [
     route("GET /api/tasks/:id/session-replies", ({ params }) => service.sessions.latestReplies(params.id!)),
+    route("GET /api/tasks/:id/archive-children", ({ params }) => service.sessions.finishedChildren(params.id!)),
+    route("POST /api/tasks/:id/archive-children", ({ params, body }) => service.sessions.archiveChildren(params.id!, obj(body))),
+    route("POST /api/tasks/:id/restore-children", ({ params, body }) => service.sessions.restoreChildren(params.id!, obj(body))),
     route("GET /api/sessions/:id/goal", ({ params }) => service.sessions.getGoal(params.id!)),
     route("PUT /api/sessions/:id/goal", ({ params, body }) => service.sessions.setGoal(params.id!, body)),
     route("DELETE /api/sessions/:id/goal", ({ params }) => service.sessions.clearGoal(params.id!)),
@@ -32,7 +35,7 @@ export function sessionsRoutes(service: HostService): Route[] {
       // 子会话设定 named in the message (2026-11-05): kept for this session's session_start before it reads the message.
       const setups = checkSetups(b.subsessions);
       if (setups.length) service.sessions.rememberSetups(params.id!, setups);
-      return service.sessions.sendMessage(params.id!, b.text === undefined && (attachments.length || annotations.length) ? "" : str(b.text, "text"), attachments as string[], annotations as string[], { fromPerson: true, now: b.now === true, afterTurn: b.afterTurn === true, ...(purpose ? { purpose } : {}) });
+      return service.sessions.sendMessage(params.id!, b.text === undefined && (attachments.length || annotations.length) ? "" : str(b.text, "text"), attachments as string[], annotations as string[], { fromPerson: true, now: b.now === true, afterTurn: b.afterTurn === true, ...(purpose ? { purpose } : {}), ...(b.restartClaudeRef !== undefined ? { restartClaudeRef: str(b.restartClaudeRef, "restartClaudeRef") } : {}) });
     }, { remoteCopy: "forward" }),
     // 立即发送 / 重新发送 (2026-11-02): on a copy, done on A, like a message.
     route("POST /api/sessions/:id/items/:itemId/send-now", async ({ params }) => (await service.sessions.sendNow(params.id!, params.itemId!), { ok: true }), { remoteCopy: "forward" }),

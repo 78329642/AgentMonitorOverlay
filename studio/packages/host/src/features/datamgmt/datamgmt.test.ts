@@ -210,6 +210,42 @@ describe("archived projects", () => {
 });
 
 describe("数据管理", () => {
+  it("scans only once per batch and preserves references added or edited between pages", async () => {
+    const x = await setup();
+    const images = Array.from({ length: 12 }, () => host.attachments.save(PNG, { mime: "image/png" }));
+    say(x.s1.id, images.map(a => a.id).join(" "));
+    store.transaction(() => { for (let i = 0; i < 510; i++) say(x.s2.id, String(i)); });
+    await host.tasks.archiveTask(x.t1.id);
+    const scans = vi.spyOn(store, "unreferencedAttachments");
+    const counts = vi.spyOn(store, "countItems");
+    const result = host.data.batch(host.data.archived(), true);
+    await Promise.resolve();
+    expect(scans).toHaveBeenCalledTimes(1);
+    expect(store.db.prepare("SELECT name FROM sqlite_temp_master WHERE name='purge_insert'").get()).toBeDefined();
+    say(x.s2.id, images[0]!.id);
+    store.db.prepare("UPDATE items SET body = json_set(body, '$.text', ?) WHERE session_id = ? AND seq = 1").run(images[1]!.id, x.s2.id);
+    store.updateTask(x.t3.id, { firstMessageAttachments: [images[2]!.id] });
+    store.setKv("scratchpad", images[3]!.id);
+    expect(await result).toMatchObject({ attachments: 8 });
+    expect(counts).toHaveBeenCalledTimes(1);
+    expect(images.map(a => existsSync(a.path))).toEqual(images.map((_, i) => i < 4));
+    expect(store.db.prepare("SELECT name FROM sqlite_temp_master WHERE name LIKE 'purge_%'").all()).toEqual([]);
+    expect(store.getKv("data:pending-attachments")).toBeUndefined();
+  });
+
+  it("recovers committed attachment work on startup even if automatic retention is disabled", async () => {
+    const x = await setup();
+    const image = host.attachments.save(PNG, { mime: "image/png" });
+    say(x.s1.id, image.id);
+    await host.tasks.archiveTask(x.t1.id);
+    host.data.cleanupExpiredTasks(Date.now() + 8 * 86_400_000);
+    expect(store.getKv("data:pending-attachments")?.value).toContain(image.id);
+    host.data.setRetention(null);
+    host.data.start();
+    await vi.waitFor(() => expect(existsSync(image.path)).toBe(false));
+    expect(store.getKv("data:pending-attachments")).toBeUndefined();
+  });
+
   it("batch previews deduplicate overlapping owners and delete the union without touching live data", async () => {
     const x = await setup();
     await host.topics.archiveTopic(x.topic.id);
@@ -218,7 +254,7 @@ describe("数据管理", () => {
     const preview = host.data.batch([...entries, ...entries], false);
     expect(preview).toMatchObject({ workspaces: 1, topics: 1, tasks: 2, sessions: 4 });
     expect(store.getTask(x.t1.id)).toBeDefined();
-    expect(host.data.batch(entries, true)).toEqual(preview);
+    expect(await host.data.batch(entries, true)).toEqual(preview);
     expect(host.data.archived()).toEqual([]);
     expect(store.getTask(x.t3.id)).toBeDefined();
     expect(store.getSession(x.s3.id)).toBeDefined();
@@ -230,7 +266,7 @@ describe("数据管理", () => {
     const manager = store.createTask({ title: "主控", workspaceId: x.alpha.id, lead: true });
     const child = store.createTask({ title: "执行", workspaceId: x.beta.id, managerTaskId: manager.id });
     for (const t of [manager, child]) store.updateTask(t.id, { archivedAt: new Date().toISOString() });
-    expect(host.data.batch(host.data.archived(), true).tasks).toBe(2);
+    expect((await host.data.batch(host.data.archived(), true)).tasks).toBe(2);
     expect(store.getTask(manager.id)).toBeUndefined();
     expect(store.getTask(child.id)).toBeUndefined();
   });

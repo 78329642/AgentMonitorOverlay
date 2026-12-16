@@ -210,3 +210,29 @@ it("reclaims a new session that never had a Claude transcript", async () => {
   expect(await service.sessions.reclaim(s.id)).toMatchObject({ writer: "workbench" });
   expect(items(s.id)).toEqual([expect.objectContaining({ type: "notice", message: "已从终端收回。" })]);
 });
+
+it("keeps missing Claude history blocked until a direct, matching confirmation, or restoration", async () => {
+  const s = await claude.startSession({ taskId: task.id, topicId: null, profileId: "claude-mock", workspace });
+  const ref = s.runtimeRef!;
+  store.appendItem({ id: randomUUID(), sessionId: s.id, type: "user", text: "prior input", createdAt: new Date().toISOString() });
+  const before = items(s.id);
+  const missing = { code: "conflict", details: { reason: "claude-history-missing", ref } };
+  await expect(service.sessions.sendMessage(s.id, "draft", [], [], { fromPerson: true })).rejects.toMatchObject(missing);
+  await expect(claude.sendMessage(s.id, "wake", [], { restartClaudeRef: ref })).rejects.toMatchObject(missing);
+  await expect(claude.handoff(s.id)).rejects.toMatchObject(missing);
+  await expect(claude.sendMessage(s.id, "stale", [], { fromPerson: true, restartClaudeRef: randomUUID() })).rejects.toThrow("已变化");
+  expect(items(s.id)).toEqual(before);
+  expect(session(s.id).runtimeRef).toBe(ref);
+  const project = join(root, "claude-home", "projects", workspace.path.replace(/[^a-zA-Z0-9]/g, "-"));
+  mkdirSync(project, { recursive: true });
+  const file = join(project, `${ref}.jsonl`);
+  writeFileSync(file, "");
+  expect((await claude.handoff(s.id)).command).toContain(`--resume ${ref}`);
+  await claude.reclaim(s.id);
+  renameSync(file, file + ".saved");
+  await service.sessions.sendMessage(s.id, "draft", [], [], { fromPerson: true, restartClaudeRef: ref });
+  await until(() => agentTexts(s.id).includes("MOCK: draft"), "reply on a new Claude thread");
+  expect(session(s.id).runtimeRef).not.toBe(ref);
+  expect(items(s.id).filter(i => i.type === "user").map(i => i.text)).toEqual(["prior input", "draft"]);
+  expect(items(s.id).some(i => i.type === "notice" && i.message.includes("重新开始"))).toBe(true);
+}, 90_000);

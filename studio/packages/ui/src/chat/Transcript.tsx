@@ -443,6 +443,10 @@ function UserBubble({ item }: { item: Extract<SessionItem, { type: "user" }> }) 
     <div className="msg-user-row" data-bot-letter={heading ? true : undefined}>
       <div className="msg-user" data-testid="msg-user" data-item-id={item.id} data-copyable={copyable ? "" : undefined}>
         {heading && <strong className="bot-letter-heading">{heading}</strong>}
+        {!!item.reportSources?.length && <div className="bot-letter-heading">来自 {item.reportSources.map(source =>
+          navigate ? <button type="button" key={source.sessionId} className="mention-link mention-token amo-ref" data-ref-kind="session" data-ref-tag={REF_KIND_TAGS.session}
+            title={`打开来源会话 · ${source.title}`} onClick={() => navigate("会话", source.sessionId)}>{source.title}</button>
+            : <span key={source.sessionId}>{source.title}</span>)}</div>}
         {inline.images.length ? <MessageImages images={inline.images} /> : null}
         {annotations.length > 0 && (
           <span className="msg-anno-refs">

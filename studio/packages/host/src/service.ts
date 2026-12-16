@@ -213,6 +213,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     router.on("log", (line) => this.log(line));
     this.config.watchClaudeAccounts();
     this.tasks.latestDelivery = (id) => this.orchestration.results(id).at(-1);
+    this.sessions.leadDigest = (session) => this.orchestration.leadDigest(session);
     this.tasks.ensureStructure();
     if (!options.deferWorkflows) this.startWorkflows();
   }

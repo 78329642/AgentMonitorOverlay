@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { timeSync } from "../core/stalls.js";
 import { collectSubtreeIds, ENDED_STATUSES, pruneLinks, type CanvasDoc, type HostEvent, type Id, type Session, type SessionItem, type SessionOptions, type Task, type TaskColumn, type TaskRemote, type Topic, type Workspace } from "@amo-studio/protocol";
 import { enqueueItem } from "./topic-memory.js";
 import { DocumentStore } from "./documents.js";
@@ -104,6 +105,10 @@ export class Store extends DocumentStore {
   /** Runs `fn` in a transaction; nested calls join the outer one. */
   transaction<T>(fn: () => T): T {
     if (this.db.isTransaction) return fn();
+    return timeSync("SQLite transaction", () => this.outerTransaction(fn));
+  }
+
+  private outerTransaction<T>(fn: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const out = fn();
@@ -481,10 +486,11 @@ export class Store extends DocumentStore {
     for (const id of taskIds) {
       for (const attachment of this.getTask(id)?.firstMessageAttachments ?? []) attachments.add(attachment);
     }
+    const messages = this.db.prepare("SELECT CASE WHEN instr(body, 'att-') THEN body END AS body FROM items WHERE session_id = ?");
     for (const id of sessionIds) {
-      for (const r of this.db.prepare("SELECT body FROM items WHERE session_id = ?").all(id) as Row[]) {
+      for (const r of messages.iterate(id)) {
         items++;
-        for (const m of str(r.body).matchAll(ATTACHMENT_ID)) attachments.add(m[0]);
+        if (r.body) for (const m of str(r.body).matchAll(ATTACHMENT_ID)) attachments.add(m[0]);
       }
     }
     return { items, attachmentIds: [...attachments] };
@@ -568,13 +574,37 @@ export class Store extends DocumentStore {
     });
   }
 
-  /** Whether any item, task draft or kv value (the scratchpad) still mentions this attachment. */
-  attachmentInUse(id: string): boolean {
-    return !!(
-      this.db.prepare("SELECT 1 FROM items WHERE instr(body, ?) > 0 LIMIT 1").get(id) ??
-      this.db.prepare("SELECT 1 FROM tasks WHERE instr(first_message_attachments, ?) > 0 LIMIT 1").get(id) ??
-      this.db.prepare("SELECT 1 FROM kv WHERE instr(value, ?) > 0 LIMIT 1").get(id)
-    );
+  /** One pass regardless of image count. Only the Host writes; remember rows added or replaced between
+   * pages on its connection. The final checks and unlink must run without yielding to another writer. */
+  *unreferencedAttachments(ids: readonly string[], pendingKey: string, cooperative: boolean): Generator<void, Set<string>> {
+    const unused = new Set(ids.filter(id => id.length === 40 && id.match(ATTACHMENT_ID)));
+    const check = (rows: Iterable<Row>) => {
+      for (const row of rows) if (row.body) for (const m of str(row.body).matchAll(ATTACHMENT_ID)) unused.delete(m[0]);
+    };
+    if (!unused.size) return unused;
+    try {
+      if (cooperative) this.db.exec(`
+        CREATE TEMP TABLE purge_changed_items (n INTEGER);
+        CREATE TEMP TRIGGER purge_insert AFTER INSERT ON main.items BEGIN INSERT INTO purge_changed_items VALUES (NEW.rowid); END;
+        CREATE TEMP TRIGGER purge_update AFTER UPDATE OF body ON main.items BEGIN INSERT INTO purge_changed_items VALUES (NEW.rowid); END;
+      `);
+      const last = Number(this.db.prepare("SELECT max(rowid) AS n FROM items").get()?.n ?? 0);
+      const page = this.db.prepare("SELECT rowid AS n, CASE WHEN instr(body, 'att-') THEN body END AS body FROM items WHERE rowid > ? AND rowid <= ? ORDER BY rowid LIMIT 500");
+      let cursor = Number.MIN_SAFE_INTEGER;
+      while (unused.size && cursor < last) {
+        const rows = page.all(cursor, last);
+        if (!rows.length) break;
+        check(rows);
+        cursor = Number(rows.at(-1)!.n);
+        if (cooperative && cursor < last && unused.size) yield;
+      }
+      if (cooperative) check(this.db.prepare("SELECT body FROM items WHERE rowid IN (SELECT n FROM purge_changed_items)").iterate());
+      check(this.db.prepare("SELECT first_message_attachments AS body FROM tasks WHERE first_message_attachments IS NOT NULL").iterate());
+      check(this.db.prepare("SELECT value AS body FROM kv WHERE key <> ? AND instr(value, 'att-')").iterate(pendingKey));
+      return unused;
+    } finally {
+      if (cooperative && this.db.isOpen) this.db.exec("DROP TRIGGER IF EXISTS temp.purge_insert; DROP TRIGGER IF EXISTS temp.purge_update; DROP TABLE IF EXISTS temp.purge_changed_items");
+    }
   }
 
   // Items
@@ -613,13 +643,13 @@ export class Store extends DocumentStore {
   }
 
   listItems(sessionId: Id, afterSeq = 0): SessionItem[] {
-    return (this.db.prepare("SELECT * FROM items WHERE session_id = ? AND seq > ? ORDER BY seq").all(sessionId, afterSeq) as Row[]).map(toItem);
+    return timeSync("SQLite history", () => (this.db.prepare("SELECT * FROM items WHERE session_id = ? AND seq > ? ORDER BY seq").all(sessionId, afterSeq) as Row[]).map(toItem));
   }
 
   /** History can be large. Reuse the stored UTF-8 JSON for HTTP reads and add the sequence from its column. */
   listItemsJson(sessionId: Id, afterSeq: number): Buffer {
-    const rows = this.db.prepare("SELECT seq, CAST(body AS BLOB) AS body FROM items WHERE session_id = ? AND seq > ? ORDER BY seq")
-      .all(sessionId, afterSeq) as Array<{ seq: number; body: Uint8Array }>;
+    const rows = timeSync("SQLite history", () => this.db.prepare("SELECT seq, CAST(body AS BLOB) AS body FROM items WHERE session_id = ? AND seq > ? ORDER BY seq")
+      .all(sessionId, afterSeq) as Array<{ seq: number; body: Uint8Array }>);
     if (!rows.length) return Buffer.from("[]");
 
     const chunks: Uint8Array[] = [Buffer.from("[")];

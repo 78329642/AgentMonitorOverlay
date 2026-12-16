@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelProfile, SessionItem, Workspace } from "@amo-studio/protocol";
 import { Store } from "../../store/store.js";
 import { CodexRuntime, codexRetry, describeTool, reviewTarget } from "./codex-runtime.js";
 import { FakeServers } from "./fake-servers.test-support.js";
 import { RuntimeRouter } from "../runtime.js";
+import { HostService } from "../../service.js";
 
 // Stage 12, S12-E: Codex CLI features against the fake app-server, which replays what the real Codex 0.162 sent with
 // the mock model (spikes/s12-e-codex-cli.mjs): compaction, review mode (with its turn ids), skills, retries, notices,
@@ -44,6 +45,46 @@ const replied = (id: string, text: string) => ofType(id, "agent").some((a) => a.
 const start = (text?: string) => runtime.startSession({ taskId, topicId: null, profileId: "p-ds", workspace, ...(text ? { text } : {}) });
 
 describe("Codex CLI features", () => {
+  it.each(["compact", "code-review"])("holds a message racing /%s and delivers it once after the command", async (name) => {
+    const service = new HostService(store, runtime, PROFILES);
+    const s = await start("hello");
+    await until(() => replied(s.id, "FAKE: hello"));
+    const command = service.cli.runCommand(s.id, { name });
+    expect(await service.sessions.sendMessage(s.id, "after-command", [], [], { fromPerson: true })).toEqual({ mode: "queue" });
+    expect(await command).toEqual({ mode: "start" });
+    await until(() => replied(s.id, "FAKE: after-command"), "queued message");
+    const calls = servers.fakes.get("p-ds")!.calls;
+    expect(calls.filter((call) => call.method === "turn/start")).toHaveLength(2);
+    expect(calls.filter((call) => call.method === "turn/steer")).toHaveLength(0);
+    expect(ofType(s.id, "user").filter((u) => u.text === "after-command")).toHaveLength(1);
+    expect(runtime.exclusiveTurn(s.id)).toBe(false);
+  });
+
+  it("refuses a competing command before the first dispatch has reached Codex", async () => {
+    const router = new RuntimeRouter(store, PROFILES, { codex: runtime });
+    const s = await start("hello");
+    await until(() => replied(s.id, "FAKE: hello"));
+    const message = router.sendMessage(s.id, "first");
+    await expect(router.runCommand(s.id, "compact", "")).rejects.toMatchObject({ code: "conflict" });
+    await message;
+    await until(() => replied(s.id, "FAKE: first"));
+    expect(servers.fakes.get("p-ds")!.calls.some((call) => call.method === "thread/compact/start")).toBe(false);
+  });
+
+  it("releases the command reservation after rejection and sends the waiting input exactly once", async () => {
+    const service = new HostService(store, runtime, PROFILES);
+    const s = await start("hello");
+    await until(() => replied(s.id, "FAKE: hello"));
+    let rejectCommand!: (err: Error) => void;
+    vi.spyOn(runtime, "runCommand").mockReturnValueOnce(new Promise((_, reject) => { rejectCommand = reject; }));
+    const command = service.cli.runCommand(s.id, { name: "compact" });
+    expect(await service.sessions.sendMessage(s.id, "still-send", [], [], { fromPerson: true })).toEqual({ mode: "queue" });
+    rejectCommand(new Error("command rejected"));
+    await expect(command).rejects.toThrow("command rejected");
+    await until(() => replied(s.id, "FAKE: still-send"));
+    expect(servers.fakes.get("p-ds")!.calls.filter((call) => call.method === "turn/start")).toHaveLength(2);
+  });
+
   it("does not infer skill selections from restored message rows without original composer metadata", async () => {
     const s = await start();
     const row = store.appendItem({ id: "restored-unsent", sessionId: s.id, type: "user", text: "检查改动\n\n历史角色示例 $release-notes", delivery: "unsent", createdAt: new Date().toISOString(), raw: { runtime: "codex", method: "test" } });

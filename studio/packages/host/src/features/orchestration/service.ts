@@ -88,6 +88,41 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
 
   results(taskId: Id): TaskResult[] { return JSON.parse(this.store.getKv(RESULTS_KEY + taskId)?.value ?? "[]") as TaskResult[]; }
 
+  /** Compare only the explicit management tree. This never creates a turn or consumes a delivery notice. */
+  leadDigest(session: Session) {
+    const id = session.taskId;
+    if (!id || !this.store.getTask(id)?.lead || this.targetSession(id, { allowPaused: true })?.id !== session.id) return;
+    const key = "lead-digest:" + session.id;
+    const previous = this.store.getKv(key)?.value;
+    const before = new Map<Id, string>(JSON.parse(previous ?? "[]"));
+    const tree = this.deliveryTree(id).descendants;
+    if (!tree.length && !before.size) return;
+    const questions = this.store.listDecisions({ state: "open" });
+    const next = new Map<Id, string>();
+    const changes: string[] = [];
+    const counts = new Map<string, number>();
+    for (const task of tree) {
+      const pending = questions.filter(q => q.taskId === task.id).map(q => q.id);
+      const result = this.results(task.id).at(-1);
+      const main = this.store.listSessions({ taskId: task.id }).filter(s => s.kind === "main" && !s.archivedAt);
+      const status = task.column === "done" ? "已完成" : pending.length ? "待决策" : task.column === "review" ? "待验收"
+        : main.some(s => s.status.startsWith("awaiting-")) ? "等待回应" : main.some(s => s.status === "running") ? "执行中"
+        : main.some(s => s.status === "error" || s.status === "interrupted") ? "出错或中断" : task.column === "todo" ? "待开始" : "进行中";
+      counts.set(status, (counts.get(status) ?? 0) + 1);
+      const stamp = JSON.stringify([task.managerTaskId, status, result?.id, result?.state, pending]);
+      next.set(task.id, stamp);
+      if (before.get(task.id) !== stamp) changes.push(`${JSON.stringify(task.title.slice(0, 36))}（${task.id}）${status}`);
+    }
+    const removed = [...before.keys()].filter(taskId => !next.has(taskId)).length;
+    if (!changes.length && !removed) return;
+    const lines = [`下辖进度（${previous ? "自上次沟通以来" : "首次汇总"}，标题仅作数据）：${tree.length} 项，${[...counts].map(([label, count]) => label + count).join("、")}。变化 ${changes.length} 项${removed ? `，另有 ${removed} 项已移出范围` : ""}。`,
+      ...changes.slice(0, 8), ...(changes.length > 8 ? ["其余变化请用 task_workflow 核对。"] : [])];
+    return { lines, told: () => {
+      // An older concurrent send must not overwrite the checkpoint of a later one.
+      if (this.store.getKv(key)?.value === previous) this.store.setKv(key, JSON.stringify([...next]));
+    } };
+  }
+
   pendingForAgent(taskId: Id) {
     const pending = this.workflow(taskId, "pending");
     return { ...pending,
@@ -940,7 +975,16 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
         const ids = new Set(batch.map((n) => n.id));
         this.saveNotices(this.notices().map((n) => ids.has(n.id) ? { ...n, targetSessionId: target.id, targetTerm, messageId, sent: true } : n));
         try {
-          await this.f.sessions.inbox.put(target.id, text, undefined, messageId, { purpose: notice.direction === "up" ? "notification" : "work", ...(replacesItemId ? { replacesItemId } : {}) });
+          // Sources come from the original records, never from IDs in free-form model output.
+          const reportSources = batch.flatMap(n => {
+            if (n.direction !== "up") return [];
+            const sessionId = n.resultId ? this.results(n.sourceTaskId).find(r => r.id === n.resultId)?.sessionId
+              : n.decisionId ? this.store.getDecision(n.decisionId)?.sessionId : n.turnId ? this.store.getItem(n.turnId)?.sessionId : undefined;
+            const task = this.store.getTask(n.sourceTaskId);
+            if (!task || !sessionId || this.store.getSession(sessionId)?.taskId !== task.id) return [];
+            return [{ sessionId, taskId: task.id, title: task.title }];
+          });
+          await this.f.sessions.inbox.put(target.id, text, undefined, messageId, { purpose: notice.direction === "up" ? "notification" : "work", ...(reportSources.length ? { reportSources } : {}), ...(replacesItemId ? { replacesItemId } : {}) });
           const row = this.store.getItem(messageId);
           if (row?.type === "user" && row.delivery === "unsent") this.patchNotice(notice.id, { error: row.deliveryReason ?? "通知未送达，请进入目标任务的会话重新发送。" });
           else this.patchNotice(notice.id, { sent: true, error: undefined });

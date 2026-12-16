@@ -29,6 +29,7 @@ const PEER_QUEUE_KEY = "sessions.peer-queue";
 const TURN_SEEN_MS = 3000;
 
 interface InboxMessageOptions {
+  reportSources?: Extract<SessionItem, { type: "user" }>["reportSources"];
   botLetter?: import("@amo-studio/protocol").BotLetter;
   delegationReport?: DelegationReport;
   purpose?: MessagePurpose;
@@ -492,7 +493,7 @@ export class SessionInbox extends Feature<"sharedContext"> {
 
   private append(s: Session, text: string, relayFromSessionId?: Id, messageId?: Id, options: InboxMessageOptions = {}): SessionItem {
     const { images, replacesItemId, rebaseOnContextUpgrade, answersDecisionId, fromPerson, afterTurn, queuedSkillText, queuedFromDevice, delegationReport } = options;
-    const row = this.row(s, { type: "user", text, delivery: "held", messagePurpose: options.purpose ?? "work", images: images?.length ? images : undefined, replacesItemId, rebaseOnContextUpgrade, relayFromSessionId, answersDecisionId, fromPerson, afterTurn, queuedSkillText, queuedFromDevice, delegationReport, ...(options.botLetter ? { botLetter: options.botLetter } : {}) }, "user/inbox");
+    const row = this.row(s, { type: "user", text, delivery: "held", messagePurpose: options.purpose ?? "work", images: images?.length ? images : undefined, replacesItemId, rebaseOnContextUpgrade, relayFromSessionId, answersDecisionId, fromPerson, afterTurn, queuedSkillText, queuedFromDevice, delegationReport, reportSources: options.reportSources, ...(options.botLetter ? { botLetter: options.botLetter } : {}) }, "user/inbox");
     const item = this.store.appendItem({ ...row, ...(messageId ? { id: messageId } : {}) });
     this.publish({ type: "item.appended", item });
     return item;

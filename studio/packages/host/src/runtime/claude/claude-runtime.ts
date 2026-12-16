@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { HostError } from "../../core/shared.js";
 import { readFileSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { createSdkMcpServer, deleteSession, forkSession, getSessionInfo, query, renameSession, tool, type HookCallbackMatcher, type HookEvent, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -413,7 +414,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     this.assertExecutionReady(sessionId, options.purpose, options.confirmedEarly);
     options.beforeDispatch?.();
     if (again) this.assertCurrentMessage(sessionId, again, options.confirmedEarly);
-    const live = this.ensureLive(this.writable(sessionId));
+    const live = this.ensureLive(this.writable(sessionId), options.fromPerson && !again ? options.restartClaudeRef : undefined);
     await this.verifyDeliveryTools(sessionId, live, options.purpose);
     const text = typeof content === "string" ? content : content.find((block) => block.type === "text")?.text;
     // Claude can resume an older system prompt, and proxies can replace it. Send current Bot data with each model input.
@@ -818,6 +819,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     await this.close(sessionId);
     const ref = session.runtimeRef!;
     const present = hasTranscript(ref, home);
+    if (!present) this.checkMissingHistory(session);
     const messages = present ? await readTranscript(ref, cwd, home) : [];
     if (!messages) throw new Error("转交时找不到 Claude 对话记录，请重试。");
     // Legacy cursors used "0" for both an empty file and a session without a transcript.
@@ -951,20 +953,32 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
 
   // ---- the process --------------------------------------------------------------------------------------------------
 
-  private ensureLive(session: Session): Live {
+  private checkMissingHistory(session: Session, confirmedRef?: string): boolean {
+    // A UUID is assigned even to a blank chat. Notices and queued messages alone do not establish prior context.
+    const ref = session.runtimeRef;
+    if (!ref || (!session.goal && !this.store.db.prepare("SELECT 1 FROM items WHERE session_id = ? AND (type = 'agent' OR (type = 'user' AND json_extract(body, '$.delivery') IS NULL)) LIMIT 1").get(session.id))) return false;
+    if (confirmedRef === ref) return true;
+    throw new HostError("conflict", "找不到 Claude 的本地历史文件。Studio 仍保留聊天记录，但 Claude 无法接着之前的内容工作。请恢复文件后重试，或在会话中发消息并确认重新开始。", { reason: "claude-history-missing", ref });
+  }
+
+  private ensureLive(session: Session, confirmedRef?: string): Live {
+    if (confirmedRef && session.runtimeRef !== confirmedRef) throw new HostError("conflict", "Claude 会话已变化，请检查后重新发送。");
     const existing = this.live.get(session.id);
     if (existing) return existing;
     const profile = this.profile(session.profileId);
     const workspace = this.store.getWorkspace(session.workspaceId);
     if (!workspace) throw new Error(`workspace ${session.workspaceId} not found`);
     const cwd = session.cwd ?? workspace.path;
-    const ref = session.runtimeRef ?? (() => {
+    const original = session.runtimeRef ?? (() => {
       const nextRef = randomUUID();
       this.updateSession(session.id, { runtimeRef: nextRef });
       rememberSessionLogin(this.store, session.id, this.newHome(profile).login);
       return nextRef;
     })();
     const home = this.homeOf(session.id);
+    const resume = hasTranscript(original, home);
+    const restart = !resume && this.checkMissingHistory(session, confirmedRef);
+    const ref = restart ? randomUUID() : original;
     const bot = isBotTask(this.store, session.taskId);
     const executor = !session.botLeadTerm && taskExecutor(this.store, session.taskId);
     const isolated = bot || !!executor || !!taskExecutionPermission(this.store, session.taskId);
@@ -1064,11 +1078,16 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
           ? { settings: { ...(isolated ? { disableAllHooks: true } : {}), ...(plan.enableJson.length ? { enabledMcpjsonServers: plan.enableJson } : {}), ...(session.options.fast !== undefined ? { fastMode: session.options.fast } : {}) } }
           : {}),
         // A session that already has a transcript continues it; a new one starts under the id Studio chose.
-        ...(hasTranscript(ref, home) ? { resume: ref } : { sessionId: ref }),
+        ...(resume ? { resume: ref } : { sessionId: ref }),
         pathToClaudeCodeExecutable: exe,
         spawnClaudeCodeProcess: spawnClaudeProcess((line) => this.emit("log", `${session.id}: ${line}`)),
       },
     });
+    if (restart) {
+      this.goals.forgetMissingThread(session.id);
+      this.updateSession(session.id, { runtimeRef: ref });
+      this.appendItem(session.id, { type: "notice", level: "warning", message: "原 Claude 历史文件缺失，已按你的确认从这里重新开始。Claude 看不到上面的对话。" }, { method: "history/restart" });
+    }
     // With CLAUDE_CODE_SUBPROCESS_ENV_SCRUB the CLI starts in "default" whatever --permission-mode says (CLI 2.1.296,
     // checked in S12-B); switching once it runs works, so a session in another mode switches before its first message.
     const mode = this.readOnlyTask(session.id) ? "plan" : claudePermissionMode(session.options.permission);

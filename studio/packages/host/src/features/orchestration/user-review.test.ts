@@ -268,6 +268,26 @@ it("serves a root page and chunked result through REST, and serializes two revie
   expect(await current.json()).toMatchObject({ pendingUserReviewResultId: null });
 });
 
+it("adds bounded progress changes only to the person's current lead session and checkpoints successful sends", async () => {
+  const { task: child } = await service.tasks.createTask({ title: "检查界面", workspaceId: root.workspaceId, topicId: root.topicId, managerTaskId: root.id });
+  await service.tasks.createTask({ title: "同专题无关任务", workspaceId: root.workspaceId, topicId: root.topicId });
+  const send = vi.spyOn(service.sessions.runtime, "sendMessage").mockRejectedValueOnce(new Error("模拟失败")).mockResolvedValue({ mode: "start" });
+  const ask = () => service.sessions.sendMessage(session.id, "现在怎么样？", [], [], { fromPerson: true });
+  await expect(ask()).rejects.toThrow("模拟失败");
+  await ask();
+  expect(send.mock.calls[1]![1]).toContain("检查界面");
+  expect(send.mock.calls[1]![1]).not.toContain("同专题无关任务");
+  await ask();
+  expect(send.mock.calls[2]![1]).not.toContain("下辖进度");
+  const worker = await service.tasks.addSession(child.id, { profileId: "test" });
+  expect(service.orchestration.leadDigest(worker)).toBeUndefined();
+  service.collab.requestDecisionFromSession(worker.id, "由谁处理？", []);
+  await service.sessions.sendMessage(session.id, "后台消息");
+  expect(send.mock.calls.at(-1)![1]).not.toContain("下辖进度");
+  await ask();
+  expect(send.mock.calls.at(-1)![1]).toContain("待决策");
+});
+
 it("routes the same business decision to its live owner and rejects a stale human click", async () => {
   const { task: child } = await service.tasks.createTask({ title: "下辖执行", workspaceId: root.workspaceId, topicId: root.topicId, managerTaskId: root.id });
   const worker = await service.tasks.addSession(child.id, { profileId: "test" });

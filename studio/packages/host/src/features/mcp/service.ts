@@ -41,11 +41,12 @@ const secretId = (id: Id) => `mcp-${id}`;
 /** How long after a change the running sessions get it (see changed()). */
 const REFRESH_DELAY_MS = 300;
 
-/** Studio's server as kept: its secrets (env and header values) are in the credential store, unless it has none. */
+type McpSecrets = Pick<McpServerSpec, "env" | "headers">;
+
 interface StoredServer extends Omit<StudioMcpServer, "spec"> {
   spec: McpServerSpec;
-  /** Where the secrets went when the credential store could not take them (not Windows): kept here. */
-  secrets?: { env?: Record<string, string>; headers?: Record<string, string> };
+  /** Legacy fallback only. Never put a new value in this field. */
+  secrets?: McpSecrets;
 }
 
 interface GlobalChoices {
@@ -93,8 +94,8 @@ export class McpFeature extends Feature {
     const name = this.name(body.name, all);
     const at = new Date().toISOString();
     const server: StoredServer = { id: newId("mcp"), name, spec: { type: "stdio" }, on: body.on ?? true, note: note(body.note), by, createdAt: at, updatedAt: at };
-    this.putSpec(server, spec(body.spec), null);
-    this.save([...all, server]);
+    const secrets = this.putSpec(server, spec(body.spec), null);
+    this.save([...all, server], server.id, secrets);
     return this.shown(server);
   }
 
@@ -110,21 +111,16 @@ export class McpFeature extends Feature {
       next.on = p.on;
     }
     if (p.note !== undefined) next.note = note(p.note);
-    if (p.spec !== undefined) this.putSpec(next, spec(p.spec), this.secretsOf(current));
-    this.save(all.map((s) => (s.id === id ? next : s)));
+    const secrets = p.spec !== undefined ? this.putSpec(next, spec(p.spec), this.secretsOf(current)) : current.secrets;
+    delete next.secrets;
+    this.save(all.map((s) => (s.id === id ? next : s)), id, secrets);
     return this.shown(next);
   }
 
   remove(id: Id): void {
     const all = this.stored();
     if (!all.some((s) => s.id === id)) throw new HostError("not_found", `没有这个 MCP：${id}`);
-    const store = this.secretStore();
-    try {
-      store?.remove(secretId(id));
-    } catch {
-      // The entry may never have been written (a server without secrets).
-    }
-    this.save(all.filter((s) => s.id !== id));
+    this.save(all.filter((s) => s.id !== id), id, {});
   }
 
   // ---- 编辑项目 ---------------------------------------------------------------------------------------------------
@@ -368,8 +364,40 @@ export class McpFeature extends Feature {
     return Array.isArray(list) ? list : [];
   }
 
-  private save(list: StoredServer[]): void {
-    this.store.setKv(SERVERS_KEY, JSON.stringify(list));
+  /** Old fallback data is authoritative until the credential write succeeds. A failed migration must not block startup. */
+  migrateLegacySecrets(): number {
+    const list = this.stored();
+    let pending = 0;
+    let migrated = 0;
+    for (const server of list) {
+      if (!server.secrets) continue;
+      try {
+        this.writeSecrets(server.id, server.secrets);
+        delete server.secrets;
+        migrated++;
+      } catch {
+        pending++;
+      }
+    }
+    if (migrated) {
+      try {
+        this.store.setKv(SERVERS_KEY, JSON.stringify(list));
+      } catch {
+        // The original row is still authoritative. Retry cleanup on the next start.
+        return pending + migrated;
+      }
+    }
+    return pending;
+  }
+
+  private save(list: StoredServer[], id: Id, secrets?: McpSecrets): void {
+    const undo = secrets && this.writeSecrets(id, secrets);
+    try {
+      this.store.setKv(SERVERS_KEY, JSON.stringify(list));
+    } catch (err) {
+      undo?.();
+      throw err;
+    }
     this.changed({});
   }
 
@@ -411,34 +439,60 @@ export class McpFeature extends Feature {
   }
 
   /** The stored secrets of a server. */
-  private secretsOf(s: StoredServer): { env?: Record<string, string>; headers?: Record<string, string> } {
-    if (s.secrets) return s.secrets;
-    const raw = this.options.credentials?.read(secretId(s.id));
-    return readJson<{ env?: Record<string, string>; headers?: Record<string, string> }>(raw ?? undefined) ?? {};
+  private secretsOf(s: StoredServer): McpSecrets {
+    return s.secrets ?? readJson<McpSecrets>(this.readCredential(secretId(s.id))) ?? {};
+  }
+
+  private readCredential(key: string): string | null {
+    try {
+      return this.options.credentials?.read(key) ?? null;
+    } catch {
+      throw new HostError("conflict", "无法从 Windows 凭据管理器读取 MCP 密钥，请检查后重试。");
+    }
+  }
+
+  /** Credential Manager and SQLite cannot share a transaction. Restore the prior credential if SQLite rejects the edit. */
+  private writeSecrets(id: Id, secrets: McpSecrets): (() => void) | undefined {
+    const key = secretId(id);
+    const store = this.secretStore();
+    const value = secrets.env || secrets.headers ? JSON.stringify(secrets) : null;
+    const set = (raw: string | null) => {
+      if (!store) throw new HostError("conflict", "Windows 凭据管理器不可用，无法保存 MCP 密钥。");
+      try {
+        if (raw === null) store.remove(key);
+        else store.write(key, raw);
+      } catch {
+        // Credential providers can include the submitted value in errors. Never surface it in a reply or log.
+        throw new HostError("conflict", "无法更新 Windows 凭据管理器中的 MCP 密钥，请检查凭据管理器和密钥长度后重试。");
+      }
+    };
+    const previous = this.readCredential(key);
+    if (previous === value) return;
+    set(value);
+    try {
+      if (this.readCredential(key) !== value) throw new HostError("conflict", "Windows 凭据管理器未保存 MCP 密钥，请重试。");
+    } catch (err) {
+      set(previous);
+      throw err;
+    }
+    return () => set(previous);
   }
 
   /**
    * Keeps a spec: env and header values go to the credential store (the kv keeps their names with empty values);
    * MCP_SECRET_MASK keeps the value stored before.
    */
-  private putSpec(server: StoredServer, next: McpServerSpec, before: { env?: Record<string, string>; headers?: Record<string, string> } | null): void {
-    const keep = (m: Record<string, string> | undefined, old: Record<string, string> | undefined) => (m ? Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v === MCP_SECRET_MASK ? (old?.[k] ?? "") : v])) : undefined);
+  private putSpec(server: StoredServer, next: McpServerSpec, before: McpSecrets | null): McpSecrets {
+    const keep = (m: Record<string, string> | undefined, old: Record<string, string> | undefined) => m && Object.fromEntries(Object.entries(m).map(([k, v]) => {
+      if (v !== MCP_SECRET_MASK) return [k, v];
+      if (!old || !Object.hasOwn(old, k)) throw new HostError("conflict", "找不到已保存的 MCP 密钥，请重新填写后保存。");
+      return [k, old[k]!];
+    }));
     const env = keep(next.env, before?.env);
     const headers = keep(next.headers, before?.headers);
     const blank = (m?: Record<string, string>) => (m ? Object.fromEntries(Object.keys(m).map((k) => [k, ""])) : undefined);
     server.spec = { ...next, ...(env ? { env: blank(env)! } : {}), ...(headers ? { headers: blank(headers)! } : {}) };
-    delete server.secrets;
-    const secrets = { ...(env ? { env } : {}), ...(headers ? { headers } : {}) };
-    const store = this.secretStore();
-    const has = Object.keys(secrets).length > 0;
-    try {
-      if (has) store?.write(secretId(server.id), JSON.stringify(secrets));
-      else store?.remove(secretId(server.id));
-      if (has && !store) server.secrets = secrets;
-    } catch {
-      // No credential store here (not Windows): kept with the server in the data folder, as Claude Code keeps its own.
-      if (has) server.secrets = secrets;
-    }
+    return { ...(env ? { env } : {}), ...(headers ? { headers } : {}) };
   }
 
   /** The spec with its secrets, for a process. */

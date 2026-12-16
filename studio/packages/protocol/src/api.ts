@@ -883,7 +883,7 @@ export interface HostRoutes
    * `now` (立即发送, 2026-11-02; Claude and Codex): while a turn runs, the model reads the message at once — the turn's
    * current step gives way (Ctrl+Enter); `mode` stays what the message would have been without it.
    */
-  "POST /api/sessions/:id/messages": { req: { text: string; attachments?: Id[]; annotations?: Id[]; now?: boolean; afterTurn?: boolean; purpose?: "inquiry" | "work" | "reopen"; subsessions?: SubsessionSetup[] }; res: { mode: "start" | "steer" | "queue" } };
+  "POST /api/sessions/:id/messages": { req: { text: string; attachments?: Id[]; annotations?: Id[]; now?: boolean; afterTurn?: boolean; purpose?: "inquiry" | "work" | "reopen"; subsessions?: SubsessionSetup[]; restartClaudeRef?: string }; res: { mode: "start" | "steer" | "queue" } };
   "POST /api/sessions/:id/interrupt": { req: void; res: { ok: true } };
   /** 立即发送 on a message still waiting (delivery `waiting`): the running turn gives way and the model reads it now. Nothing when it is not waiting any more. */
   "POST /api/sessions/:id/items/:itemId/send-now": { req: void; res: { ok: true } };
@@ -908,6 +908,9 @@ export interface HostRoutes
   "PATCH /api/sessions/:id/options": { req: { model?: string | null; effort?: string | null; permission?: string | null; fast?: boolean | null }; res: Session };
   /** Archives the session together with its forks and subagents; returns every session changed. */
   "POST /api/sessions/:id/archive": { req: void; res: Session[] };
+  "GET /api/tasks/:id/archive-children": { req: void; res: Session[] };
+  "POST /api/tasks/:id/archive-children": { req: { days: number; selected: { id: string; updatedAt: string }[] }; res: Session[] };
+  "POST /api/tasks/:id/restore-children": { req: { selected: { id: string; updatedAt: string }[] }; res: Session[] };
   "POST /api/sessions/:id/unarchive": { req: void; res: Session[] };
   "POST /api/sessions/:id/terminal": { req: { launch: boolean }; res: TerminalAttach };
   "POST /api/sessions/:id/reclaim": { req: void; res: Session };
@@ -977,6 +980,7 @@ export type HostErrorCode = "bad_request" | "not_found" | "conflict" | "read_onl
 
 /** Keep the existing HTTP error codes and actionable messages for older clients. */
 export type HostErrorDetails =
+  | { reason: "claude-history-missing"; ref: string }
   | { reason: "appointment-required"; taskId?: Id; action: "select-bot" }
   | { reason: "stale-term"; taskId: Id; current: BotLeadTermSummary | null }
   | { reason: "operation-conflict"; operationId: Id }

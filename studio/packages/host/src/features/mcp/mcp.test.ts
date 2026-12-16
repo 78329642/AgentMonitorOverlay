@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MCP_SECRET_MASK, type ModelProfile } from "@amo-studio/protocol";
 import { removeTempDir } from "@amo-studio/testkit";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
@@ -97,6 +97,62 @@ describe("MCP 设置", () => {
     service.mcp.remove(s.id);
     expect(secrets[`mcp-${s.id}`]).toBeUndefined();
     expect(service.mcp.state().servers).toEqual([]);
+  });
+
+  it("rejects secrets without a writable store but still allows ordinary servers", () => {
+    delete service.options.credentials;
+    expect(() => service.mcp.create({ name: "img", spec: { command: "x", env: { KEY: "sk-secret" } } })).toThrow("凭据管理器不可用");
+    expect(store.getKv("mcp:servers")).toBeFalsy();
+    service.mcp.create({ name: "other", spec: { command: "x" } });
+    expect(service.mcp.state().servers.map((s) => s.name)).toEqual(["other"]);
+  });
+
+  it("keeps the prior configuration and redacts credential write failures", () => {
+    const spec = { type: "http", url: "https://example.org", headers: { Authorization: "sk-old" } };
+    const s = service.mcp.create({ name: "remote", spec });
+    const before = store.getKv("mcp:servers");
+    const credentials = service.options.credentials as StaticCredentialReader;
+    vi.spyOn(credentials, "write").mockImplementation((_id, value) => { throw new Error("too long: " + value); });
+    const next = { ...spec, headers: { Authorization: "sk-new" + "x".repeat(3000) } };
+    expect(() => service.mcp.update(s.id, { name: "renamed", spec: next })).toThrow(/^无法更新 Windows 凭据管理器中的 MCP 密钥[^a-z]*$/);
+    expect(store.getKv("mcp:servers")).toEqual(before);
+    expect(service.mcp.codexServers().remote).toEqual(spec);
+    expect(JSON.stringify(service.mcp.state())).not.toContain("sk-old");
+    vi.spyOn(credentials, "remove").mockImplementation(() => { throw new Error("sk-old"); });
+    expect(() => service.mcp.remove(s.id)).toThrow("无法更新");
+    expect(store.getKv("mcp:servers")).toEqual(before);
+  });
+
+  it("preserves legacy credentials until migration succeeds and never copies an edited secret into kv", () => {
+    const s = service.mcp.create({ name: "legacy", spec: { command: "x" } });
+    const legacy = { ...s, spec: { ...s.spec, env: { KEY: "" } }, secrets: { env: { KEY: "sk-legacy" } } };
+    store.setKv("mcp:servers", JSON.stringify([legacy]));
+    const credentials = service.options.credentials as StaticCredentialReader;
+    const write = vi.spyOn(credentials, "write").mockImplementation(() => { throw new Error("unavailable"); });
+    expect(service.mcp.migrateLegacySecrets()).toBe(1);
+    expect(service.mcp.codexServers().legacy?.env?.KEY).toBe("sk-legacy");
+    expect(service.mcp.state().servers[0]?.spec.env?.KEY).toBe(MCP_SECRET_MASK);
+    expect(() => service.mcp.update(s.id, { spec: { command: "x", env: { KEY: "sk-new" } } })).toThrow("凭据管理器");
+    expect(store.getKv("mcp:servers")?.value).toBe(JSON.stringify([legacy]));
+    write.mockImplementationOnce(() => {});
+    expect(service.mcp.migrateLegacySecrets()).toBe(1);
+    expect(store.getKv("mcp:servers")?.value).toBe(JSON.stringify([legacy]));
+    write.mockRestore();
+    vi.spyOn(store, "setKv").mockImplementationOnce(() => { throw new Error("disk full"); });
+    expect(service.mcp.migrateLegacySecrets()).toBe(1);
+    expect(store.getKv("mcp:servers")?.value).toBe(JSON.stringify([legacy]));
+    expect(service.mcp.migrateLegacySecrets()).toBe(0);
+    expect(store.getKv("mcp:servers")?.value).not.toContain("sk-legacy");
+    expect(service.mcp.codexServers().legacy?.env?.KEY).toBe("sk-legacy");
+  });
+
+  it("rolls back credential updates on failed kv writes and refuses to replace missing masked values with empty ones", () => {
+    const s = service.mcp.create({ name: "img", spec: { command: "x", env: { KEY: "sk-old" } } });
+    vi.spyOn(store, "setKv").mockImplementationOnce(() => { throw new Error("disk full"); });
+    expect(() => service.mcp.update(s.id, { spec: { command: "x", env: { KEY: "sk-new" } } })).toThrow("disk full");
+    expect(service.mcp.codexServers().img?.env?.KEY).toBe("sk-old");
+    delete secrets[`mcp-${s.id}`];
+    expect(() => service.mcp.update(s.id, { spec: s.spec })).toThrow("找不到已保存的 MCP 密钥");
   });
 
   it("resolves global → project → session, and the task's next session inherits", async () => {

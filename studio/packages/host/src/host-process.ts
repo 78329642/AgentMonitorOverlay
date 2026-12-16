@@ -375,6 +375,8 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     });
     // The features' and the runtimes' lines (a 停止 that did not take, a message that failed or hung…) into host.log.
     service.on("log", (line) => console.log(line));
+    const pendingMcpSecrets = service.mcp.migrateLegacySecrets();
+    if (pendingMcpSecrets) console.warn(`有 ${pendingMcpSecrets} 个 MCP 的旧密钥未能迁移到 Windows 凭据管理器，请检查后重新保存。`);
     const serverOptions: HostServerOptions = {
       businessBuild: options.businessBuild,
       service,

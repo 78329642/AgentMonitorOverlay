@@ -45,6 +45,8 @@ export interface ForkTarget {
 
 /** `now` (立即发送, 2026-11-02): while a turn runs, the model reads the message at once (the turn's step gives way). */
 export interface SendOptions {
+  /** One direct send, bound to the missing native history the person agreed to leave behind. */
+  restartClaudeRef?: string;
   /** Set by the authenticated user's composer route, never by model or HTTP body. */
   fromPerson?: boolean;
   /** Host-only original composer text, before role/shared context is appended. */
@@ -142,6 +144,8 @@ export interface SessionRuntimeApi {
    * 传话 and answers in then, instead of holding them until the turn ends.
    */
   steerable?(sessionId: Id): boolean;
+  /** A command owns the thread and cannot accept messages until its turn ends. */
+  exclusiveTurn?(sessionId: Id): boolean;
   /**
    * 立即发送 (2026-11-02, Claude and Codex): a message still waiting (`delivery: "waiting"`) is read by the model now —
    * the running turn gives way, as the CLIs' Send now does. Nothing when it is not waiting any more.
@@ -222,7 +226,7 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
   checkLeadOptions: (sessionId: Id, options: SessionOptions) => void = (sessionId) => this.checkLeadBoundary(sessionId);
   private context: { task: (taskId: Id) => string; session: (sessionId: Id) => string; goal?: (sessionId: Id) => string; startup?: (taskId: Id) => string; validate: (sessionId: Id, itemId: Id) => boolean; checkStart?: (taskId: Id, freeze: boolean, sessionId?: Id) => void; defer?: (sessionId: Id, text: string, images: readonly Attachment[], options: SendOptions) => Promise<{ mode: SendMode }> } | null = null;
   private readonly purposeBoundaries = new Map<Id, Id>();
-  private readonly dispatching = new Map<Id, { purpose: MessagePurpose; done: Promise<void> }>();
+  private readonly dispatching = new Map<Id, { purpose: MessagePurpose; done: Promise<void>; exclusive?: boolean }>();
   private readonly goalStopVersions = new Map<Id, number>();
   private readonly goalPreparing = new Map<Id, () => void>();
   private stopping = false;
@@ -460,6 +464,10 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
       if (!this.context?.defer) throw Object.assign(new Error("请等当前会话切换工作树后再发送。"), { code: "conflict" });
       return this.context.defer(sessionId, input, images, { ...options, purpose, afterTurn: true, now: false });
     }
+    // A review/compaction owns its turn, including the gap between RPC acknowledgement and turn/started.
+    if (session?.runtime === "codex" && this.context?.defer && (this.dispatching.get(sessionId)?.exclusive || (this.inNativeTurn(session) && this.forSession(sessionId).exclusiveTurn?.(sessionId)))) {
+      return this.context.defer(sessionId, input, images, { ...options, purpose, afterTurn: true, now: false });
+    }
     const waitsForTurn = session && this.inNativeTurn(session) && (options.afterTurn || !joinsPurpose(purpose, currentMessagePurpose(this.store, sessionId)));
     if (session?.runtime !== "remote" && (waitsForTurn || this.dispatching.has(sessionId) || this.purposeBoundaries.has(sessionId) || options.queuedFromDevice)) {
       if (!this.context?.defer) throw Object.assign(new Error("当前回合用途不同，请等这一轮结束后再发送。"), { code: "conflict" });
@@ -498,7 +506,7 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
     queueMessagePurpose(this.store, sessionId, purpose, !!session && this.inNativeTurn(session));
   }
   /** An idle session may already be recovering inside an awaited native send. Reserve it before that first await. */
-  private dispatchMessage(sessionId: Id, purpose: MessagePurpose, send: () => Promise<{ mode: SendMode }>): Promise<{ mode: SendMode }> {
+  private dispatchMessage<T extends SlashCommandResult>(sessionId: Id, purpose: MessagePurpose, send: () => Promise<T>, exclusive = false): Promise<T> {
     const owner = this.store.getSession(sessionId);
     if (!owner || owner.runtime === "remote") return send();
     if (owner.goal?.status === "active" && (purpose === "inquiry" || purpose === "notification")) return Promise.reject(Object.assign(new Error("Goal 正在持续执行，请先暂停续跑，再发起只读询问或通知。"), { code: "bad_request" }));
@@ -520,7 +528,7 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
       // A turn row precedes setStatus(running) in Codex. Releasing there would reenter the inbox while still idle.
       if (current && (this.inNativeTurn(current) || current.status === "error" || current.status === "interrupted" || current.status === "completed")) { observed = true; if (returned) release(); }
     };
-    this.dispatching.set(sessionId, { purpose, done });
+    this.dispatching.set(sessionId, { purpose, done, exclusive });
     this.on("event", listener);
     return (async () => {
       try {
@@ -730,6 +738,11 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
     this.checkSessionStart(sessionId, name === "compact" ? "inquiry" : "work");
     const r = this.forSession(sessionId);
     if (!r.runCommand) throw new Error("this runtime has no commands");
+    const session = this.store.getSession(sessionId);
+    if (session?.runtime === "codex" && (name === "compact" || name === "code-review")) {
+      if (this.hasPendingDispatch(sessionId) || this.inNativeTurn(session)) return Promise.reject(Object.assign(new Error("回复还在生成，这一轮结束后再运行这个命令"), { code: "conflict" }));
+      return this.dispatchMessage(sessionId, name === "compact" ? "inquiry" : "work", () => r.runCommand!(sessionId, name, args), true);
+    }
     return r.runCommand(sessionId, name, args);
   }
   stopBackground(sessionId: Id, taskId: string): Promise<void> {

@@ -1,4 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { timeSync } from "../../core/stalls.js";
 import { randomBytes } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -294,7 +295,7 @@ export class CodexServerManager extends EventEmitter<CodexServerManagerEvents> {
     const cwd = this.options.cwd;
     let child: ChildProcess;
     try {
-      child = spawn(cmd.command, args, { cwd, env, stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+      child = timeSync("spawn codex", () => spawn(cmd.command, args, { cwd, env, stdio: ["ignore", "ignore", "pipe"], windowsHide: true }));
     } catch (error) {
       throw new CodexSpawnError(cmd.command, cwd, error as NodeJS.ErrnoException);
     }

@@ -4,6 +4,7 @@ import type { HostService } from "../service.js";
 import { handleMcpRequest } from "../mcp/amo-mcp.js";
 import { FEATURES } from "../features/index.js";
 import { HostError, isRemoteCopy, sessionMoving } from "../core/shared.js";
+import { timeSync } from "../core/stalls.js";
 import { JsonReply, obj, route, type Route } from "./route.js";
 import { startDesktopServer, type DesktopApi, type DesktopOptions, type HostServer } from "../desktop/server.js";
 import type { McpIdentities } from "../mcp/identity.js";
@@ -66,7 +67,7 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
   ];
 
   const listeners = new Set<(event: HostEvent) => void>();
-  const broadcast = (event: HostEvent) => { for (const listener of listeners) listener(event); };
+  const broadcast = (event: HostEvent) => timeSync("broadcast", () => { for (const listener of listeners) listener(event); });
   return {
     routes: [...routes, ...FEATURES.flatMap((f) => f.routes(service))],
     core: routes,
@@ -110,7 +111,7 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
           const taskId = target.path.startsWith("/api/tasks/:id") ? id : target.path.startsWith("/api/sessions/:id") ? service.store.getSession(id)?.taskId : null;
           if (taskId && service.store.getTask(taskId)?.remote) throw new HostError("read_only", "旧远程任务仅保留本地历史，不能再发送或修改。");
         }
-        return await target.handle(context);
+        return await timeSync(`HTTP ${target.method} ${target.path}`, () => target.handle(context));
       } finally { if (write) writes--; }
     },
   } satisfies DesktopApi & { core: Route[]; stopping(): boolean };
