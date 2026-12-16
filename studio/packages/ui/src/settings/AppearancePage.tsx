@@ -414,7 +414,7 @@ function BotsTab({
                   <span className="skin-link-style-code">{s.code}</span>
                   <strong>{s.name}</strong>
                 </span>
-                <span className="skin-link-style-desc">{s.desc}</span>
+                <span className="skin-link-style-desc skin-drag-desc" title={s.desc}>{s.desc}</span>
                 <span
                   key={active && dragDroppedSeq > 0 ? `drop-${dragDroppedSeq}` : "idle"}
                   className="bot-drag-zone skin-drag-demo"
@@ -423,8 +423,7 @@ function BotsTab({
                   data-bot-dropped={active && dragDroppedSeq > 0 ? "message" : undefined}
                   aria-hidden="true"
                 >
-                  <span>{dragPreview === "over" ? "松手即可插入机器人标签…" : "可以了 提交 git"}</span>
-                  <kbd>Tab</kbd>
+                  <span>{dragPreview === "over" ? "松手插入" : "拖入框选"}</span>
                 </span>
               </button>
             );
@@ -900,10 +899,22 @@ export function AppearancePage({ link, profiles = [] }: { link?: HostLink; profi
         <section className="skin-panel" aria-label="实时预览">
           <div className="skin-panel-head">
             <h3>实时预览</h3>
-            <Seg label="预览侧栏形态" value={previewSide} options={[["rail", "折叠侧栏"], ["expanded", "展开侧栏"]]} onChange={setPreviewSide} />
+            {tab === "bots" ? (
+              <Seg label="预览侧栏形态" value={previewSide} options={[["rail", "折叠侧栏"], ["expanded", "展开侧栏"]]} onChange={setPreviewSide} />
+            ) : (
+              <span className="settings-pill">{draft.mode === "dark" ? "深色" : "浅色"} · 1:1 实时联动</span>
+            )}
           </div>
           <div className="skin-previews">
-            <SkinPreview skin={draft} side={previewSide} wallpaper={wallpaper} showBotDrag={tab === "bots"} botDragState={dragPreview} botDragDropSeq={dragDroppedSeq} />
+            <SkinPreview
+              skin={draft}
+              tab={tab}
+              side={previewSide}
+              wallpaper={wallpaper}
+              botDragState={dragPreview}
+              botDragDropSeq={dragDroppedSeq}
+              onTestDrop={() => setDragDroppedSeq((n) => n + 1)}
+            />
           </div>
         </section>
       </div>
