@@ -85,8 +85,8 @@ test("1B right command hub, 48px left icon rail, and board/canvas viewbar breadc
   await page.waitForTimeout(150);
   await screenshot(app, "studio", "task-1b-board-light", page);
 
-  // Switch to dark mode via the real ThemeShortcut button
-  await page.locator(".wb-theme").click();
+  // Switch to dark mode for screenshot comparison
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
   await page.waitForTimeout(150);
   await screenshot(app, "studio", "task-1b-board-dark", page);
 
@@ -118,7 +118,7 @@ test("1B right command hub, 48px left icon rail, and board/canvas viewbar breadc
   await expect(page.getByTestId("nav-expand")).toBeVisible();
 
   // Light theme check with 48px rail + 1B hub + host popover
-  await page.locator(".wb-theme").click();
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
   await page.waitForTimeout(150);
   await screenshot(app, "studio", "task-1b-rail-light", page);
   await page.getByTestId("nav-rail-host").click();
@@ -126,7 +126,7 @@ test("1B right command hub, 48px left icon rail, and board/canvas viewbar breadc
   await screenshot(app, "studio", "task-1b-rail-host-popover-light", page);
   await page.getByTestId("nav-rail-host").click();
   await expect(page.locator(".usage-rail-popover")).toHaveCount(0);
-  await page.locator(".wb-theme").click();
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
   await page.waitForTimeout(100);
 
   // Compact the task hub card inside right sidebar, then verify reload remembers it

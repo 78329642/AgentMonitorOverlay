@@ -245,7 +245,7 @@ test("Focus lists what needs me, approves in place and opens the workbench", asy
 
   // The header count opens the first pending session even while compact and passing other clicks through.
   await focus.getByTestId("focus-compact").click();
-  await focus.getByTestId("focus-theme-toggle").click({ button: "right" });
+  await focus.getByTestId("focus-compact").click({ button: "right" });
   await focus.getByTestId("focus-menu-through").click();
   await focus.getByTestId("focus-menu-close").click();
   const needs = focus.getByRole("button", { name: "需要你 1", exact: true });
@@ -376,7 +376,7 @@ test("Focus: the robot dances until looked at; 「Focus 设置」 moves, locks, 
   await expect(menu).toHaveCount(0);
 
   // 移动位置: an action — the box closes and a drag frame covers the panel until 完成.
-  await focus.getByTestId("focus-theme-toggle").click({ button: "right" });
+  await focus.getByTestId("focus-compact").click({ button: "right" });
   await focus.getByTestId("focus-menu-move").click();
   await expect(menu).toHaveCount(0);
   await expect(focus.getByTestId("focus-move")).toBeVisible();
@@ -387,7 +387,7 @@ test("Focus: the robot dances until looked at; 「Focus 设置」 moves, locks, 
   await expect.poll(() => windowState(app, "focus")).toMatchObject({ focusable: false, anyFocused: false });
 
   // 锁定位置: a switch — the box stays open; shown in the head, moving is off; remembered after a reload.
-  await focus.getByTestId("focus-theme-toggle").click({ button: "right" });
+  await focus.getByTestId("focus-compact").click({ button: "right" });
   await focus.getByTestId("focus-menu-lock").click();
   await expect(menu).toBeVisible();
   await expect(focus.getByTestId("focus-menu-lock")).toHaveAttribute("aria-checked", "true");
@@ -396,7 +396,7 @@ test("Focus: the robot dances until looked at; 「Focus 设置」 moves, locks, 
   await expect(focus.getByTestId("focus-locked")).toBeVisible();
   await focus.reload();
   await expect(focus.getByTestId("focus-locked")).toBeVisible({ timeout: 30_000 });
-  await focus.getByTestId("focus-theme-toggle").click({ button: "right" });
+  await focus.getByTestId("focus-compact").click({ button: "right" });
   await expect(focus.getByTestId("focus-menu-lock")).toHaveAttribute("aria-checked", "true");
   await focus.getByTestId("focus-menu-lock").click();
   await expect(focus.getByTestId("focus-locked")).toHaveCount(0);
@@ -409,7 +409,7 @@ test("Focus: the robot dances until looked at; 「Focus 设置」 moves, locks, 
   await expect(focus.getByTestId("focus-passthrough")).toBeVisible();
   await expect.poll(() => focusIgnore(studio!)).toBe(true);
   await screenshot(app, "stage-14", "S14-K-focus-passthrough", focus, "focus");
-  await focus.getByTestId("focus-theme-toggle").click({ button: "right" });
+  await focus.getByTestId("focus-compact").click({ button: "right" });
   await focus.getByTestId("focus-menu-through").click();
   await expect(focus.getByTestId("focus-passthrough")).toHaveCount(0);
 
@@ -423,7 +423,7 @@ test("Focus: the robot dances until looked at; 「Focus 设置」 moves, locks, 
   expect(Math.abs(centred.x + centred.width / 2 - (centred.display.x + centred.display.width / 2))).toBeLessThanOrEqual(1);
   expect(Math.abs(centred.y + centred.height / 2 - (centred.display.y + centred.display.height / 2))).toBeLessThanOrEqual(1);
   expect(centred.width).toBeLessThanOrEqual(centred.display.width);
-  await focus.getByTestId("focus-theme-toggle").click({ button: "right" });
+  await focus.getByTestId("focus-compact").click({ button: "right" });
 
   // 隐藏 Focus: the window goes, the top bar button follows.
   const closed = focus.waitForEvent("close");
@@ -474,7 +474,7 @@ test("Focus: 「机器人动作测试」 plays the robot's moods; the angry one 
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理", { timeout: 30_000 });
   const flight = () => app.evaluate(() => (globalThis as { __amoBotFlight?: { flying: boolean; message: string } }).__amoBotFlight ?? { flying: false, message: "" });
 
-  await focus.getByTestId("focus-theme-toggle").click({ button: "right" });
+  await focus.getByTestId("focus-compact").click({ button: "right" });
   await focus.getByTestId("focus-menu-bot").click();
   const bot = focus.getByTestId("focus-bot");
   await expect(bot).toHaveClass(/alert/);
@@ -518,7 +518,7 @@ test("Focus 桌宠: the robot by default; 「看书的 Claude 娘」 picked in �
   await page.keyboard.press("Escape");
 
   // Focus follows at once: she pops up for 「机器人动作测试」, and she is the one who flies off angry.
-  await focus.getByTestId("focus-theme-toggle").click({ button: "right" });
+  await focus.getByTestId("focus-compact").click({ button: "right" });
   await focus.getByTestId("focus-menu-bot").click();
   const bot = focus.getByTestId("focus-bot");
   await expect(bot).toHaveClass(/skin-reader/);

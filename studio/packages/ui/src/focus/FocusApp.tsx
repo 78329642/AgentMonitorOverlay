@@ -7,7 +7,6 @@ import { useGorillaAttention } from "./gorillaAttention.js";
 import { jumpToGorilla } from "../platforms/gorilla/navigation.js";
 import { needsPerson } from "../lib/status.js";
 import { noteFocusJump } from "../lib/focusJump.js";
-import { toggleTheme } from "../lib/theme.js";
 import { hangsUnderOf, interruptedSince, noteSeen, runningSubs, subsByParent, unseenSessions, useSessionSeen, withGrants } from "../lib/sessionSeen.js";
 import { DecisionCard, decisionAudienceLabel, useOpenDecisions } from "../collab/DecisionPanel.js";
 import { planeBotStatus } from "../teamtasks/PlaneBot.js";
@@ -380,6 +379,14 @@ export function FocusApp() {
       </button>
     </div>);
   }
+  const openWorkingRoot = (root: Task) => {
+    const term = leadTerm(root);
+    const job = planeByRoot.get(root.id);
+    const topic = state.topics.find((item) => item.id === root.topicId && !item.archivedAt);
+    if (topic) void window.amo?.openInWorkbench?.(focusCanvasTarget(topic.id, root.id));
+    else if (job) goToBot(job);
+    else void window.amo?.openInWorkbench?.({ taskId: root.id, ...(term?.sessionId ? { sessionId: term.sessionId } : {}) });
+  };
   for (const root of workingRoots.values()) {
     const term = leadTerm(root);
     const job = planeByRoot.get(root.id);
@@ -387,13 +394,8 @@ export function FocusApp() {
     const bot = botsById.get(botId);
     const name = bot?.name ?? job?.botName ?? term?.name ?? "机器人";
     const topic = state.topics.find((item) => item.id === root.topicId && !item.archivedAt);
-    const open = () => {
-      if (topic) void window.amo?.openInWorkbench?.(focusCanvasTarget(topic.id, root.id));
-      else if (job) goToBot(job);
-      else void window.amo?.openInWorkbench?.({ taskId: root.id, ...(term?.sessionId ? { sessionId: term.sessionId } : {}) });
-    };
     addBotRow(botId, <div key={root.id} className="focus-entry" data-tone="run" data-testid="focus-bot-topic">
-      <button type="button" className="focus-row" title={topic ? "在工作台打开专题" : "在工作台打开主控"} onClick={open}>
+      <button type="button" className="focus-row" title={topic ? "在工作台打开专题" : "在工作台打开主控"} onClick={() => openWorkingRoot(root)}>
         <BotAvatar name={name} avatar={bot?.avatar ?? job?.botAvatar ?? term?.avatar} size={32} />
         <span className="focus-row-text"><span className="focus-title">{name}</span><span className="focus-sub">{topic?.title ?? root.title}</span></span>
         <StatusWord tone="run" word="工作中" />
@@ -532,6 +534,16 @@ export function FocusApp() {
     else if (gorilla[0]) openGorilla(gorilla[0]);
     else void window.amo?.openInWorkbench?.({ taskId: "" });
   };
+  const openFirstRunning = () => {
+    const firstRoot = workingRoots.values().next().value;
+    if (firstRoot) {
+      openWorkingRoot(firstRoot);
+      return;
+    }
+    const s = pinned.find((item) => item.status === "running") ?? working[0] ?? progressSessions.find((item) => item.status === "running");
+    if (s) goTo(s.id, s.taskId);
+    else void window.amo?.openInWorkbench?.({ show: true });
+  };
   caught.current = () => (demo ? setDemo(null) : openFirst());
   const slotMood: BotMood = demo && demo !== "angry" ? demo : calm ? "calm" : "alert";
   const slotSay = demo === "alert" ? "1 件事（测试）" : demo === "calm" ? "1 个完成待审核（测试）" : summary(things, reviewCount);
@@ -578,11 +590,21 @@ export function FocusApp() {
             <span className="focus-name">Focus</span>
           </button>
           {needs ? (
-            <button type="button" className="focus-needs" title="在工作台打开第一个待处理项" onClick={openFirst} data-testid="focus-needs">需要你 {needs}</button>
+            <button type="button" className="focus-needs" title="在工作台打开第一个待处理项" onClick={openFirst} data-testid="focus-needs">
+              <span className="focus-needs-dot" aria-hidden="true" />
+              需要你 {needs}
+            </button>
           ) : (
             <span className="focus-dim" data-testid="focus-needs">没有待处理</span>
           )}
-          <span className="focus-dim">· 运行中 {running}</span>
+          {running > 0 ? (
+            <button type="button" className="focus-running-pill" title="在工作台打开当前运行中的会话" onClick={openFirstRunning} data-testid="focus-running">
+              <span className="focus-running-dot" aria-hidden="true" />
+              运行中 {running}
+            </button>
+          ) : (
+            <span className="focus-dim" data-testid="focus-running">· 运行中 0</span>
+          )}
           {latestBotReply && (
             <button type="button" className="focus-reply-count focus-reply-label" title={`有新回复 ${botReplies.length}，打开最近收到回复的机器人主聊天`} aria-label={`有新回复 ${botReplies.length}`} data-testid="focus-bot-replies" onClick={() => goTo(latestBotReply.id, latestBotReply.taskId)}>
               {ICON.reply}{botReplies.length > 99 ? "99+" : botReplies.length}
@@ -599,14 +621,11 @@ export function FocusApp() {
               {ICON.lock}
             </span>
           )}
-          <button type="button" className="focus-icon" aria-label="切换浅色／深色主题" title="切换浅色／深色主题（右键打开 Focus 设置）" onClick={toggleTheme} data-testid="focus-theme-toggle">
-            {ICON.sun}
-          </button>
           <button
             type="button"
             className="focus-icon"
             aria-label={compact ? "展开会话列表" : "收起成一行"}
-            title={compact ? "展开会话列表" : "收起成一行"}
+            title={compact ? "展开会话列表（右键打开 Focus 设置）" : "收起成一行（右键打开 Focus 设置）"}
             onClick={() => setCompact(!compact)}
             data-testid="focus-compact"
           >
@@ -734,9 +753,14 @@ export function FocusApp() {
           </div>
         )}
         {!compact && history.length > 0 && (
-          <div className="focus-history" data-testid="focus-history">
+          <div className="focus-history" data-testid="focus-history" data-open={showHistory || undefined}>
             <button type="button" className="focus-history-toggle" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)} data-testid="focus-history-toggle">
-              历史 {historyRows(history).length} {showHistory ? "▴" : "▾"}
+              <span className="focus-history-label">
+                {ICON.history}
+                <span>历史</span>
+                <span className="focus-history-count">{historyRows(history).length}</span>
+              </span>
+              <span className="focus-history-chevron" aria-hidden="true">{ICON.collapse}</span>
             </button>
             {showHistory &&
               historyRows(history).map(({ record: r, count, handled, at }) => {
@@ -750,14 +774,16 @@ export function FocusApp() {
                       <button type="button" className="focus-row" disabled={!s} onClick={() => goToDeal(r.sessionId, r.taskId)} title={s ? "在工作台打开" : undefined}>
                         <StatusWord tone={handled ? "done" : "att"} word={handled ? "已办" : "未办"} />
                         <span className="focus-row-text">
-                          <span className="focus-title">{name}</span>
+                          <span className="focus-row-head">
+                            <span className="focus-title">{name}</span>
+                            <span className="focus-time">{relativeTime(at)}</span>
+                          </span>
                           <span className="focus-sub">
                             {r.label} · {handled ? "已处理" : "未处理"}
                             {count > 1 ? ` · ${count} 次` : ""}
                             {s?.title ? ` · ${s.title}` : ""}
                           </span>
                         </span>
-                        <span className="focus-time">{relativeTime(at)}</span>
                       </button>
                       {task && <PinButton pinned={pins.has(task.id)} onToggle={() => pins.toggle(task.id)} />}
                     </div>

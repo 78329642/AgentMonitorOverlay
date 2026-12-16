@@ -37,7 +37,7 @@ test("Focus shows unread Bot home replies and clears them when their chats are o
     await expect(penguinNav).toHaveAccessibleDescription("有新回复");
     await expect(needs).toHaveText("没有待处理");
 
-    if (await focus.locator("html").getAttribute("data-theme") !== "dark") await focus.getByTestId("focus-theme-toggle").click();
+    await focus.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
     await expect(focus.locator("html")).toHaveAttribute("data-theme", "dark");
     await screenshot(app, "studio", "focus-bot-unread-replies", focus, "focus");
     await focus.getByTestId("focus-compact").click();
@@ -117,7 +117,7 @@ test("Focus groups each Bot's running topic, chat and Plane notices above ordina
     await expect(row).toContainText(bot.name);
     await expect(row).toContainText(topic.title);
     await expect(row.locator(".bot-avatar img")).toBeVisible();
-    if (await focus.locator("html").getAttribute("data-theme") !== "dark") await focus.getByTestId("focus-theme-toggle").click();
+    await focus.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
     await expect(focus.locator("html")).toHaveAttribute("data-theme", "dark");
     await screenshot(app, "studio", "focus-bots-sorted", focus, "focus");
     await working.getByTestId("focus-working-entry").first().getByRole("button", { name: "置顶", exact: true }).click();
@@ -192,10 +192,10 @@ test("Focus shows avatars for concurrent Bot chats and opens the selected conver
       await expect(avatar).toHaveAttribute("src", /\/A1(?:-[\w-]+)?\.svg$/);
     }
     const theme = focus.locator("html");
-    if (await theme.getAttribute("data-theme") !== "dark") await focus.getByTestId("focus-theme-toggle").click();
+    await focus.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
     await expect(theme).toHaveAttribute("data-theme", "dark");
     await screenshot(app, "studio", "focus-bot-chats-dark", focus, "focus");
-    await focus.getByTestId("focus-theme-toggle").click();
+    await focus.evaluate(() => { document.documentElement.dataset.theme = "light"; });
     await expect(theme).toHaveAttribute("data-theme", "light");
     await screenshot(app, "studio", "focus-bot-chats-light", focus, "focus");
 

@@ -510,9 +510,9 @@ test("会话改动汇总多轮文件记录，并随当前会话切换", async ()
   await expect(rail.getByTestId("task-review").locator("xpath=following-sibling::button[1]")).toHaveAccessibleName("会话改动");
   await expect(railChanges.locator("xpath=following-sibling::button[1]")).toHaveAccessibleName("书签");
   await screenshot(app, "studio", "task-session-changes-collapsed", page);
-  await page.locator(".wb-theme").click();
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
   await screenshot(app, "studio", "task-session-changes-collapsed-dark", page);
-  await page.locator(".wb-theme").click();
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
 
   // Both sidebar states open the same session window, refreshed when opened again.
   const sessionReview = await nextWindow(app, () => railChanges.click());

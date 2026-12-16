@@ -6,8 +6,6 @@ import type { SessionStatus } from "@amo-studio/protocol";
 
 export type Tone = "att" | "run" | "wait" | "done" | "bad";
 
-const MARK: Record<Tone, string> = { att: "!", run: "◐", wait: "○", done: "✓", bad: "!" };
-
 /** A session's tone and word (完成待审核 is `done`, 等子 agent `run` with 等待). */
 export function sessionWord(status: SessionStatus, opts: { toReview?: boolean; waitsSubs?: boolean } = {}): { tone: Tone; word: string } {
   if (opts.toReview) return { tone: "done", word: "完成" };
@@ -32,12 +30,28 @@ export function sessionWord(status: SessionStatus, opts: { toReview?: boolean; w
   }
 }
 
+function StatusMark({ tone }: { tone: Tone }) {
+  if (tone === "run") return <span className="focus-st-dot" aria-hidden="true" />;
+  if (tone === "wait") return <span className="focus-st-ring" aria-hidden="true" />;
+  if (tone === "done") {
+    return (
+      <svg className="focus-st-svg" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M2.5 6.3 5 8.8 9.5 3.4" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="focus-st-svg" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+      <path d="M6 2.6v3.8" />
+      <circle cx="6" cy="9.1" r="0.65" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function StatusWord({ tone, word }: { tone: Tone; word?: string }) {
   return (
-    <span className={`focus-st ${tone}`} data-testid="focus-status-word">
-      <span className="focus-st-mark" aria-hidden="true">
-        {MARK[tone]}
-      </span>
+    <span className={word ? `focus-st ${tone}` : `focus-st ${tone} icon-only`} data-testid="focus-status-word">
+      <StatusMark tone={tone} />
       {word}
     </span>
   );

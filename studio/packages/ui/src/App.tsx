@@ -16,7 +16,7 @@ import { BotLeadTopicsDialog } from "./bots/LeadConversation.js";
 import { useBots } from "./bots/roster.js";
 import { useHostState } from "./host/useHostState.js";
 import { QuickStart } from "./newtask/QuickStart.js";
-import { BellGlyph, NeedsGlyph, RecentGlyph, ShortcutMenu, ThemeShortcut, pendingItems, recentSessions } from "./shell/WorkbenchShortcuts.js";
+import { BellGlyph, NeedsGlyph, RecentGlyph, ShortcutMenu, pendingItems, recentSessions } from "./shell/WorkbenchShortcuts.js";
 import { usePlaneBotAttention, useUnityEnvironmentAlerts } from "./teamtasks/planeBotAttention.js";
 import { useUnreadMail } from "./collab/useInbox.js";
 import { useOpenDecisions } from "./collab/DecisionPanel.js";
@@ -461,7 +461,6 @@ export function App() {
           search: <div className="wb-search-tools">
             <SearchBox state={navState} onOpen={openHit} />
             {paired ? <PendingButton mode="toolbar"/> : <ShortcutMenu label="待处理通知" icon={<BellGlyph />} items={() => waiting} empty="当前没有待处理事项" toolbar />}
-            <ThemeShortcut />
           </div>,
         }}
         onView={setView}

@@ -104,7 +104,10 @@ export function FocusEntry({
             <>
               <StatusWord tone={word.tone} word={word.word} />
               <span className="focus-row-text">
-                <span className="focus-title">{title}</span>
+                <span className="focus-row-head">
+                  <span className="focus-title">{title}</span>
+                  <span className="focus-time">{relativeTime(session.updatedAt)}</span>
+                </span>
                 <span className="focus-sub" style={{ color: look.text }}>
                   {look.label}
                   {cut > 0 && (
@@ -116,7 +119,6 @@ export function FocusEntry({
                   {session.title ? ` · ${session.title}` : ""}
                 </span>
               </span>
-              <span className="focus-time">{relativeTime(session.updatedAt)}</span>
             </>
           )}
         </button>

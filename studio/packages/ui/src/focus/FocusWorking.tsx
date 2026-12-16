@@ -198,10 +198,12 @@ function Row({
             {status}
             {avatar}
             <span className="focus-row-text">
-              <span className="focus-title">{title}</span>
+              <span className="focus-row-head">
+                <span className="focus-title">{title}</span>
+                <span className="focus-time">{updated}</span>
+              </span>
               {!managed && line && <span className="focus-sub" style={{ color: look.text }}>{line}</span>}
             </span>
-            <span className="focus-time">{updated}</span>
           </>}
         </button>
         {managedToggle}

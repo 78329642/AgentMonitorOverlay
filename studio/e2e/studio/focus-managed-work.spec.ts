@@ -37,7 +37,7 @@ test("Focus folds working tasks under their direct lead, including an idle lead"
     await expect(working.getByText(second.task.title)).toHaveCount(0);
 
     const theme = focus.locator("html");
-    if (await theme.getAttribute("data-theme") !== "dark") await focus.getByTestId("focus-theme-toggle").click();
+    await focus.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
     await expect(theme).toHaveAttribute("data-theme", "dark");
     await screenshot(app, "studio", "focus-managed-collapsed", focus, "focus");
     await toggle.focus();
@@ -45,7 +45,7 @@ test("Focus folds working tasks under their direct lead, including an idle lead"
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(card.getByTestId("focus-working-entry")).toHaveCount(3);
     await screenshot(app, "studio", "focus-managed-expanded", focus, "focus");
-    await focus.getByTestId("focus-theme-toggle").click();
+    await focus.evaluate(() => { document.documentElement.dataset.theme = "light"; });
     await expect(theme).toHaveAttribute("data-theme", "light");
     await screenshot(app, "studio", "focus-managed-light", focus, "focus");
 

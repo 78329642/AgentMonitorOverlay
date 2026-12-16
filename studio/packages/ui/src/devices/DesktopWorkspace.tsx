@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { MonitorOff, RefreshCw, ShieldAlert, WifiOff, X } from "lucide-react";
 import type { DevicePeer, DeviceSession } from "@amo-studio/protocol";
 import { PaneBoundary } from "../lib/ErrorBoundary.js";
-import { ThemeShortcut } from "../shell/WorkbenchShortcuts.js";
 import { TopBar, type useFocusToggle } from "../shell/TopBar.js";
 import type { AnyViewDef } from "../shell/views.js";
 import { useDesk } from "./useDeviceDesk.js";
@@ -146,7 +145,7 @@ function ComputerPage({ views, focus, mark, settingsOpen, settings }: Props) {
       onView={() => visit({})}
       bar={{
         views, view: {kind:"board"}, scope: {kind:"all"}, onView: () => visit({}), onNew: create,
-        destination:name, disableNew:!canCreate, search:<div className="wb-search-tools"><PendingButton mode="toolbar"/><ThemeShortcut/></div>,
+        destination:name, disableNew:!canCreate, search:<div className="wb-search-tools"><PendingButton mode="toolbar"/></div>,
       }}/>
     <div className="body pc-workspace" data-testid="remote-desktop">
       {pc && <DesktopNav pc={pc} hub={hub} settings={settings} edit={edit}/>}
