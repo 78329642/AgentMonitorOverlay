@@ -25,6 +25,15 @@ let owner: WebSocket | undefined;
 let target: number | undefined;
 let runningTools = 0;
 let stopping = false;
+let faulted = false;
+function fault(source: string, error: unknown) {
+  faulted = true;
+  // No RPC bodies, environment or error messages in host.log. Keep peers
+  // connected, but refuse a live checkpoint if stream continuity is uncertain.
+  const location = error instanceof Error ? error.stack?.match(/\/relay\/[\w.-]+:\d+:\d+/)?.[0] : undefined;
+  try { console.error("[AMO relay] " + source + " — live handover suspended until idle." + (location ?? "")); }
+  catch { /* A log pipe from an earlier executable can already be gone. */ }
+}
 let checkpoint: Checkpoint | undefined;
 let generation = 0;
 let config: LaunchConfig = { profiles: [], providers: {}, secrets: {}, extra: {} };
@@ -44,10 +53,22 @@ const front = await startDesktopServer({ token: mcpToken, port: 0, avoidPort: Nu
   routes: [], devUiDir: () => undefined, log: () => {}, invoke: async () => undefined,
   async mcp(req, res, body) {
     if (!target) {
-      const signal = AbortSignal.timeout(120000);
-      await once(available, "online", { signal });
+      const caller = new AbortController();
+      const cancel = () => caller.abort();
+      res.once("close", cancel);
+      try {
+        await once(available, "online", { signal: AbortSignal.any([caller.signal, AbortSignal.timeout(120000)]) });
+      } catch (error) {
+        if (caller.signal.aborted || res.destroyed) return;
+        if ((error as Error).name !== "AbortError") throw error;
+      } finally { res.off("close", cancel); }
     }
-    if (res.destroyed || !target) return;
+    if (res.destroyed) return;
+    if (!target) {
+      res.writeHead(503, { "content-type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ error: { code: "runtime_error", message: "执行服务尚未接回，未转发这次工具请求。" } }));
+      return;
+    }
     runningTools++;
     try { await forwardMcp(target, req, res, body); }
     finally { runningTools--; }
@@ -67,14 +88,15 @@ manager.on("ready", (handle) => {
   const { profileId: profile, client, port, token, url } = handle;
   const current = ++generation;
   handles.set(profile, { handle, generation: current });
-  journal.append({ type: "ready", connection: { profileId: profile, port, token, url, generation: current } });
   const event = (rpc: RelayRpc) => journal.append({ type: "rpc", profile, generation: current, rpc });
   client.on("notification", event);
   client.on("request", event);
   client.once("close", () => {
     if (handles.get(profile)?.generation === current) handles.delete(profile);
     journal.append({ type: "closed", profile, generation: current });
+    if (!owner) onDisconnect();
   });
+  journal.append({ type: "ready", connection: { profileId: profile, port, token, url, generation: current } });
   if (journal.backpressured) client.pauseOutput(true);
 });
 
@@ -110,22 +132,35 @@ function releaseFile() {
 
 async function stop() {
   stopping = true;
-  await manager.stopAll();
-  releaseFile();
+  try { await manager.stopAll(); }
+  finally { releaseFile(); }
+}
+
+function idle() {
+  return !checkpoint && !target && !runningTools && !available.listenerCount("online") &&
+    !handles.size && !manager.hasServerResources() && journal.last === journal.through;
 }
 
 let orphan: NodeJS.Timeout | undefined;
 function onDisconnect() {
-  if (stopping || checkpoint || handles.size) return;
+  clearTimeout(orphan);
+  if (stopping || checkpoint || owner) return;
   // A failed first start must not leave an unused process. Planned live handovers
   // retain the checkpoint even when the candidate fails before taking the lock.
   orphan = setTimeout(() => {
-    if (!owner && !checkpoint) void stop().finally(() => process.exit(0));
+    if (owner || stopping || checkpoint) return;
+    if (idle()) void stop().finally(() => process.exit(0));
+    else onDisconnect();
   }, 60000);
 }
 
 async function run(socket: WebSocket, action: Command, reply: Receipt) {
   switch (action.type) {
+    case "retireIdle":
+      if (!idle()) { reply.busy = true; return; }
+      await stop();
+      reply.retired = true;
+      return;
     case "open":
       reply.snapshot = checkpoint;
       reply.through = journal.through;
@@ -141,7 +176,7 @@ async function run(socket: WebSocket, action: Command, reply: Receipt) {
       available.emit("online");
       return;
     case "pause":
-      if (!target || runningTools || [...handles.values()].some(e => e.handle.client.pendingRequests)) {
+      if (faulted || !target || runningTools || [...handles.values()].some(e => e.handle.client.pendingRequests)) {
         reply.busy = true;
         return;
       }
@@ -150,7 +185,7 @@ async function run(socket: WebSocket, action: Command, reply: Receipt) {
       reply.through = journal.last;
       return;
     case "park":
-      if (target || runningTools || action.through !== journal.through || checkpoint ||
+      if (faulted || target || runningTools || action.through !== journal.through || checkpoint ||
           [...handles.values()].some(e => e.handle.client.pendingRequests)) throw new Error("会话交接位置已经变化。");
       checkpoint = action.snapshot;
       return;
@@ -170,6 +205,9 @@ async function run(socket: WebSocket, action: Command, reply: Receipt) {
 }
 
 const http = createServer((_req, res) => res.writeHead(404).end());
+// ws mirrors the HTTP server's errors. Let the port allocator finish its
+// EADDRINUSE retries before installing that forwarder.
+const port = await listenInStudioRange(http, "127.0.0.1", undefined, Number(process.env.AMO_STUDIO_PORT));
 const ws = new WebSocketServer({ server: http, maxPayload: MAX_PACKET, perMessageDeflate: false });
 ws.on("connection", (socket) => {
   socket.on("error", () => socket.terminate());
@@ -186,8 +224,19 @@ ws.on("connection", (socket) => {
         !matches(mac, proof(token, instance, "client", nonce + salt + pid))) return socket.terminate();
     clearTimeout(orphan);
     owner = socket;
+    // A busy Runtime still owns the database and may be inside a tool call.
+    // Report a missed heartbeat without giving a second writer permission to start.
+    let missed = 0;
+    const heartbeat = setInterval(() => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      if (++missed === 4) console.error("[AMO relay] Runtime heartbeat overdue; retaining the current owner.");
+      socket.ping();
+    }, 15000);
+    heartbeat.unref();
+    socket.on("pong", () => { missed = 0; });
     socket.send(proof(token, instance, "server", nonce + salt + pid));
     socket.on("close", () => {
+      clearInterval(heartbeat);
       if (owner !== socket) return;
       owner = undefined;
       target = undefined;
@@ -203,24 +252,30 @@ ws.on("connection", (socket) => {
           // A notification already in transit when pause was sent may itself
           // require a response. Its RPC is valid until the actual checkpoint.
           if (checkpoint) return socket.terminate();
-          void forward(socket, message);
+          void forward(socket, message).catch(error => fault("RPC forwarding failed", error));
           return;
         }
         const reply: Receipt = { id: message.id };
         void run(socket, message.command, reply).catch((err) => {
           reply.error = err instanceof Error ? err.message : "会话托管请求失败。";
         }).then(() => {
-          if (owner === socket) socket.send(encode(reply), () => { if (stopping) process.exit(0); });
-          else if (stopping) process.exit(0);
-        });
+          // A slow ensure can settle while stopAll is still waiting for the last
+          // process tree. Only the stop receipt may end the daemon.
+          const exit = (message.command.type === "stopAll" || message.command.type === "retireIdle") && stopping;
+          if (owner === socket) socket.send(encode(reply), () => { if (exit) process.exit(0); });
+          else if (exit) process.exit(0);
+        }).catch(error => { fault("control reply failed", error); socket.terminate(); });
       } catch { socket.terminate(); }
     });
   });
 });
-const port = await listenInStudioRange(http, "127.0.0.1", undefined, Number(process.env.AMO_STUDIO_PORT));
 const endpoint: Endpoint = { pid: process.pid, instance, port, version: RELAY_VERSION };
 writeFileSync(file + ".tmp", JSON.stringify(endpoint));
 renameSync(file + ".tmp", file);
+// Bootstrap failures must still fail launch. After publication, one uncaught
+// callback must not end every native provider process on Windows.
+process.on("uncaughtException", err => fault("uncaught exception", err));
+process.on("unhandledRejection", err => fault("unhandled rejection", err));
 onDisconnect();
 process.send(endpoint);
 process.disconnect();

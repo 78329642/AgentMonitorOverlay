@@ -1,6 +1,6 @@
 // Build from this checkout, without touching any dist or tsbuildinfo a running Studio uses.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,7 +17,7 @@ function inputs() {
     const dir = join(root, path);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isFile() && /\.(json|html|ts)$/.test(entry.name)) files.push(join(dir, entry.name));
-      if (entry.isDirectory() && ["src", "public"].includes(entry.name)) {
+      if (entry.isDirectory() && (["src", "public"].includes(entry.name) || (path === "packages/app" && entry.name === "assets"))) {
         for (const file of readdirSync(join(dir, entry.name), { withFileTypes: true, recursive: true })) {
           if (file.isFile()) files.push(join(file.parentPath, file.name));
         }
@@ -52,6 +52,11 @@ writeFileSync(join(out, "tsconfig.json"), JSON.stringify({ files: [], references
 const tsc = spawnSync(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-b", out], { cwd: root, stdio: "inherit", windowsHide: true });
 if (tsc.error) throw tsc.error;
 if (tsc.status !== 0) process.exit(1);
+
+// A staged Electron used by AMO_E2E_BUILD_DIR resolves icons relative to dist.
+// Missing icons open a blocking native error dialog even in a hidden test window.
+if (!existsSync(join(root, "packages/app/assets/icon.png"))) throw new Error("源码目录缺少 Studio 图标，已保留当前窗口。");
+cpSync(join(root, "packages/app/assets"), join(out, "packages/app/assets"), { recursive: true });
 
 process.chdir(join(root, "packages/ui"));
 const { build } = await import("vite");

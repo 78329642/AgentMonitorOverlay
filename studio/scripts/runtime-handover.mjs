@@ -86,6 +86,8 @@ export async function prepareRuntime({ root, stage, electron, env, port, signatu
     return {
       pid: child.pid,
       relay: ready.relay,
+      originalRelay: ready.originalRelay,
+      keptPid: undefined,
       schema: ready.schema,
       previousSchema: ready.previousSchema,
       activating: false,
@@ -93,6 +95,24 @@ export async function prepareRuntime({ root, stage, electron, env, port, signatu
         if (!child.connected || child.exitCode !== null) throw new Error("候选执行服务已退出，取消交接。");
         const owner = JSON.parse(readFileSync(reservation, "utf8"));
         if (owner.coordinator !== process.pid || owner.pid !== child.pid || owner.relay !== ready.relay) throw new Error("交接预约已变更，取消本次切换。");
+      },
+      async transfer(host) {
+        this.check();
+        if (!host.relay || host.relay !== this.relay || this.originalRelay?.pid !== host.relayPid ||
+            this.originalRelay.version !== host.relay || !Number.isSafeInteger(host.runtimePid) ||
+            host.url !== "http://127.0.0.1:" + host.port) throw new Error("托管进程或工作台地址已变化。");
+        const token = readFileSync(join(data, "host-token"), "utf8").trim();
+        const response = await fetch(new URL("/api/shutdown", host.url), {
+          method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+          body: JSON.stringify({ expectedPid: host.pid, expectedRuntimePid: host.runtimePid, relay: host.relay, successorPid: child.pid }),
+          signal: AbortSignal.timeout(70000), redirect: "error",
+        });
+        if (response.status === 409) return false;
+        if (!response.ok) throw new Error("交接执行服务失败（HTTP " + response.status + "）。");
+        // The last session may have finished between health and shutdown. Only
+        // a positive park receipt means the successor must find a checkpoint.
+        if ((await response.json()).kept === true) this.keptPid = host.relayPid;
+        return true;
       },
       async verifyFinal() {
         this.check();
@@ -105,8 +125,20 @@ export async function prepareRuntime({ root, stage, electron, env, port, signatu
         this.check();
         this.activating = true;
         const online = receipt(child, "online", 45000);
-        child.send({ type: "activate" }, () => {});
-        await online;
+        child.send({ type: "activate", keptPid: this.keptPid }, () => {});
+        try { await online; }
+        catch (error) {
+          // A failure IPC message is delivered *before* the candidate exits.
+          // Hold its reservation until exit, bounded in case activation is hung.
+          if (child.exitCode === null && child.signalCode === null) {
+            await new Promise((resolve) => {
+              const done = () => { clearTimeout(timer); child.off("exit", done); resolve(); };
+              const timer = setTimeout(done, 5000);
+              child.once("exit", done);
+            });
+          }
+          throw error;
+        }
         release();
       },
       dispose,
@@ -115,4 +147,20 @@ export async function prepareRuntime({ root, stage, electron, env, port, signatu
     dispose();
     throw error;
   }
+}
+
+// Only called when the original writer has exited and the candidate has failed.
+// The file contains discovery data, never a credential. The original Runtime
+// authenticates the instance on the wire before it can claim any conversations.
+export function restoreRelayEndpoint(data, original) {
+  if (!original || !Number.isSafeInteger(original.pid) || original.pid < 1 ||
+      !Number.isInteger(original.port) || original.port < 47900 || original.port > 47999 ||
+      !/^[0-9a-f]{48}$/.test(original.instance)) throw new Error("托管服务交接信息不完整。");
+  process.kill(original.pid, 0);
+  const file = join(data, "session-relay.json");
+  if (existsSync(join(data, "host.lock"))) throw new Error("已有执行服务接管，未覆盖托管信息。");
+  if (!existsSync(file)) writeFileSync(file, JSON.stringify(original), { flag: "wx" });
+  const current = JSON.parse(readFileSync(file, "utf8"));
+  if (current.pid !== original.pid || current.instance !== original.instance || current.port !== original.port ||
+      current.version !== original.version) throw new Error("托管服务身份已改变，未覆盖现有记录。");
 }

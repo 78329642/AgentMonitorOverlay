@@ -271,7 +271,9 @@ describe("Codex runtime against the real app-server", () => {
     await host.manager.ensure("codex-mock");
     await new Promise((r) => setTimeout(r, 300));
     await host.runtime.sendMessage(mainId, "after host restart");
-    await until(() => lastAgent(mainId)?.markdown === "MOCK: after host restart", "reply after host restart");
+    // item/completed can precede turn/completed. Archiving before the turn is
+    // settled races the next test's unarchive and can steer a thread already gone.
+    await until(() => lastAgent(mainId)?.markdown === "MOCK: after host restart" && settled(mainId)(), "reply after host restart");
   }, 90_000);
 
   it("archives the session with its fork and blocks further writes", async () => {

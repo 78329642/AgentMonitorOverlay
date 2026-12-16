@@ -128,6 +128,11 @@ export class CodexServerManager extends EventEmitter<CodexServerManagerEvents> {
     return h?.client.isOpen ? h : null;
   }
 
+  /** A gap between socket connections does not imply that the native process has exited. */
+  hasServerResources(): boolean {
+    return [...this.entries.values()].some(e => e.starting || e.restartTimer || e.child || e.pid || e.handle);
+  }
+
   /** Stops one server and forgets its pid; port and token are kept for the next start. */
   async stop(profileId: string): Promise<void> {
     const entry = this.entries.get(profileId) ?? this.entry(profileId);

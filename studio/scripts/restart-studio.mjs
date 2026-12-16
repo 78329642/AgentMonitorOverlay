@@ -76,18 +76,18 @@ async function waitForExit(...pids) {
 
 async function requestShutdown(host, successor) {
   if (!sameHost(host, currentHost())) throw new Error("构建期间后台已切换，请重新运行。");
+  if (successor) {
+    const accepted = await successor.transfer(host);
+    if (successor.keptPid) note("Codex 已由独立进程托管，正在切换执行服务。");
+    return accepted;
+  }
   const token = readFileSync(join(dataDir, "host-token"), "utf8").trim();
   const response = await fetch(new URL("/api/shutdown", host.url), {
     method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ expectedPid: host.pid, ...(successor ? { expectedRuntimePid: host.runtimePid, relay: host.relay, successorPid: successor.pid } : {}) }),
-    signal: AbortSignal.timeout(successor ? 70000 : 10000), redirect: "error",
+    body: JSON.stringify({ expectedPid: host.pid }), signal: AbortSignal.timeout(10000), redirect: "error",
   });
   if (response.status === 409) return false;
   if (!response.ok) throw new Error(`关闭后台失败（HTTP ${response.status}）。`);
-  if (successor && (await response.json()).kept) {
-    successor.keptPid = host.relayPid;
-    note("Codex 已由独立进程托管，正在切换执行服务。");
-  }
   return true;
 }
 
@@ -227,7 +227,8 @@ async function restart() {
       process.on("SIGINT", cancel);
       try {
         successor = await prepareRuntime({ root: studioRoot, stage, electron, env: launchEnvironment(), port: host.port, signature, business: business.signature });
-        const canTransfer = host.relay && host.relay === successor.relay && alive(host.relayPid);
+        const canTransfer = host.relay && host.relay === successor.relay && alive(host.relayPid) &&
+          successor.originalRelay?.pid === host.relayPid && successor.originalRelay.version === host.relay;
         await retireWhenIdle({
           signal: controller.signal,
           probe: () => health(host),
@@ -320,6 +321,10 @@ async function restart() {
         }
       }
       rollback?.();
+      if (successor?.keptPid && !next) {
+        const { restoreRelayEndpoint } = await import("./runtime-handover.mjs");
+        restoreRelayEndpoint(dataDir, successor.originalRelay);
+      }
       if (swapHost && kept.pid !== host.pid) kept = await replaceHost(kept, host.businessSignature);
       if (kept && !sameHost(kept, currentHost())) throw error;
       if (!existsSync(join(studioRoot, "packages/app/dist/main.js"))) throw error;

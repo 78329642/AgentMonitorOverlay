@@ -27,6 +27,7 @@ export interface LaunchConfig {
 }
 export type Command =
   | { type: "open" }
+  | { type: "retireIdle" }
   | { type: "serve"; port: number }
   | { type: "ensure"; profile: string; config: LaunchConfig }
   | { type: "stop"; profile: string }
@@ -43,11 +44,11 @@ export type Output =
   | { type: "rpc"; profile: string; generation: number; rpc: RelayRpc };
 export type FromDaemon =
   | { seq: number; event: Output }
-  | { id: number; error?: string; snapshot?: Checkpoint; through?: number; busy?: boolean; reconnect?: Connection[] };
+  | { id: number; error?: string; snapshot?: Checkpoint; through?: number; busy?: boolean; retired?: boolean; reconnect?: Connection[] };
 export type Receipt = Extract<FromDaemon, { id: number }>;
 
-export function proof(token: string, instance: string, side: string, nonce: string) {
-  return createHmac("sha256", token).update([RELAY_VERSION, instance, side, nonce].join("/")).digest("hex");
+export function proof(token: string, instance: string, side: string, nonce: string, version = RELAY_VERSION) {
+  return createHmac("sha256", token).update([version, instance, side, nonce].join("/")).digest("hex");
 }
 export function matches(actual: string, expected: string): boolean {
   const a = Buffer.from(actual);

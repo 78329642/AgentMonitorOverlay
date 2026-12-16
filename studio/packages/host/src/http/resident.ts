@@ -1,5 +1,6 @@
 import { HostError } from "../core/shared.js";
-import { startDesktopServer, type HostServer } from "../desktop/server.js";
+import { HostPortInUseError, startDesktopServer, type HostServer } from "../desktop/server.js";
+import { setTimeout as delay } from "node:timers/promises";
 import { HostChild } from "./host-child.js";
 import { obj, untypedRoute } from "./route.js";
 import { HOST_BRIDGE_VERSION, type Binding } from "./runtime-bridge.js";
@@ -119,7 +120,16 @@ export async function startResidentServer(options: HostServerOptions, publish: (
   try {
     active = new HostChild(api, recover);
     pid = active.pid;
-    binding.port = await active.bind(binding);
+    // An unrelated short-lived local listener can take the port during migration.
+    // Only the authenticated handover may wait for that exact original address.
+    const deadline = process.env.AMO_STUDIO_EXPECT_RELAY ? Date.now() + 10000 : 0;
+    for (;;) {
+      try { binding.port = await active.bind(binding); break; }
+      catch (error) {
+        if (!(error instanceof HostPortInUseError) || !active.alive || Date.now() >= deadline) throw error;
+        await delay(250);
+      }
+    }
   } catch (error) {
     closing = true;
     await active!?.close();

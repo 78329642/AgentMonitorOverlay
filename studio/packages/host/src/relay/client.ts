@@ -39,7 +39,7 @@ async function launch(root: string, port?: number): Promise<Endpoint> {
 }
 
 function connect(endpoint: Endpoint, token: string) {
-  if (endpoint.version !== RELAY_VERSION || !Number.isInteger(endpoint.port) || endpoint.port < 47900 || endpoint.port > 47999) throw new Error("会话托管协议或端口不匹配。");
+  if (!Number.isSafeInteger(endpoint.version) || endpoint.version < 1 || !Number.isInteger(endpoint.port) || endpoint.port < 47900 || endpoint.port > 47999) throw new Error("会话托管协议或端口不匹配。");
   return new Promise<WebSocket>((resolve, reject) => {
     const socket = new WebSocket("ws://127.0.0.1:" + endpoint.port, { maxPayload: MAX_PACKET, perMessageDeflate: false });
     const timer = setTimeout(() => socket.terminate(), 5000);
@@ -51,9 +51,9 @@ function connect(endpoint: Endpoint, token: string) {
       if (!/^[a-f0-9]{64}$/.test(nonce)) return socket.terminate();
       const salt = randomBytes(32).toString("hex");
       const value = nonce + salt + process.pid;
-      socket.send(process.pid + "/" + salt + "/" + proof(token, endpoint.instance, "client", value));
+      socket.send(process.pid + "/" + salt + "/" + proof(token, endpoint.instance, "client", value, endpoint.version));
       socket.once("message", (mac) => {
-        if (!matches(String(mac), proof(token, endpoint.instance, "server", value))) return socket.terminate();
+        if (!matches(String(mac), proof(token, endpoint.instance, "server", value, endpoint.version))) return socket.terminate();
         clearTimeout(timer);
         socket.off("close", fail);
         resolve(socket);
@@ -73,16 +73,38 @@ export class SessionRelay extends EventEmitter<CodexServerManagerEvents> {
   private parked = false;
   private switching = false;
   private port = 0;
+  private settleOnline!: (ready: boolean) => void;
+  private readonly online = new Promise<boolean>(resolve => { this.settleOnline = resolve; });
   private reconnect?: Connection[];
   kept?: CodexRuntimeOptions["kept"];
 
   static async open(options: CodexServerManagerOptions, token: string, port?: number) {
-    const endpoint = existing(options.cwd) ?? await launch(options.cwd, port);
+    const expected = process.env.AMO_STUDIO_EXPECT_RELAY;
+    let previous = existing(options.cwd);
+    if (expected && (!previous || String(previous.pid) !== expected || previous.instance !== process.env.AMO_STUDIO_EXPECT_RELAY_INSTANCE)) {
+      throw new Error("原托管进程不可用，未启动新的模型进程。");
+    }
+    if (previous && previous.version !== RELAY_VERSION) {
+      if (expected) throw new Error("托管协议不兼容，未接管运行中的会话。");
+      // This is the only cross-version command. Never interpret an old checkpoint
+      // or kill a process on the strength of a file or an unanswered probe.
+      const old = new SessionRelay(options, previous, await connect(previous, token));
+      try {
+        const receipt = await old.call({ type: "retireIdle" });
+        if (!receipt.retired || existsSync(join(options.cwd, "session-relay.json"))) {
+          throw new Error("旧托管服务未确认空闲退出，已保留原会话。请用原版接回。");
+        }
+      } finally { old.disconnect(); }
+      previous = undefined;
+    }
+    const endpoint = previous ?? await launch(options.cwd, port);
     const relay = new SessionRelay(options, endpoint, await connect(endpoint, token));
     try {
       const { snapshot, through, reconnect } = await relay.call({ type: "open" });
+      if (expected && !snapshot) throw new Error("原托管进程没有交接记录，未重新发送消息。");
       relay.reconnect = reconnect;
-      relay.through = through!;
+      if (!Number.isSafeInteger(through) || through === undefined || through < 0) throw new Error("托管进程返回的接收位置无效。");
+      relay.through = through;
       if (snapshot) {
         for (const { settings, ...connection } of snapshot.connections) relay.install(connection, settings);
         relay.kept = { snapshot: snapshot.codex, handles: relay.handles };
@@ -94,6 +116,7 @@ export class SessionRelay extends EventEmitter<CodexServerManagerEvents> {
   private constructor(private readonly options: CodexServerManagerOptions, readonly endpoint: Endpoint, private readonly ws: WebSocket) {
     super();
     ws.on("close", () => {
+      this.settleOnline(false);
       for (const [id, finish] of this.pending) finish({ id, error: "会话托管连接已关闭。" });
       if (!this.parked) for (const handle of this.handles.values()) handle.client.close();
     });
@@ -166,6 +189,7 @@ export class SessionRelay extends EventEmitter<CodexServerManagerEvents> {
     this.reconnect = undefined;
     for (const connection of reconnect ?? []) this.install(connection);
     await this.call({ type: "serve", port });
+    this.settleOnline(true);
     for (const connection of reconnect ?? []) {
       const handle = this.handles.get(connection.profileId);
       if (handle && this.connections.get(connection.profileId)?.generation === connection.generation) this.emit("ready", handle);
@@ -186,7 +210,9 @@ export class SessionRelay extends EventEmitter<CodexServerManagerEvents> {
   }
 
   async ensure(profile: string) {
-    if (this.parked) throw new Error("会话已交接。");
+    // Workflow listeners must be installed before replay, but their recovery
+    // jobs cannot use the provider until the MCP front and replay are connected.
+    if (!await this.online || this.parked) throw new Error("会话托管连接尚未就绪或已交接。");
     const active = this.handles.get(profile);
     if (active?.client.isOpen) return active;
     if (this.switching) throw new Error("会话正在交接。");
@@ -205,7 +231,7 @@ export class SessionRelay extends EventEmitter<CodexServerManagerEvents> {
   disconnect() { this.parked = true; this.ws.close(); }
   detachAll() { this.disconnect(); }
 
-  async park(check: (handles: Map<string, CodexServerHandle>) => CodexCheckpoint | undefined, fence: (held: boolean) => void) {
+  async park(check: (handles: Map<string, CodexServerHandle>) => CodexCheckpoint | undefined, fence: (held: boolean) => boolean) {
     const busy = () => this.pending.size > 0 || [...this.handles.values()].some(h => h.client.pendingRequests);
     if (this.switching || this.parked || busy() || !check(this.handles)) return false;
     this.switching = true;
@@ -218,7 +244,7 @@ export class SessionRelay extends EventEmitter<CodexServerManagerEvents> {
         const codex = check(this.handles);
         if (!codex || busy() || this.through !== pause.through) return false;
         const connections = [...this.connections.values()].map(c => ({ ...c, settings: this.handles.get(c.profileId)!.client.relaySettings }));
-        fence(true);
+        if (!fence(true)) return false;
         await this.call({ type: "park", through: this.through, snapshot: { codex, connections } });
         this.parked = true;
         return true;

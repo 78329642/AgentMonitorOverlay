@@ -18,7 +18,7 @@ export interface HostServerOptions extends DesktopOptions {
   mcpIdentities?: McpIdentities;
   version?: string;
   businessBuild?: BusinessBuild;
-  park?: (request: Record<string, unknown>) => Promise<boolean>;
+  park?: (request: Record<string, unknown>, fence: (held: boolean) => boolean) => Promise<boolean>;
   onShutdown?: (running: number, keepServers?: boolean) => void;
 }
 
@@ -37,6 +37,7 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
     (service.runtime.pendingStarts?.() ?? 0);
   let shuttingDown = false;
   let parking = false;
+  let fenced = false;
   let writes = 0;
   const routes: Route[] = [
     route("GET /api/state", () => service.snapshot()),
@@ -60,17 +61,22 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
             if (running > 0 && obj(ctx.body).interrupt !== true) {
               if (options.park && obj(ctx.body).relay !== undefined) {
                 parking = true;
-                try { kept = await options.park(obj(ctx.body)); }
-                finally { parking = false; }
+                try {
+                  // The daemon may already have forwarded an MCP write. Keep serving
+                  // until its front is paused, then check admission one final time.
+                  kept = await options.park(obj(ctx.body), (held) => {
+                    if (held && writes) return false;
+                    fenced = held;
+                    return true;
+                  });
+                } finally { parking = false; fenced = false; }
               }
               if (!kept) return new JsonReply(409, { ok: false, running, error: { code: "conflict", message: `${running} 个会话正在进行，没有关闭后台` } });
             }
-            if (!shuttingDown) {
-              shuttingDown = true;
-              service.runtime.beginShutdown?.();
-              // After the answer has gone out: stopping closes every connection.
-              setTimeout(() => options.onShutdown!(running, kept), 100);
-            }
+            shuttingDown = true;
+            service.runtime.beginShutdown?.();
+            // After the answer has gone out: stopping closes every connection.
+            setTimeout(() => options.onShutdown!(running, kept), 100);
             return { ok: true, running, ...(kept ? { kept } : {}) };
           }),
         ]
@@ -105,7 +111,7 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
       };
     },
     async mcp(req, res, body) {
-      if (shuttingDown || parking) throw new HostError("conflict", "后台正在关闭，请在重启完成后重试。");
+      if (shuttingDown || fenced) throw new HostError("conflict", "后台正在关闭，请在重启完成后重试。");
       writes++;
       try {
         await handleMcpRequest(service, req, res, body, options.mcpIdentities);

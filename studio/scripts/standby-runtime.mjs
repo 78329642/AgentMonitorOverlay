@@ -55,8 +55,9 @@ async function prepare(stage) {
   // Resolve the candidate's own protocol and imports without starting a second workflow.
   await load(stage, "host-process.js");
   const original = read("host.json");
+  const originalRelay = original.relayPid && existsSync(join(data, "session-relay.json")) ? read("session-relay.json") : undefined;
   const schema = await verifyDatabase(stage, original);
-  process.send({ type: "prepared", ...version, ...schema, relay: RELAY_VERSION });
+  process.send({ type: "prepared", ...version, ...schema, relay: RELAY_VERSION, originalRelay });
   const receive = () => new Promise((done) => process.once("message", done));
   let action = await receive();
   if (schema.schema !== schema.previousSchema) {
@@ -68,6 +69,16 @@ async function prepare(stage) {
     action = await receive();
   }
   if (action?.type !== "activate") return process.exit(0);
+  if (action.keptPid !== undefined) {
+    if (!existsSync(join(data, "session-relay.json"))) throw new Error("原会话托管记录已丢失，未接管数据库。");
+    const kept = read("session-relay.json");
+    if (!Number.isSafeInteger(action.keptPid) || action.keptPid < 1 || action.keptPid !== original.relayPid ||
+        originalRelay?.pid !== action.keptPid || kept.pid !== action.keptPid || kept.instance !== originalRelay.instance ||
+        kept.version !== RELAY_VERSION || kept.port !== originalRelay.port) throw new Error("原会话托管进程已更换，未接管数据库。");
+    process.kill(kept.pid, 0);
+    process.env.AMO_STUDIO_EXPECT_RELAY = String(action.keptPid);
+    process.env.AMO_STUDIO_EXPECT_RELAY_INSTANCE = kept.instance;
+  }
   const reservation = read("runtime-handover.json");
   if (reservation.pid !== process.pid || reservation.coordinator !== process.ppid ||
       read("restart.lock").pid !== process.ppid || existsSync(join(data, "host.lock")) ||

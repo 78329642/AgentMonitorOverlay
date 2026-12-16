@@ -398,7 +398,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
       ...(options.version ? { version: options.version } : {}),
       // 完全退出 / 重启 Studio (2026-10-29): the mark first, so a shell that sees the Host go quiet knows it was asked to
       // stop (host-link.ts) and quits with it instead of starting it again; then the same shutdown as SIGTERM.
-      park: relay && (async (request) => {
+      park: relay && (async (request, fence) => {
         // A normal quit, an old launcher, and another process with only the MCP
         // token can never opt a live session into the transfer protocol.
         if (request.relay !== RELAY_VERSION || request.expectedRuntimePid !== process.pid || request.expectedPid !== self?.info.pid) return false;
@@ -419,7 +419,11 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
             if (s.runtime !== "codex" || !s.runtimeRef || !handles.has(s.profileId)) return;
           }
           return codex.checkpoint(handles);
-        }, (held) => runtime.setTransferring(held));
+        }, (held) => {
+          if (!fence(held)) return false;
+          runtime.setTransferring(held);
+          return true;
+        });
       }),
       onShutdown: (running, keepServers) => {
         console.log(keepServers ? "Transferring live sessions to the replacement Runtime." : `Asked to stop over HTTP${running ? ` (interrupting ${running} sessions at work)` : ""}`);
@@ -446,7 +450,8 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     mcp = { url: resident ? `http://127.0.0.1:${resident.runtimePort}/mcp` : `${http.url}/mcp`, token: mcpToken };
     // Restored inbox rows check their Gorilla connection before the first dispatch.
     service.gorilla.start();
-    // Recovering a queued Plane job may start the profile's app-server immediately. Its MCP URL is fixed at launch.
+    // Subscribe to completions before replay. SessionRelay.ensure waits for serve's
+    // receipt so recovering Plane jobs cannot send to a partially attached daemon.
     service.startWorkflows();
     if (relay && resident) {
       await relay.serve(resident.runtimePort);
