@@ -1,0 +1,1667 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AMO Studio · 统一超链接与引用设计（5 版方案 + 皮肤接入）</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+:root {
+  color-scheme: dark;
+  --ui-font: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --code-font: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --bg: #040405;
+  --nav: #0a0a0c;
+  --panel: #0e0f12;
+  --raised: #16181e;
+  --chat: #000000;
+  --bubble: #1b2238;
+  --bubble-border: rgba(91, 124, 250, 0.25);
+  --text: #f1f3f7;
+  --reply: #dcdde2;
+  --muted: #969eab;
+  --faint: #6c727e;
+  --line: rgba(255, 255, 255, 0.11);
+  --line-strong: rgba(255, 255, 255, 0.2);
+  --brand: #5b7cfa;
+  --brand-soft: rgba(91, 124, 250, 0.16);
+  --code-bg: #15171c;
+  --radius: 7px;
+  --link-radius: 6px;
+  --glow-strength: 0.35;
+  --session-max: 24ch;
+
+  /* 语义色（由 JS 按皮肤/明暗/色板动态写入并保底 4.5:1） */
+  --c-task: #749bff;
+  --c-topic: #bd93ff;
+  --c-project: #41d99a;
+  --c-session: #52c7fa;
+  --c-bot: #f582a9;
+  --c-file: #36d0df;
+  --c-folder: #36d0df;
+  --c-url: #7db4ff;
+  --c-skill: #f6ad55;
+  --c-action: #e884f8;
+  --c-anno: #f3c13a;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.6 var(--ui-font);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+code, .mono { font-family: var(--code-font); }
+
+/* ---- 顶栏实验室导航 ---- */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 10px 20px;
+  background: color-mix(in srgb, var(--nav) 92%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+.brand-logo {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 650;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.brand-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--brand);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 12px;
+}
+.brand-logo small { color: var(--muted); font-weight: 400; font-size: 12px; }
+
+.variant-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.v-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  transition: background .15s, color .15s;
+}
+.v-tab:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.v-tab[aria-pressed="true"] {
+  background: var(--brand-soft);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 45%, transparent);
+  font-weight: 600;
+}
+.v-tab .num {
+  font-family: var(--code-font);
+  font-size: 11px;
+  color: var(--brand);
+}
+.v-tab.rec::after {
+  content: "推荐";
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--c-project) 18%, transparent);
+  color: var(--c-project);
+  line-height: 16px;
+}
+
+.top-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12.5px;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.pill-btn:hover { color: var(--text); border-color: var(--line-strong); }
+.pill-btn[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.skin-select {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+/* ---- 主布局：左主舞台 + 右皮肤控制面板 ---- */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 336px;
+  min-height: calc(100vh - 54px);
+}
+.layout.compare-mode {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 1120px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+.stage {
+  padding: 20px 26px 56px;
+  background: var(--chat);
+  position: relative;
+  min-width: 0;
+}
+.stage.has-glow::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(circle at 18% 14%, color-mix(in srgb, var(--brand) 24%, transparent), transparent 48%),
+    radial-gradient(circle at 82% 80%, color-mix(in srgb, var(--c-file) 18%, transparent), transparent 46%);
+}
+.stage > * { position: relative; z-index: 1; }
+
+.skin-sidebar {
+  background: var(--nav);
+  border-left: 1px solid var(--line);
+  padding: 18px 18px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+.layout.compare-mode .skin-sidebar { display: none; }
+
+/* ---- 版本说明条 ---- */
+.variant-banner {
+  max-width: 840px;
+  margin: 0 auto 18px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.variant-banner h1 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.variant-banner h1 .v-code {
+  font-family: var(--code-font);
+  font-size: 12px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.variant-banner p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  max-width: 640px;
+}
+.banner-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.banner-tag {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+/* ---- 对话区模拟器 ---- */
+.thread-wrap {
+  max-width: 840px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--faint);
+  letter-spacing: 0.03em;
+  margin-bottom: -10px;
+  padding: 0 2px;
+}
+.section-label strong { color: var(--muted); font-weight: 600; }
+
+.chat-box {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--chat);
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.msg-user-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.msg-user {
+  max-width: 88%;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--bubble);
+  border: 1px solid var(--bubble-border);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.8;
+  word-break: break-word;
+}
+.msg-user-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+
+.msg-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--reply);
+  font-size: 14px;
+  line-height: 1.75;
+}
+.msg-agent p { margin: 0; }
+.msg-agent ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.md-code {
+  font-family: var(--code-font);
+  font-size: 12.5px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+
+/* ---- 输入框模拟器 ---- */
+.composer-card {
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  padding: 12px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+}
+.composer-editor {
+  min-height: 70px;
+  font-size: 14px;
+  line-height: 1.85;
+  color: var(--text);
+}
+.composer-caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 15px;
+  background: var(--brand);
+  vertical-align: -2px;
+  margin-left: 2px;
+  animation: blink 1.1s steps(1) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+.composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.composer-tools { display: flex; align-items: center; gap: 10px; }
+.composer-send {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--brand);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+}
+
+/* ============================================================================
+   核心：统一超链接系统（.amo-ref）与 5 版皮肤变体（data-variant="v1".."v5"）
+   ============================================================================ */
+.amo-ref {
+  --rc: var(--brand);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  vertical-align: baseline;
+  font-size: inherit;
+  line-height: 1.35;
+  text-decoration: none;
+  cursor: pointer;
+  position: relative;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease, box-shadow .14s ease, text-decoration-color .14s ease;
+  margin: 0 1.5px;
+  user-select: none;
+}
+.amo-ref:focus-visible {
+  outline: 2px solid var(--rc);
+  outline-offset: 2px;
+}
+.amo-ref[data-kind="task"]    { --rc: var(--c-task); }
+.amo-ref[data-kind="topic"]   { --rc: var(--c-topic); }
+.amo-ref[data-kind="project"] { --rc: var(--c-project); }
+.amo-ref[data-kind="session"] { --rc: var(--c-session); }
+.amo-ref[data-kind="bot"]     { --rc: var(--c-bot); }
+.amo-ref[data-kind="file"]    { --rc: var(--c-file); }
+.amo-ref[data-kind="folder"]  { --rc: var(--c-folder); }
+.amo-ref[data-kind="url"]     { --rc: var(--c-url); }
+.amo-ref[data-kind="skill"]   { --rc: var(--c-skill); }
+.amo-ref[data-kind="action"]  { --rc: var(--c-action); }
+.amo-ref[data-kind="anno"]    { --rc: var(--c-anno); }
+
+.amo-ref-icon {
+  width: 13.5px;
+  height: 13.5px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rc);
+}
+.amo-ref-icon svg { width: 13.5px; height: 13.5px; display: block; }
+
+.amo-ref-avatar {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #f472b6, #818cf8);
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.22);
+}
+
+.amo-ref-thumb {
+  width: 18px;
+  height: 15px;
+  border-radius: 3px;
+  flex: none;
+  background: linear-gradient(135deg, #38bdf8, #818cf8 60%, #f472b6);
+  border: 1px solid rgba(255,255,255,0.25);
+  display: inline-block;
+  vertical-align: -2px;
+}
+
+.amo-ref-kind-tag {
+  display: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  flex: none;
+  line-height: 1;
+}
+
+.amo-ref-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.amo-ref[data-kind="session"] .amo-ref-label {
+  max-width: var(--session-max);
+}
+.amo-ref[data-kind="file"] .amo-ref-label,
+.amo-ref[data-kind="folder"] .amo-ref-label,
+.amo-ref[data-kind="skill"] .amo-ref-label {
+  font-family: var(--code-font);
+  font-size: 0.91em;
+}
+
+.amo-ref-meta {
+  font-size: 0.84em;
+  opacity: 0.72;
+  flex: none;
+  font-family: var(--code-font);
+}
+
+.amo-ref-ext {
+  font-size: 0.82em;
+  opacity: 0.78;
+  flex: none;
+  margin-left: -1px;
+}
+
+.amo-ref-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0;
+  color: var(--muted);
+  margin-left: 1px;
+  transition: opacity .12s, background-color .12s, color .12s;
+}
+.amo-ref:hover .amo-ref-x { opacity: 0.85; }
+.amo-ref-x:hover { opacity: 1 !important; background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+
+/* ---------------- V1: 轻墨微标 (Ink & Glyph) ---------------- */
+[data-variant="v1"] .amo-ref {
+  color: var(--rc);
+  padding: 0 3px;
+  border-radius: 4px;
+  vertical-align: baseline;
+}
+[data-variant="v1"] .amo-ref-icon {
+  opacity: 0.88;
+  transform: translateY(1.5px);
+}
+[data-variant="v1"] .amo-ref-label {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--rc) 42%, transparent);
+  text-underline-offset: 3.5px;
+  text-decoration-thickness: 1px;
+}
+[data-variant="v1"] .amo-ref[data-kind="url"] .amo-ref-label {
+  text-decoration-style: dashed;
+}
+[data-variant="v1"] .amo-ref[data-kind="action"] .amo-ref-label,
+[data-variant="v1"] .amo-ref[data-kind="skill"] .amo-ref-label {
+  text-decoration-style: dotted;
+}
+[data-variant="v1"] .amo-ref:hover {
+  background: color-mix(in srgb, var(--rc) 13%, transparent);
+}
+[data-variant="v1"] .amo-ref:hover .amo-ref-label {
+  text-decoration-color: var(--rc);
+}
+[data-variant="v1"] .amo-ref[data-kind="anno"] {
+  background: color-mix(in srgb, var(--rc) 14%, transparent);
+  padding: 0 6px;
+  border-radius: 99px;
+  font-size: 0.88em;
+  font-weight: 600;
+}
+[data-variant="v1"] .amo-ref[data-kind="anno"] .amo-ref-label { text-decoration: none; }
+
+/* ---------------- V2: 柔和标签胶囊 (Soft Tinted Chip) ---------------- */
+[data-variant="v2"] .amo-ref {
+  color: var(--rc);
+  background: color-mix(in srgb, var(--rc) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rc) 26%, transparent);
+  border-radius: var(--link-radius);
+  padding: 1px 7px 1px 5px;
+  height: 23px;
+  vertical-align: -2px;
+  font-size: 0.93em;
+  gap: 5px;
+}
+[data-variant="v2"] .amo-ref[data-kind="bot"] {
+  border-radius: 999px;
+  padding-left: 3px;
+  padding-right: 8px;
+}
+[data-variant="v2"] .amo-ref[data-kind="action"] {
+  border-style: dashed;
+}
+[data-variant="v2"] .amo-ref:hover {
+  background: color-mix(in srgb, var(--rc) 22%, transparent);
+  border-color: color-mix(in srgb, var(--rc) 55%, transparent);
+}
+[data-variant="v2"] .amo-ref:hover .amo-ref-label {
+  text-decoration: underline;
+  text-underline-offset: 2.5px;
+}
+
+/* ---------------- V3: 语义双段徽标 (Split Prefix Badge) ---------------- */
+[data-variant="v3"] .amo-ref {
+  background: color-mix(in srgb, var(--panel) 84%, var(--rc) 6%);
+  border: 1px solid color-mix(in srgb, var(--rc) 32%, var(--line));
+  border-radius: var(--link-radius);
+  padding: 0 7px 0 0;
+  height: 23px;
+  vertical-align: -2px;
+  gap: 5px;
+  font-size: 0.92em;
+  color: var(--text);
+  overflow: hidden;
+}
+[data-variant="v3"] .amo-ref-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 3.5px;
+  height: 100%;
+  padding: 0 6px 0 5px;
+  background: color-mix(in srgb, var(--rc) 18%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--rc) 26%, transparent);
+  color: var(--rc);
+  flex: none;
+}
+[data-variant="v3"] .amo-ref-kind-tag {
+  display: inline;
+  color: var(--rc);
+}
+[data-variant="v3"] .amo-ref-icon {
+  width: 12px;
+  height: 12px;
+}
+[data-variant="v3"] .amo-ref-icon svg { width: 12px; height: 12px; }
+[data-variant="v3"] .amo-ref[data-kind="bot"] .amo-ref-head {
+  padding-left: 3px;
+}
+[data-variant="v3"] .amo-ref:hover {
+  border-color: var(--rc);
+  background: color-mix(in srgb, var(--panel) 72%, var(--rc) 14%);
+}
+[data-variant="v3"] .amo-ref:hover .amo-ref-head {
+  background: color-mix(in srgb, var(--rc) 28%, transparent);
+}
+
+/* ---------------- V4: 极简底线标记 (Underline Accent) ---------------- */
+[data-variant="v4"] .amo-ref {
+  color: var(--text);
+  padding: 0 3px 1px;
+  gap: 4px;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--rc) 72%, transparent);
+  border-radius: 2px 2px 0 0;
+  vertical-align: baseline;
+}
+[data-variant="v4"] .amo-ref-icon {
+  transform: translateY(1px);
+}
+[data-variant="v4"] .amo-ref[data-kind="file"],
+[data-variant="v4"] .amo-ref[data-kind="folder"] {
+  color: var(--rc);
+  border-bottom-width: 1.25px;
+  border-bottom-color: color-mix(in srgb, var(--rc) 50%, transparent);
+}
+[data-variant="v4"] .amo-ref[data-kind="url"] {
+  border-bottom-style: dashed;
+  color: var(--rc);
+}
+[data-variant="v4"] .amo-ref[data-kind="skill"],
+[data-variant="v4"] .amo-ref[data-kind="action"] {
+  border-bottom-style: dotted;
+  border-bottom-width: 2px;
+  color: var(--rc);
+}
+[data-variant="v4"] .amo-ref:hover {
+  background: color-mix(in srgb, var(--rc) 15%, transparent);
+  border-bottom-color: var(--rc);
+  color: var(--rc);
+}
+
+/* ---------------- V5: 玻璃微光棱镜 (Prism Outline) ---------------- */
+[data-variant="v5"] .amo-ref {
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rc) 28%, var(--line));
+  border-left: 2.5px solid var(--rc);
+  border-radius: 4px var(--link-radius) var(--link-radius) 4px;
+  padding: 1px 8px 1px 6px;
+  height: 24px;
+  vertical-align: -2px;
+  gap: 5px;
+  font-size: 0.92em;
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
+}
+[data-variant="v5"] .amo-ref[data-kind="action"] {
+  border-style: solid;
+  border-left-width: 2.5px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rc) 18%, transparent), color-mix(in srgb, var(--panel) 80%, transparent));
+}
+[data-variant="v5"] .amo-ref:hover {
+  border-color: color-mix(in srgb, var(--rc) 72%, var(--line));
+  background: color-mix(in srgb, var(--rc) 14%, var(--panel));
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.16),
+    0 0 calc(14px * var(--glow-strength)) color-mix(in srgb, var(--rc) 38%, transparent);
+}
+[data-variant="v5"] .amo-ref:hover .amo-ref-label {
+  color: var(--rc);
+}
+
+/* 非 V3 时让 .amo-ref-head 透明平铺 */
+.amo-ref-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+/* ---- 12 类全量盘点矩阵 ---- */
+.inventory-card {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 18px 20px;
+}
+.inventory-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.inventory-head h2 { margin: 0; font-size: 15px; }
+.inventory-head span { font-size: 12px; color: var(--muted); }
+
+.inv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 780px) { .inv-grid { grid-template-columns: 1fr; } }
+
+.inv-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.inv-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.inv-group {
+  font-size: 11px;
+  color: var(--faint);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.inv-desc {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.inv-status {
+  font-size: 11px;
+  color: var(--faint);
+}
+.inv-status b { color: var(--c-skill); font-weight: 600; }
+
+/* ---- 五版同屏对比模式 ---- */
+.compare-grid {
+  max-width: 1360px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 16px;
+}
+.compare-card {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: border-color .15s;
+}
+.compare-card:hover { border-color: var(--line-strong); }
+.compare-card.active { border-color: var(--brand); }
+.compare-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.compare-head h3 { margin: 0; font-size: 14.5px; display: flex; align-items: center; gap: 7px; }
+.compare-sample {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bubble);
+  border: 1px solid var(--bubble-border);
+  font-size: 13.5px;
+  line-height: 1.85;
+}
+.compare-reply {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--chat);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--reply);
+}
+
+/* ---- 右侧皮肤设置面板 ---- */
+.side-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.side-title small { font-weight: 400; color: var(--faint); font-size: 11px; }
+.side-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.side-group:last-child { border-bottom: 0; }
+.seg-row {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.seg-chip {
+  flex: 1;
+  min-width: 68px;
+  text-align: center;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+}
+.seg-chip[aria-pressed="true"] {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--text);
+  font-weight: 600;
+}
+.range-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.range-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.range-row output { font-family: var(--code-font); color: var(--text); font-size: 11.5px; }
+.range-row input[type="range"] { width: 100%; accent-color: var(--brand); }
+
+.color-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.color-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.color-cell input[type="color"] {
+  width: 22px;
+  height: 18px;
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+.contrast-badge {
+  font-family: var(--code-font);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--c-project) 15%, transparent);
+  color: var(--c-project);
+}
+
+/* ---- Toast 跳转反馈 ---- */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%) translateY(16px);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 60;
+  padding: 9px 16px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--brand);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+  color: var(--text);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: opacity .18s, transform .18s;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ---- 皮肤 Schema 提示卡 ---- */
+.schema-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  font-family: var(--code-font);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--muted);
+  overflow-x: auto;
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand-logo">
+    <span class="brand-mark">A</span>
+    <span>AMO Studio <small>统一超链接系统 · 5 版设计</small></span>
+  </div>
+
+  <nav class="variant-tabs" id="variantTabs" aria-label="选择 5 版超链接设计"></nav>
+
+  <div class="top-actions">
+    <button type="button" class="pill-btn" id="compareBtn" aria-pressed="false">五版同屏对比</button>
+    <select class="skin-select" id="skinSelect" aria-label="切换 AMO 皮肤"></select>
+  </div>
+</header>
+
+<div class="layout" id="layout">
+  <main class="stage" id="stage"></main>
+
+  <aside class="skin-sidebar" id="skinSidebar">
+    <div class="side-group">
+      <div class="side-title">皮肤接入预览 <small>设置 → 外观皮肤 → 阅读对话</small></div>
+      <div style="font-size:12px;color:var(--muted);line-height:1.5">
+        以下控件即未来加入「外观皮肤」的真实配置项，改动会实时作用在左侧全部 12 类超链接上，并自动按当前底色保底 WCAG 4.5:1 对比度。
+      </div>
+    </div>
+
+    <div class="side-group">
+      <div class="side-title">超链接视觉形态 <small>linkStyle</small></div>
+      <div class="seg-row" id="sideVariantSeg"></div>
+    </div>
+
+    <div class="side-group">
+      <div class="side-title">超链接配色策略 <small>linkPalette</small></div>
+      <div class="seg-row" id="paletteSeg"></div>
+    </div>
+
+    <div class="side-group">
+      <div class="range-row">
+        <div class="range-row-head">
+          <label for="brightRange">超链接整体亮度</label>
+          <output id="brightOut">42%</output>
+        </div>
+        <input id="brightRange" type="range" min="0" max="100" value="42">
+      </div>
+      <div class="range-row">
+        <div class="range-row-head">
+          <label for="sessionMaxRange">长会话名截断宽度</label>
+          <output id="sessionMaxOut">24 字</output>
+        </div>
+        <input id="sessionMaxRange" type="range" min="12" max="44" value="24">
+      </div>
+      <div class="range-row">
+        <div class="range-row-head">
+          <label for="radiusRange">芯片圆角（跟随皮肤）</label>
+          <output id="radiusOut">6px</output>
+        </div>
+        <input id="radiusRange" type="range" min="0" max="16" value="6">
+      </div>
+    </div>
+
+    <div class="side-group">
+      <div class="side-title">
+        <span>各类型独立语义色</span>
+        <span class="contrast-badge" id="contrastBadge">对比度 ≥ 4.5:1</span>
+      </div>
+      <div class="color-grid" id="colorGrid"></div>
+      <button type="button" class="pill-btn" id="resetColorsBtn" style="justify-content:center;margin-top:4px">恢复推荐语义色</button>
+    </div>
+
+    <div class="side-group">
+      <div class="side-title">SkinConfig 扩展字段 <small>skin.ts</small></div>
+      <pre class="schema-pre" id="schemaPre"></pre>
+    </div>
+  </aside>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+
+// ============================================================================
+// 图标定义（16x16 统一几何视觉语言）
+// ============================================================================
+const ICONS = {
+  // 任务：带勾选框的卡片
+  task: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.5"/><path d="M5.2 8.2 7.1 10.1 10.9 6.1"/></svg>',
+  // 专题：画布多节点连线
+  topic: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="4.2" r="1.7"/><circle cx="12" cy="4.2" r="1.7"/><circle cx="8" cy="11.8" r="1.7"/><path d="M5.6 4.7 10.4 4.7M4.9 5.7 7.1 10.3M11.1 5.7 8.9 10.3"/></svg>',
+  // 项目：代码仓/立方体工作区
+  project: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8 13.5 4.8v6.4L8 14.2 2.5 11.2V4.8Z"/><path d="M8 8 13.5 4.8M8 8 2.5 4.8M8 8v6.2"/></svg>',
+  // 会话：圆角消息气泡
+  session: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3.2h10a1.3 1.3 0 0 1 1.3 1.3v6.2a1.3 1.3 0 0 1-1.3 1.3H6.6L3.4 14.2V12H3a1.3 1.3 0 0 1-1.3-1.3V4.5A1.3 1.3 0 0 1 3 3.2Z"/><path d="M5.2 6.8h5.6M5.2 9.2h3.6"/></svg>',
+  // 文件：复用现有 IconFileSolid
+  file: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.3 1.5H9V4.5A1 1 0 0 0 10 5.5H13V13.2A1.3 1.3 0 0 1 11.7 14.5H4.3A1.3 1.3 0 0 1 3 13.2V2.8A1.3 1.3 0 0 1 4.3 1.5Z"/><path d="M10 1.5L13 4.5H10.5A.5.5 0 0 1 10 4V1.5Z" fill-opacity="0.55"/></svg>',
+  // 文件夹：复用现有 IconFolderSolid
+  folder: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M2.3 3A1.3 1.3 0 0 0 1 4.3v7.9a1.3 1.3 0 0 0 1.3 1.3h11.4a1.3 1.3 0 0 0 1.3-1.3V6a1.3 1.3 0 0 0-1.3-1.3H8.3a1 1 0 0 1-.8-.4L6.7 3.4a1 1 0 0 0-.8-.4H2.3Z"/></svg>',
+  // 外部网址：地球
+  url: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><circle cx="8" cy="8" r="5.8"/><path d="M2.4 8h11.2M8 2.2c1.7 1.6 2.5 3.6 2.5 5.8S9.7 12.2 8 13.8C6.3 12.2 5.5 10.2 5.5 8S6.3 3.8 8 2.2Z"/></svg>',
+  // 技能：星芒/魔杖
+  skill: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.1 9.4 6.1 13.5 7.5 9.4 8.9 8 13 6.6 8.9 2.5 7.5 6.6 6.1Z"/></svg>',
+  // 动作指令：闪电
+  action: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 1.8 3.6 8.8h4.2l-1 5.4 5.6-7H8.2Z"/></svg>',
+  // 批注：书签标记
+  anno: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.2h8v11.6L8 11l-4 2.8Z"/></svg>',
+  // 图片：缩略框
+  image: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.8" width="12" height="10.4" rx="2"/><circle cx="5.8" cy="6.2" r="1.1"/><path d="m2.5 11.4 3.3-3.1 2.4 2.2 2.2-1.9 3.1 2.8"/></svg>',
+};
+
+// ============================================================================
+// 5 版设计方案元数据
+// ============================================================================
+const VARIANTS = [
+  {
+    id: 'v1',
+    code: 'V1',
+    name: '轻墨微标',
+    en: 'Ink & Glyph',
+    rec: true,
+    summary: '延续现有文件链接的轻盈阅读感：去掉厚重外框，所有超链接统一用「专属图标 + 类型语义色 + 柔和下划线」，hover 浮现极淡底色。长会话名自动限宽省略，文字密度最高、最耐看。',
+    tags: ['无缝衔接现有文件链接', '高密度文本不跳行', '外链虚线 / 指令点线微区分'],
+  },
+  {
+    id: 'v2',
+    code: 'V2',
+    name: '柔和芯片',
+    en: 'Soft Tinted Chip',
+    rec: false,
+    summary: '飞书 / Linear 风格的统一行内标签：所有超链接统一为 23px 淡色填充圆角胶囊（13% 底色 + 1px 柔边 + 左侧图标），Bot 头像芯片自然融入同族，一眼扫出整句话里的全部可点击对象。',
+    tags: ['可点击性最强', '与 Bot 胶囊完全统一', '高频多实体混排清晰'],
+  },
+  {
+    id: 'v3',
+    code: 'V3',
+    name: '双段语义标',
+    en: 'Split Prefix Badge',
+    rec: true,
+    summary: '左侧「图标 + 短类型名（任务/专题/项目/会话/文件/网页/技能）」带淡色底，右侧为高对比实体名。哪怕项目、专题、任务都叫类似名字，或皮肤切到单色模式，也能 100% 零歧义区分。',
+    tags: ['绝对零歧义（色弱/单色也分得清）', '适合同名项目/专题/任务', '专业工具气质'],
+  },
+  {
+    id: 'v4',
+    code: 'V4',
+    name: '极简底线',
+    en: 'Underline Accent',
+    rec: false,
+    summary: '正文保持中性高对比文字，只用「微型类型图标 + 底部 1.5px 语义色指示线」标注身份（站内实线、外链虚线、技能点线）。最适合纸感编辑部与长文深度阅读，绝不花哨。',
+    tags: ['满屏不显杂乱', '站内 / 文件 / 外链靠线型分层', '纸感与浅色皮肤极佳'],
+  },
+  {
+    id: 'v5',
+    code: 'V5',
+    name: '微光棱镜',
+    en: 'Prism Outline',
+    rec: false,
+    summary: '半透明玻璃基底 + 左侧 2.5px 类型色书签棱 + 细腻边框，悬停触发克制的顶部高光与语义色泛光（自动联动皮肤「泛光强度」）。黑底与星夜靛蓝皮肤下极具质感。',
+    tags: ['联动皮肤泛光与毛玻璃', '高饱和色条 + 中性亮字不刺眼', '暗夜/星夜皮肤绝配'],
+  },
+];
+
+// ============================================================================
+// AMO Studio 皮肤预设（对应 studio/packages/ui/src/lib/skin.ts）
+// ============================================================================
+const SKINS = [
+  {
+    id: 'default', name: 'AMO 暗夜（默认）', mode: 'dark', glow: false,
+    brand: '#5b7cfa', bg: '#040405', nav: '#0a0a0c', panel: '#0e0f12', raised: '#16181e', chat: '#000000',
+    bubble: '#19213a', bubbleBorder: 'rgba(91,124,250,0.24)', text: '#f1f3f7', reply: '#dcdde2', muted: '#969eab', faint: '#6c727e',
+    line: 'rgba(255,255,255,0.11)', lineStrong: 'rgba(255,255,255,0.2)', codeBg: '#14161b', glowStrength: 0.35, radius: 6,
+  },
+  {
+    id: 'starlight', name: '星夜靛蓝', mode: 'dark', glow: true,
+    brand: '#6b8bff', bg: '#05070e', nav: '#0b0e18', panel: '#111626', raised: '#181f35', chat: '#060912',
+    bubble: 'linear-gradient(135deg, rgba(59,86,196,0.42), rgba(22,101,132,0.28))', bubbleBorder: 'rgba(107,139,255,0.38)', text: '#f5f7fc', reply: '#e3e7f2', muted: '#9faac0', faint: '#727e96',
+    line: 'rgba(148,179,255,0.14)', lineStrong: 'rgba(148,179,255,0.28)', codeBg: '#0b0f1b', glowStrength: 0.85, radius: 9,
+  },
+  {
+    id: 'default-light', name: 'AMO 浅灰', mode: 'light', glow: false,
+    brand: '#4361ee', bg: '#f8f9fb', nav: '#f2f3f7', panel: '#ffffff', raised: '#f4f6fa', chat: '#ffffff',
+    bubble: '#ebefff', bubbleBorder: 'rgba(67,97,238,0.18)', text: '#1b2028', reply: '#22262e', muted: '#555c6a', faint: '#767d8a',
+    line: 'rgba(15,23,42,0.11)', lineStrong: 'rgba(15,23,42,0.22)', codeBg: '#f2f4f8', glowStrength: 0.2, radius: 6,
+  },
+  {
+    id: 'paper', name: '纸感编辑部', mode: 'light', glow: false,
+    brand: '#3d6cb9', bg: '#efede8', nav: '#e7e3db', panel: '#fbfaf7', raised: '#f3efe7', chat: '#fbfaf7',
+    bubble: '#ebe3d1', bubbleBorder: 'rgba(61,108,185,0.2)', text: '#22201c', reply: '#2c2924', muted: '#6b655c', faint: '#8d877c',
+    line: 'rgba(34,32,28,0.13)', lineStrong: 'rgba(34,32,28,0.25)', codeBg: '#f1eee7', glowStrength: 0.15, radius: 4,
+  },
+  {
+    id: 'cyan', name: '深海青', mode: 'dark', glow: true,
+    brand: '#1aabbc', bg: '#091118', nav: '#0e1923', panel: '#132230', raised: '#192c3e', chat: '#081017',
+    bubble: 'linear-gradient(135deg, rgba(26,171,188,0.3), rgba(45,108,162,0.24))', bubbleBorder: 'rgba(26,171,188,0.34)', text: '#edf6fa', reply: '#d7e6ee', muted: '#8aa3b4', faint: '#5e7688',
+    line: 'rgba(130,210,235,0.14)', lineStrong: 'rgba(130,210,235,0.26)', codeBg: '#0c1620', glowStrength: 0.65, radius: 7,
+  },
+  {
+    id: 'amber', name: '暖琥珀', mode: 'dark', glow: false,
+    brand: '#d98a2b', bg: '#15110e', nav: '#1c1713', panel: '#231d18', raised: '#2c241e', chat: '#120e0b',
+    bubble: '#2d251e', bubbleBorder: 'rgba(217,138,43,0.26)', text: '#f6f1eb', reply: '#e4dcd2', muted: '#a79b8e', faint: '#7c7065',
+    line: 'rgba(255,232,205,0.12)', lineStrong: 'rgba(255,232,205,0.24)', codeBg: '#191410', glowStrength: 0.35, radius: 10,
+  },
+];
+
+// ============================================================================
+// 默认语义色板（暗色/浅色基准，内部自动 WCAG 4.5:1 校验）
+// ============================================================================
+const DEFAULT_SEMANTIC = {
+  task:    '#5b8cff',
+  topic:   '#a875ff',
+  project: '#2cc88a',
+  session: '#38bdf8',
+  bot:     '#ec6fa0',
+  file:    '#22b8cf',
+  url:     '#60a5fa',
+  skill:   '#f59e0b',
+  action:  '#d946ef',
+  anno:    '#eab308',
+};
+
+const KIND_META = [
+  { key: 'task',    short: '任务', group: '站内对象 @', now: '原 .mention-token（纯蓝，和专题/项目/会话完全一样）', action: '点击跳转到任务详情页' },
+  { key: 'topic',   short: '专题', group: '站内对象 @', now: '原 .mention-token（纯蓝，和任务完全一样）', action: '点击跳转到专题画布' },
+  { key: 'project', short: '项目', group: '站内对象 @', now: '原 .mention-token（纯蓝，和任务完全一样）', action: '点击切换到项目看板' },
+  { key: 'session', short: '会话', group: '站内对象 @', now: '原 .mention-token（纯蓝 + 超长标题不截断会炸行）', action: '点击定位到指定会话（限宽省略，hover 见全文）' },
+  { key: 'bot',     short: 'Bot',  group: '站内对象 @', now: '原 .bot-mention-chip（独立圆胶囊，与其他 @ 割裂）', action: '输入框点开投递设置；气泡点击进 Bot 工作台' },
+  { key: 'file',    short: '文件', group: '本地资源', now: '原 .file-link / 【资源 N：…】（青色实心文档图标）', action: '点击开查看器 / Ctrl+点击 VS Code / 右键菜单' },
+  { key: 'folder',  short: '目录', group: '本地资源', now: '原 a.file-link（仅 AI Markdown 链接支持，图标区分）', action: '点击在系统资源管理器打开目录' },
+  { key: 'image',   short: '图片', group: '本地资源', now: '输入框 .resource-image 胶囊 / 气泡内联缩略图', action: '点击打开独立大图查看器' },
+  { key: 'url',     short: '网页', group: '外部链接', now: '割裂！用户气泡是灰框 ↗ host，AI 回复是青色 🌐 下划线', action: '统一形态并带 ↗ 标，点击由系统浏览器打开' },
+  { key: 'skill',   short: '技能', group: '指令能力', now: '原输入框 .skill-token（蓝色），发出后气泡内丢了可点击态', action: '输入框与气泡统一高亮，点击打开对应 SKILL.md' },
+  { key: 'action',  short: '指令', group: '指令能力', now: '@快速提交 / @子会话·… 原与任务共用蓝色 .mention-token', action: '与跳转实体微区分，悬停看完整子会话/提交设定' },
+  { key: 'anno',    short: '批注', group: '审阅锚点', now: '原 .anno-ref（仅在气泡顶部堆叠的琥珀胶囊）', action: '悬停看引用原文与批注内容，点击闪烁定位批注' },
+];
+
+// ============================================================================
+// 状态与颜色算法（复刻 skin.ts 的 ensureContrast 4.5:1 逻辑）
+// ============================================================================
+const state = {
+  variant: 'v1',
+  skinId: 'default',
+  palette: 'semantic', // semantic | brand | dual
+  brightness: 42,
+  sessionMax: 24,
+  radius: 6,
+  compare: false,
+  colors: { ...DEFAULT_SEMANTIC },
+};
+
+const channels = (hex) => (hex.slice(1).match(/../g) || []).map(v => parseInt(v, 16));
+function mix(a, b, f) {
+  const ca = channels(a), cb = channels(b);
+  return '#' + ca.map((v, i) => Math.round(v + (cb[i] - v) * f).toString(16).padStart(2, '0')).join('');
+}
+function lum(hex) {
+  const w = [0.2126, 0.7152, 0.0722];
+  return channels(hex).reduce((s, c, i) => {
+    const v = c / 255;
+    return s + w[i] * (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  }, 0);
+}
+function contrast(a, b) {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+function ensureContrast(color, bg, min = 4.5) {
+  if (contrast(color, bg) >= min) return color;
+  const toward = contrast('#ffffff', bg) > contrast('#000000', bg) ? '#ffffff' : '#000000';
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) / 2;
+    if (contrast(mix(color, toward, mid), bg) >= min) hi = mid; else lo = mid;
+  }
+  return mix(color, toward, hi);
+}
+function hexToHsl(hex) {
+  let [r, g, b] = channels(hex).map(v => v / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0, l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = ((g - b) / d + (g < b ? 6 : 0)) / 6; break;
+      case g: h = ((b - r) / d + 2) / 6; break;
+      case b: h = ((r - g) / d + 4) / 6; break;
+    }
+  }
+  return [h * 360, s * 100, l * 100];
+}
+function hslToHex(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+}
+
+function resolveKindColors(skin) {
+  const dark = skin.mode === 'dark';
+  const toward = dark ? '#ffffff' : '#000000';
+  const [bh, bs] = hexToHsl(skin.brand);
+  const baseL = dark ? 64 : 42;
+  const raw = {};
+  const keys = Object.keys(DEFAULT_SEMANTIC);
+  if (state.palette === 'semantic') {
+    for (const k of keys) raw[k] = state.colors[k];
+  } else if (state.palette === 'brand') {
+    // 围绕品牌色相做克制和谐偏移，既有区分又全盘统一
+    const shifts = { task: 0, topic: 38, project: -58, session: -24, bot: 105, file: -42, url: 16, skill: 155, action: 72, anno: 142 };
+    for (const k of keys) raw[k] = hslToHex(bh + shifts[k], Math.min(78, Math.max(46, bs)), baseL);
+  } else {
+    // 极简双色：站内对象用品牌色，文件与外链用亮青，动作/批注用暖金
+    for (const k of ['task', 'topic', 'project', 'session', 'bot']) raw[k] = skin.brand;
+    raw.file = state.colors.file;
+    raw.url = state.colors.file;
+    raw.skill = state.colors.skill;
+    raw.action = state.colors.skill;
+    raw.anno = state.colors.anno;
+  }
+  const resolved = {};
+  let minRatio = 99;
+  for (const k of keys) {
+    const safe = ensureContrast(raw[k], skin.chat, 4.5);
+    const bright = mix(safe, toward, (state.brightness - 35) * 0.005);
+    resolved[k] = ensureContrast(bright, skin.chat, 4.5);
+    minRatio = Math.min(minRatio, contrast(resolved[k], skin.chat));
+  }
+  resolved.folder = resolved.file;
+  return { resolved, minRatio };
+}
+
+function applyTheme() {
+  const skin = SKINS.find(s => s.id === state.skinId) || SKINS[0];
+  const root = document.documentElement;
+  root.style.colorScheme = skin.mode;
+  root.style.setProperty('--bg', skin.bg);
+  root.style.setProperty('--nav', skin.nav);
+  root.style.setProperty('--panel', skin.panel);
+  root.style.setProperty('--raised', skin.raised);
+  root.style.setProperty('--chat', skin.chat);
+  root.style.setProperty('--bubble', skin.bubble);
+  root.style.setProperty('--bubble-border', skin.bubbleBorder);
+  root.style.setProperty('--text', skin.text);
+  root.style.setProperty('--reply', skin.reply);
+  root.style.setProperty('--muted', skin.muted);
+  root.style.setProperty('--faint', skin.faint);
+  root.style.setProperty('--line', skin.line);
+  root.style.setProperty('--line-strong', skin.lineStrong);
+  root.style.setProperty('--brand', skin.brand);
+  root.style.setProperty('--brand-soft', `color-mix(in srgb, ${skin.brand} 16%, transparent)`);
+  root.style.setProperty('--code-bg', skin.codeBg);
+  root.style.setProperty('--glow-strength', String(skin.glowStrength));
+  root.style.setProperty('--link-radius', `${state.radius}px`);
+  root.style.setProperty('--session-max', `${state.sessionMax}ch`);
+
+  const { resolved, minRatio } = resolveKindColors(skin);
+  for (const [k, v] of Object.entries(resolved)) {
+    root.style.setProperty(`--c-${k}`, v);
+  }
+  const badge = document.getElementById('contrastBadge');
+  if (badge) badge.textContent = `最低对比度 ${minRatio.toFixed(1)}:1`;
+
+  const stage = document.getElementById('stage');
+  stage.classList.toggle('has-glow', skin.glow);
+  updateSchemaPreview();
+}
+
+// ============================================================================
+// 渲染单个超链接组件（统一结构槽位）
+// ============================================================================
+function refHtml({ kind, label, meta = '', tip = '', removable = false, ext = false, avatar = '', thumb = false, toastMsg = '' }) {
+  const metaMap = Object.fromEntries(KIND_META.map(m => [m.key, m]));
+  const short = metaMap[kind]?.short || kind;
+  const iconPart = avatar
+    ? `<span class="amo-ref-avatar" aria-hidden="true">${avatar}</span>`
+    : thumb
+    ? `<span class="amo-ref-thumb" aria-hidden="true"></span>`
+    : `<span class="amo-ref-icon" aria-hidden="true">${ICONS[kind] || ICONS.file}</span>`;
+  const kindTag = `<span class="amo-ref-kind-tag">${short}</span>`;
+  const head = `<span class="amo-ref-head">${iconPart}${kindTag}</span>`;
+  const metaHtml = meta ? `<span class="amo-ref-meta">${meta}</span>` : '';
+  const extHtml = ext ? `<span class="amo-ref-ext" aria-hidden="true">↗</span>` : '';
+  const xHtml = removable ? `<span class="amo-ref-x" data-remove="1" title="移除引用">×</span>` : '';
+  const safeTip = (tip || `${short}：${label}`).replaceAll('"', '&quot;');
+  const safeToast = (toastMsg || `打开${short} · ${label}`).replaceAll('"', '&quot;');
+  return `<button type="button" class="amo-ref" data-kind="${kind}" title="${safeTip}" data-toast="${safeToast}">${head}<span class="amo-ref-label">${label}</span>${metaHtml}${extHtml}${xHtml}</button>`;
+}
+
+// 用户的真实示例场景 HTML
+function userBubbleSample(removable = false) {
+  return [
+    '帮我把 ',
+    refHtml({ kind: 'task', label: 'MergeGame主玩法', tip: 'AMO 任务 task-demo · 点击跳转任务页', toastMsg: '跳转任务：MergeGame主玩法（task-demo）', removable }),
+    ' 和 ',
+    refHtml({ kind: 'topic', label: 'Merge服务器联调', tip: 'AMO 专题 tp-demo · 点击跳转专题画布', toastMsg: '跳转专题画布：Merge服务器联调（tp-demo）', removable }),
+    ' 对齐一下，工程在 ',
+    refHtml({ kind: 'project', label: 'JellybeanUnity', tip: 'AMO 项目 ws-demo · D:/Demo/JellybeanUnity · 点击切项目看板', toastMsg: '切换项目看板：JellybeanUnity', removable }),
+    '。先看这段上下文 ',
+    refHtml({ kind: 'session', label: '核对主玩法联调计划，梳理资源加载失败时的错误提示与恢复流程', tip: 'AMO 会话 s-demo\n全称：核对主玩法联调计划，梳理资源加载失败时的错误提示与恢复流程', toastMsg: '定位到历史会话：s-demo', removable }),
+    ' 以及报错日志 ',
+    refHtml({ kind: 'file', label: 'error-context.md', meta: ':42', tip: 'D:/Demo/tests/error-context.md\n点击开查看器 · Ctrl+点击 VS Code', toastMsg: '在查看器中打开：error-context.md:42', removable }),
+    '。<br>同步通知 ',
+    refHtml({ kind: 'bot', label: '独角鲸', avatar: '鲸', tip: 'Bot · 独角鲸 · 点击打开 Bot 工作台或投递设置', toastMsg: '打开机器人工作台：独角鲸', removable }),
+    ' 按 ',
+    refHtml({ kind: 'skill', label: '$unity-compile-check', tip: '技能：unity-compile-check · 点击打开 SKILL.md', toastMsg: '打开技能定义：unity-compile-check/SKILL.md', removable }),
+    ' 核对接口文档 ',
+    refHtml({ kind: 'url', label: 'github.com/amo-studio/docs', ext: true, tip: 'https://github.com/amo-studio/docs/blob/master/merge.md\n点击在浏览器打开', toastMsg: '外部浏览器打开：https://github.com/amo-studio/docs', removable }),
+    '，完成后按 ',
+    refHtml({ kind: 'anno', label: '批注 1', tip: '批注 1：「服务器返回码未区分超时与重连」\n点击定位到对话批注', toastMsg: '闪烁定位到：批注 1', removable }),
+    ' 用 ',
+    refHtml({ kind: 'action', label: '子会话·Opus·高', tip: '子会话设定：Claude Opus · 思考强度 高 · 权限 可写', toastMsg: '查看子会话设定：Opus · 高强度', removable }),
+    ' 回归并执行 ',
+    refHtml({ kind: 'action', label: '快速提交', tip: 'AMO 动作：分条提交、拉取合并（不推送）', toastMsg: '查看动作说明：快速提交（提交+合并）', removable }),
+    '。',
+  ].join('');
+}
+
+function agentReplySample() {
+  return `
+    <p>已核对 ${refHtml({ kind: 'task', label: 'MergeGame主玩法', toastMsg: '跳转任务：MergeGame主玩法' })} 与 ${refHtml({ kind: 'topic', label: 'Merge服务器联调', toastMsg: '跳转专题：Merge服务器联调' })} 的状态，定位到 3 处关键文件与目录：</p>
+    <ul>
+      <li>异常快照位于 ${refHtml({ kind: 'file', label: 'error-context.md', meta: ':18-46', toastMsg: '打开文件：error-context.md:18-46' })}，普通行内代码如 <code class="md-code">compileSkinCss()</code> 保持中性代码底，不会与文件链接混淆。</li>
+      <li>相关皮肤与行内资源目录在 ${refHtml({ kind: 'folder', label: 'packages/ui/src/attach/', toastMsg: '在资源管理器中打开：packages/ui/src/attach/' })}，参考截图 ${refHtml({ kind: 'image', label: 'merge-ui-diff.png', thumb: true, toastMsg: '查看大图：merge-ui-diff.png' })}。</li>
+      <li>外部协议文档见 ${refHtml({ kind: 'url', label: 'developer.mozilla.org/light-dark', ext: true, toastMsg: '浏览器打开：MDN light-dark()' })}，已按 ${refHtml({ kind: 'skill', label: '$code-review', toastMsg: '打开技能：code-review/SKILL.md' })} 核查完毕。</li>
+    </ul>
+  `;
+}
+
+function composerSample() {
+  return [
+    '把 ',
+    refHtml({ kind: 'project', label: 'JellybeanUnity', removable: true }),
+    ' 里的 ',
+    refHtml({ kind: 'file', label: 'error-context.md', removable: true }),
+    ' 发给 ',
+    refHtml({ kind: 'bot', label: '独角鲸', avatar: '鲸', removable: true }),
+    '，对照 ',
+    refHtml({ kind: 'session', label: '核对主玩法联调计划，梳理资源加载失败时的错误提示与恢复流程', removable: true }),
+    ' 和 ',
+    refHtml({ kind: 'url', label: 'workbench.dxx.cn/spec', ext: true, removable: true }),
+    ' 检查完后跑 ',
+    refHtml({ kind: 'skill', label: '$unity-compile-check', removable: true }),
+    '<span class="composer-caret"></span>',
+  ].join('');
+}
+
+function inventorySampleRef(key) {
+  const samples = {
+    task:    { kind: 'task', label: 'MergeGame主玩法' },
+    topic:   { kind: 'topic', label: 'Merge服务器联调' },
+    project: { kind: 'project', label: 'JellybeanUnity' },
+    session: { kind: 'session', label: '核对主玩法联调计划，梳理资源加载失败时的错误提示与恢复流程' },
+    bot:     { kind: 'bot', label: '独角鲸', avatar: '鲸' },
+    file:    { kind: 'file', label: 'error-context.md', meta: ':42' },
+    folder:  { kind: 'folder', label: 'packages/ui/src/attach/' },
+    image:   { kind: 'image', label: 'screenshot-01.png', thumb: true },
+    url:     { kind: 'url', label: 'github.com/amo-studio', ext: true },
+    skill:   { kind: 'skill', label: '$unity-compile-check' },
+    action:  { kind: 'action', label: '快速提交' },
+    anno:    { kind: 'anno', label: '批注 1' },
+  };
+  return refHtml(samples[key]);
+}
+
+// ============================================================================
+// 主舞台渲染
+// ============================================================================
+function renderStage() {
+  const stage = document.getElementById('stage');
+  const layout = document.getElementById('layout');
+  layout.classList.toggle('compare-mode', state.compare);
+
+  if (state.compare) {
+    stage.innerHTML = `
+      <div class="compare-grid">
+        ${VARIANTS.map(v => `
+          <section class="compare-card ${state.variant === v.id ? 'active' : ''}" data-variant="${v.id}">
+            <div class="compare-head">
+              <h3><span style="font-family:var(--code-font);color:var(--brand)">${v.code}</span> ${v.name} <small style="color:var(--faint);font-weight:400">${v.en}</small></h3>
+              <button type="button" class="pill-btn" data-pick-variant="${v.id}">${state.variant === v.id ? '当前编辑中' : '切到此版详看'}</button>
+            </div>
+            <div style="font-size:12.5px;color:var(--muted);line-height:1.5">${v.summary}</div>
+            <div class="compare-sample">${userBubbleSample(false)}</div>
+            <div class="compare-reply">${agentReplySample()}</div>
+          </section>
+        `).join('')}
+      </div>
+    `;
+    return;
+  }
+
+  const v = VARIANTS.find(x => x.id === state.variant) || VARIANTS[0];
+  stage.innerHTML = `
+    <div data-variant="${v.id}">
+      <section class="variant-banner">
+        <div>
+          <h1><span class="v-code">${v.code}</span> ${v.name} <span style="font-size:13px;font-weight:400;color:var(--faint)">${v.en}</span></h1>
+          <p>${v.summary}</p>
+          <div class="banner-tags">${v.tags.map(t => `<span class="banner-tag">${t}</span>`).join('')}</div>
+        </div>
+      </section>
+
+      <div class="thread-wrap">
+        <div class="section-label">
+          <strong>场景 A & B · 对话区（用户消息气泡 + AI 回复）</strong>
+          <span>点击任意超链接可测试跳转反馈，悬停长会话/文件看完整信息</span>
+        </div>
+
+        <section class="chat-box">
+          <div class="msg-user-row">
+            <div class="msg-user">${userBubbleSample(false)}</div>
+            <div class="msg-user-meta">所有实体、文件、外链、技能、批注与指令遵循同一底层语法</div>
+          </div>
+          <div class="msg-agent">${agentReplySample()}</div>
+        </section>
+
+        <div class="section-label">
+          <strong>场景 C · 底部输入框草稿态（与已发送气泡保持一致，悬停才浮现 × 删除）</strong>
+          <span>光标可自然流过，删除不跳行</span>
+        </div>
+
+        <section class="composer-card">
+          <div class="composer-editor">${composerSample()}</div>
+          <div class="composer-foot">
+            <div class="composer-tools">
+              <span>＋ 附件</span>
+              <span>@ 提及（任务/专题/项目/会话/Bot/文件）</span>
+              <span>$ 技能</span>
+              <span>/ 指令</span>
+            </div>
+            <span class="composer-send">↑</span>
+          </div>
+        </section>
+
+        <section class="inventory-card">
+          <div class="inventory-head">
+            <h2>代码审计：AMO Studio 全量 12 类行内超链接与引用盘点</h2>
+            <span>当前以「${v.code} ${v.name}」形态实时预览全部类型</span>
+          </div>
+          <div class="inv-grid">
+            ${KIND_META.map(item => `
+              <div class="inv-item">
+                <div class="inv-top">
+                  <div>${inventorySampleRef(item.key)}</div>
+                  <span class="inv-group">${item.group}</span>
+                </div>
+                <div class="inv-desc"><b>交互：</b>${item.action}</div>
+                <div class="inv-status"><b>现状问题：</b>${item.now}</div>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 控件初始化与同步
+// ============================================================================
+function renderControls() {
+  // 顶部 5 版导航
+  document.getElementById('variantTabs').innerHTML = VARIANTS.map(v => `
+    <button type="button" class="v-tab ${v.rec ? 'rec' : ''}" data-v="${v.id}" aria-pressed="${!state.compare && state.variant === v.id}">
+      <span class="num">${v.code}</span>${v.name}
+    </button>
+  `).join('');
+
+  // 皮肤下拉
+  const sel = document.getElementById('skinSelect');
+  if (!sel.options.length) {
+    sel.innerHTML = SKINS.map(s => `<option value="${s.id}">皮肤：${s.name}</option>`).join('');
+  }
+  sel.value = state.skinId;
+
+  // 右栏形态选择
+  document.getElementById('sideVariantSeg').innerHTML = VARIANTS.map(v => `
+    <button type="button" class="seg-chip" data-v="${v.id}" aria-pressed="${state.variant === v.id}">${v.code} ${v.name}</button>
+  `).join('');
+
+  // 右栏配色策略
+  const palettes = [
+    ['semantic', '语义分色'],
+    ['brand', '品牌和谐'],
+    ['dual', '极简双色'],
+  ];
+  document.getElementById('paletteSeg').innerHTML = palettes.map(([id, label]) => `
+    <button type="button" class="seg-chip" data-palette="${id}" aria-pressed="${state.palette === id}">${label}</button>
+  `).join('');
+
+  // 独立颜色网格
+  const editable = [
+    ['task', '任务'], ['topic', '专题'], ['project', '项目'], ['session', '会话'],
+    ['bot', 'Bot'], ['file', '文件/目录'], ['url', '外部网页'], ['skill', '技能'],
+    ['action', '快捷指令'], ['anno', '批注'],
+  ];
+  document.getElementById('colorGrid').innerHTML = editable.map(([k, label]) => `
+    <label class="color-cell" style="${state.palette !== 'semantic' ? 'opacity:.52' : ''}">
+      <span>${label}</span>
+      <input type="color" data-kind-color="${k}" value="${state.colors[k]}">
+    </label>
+  `).join('');
+
+  document.getElementById('compareBtn').setAttribute('aria-pressed', String(state.compare));
+}
+
+function updateSchemaPreview() {
+  const pre = document.getElementById('schemaPre');
+  if (!pre) return;
+  const styleNames = { v1: 'ink-glyph', v2: 'soft-chip', v3: 'split-badge', v4: 'underline-accent', v5: 'prism-outline' };
+  pre.textContent = JSON.stringify({
+    linkStyle: styleNames[state.variant],
+    linkPalette: state.palette,
+    linkBrightness: state.brightness,
+    linkSessionMaxCh: state.sessionMax,
+    linkColors: state.palette === 'semantic' ? {
+      task: state.colors.task,
+      topic: state.colors.topic,
+      project: state.colors.project,
+      session: state.colors.session,
+      file: state.colors.file,
+      url: state.colors.url,
+      skill: state.colors.skill,
+      action: state.colors.action,
+      anno: state.colors.anno,
+    } : '(由皮肤自动推导)',
+  }, null, 2);
+}
+
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+// 事件委托
+document.addEventListener('click', (e) => {
+  const vBtn = e.target.closest('[data-v]');
+  if (vBtn) {
+    state.variant = vBtn.dataset.v;
+    state.compare = false;
+    renderControls();
+    renderStage();
+    updateSchemaPreview();
+    return;
+  }
+  const pickBtn = e.target.closest('[data-pick-variant]');
+  if (pickBtn) {
+    state.variant = pickBtn.dataset.pickVariant;
+    state.compare = false;
+    renderControls();
+    renderStage();
+    updateSchemaPreview();
+    return;
+  }
+  const pBtn = e.target.closest('[data-palette]');
+  if (pBtn) {
+    state.palette = pBtn.dataset.palette;
+    applyTheme();
+    renderControls();
+    return;
+  }
+  if (e.target.closest('#compareBtn')) {
+    state.compare = !state.compare;
+    renderControls();
+    renderStage();
+    return;
+  }
+  if (e.target.closest('#resetColorsBtn')) {
+    state.colors = { ...DEFAULT_SEMANTIC };
+    state.palette = 'semantic';
+    applyTheme();
+    renderControls();
+    showToast('已恢复推荐语义色板');
+    return;
+  }
+  const rem = e.target.closest('[data-remove]');
+  if (rem) {
+    e.stopPropagation();
+    const ref = rem.closest('.amo-ref');
+    showToast(`模拟移除草稿引用：${ref?.querySelector('.amo-ref-label')?.textContent || ''}`);
+    return;
+  }
+  const ref = e.target.closest('.amo-ref');
+  if (ref) {
+    showToast(ref.dataset.toast || '打开超链接');
+  }
+});
+
+document.getElementById('skinSelect').addEventListener('change', (e) => {
+  state.skinId = e.target.value;
+  const skin = SKINS.find(s => s.id === state.skinId);
+  if (skin) {
+    state.radius = skin.radius;
+    document.getElementById('radiusRange').value = String(skin.radius);
+    document.getElementById('radiusOut').textContent = `${skin.radius}px`;
+  }
+  applyTheme();
+});
+
+document.getElementById('brightRange').addEventListener('input', (e) => {
+  state.brightness = Number(e.target.value);
+  document.getElementById('brightOut').textContent = `${state.brightness}%`;
+  applyTheme();
+});
+document.getElementById('sessionMaxRange').addEventListener('input', (e) => {
+  state.sessionMax = Number(e.target.value);
+  document.getElementById('sessionMaxOut').textContent = `${state.sessionMax} 字`;
+  applyTheme();
+});
+document.getElementById('radiusRange').addEventListener('input', (e) => {
+  state.radius = Number(e.target.value);
+  document.getElementById('radiusOut').textContent = `${state.radius}px`;
+  applyTheme();
+});
+document.getElementById('colorGrid').addEventListener('input', (e) => {
+  const input = e.target.closest('[data-kind-color]');
+  if (!input) return;
+  state.palette = 'semantic';
+  state.colors[input.dataset.kindColor] = input.value;
+  applyTheme();
+  renderControls();
+});
+
+// 初始化
+applyTheme();
+renderControls();
+renderStage();
+</script>
+</body>
+</html>
