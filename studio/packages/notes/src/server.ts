@@ -147,9 +147,9 @@ export function startNotesServer(o: { store: NotesStore; shell: NotesShell; uiDi
     // The routes the scratchpad window uses, as the Host has them.
     if (m === "GET" && p === "/api/state") return send(res, 200, { workspaces: [], topics: [], tasks: [], sessions: [], profiles: [], eventSeq: seq });
     if (m === "GET" && p === "/api/scratchpad") return send(res, 200, store.scratchpad());
-    if (m === "PATCH" && p === "/api/scratchpad") return send(res, 200, changed(store.update(await json(req))));
+    if (m === "PATCH" && p === "/api/scratchpad") return send(res, 200, changed(await store.update(await json(req))));
     const page = /^\/api\/scratchpad\/pages\/(\d+)$/.exec(p);
-    if (m === "PUT" && page) return send(res, 200, changed(store.savePage(page[1]!, await json(req))));
+    if (m === "PUT" && page) return send(res, 200, changed(await store.savePage(page[1]!, await json(req))));
     if (m === "POST" && p === "/api/attachments") {
       const data = await readBody(req);
       return send(res, 201, store.saveImage(data, { mime: url.searchParams.get("type") ?? req.headers["content-type"], name: url.searchParams.get("name") ?? undefined }));
@@ -193,11 +193,12 @@ export function startNotesServer(o: { store: NotesStore; shell: NotesShell; uiDi
     if (m === "POST" && p === "/api/notes/folder") {
       const body = await json(req);
       if (typeof body.path !== "string" || !body.path.trim()) throw new NotesError("bad_request", "path is required");
-      changed(store.changeFolder(body.path, body.move === true));
+      const target = body.path;
+      changed(await store.ordered(() => store.changeFolder(target, body.move === true)));
       return send(res, 200, notesInfo());
     }
     if (m === "POST" && p === "/api/notes/cache/clear") {
-      const freed = store.clearCache();
+      const freed = await store.ordered(() => store.clearCache());
       return send(res, 200, { freed, ...notesInfo() });
     }
     if (m === "POST" && p === "/api/notes/open") {
@@ -254,7 +255,7 @@ export function startNotesServer(o: { store: NotesStore; shell: NotesShell; uiDi
     }
     if (m === "POST" && p === "/api/notes/import") {
       const body = await json(req);
-      const result = store.importFromStudio(body as never);
+      const result = await store.ordered(() => store.importFromStudio(body as never));
       announce();
       return send(res, 200, result);
     }

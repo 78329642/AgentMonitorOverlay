@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import {
@@ -81,6 +83,21 @@ function writeAtomic(path: string, text: string): void {
   renameSync(tmp, path);
 }
 
+// On Windows a scanner can briefly hold either side of a rename. Never unlink
+// the destination as a fallback, and never block Electron while waiting.
+async function retryBusy<T>(operation: () => Promise<T>): Promise<T> {
+  const waits = [20, 50, 100, 200, 400];
+  for (let attempt = 0; ; attempt++) {
+    try { return await operation(); }
+    catch (error) {
+      const wait = waits[attempt];
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (wait === undefined || (code !== "EBUSY" && code !== "EPERM" && code !== "EACCES")) throw error;
+      await delay(wait);
+    }
+  }
+}
+
 function readJson(path: string): Record<string, unknown> | null {
   try {
     const o = JSON.parse(readFileSync(path, "utf8")) as unknown;
@@ -99,6 +116,19 @@ function sizeOf(path: string): number {
 
 export class NotesStore {
   private settingsCache: NotesSettings | null = null;
+  private writes: Promise<void> | undefined;
+
+  // Serialize the read-modify-write, not just the rename. Folder moves, imports and
+  // cache cleanup also depend on the latest saved attachment references.
+  ordered<T>(operation: () => T | Promise<T>): Promise<T> {
+    const result = (this.writes ?? Promise.resolve()).then(operation);
+    const done = result.then(() => {}, () => {});
+    this.writes = done;
+    void done.then(() => { if (this.writes === done) this.writes = undefined; });
+    return result;
+  }
+
+  get pendingWrites() { return this.writes; }
 
   constructor(readonly home: string) {
     mkdirSync(home, { recursive: true });
@@ -187,9 +217,28 @@ export class NotesStore {
     return { doc: readScratchpad(raw, undefined), updatedAt: typeof o?.updatedAt === "string" ? o.updatedAt : null };
   }
 
-  private save(doc: StoredScratchpad): Scratchpad {
+  private async readForEdit(): Promise<StoredScratchpad> {
+    const path = this.pagesFile;
+    try { return readScratchpad(await retryBusy(() => readFile(path, "utf8")), undefined); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return readScratchpad(undefined, undefined);
+    }
+  }
+
+  private async save(doc: StoredScratchpad): Promise<Scratchpad> {
     const updatedAt = new Date().toISOString();
-    writeAtomic(this.pagesFile, JSON.stringify({ ...doc, updatedAt }, null, 2));
+    const path = this.pagesFile;
+    const tmp = `${path}.${randomUUID()}.tmp`;
+    const text = JSON.stringify({ ...doc, updatedAt }, null, 2);
+    await mkdir(dirname(path), { recursive: true });
+    try {
+      await retryBusy(() => writeFile(tmp, text));
+      await retryBusy(() => rename(tmp, path));
+    } catch (error) {
+      await rm(tmp, { force: true }).catch(() => {});
+      throw error;
+    }
     return visibleScratchpad(doc, updatedAt);
   }
 
@@ -204,15 +253,17 @@ export class NotesStore {
     return doc.pages.every((p) => !p.text && !p.attachments.length);
   }
 
-  update(input: { activePage?: unknown; pageCount?: unknown }): Scratchpad {
-    let { doc } = this.stored();
-    if (input.pageCount !== undefined) doc = withPageCount(doc, this.number(input.pageCount, "pageCount", 1, SCRATCHPAD_MAX_PAGES));
-    if (input.activePage !== undefined) doc = { ...doc, activePage: this.number(input.activePage, "activePage", 0, doc.pageCount - 1) };
-    return this.save(doc);
+  update(input: { activePage?: unknown; pageCount?: unknown }): Promise<Scratchpad> {
+    return this.ordered(async () => {
+      let doc = await this.readForEdit();
+      if (input.pageCount !== undefined) doc = withPageCount(doc, this.number(input.pageCount, "pageCount", 1, SCRATCHPAD_MAX_PAGES));
+      if (input.activePage !== undefined) doc = { ...doc, activePage: this.number(input.activePage, "activePage", 0, doc.pageCount - 1) };
+      return this.save(doc);
+    });
   }
 
   /** Replaces the text and/or the images of a page (1-based). */
-  savePage(pageParam: string, input: { text?: unknown; attachments?: unknown }): Scratchpad {
+  async savePage(pageParam: string, input: { text?: unknown; attachments?: unknown }): Promise<Scratchpad> {
     const index = this.number(Number(pageParam), "page", 1, SCRATCHPAD_MAX_PAGES) - 1;
     const patch: { text?: string; attachments?: string[] } = {};
     if (input.text !== undefined) {
@@ -225,10 +276,13 @@ export class NotesStore {
       if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new NotesError("bad_request", "attachments must be a list of image ids");
       const unique = [...new Set(ids as string[])];
       if (unique.length > SCRATCHPAD_MAX_IMAGES) throw new NotesError("bad_request", `a page holds at most ${SCRATCHPAD_MAX_IMAGES} images`);
-      for (const id of unique) this.image(id);
       patch.attachments = unique;
     }
-    return this.save(withPage(this.stored().doc, index, patch));
+    return this.ordered(async () => {
+      for (const id of patch.attachments ?? []) this.image(id);
+      const doc = await this.readForEdit();
+      return this.save(withPage(doc, index, patch));
+    });
   }
 
   private number(value: unknown, name: string, lo: number, hi: number): number {
@@ -350,7 +404,7 @@ export class NotesStore {
     }
     const pages = input.pages.slice(0, SCRATCHPAD_MAX_PAGES).map((p) => ({ text: String(p.text ?? "").slice(0, SCRATCHPAD_MAX_TEXT), attachments: (p.attachments ?? []).filter((id) => known.has(id)) }));
     const raw = JSON.stringify({ pages, pageCount: input.pageCount, activePage: input.activePage });
-    this.save(readScratchpad(raw, undefined));
+    writeAtomic(this.pagesFile, JSON.stringify({ ...readScratchpad(raw, undefined), updatedAt: new Date().toISOString() }, null, 2));
     this.updateSettings({ importedAt: new Date().toISOString(), importNoticeSeen: false });
     return { pages: pages.filter((p) => p.text || p.attachments.length).length, images };
   }

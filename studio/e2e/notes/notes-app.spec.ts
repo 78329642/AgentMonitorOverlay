@@ -177,6 +177,25 @@ test("one at a time: starting it again shows the running one and the second ends
   expect(running().pid).toBe(await app.evaluate(() => process.pid));
 });
 
+test("concurrent saves survive cache cleanup and moving the notes folder", async () => {
+  await launch();
+  const img = await fetch(`${running().url}/api/attachments?type=image/png&name=a.png`, { method: "POST", headers: { authorization: `Bearer ${running().token}`, "content-type": "image/png" }, body: PNG }).then(r => r.json() as Promise<{ id: string }>);
+  await Promise.all([
+    api("PUT", "/api/scratchpad/pages/1", { text: "第一页" }),
+    api("PUT", "/api/scratchpad/pages/1", { attachments: [img.id] }),
+    api("PUT", "/api/scratchpad/pages/2", { text: "第二页" }),
+    api("PATCH", "/api/scratchpad", { activePage: 1 }),
+  ]);
+  await api("POST", "/api/notes/cache/clear", {});
+  const target = join(home, "moved");
+  await api("POST", "/api/notes/folder", { path: target, move: true });
+  const saved = JSON.parse(readFileSync(join(target, "pages.json"), "utf8"));
+  expect(saved.activePage).toBe(1);
+  expect(saved.pages[0]).toMatchObject({ text: "第一页", attachments: [img.id] });
+  expect(saved.pages[1].text).toBe("第二页");
+  expect(existsSync(join(target, "images", img.id + ".png"))).toBe(true);
+});
+
 test("the settings window: shortcut, start with Windows, the work folder, its size and cache", async () => {
   const { app, pad } = await launch();
   await pad.getByLabel("便签内容").fill("有一张图");

@@ -16,13 +16,13 @@ afterEach(() => {
 });
 
 describe("NotesStore (the 便签 program's own files, 2026-10-23)", () => {
-  it("keeps settings in its home and pages in the work folder, three empty pages to start", () => {
+  it("keeps settings in its home and pages in the work folder, three empty pages to start", async () => {
     const home = temp();
     const store = new NotesStore(home);
     expect(store.scratchpad().pages).toHaveLength(3);
     expect(store.isEmpty()).toBe(true);
-    store.savePage("1", { text: "回复要点" });
-    store.update({ pageCount: 5, activePage: 4 });
+    await store.savePage("1", { text: "回复要点" });
+    await store.update({ pageCount: 5, activePage: 4 });
     expect(JSON.parse(readFileSync(join(home, "data", "pages.json"), "utf8"))).toMatchObject({ pageCount: 5, activePage: 4 });
     const again = new NotesStore(home).scratchpad();
     expect(again.pages[0]!.text).toBe("回复要点");
@@ -39,17 +39,17 @@ describe("NotesStore (the 便签 program's own files, 2026-10-23)", () => {
     expect(() => store.updateSettings({ theme: "blue" })).toThrow(/theme/);
   });
 
-  it("counts what the folder takes, and clearing the cache drops only images no page holds", () => {
+  it("counts what the folder takes, and clearing the cache drops only images no page holds", async () => {
     const store = new NotesStore(temp());
     const kept = store.saveImage(PNG, { mime: "image/png", name: "a.png" });
     const dropped = store.saveImage(PNG, { mime: "image/png", name: "b.png" });
-    store.savePage("1", { text: "x", attachments: [kept.id, dropped.id] });
+    await store.savePage("1", { text: "x", attachments: [kept.id, dropped.id] });
     // A hidden page beyond the count still holds its image.
     const hidden = store.saveImage(PNG, { mime: "image/png" });
-    store.update({ pageCount: 5 });
-    store.savePage("5", { attachments: [hidden.id] });
-    store.update({ pageCount: 3 });
-    store.savePage("1", { attachments: [kept.id] });
+    await store.update({ pageCount: 5 });
+    await store.savePage("5", { attachments: [hidden.id] });
+    await store.update({ pageCount: 3 });
+    await store.savePage("1", { attachments: [kept.id] });
     mkdirSync(store.cacheDir, { recursive: true });
     writeFileSync(join(store.cacheDir, "tmp.bin"), Buffer.alloc(100));
     const usage = store.usage();
@@ -65,11 +65,11 @@ describe("NotesStore (the 便签 program's own files, 2026-10-23)", () => {
     expect(existsSync(store.cacheDir)).toBe(true);
   });
 
-  it("moves to another work folder with its pages, or starts there without them; the old one is left as it was", () => {
+  it("moves to another work folder with its pages, or starts there without them; the old one is left as it was", async () => {
     const home = temp();
     const store = new NotesStore(home);
     const img = store.saveImage(PNG, { mime: "image/png" });
-    store.savePage("2", { text: "第二页", attachments: [img.id] });
+    await store.savePage("2", { text: "第二页", attachments: [img.id] });
     const target = join(temp(), "notes");
 
     store.changeFolder(target, true);

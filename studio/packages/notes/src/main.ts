@@ -597,8 +597,12 @@ if (!app.requestSingleInstanceLock() || process.argv.includes("--amo-quit")) {
   });
   // Every window closed is not the end: it lives in the tray.
   app.on("window-all-closed", () => undefined);
-  app.on("before-quit", () => {
+  app.on("before-quit", (event) => {
     quitting = true;
+    if (store?.pendingWrites) {
+      event.preventDefault();
+      void store.pendingWrites.then(() => app.quit());
+    }
   });
   app.on("will-quit", () => {
     if (status.active) shortcuts.unregister(status.active);
