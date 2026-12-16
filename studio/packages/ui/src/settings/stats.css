@@ -18,6 +18,10 @@
 
 .stats { display: flex; flex-direction: column; gap: 14px; container-type: inline-size; }
 .stats-note { font-size: var(--fs-cap); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.stats-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.stats-range label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--fs-cap); }
+.stats-range input.field { width: auto; font: inherit; font-variant-numeric: tabular-nums; }
+.stats-range .stats-note { flex-basis: 100%; }
 
 .stats-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .stats-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border: 1px solid var(--settings-border, var(--border)); border-radius: 11px; background: var(--settings-card, var(--panel)); color: var(--text); font: inherit; text-align: left; cursor: pointer; min-width: 0; }

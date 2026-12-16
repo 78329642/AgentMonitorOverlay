@@ -1,5 +1,6 @@
 import type { Id, TokenStats, TokenStatsDay, TokenStatsModel } from "@amo-studio/protocol";
 import { Feature } from "../../core/feature.js";
+import { HostError } from "../../core/shared.js";
 
 /** YYYY-MM-DD of a time in the Host's time zone (the person's: Studio runs on their machine). */
 export function localDate(at: string): string | null {
@@ -14,13 +15,22 @@ export function localDate(at: string): string | null {
  * and nothing is stored: the turns are the record.
  */
 export class StatsFeature extends Feature {
-  tokens(): TokenStats {
+  tokens(range?: TokenStats["range"]): TokenStats {
     const started = performance.now();
+    const from = range ? Date.parse(range.from) : 0;
+    const to = range ? Date.parse(range.to) : 0;
+    if (range && (!(from < to) || from % 60000 || to % 60000 || new Date(from).toISOString() !== range.from || new Date(to).toISOString() !== range.to)) {
+      throw new HostError("bad_request", "请提供精确到分钟的起止时间，结束时间必须晚于开始时间。");
+    }
     const profileOf = new Map<Id, string>();
     for (const s of this.store.listSessions()) profileOf.set(s.id, s.profileId);
     const days = new Map<string, TokenStatsDay>();
     let turns = 0;
     for (const t of this.store.listTurnUsage()) {
+      if (range) {
+        const at = Date.parse(t.startedAt);
+        if (!(at >= from && at < to)) continue;
+      }
       const profileId = profileOf.get(t.sessionId);
       const date = localDate(t.startedAt);
       const input = Number(t.input) || 0, cached = Number(t.cached) || 0, output = Number(t.output) || 0;
@@ -41,6 +51,7 @@ export class StatsFeature extends Feature {
       return p ? { profileId: id, label: p.label, runtime: p.runtime, model: p.model, removed: false } : { profileId: id, label: id, runtime: null, model: null, removed: true };
     });
     return {
+      ...(range ? { range } : {}),
       generatedAt: new Date().toISOString(),
       ms: Math.round(performance.now() - started),
       turns,

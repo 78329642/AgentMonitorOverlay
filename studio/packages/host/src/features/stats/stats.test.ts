@@ -77,6 +77,18 @@ describe("token stats", () => {
       { profileId: "p-ds", label: "DS", runtime: "codex", model: "ds-model", removed: false },
     ]);
     expect(Date.parse(stats.generatedAt)).not.toBeNaN();
+    const range = { from: day1late, to: day2 };
+    expect(host.stats.tokens(range)).toMatchObject({
+      range, turns: 1, days: [{ date: "2026-10-26", profileId: "p-ds", input: 500, cached: 0, output: 20, turns: 1 }],
+    });
+    const through = new Date(Date.parse(day2) + 60000).toISOString();
+    const both = host.stats.tokens({ from: day1late, to: through });
+    expect(both.turns).toBe(5);
+    expect(both.days.find(d => d.profileId === "p-claude")).toMatchObject({ input: 500, cached: 1500, output: 100 });
+    expect(host.stats.tokens({ from: through, to: new Date(Date.parse(through) + 60000).toISOString() })).toMatchObject({ turns: 0, days: [], models: [] });
+    for (const from of ["", "invalid", day2, through, new Date(Date.parse(day1late) + 1000).toISOString()]) {
+      expect(() => host.stats.tokens({ from, to: day2 })).toThrow("起止时间");
+    }
   });
 
   it("dates by the local day", () => {

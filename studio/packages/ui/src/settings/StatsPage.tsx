@@ -59,28 +59,56 @@ function split(n: number): [string, string] {
   return m ? [m[1]!, m[2]!] : [s, ""];
 }
 
+type Interval = NonNullable<TokenStats["range"]>;
+function minute(at: Date) {
+  return ymd(at) + "T" + String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0");
+}
+
+function lastHour() {
+  // Include the current minute, with an exclusive upper boundary.
+  const end = (Math.floor(Date.now() / 60000) + 1) * 60000;
+  return { from: new Date(end - 3600000).toISOString(), to: new Date(end).toISOString() };
+}
+
 export function StatsPage({ link }: { link: HostLink }) {
   const [stats, setStats] = useState<TokenStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [grain, setGrain] = useState(last.grain);
+  const [selectedGrain, setGrain] = useState(last.grain);
+  const range = stats?.range;
+  const grain = range ? "total" : selectedGrain;
+  const [custom, setCustom] = useState(false);
+  const [from, setFrom] = useState(() => minute(new Date(lastHour().from)));
+  const [to, setTo] = useState(() => minute(new Date(lastHour().to)));
+  const fromTime = new Date(from), toTime = new Date(to);
+  const valid = fromTime < toTime && minute(fromTime) === from && minute(toTime) === to;
+  const rangeLabel = range ? [range.from, range.to].map(v => minute(new Date(v)).replace("T", " ")).join(" 至 ") : RANGE[grain];
+  const request = useRef(0);
   const [metric, setMetric] = useState(last.metric);
   const [style, setStyle] = useState(last.style);
   const [view, setView] = useState(last.view);
   const [hidden, setHidden] = useState(() => new Set(last.hidden));
   useEffect(() => {
-    Object.assign(last, { grain, metric, style, view, hidden });
-  }, [grain, metric, style, view, hidden]);
+    Object.assign(last, { grain: selectedGrain, metric, style, view, hidden });
+  }, [selectedGrain, metric, style, view, hidden]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (interval?: Interval) => {
+    const id = ++request.current;
     setBusy(true);
     setError(null);
     try {
-      setStats(await call(link, "GET /api/stats/tokens"));
+      const result = await call(link, "GET /api/stats/tokens", {}, undefined, interval);
+      if (id !== request.current) return;
+      if (interval && (result.range?.from !== interval.from || result.range.to !== interval.to)) {
+        setError("后台尚不支持按时间段统计，请更新后台。");
+        return;
+      }
+      setStats(result);
+      setCustom(!!interval);
     } catch (err) {
-      setError(err instanceof HostApiError ? err.message : String(err));
+      if (id === request.current) setError(err instanceof HostApiError ? err.message : String(err));
     } finally {
-      setBusy(false);
+      if (id === request.current) setBusy(false);
     }
   }, [link]);
   useEffect(() => {
@@ -102,15 +130,34 @@ export function StatsPage({ link }: { link: HostLink }) {
   const head = (
     <>
       <SettingsPageActions>
-        <button type="button" className="btn-ghost small" disabled={busy} onClick={() => void load()}>
+        <button type="button" className="btn-ghost small" disabled={busy} onClick={() => void load(range)}>
           {busy ? "统计中…" : "重新统计"}
         </button>
       </SettingsPageActions>
       {stats && (
         <span className="stats-note" data-testid="stats-counted">
-          打开时已重新统计 · {new Date(stats.generatedAt).toLocaleTimeString("zh-CN", { hour12: false })} · {stats.turns.toLocaleString("en")} 轮 · 用时 {(stats.ms / 1000).toFixed(1)} 秒
+          {range ? rangeLabel : "打开时已重新统计"} · {new Date(stats.generatedAt).toLocaleTimeString("zh-CN", { hour12: false })} · {stats.turns.toLocaleString("en")} 轮 · 用时 {(stats.ms / 1000).toFixed(1)} 秒
         </span>
       )}
+      <div className="stats-filters">
+        <span className="stats-seg" role="group" aria-label="统计范围">
+          <button type="button" disabled={busy} aria-pressed={!custom} onClick={() => range ? void load() : setCustom(false)}>常规统计</button>
+          <button type="button" disabled={busy} aria-pressed={custom} onClick={() => setCustom(true)}>自定义时段</button>
+        </span>
+        <button type="button" className="btn-ghost small" disabled={busy} onClick={() => {
+          const hour = lastHour();
+          setFrom(minute(new Date(hour.from)));
+          setTo(minute(new Date(hour.to)));
+          setCustom(true);
+          void load(hour);
+        }}>最近一小时</button>
+      </div>
+      {custom && <div className="stats-range">
+        <label>开始<input type="datetime-local" className="field" aria-label="开始时间" disabled={busy} value={from} onChange={e => setFrom(e.target.value)} /></label>
+        <label>结束<input type="datetime-local" className="field" aria-label="结束时间" disabled={busy} value={to} onChange={e => setTo(e.target.value)} /></label>
+        <button type="button" className="btn-primary small" disabled={busy || !valid} onClick={() => void load({ from: fromTime.toISOString(), to: toTime.toISOString() })}>查询</button>
+        <span className="stats-note">{valid ? "按每轮开始时间统计，使用本机时间，包含开始、不含结束。" : "请填写有效的起止时间，结束时间要晚于开始时间。"}</span>
+      </div>}
     </>
   );
   if (!stats || !models.length) {
@@ -122,7 +169,7 @@ export function StatsPage({ link }: { link: HostLink }) {
             {error}
           </span>
         ) : (
-          <span className="settings-hint">{stats ? "还没有记到用量：会话跑完一轮之后这里就有数。" : "正在统计…"}</span>
+          <span className="settings-hint">{range ? "这个时段没有用量。" : stats ? "还没有记到用量：会话跑完一轮之后这里就有数。" : "正在统计…"}</span>
         )}
       </section>
     );
@@ -144,24 +191,24 @@ export function StatsPage({ link }: { link: HostLink }) {
           {error}
         </span>
       )}
-      <Tiles data={data} ids={ids} today={today} metric={metric} grain={grain} onGrain={setGrain} />
+      {!range && <Tiles data={data} ids={ids} today={today} metric={metric} grain={grain} onGrain={setGrain} />}
       <div className="stats-filters">
-        <span className="stats-fgroup">
+        {!range && <span className="stats-fgroup">
           <span className="stats-flabel">粒度</span>
           <Seg<Grain> items={GRAINS} value={grain} onChange={setGrain} label="粒度" />
-        </span>
+        </span>}
         <span className="stats-fgroup">
           <span className="stats-flabel">指标</span>
           <Seg<Metric> items={METRICS} value={metric} onChange={setMetric} label="指标" />
         </span>
-        <span className="stats-fgroup">
+        {!range && <span className="stats-fgroup">
           <span className="stats-flabel">样式</span>
           <Seg<Style> items={STYLES} value={style} onChange={setStyle} label="样式" disabled={grain === "total"} />
-        </span>
+        </span>}
       </div>
-      <div className="stats-legend" role="group" aria-label="模型">
+      <div className="stats-legend" role="group" aria-label="渠道">
         <button type="button" className="stats-chip all" onClick={() => setHidden(new Set())}>
-          {hidden.size ? "全部显示" : "全部模型"}
+          {hidden.size ? "全部显示" : "全部渠道"}
         </button>
         {active.map((m) => (
           <button
@@ -186,10 +233,10 @@ export function StatsPage({ link }: { link: HostLink }) {
         <>
       <div className="stats-card">
         <div className="stats-card-head">
-          <span className="stats-card-title">{grain === "total" ? "各模型合计" : `每${{ day: "天", week: "周", month: "月" }[grain]}用量`}</span>
+          <span className="stats-card-title">{grain === "total" ? "各渠道合计" : `每${{ day: "天", week: "周", month: "月" }[grain]}用量`}</span>
           <span className="stats-card-sub">
-            {RANGE[grain]} · {metricLabel}
-            {grain !== "total" && style === "line" && shown.length > 1 ? " · 黑线是所选模型的合计" : ""}
+            {rangeLabel} · {metricLabel}
+            {grain !== "total" && style === "line" && shown.length > 1 ? " · 黑线是所选渠道的合计" : ""}
           </span>
           <span className="spacer" />
           <Seg<View> items={VIEWS} value={view} onChange={setView} label="图或表" />
@@ -203,9 +250,9 @@ export function StatsPage({ link }: { link: HostLink }) {
         )}
       </div>
 
-      <div className="stats-card">
+      {!range && <div className="stats-card">
         <div className="stats-card-head">
-          <span className="stats-card-title">按模型分开看</span>
+          <span className="stats-card-title">按渠道分开看</span>
           <span className="stats-card-sub">{RANGE[grain === "total" ? "month" : grain]} · 每张图各自的刻度</span>
         </div>
         <div className="stats-multiples">
@@ -213,19 +260,19 @@ export function StatsPage({ link }: { link: HostLink }) {
             <Mini key={m.id} model={m} cols={grain === "total" ? columns(data, "month", today) : cols} metric={metric} />
           ))}
         </div>
-      </div>
+      </div>}
 
       <div className="stats-card">
         <div className="stats-card-head">
           <span className="stats-card-title">明细</span>
-          <span className="stats-card-sub">{RANGE[grain]} · 按模型</span>
+          <span className="stats-card-sub">{rangeLabel} · 按渠道</span>
         </div>
         <Detail data={data} models={shown} from={rangeStart(grain, today, data)} to={ymd(today)} />
       </div>
         </>
       )}
       <span className="settings-hint">
-        按每一轮开始的那天算（本机时间）。输入不含缓存命中；子 agent 和委派会话算在它们自己用的模型下。只算 Studio 记下用量的轮次：Studio 开始记之前的、和中途被打断没回报用量的不在里面。
+        按每轮开始的本机时间统计，只计已记录用量的轮次。输入不含缓存命中。按会话当前所属渠道汇总，同一渠道的多个型号合并计算。
       </span>
     </section>
   );
@@ -253,7 +300,7 @@ function Tiles({ data, ids, today, metric, grain, onGrain }: { data: ByDate; ids
         const [num, unit] = split(v);
         const change = p === null ? t.cmp : !p ? `${t.cmp}没有用量` : `比${t.cmp} ${v >= p ? "↑" : "↓"} ${Math.abs(Math.round(((v - p) / p) * 100))}%`;
         return (
-          <button key={t.g} type="button" className="stats-tile" aria-pressed={grain === t.g} data-testid="stats-tile" title={`点一下：下面按${{ day: "天", week: "周", month: "月", total: "模型合计" }[t.g]}看`} onClick={() => onGrain(t.g)}>
+          <button key={t.g} type="button" className="stats-tile" aria-pressed={grain === t.g} data-testid="stats-tile" title={`点一下：下面按${{ day: "天", week: "周", month: "月", total: "渠道合计" }[t.g]}看`} onClick={() => onGrain(t.g)}>
             <span className="stats-tile-k">{t.label}</span>
             <span className="stats-tile-v">
               {num}
@@ -463,7 +510,7 @@ function TotalChart({ data, models, metric, metricLabel, table }: { data: ByDate
         <table className="stats-table">
           <thead>
             <tr>
-              <th>模型</th>
+              <th>渠道</th>
               <th>{metricLabel}</th>
               <th>占比</th>
             </tr>
@@ -493,7 +540,7 @@ function TotalChart({ data, models, metric, metricLabel, table }: { data: ByDate
   return (
     <div className="stats-chart" ref={ref}>
       {width > 0 && (
-        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="各模型合计" data-testid="stats-chart">
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="各渠道合计" data-testid="stats-chart">
           {rows.map((r, i) => {
             const yy = 4 + i * rowH, w = Math.max(2, (r.v / max) * iw);
             return (
@@ -621,7 +668,7 @@ function Detail({ data, models, from, to }: { data: ByDate; models: StatModel[];
       <table className="stats-table" data-testid="stats-detail">
         <thead>
           <tr>
-            <th>模型</th>
+            <th>渠道</th>
             <th>输入</th>
             <th>缓存命中</th>
             <th>输出</th>

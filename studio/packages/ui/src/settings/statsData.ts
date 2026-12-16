@@ -52,7 +52,7 @@ export function statModels(stats: TokenStats): StatModel[] {
   const out: StatModel[] = sorted.slice(0, SLOTS).map((m, i) => ({
     id: m.profileId,
     label: name(m),
-    sub: m.removed ? "已删除的渠道" : `${m.runtime ? RUNTIME_LABELS[m.runtime] : ""}${m.model ? ` · ${m.model}` : ""}`,
+    sub: m.removed ? "已删除的渠道" : m.runtime ? RUNTIME_LABELS[m.runtime] : "",
     color: `var(--stat-s${i + 1})`,
     profileIds: [m.profileId],
   }));

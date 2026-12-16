@@ -56,6 +56,25 @@ test("设置 → 统计 counts the turns' tokens by model, as a line, an area or
   await dialog.getByRole("group", { name: "图或表" }).getByRole("button", { name: "表" }).click();
   await expect(dialog.locator(".stats-table").first()).toContainText("合计");
 
+  await dialog.getByRole("button", { name: "最近一小时" }).click();
+  await expect(dialog.getByTestId("stats-tile")).toHaveCount(0);
+  await expect(dialog.getByTestId("stats-model")).toHaveCount(2);
+  const from = dialog.getByLabel("开始时间", { exact: true });
+  const to = dialog.getByLabel("结束时间", { exact: true });
+  const query = dialog.getByRole("button", { name: "查询", exact: true });
+  expect(Date.parse(await to.inputValue()) - Date.parse(await from.inputValue())).toBe(3600000);
+  await screenshot(app, "studio", "stats-custom-range", page);
+  await from.fill("2001-01-02T00:01");
+  await to.fill("2001-01-02T00:01");
+  await expect(query).toBeDisabled();
+  await from.fill("2001-01-01T23:57");
+  await query.click();
+  await expect(dialog.getByText("这个时段没有用量。")).toBeVisible();
+  await expect(dialog.getByTestId("stats-counted")).toContainText("2001-01-01 23:57 至 2001-01-02 00:01");
+  await dialog.getByRole("button", { name: "常规统计" }).click();
+  await expect(dialog.getByTestId("stats-tile")).toHaveCount(4);
+  await expect(dialog.getByTestId("stats-model")).toHaveCount(2);
+
   // The corner resizes 设置; the size is kept for the next time; a double click restores the default.
   const before = (await dialog.boundingBox())!;
   const grip = (await dialog.getByTestId("settings-grip").boundingBox())!;
@@ -67,7 +86,8 @@ test("设置 → 统计 counts the turns' tokens by model, as a line, an area or
   expect(Math.round(after.width - before.width)).toBe(120);
   expect(Math.round(after.height - before.height)).toBe(50);
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "设置" }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
   expect(Math.round((await dialog.boundingBox())!.width)).toBe(Math.round(after.width));
   await dialog.getByTestId("settings-grip").dblclick();
   expect(Math.round((await dialog.boundingBox())!.width)).toBe(Math.round(before.width));
