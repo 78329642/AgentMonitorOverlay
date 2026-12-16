@@ -91,7 +91,7 @@ export function AgentInboxNav({ sessions, tasks, workspaces, topics, currentSess
   const running: InboxEntry[] = [];
 
   for (const s of sessions) {
-    if (s.archivedAt) continue;
+    if (s.archivedAt || s.kind === "sub") continue;
     const urgent = isUrgent(s.status);
     const isRunning = s.status === "running";
     if (!urgent && !isRunning) continue;

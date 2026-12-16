@@ -81,7 +81,7 @@ export function QuickStart({
     templates: false,
   });
   useEffect(() => input.current?.focus(), []);
-  const needsFullPage = resourceSpans(draft.text).length > 0 || !!draft.capabilityBots?.length || !!draft.goal || !!readPendingGoalStart();
+  const needsFullPage = mentions.bots(draft.text).length > 0 || resourceSpans(draft.text).length > 0 || !!draft.capabilityBots?.length || !!draft.goal || !!readPendingGoalStart();
   // The full page displays the selected capabilities, resource previews and upload state.
   useEffect(() => { if (needsFullPage) onExpand(); }, [needsFullPage, onExpand]);
 

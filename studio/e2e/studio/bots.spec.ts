@@ -696,7 +696,7 @@ test("creates a Bot from settings and routes a task mention to its own main chat
   const input = page.getByRole("textbox", { name: "输入消息" });
   await input.pressSequentially("@");
   await expect(page.getByRole("option", { name: /审核员/ }).locator(".bot-avatar img")).toBeVisible();
-  await page.getByRole("button", { name: "给审核员发消息" }).click();
+  await page.getByRole("option", { name: /审核员/ }).click();
   await input.pressSequentially("检查当前改动");
   const recipient = input.getByRole("button", { name: "审核员，发送设置" });
   await expect(recipient.locator("img")).toBeVisible();
@@ -778,7 +778,7 @@ test("the project agent sends context through MCP, receives the Bot reply and an
   await page.getByTestId("task-card").filter({ hasText: "讨论方案" }).click();
   const input = page.getByRole("textbox", { name: "输入消息" });
   await input.pressSequentially("@");
-  await page.getByRole("button", { name: "给审核员发消息" }).click();
+  await page.getByRole("option", { name: /审核员/ }).click();
   await input.pressSequentially("请审第二个方案，回来告诉我结论");
   await input.press("Enter");
   await expect(page.getByText("我已核对审核员的结论，第二个方案可以保留。", { exact: true })).toBeVisible({ timeout: 45000 });
@@ -825,7 +825,7 @@ test("two similarly named mentions share one source message and receive distinct
   const pickBoth = async () => {
     for (const name of botNames) {
       await input.pressSequentially("@");
-      await page.getByRole("button", { name: `给${name}发消息` }).click();
+      await page.getByTitle(`给${name}发消息`, { exact: true }).click();
     }
     await input.pressSequentially("你俩分别是谁？");
     await expect(input.locator(".bot-mention-chip")).toHaveText(botNames);

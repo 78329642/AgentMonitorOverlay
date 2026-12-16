@@ -134,10 +134,10 @@ export function useComposerMentions(input: {
   const flat = groups.flatMap((g) => g.options);
   const hl = Math.min(highlight, Math.max(flat.length - 1, 0));
 
-  const choose = (option: MentionOption, message = false) => {
+  const choose = (option: MentionOption, join = false) => {
     if (!active) return;
     setHighlight(0);
-    if (option.kind === "bot" && input.onChooseBot && !message) {
+    if (option.kind === "bot" && input.onChooseBot && join) {
       setCaret(null);
       input.onChooseBot(option, text.slice(0, active.start) + text.slice(active.end));
       return;
@@ -237,7 +237,6 @@ export function useComposerMentions(input: {
     groups,
     capability: !!input.onChooseBot,
     capabilityHint: input.capabilityHint,
-    offerMessage: !!input.onChooseBot && !!current,
     /** The picked tasks' and sessions' names still in the text (coloured in the composer). */
     names: [...picked.keys()].filter((name) => text.includes(`@${name}`)),
     /** Each picked @name's semantic kind for unified link styling in the composer. */
@@ -258,7 +257,7 @@ export function useComposerMentions(input: {
         setHighlight((h) => (Math.min(h, flat.length - 1) + (e.key === "ArrowDown" ? 1 : flat.length - 1)) % flat.length);
         return true;
       }
-      if (enterKey(e) === "alt" && flat[hl]?.kind === "bot" && input.onChooseBot && current) {
+      if (enterKey(e) === "alt" && flat[hl]?.kind === "bot" && input.onChooseBot && !input.capabilityHint?.(flat[hl]!.id)) {
         e.preventDefault();
         choose(flat[hl]!, true);
         return true;
@@ -329,7 +328,7 @@ export function MentionList({ mentions, inline = false }: { mentions: ComposerMe
     <div ref={list} className={inline ? "suggest inline mention-list" : "suggest mention-list"} role="listbox" aria-label="提及" data-testid="suggest">
       {mentions.groups.map((g) => (
         <Fragment key={g.kind}>
-          {g.heading && <div className="suggest-h">{g.kind === "bot" && mentions.capability ? "添加参与机器人 · 可多选" : g.heading}</div>}
+          {g.heading && <div className="suggest-h">{g.kind === "bot" && mentions.capability ? "点击机器人发消息 · 右侧加入任务" : g.heading}</div>}
           {g.options.map((o) => {
             const i = index++;
             const option = (
@@ -338,6 +337,7 @@ export function MentionList({ mentions, inline = false }: { mentions: ComposerMe
                 type="button"
                 role="option"
                 data-kind={o.kind}
+                title={o.kind === "bot" && mentions.capability ? `给${o.name}发消息` : undefined}
                 aria-selected={i === mentions.highlight}
                 className={[i === mentions.highlight ? "hl" : "", o.sub ? "sub" : ""].filter(Boolean).join(" ") || undefined}
                 // mousedown keeps the focus (and caret) in the text field.
@@ -347,14 +347,14 @@ export function MentionList({ mentions, inline = false }: { mentions: ComposerMe
                 }}
               >
                 {o.kind === "bot" ? <span className="suggest-name bot-identity"><BotAvatar name={o.name} avatar={o.avatar} size={22} /><span>{o.name}</span></span> : <span className="suggest-name">{o.sub ? `└ 会话「${o.name}」` : o.name}</span>}
-                <span className="suggest-hint">{o.kind === "bot" ? mentions.capabilityHint?.(o.id) ?? o.hint : o.hint}</span>
+                <span className="suggest-hint">{o.hint}</span>
               </button>
             );
-            if (o.kind !== "bot" || !mentions.offerMessage) return option;
+            if (o.kind !== "bot" || !mentions.capability) return option;
             return <div key={o.id} className="bot-mention-actions">
               {option}
-              <button type="button" aria-label={`给${o.name}发消息`} title="插入收件人，发送时交给机器人聊天（Alt+Enter）"
-                onMouseDown={e => e.preventDefault()} onClick={() => mentions.choose(o, true)}>发消息</button>
+              <button type="button" disabled={!!mentions.capabilityHint?.(o.id)} aria-label={`加入${o.name}`} title="加入任务（Alt+Enter）"
+                onMouseDown={e => e.preventDefault()} onClick={() => mentions.choose(o, true)}>{mentions.capabilityHint?.(o.id) ?? "加入"}</button>
             </div>;
           })}
         </Fragment>

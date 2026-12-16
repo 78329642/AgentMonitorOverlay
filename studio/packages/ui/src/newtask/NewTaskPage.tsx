@@ -28,6 +28,7 @@ import { MentionList, useComposerMentions } from "../attach/useMentions.js";
 import { FileSelector } from "../attach/FileSelector.js";
 import { PromptTemplateDialog } from "../attach/PromptTemplateDialog.js";
 import { SubSessionDialog } from "../attach/SubSessionDialog.js";
+import { sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
 import { subSessionSetups } from "../attach/mentions.js";
 import { useAttachments } from "../attach/useAttachments.js";
 import { AttachmentInput } from "../attach/AttachmentInput.js";
@@ -192,7 +193,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
 
   // 找文件 from the @ list: the picked project's files.
   const [finding, setFinding] = useState<{ query: string } | null>(null);
-  const canMentionCapability = botsEnabled && !resume && !draft.goal && remaining.length > 0;
+  const canMentionCapability = botsEnabled && !resume && !draft.goal && eligible.length > 0;
 
   // @ refers to a project, a task or one of its sessions, or (once a project is picked) a file, as in a session's
   // composer (2026-10-29); it never sets the task's own project or topic.
@@ -201,7 +202,8 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     text: draft.text,
     setText: (text) => update({ text }),
     tasks,
-    bots: canMentionCapability ? remaining : undefined,
+    bots: canMentionCapability ? eligible : undefined,
+    capabilityHint: id => capabilities.some(ref => ref.id === id) ? "已加入" : undefined,
     onChooseBot: (bot, text) => {
       update({ capabilityBots: [...capabilities, { id: bot.id, name: bot.name }], text });
       setDrawer(false);
@@ -220,6 +222,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     // 2026-11-05: the task's first session may start sub-sessions, so 开子会话… is offered here too.
     subsession: true,
   });
+  const targets = useBotRecipients(link, eligible, mentions.bots(draft.text), busy, {});
   const slash = useSlashCommands({ link, session: null, draft: { profileId, workspaceId: draft.projectId }, text: draft.text, setText: (text) => update({ text }), actions: mentions.actions,
     goal: goalDisabled ? undefined : { select: () => { if (!draft.goal) toggleGoal(); } },
     onComplete: (caret) => requestAnimationFrame(() => input.current?.setSelectionRange(caret, caret)) });
@@ -288,6 +291,13 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   async function submitTask(draft: TaskDraft, file: boolean) {
     if (localLead && localLeadUnavailable) return setError(localLeadUnavailable);
     if (capabilities.some(ref => !eligible.some(bot => bot.id === ref.id))) return setError("有参与机器人在当前项目不可用，请移除后再开始。");
+    const { recipients, delegated } = targets;
+    if (recipients.length) {
+      if (file || !canMentionCapability) return setError("给机器人发消息需要直接开始普通任务。");
+      if (targets.input.botMentions.length !== recipients.length) return setError("机器人已改名或不可用，请重新选择。");
+      if (!attach.empty || mentions.setups(draft.text).length) return setError("给机器人发消息只支持文字，请将附件或子会话设置另发。");
+      if (!targets.requestText(draft.text)) return setError("请输入要交给机器人的事。");
+    }
     if (draft.goal && file) return setError("Goal 需要直接开始，不能放进待办；关闭 Goal 后可以存为待办。");
     if (worktree && file) return setError("新建工作树需要直接开始。取消新建工作树后可以放进待办。");
     if (switchesLeadBranch && file) return setError("在项目原目录切换分支需要直接开始任务。");
@@ -314,8 +324,17 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
       // 草稿会跨页面复用，点击位置只属于本次打开的专题。
       const center = scope.kind === "topic" && scope.id === draft.topicId ? canvasCenter : undefined;
       const at = Date.now();
-      const created = await submitDraft(link, { ...rest, title, text, localLead, canvasCenter: center }, file, images, resume?.id, setups, runtime, worktree, dialog?.create);
-      if (created.session) rememberInput(created.session.id, draft.text, new Map(Object.entries(draft.refs ?? {})), { at, sent: text });
+      const created = await submitDraft(link, { ...rest, title: title || (recipients.length ? draft.text.trim().slice(0, 60) : ""), text: recipients.length ? "" : text, localLead, canvasCenter: center }, file, images, resume?.id, setups, runtime, worktree, dialog?.create);
+      if (created.session && recipients.length) {
+        const sourceSessionId = created.session.id;
+        const id = crypto.randomUUID();
+        rememberInput(sourceSessionId, draft.text, new Map(Object.entries(draft.refs ?? {})), { at, routing: { recipients, delegated } });
+        try {
+          await sendBotRequests(link, id, recipients, recipients.length > 1 ? text : targets.requestText(text), sourceSessionId);
+        } catch (err) {
+          showToast({ text: "任务已创建，机器人消息发送失败：" + String(err) });
+        }
+      } else if (created.session) rememberInput(created.session.id, draft.text, new Map(Object.entries(draft.refs ?? {})), { at, sent: text });
       setResume(null);
       attach.reset();
       reset({ projectId: draft.projectId, topicId: draft.topicId });
@@ -618,13 +637,15 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               {!supportsGoal(runtime) && <span className="form-error" role="alert">这个模型尚未接入 Goal，请取消目标或换一个模型。</span>}
               {attach.images.length > 0 && <span>目标暂不支持图片，可以引用文件。</span>}
             </div>}
+            {targets.menu}
             <AttachmentInput
+              {...targets.input}
               ref={input}
               attach={attach}
               value={draft.text}
               rows={3}
               aria-label="第一句话"
-              placeholder={draft.goal ? "描述要完成的目标，含引用最多 4000 字。开始后会持续执行。" : resume ? "接过来后先说的话，可以不写。打 @ 引用项目、任务或文件。" : `比如：导入器遇到网络错误直接崩，给 fetch 加上失败重试，最多 3 次。打 @ ${canMentionCapability ? "添加多个参与机器人，或" : ""}引用项目、任务或文件。`}
+              placeholder={draft.goal ? "描述要完成的目标，含引用最多 4000 字。开始后会持续执行。" : resume ? "接过来后先说的话，可以不写。打 @ 引用项目、任务或文件。" : `比如：导入器遇到网络错误直接崩，给 fetch 加上失败重试，最多 3 次。打 @ ${canMentionCapability ? "给机器人发消息、加入机器人，或" : ""}引用项目、任务或文件。`}
               onChange={(text) => {
                 update({ text });
               }}
