@@ -4,7 +4,7 @@ import { baseName, dirName } from "./refs.js";
 // "@" in a session's composer (stage 11): grouped suggestions — tasks, sessions of the same project or topic, recently
 // changed files and the file selector. The hook and the list live beside it.
 
-export type MentionKind = "bot" | "task" | "session" | "project" | "mark" | "file" | "find";
+export type MentionKind = "bot" | "topic" | "task" | "session" | "project" | "mark" | "file" | "find";
 
 export interface MentionOption {
   kind: MentionKind;
@@ -112,6 +112,7 @@ export function mentionGroups(input: {
   /** The project's file marks (S12-D), matched against their path and note. */
   marks?: readonly FileMark[];
   /** Projects to offer (2026-10-29: the new-task page, and the composer once something is typed). */
+  topics?: readonly { id: string; title: string; archivedAt?: string | null }[];
   projects?: readonly Workspace[];
   /**
    * The new-task page (2026-10-29): no session of its own, so each task lists its sessions under it (those matching the
@@ -157,6 +158,7 @@ export function mentionGroups(input: {
     { kind: "bot", heading: "Bots", options: (input.bots ?? []).filter((bot) => contains(bot.name, q)).map((bot) => ({ kind: "bot", id: bot.id, name: bot.name, avatar: bot.avatar, hint: bot.purpose.split("\n")[0]!.slice(0, 64) })) },
     { kind: "task", heading: "任务", options: tasks },
     { kind: "session", heading: "会话", options: sessions },
+    { kind: "topic", heading: "专题", options: (input.topics ?? []).filter(t => !t.archivedAt && contains(t.title, q)).slice(0, PER_GROUP).map(t => ({ kind: "topic" as const, id: t.id, name: t.title, hint: "专题画布" })) },
     { kind: "project", heading: "项目", options: projects },
     { kind: "mark", heading: "书签里的文件", options: marks },
     { kind: "file", heading: input.query ? "文件" : "最近改动的文件", options: files },
@@ -172,6 +174,7 @@ export function withMentionRefs(message: string, picked: ReadonlyMap<string, Men
   // Named in full: 「@快速提交吧」 does not also name 「快速提交」.
   const named = new Set(mentionSpans(message, [...picked.keys()]).flatMap((part) => (part.mention ? [part.text.slice(1)] : [])));
   const refs = [...picked.entries()].filter(([name]) => named.has(name));
+  const topics = refs.flatMap(([name, p]) => p.kind === "topic" ? [`- @${name}：AMO 专题 ${p.id}`] : []);
   const projects = refs.flatMap(([name, p]) => (p.kind === "project" ? [`- @${name}：AMO 项目 ${p.id}，文件夹 ${p.path}（可以用 AMO 的 project_context 查看）`] : []));
   const tasks = refs.flatMap(([name, p]) => (p.kind === "task" ? [`- @${name}：AMO 任务 ${p.id}（可用当前会话的 AMO 任务查询工具查看）`] : []));
   const sessions = refs.flatMap(([name, p]) =>
@@ -179,6 +182,7 @@ export function withMentionRefs(message: string, picked: ReadonlyMap<string, Men
   );
   const subs = refs.flatMap(([name, p]) => (p.kind === "subsession" ? [`- @${name}：${subSessionArgs(name, p.spec)}${p.spec.note ? `。人对这个模型的说明：${p.spec.note.replace(/\s+/g, " ")}` : ""}`] : []));
   const blocks = [
+    topics.length ? `提到的专题：\n${topics.join("\n")}` : "",
     projects.length ? `提到的项目：\n${projects.join("\n")}` : "",
     tasks.length ? `提到的任务：\n${tasks.join("\n")}` : "",
     sessions.length ? `提到的会话：\n${sessions.join("\n")}` : "",

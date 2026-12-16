@@ -27,10 +27,16 @@ export function useBotRecipients(link: HostLink, available: readonly StudioBot[]
   }
   useEffect(() => {
     setMenu(null);
-    if (empty || !destinationsKey) setDestinations({});
-    if (empty && destinationsKey) writeStored(destinationsKey, null);
+    if (!destinationsKey) setDestinations({});
     setDelegate(true);
-  }, [sessionId, empty, destinationsKey]);
+  }, [sessionId, destinationsKey]);
+  useEffect(() => {
+    if (!empty) return;
+    setMenu(null);
+    setDestinations({});
+    if (destinationsKey) writeStored(destinationsKey, null);
+    setDelegate(true);
+  }, [empty, destinationsKey]);
   useEffect(() => {
     setChats([]);
     if (!currentId) return;
@@ -42,6 +48,12 @@ export function useBotRecipients(link: HostLink, available: readonly StudioBot[]
   }, [link, currentId, sessionId]);
 
   return {
+    restore(recipients: readonly BotRecipient[], delegated: boolean) {
+      setMenu(null);
+      setDestinations(Object.fromEntries(recipients.map(({ botId, destination }) =>
+        [botId, typeof destination === "string" ? destination : destination.sessionId])));
+      setDelegate(delegated);
+    },
     delegated: canDelegate && delegate,
     recipients: picked.map(({ id }): BotRecipient => {
       const target = destinations[id] ?? "home";

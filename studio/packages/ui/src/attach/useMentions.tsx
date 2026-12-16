@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useContext } from "react";
+import { MentionTopics } from "./MentionNavigation.js";
 import { absolutePath, type ProjectFile, type Session, type Task, type Workspace } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { mentionAt, withoutMention } from "../newtask/draft.js";
@@ -109,6 +111,7 @@ export function useComposerMentions(input: {
   // Another project picked on the new-task page (or none): not the old one's files.
   const shownFiles = files && files.workspaceId === workspaceId ? files : null;
 
+  const topics = useContext(MentionTopics);
   const projects = input.projects;
   const projectsAlways = !!input.projectsAlways;
   const groups = useMemo<MentionGroup[]>(() => {
@@ -123,10 +126,10 @@ export function useComposerMentions(input: {
       current,
       files: shownFiles?.files ?? [],
       marks: workspaceId ? (marks ?? []) : [],
-      ...(projects && (query || projectsAlways) ? { projects: pinnedFirst(projects, pins.project, (w) => w.id) } : {}),
+      ...(projects && (query || projectsAlways) ? { topics, projects: pinnedFirst(projects, pins.project, (w) => w.id) } : {}),
       ...(draftMode ? { sessionsUnderTasks: true, find: !!workspaceId } : {}),
     });
-  }, [query, tasks, pins, sessions, current, shownFiles, marks, workspaceId, projects, projectsAlways, draftMode, input.bots]);
+  }, [query, topics, tasks, pins, sessions, current, shownFiles, marks, workspaceId, projects, projectsAlways, draftMode, input.bots]);
   const flat = groups.flatMap((g) => g.options);
   const hl = Math.min(highlight, Math.max(flat.length - 1, 0));
 
@@ -167,7 +170,7 @@ export function useComposerMentions(input: {
     const session = option.kind === "session" ? sessions.find((s) => s.id === option.id) : undefined;
     const project = option.kind === "project" ? projects?.find((w) => w.id === option.id) : undefined;
     const pick: MentionPick =
-      option.kind === "task" || option.kind === "bot" ? { kind: option.kind, id: option.id } : project ? { kind: "project", id: project.id, path: project.path } : { kind: "session", id: option.id, taskId: session?.taskId ?? null };
+      option.kind === "task" || option.kind === "topic" || option.kind === "bot" ? { kind: option.kind, id: option.id } : project ? { kind: "project", id: project.id, path: project.path } : { kind: "session", id: option.id, taskId: session?.taskId ?? null };
     setPicked((cur) => new Map(cur).set(option.name, pick));
   };
 

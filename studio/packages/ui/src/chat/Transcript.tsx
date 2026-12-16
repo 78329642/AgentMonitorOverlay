@@ -12,6 +12,7 @@ import { createTranscriptBuilder, foldable, formatDuration, formatTokens, output
 import type { TranscriptView } from "./prefs.js";
 import { AttachLink, MessageFiles, MessageImages } from "../attach/MessageAttachments.js";
 import { splitFileRefItems } from "../attach/refs.js";
+import { MentionNavigation } from "../attach/MentionNavigation.js";
 import { mentionSpans, splitMentionRefs } from "../attach/mentions.js";
 import { mentionTargetKind, REF_KIND_TAGS } from "../attach/refKinds.js";
 import { inlineMessage } from "../attach/InlineMessage.js";
@@ -390,6 +391,7 @@ function UserBubble({ item }: { item: Extract<SessionItem, { type: "user" }> }) 
   const { text: withRefs, refs } = splitFileRefItems(own);
   // Its @ names (快速提交 among them) coloured as in the composer; what the message told the model of them on hover.
   const letter = item.botLetter;
+  const navigate = useContext(MentionNavigation);
   const roster = useContext(TranscriptBots);
   const { messageAction } = useContext(BotConversation);
   if (letter?.kind === "reply" || item.id.startsWith("bot-reply:")) return <>
@@ -425,10 +427,13 @@ function UserBubble({ item }: { item: Extract<SessionItem, { type: "user" }> }) 
       const name = p.text.slice(1);
       const bot = botNames.get(name);
       const detail = names.get(name);
+      const target = /^AMO (项目|专题|任务|会话) ([^，\s（]+)/u.exec(detail ?? "");
       const kind = mentionTargetKind(name, detail);
       const tag = REF_KIND_TAGS[kind];
       const tip = kind === "session" ? (detail ? `${p.text}\n${detail}` : p.text) : detail;
       const body = kind === "session" ? <span className="amo-ref-label">{p.text}</span> : p.text;
+      if (navigate && bot) return <button type="button" key={i} className="mention-link bot-mention-chip amo-ref" data-ref-kind="bot" data-ref-tag={REF_KIND_TAGS.bot} onClick={() => navigate("机器人", bot.id)}><BotAvatar name={name} avatar={bot.avatar} size={18} />{name}</button>;
+      if (navigate && target) return <button type="button" key={i} className="mention-link mention-token amo-ref" data-ref-kind={kind} data-ref-tag={tag} title={tip} data-testid="msg-mention" onClick={() => navigate(target[1]!, target[2]!)}>{body}</button>;
       return bot ? <span key={i} className="bot-mention-chip amo-ref" data-ref-kind="bot" data-ref-tag={REF_KIND_TAGS.bot}><BotAvatar name={name} avatar={bot.avatar} size={18} />{name}</span>
         : <span key={i} className="mention-token amo-ref" data-ref-kind={kind} data-ref-tag={tag} title={tip} data-testid="msg-mention">{body}</span>;
     })

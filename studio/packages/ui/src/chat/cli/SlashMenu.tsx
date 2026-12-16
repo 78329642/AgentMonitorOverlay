@@ -17,6 +17,7 @@ export function useSlashCommands(input: {
   /** Before a first session exists, discover commands for the selected model and project. */
   draft?: { profileId: string; workspaceId: string | null };
   text: string;
+  historyHasSkills?: boolean;
   setText(next: string): void;
   onComplete?(caret: number): void;
   /** A command was picked that runs without arguments (or the person pressed Enter on it). */
@@ -67,8 +68,8 @@ export function useSlashCommands(input: {
 
   useEffect(() => {
     // A restored draft already containing a skill needs its list even when the caret is after the name.
-    if (key && ((query !== null && discover) || /(^|\s)\$[\w:.-]+/.test(text) || /^\s*\/[\w:.-]+/.test(text)) && !fresh && !loading) void load();
-  }, [key, query, discover, text, fresh, loading, load]);
+    if (key && ((query !== null && discover) || /(^|\s)\$[\w:.-]+/.test(text) || /^\s*\/[\w:.-]+/.test(text) || (input.historyHasSkills && list?.key !== key)) && !fresh && !loading) void load();
+  }, [key, query, discover, text, fresh, loading, load, input.historyHasSkills, list?.key]);
   useEffect(() => {
     setDismissed(null);
     setHighlight(0);

@@ -64,6 +64,108 @@ test("split badges distinguish task, topic, project, session and file in one mes
   await bubble.screenshot({ path: "screenshots/studio/skin-link-message.png" });
 });
 
+test("composer recalls commands and skills without executing on arrows", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  const calls: string[] = [];
+  await page.route("**/api/sessions/*/commands", route => {
+    if (route.request().method() === "POST") calls.push(route.request().postDataJSON().name);
+    return route.fulfill({ json: { commands: [{ name: "context", group: "runtime", description: "上下文" }, { name: "example-skill", group: "skill", description: "示例" }] } });
+  });
+  await openTask(studio, studio.workspace("alpha"));
+  const field = composer(page);
+  await field.pressSequentially("/con");
+  await page.getByTestId("slash-menu").getByRole("option", { name: /context/ }).click();
+  await expect.poll(() => calls.length).toBe(1);
+  await field.fill("/context abc");
+  await field.press("End");
+  await field.press("Enter");
+  await expect.poll(() => calls.length).toBe(2);
+  await field.fill("使用 $example-skill 处理");
+  await field.press("End");
+  await field.press("Enter");
+  await expect(lastAgent(page)).toContainText("使用 $example-skill 处理", { timeout: 30_000 });
+  await expect(page.getByTestId("msg-user").last().locator('[data-ref-kind="skill"]')).toHaveText("$example-skill");
+  const bubble = page.getByTestId("msg-user").last();
+  const skill = bubble.getByRole("button", { name: "打开技能 example-skill" });
+  await skill.click();
+  await expect(page.getByText("这个技能未提供文件位置，暂时无法打开。")).toBeVisible();
+  await field.focus();
+  await field.press("ArrowUp");
+  await expect(field.locator(".skill-token")).toHaveText("$example-skill");
+  for (const expected of ["/context abc", "/context", "hello"]) {
+    await field.press("ArrowUp");
+    await expect(field).toHaveText(expected);
+  }
+  expect(calls).toEqual(["context", "context"]);
+  const skillPath = join(studio.workspace("alpha"), "SKILL.md");
+  writeFileSync(skillPath, "# 已发送消息技能测试\n");
+  await page.route("**/api/sessions/*/commands", route => route.fulfill({ json: { commands: [{ name: "example-skill", group: "skill", description: "示例", skillPath }] } }));
+  await field.fill("");
+  await page.reload();
+  await expect(page.getByTestId("task-card").first().or(field).first()).toBeVisible();
+  if (!await field.isVisible()) await page.getByTestId("task-card").first().click();
+  await expect(skill).toHaveText("$example-skill");
+  await bubble.screenshot({ path: "screenshots/studio/sent-skill.png" });
+  const opened = studio.app.waitForEvent("window");
+  await skill.click();
+  const viewer = await opened;
+  await expect(viewer.getByTestId("viewer-name")).toHaveText("SKILL.md");
+  await expect(viewer.locator(".fp-md")).toContainText("已发送消息技能测试");
+});
+
+test("composer restores bindings on a plain repeat of a previously linked message", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  const { session } = await openTask(studio, studio.workspace("alpha"));
+  const field = composer(page);
+  const body = "@JellybeanUnity  123  @Merge服务器联调  @MergeGame主玩法  333";
+  const refs = "提到的专题：\n- @Merge服务器联调：AMO 专题 tp-a\n\n提到的项目：\n- @JellybeanUnity：AMO 项目 ws-a，文件夹 E:\\Project\\Work\\JellybeanUnity（可以用 AMO 的 project_context 查看）\n\n提到的任务：\n- @MergeGame主玩法：AMO 任务 task-a（可用当前会话的 AMO 任务查询工具查看）";
+  const path = `/api/sessions/${session.id}/messages`;
+  await studio.api("POST", path, { text: body + "\n\n" + refs });
+  await expect(lastAgent(page)).toContainText("提到的专题");
+  await field.fill(body);
+  await field.press("End");
+  await field.press("Enter");
+  await expect(lastAgent(page)).toHaveText("MOCK: " + body);
+  await field.press("ArrowUp");
+  await expect(field).toHaveText(body);
+  await expect(field.locator(".mention-token")).toHaveText(["@JellybeanUnity", "@Merge服务器联调", "@MergeGame主玩法"]);
+  await screenshot(studio.app, "studio", "history-plain-repeat", page);
+  await page.reload();
+  await expect(page.getByTestId("task-card").first().or(field).first()).toBeVisible();
+  if (!await field.isVisible()) await page.getByTestId("task-card").first().click();
+  await expect(field.locator(".mention-token")).toHaveCount(3);
+  await field.press("Control+End");
+  const posted = page.waitForRequest(r => r.method() === "POST" && r.url().includes(path));
+  await field.press("Enter");
+  expect((await posted).postDataJSON().text).toBe(body + "\n\n" + refs);
+});
+
+test("composer recalls project, topic and task bindings and resends each once", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  const { session } = await openTask(studio, studio.workspace("alpha"), "第一条");
+  const body = "@项目甲  123  @专题甲  @任务甲  333";
+  const refs = "提到的专题：\n- @专题甲：AMO 专题 tp-a\n\n提到的项目：\n- @项目甲：AMO 项目 ws-a，文件夹 E:\\Project\\alpha（可以用 AMO 的 project_context 查看）\n\n提到的任务：\n- @任务甲：AMO 任务 task-a（可用当前会话的 AMO 任务查询工具查看）";
+  const path = `/api/sessions/${session.id}/messages`;
+  await studio.api("POST", path, { text: body + "\n\n" + refs });
+  await expect(lastAgent(page)).toContainText("MOCK: @项目甲", { timeout: 30_000 });
+  const field = composer(page);
+  await field.press("ArrowUp");
+  await expect(field).toHaveText(body);
+  await expect(field.locator(".mention-token")).toHaveCount(3);
+  await field.press("ArrowUp");
+  await expect(field.locator(".mention-token")).toHaveCount(0);
+  await field.press("ArrowDown");
+  await expect(field.locator(".mention-token")).toHaveCount(3);
+  await screenshot(studio.app, "studio", "composer-history-mentions", page);
+  await page.keyboard.insertText("补充");
+  const posted = page.waitForRequest(r => r.method() === "POST" && r.url().includes(path));
+  await field.press("Enter");
+  expect((await posted).postDataJSON().text).toBe(body + "补充\n\n" + refs);
+});
+
 test("composer recalls only the author's text and skips automatic context", async () => {
   studio = await launchStudio();
   const { page } = studio;
@@ -582,6 +684,11 @@ test("/ 开子会话…: the model's own options, its usage and this round's wor
   await expect(bubble.getByTestId("msg-mention")).toHaveText([`@${tag}`]);
   await expect(bubble.getByTestId("msg-mention-brief")).toHaveText("AMO：已附上子会话设定");
   await screenshot(studio.app, "studio", "subsession-sent", page);
+  await composer(page).press("ArrowUp");
+  await expect(composer(page).locator(".mention-token")).toHaveText(`@${tag}`);
+  const repeat = page.waitForRequest(r => r.method() === "POST" && r.url().includes(`/api/sessions/${session.id}/messages`));
+  await composer(page).press("Enter");
+  expect((await repeat).postDataJSON().subsessions).toEqual((await posted).postDataJSON().subsessions);
 });
 
 test("快速提交: from / or Ctrl+Shift+P, a choice of pushing too; the message tells how to commit, pull and merge", async () => {
@@ -622,4 +729,10 @@ test("快速提交: from / or Ctrl+Shift+P, a choice of pushing too; the message
   await expect(bubble.getByTestId("msg-mention-brief")).toHaveText("快速提交 · 提交、合并并推送");
   await expect(bubble.getByTestId("msg-mention-brief")).toHaveAttribute("title", /是人要你现在做的事/);
   await screenshot(studio.app, "stage-18", "S18-quick-commit-sent", page);
+  await composer(page).press("ArrowUp");
+  await expect(composer(page).locator(".mention-token")).toHaveText("@快速提交");
+  await expect(page.getByTestId("commit-scope")).toContainText("并推送");
+  await screenshot(studio.app, "studio", "history-commit", page);
+  await composer(page).press("ArrowUp");
+  await expect(composer(page)).toHaveText("hello");
 });
