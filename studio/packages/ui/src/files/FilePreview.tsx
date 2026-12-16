@@ -54,6 +54,9 @@ export const isImage = (path: string) => {
 
 export const isModel = (path: string) => /\.(blend|fbx|obj)$/i.test(path);
 const ModelPreview = lazy(() => import("./ModelPreview.js"));
+const SheetPreview = lazy(() => import("./SheetPreview.js"));
+const isSheet = (path: string) => /\.(xlsx?|xlsm|csv|tsv)$/i.test(path);
+export const usesRawPreview = (path: string) => isImage(path) || isVideo(path) || isModel(path) || isSheet(path);
 
 export const isVideo = (path: string) => {
   const dot = path.lastIndexOf(".");
@@ -116,6 +119,10 @@ export function FileContent({
     const url = `${rawFileUrl(link, file)}&v=${encodeURIComponent(reload)}`;
     return <ImageZoom key={url} image={{ url, name: fileName(file.path) }} />;
   }
+  if (videoActive !== undefined && isSheet(file.path)) {
+    const src = `${rawFileUrl(link, file)}&v=${encodeURIComponent(reload)}`;
+    return <Suspense fallback={<div className="fp-empty">加载表格…</div>}><SheetPreview key={src} src={src} path={file.path} /></Suspense>;
+  }
   if (videoActive !== undefined && isModel(file.path)) {
     const src = `${rawFileUrl(link, file)}&v=${encodeURIComponent(reload)}`;
     return <Suspense fallback={<div className="fp-empty">加载模型…</div>}><ModelPreview key={src} src={src} path={file.path} /></Suspense>;
@@ -176,7 +183,7 @@ export function FilePreview({ link, file, line, endLine, column, diff, onClose, 
   const [reload, setReload] = useState(0);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const media = isImage(file.path) || isVideo(file.path) || isModel(file.path);
+  const media = usesRawPreview(file.path);
   const loaded = useTextFile(link, file, mode === "file" && !media, reload);
   const [rendered, setRendered] = useState(!line);
 

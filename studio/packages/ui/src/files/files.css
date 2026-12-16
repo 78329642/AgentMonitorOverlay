@@ -42,6 +42,18 @@ a.file-link.file-chip:hover .file-chip-name { text-decoration: underline; text-u
 .fp-seg button[aria-pressed="true"] { background: var(--selected); color: var(--text); }
 .fp-seg button:disabled { color: var(--text-faint); cursor: default; }
 .fp-notice { margin: 8px 12px 0; padding: 6px 10px; border-radius: var(--r-l); background: var(--error-bg); border: 1px solid var(--error-border); color: var(--error-text); font-size: 12px; }
+.fp-sheet { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; font-size: 13px; user-select: text; }
+.fp-sheet-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px; color: var(--text-dim); }
+.fp-sheet-bar select { max-width: 45%; }
+.fp-sheet-grid { overflow: auto; flex: 1; }
+.fp-sheet table { border-collapse: separate; border-spacing: 0; }
+.fp-sheet :is(th,td) { padding: 5px 10px; border: solid var(--border); border-width: 0 1px 1px 0; }
+.fp-sheet td { min-width: 88px; max-width: 360px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fp-sheet th { position: sticky; background: var(--surface, Canvas); color: var(--text-dim); }
+.fp-sheet th:first-child { left: 0; }
+.fp-sheet thead th { top: 0; z-index: 1; }
+.fp-sheet thead th:first-child { z-index: 2; }
+.fp-sheet tbody tr:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
 .fp-body { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--chat-code-bg, var(--code-bg)); }
 .fp-empty { padding: 24px 16px; color: var(--text-dim); font-size: 13px; line-height: var(--lh); }
 

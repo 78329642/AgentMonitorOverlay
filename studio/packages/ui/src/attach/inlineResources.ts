@@ -9,6 +9,7 @@ export interface ResourceSpan { token: string; start: number; end: number; resou
 
 /** The same URL boundaries in sent messages and when their clipboard content returns to a draft. */
 export const MESSAGE_URL_PATTERN = /https?:\/\/[^\s<>（）【】，。；]+/g;
+export const MESSAGE_RESOURCE_PATTERN = new RegExp(`【(图片|资源) (\\d+)：([^】]*)】|${MESSAGE_URL_PATTERN.source}`, "g");
 
 /** Encoded data keeps brackets, Chinese names and Windows paths out of the token's delimiters. */
 export function resourceToken(resource: InlineResource): string {
@@ -109,7 +110,8 @@ export function resourceDraft(message: string, images: readonly { id: string | n
     usedImages.add(n);
     return imageToken(item);
   };
-  let draft = text.replace(/【(图片|资源) (\d+)：([^】]*)】/g, (whole, kind: string, number: string, name: string) => {
+  let draft = text.replace(MESSAGE_RESOURCE_PATTERN, (whole, kind: string | undefined, number: string, name: string) => {
+    if (!kind) return urlResource(whole) ?? whole;
     const n = Number(number);
     if (kind === "图片") return image(n - 1, name) ?? whole;
     const ref = refs.find((r) => r.note === inlineFileNote(n) || r.note?.startsWith(`${inlineFileNote(n)}；`));

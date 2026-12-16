@@ -27,6 +27,13 @@ describe("inline resource messages", () => {
     expect(resourceTitle(image)).toBe("设计图.png");
     expect(resourceTitle("普通文字")).toBeUndefined();
   });
+  it("restores URL chips beside files and preserves query strings and fragments on resend", () => {
+    const url = "https://example.com/design?q=中文&x=[a]#section";
+    const sent = resourceMessage(`看${urlResource(url)}${fileToken({ path: "C:/config.json" })}，再看 https://example.org。`, []);
+    const draft = resourceDraft(sent.text, []);
+    expect(resourceSpans(draft.text).map(s => s.resource.kind)).toEqual(["url", "file", "url"]);
+    expect(resourceMessage(draft.text, [])).toEqual(sent);
+  });
   it("restores a stopped message with the same images and marked files for resending", () => {
     const pic = imageToken({ key: "a", name: "图.png" });
     const file = fileToken({ path: "C:/config.json", startLine: 3, endLine: 5, note: "这里" });

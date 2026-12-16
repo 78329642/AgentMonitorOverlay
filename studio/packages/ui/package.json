@@ -12,6 +12,7 @@
     "@arcue/blend": "0.1.0",
     "@deck.gl/core": "9.4.1",
     "@deck.gl/layers": "9.4.1",
+    "@e965/xlsx": "0.20.3",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource-variable/noto-sans-sc": "^5.3.1",
     "@fontsource-variable/noto-serif-sc": "^5.3.1",
