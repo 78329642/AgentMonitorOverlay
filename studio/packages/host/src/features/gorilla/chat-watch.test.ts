@@ -44,6 +44,11 @@ beforeEach(async () => {
     const body = init?.body && JSON.parse(String(init.body));
     if (path === "/pair") return Response.json({ agent, token: "secret" });
     if (path === "/me") return Response.json({ agent, conversations: groups });
+    if (path === "/conversations/g/members" && init?.method === "GET") return Response.json({
+      conversation: groups[0], members: [{ id: "1", name: "甲", kind: "human", private: "hidden" },
+        { id: "2", name: "小助手", kind: "agent", agent_id: "bot", online: false }],
+    });
+    if (path === "/conversations/g2/members") return Response.json({ conversation: groups[0], members: [] });
     if (path === "/events") return Response.json({ events: events.splice(0, 1) });
     if (path === "/events/ack") { acks.push(...body.ids); return Response.json({}); }
     if (path === "/events/extend") return Response.json({});
@@ -61,6 +66,23 @@ afterEach(async () => {
   await servers.close();
   store.close();
   await removeTempDir(root);
+});
+
+it("reads only the requested authorized group's public member fields without sending", async () => {
+  for (const group of ["二合", "g"]) {
+    const result = await call("members", { group });
+    expect(result.isError).toBeFalsy();
+    const body = JSON.stringify(result);
+    expect(body).toContain("甲");
+    expect(body).toContain("agent_id");
+    expect(body).not.toContain("hidden");
+  }
+  expect((await call("members", { group: "g2" })).isError).toBe(true);
+  groups[1]!.name = "二合";
+  expect((await call("members", { group: "二合" })).isError).toBe(true);
+  await host.gorilla.policy({ ...host.gorilla.status().policy, groupAccess: "selected", groupIds: ["g2"], sendGroupMessage: "confirm" });
+  expect((await call("members", { group: "g" })).isError).toBe(true);
+  expect(posts).not.toContainEqual(expect.objectContaining({ path: expect.stringContaining("/messages") }));
 });
 
 it("wakes the caller via its real inbox once, including Hub redelivery, and replies only explicitly to the original group", async () => {

@@ -20,6 +20,14 @@ const messageSchema = z.object({
   attempted: z.boolean().optional(), sentIds: z.array(z.string()).optional(),
 });
 type Message = z.infer<typeof messageSchema>;
+const roster = z.object({
+  conversation: z.object({ id: z.string(), kind: z.literal("group") }),
+  members: z.array(z.object({
+    id: z.string().min(1), name: z.string(), kind: z.string(),
+    agent_id: z.string().nullish(), online: z.boolean().nullish(),
+  })),
+});
+
 type Connection = { robot: { id: string; ownerId: string }; policy: GorillaChatPolicy; token: string; signal: AbortSignal };
 const watchPrefix = (groupId: string) => WATCH + hash(groupId) + ":";
 const watchKey = (w: Pick<Watch, "groupId" | "id">) => watchPrefix(w.groupId) + w.id;
@@ -84,6 +92,19 @@ export class GroupSessions extends Feature<"sessions"> {
       return { group, c };
     } catch (error) {
       throw new HostError("bad_request", error instanceof GroupError ? error.message : "无法核对猩球群，请检查网络与配对。");
+    }
+  }
+
+  async members(sessionId: string, name: string) {
+    const { group, c } = await this.target(sessionId, name);
+    try {
+      const result = await this.hub.request("GET", "/conversations/" + encodeURIComponent(group.id) + "/members", roster, { token: c.token, signal: c.signal });
+      c.signal.throwIfAborted();
+      if (!this.eligible(sessionId) || this.connect().signal !== c.signal) throw new GroupError("会话或猩球配置已变更。");
+      if (result.conversation.id !== group.id) throw new GroupError("猩球返回的群 ID 不匹配。");
+      return { groupId: group.id, group: group.name, count: result.members.length, members: result.members };
+    } catch (error) {
+      throw new HostError("bad_request", error instanceof GroupError ? error.message : "无法读取猩球群成员，请检查网络与群权限。");
     }
   }
 
