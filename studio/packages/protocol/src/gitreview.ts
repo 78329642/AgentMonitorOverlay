@@ -107,6 +107,7 @@ export interface GitDiffHunk {
 }
 
 export interface GitFileDiff {
+  images?: { before?: string; after?: string };
   /** The range of a working-tree diff; a commit's diff (`commit` set) says `working` and means nothing by it. */
   range: GitRange;
   /** A commit's diff (S13-B): the commit's full id. */

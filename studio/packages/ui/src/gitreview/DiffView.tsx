@@ -103,6 +103,10 @@ export function DiffView(props: DiffViewProps) {
   const visible = (list: readonly GitReviewComment[]) => list.filter((c) => showSent || c.state === "draft");
   const others = visible(elsewhere);
 
+  if (diff.images) return <div className="gr-images">
+    {diff.images.before && <figure><figcaption>修改前</figcaption><img src={diff.images.before} alt="修改前的图片无法预览" /></figure>}
+    {diff.images.after && <figure><figcaption>修改后</figcaption><img src={diff.images.after} alt="修改后的图片无法预览" /></figure>}
+  </div>;
   if (diff.binary) return <div className="gr-notice">二进制文件，没有文本差异。</div>;
   if (diff.tooLarge) return <div className="gr-notice">文件太大（超过 2 万行或 4 MB），不在这里显示。</div>;
 

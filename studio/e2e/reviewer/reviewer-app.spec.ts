@@ -70,6 +70,29 @@ test("a local video opens and plays directly in standalone Reviewer", async () =
   await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0.1);
 });
 
+test("Git Review previews untracked and modified images inline", async () => {
+  root = mkdtempSync(join(tmpdir(), "amo-reviewer-e2e-"));
+  const repo = join(root, "game");
+  mkdirSync(repo);
+  git(repo, "init", "-q", "-b", "main");
+  const icon = (pkg: string) => join(studioRoot, "packages", pkg, "assets", "icon.png");
+  copyFileSync(icon("app"), join(repo, "old.png"));
+  git(repo, "add", ".");
+  git(repo, "commit", "-q", "-m", "base");
+  copyFileSync(icon("reviewer"), join(repo, "old.png"));
+  copyFileSync(icon("reviewer"), join(repo, "new.png"));
+  const launched = programLaunch("reviewer", MAIN);
+  app = await _electron.launch({ executablePath: launched.executablePath, args: [...launched.args, repo], env: { ...cleanEnv(join(root, "home")), AMO_LOCAL_HOME: join(root, "local") } });
+  const review = await windowAt(app, "reviewer.html#review");
+  const images = review.locator(".gr-images img");
+  for (const [name, count] of [["new.png", 1], ["old.png", 2]] as const) {
+    await review.getByTestId("review-file").filter({ hasText: name }).click();
+    await expect(images).toHaveCount(count);
+    await expect.poll(() => images.evaluateAll(nodes => nodes.every(node => (node as HTMLImageElement).naturalWidth > 0))).toBe(true);
+    await screenshot(app, "reviewer", "inline-" + count, review, "review");
+  }
+});
+
 test("standalone Reviewer copies an image at its original size", async () => {
   root = mkdtempSync(join(tmpdir(), "amo-reviewer-e2e-"));
   const name = "image.png";

@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { open, readFile, stat } from "node:fs/promises";
+import { lstat, open, readFile, stat } from "node:fs/promises";
+import { promisify } from "node:util";
 import { isAbsolute, relative, resolve } from "node:path";
 import {
   diffHunks,
@@ -332,6 +333,32 @@ function fileDiff(range: GitRange, path: string, oldPath: string | undefined, li
 const asLines = (text: string, kind: "context" | "add"): GitDiffLine[] =>
   textLines(text).map((t, i) => ({ kind, oldLine: kind === "context" ? i + 1 : null, newLine: i + 1, text: t }));
 
+// Read raw bytes from the selected revision. The text git helper decodes stdout as UTF-8.
+async function imageDiff(dir: string, diff: GitFileDiff, base: string | null, data?: Buffer): Promise<GitFileDiff> {
+  const ext = /\.(png|jpe?g|webp|gif|bmp|ico|avif)$/i.exec(diff.path)?.[1]?.toLowerCase();
+  if (!ext) return diff;
+  const url = (bytes: Buffer) => `data:image/${ext === "jpg" ? "jpeg" : ext};base64,${bytes.toString("base64")}`;
+  async function read(ref: string | undefined, path: string) {
+    try {
+      if (ref !== undefined) {
+        const { stdout } = await promisify(execFile)("git", ["cat-file", "blob", `${ref}:./${path}`], {
+          cwd: dir, encoding: "buffer", maxBuffer: DIFF_MAX_BYTES, timeout: TIMEOUT_MS, windowsHide: true,
+        });
+        return url(stdout);
+      }
+      const full = insidePath(dir, path);
+      const info = await lstat(full);
+      if (info.isFile() && info.size <= DIFF_MAX_BYTES) return url(await readFile(full));
+    } catch {
+      // Added and deleted files have only one side.
+    }
+    return undefined;
+  }
+  const before = base ? await read(base, diff.oldPath ?? diff.path) : undefined;
+  const after = data ? url(data) : await read(diff.commit ?? (diff.range === "staged" ? "" : undefined), diff.path);
+  return before || after ? { ...diff, images: { before, after } } : diff;
+}
+
 /** The new side of a file in a range: the working tree, or the index for `staged`. */
 async function newContent(dir: string, range: GitRange, path: string): Promise<Buffer | null> {
   try {
@@ -356,7 +383,7 @@ export async function readFileDiff(dir: string, range: GitRange, at: GitStatus |
     const info = await stat(full);
     if (info.size > DIFF_MAX_BYTES) return fileDiff(range, path, undefined, [], { tooLarge: true });
     const data = await readFile(full);
-    if (looksBinary(data)) return fileDiff(range, path, undefined, [], { binary: true });
+    if (looksBinary(data)) return imageDiff(dir, fileDiff(range, path, undefined, [], { binary: true }), null, data);
     return fileDiff(range, path, undefined, asLines(data.toString("utf8"), "add"));
   }
   let out: string;
@@ -367,12 +394,13 @@ export async function readFileDiff(dir: string, range: GitRange, at: GitStatus |
     throw err;
   }
   const parsed = parseUnifiedDiff(out);
-  if (parsed.binary) return fileDiff(range, path, oldPath, [], { binary: true });
+  const binary = () => imageDiff(dir, fileDiff(range, path, oldPath, [], { binary: true }), typeof at === "string" ? at : rangeBase(range, at));
+  if (parsed.binary) return binary();
   if (!parsed.lines.length) {
     // No text change (a pure rename, a mode change): the file as it is.
     const data = await newContent(dir, range, path);
     if (data && data.length > DIFF_MAX_BYTES) return fileDiff(range, path, oldPath, [], { tooLarge: true });
-    if (data && looksBinary(data)) return fileDiff(range, path, oldPath, [], { binary: true });
+    if (data && looksBinary(data)) return binary();
     return fileDiff(range, path, oldPath, data ? asLines(data.toString("utf8"), "context") : []);
   }
   return fileDiff(range, path, oldPath, parsed.lines);
@@ -501,7 +529,8 @@ export async function readCommitFileDiff(dir: string, base: string, sha: string,
     throw err;
   }
   const parsed = parseUnifiedDiff(out);
-  if (parsed.binary) return of(fileDiff("working", path, oldPath, [], { binary: true }));
+  const binary = () => imageDiff(dir, of(fileDiff("working", path, oldPath, [], { binary: true })), base);
+  if (parsed.binary) return binary();
   if (parsed.lines.length) return of(fileDiff("working", path, oldPath, parsed.lines));
   // No text change (a pure rename, a mode change): the file as the commit has it.
   let text: string | null = null;
@@ -510,6 +539,6 @@ export async function readCommitFileDiff(dir: string, base: string, sha: string,
   } catch (err) {
     if (err instanceof GitError && err.kind === "too-large") return of(fileDiff("working", path, oldPath, [], { tooLarge: true }));
   }
-  if (text !== null && text.includes("\0")) return of(fileDiff("working", path, oldPath, [], { binary: true }));
+  if (text !== null && text.includes("\0")) return binary();
   return of(fileDiff("working", path, oldPath, text ? asLines(text, "context") : []));
 }
