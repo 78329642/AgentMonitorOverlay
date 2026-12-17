@@ -784,27 +784,415 @@
 .settings-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--attention); margin-left: 6px; vertical-align: middle; flex: none; }
 .nav-settings-folded { position: relative; }
 .settings-dot.corner { position: absolute; top: 3px; right: 3px; margin: 0; }
-/* 值守 (2026-10-31): one card per item — toggle, name, times and buttons; what it does; how its last run went. */
+/* 值守 (2026-10-31; 2026-12-17 重构为 Bento 概览 + 机器人头像筛选/选择 + 精炼层级卡片):
+   one card per item — toggle, avatar/icon, name, schedule, collapsible action description, status footer and actions. */
+.duty-page { display: flex; flex-direction: column; gap: 14px; border-top: 0; padding-top: 0; }
+.duty-new-btn { display: inline-flex; align-items: center; gap: 5px; }
+.duty-new-btn svg { width: 13px; height: 13px; }
+.duty-overview { display: flex; flex-direction: column; gap: 10px; }
+.duty-overview .settings-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.duty-filter-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.duty-page-search {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--settings-border, var(--border));
+  border-radius: 9px;
+  background: var(--settings-card, var(--panel));
+  color: var(--text-dim);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.duty-page-search:focus-within { border-color: var(--primary); }
+.duty-page-search svg { flex: none; width: 14px; height: 14px; }
+.duty-page-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; outline: none; }
+.duty-search-clear { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-dim); cursor: pointer; transition: background-color 130ms ease, color 130ms ease; }
+.duty-search-clear:hover { background: var(--chip); color: var(--text); }
+.duty-search-clear svg { width: 12px; height: 12px; }
+
+.duty-type-seg {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--settings-border, var(--border));
+  border-radius: 9px;
+  background: var(--settings-well, var(--panel));
+}
+.duty-type-seg > button {
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.duty-type-seg > button:hover { color: var(--text); }
+.duty-type-seg > button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--primary) 16%, var(--settings-card, var(--panel-raised)));
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.duty-bot-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.duty-bot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 29px;
+  padding: 0 9px 0 6px;
+  border: 1px solid var(--settings-border, var(--border));
+  border-radius: 999px;
+  background: var(--settings-card, var(--panel));
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.duty-bot-chip:first-child { padding-left: 10px; }
+.duty-bot-chip:hover { background: var(--settings-card-hover, var(--chip)); border-color: var(--settings-border-strong, var(--border-strong)); color: var(--text); }
+.duty-bot-chip.is-active {
+  background: color-mix(in srgb, var(--primary) 14%, var(--settings-card, var(--panel)));
+  border-color: color-mix(in srgb, var(--primary) 48%, var(--settings-border, var(--border)));
+  color: var(--primary);
+  font-weight: 600;
+}
+.duty-bot-chip.is-bot-off .bot-avatar { filter: grayscale(0.75); opacity: 0.72; }
+.duty-bot-chip-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duty-bot-chip > small {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--settings-well, var(--chip));
+  color: var(--text-dim);
+  font-family: var(--font-code, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.duty-bot-chip.is-active > small { background: color-mix(in srgb, var(--primary) 18%, transparent); color: var(--primary); }
+
+.duty-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px 20px;
+  border: 1px dashed var(--settings-border-strong, var(--border-strong));
+  border-radius: var(--settings-radius, 12px);
+  background: var(--settings-card, var(--panel));
+  text-align: center;
+}
+.duty-empty-state.is-filtered { padding: 22px 16px; }
+.duty-empty-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+}
+.duty-empty-icon svg { width: 18px; height: 18px; }
+.duty-empty-title { font-size: 14px; font-weight: 600; color: var(--text); }
+.duty-empty-state p { margin: 0; max-width: 44ch; }
+.duty-empty-state .btn-primary { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; }
+.duty-empty-state .btn-primary svg { width: 13px; height: 13px; }
+
 .duty-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.duty-item { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--settings-border, var(--border)); border-radius: 10px; background: var(--settings-well, var(--panel)); }
-.duty-item[data-enabled="false"] .duty-item-head b { color: var(--text-dim); }
-/* A child (2026-11-01): set in under its parent; its 「挂在「…」下」 tag says whose it is (the bar down its left side went
-   on 2026-11-23, 设置整理). */
-.duty-item.duty-child { margin-left: 22px; }
-.duty-item-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.duty-item-head .grow { flex: 1; }
-.duty-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.duty-run { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
-.duty-run > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
-.duty-mark { flex: none; color: var(--text-dim); }
-.duty-mark.on { color: var(--primary); }
-.duty-mark.bad { color: var(--error); }
-.duty-form { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px dashed var(--border-strong); border-radius: 8px; }
+.duty-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 15px;
+  border: 1px solid var(--settings-border, var(--border));
+  border-radius: var(--settings-radius, 12px);
+  background: var(--settings-card, var(--panel));
+  transition: border-color 150ms ease, background-color 150ms ease, opacity 150ms ease;
+}
+.duty-item:hover { border-color: var(--settings-border-strong, var(--border-strong)); }
+.duty-item[data-enabled="false"] { opacity: 0.78; }
+.duty-item[data-enabled="false"] .duty-item-title { color: var(--text-dim); }
+.duty-item.is-bad {
+  border-color: color-mix(in srgb, var(--error) 42%, var(--settings-border, var(--border)));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--error) 8%, var(--settings-card, var(--panel))) 0%, var(--settings-card, var(--panel)) 42%);
+}
+.duty-item.is-running {
+  border-color: color-mix(in srgb, var(--primary) 52%, var(--settings-border, var(--border)));
+}
+.duty-item.is-editing {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--settings-border, var(--border)));
+}
+
+/* A child (2026-11-01; 2026-12-17 L-shaped connector): set in under its parent; its 「挂在「…」下」 tag says whose it is. */
+.duty-item.duty-child { margin-left: 24px; }
+.duty-item.duty-child::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: -11px;
+  width: 10px;
+  height: calc(50% + 11px);
+  border-left: 1.5px solid var(--settings-border-strong, var(--border-strong));
+  border-bottom: 1.5px solid var(--settings-border-strong, var(--border-strong));
+  border-bottom-left-radius: 6px;
+  pointer-events: none;
+}
+
+.duty-item-top { display: flex; align-items: flex-start; gap: 11px; min-width: 0; }
+.duty-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; flex: none; padding-top: 6px; }
+.duty-page-avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--settings-well, var(--chip));
+  color: var(--text-dim);
+}
+.duty-page-avatar.is-bot { background: transparent; }
+.duty-page-avatar.is-bot .bot-avatar { box-shadow: 0 0 0 1px var(--settings-border, var(--border)); }
+.duty-page-avatar.is-bot-off .bot-avatar { filter: grayscale(0.75); opacity: 0.72; }
+.duty-page-avatar.is-session { background: color-mix(in srgb, var(--primary) 15%, transparent); color: var(--primary); }
+.duty-page-avatar.is-command { background: color-mix(in srgb, var(--attention, #f59e0b) 15%, transparent); color: var(--attention, #f59e0b); }
+
+.duty-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.duty-item-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0; }
+.duty-item-title { font-size: 13.5px; font-weight: 650; color: var(--text); overflow-wrap: anywhere; line-height: 1.35; }
+.duty-schedule-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--settings-border, var(--border));
+  background: var(--settings-well, var(--chip));
+  color: var(--text-dim);
+  font-family: var(--font-code, ui-monospace, monospace);
+  font-size: 11.5px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.duty-schedule-pill svg { width: 11px; height: 11px; opacity: 0.85; }
+.duty-bot-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px 1px 3px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--settings-border, var(--border)));
+  background: color-mix(in srgb, var(--primary) 8%, var(--settings-well, var(--chip)));
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 18px;
+}
+.duty-bot-pill.is-off {
+  border-color: var(--attention-border, var(--border));
+  background: var(--attention-bg, var(--chip));
+  color: var(--attention, var(--text-dim));
+}
+.duty-bot-pill.is-off .bot-avatar { filter: grayscale(0.75); opacity: 0.78; }
+.duty-parent-tag { display: inline-flex; align-items: center; gap: 4px; }
+.duty-parent-tag .bot-avatar { flex: none; }
+.duty-item .settings-tag.is-ai {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+
+.duty-desc-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.duty-desc { font-size: 12.5px; line-height: 1.55; color: var(--text-dim); overflow-wrap: anywhere; white-space: pre-wrap; max-width: 100%; }
+.duty-desc.is-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.duty-expand-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.duty-expand-btn:hover { text-decoration: underline; }
+
+.duty-item-actions { flex: none; display: inline-flex; align-items: center; gap: 5px; }
+.duty-act-btn { display: inline-flex; align-items: center; gap: 4px; }
+.duty-act-btn.is-active {
+  border-color: color-mix(in srgb, var(--primary) 48%, var(--border));
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+
+.duty-run {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--settings-divider, var(--divider));
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.duty-run-summary { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+.duty-mono-time { font-family: var(--font-code, ui-monospace, monospace); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.duty-next-time { flex: none; margin-left: auto; font-size: 11.5px; color: var(--text-dim); white-space: nowrap; }
+.duty-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--settings-well, var(--chip));
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 18px;
+}
+.duty-mark.on { background: color-mix(in srgb, var(--primary) 15%, transparent); color: var(--primary); }
+.duty-mark.ok { background: color-mix(in srgb, var(--running, #10b981) 14%, transparent); color: var(--running-text, var(--running, #10b981)); }
+.duty-mark.skip { background: var(--settings-well, var(--chip)); color: var(--text-dim); }
+.duty-mark.bad { background: var(--error-bg); color: var(--error-text, var(--error)); }
+
+@keyframes duty-page-spin { to { transform: rotate(360deg); } }
+.duty-page-spin { animation: duty-page-spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .duty-page-spin { animation: none; }
+}
+
+/* Duty Form & BotAvatarPicker */
+.duty-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--primary) 34%, var(--settings-border, var(--border)));
+  border-radius: var(--settings-radius, 12px);
+  background: var(--settings-well, var(--panel-raised));
+}
+.duty-form-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--settings-divider, var(--divider));
+}
+.duty-form-title { font-size: 13.5px; font-weight: 650; color: var(--text); }
+.duty-form-close {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+.duty-form-close:hover { background: var(--chip); color: var(--text); }
+.duty-form-group { display: flex; flex-direction: column; gap: 10px; }
+.duty-form-group + .duty-form-group { padding-top: 10px; border-top: 1px solid var(--settings-divider, var(--divider)); }
 .duty-form .settings-row .field { flex: 0 1 auto; }
 .duty-form .stack-field .field { width: 100%; }
-.duty-form textarea.field { height: auto; min-height: 84px; resize: vertical; font: inherit; padding: 6px 8px; }
+.duty-form textarea.field { height: auto; min-height: 84px; resize: vertical; font: inherit; padding: 7px 10px; line-height: 1.55; }
 .duty-form .field.mono { font-family: var(--font-code); font-size: 12.5px; }
-.duty-num { width: 72px; }
+.duty-num { width: 76px; }
+.duty-form-foot { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+
+/* Parent select with bot avatar support */
+.duty-parent-select, .duty-parent-select::picker(select) { appearance: base-select; }
+.duty-parent-select { display: inline-flex; align-items: center; gap: 8px; min-width: 190px; height: 34px; padding: 4px 10px 4px 8px; background-image: none; cursor: pointer; }
+.duty-parent-select > button, .duty-parent-select > option:not([hidden]) { display: flex; align-items: center; gap: 8px; min-width: 0; color: inherit; font: inherit; text-align: left; }
+.duty-parent-select > button { flex: 1; border: 0; background: transparent; padding: 0; }
+.duty-parent-select .duty-select-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.duty-parent-select::picker(select) { min-width: anchor-size(width); max-height: min(280px, 44vh); margin-block: 4px; padding: 4px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--panel-raised); color: var(--text); box-shadow: 0 6px 20px var(--shadow-soft); overflow: auto; }
+.duty-parent-select > option:not([hidden]) { min-height: 36px; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.duty-parent-select > option:checked { background: var(--tint); font-weight: 600; }
+.duty-parent-select > option:hover { background: var(--settings-well); }
+
+/* Visual Bot Avatar Picker inside DutyForm */
+.duty-bot-fields { display: flex; flex-direction: column; gap: 12px; }
+.duty-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.duty-bot-selected-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--primary);
+}
+.duty-bot-selected-hint.is-warn { color: var(--attention); }
+.duty-bot-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 8px;
+}
+.duty-bot-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1.5px solid var(--settings-border, var(--border));
+  border-radius: 10px;
+  background: var(--settings-card, var(--panel));
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.duty-bot-option:hover {
+  border-color: var(--settings-border-strong, var(--border-strong));
+  background: var(--settings-card-hover, var(--chip));
+}
+.duty-bot-option.is-selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 11%, var(--settings-card, var(--panel)));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 20%, transparent);
+}
+.duty-bot-option.is-off { opacity: 0.72; }
+.duty-bot-option.is-off .bot-avatar { filter: grayscale(0.75); }
+.duty-bot-option-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.duty-bot-option-name { font-size: 12.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duty-bot-option-sub { font-size: 11px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duty-bot-option-check {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary, #fff);
+}
+
+@container settings-page (max-width: 680px) {
+  .duty-overview .settings-kpi-grid { grid-template-columns: 1fr; }
+  .duty-item-top { flex-wrap: wrap; }
+  .duty-item-actions { width: 100%; justify-content: flex-end; padding-top: 4px; }
+}
 /* 值守 outside 设置 (2026-10-31): the top bar's dialog, and the marks on task cards, the task head and the session list. */
 .duty-dialog { width: 760px; }
 .duty-dialog .spacer { flex: 1; }
