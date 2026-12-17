@@ -113,6 +113,10 @@ it("leaves accepted cards for the user to archive and keeps their evidence usabl
   expect(store.getSession(source.id)?.archivedAt).toBeNull();
   expect((await call(manager, "task_archive", args)).error).toContain("Tool task_archive not found");
   const post = (path: string, token = "fixture-ui") => fetch(`${http.url}${path}`, { method: "POST", headers: { authorization: `Bearer ${token}`, connection: "close" } });
+  const deletion = await fetch(`${http.url}/api/tasks/${task.id}`, { method: "DELETE", headers: { authorization: "Bearer fixture-ui", connection: "close" } });
+  expect(deletion.status).toBe(409);
+  expect(await deletion.text()).toContain("未归档的管理树");
+  expect(store.getTask(task.id)?.archivedAt).toBeNull();
   const archivePath = `/api/tasks/${task.id}/archive`;
   expect((await post(archivePath, "fixture-mcp")).status).toBe(401);
   const question = await ok<{ id: string }>(source, "decision_request", { question: "再次编辑时用哪个方案？" });

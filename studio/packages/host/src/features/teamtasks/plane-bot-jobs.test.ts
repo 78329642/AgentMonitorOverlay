@@ -283,7 +283,7 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
       expect(session?.status).toBe("idle");
       return session!;
     }, later);
-    expect(await host.sessions.forkOptions(worker.id)).toEqual({ git: null });
+    expect(await host.sessions.forkOptions(worker.id)).toEqual({ git: null, permissionLocked: true });
     expect(worker.cwd).toBe(lead.cwd);
     expect(readFileSync(join(worker.cwd!, "JellybeanUnity", "Assets", "seed.txt"), "utf8")).toBe("base");
     expect(fake.calls).toContainEqual(expect.objectContaining({ method: "turn/start", params: expect.objectContaining({

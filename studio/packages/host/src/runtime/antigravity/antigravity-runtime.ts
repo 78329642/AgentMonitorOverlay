@@ -930,7 +930,12 @@ export class AcpChatRuntime extends RuntimeBase implements SessionRuntimeApi {
         });
         const merged = mergeMessagePurposes(purposes);
         if (merged) queueMessagePurpose(this.store, sessionId, merged, false);
-        void this.prompt(sessionId, live, joinedText, joinedImages, skillReferences, ids, valid.at(-1)?.beforeDispatch, valid.at(-1)?.confirmedEarly).catch((err) => {
+        // Gemini selects its model and approval mode at process launch, including for queued turns.
+        const next = this.gemini ? this.ensureLive(this.requireSession(sessionId)) : Promise.resolve(live);
+        void next.then((active) => {
+          this.checkStopVersion(sessionId, valid[0]!.stopVersion);
+          return this.prompt(sessionId, active, joinedText, joinedImages, skillReferences, ids, valid.at(-1)?.beforeDispatch, valid.at(-1)?.confirmedEarly);
+        }).catch((err) => {
           for (const id of ids) this.updateItem(id, (row) => (row.type === "user" && row.delivery !== "expired" ? withDelivery(row, "unsent") : row));
           this.appendItem(sessionId, { type: "notice", level: "warning", message: this.explain(err).message }, { method: "session/prompt" });
           this.setStatus(sessionId, "error");

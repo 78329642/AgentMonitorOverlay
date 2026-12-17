@@ -310,6 +310,7 @@ export function PermissionTiles({ choices, value, onChange, disabled, descriptio
  * a pick, Escape or a click elsewhere.
  */
 export function ModelMenu({
+  refresh,
   x,
   y,
   profile,
@@ -321,6 +322,7 @@ export function ModelMenu({
   x: number;
   y: number;
   profile: ModelProfile | undefined;
+  refresh?: import("react").ReactNode;
   /** null while the list is loading. */
   models: readonly ModelOption[] | null;
   /** The model picked now (null: the account's default; undefined: this account is not the one picked). */
@@ -343,13 +345,14 @@ export function ModelMenu({
   }, [onClose]);
   // Keep the menu on screen.
   const left = Math.min(x, window.innerWidth - 240);
-  const top = Math.min(y, window.innerHeight - 40 - (models?.length ?? 1) * 32);
+  const top = Math.max(8, Math.min(y, window.innerHeight - Math.min(window.innerHeight * 0.6, 76 + (models?.length ?? 1) * 32) - 8));
   return (
     <div className="model-menu ctx-menu" role="menu" aria-label={`${profile?.label ?? "模型"} 的型号`} style={{ left, top }} data-testid="model-menu">
       <span className="model-menu-h">
         <Mark profile={profile} small />
         {profile?.label ?? "模型"}
       </span>
+      {refresh}
       {models === null && <span className="model-menu-note">正在读取…</span>}
       {models?.map((m) => {
         const on = current !== undefined && (current === m.id || (current === null && !!m.isDefault));

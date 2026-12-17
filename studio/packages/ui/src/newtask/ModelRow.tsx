@@ -4,6 +4,7 @@ import type { HostLink } from "../host/client.js";
 import { useChoicesFor } from "../lib/choices.js";
 import { commonPicks, isHiddenPick, normalPick, samePick, tileCount, type ModelPick } from "../lib/recents.js";
 import { pickable } from "../lib/profiles.js";
+import { RefreshModels } from "../chat/RefreshModels.js";
 import { Mark, ModelMenu, ModelTile, pickLabel } from "../chat/pickers.js";
 
 /** The 常用 tiles: recent picks first; include the current pick if it is visible. */
@@ -70,6 +71,7 @@ export function ModelRow({
           y={menu.y}
           profile={profile(menu.profileId)}
           models={choices.get(menu.profileId)?.models ?? (choices.has(menu.profileId) ? [] : null)}
+          refresh={<RefreshModels key={menu.profileId} link={link} profileId={menu.profileId} />}
           current={pick.profileId === menu.profileId ? pick.model : undefined}
           onPick={(m) => {
             onPick({ profileId: menu.profileId, model: m.isDefault ? null : m.id });
@@ -78,7 +80,7 @@ export function ModelRow({
           onClose={() => setMenu(null)}
         />
       )}
-      {drawer && <ModelDrawer profiles={pickable(profiles, pick.profileId)} choices={choices} pick={pick}
+      {drawer && <ModelDrawer link={link} profiles={pickable(profiles, pick.profileId)} choices={choices} pick={pick}
         onPick={(next, isDefault) => onPick(isDefault ? { ...next, model: null } : next)}
         note="常用的四个按最近用过的排在最前；在 设置 → 常用预设 里可以存下整套组合。" />}
     </>
@@ -87,7 +89,8 @@ export function ModelRow({
 
 /** The same master-detail catalog for new sessions and Bot settings (2026-12-16): left channel rail, right models pane
  *  so channels with identical model names never visually bleed into each other, even inside narrow Bot sidebars. */
-export function ModelDrawer({ profiles, choices, pick, onPick, note }: {
+export function ModelDrawer({ link, profiles, choices, pick, onPick, note }: {
+  link?: HostLink;
   profiles: readonly ModelProfile[];
   choices: ReadonlyMap<string, ProfileChoices | null>;
   pick: ModelPick;
@@ -143,6 +146,7 @@ export function ModelDrawer({ profiles, choices, pick, onPick, note }: {
             <div className="drawer-detail-head">
               <Mark profile={activeProfile} small />
               <span className="drawer-detail-title">{activeProfile.label}</span>
+              {link && <RefreshModels key={activeProfile.id} link={link} profileId={activeProfile.id} />}
               {isViewingSelected && <span className="drawer-detail-badge">当前已选</span>}
               {activeChoices && activeChoices.models.length > 0 && (
                 <span className="drawer-detail-count">{activeChoices.models.length} 个型号</span>

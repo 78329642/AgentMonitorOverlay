@@ -45,7 +45,8 @@ export function sessionMoving(s: Session): boolean {
 /** Checks one option value: a short CLI id (model names like "glm-5.3[1m]" included). */
 export function optionValue(v: unknown, field: string): string | undefined {
   if (v === undefined || v === null || v === "") return undefined;
-  if (typeof v !== "string" || v.length > 100 || !/^[\w.:\-[\]/ ]+$/.test(v)) throw new HostError("bad_request", `${field} is not a valid value`);
+  const valid = field === "model" ? /^[\w.:+@\-[\]/ ]{1,220}$/ : /^[\w.:\-[\]/ ]{1,100}$/;
+  if (typeof v !== "string" || !valid.test(v)) throw new HostError("bad_request", `${field} is not a valid value`);
   return v;
 }
 

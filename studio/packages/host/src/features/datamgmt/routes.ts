@@ -11,7 +11,7 @@ export function dataRoutes(service: HostService): Route[] {
     route("GET /api/data/archived", () => service.data.archived()),
     route("DELETE /api/tasks/:id", async ({ params }) => {
       service.tasks.checkDeletion(params.id!);
-      await service.orchestration.archiveTaskByUser(params.id!);
+      await service.orchestration.archiveTaskByUser(params.id!, { deleting: true });
       return service.data.purgeRequest("task", params.id!);
     }),
     route("GET /api/data/purge", ({ query }) => service.data.preview(query.get("kind"), query.get("id"))),

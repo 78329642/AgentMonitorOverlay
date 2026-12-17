@@ -455,18 +455,18 @@ test("a finished turn lists the files it changed; each opens its diff, then the 
   await expect(review.getByTestId("review-file-head")).toContainText(DEMO_FILE);
   expect(app.windows().filter((w) => w.url().includes("#review"))).toHaveLength(1);
   // The explicit Git action continues to open the repository's current changes in its own window.
-  await page.getByTestId("msg-user").getByTestId("msg-file").click({ button: "right" });
+  const reference = page.getByTestId("msg-user").getByTestId("msg-file");
+  await reference.scrollIntoViewIfNeeded();
+  await settlePaint(page);
+  await reference.click({ button: "right" });
   await expect(page.getByTestId("file-menu").getByRole("menuitem", { name: "查看未提交的改动" })).toBeEnabled();
   const gitReview = await nextWindow(app, () => page.keyboard.press("d"));
   await expect(gitReview.getByTestId("toast")).toHaveText(/这个文件没有未提交的改动/);
   await expect(gitReview.getByTestId("review-file-head")).toContainText("aaa-other.txt");
   await expect(review.getByTestId("turn-review")).toBeVisible();
 
-  // The dark theme, with the turn's diff open again.
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  await page.getByRole("dialog", { name: "设置" }).getByRole("radio", { name: "深色" }).click();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "设置" })).toHaveCount(0);
+  // The default dark skin, with the turn's diff open again.
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await row.click();
   await expect(diff).toBeVisible();
   await screenshot(app, "stage-12", "S12-C-turn-changes-dark", page);
@@ -790,6 +790,7 @@ test("Review opened from a conversation lists the files it edited; 全部 shows 
   await expect(files).toHaveCount(1);
   await expect(files.first()).toContainText(DEMO_FILE);
   await expect(review.getByTestId("review-file-head")).toContainText(DEMO_FILE);
+  await expect(review.getByTestId("diff-lines")).toContainText("retries=3");
   await screenshot(app, "studio", "review-session-files", review, "review");
 
   // 全部: the other change too, the file in front kept.

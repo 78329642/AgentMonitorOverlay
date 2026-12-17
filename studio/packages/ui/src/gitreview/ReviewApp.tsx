@@ -234,9 +234,7 @@ export function ReviewPage({
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const setToast = (t: Toast) => void (t && showToast(t));
-  // 本会话 / 全部 (2026-12-11, the user: 默认只显示本对话修改的文件，保留全部): opened from a conversation, the list
-  // starts with the files its edit calls changed. Not in a commit's window, a 查看包 or the viewer. `edits` null while
-  // being read; [] when the session edited nothing (or could not be read): then the list is the whole project's.
+  // Filter live Git changes by recorded edits and command writes. An empty match still offers 全部.
   const bySession = !!sessionId && !remote && !commit && !only && !embedded;
   const [edits, setEdits] = useState<readonly string[] | null>(null);
   const [scope, setScope] = useState<"session" | "all">("session");

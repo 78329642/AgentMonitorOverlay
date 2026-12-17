@@ -679,7 +679,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
             {drawer && <div className="draft-model-picker" id={modelPickerId} onKeyDown={e => {
               if (e.key === "Escape") { setDrawer(false); modelButton.current?.focus(); }
             }}>
-              <ModelDrawer profiles={drawerProfiles} choices={drawerChoices} pick={draft.pick} onPick={(pick, isDefault) => {
+              <ModelDrawer link={link} profiles={drawerProfiles} choices={drawerChoices} pick={draft.pick} onPick={(pick, isDefault) => {
                 update({ pick: isDefault ? { ...pick, model: null } : pick });
                 setDrawer(false);
                 modelButton.current?.focus();

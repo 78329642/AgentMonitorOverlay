@@ -162,7 +162,8 @@ export class AcpConnection extends EventEmitter<AcpEvents> {
       if (!line) continue;
       let msg: { id?: number | string; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string; data?: unknown } };
       try {
-        msg = JSON.parse(this.redact ? line.replaceAll(this.redact, "***") : line);
+        const secret = this.redact;
+        msg = JSON.parse(line, secret ? (_key, value) => typeof value === "string" ? value.replaceAll(secret, "***") : value : undefined);
       } catch {
         this.log?.write(`not JSON on stdout: ${line.slice(0, 200)}\n`);
         continue;

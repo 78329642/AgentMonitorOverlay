@@ -3,6 +3,7 @@ import type { ModelProfile, ProfileChoices, Session, SessionOptions, SessionPres
 import { call, HostApiError, type HostLink } from "../host/client.js";
 import { optionsSummary, sameOptions, sessionModel, useProfileChoices } from "../lib/choices.js";
 import { isHiddenPick, rememberPick } from "../lib/recents.js";
+import { RefreshModels } from "./RefreshModels.js";
 import { FastToggle, Mark, nextEffort, PermissionTiles, pickLabel, RISKY_PERMISSIONS } from "./pickers.js";
 import { EffortPicker, useUltraGuard, withEffort } from "./EffortPicker.js";
 import { IconShield, IconChevronDown } from "./icons.js";
@@ -299,6 +300,7 @@ export function SessionOptionsBar({
                   <div className="model-tray-head">
                     <span className="model-tray-title">{profile?.label ? `${profile.label} · 同渠道换型号` : "换型号"}</span>
                     <span className="tray-note">上下文不变，{when}</span>
+                    {session.runtime !== "remote" && <RefreshModels key={session.profileId} link={link} profileId={session.profileId} />}
                     <kbd>Alt M</kbd>
                   </div>
                   <div className="model-tray-list" role="group" aria-label="型号">

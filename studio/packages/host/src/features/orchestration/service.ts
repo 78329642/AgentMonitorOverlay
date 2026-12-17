@@ -560,10 +560,11 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
   }
 
   /** Human task archive: keep accepted execution evidence available to the rest of the live tree. */
-  archiveTaskByUser(taskId: Id): Promise<Task> {
+  archiveTaskByUser(taskId: Id, { deleting = false } = {}): Promise<Task> {
     const task = this.requireTask(taskId);
     const latest = !task.archivedAt && !task.lead && task.managerTaskId ? this.results(taskId).at(-1) : undefined;
     const preserveDelivery = latest?.reviewedBy === "manager" && this.acceptedInTree(task, latest, latest.id, this.store.listTasks());
+    if (deleting && preserveDelivery) throw new HostError("conflict", "该任务的交付仍属于未归档的管理树，请先归档主控，再彻底删除。");
     return this.f.tasks.archiveTask(taskId, { preserveDelivery });
   }
 

@@ -444,7 +444,7 @@ describe("数据管理", () => {
     const events: string[] = [];
     host.on("event", (e) => events.push(e.type));
     host.tasks.checkDeletion(t1.id);
-    await host.orchestration.archiveTaskByUser(t1.id);
+    await host.orchestration.archiveTaskByUser(t1.id, { deleting: true });
     await expect(host.data.purgeRequest("task", t1.id)).resolves.toMatchObject({ kind: "task", tasks: 1, sessions: 2, items: 2 });
     expect(task(t1.id)).toBeUndefined();
     expect(store.listSessions({ taskId: t1.id })).toEqual([]);

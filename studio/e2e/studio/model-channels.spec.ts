@@ -73,7 +73,10 @@ test("Gemini native channel: add, pull models, check usage and change model betw
   await page.getByRole("button", { name: "+ 新任务" }).click();
   await page.getByTestId("all-models").click();
   await page.getByTestId("model-drawer").getByRole("tab", { name: "Gorilla_API", exact: true }).click();
-  await expect(page.getByTestId("model-drawer").getByRole("group", { name: "Gorilla_API", exact: true })).toBeVisible();
+  const drawer = page.getByTestId("model-drawer").getByRole("group", { name: "Gorilla_API", exact: true });
+  await drawer.getByRole("button", { name: "拉取型号" }).click();
+  await expect(drawer.getByRole("button", { name: "gemini-flash", exact: true })).toBeVisible();
+  await screenshot(app, "studio", "gemini-model-drawer", page);
 });
 
 async function iconFile(page: Page, color: string, mimeType = "image/png") {
