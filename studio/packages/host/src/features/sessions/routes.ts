@@ -21,7 +21,7 @@ export function sessionsRoutes(service: HostService): Route[] {
     route("GET /api/sessions/:id/items", ({ params, query }) => {
       if (query.has("edits")) {
         if (query.get("edits") !== "1" || query.has("before") || query.has("tail") || query.has("after")) throw new HostError("bad_request", "请单独使用 edits=1 查询文件改动。");
-        return service.sessions.editItems(params.id!, query.get("first") === "1");
+        return service.sessions.editItems(params.id!, query.get("first") === "1", query.get("commands") === "1");
       }
       const after = Number(query.get("after") ?? 0) || 0;
       const tail = Number(query.get("tail") ?? 0) || 0;

@@ -52,7 +52,9 @@ interface Active {
   cancel: (() => void) | null;
 }
 
-const home = process.env.DSH_HOME ?? process.cwd();
+const gemini = process.argv.includes("--acp");
+const home = (gemini ? process.env.GEMINI_CLI_HOME : process.env.DSH_HOME) ?? process.cwd();
+let authenticated = false;
 const file = join(home, "fake-sessions.json");
 const BUILTIN_MODELS = [
   { value: '["deepseek-official","deepseek-v4-flash"]', name: "deepseek-v4-flash" },
@@ -214,6 +216,7 @@ async function prompt(params: { sessionId: string; prompt: Array<{ type: string;
     const context = /\[\[context: (\d+)\]\]/.exec(text);
     update(a.id, { sessionUpdate: "usage_update", used: context ? Number(context[1]) : 1000 * s.turns, size: 1_000_000 });
     let reply = `MOCK-DSH: ${text}${images.length ? ` [${images.length} 张图 ${images.map((i) => i.mimeType).join(",")}]` : ""}`;
+    if (gemini) reply = `Gemini ${process.argv[process.argv.indexOf("--model") + 1]} #${s.turns}: ${text}`;
     if (text.includes("[[worktree-marker]]")) reply = `${readFileSync("marker.txt", "utf8")} / ${readFileSync(join(a.cwd, "marker.txt"), "utf8")}`;
     const ran = /\[\[(ask|run): ([^\]]+)\]\]/.exec(text);
     if (ran) {
@@ -330,6 +333,13 @@ async function goalRounds(a: Active, n: number, slow: boolean): Promise<void> {
 
 async function handle(method: string, params: Record<string, unknown>): Promise<unknown> {
   // Real DSH validates this on both calls before starting MCPs; keep the fake from hiding invalid launch configs.
+  if (gemini && method === "authenticate") {
+    const meta = params._meta as { "api-key"?: string; gateway?: { baseUrl?: string } };
+    authenticated = params.methodId === "gateway" && !!meta["api-key"] && !process.env.GEMINI_API_KEY && meta.gateway?.baseUrl === process.env.GOOGLE_GEMINI_BASE_URL;
+    return {};
+  }
+  if (gemini && method !== "initialize" && !authenticated) throw new RpcError(-32000, "Gemini not authenticated");
+  if (gemini && method === "session/load") method = "session/resume";
   if (method === "session/new" || method === "session/resume") {
     for (const [i, server] of ((params.mcpServers as McpServer[]) ?? []).entries()) {
       if (!server.url && !isAbsolute(server.command ?? "")) throw new RpcError(-32602, `Invalid params: mcpServers[${i}].command must be an absolute path`);

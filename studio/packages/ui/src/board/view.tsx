@@ -30,6 +30,7 @@ export function boardView(panels: readonly BoardPanel[]): ViewDef<"board"> {
             onOpenCanvas={(task) => { if (task.topicId) setView(leadCanvasView(task.topicId, task.id, undefined, { kind: "board" })); }}
             onNew={() => setView({ kind: "new" })}
             onMove={(task, column) => call(link, "PATCH /api/tasks/:id", { id: task.id }, { column })}
+            onDelete={(task) => call(link, "DELETE /api/tasks/:id", { id: task.id })}
             onArchive={(tasks) =>
               void (async () => {
                 let firstError = "";

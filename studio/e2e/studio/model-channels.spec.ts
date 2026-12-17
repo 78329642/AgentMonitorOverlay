@@ -4,8 +4,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { ModelChannel, ModelProfile, ProfileChoices, Session, StateSnapshot, StudioSettings, Task, Workspace } from "@amo-studio/protocol";
-import { listenInStudioRange, MOCK_MODEL_CATALOG } from "@amo-studio/testkit";
+import type { ModelChannel, ModelProfile, ProfileChoices, Session, SessionItem, StateSnapshot, StudioSettings, Task, Workspace } from "@amo-studio/protocol";
+import { fakeAcpAgent, listenInStudioRange, MOCK_MODEL_CATALOG } from "@amo-studio/testkit";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
 // 设置 → 模型 → 渠道 (2026-10-15): the person's own third-party Codex and Claude endpoints, run against the mocks; the
@@ -22,6 +22,58 @@ test.afterEach(async () => {
   studio = undefined;
   server?.close();
   server = undefined;
+});
+
+test("Gemini native channel: add, pull models, check usage and change model between turns", async () => {
+  server = createServer((req, res) => {
+    const url = new URL(req.url!, "http://127.0.0.1");
+    res.setHeader("content-type", "application/json");
+    if (url.pathname === "/v1/usage" && req.headers.authorization === "Bearer gemini-test") return res.end(JSON.stringify({ is_active: true, balance: 212.6 }));
+    if (url.pathname !== "/v1beta/models" || req.headers["x-goog-api-key"] !== "gemini-test" || req.headers.authorization) return res.writeHead(401).end();
+    res.end(JSON.stringify(url.searchParams.get("pageToken") === "page 2" ? { models: [{ name: "models/gemini-pro" }] } : {
+      models: [{ name: "models/gemini-flash", supportedGenerationMethods: ["generateContent"] }, { name: "models/embedding", supportedGenerationMethods: ["embedContent"] }], nextPageToken: "page 2",
+    }));
+  });
+  const baseUrl = `http://127.0.0.1:${await listenInStudioRange(server)}`;
+  studio = await launchStudio({ env: { AMO_STUDIO_TEST_GEMINI_AGENT: fakeAcpAgent().args[0]! } });
+  const { page, app, api } = studio;
+  const workspace = await api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "设置" });
+  await selectSettingsPage(settings, "模型与渠道");
+  await settings.getByTestId("channel-add-gemini").click();
+  const form = page.getByTestId("channel-dialog");
+  await expect(form.getByTestId("channel-kind-gemini")).toHaveAttribute("aria-checked", "true");
+  await form.getByTestId("channel-label").fill("Gorilla_API");
+  await form.getByTestId("channel-url").fill(baseUrl);
+  await form.getByTestId("channel-key").fill("gemini-test");
+  await form.getByTestId("channel-models-read").click();
+  await form.getByRole("button", { name: "gemini-pro", exact: true }).click();
+  await form.getByTestId("balance-sub2api").click();
+  await form.getByTestId("balance-test").click();
+  await expect(form.getByTestId("balance-test-result")).toHaveText("余额 $212.60");
+  await screenshot(app, "studio", "gemini-channel-dialog", page);
+  await form.getByTestId("channel-save").click();
+  await expect(settings.getByTestId("channel-title")).toHaveText("Gorilla_API");
+  await expect(settings.getByText("gemini-flash", { exact: true })).toBeVisible();
+  await screenshot(app, "studio", "gemini-channel", page);
+  const [channel] = await api<ModelChannel[]>("GET", "/api/channels");
+  expect(channel).toMatchObject({ kind: "gemini", model: "gemini-pro", keySaved: true, balance: { template: "sub2api" } });
+  const choices = await api<ProfileChoices>("GET", `/api/profiles/${channel!.id}/choices?refresh=1`);
+  expect(choices.models.map((model) => model.id)).toEqual(["gemini-flash", "gemini-pro"]);
+  const { session } = await api<{ session: Session }>("POST", "/api/tasks", { title: "测试 Gemini", workspaceId: workspace.id, firstSession: { profileId: channel!.id, text: "hello" } });
+  expect(session.runtime).toBe("gemini");
+  const replies = async () => (await api<SessionItem[]>("GET", `/api/sessions/${session.id}/items`)).filter((item) => item.type === "agent").map((item) => item.markdown);
+  const first = expect.stringMatching(/^Gemini gemini-pro #1: [\s\S]*hello$/);
+  await expect.poll(replies).toEqual([first]);
+  await api("PATCH", `/api/sessions/${session.id}/options`, { model: "gemini-flash" });
+  await api("POST", `/api/sessions/${session.id}/messages`, { text: "again" });
+  await expect.poll(replies).toEqual([first, expect.stringMatching(/^Gemini gemini-flash #2: [\s\S]*again$/)]);
+  await settings.getByRole("button", { name: "关闭设置" }).click();
+  await page.getByRole("button", { name: "+ 新任务" }).click();
+  await page.getByTestId("all-models").click();
+  await page.getByTestId("model-drawer").getByRole("tab", { name: "Gorilla_API", exact: true }).click();
+  await expect(page.getByTestId("model-drawer").getByRole("group", { name: "Gorilla_API", exact: true })).toBeVisible();
 });
 
 async function iconFile(page: Page, color: string, mimeType = "image/png") {

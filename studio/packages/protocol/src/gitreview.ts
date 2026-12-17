@@ -1,6 +1,7 @@
 // Git Review (stage 11, S11-D): a project's changes as git sees them, line comments on them, and the summary message
 // that sends the comments to a session. Shared by the Host (git, storage, sending) and the UI (views, preview).
 import type { Id } from "./entities.js";
+import type { ChangePurpose, FilePurpose } from "./chatfiles.js";
 
 /**
  * What a review compares:
@@ -437,4 +438,31 @@ export interface GitReviewRoutes {
   "POST /api/review/open": { req: ReviewOpenRequest; res: ReviewOpenResult };
   /** One file of a commit: `?sha=` and `?base=` (full ids, from the commit's listing), `?path=` (and `?oldPath=`). One git call. */
   "GET /api/workspaces/:id/git/commit-diff": { req: void; res: GitFileDiff };
+  // 文件简介 and 改动说明 in the file's head (2026-11-30): the conversation's ? and 这次改动做了什么 for any file Review shows.
+  /** The file as it is now in the project; the same cache as the conversation's ? (per project, on disk). */
+  "POST /api/workspaces/:id/review/file-purpose": { req: ReviewFilePurposeRequest; res: FilePurpose };
+  /** What the diff Review shows does (read from git again by the Host); kept in the Host's memory only. */
+  "POST /api/workspaces/:id/review/change-purpose": { req: ReviewChangePurposeRequest; res: ChangePurpose };
+}
+
+/** Whose model explains, when 设置 → 模型 → 文件简介 names none: the session that opened Review. */
+interface ReviewPurposeAsk {
+  worktreeSessionId?: Id | undefined;
+  sessionId?: Id | null;
+  /** true asks the model again instead of the cache (重新生成). */
+  refresh?: boolean;
+}
+
+export interface ReviewFilePurposeRequest extends ReviewPurposeAsk {
+  path: string;
+}
+
+/** The diff in front: a range of the working tree (with the listing's base), or a commit's file (`commit`, `base` its first parent). */
+export interface ReviewChangePurposeRequest extends ReviewPurposeAsk {
+  path: string;
+  oldPath?: string;
+  range?: GitRange;
+  base: string;
+  untracked?: boolean;
+  commit?: string;
 }

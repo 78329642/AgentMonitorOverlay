@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { removeTempDir } from "@amo-studio/testkit";
 import { Store } from "../../store/store.js";
-import { ClaudeAccounts, linkShared, removeAccountDir } from "./accounts.js";
+import { ClaudeAccounts, linkDirs, linkShared, removeAccountDir } from "./accounts.js";
 
 // Claude 多账号 (2026-11-03): an added account's dir links to the default one, and taking it away never touches what
 // the links point to. Switching itself (with a running session) is in claude-runtime.integration.test.ts.
@@ -56,6 +56,46 @@ describe("linkShared", () => {
     linkShared(mine, dir);
     expect(lstatSync(join(dir, "skills")).isSymbolicLink()).toBe(false);
     expect(existsSync(join(dir, "skills", "own"))).toBe(true);
+  });
+});
+
+// 令牌登录也读本人的全局技能 (2026-12-02): Studio's own config dir gets the person's skills only.
+describe("linkDirs", () => {
+  it("links the named dirs only: no records, no settings, and a new skill shows without linking again", () => {
+    const home = join(root, "claude-home");
+    mkdirSync(join(home, "projects", "G--x"), { recursive: true });
+    mkdirSync(join(mine, "commands"), { recursive: true });
+    linkDirs(mine, home, ["skills"]);
+    expect(lstatSync(join(home, "skills")).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(home, "skills", "one", "SKILL.md"), "utf8")).toBe("a skill");
+    expect(lstatSync(join(home, "projects")).isSymbolicLink()).toBe(false);
+    expect(existsSync(join(mine, "projects"))).toBe(false);
+    expect(existsSync(join(home, "commands"))).toBe(false);
+    expect(existsSync(join(home, "settings.json"))).toBe(false);
+    expect(existsSync(join(home, "CLAUDE.md"))).toBe(false);
+    mkdirSync(join(mine, "skills", "two"), { recursive: true });
+    expect(existsSync(join(home, "skills", "two"))).toBe(true);
+    // Again at the next start: the same link stays.
+    linkDirs(mine, home, ["skills"]);
+    expect(lstatSync(join(home, "skills")).isSymbolicLink()).toBe(true);
+  });
+
+  it("does nothing when the person's dir has no skills, or is the same dir", () => {
+    const bare = join(root, "bare");
+    mkdirSync(bare);
+    const home = join(root, "claude-home");
+    linkDirs(bare, home, ["skills"]);
+    expect(existsSync(join(home, "skills"))).toBe(false);
+    linkDirs(mine, mine, ["skills"]);
+    expect(lstatSync(join(mine, "skills")).isSymbolicLink()).toBe(false);
+  });
+
+  it("the person's skills stay when the dir holding the link is deleted", () => {
+    const home = join(root, "claude-home");
+    linkDirs(mine, home, ["skills"]);
+    removeTempDir(home);
+    expect(existsSync(home)).toBe(false);
+    expect(existsSync(join(mine, "skills", "one", "SKILL.md"))).toBe(true);
   });
 });
 

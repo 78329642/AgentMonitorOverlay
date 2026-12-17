@@ -1,3 +1,5 @@
+import { ConfirmDialog } from "../lib/ConfirmDialog.js";
+import { ContextMenu } from "../lib/ContextMenu.js";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { TASK_COLUMNS, taskProject, type ModelProfile, type ProfileChoices, type Session, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
 import { HostApiError, type HostLink } from "../host/client.js";
@@ -69,6 +71,7 @@ interface BoardProps {
   /** Checklist progress per task id (tasks made from a pack template). */
   checklist?: ReadonlyMap<string, { done: number; total: number }>;
   /** 归档已完成: 归档 at the right of the 完成 column's head archives its cards, the one on a topic group's head that group's (2026-10-28; a right-click menu before). */
+  onDelete?(task: Task): Promise<unknown>;
   onArchive?(tasks: readonly Task[]): void;
   link: HostLink;
 }
@@ -78,7 +81,7 @@ type CardMove = { column: TaskColumn; updatedAt: string; saved?: Task };
 const topicGroupKey = (column: TaskColumn, topicId?: string | null) => `${column}:${topicId ?? ""}`;
 
 /** Four columns; the person moves cards (drag a card onto another column), agents never do. */
-export function Board({ tasks, sessions, workspaces, topics, profiles, scope, onOpen, onOpenCanvas, onNew, onMove, mail, decisions, checklist, onArchive, link }: BoardProps) {
+export function Board({ tasks, sessions, workspaces, topics, profiles, scope, onOpen, onOpenCanvas, onNew, onMove, mail, decisions, checklist, onArchive, onDelete, link }: BoardProps) {
   const prerequisites = usePrerequisites(link);
   const [moves, setMoves] = useState<ReadonlyMap<string, CardMove>>(new Map());
   // The PATCH response and the live task update travel separately. Keep the saved position until the board catches up.
@@ -114,6 +117,8 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
   );
   const hasFoldableLeads = foldedIds.size > 0;
   const boardVisible = foldLeads && hasFoldableLeads ? visible.filter((t) => !foldedIds.has(t.id)) : visible;
+  const [menu, setMenu] = useState<{ task: Task; x: number; y: number } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [leadModal, setLeadModal] = useState<{ id: string; sourceRect: RectBox | null; seq: number } | null>(null);
   const leadModalRef = useRef(leadModal);
   leadModalRef.current = leadModal;
@@ -206,6 +211,12 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
       selected={selection.selected.has(task.id)}
       leadSummary={leadSummary}
       onOpenLeadModal={(sourceRect) => openLeadModal(task.id, sourceRect)}
+      {...(onDelete && !task.remote ? {
+        onMenu: (e: MouseEvent<HTMLElement>) => {
+          e.preventDefault();
+          setMenu({ task, x: e.clientX, y: e.clientY });
+        },
+      } : {})}
       onOpen={(t, event) => {
         if (event.ctrlKey || event.metaKey || event.shiftKey) {
           if (!onMove || t.remote) return;
@@ -353,6 +364,17 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
           </div>
         );
       })}
+      {menu && visible.some((t) => t.id === menu.task.id) && (
+        <ContextMenu at={menu} label="任务操作" onClose={() => setMenu(null)}>
+          <button type="button" role="menuitem" className="menu-danger" autoFocus onClick={() => {
+            setDeleteTarget(menu.task);
+            setMenu(null);
+          }}>
+            删除任务…
+          </button>
+        </ContextMenu>
+      )}
+      {deleteTarget && onDelete && <DeleteTaskDialog task={deleteTarget} onDelete={onDelete} onClose={() => setDeleteTarget(null)} />}
       {activeLeadSummary && leadModal && (
         <LeadCommandModal
           key={`${activeLeadSummary.root.id}:${leadModal.seq}`}
@@ -370,6 +392,32 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
   );
 }
 
+function DeleteTaskDialog({ task, onDelete, onClose }: { task: Task; onDelete(task: Task): Promise<unknown>; onClose(): void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function confirm() {
+    setBusy(true);
+    setError("");
+    try {
+      await onDelete(task);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ConfirmDialog title={`删除任务「${task.title || "未命名任务"}」？`} action="删除任务" danger busy={busy} onCancel={onClose} onConfirm={() => void confirm()} testId="board-delete-confirm">
+      <ul className="confirm-risks">
+        <li>同时删除 Studio 里的会话、对话记录和画布上的任务卡片。</li>
+        <li>项目文件会保留。删除后无法恢复。</li>
+      </ul>
+      {error && <span className="form-error" role="alert">{error}</span>}
+    </ConfirmDialog>
+  );
+}
+
 function TaskCard({
   task,
   sessions,
@@ -380,6 +428,7 @@ function TaskCard({
   workspaces,
   topics,
   onOpen,
+  onMenu,
   selected = false,
   draggable = false,
   onDragStart,
@@ -401,6 +450,7 @@ function TaskCard({
   workspaces: readonly Workspace[];
   topics: readonly Topic[];
   onOpen(t: Task, event: MouseEvent<HTMLElement>): void;
+  onMenu?(e: MouseEvent<HTMLElement>): void;
   selected?: boolean;
   draggable?: boolean;
   onDragStart?(event: DragEvent<HTMLElement>): void;
@@ -451,6 +501,8 @@ function TaskCard({
       {...(leadSummary ? {} : taskButton)}
       className={`card${off ? " remote-off" : ""}${selected ? " selected" : ""}${unseen ? " review-unseen" : ""}${leadSummary ? " is-root-lead" : ""}${leadSummary && leadSummary.counts.blocked > 0 ? " has-lead-alert" : ""}`}
       onClick={(event) => onOpen(task, event)}
+      onContextMenu={onMenu}
+      aria-haspopup={onMenu ? "menu" : undefined}
       draggable={draggable}
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = "move";

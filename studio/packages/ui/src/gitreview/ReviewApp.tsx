@@ -34,6 +34,7 @@ import { editorLine } from "./splitview.js";
 import { DiffCache, type DiffRequest } from "./diffcache.js";
 import { diffTokensFor, useDiffTokens } from "./tokens.js";
 import { findChangedFile } from "../viewer/logic.js";
+import { sessionChanged, sessionEdits } from "./session.js";
 import { OverviewRuler } from "./OverviewRuler.js";
 import { markRuns, pairKinds, rowKinds } from "./overview.js";
 import { splitRows } from "./splitview.js";
@@ -233,6 +234,14 @@ export function ReviewPage({
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const setToast = (t: Toast) => void (t && showToast(t));
+  // 本会话 / 全部 (2026-12-11, the user: 默认只显示本对话修改的文件，保留全部): opened from a conversation, the list
+  // starts with the files its edit calls changed. Not in a commit's window, a 查看包 or the viewer. `edits` null while
+  // being read; [] when the session edited nothing (or could not be read): then the list is the whole project's.
+  const bySession = !!sessionId && !remote && !commit && !only && !embedded;
+  const [edits, setEdits] = useState<readonly string[] | null>(null);
+  const [scope, setScope] = useState<"session" | "all">("session");
+  useEffect(() => setScope("session"), [sessionId, refresh]);
+  useEffect(() => setEdits(null), [sessionId]);
 
   // Diffs once read stay (刷新 forgets them); neighbours and the file under the pointer are read ahead, and their
   // colours worked out ahead in the highlight worker.
@@ -326,7 +335,18 @@ export function ReviewPage({
       live = false;
     };
   }, [link, workspace.id, gitScope, range, reload, commit, activeGiven?.sha, activeGiven?.label, chosenBase?.ref, chosenBase?.mode, draftScope]); // eslint-disable-line react-hooks/exhaustive-deps -- the base by value
-  // 历史 & 分支 read ahead, once the window's own files are in (and again on 刷新): h / b open them at once.
+  // The files the session edited, read again with the changes (刷新, another open): it may have edited more since.
+  useEffect(() => {
+    if (!bySession || !sessionId) return;
+    let live = true;
+    call(link, "GET /api/sessions/:id/items", { id: sessionId }, undefined, { edits: "1", commands: "1" })
+      .then((items) => live && setEdits(sessionEdits(items)))
+      .catch(() => live && setEdits([]));
+    return () => {
+      live = false;
+    };
+  }, [link, bySession, sessionId, reload]);
+  // 历史 read ahead, once the window's own files are in (and again on 刷新): h opens it at once.
   const hasHistory = !!commit || !!changes?.status.repo;
   useEffect(() => {
     if (!hasHistory) return;
@@ -367,13 +387,31 @@ export function ReviewPage({
   // The open that last read the changes: on mounting they are being read anyway, and the same open again (the viewer
   // resolving a relative path once the file is read) needs no second read (2026-10-20: git ran twice or three times).
   const readFor = useRef<string | null>(null);
+
+  // What the list shows: the range's changes (only the session's under 本会话), or the commit's files.
+  const all = commit ? shownCommit : changes;
+  // 2026-12-14 (the user: Review 要保证能看到变更文件): the toggle is there even when the session changed nothing, so
+  // 本会话 0 says so instead of quietly listing everything.
+  const mine = useMemo(() => (bySession && changes && edits ? sessionChanged(changes.files, edits, workspace.path) : null), [bySession, changes, edits, workspace.path]);
+  const sessionOnly = !!mine && scope === "session";
+  const listed = useMemo(() => (bySession && edits === null ? null : mine && sessionOnly && all ? { ...all, files: all.files.filter((f) => mine.has(f.path)) } : all), [bySession, edits, sessionOnly, all, mine]);
+  // 本会话 ⇄ 全部: the selection stays when it is listed, else the first file. Before pickWanted, whose choice wins.
+  useEffect(() => {
+    if (!listed || (selected && listed.files.some((f) => f.path === selected))) return;
+    setSelected(orderOf(listed.files, prefsRef.current.layout)[0]?.path ?? null);
+  }, [listed]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const pickWanted = (c: GitChanges) => {
     const want = wanted.current;
     if (!want || c.range !== (given ? "branch" : "working")) return;
+    // The session's edits decide the list it is picked from.
+    if (bySession && edits === null) return;
     wanted.current = null;
     const hit = findChangedFile(c.files, want.path, workspace.path);
     if (hit) setSelected(hit.path);
     else if (c.status.repo) setToast({ text: "这个文件没有未提交的改动" });
+    // A file the session did not edit (review_open's file, the viewer's 用 git diff 看): shown among 全部.
+    if (bySession && edits && (!hit || !sessionChanged(c.files, edits, workspace.path).has(hit.path))) setScope("all");
   };
   // A commit is immutable, but reopening it may select a different file in its existing window.
   useEffect(() => {
@@ -399,11 +437,8 @@ export function ReviewPage({
   }, [select?.path, select?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (changes) pickWanted(changes);
-  }, [changes]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [changes, edits]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // What the list shows: the range's changes, or the commit's files.
-  const all = commit ? shownCommit : changes;
-  const listed = all;
   const groups = useMemo(() => (listed && onlyKeys ? { focus: listed.files.filter(isFocus), rest: listed.files.filter((f) => !isFocus(f)) } : null), [listed, onlyKeys, isFocus]);
   // Asked-for files that have no changes in this range.
   const unchanged = useMemo(() => (all && only?.length ? only.filter((p) => !all.files.some((f) => f.path.toLowerCase() === p.toLowerCase() || f.oldPath?.toLowerCase() === p.toLowerCase())) : []), [all, only]);
@@ -661,7 +696,16 @@ export function ReviewPage({
       ) : (
         <div className="gr-body">
           <nav className="gr-files" aria-label="改动的文件" style={{ width: prefs.listWidth }}>
-            <FileListHead summary={listed ? `${listed.files.length} 个文件` : loadError ? "" : "正在读取…"} layout={prefs.layout} onChange={(layout) => pref("layout", layout)} />
+            <FileListHead summary={mine && all ? (
+                <div className="gr-seg small" role="group" aria-label="显示哪些文件" data-testid="review-scope">
+                  <button type="button" aria-pressed={scope === "session"} title="这个会话改过（编辑或运行命令）、现在还有改动的文件" onClick={() => setScope("session")}>
+                    本会话 {mine.size}
+                  </button>
+                  <button type="button" aria-pressed={scope === "all"} title="项目在这个范围里的全部改动" onClick={() => setScope("all")}>
+                    全部 {all.files.length}
+                  </button>
+                </div>
+            ) : listed ? `${listed.files.length} 个文件` : loadError ? "" : "正在读取…"} layout={prefs.layout} onChange={(layout) => pref("layout", layout)} />
             <div className="gr-files-hint gr-dim" data-testid="review-keys">{fileKeys === "ctrl" ? "Ctrl+J / K" : "J / K"} 切换文件，L / ;（或 N / P）跳到改动，Tab 跳到批注，W / S 上下翻页，A 只看改动，D 完整文件，E 切换版式，Q 切换范围，B 切换对比分支，R 刷新，H 历史，Ctrl+A 全选这个文件的改动</div>
             {loadError && (
               <div className="gr-empty" data-testid="review-commit-error">
@@ -673,7 +717,16 @@ export function ReviewPage({
                 {unchanged.length === only?.length ? "这几个文件" : unchanged.map((p) => p.split("/").pop()).join("、")}在这个范围里没有改动
               </div>
             )}
-            {listed && !listed.files.length && !unchanged.length && <div className="gr-empty">{commit ? "这个提交没有改动这个项目里的文件。" : "这个范围没有改动。"}</div>}
+            {listed && !listed.files.length && !unchanged.length && (sessionOnly && all?.files.length ? (
+              <div className="gr-empty" data-testid="review-session-none">
+                {edits?.length ? "这个对话改过的文件在这个范围里都没有改动。" : "这个对话没有改过文件。"}{" "}
+                <button type="button" className="link-btn primary" onClick={() => setScope("all")}>
+                  看全部改动（{all.files.length}）
+                </button>
+              </div>
+            ) : (
+              <div className="gr-empty">{commit ? "这个提交没有改动这个项目里的文件。" : "这个范围没有改动。"}</div>
+            ))}
             {listed?.truncated && <div className="gr-empty">改动的文件太多，只列出前 {listed.files.length} 个。</div>}
             {listed &&
               (groups ? (
@@ -702,7 +755,7 @@ export function ReviewPage({
           <Splitter width={prefs.listWidth} onChange={(w) => pref("listWidth", w)} />
 
           <section className="gr-diff" aria-label="文件改动">
-            {file && <FileHead link={link} fileRef={fileRef(file)} file={file} vscode={vscode} openLine={openLine} lineChosen={active !== null} onOpen={(app, line) => openFile(file, app, line)} />}
+            {file && <FileHead link={link} fileRef={fileRef(file)} file={file} explain={{ range, base, commit: sha, sessionId, workspaceId: workspace.id, worktreeSessionId }} vscode={vscode} openLine={openLine} lineChosen={active !== null} onOpen={(app, line) => openFile(file, app, line)} />}
             <div className="gr-scroll-wrap">
               {file && shown && (
                 <FindBar

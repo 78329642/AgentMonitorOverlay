@@ -13,6 +13,7 @@ import { fileName, folderOf } from "./paths.js";
 import { openViewer } from "../viewer/open.js";
 import { ImageZoom } from "../viewer/ImageZoom.js";
 import { readStored, writeStored } from "../lib/stored.js";
+import { ChangePurposeDialog, type ChangeRef } from "./ChangePurposeDialog.js";
 
 // The quick look (stage 12, S12-C, after DSH's document preview): a file beside the conversation without leaving it.
 // Code with line numbers and colours, scrolled to and marking a line; Markdown rendered or as source; images; a
@@ -29,6 +30,8 @@ export interface FilePreviewProps {
   column?: number | undefined;
   /** A change to show first (本轮改动); "打开文件" switches to the file as it is now. */
   diff?: FileDiff | undefined;
+  /** The edit record of `diff` in a local session: 本轮改动 then offers ? (这次改动做了什么). */
+  change?: Omit<ChangeRef, "diff"> | undefined;
   onClose(): void;
   /** More buttons for the header (after 复制路径). */
   extraActions?: ReactNode;
@@ -175,7 +178,7 @@ function VideoPreview({ src, name, active }: { src: string; name: string; active
   );
 }
 
-export function FilePreview({ link, file, line, endLine, column, diff, onClose, extraActions }: FilePreviewProps) {
+export function FilePreview({ link, file, line, endLine, column, diff, change, onClose, extraActions }: FilePreviewProps) {
   const vscode = useVsCode(link);
   const [width, setWidth] = useState(savedWidth);
   const [mode, setMode] = useState<"diff" | "file">(diff ? "diff" : "file");
@@ -186,8 +189,10 @@ export function FilePreview({ link, file, line, endLine, column, diff, onClose, 
   const media = usesRawPreview(file.path);
   const loaded = useTextFile(link, file, mode === "file" && !media, reload);
   const [rendered, setRendered] = useState(!line);
+  const [explaining, setExplaining] = useState(false);
 
   useEffect(() => {
+    setExplaining(false);
     setMode(diff ? "diff" : "file");
     setAt({ line, endLine, column });
     setRendered(!line);
@@ -197,7 +202,7 @@ export function FilePreview({ link, file, line, endLine, column, diff, onClose, 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (document.querySelector('.ctx-menu, .model-menu, .usage-panel, [role="dialog"], [role="listbox"]')) return;
+      if (Array.from(document.querySelectorAll('.ctx-menu, .model-menu, .usage-panel, [role="dialog"], [role="listbox"]')).some(el => el.getClientRects().length)) return;
       const el = document.activeElement;
       if (el instanceof HTMLElement && el.matches("input, textarea, select, [contenteditable]") && !el.closest(".file-preview")) return;
       onClose();
@@ -310,8 +315,17 @@ export function FilePreview({ link, file, line, endLine, column, diff, onClose, 
             </div>
           )}
           {markdown && mode === "file" && <RenderedToggle rendered={rendered} onChange={setRendered} />}
+          {mode === "diff" && change && diff?.diff && (
+            <>
+              <span className="spacer" />
+              <button type="button" className="fp-purpose-btn" aria-label="这次改动做了什么" aria-expanded={explaining} title="这次改动做了什么：让 AI 说明这一轮在这个文件里改的地方各起什么作用（使用设置里的文件简介模型）" onClick={() => setExplaining((open) => !open)} data-testid="fp-change-purpose">
+                ?
+              </button>
+            </>
+          )}
         </div>
       )}
+      {explaining && change && diff?.diff && <ChangePurposeDialog link={link} change={{ ...change, diff: diff.diff }} onClose={() => setExplaining(false)} />}
       {notice && (
         <div className="fp-notice" role="status">
           {notice}

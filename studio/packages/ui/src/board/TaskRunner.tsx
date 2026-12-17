@@ -8,7 +8,7 @@ export function taskRunnerSkin(sessions: readonly Session[]): "claude" | "gemini
   const session = running[0];
   const model = session?.options.model?.trim();
   // Antigravity sessions using the CLI's Gemini default can omit the model ID.
-  if (model ? /(?:^|\/)gemini(?:[-_.\s]|$)/i.test(model) : session?.runtime === "antigravity") return "gemini";
+  if (model ? /(?:^|\/)gemini(?:[-_.\s]|$)/i.test(model) : session?.runtime === "antigravity" || session?.runtime === "gemini") return "gemini";
   if (session?.runtime === "dsh" || session?.runtime === "deepseek") return "deepseek";
   return session?.runtime === "claude" ? "claude" : "default";
 }

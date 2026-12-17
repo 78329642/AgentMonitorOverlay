@@ -871,6 +871,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
             endLine={preview.endLine}
             column={preview.column}
             diff={preview.diff}
+            change={preview.change}
             onClose={() => setPreview(null)}
             extraActions={<MarkButton link={link} file={preview.file} line={preview.line} sessionId={session?.id ?? null} className="btn-ghost small" />}
           />

@@ -9,6 +9,11 @@ export function dataRoutes(service: HostService): Route[] {
     route("GET /api/data/retention", () => service.data.retention()),
     route("PUT /api/data/retention", ({ body }) => service.data.setRetention(obj(body).taskRetentionDays)),
     route("GET /api/data/archived", () => service.data.archived()),
+    route("DELETE /api/tasks/:id", async ({ params }) => {
+      service.tasks.checkDeletion(params.id!);
+      await service.orchestration.archiveTaskByUser(params.id!);
+      return service.data.purgeRequest("task", params.id!);
+    }),
     route("GET /api/data/purge", ({ query }) => service.data.preview(query.get("kind"), query.get("id"))),
     route("POST /api/data/purge", ({ body }) => {
       const b = obj(body);

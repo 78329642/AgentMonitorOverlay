@@ -419,6 +419,39 @@ describe("数据管理", () => {
     expect(store.getTask(x.t2.id)).toBeDefined();
   });
 
+  it("deletes a task from the board with its idle sessions and canvas links, after refusing while a session is working", async () => {
+    const { t1, t2, s1, s1f, topic } = await setup();
+    store.putCanvas({
+      id: topic.id,
+      version: 1,
+      groups: [],
+      nodes: [
+        { id: "c1", kind: "task", taskId: t1.id, groupId: null, pos: { x: 0, y: 0 } },
+        { id: "c2", kind: "ref", taskId: t2.id, groupId: null, pos: { x: 300, y: 0 } },
+      ],
+      edges: [],
+      links: [{ id: "l1", from: "c1", fromSide: "right", to: "c2", toSide: "left" }],
+      updatedAt: new Date().toISOString(),
+    });
+    say(s1.id, "主会话里");
+    say(s1f.id, "分支里");
+    store.updateSession(s1f.id, { status: "running" });
+    expect(() => host.tasks.checkDeletion(t1.id)).toThrow("还在工作");
+    expect(task(t1.id)?.archivedAt).toBeNull();
+    expect(store.listItems(s1.id)).toHaveLength(1);
+
+    store.updateSession(s1f.id, { status: "idle" });
+    const events: string[] = [];
+    host.on("event", (e) => events.push(e.type));
+    host.tasks.checkDeletion(t1.id);
+    await host.orchestration.archiveTaskByUser(t1.id);
+    await expect(host.data.purgeRequest("task", t1.id)).resolves.toMatchObject({ kind: "task", tasks: 1, sessions: 2, items: 2 });
+    expect(task(t1.id)).toBeUndefined();
+    expect(store.listSessions({ taskId: t1.id })).toEqual([]);
+    expect(host.canvases.canvas(topic.id)).toMatchObject({ version: 2, nodes: [{ id: "c2" }], links: [] });
+    expect(events.slice(-2)).toEqual(["canvas.updated", "data.purged"]);
+  });
+
   it("deletes an archived project with all its tasks, topic sessions, comments and marks; the topic stays", async () => {
     const x = await setup();
     host.topics.updateTopic(x.topic.id, { workspaceIds: [x.alpha.id, x.beta.id] });
@@ -434,6 +467,15 @@ describe("数据管理", () => {
     expect(store.getTopic(x.topic.id)!.workspaceIds).toEqual([x.beta.id]);
     expect(task(x.t3.id)).toBeDefined();
     expect(existsSync(join(root, "alpha"))).toBe(true);
+  });
+
+  it("also removes the file cache when an unused project is removed directly", () => {
+    const ws = host.projects.addWorkspace({ path: join(root, "alpha") });
+    store.filePurposes.put(ws.id, "a.ts", "file", "v1", "缓存");
+    const cache = join(root, "file-purposes", ws.id);
+    expect(existsSync(cache)).toBe(true);
+    host.projects.removeWorkspace(ws.id);
+    expect(existsSync(cache)).toBe(false);
   });
 
   it("deletes an archived topic with its canvas, tasks and sessions", async () => {

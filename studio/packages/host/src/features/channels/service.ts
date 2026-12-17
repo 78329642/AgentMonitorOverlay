@@ -162,6 +162,11 @@ export class ChannelsFeature extends Feature {
     );
     if (!key) throw new HostError("bad_request", "先填 API Key");
     try {
+      const kind = input.kind ?? stored?.kind;
+      if (kind === "gemini" || kind === "codex" || kind === "claude" || kind === "antigravity") {
+        const auth = (input.claudeAuth ?? stored?.claudeAuth) === "x-api-key" ? "x-api-key" : "bearer";
+        return { models: await listChannelCatalogue(baseUrl, key, kind === "gemini" ? "gemini" : auth) };
+      }
       return { models: await listSiteModels(baseUrl, key) };
     } catch (err) {
       throw new HostError("bad_request", err instanceof Error ? err.message : String(err));
@@ -176,6 +181,18 @@ export class ChannelsFeature extends Feature {
     this.run(() => saveModels(models));
     this.changed();
     return models;
+  }
+
+  async geminiModels(id: string, refresh: boolean): Promise<readonly string[]> {
+    if (refresh) {
+      const channel = this.run(() => this.registry.get(id));
+      const { key } = this.run(() => this.registry.draftSecrets(id, {}));
+      if (!key) throw new HostError("bad_request", "请先在渠道设置里保存 API Key");
+      const { models } = await this.siteModels({ id });
+      this.run(() => this.registry.saveDiscoveredModels(id, channel.baseUrl, key, channel.claudeAuth, models));
+      this.changed();
+    }
+    return this.registry.discoveredModels(id);
   }
 
   async syncDxxModels(id: string): Promise<void> {

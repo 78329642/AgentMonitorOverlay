@@ -152,9 +152,9 @@ export interface Topic {
  * `remote` (远程, step 2, 2026-10-29): this computer's copy of a session that runs on a paired device; what is sent to it goes
  * there through the team server (features/remote/).
  */
-export type SessionRuntime = "codex" | "claude" | "dsh" | "deepseek" | "pi" | "antigravity" | "remote";
+export type SessionRuntime = "codex" | "claude" | "dsh" | "deepseek" | "pi" | "antigravity" | "gemini" | "remote";
 /** How the runtime is named next to a profile ("Codex · DeepSeek", "DSH · DeepSeek"). */
-export const RUNTIME_LABELS: Record<SessionRuntime, string> = { codex: "Codex", claude: "Claude", dsh: "DSH", deepseek: "API 直连", pi: "Pi", antigravity: "Antigravity", remote: "远程" };
+export const RUNTIME_LABELS: Record<SessionRuntime, string> = { gemini: "Gemini CLI", codex: "Codex", claude: "Claude", dsh: "DSH", deepseek: "API 直连", pi: "Pi", antigravity: "Antigravity", remote: "远程" };
 export type SessionKind = "main" | "fork" | "sub";
 
 /**
@@ -368,6 +368,17 @@ export function recordedFileEdits(item: SessionItem): readonly FileDiff[] {
   return kind === "edit" ? item.files ?? [] : [];
 }
 
+/** A file a command changed (ToolFields.touched). */
+export interface TouchedFile {
+  path: string;
+  change: FileDiff["change"];
+  /**
+   * Deleted, and git never had it (untracked, or no repository): nothing to show in Git Review. Lists drop a file the
+   * turn made and a command then deleted (a script written, run and `rm`ed).
+   */
+  gone?: boolean;
+}
+
 export type TurnState = "running" | "completed" | "failed" | "interrupted";
 
 /** Token usage of one turn (all model calls in it). */
@@ -416,6 +427,14 @@ export interface ToolFields {
   durationMs?: number;
   cwd?: string;
   files?: FileDiff[];
+  /**
+   * 命令改的文件 (2026-12-14, the user: Review 和对话里的改动卡片都要看得到变更文件): what a command (kind "command")
+   * changed in the project folder while it ran, as the Host saw it (runtime/touched.ts). Paths are relative to the
+   * project, with `/`. No line counts: what a file held before the command is not known.
+   */
+  touched?: TouchedFile[];
+  /** More files the command changed than `touched` lists. */
+  touchedMore?: number;
   /**
    * What the call is doing now (stage 12, S12-E): an MCP tool's progress message, input sent to a running command, a
    * retry; or, once done, the CLI's one-line summary of it.

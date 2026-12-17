@@ -189,6 +189,7 @@
 /* ---- 快速启动条 ------------------------------------------------------------------------------------------------ */
 
 .quick-scrim { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-start; justify-content: center; padding-top: 96px; background: rgba(239, 237, 232, 0.66); }
+.modal-backdrop:has(> .prompt-modal) { z-index: 61; }
 :root[data-theme="dark"] .quick-scrim { background: rgba(0, 0, 0, 0.45); }
 .quick { width: min(720px, calc(100vw - 40px)); border: 1px solid var(--border-strong); border-radius: var(--r-l); background: var(--panel); box-shadow: 0 14px 36px var(--shadow); overflow: hidden; }
 .quick-in { display: flex; align-items: flex-start; gap: 10px; min-height: 58px; padding: 0 16px; border-bottom: 1px solid var(--border); }

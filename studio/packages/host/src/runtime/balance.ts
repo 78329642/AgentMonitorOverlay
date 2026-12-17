@@ -123,11 +123,11 @@ async function query(ask: BalanceAsk): Promise<Numbers> {
     }
     case "sub2api": {
       const j = await sub2ApiUsage(ask);
-      if (j.isValid === false) throw new BalanceError(String(j.status || "这个 Key 无效"));
+      if ((j.is_active ?? j.isValid) === false) throw new BalanceError(String(j.status || "这个 Key 无效"));
       const quota = (j.quota ?? {}) as Record<string, unknown>;
       const limit = num(quota.limit);
       const used = num(quota.used);
-      const remaining = num(j.remaining) ?? num(quota.remaining) ?? (limit !== null && used !== null ? limit - used : null);
+      const remaining = num(j.remaining) ?? num(quota.remaining) ?? num(j.balance) ?? (limit !== null && used !== null ? limit - used : null);
       return { remaining, used, total: limit && limit > 0 ? limit : null, unit: String(j.unit ?? quota.unit ?? "USD"), planName: typeof j.planName === "string" ? j.planName : null };
     }
     case "openai": {

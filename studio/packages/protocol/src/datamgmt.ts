@@ -1,7 +1,7 @@
 import type { Id, Timestamp } from "./entities.js";
 
-// 设置 → 数据管理 (2026-10-14): what is archived, and deleting it for good. Only archived things can be deleted, and a
-// deletion takes everything that belongs only to them (see Store.purge). Files in projects, and the CLIs' own records
+// 设置 → 数据管理 and 看板 task deletion. A deletion takes everything that belongs only to the deleted records
+// (see Store.purge). Files in projects, and the CLIs' own records
 // (Codex threads, Claude Code sessions in the person's home folder), are never touched.
 
 export type DataKind = "workspace" | "topic" | "task" | "session";
@@ -60,4 +60,6 @@ export interface DataRoutes {
   "GET /api/data/purge": { req: void; res: PurgeSummary };
   /** Deletes it for good. */
   "POST /api/data/purge": { req: { kind: DataKind; id: Id }; res: PurgeSummary };
+  /** Permanently deletes a local task and its sessions from the board, after checking that none are at work. */
+  "DELETE /api/tasks/:id": { req: void; res: PurgeSummary };
 }

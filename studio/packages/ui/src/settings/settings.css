@@ -673,7 +673,7 @@
 /* 添加渠道 / 编辑 */
 .channel-modal { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 .channel-modal > * { flex-shrink: 0; }
-.kind-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.kind-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px; }
 .kind-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-l); background: var(--panel); color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .kind-choice[aria-checked="true"] { border-color: var(--primary); background: var(--tint); }
 .kind-sub { font-size: 12px; font-weight: 400; color: var(--text-dim); }

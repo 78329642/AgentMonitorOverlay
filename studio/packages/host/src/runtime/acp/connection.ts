@@ -9,6 +9,8 @@ import { lowerAgentPriority } from "../priority.js";
 // `onRequest`, whose result (or error) is the response; notifications (session/update) are emitted.
 
 export interface AcpSpawn {
+  /** Gateway credentials can appear in diagnostics. Discard stderr and redact complete protocol frames. */
+  redact?: string;
   command: string;
   args: readonly string[];
   cwd: string;
@@ -47,6 +49,7 @@ export class AcpConnection extends EventEmitter<AcpEvents> {
   private readonly pending = new Map<number, Pending>();
   private readonly log: WriteStream | null;
   private readonly label: string;
+  private readonly redact?: string;
   private nextId = 1;
   private buffer = "";
   private exitCode: number | null | undefined = undefined;
@@ -59,10 +62,11 @@ export class AcpConnection extends EventEmitter<AcpEvents> {
     private readonly onRequest: (method: string, params: unknown) => Promise<unknown>,
   ) {
     super();
+    this.redact = spec.redact;
     this.label = spec.name ?? "DSH";
     this.child = spawn(spec.command, [...spec.args], { cwd: spec.cwd, env: spec.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     lowerAgentPriority(this.child.pid);
-    if (spec.logFile) {
+    if (spec.logFile && !spec.redact) {
       mkdirSync(dirname(spec.logFile), { recursive: true });
       this.log = createWriteStream(spec.logFile, { flags: "a" });
       this.log.on("error", () => undefined);
@@ -70,6 +74,7 @@ export class AcpConnection extends EventEmitter<AcpEvents> {
       this.log = null;
     }
     this.child.stderr.on("data", (chunk: Buffer) => {
+      if (spec.redact) return;
       this.log?.write(chunk);
       this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-2000);
     });
@@ -157,7 +162,7 @@ export class AcpConnection extends EventEmitter<AcpEvents> {
       if (!line) continue;
       let msg: { id?: number | string; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string; data?: unknown } };
       try {
-        msg = JSON.parse(line);
+        msg = JSON.parse(this.redact ? line.replaceAll(this.redact, "***") : line);
       } catch {
         this.log?.write(`not JSON on stdout: ${line.slice(0, 200)}\n`);
         continue;

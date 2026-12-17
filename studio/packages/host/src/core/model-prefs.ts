@@ -1,4 +1,4 @@
-import type { ModelOption, ModelPrefs, ModelProfile, ProfileChoices, SessionOptions } from "@amo-studio/protocol";
+import type { FilePurposeModel, ModelOption, ModelPrefs, ModelProfile, ProfileChoices, SessionOptions } from "@amo-studio/protocol";
 import type { Store } from "../store/store.js";
 import { HostError } from "./shared.js";
 
@@ -6,6 +6,33 @@ import { HostError } from "./shared.js";
 // reasoning effort, permissions and Codex Fast a new session gets when none is chosen. Kept in the Host's kv table.
 
 const KEY = "settings:model-prefs";
+const FILE_PURPOSE_MODEL_KEY = "settings:file-purpose-model";
+
+function filePurposeModelOf(input: unknown): FilePurposeModel | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const { profileId, model } = input as Record<string, unknown>;
+  if (typeof profileId !== "string" || !profileId || profileId.length > 200) return null;
+  if (model !== null && (typeof model !== "string" || !model.trim() || model.length > 220 || /[\u0000-\u001f]/.test(model))) return null;
+  return { profileId, model: model === null ? null : model.trim() };
+}
+
+export function readFilePurposeModel(store: Store): FilePurposeModel | null {
+  try {
+    return filePurposeModelOf(JSON.parse(store.getKv(FILE_PURPOSE_MODEL_KEY)?.value ?? "null"));
+  } catch {
+    return null;
+  }
+}
+
+export function writeFilePurposeModel(store: Store, profileIds: readonly string[], input: unknown): void {
+  if (input === null) {
+    store.deleteKv(FILE_PURPOSE_MODEL_KEY);
+    return;
+  }
+  const model = filePurposeModelOf(input);
+  if (!model || !profileIds.includes(model.profileId)) throw new HostError("bad_request", "请选择有效的文件简介模型渠道和型号");
+  store.setKv(FILE_PURPOSE_MODEL_KEY, JSON.stringify(model));
+}
 
 export function readModelPrefs(store: Store): Record<string, ModelPrefs> {
   try {
@@ -18,7 +45,7 @@ export function readModelPrefs(store: Store): Record<string, ModelPrefs> {
 
 const text = (v: unknown, name: string) => {
   if (v === undefined || v === null || v === "") return undefined;
-  if (typeof v !== "string" || v.length > 200) throw new HostError("bad_request", `${name} must be a short string`);
+  if (typeof v !== "string" || v.length > (name === "model" ? 220 : 200)) throw new HostError("bad_request", `${name} must be a short string`);
   return v;
 };
 

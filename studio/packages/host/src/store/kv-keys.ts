@@ -73,6 +73,7 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "settings:topic-groups", scope: "global", owner: "core/shared.ts", what: "左栏的专题分组" },
   { key: "settings:common-workspace", scope: "global", owner: "core/shared.ts", what: "结构 v2 以前的公共空间（只在迁移时读）" },
   { key: "settings:model-prefs", scope: "global", owner: "core/model-prefs.ts", what: "各模型上次选的选项" },
+  { key: "settings:file-purpose-model", scope: "global", owner: "core/model-prefs.ts", what: "文件简介单独使用的模型渠道和型号" },
   { key: "settings:auto-compact-tokens", scope: "global", owner: "runtime/compact.ts", what: "自动压缩点" },
   { key: "settings:auto-compact-profiles", scope: "global", owner: "runtime/compact.ts", what: "按模型的自动压缩点" },
   { key: "settings:claude-accounts", scope: "global", owner: "runtime/claude/accounts.ts", what: "Claude 账号" },

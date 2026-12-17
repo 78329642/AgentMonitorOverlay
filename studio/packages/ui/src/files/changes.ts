@@ -68,16 +68,67 @@ export function groupRecordedChanges(edits: readonly FileDiff[]): Array<ChangedF
   return [...files.values()];
 }
 
-/** The files the turn's finished edit calls changed, in the order they were first touched. */
-export function turnChanges(items: readonly SessionItem[]): ChangedFile[] {
-  return recordedChanges(items).map(({ patches, ...file }) => {
-    let diff = patches[0]!.diff;
-    for (const patch of patches.slice(1)) {
-      if (patch.diff) diff = diff ? `${diff.replace(/\n$/, "")}\n${patch.diff}` : patch.diff;
-    }
-    return diff === undefined ? file : { ...file, diff };
-  });
+export interface TurnFile extends ChangedFile {
+  byCommand?: boolean;
+  record: { itemId: string; path: string };
 }
+
+const isAbsoluteKey = (key: string) => /^[a-z]:\//.test(key) || key.startsWith("/");
+
+type Entry = TurnFile & { first: FileDiff["change"] };
+
+/**
+ * The entry of a path: the same key, or one an absolute path names relative to the project (edit calls of some runtimes
+ * give absolute paths, commands' files are relative). The project folder is not known here, so an absolute path is the
+ * relative one's when it ends with it.
+ */
+function entryOf(files: Map<string, Entry>, key: string): Entry | undefined {
+  const same = files.get(key);
+  if (same) return same;
+  const abs = isAbsoluteKey(key);
+  for (const [k, e] of files) if (abs ? !isAbsoluteKey(k) && key.endsWith(`/${k}`) : isAbsoluteKey(k) && k.endsWith(`/${key}`)) return e;
+  return undefined;
+}
+
+
+/** The files the turn's finished edit calls and commands changed, in the order they were first touched. */
+export function turnChanges(items: readonly SessionItem[]): TurnFile[] {
+  const files = new Map<string, Entry>();
+  for (const item of items) {
+    if (item.type !== "tool") continue;
+    for (const original of recordedFileEdits(item)) {
+      const f = { ...original };
+      if (!f.added && f.diff && isRawAddition(f.change, patchLines(f.diff))) f.added = patchLines(f.diff).length;
+      const cur = entryOf(files, keyOf(f.path));
+      if (!cur) {
+        files.set(keyOf(f.path), { ...f, edits: 1, first: f.change, record: { itemId: item.id, path: f.path } });
+        continue;
+      }
+      cur.added += f.added;
+      cur.removed += f.removed;
+      cur.edits++;
+      cur.record = { itemId: item.id, path: f.path };
+      if (f.diff) cur.diff = cur.diff ? `${cur.diff.replace(/\n$/, "")}\n${f.diff}` : f.diff;
+      cur.change = f.change === "delete" ? "delete" : cur.first === "add" ? "add" : "update";
+    }
+    // A command that failed or was stopped may still have changed files.
+    for (const t of item.touched ?? []) {
+      const cur = entryOf(files, keyOf(t.path));
+      // Deleted without git ever having it: only news for a file listed already (a script written, then `rm`ed).
+      if (!cur && t.gone) continue;
+      if (!cur) {
+        files.set(keyOf(t.path), { path: t.path, change: t.change, added: 0, removed: 0, edits: 0, byCommand: true, first: t.change, record: { itemId: item.id, path: t.path } });
+        continue;
+      }
+      cur.byCommand = true;
+      cur.change = t.change === "delete" ? "delete" : cur.first === "add" ? "add" : "update";
+    }
+  }
+  return [...files.values()].filter((f) => f.edits > 0 || !(f.first === "add" && f.change === "delete")).map(({ first: _first, ...f }) => f);
+}
+
+/** Files commands changed beyond those they list (ToolFields.touchedMore). */
+export const turnMoreTouched = (items: readonly SessionItem[]) => items.reduce((n, item) => n + (item.type === "tool" ? (item.touchedMore ?? 0) : 0), 0);
 
 export type DiffRowKind = "add" | "del" | "ctx" | "hunk";
 

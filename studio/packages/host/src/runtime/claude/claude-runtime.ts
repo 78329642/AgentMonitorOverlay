@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { FILE_PURPOSE_INSTRUCTIONS, type FilePurposeModel } from "@amo-studio/protocol";
 import { randomUUID } from "node:crypto";
 import { HostError } from "../../core/shared.js";
 import { readFileSync } from "node:fs";
@@ -38,7 +40,7 @@ import { handoffKey, hasTranscript, importTranscript, readTranscript } from "./t
 import { configuredClaudeDir, withConfigDir } from "./config-dir.js";
 import { ClaudeTurns } from "./turns.js";
 import { ClaudeUsageTracker } from "./usage-tracker.js";
-import { ClaudeAccounts } from "./accounts.js";
+import { ClaudeAccounts, linkDirs } from "./accounts.js";
 import { ClaudeWake } from "./wake-control.js";
 import { adoptedKey, isCompactSummary, listOutsideSessions, previewOutsideSession, sameFolder } from "./outside.js";
 import { leadReadOnlyHooks, leadToolAllowed, LEAD_READ_ONLY_REASON } from "./lead-policy.js";
@@ -76,6 +78,7 @@ export interface ClaudeRuntimeOptions {
   credentials: CredentialReader;
   /** Studio's own CLAUDE_CONFIG_DIR; transcripts live under <claudeHome>/projects. */
   claudeHome: string;
+  tokenSharedDirs?: readonly string[];
   /** The person's Claude Code config dir, used by sessions started with the local login (default: theirs, ~/.claude). */
   localClaudeHome?: string;
   /** Claude 多账号 (2026-11-03): the subscription's accounts; default: the person's own dir only. */
@@ -685,6 +688,32 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     return session;
   }
 
+  async explainFile({ profileId, model }: FilePurposeModel, input: string, instructions = FILE_PURPOSE_INSTRUCTIONS): Promise<string> {
+    const profile = this.profile(profileId);
+    const env = claudeEnv(profile, this.options.providers, this.options.credentials, this.newHome(profile), this.options.baseEnv);
+    const abortController = new AbortController();
+    const timer = setTimeout(() => abortController.abort(), 45_000);
+    try {
+      const messages = query({ prompt: input, options: {
+        cwd: tmpdir(), env, abortController,
+        systemPrompt: instructions, tools: [], settingSources: [], strictMcpConfig: true, persistSession: false,
+        maxTurns: 1,
+        ...(model ? { model } : {}),
+        pathToClaudeCodeExecutable: requireClaudeCode(),
+        spawnClaudeCodeProcess: spawnClaudeProcess(() => undefined),
+      } });
+      for await (const message of messages) {
+        if (message.type === "result" && message.subtype === "success" && !message.is_error) return message.result;
+      }
+      throw new Error("模型没有完成文件说明");
+    } catch (err) {
+      if (abortController.signal.aborted) throw new Error("生成文件说明超时，请重试");
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** Models: the provider's own list (GLM / custom Anthropic relays, or remote models pulled from baseUrl), or Claude Code's list for the account. */
   async choices(profileId: Id, refresh = false): Promise<ProfileChoices> {
     const profile = this.profile(profileId);
@@ -912,6 +941,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     const cached = this.draftCommandCache.get(key);
     if (!botSkills && cached && Date.now() - cached.at < 60_000) return cached.list;
     try {
+      this.shareLocalDirs(home);
       const env = claudeEnv(profile, this.options.providers, this.options.credentials, home, this.options.baseEnv);
       const list = await askCommandList(env, cwd, botSkills);
       if (!botSkills) this.draftCommandCache.set(key, { at: Date.now(), list });
@@ -976,6 +1006,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
       return nextRef;
     })();
     const home = this.homeOf(session.id);
+    this.shareLocalDirs(home);
     const resume = hasTranscript(original, home);
     const restart = !resume && this.checkMissingHistory(session, confirmedRef);
     const ref = restart ? randomUUID() : original;
@@ -1387,6 +1418,16 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
   /** Whether the profile is the Claude subscription (the only one the local login applies to). */
   private isSubscription(profile: ModelProfile): boolean {
     return !!profile.provider && this.options.providers[profile.provider]?.auth === "oauth";
+  }
+
+  private shareLocalDirs(home: ClaudeHome): void {
+    const names = this.options.tokenSharedDirs;
+    if (home.login !== "token" || !names?.length) return;
+    try {
+      linkDirs(this.local.dir, home.dir, names);
+    } catch (err) {
+      this.emit("log", `could not link ${names.join(", ")} of ${this.local.dir} into ${home.dir}: ${firstLine(err)}`);
+    }
   }
 
   /** Where a session started now runs: the subscription on the current account, every other profile Studio's own dir. */

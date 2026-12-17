@@ -33,12 +33,13 @@ function testModelOptions(): Partial<StartHostOptions> {
   const url = process.env.AMO_STUDIO_TEST_PROVIDER_URL;
   if (!url) return {};
   const claudeUrl = process.env.AMO_STUDIO_TEST_CLAUDE_URL;
+  const geminiAgent = process.env.AMO_STUDIO_TEST_GEMINI_AGENT;
   const dshAgent = process.env.AMO_STUDIO_TEST_DSH_AGENT;
   const piAgent = process.env.AMO_STUDIO_TEST_PI_AGENT;
   const agyAgent = process.env.AMO_STUDIO_TEST_AGY_AGENT;
   const testGpt = process.env.AMO_STUDIO_TEST_GPT_PROFILE === "1";
   // Under Electron the Host's own executable is Electron: the agent runs on the system's Node, as DSH would.
-  const node = dshAgent || piAgent || agyAgent ? resolveNode() : null;
+  const node = geminiAgent || dshAgent || piAgent || agyAgent ? resolveNode() : null;
   return {
     profiles: [
       { id: testGpt ? "codex-default" : "codex-mock", label: testGpt ? "GPT" : "Mock 模型", runtime: "codex", provider: "amo-mock", model: "mock-model", credentialId: "mock" },
@@ -54,6 +55,7 @@ function testModelOptions(): Partial<StartHostOptions> {
       ...(piAgent ? [{ id: "pi", label: "Pi", runtime: "pi" as const, provider: null, model: null }] : []),
       ...(agyAgent ? [{ id: "antigravity", label: "Antigravity", runtime: "antigravity" as const, provider: null, model: null }] : []),
     ],
+    ...(geminiAgent && node ? { geminiAgent: { command: node, args: [geminiAgent] } } : {}),
     ...(dshAgent && node ? { dshAgent: { command: node, args: [dshAgent] } } : {}),
     ...(process.env.AMO_STUDIO_TEST_DEEPSEEK_API === "1" && claudeUrl ? { deepseekClient: (key: string) => deepSeekClient(key, claudeUrl) } : {}),
     ...(piAgent && node ? { pi: { command: { command: node, args: [piAgent] } } } : {}),

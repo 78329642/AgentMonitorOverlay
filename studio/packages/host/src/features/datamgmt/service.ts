@@ -161,14 +161,23 @@ export class DataFeature extends Feature<"attachments" | "projects"> {
 
   private commit(k: DataKind, id: Id, set: PurgeSet, counts = this.store.countItems(set.sessionIds, set.taskIds)) {
     const { attachmentIds } = counts;
-    this.store.transaction(() => {
-      this.store.purge(set);
+    const canvases = this.store.transaction(() => {
+      const changed = this.store.purge(set);
       // Recovery after an exit between commit and the last page of the reference scan.
       if (attachmentIds.length) this.store.setKv(PENDING_KEY, JSON.stringify([...new Set([...this.pending(), ...attachmentIds])]));
+      return changed;
     });
     // A second deletion may remove a reference already seen on an earlier page. Leave its work pending.
     for (const id of attachmentIds) this.addedDuringScan?.add(id);
-    for (const ws of set.workspaceIds) this.f.projects.dropHints(ws);
+    for (const ws of set.workspaceIds) {
+      this.f.projects.dropHints(ws);
+      try {
+        this.store.filePurposes.remove(ws);
+      } catch (err) {
+        this.log("删除文件简介缓存失败 " + String(err));
+      }
+    }
+    for (const canvas of canvases) this.publish({ type: "canvas.updated", canvas });
     this.publish({ type: "data.purged", workspaceIds: set.workspaceIds, topicIds: set.topicIds, taskIds: set.taskIds, sessionIds: set.sessionIds });
     return { summary: this.summary(k, id, set, counts), attachmentIds };
   }

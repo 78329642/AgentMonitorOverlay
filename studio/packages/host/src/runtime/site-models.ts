@@ -14,12 +14,13 @@ export async function listSiteModels(baseUrl: string, key: string, timeoutMs = 1
 }
 
 /** Read all pages before replacing the Codex channel's model lists. */
-export async function listChannelCatalogue(baseUrl: string, key: string): Promise<string[]> {
+export async function listChannelCatalogue(baseUrl: string, key: string, auth: "bearer" | "x-api-key" | "gemini" = "bearer"): Promise<string[]> {
   const base = new URL(baseUrl);
   if (!["http:", "https:"].includes(base.protocol) || base.username || base.password) throw new Error("渠道网址必须是 HTTP 或 HTTPS 地址，且不能包含用户名或密码");
   const path = trimSlash(base.pathname);
-  const paths = /\/models$/.test(path) ? [path] : /\/v\d+$/.test(path) ? [`${path}/models`] : [`${path}/v1/models`, `${path}/models`];
-  const headers = { authorization: `Bearer ${key}` };
+  const gemini = auth === "gemini";
+  const paths = gemini ? [`${path.replace(/\/v1(?:beta)?$/i, "")}/v1beta/models`] : /\/models$/.test(path) ? [path] : /\/v\d+$/.test(path) ? [`${path}/models`] : [`${path}/v1/models`, `${path}/models`];
+  const headers: Record<string, string> = gemini ? { "x-goog-api-key": key } : auth === "x-api-key" ? { "anthropic-version": "2023-06-01", "x-api-key": key } : { authorization: `Bearer ${key}` };
   const signal = AbortSignal.timeout(15_000);
   let problem = "渠道没有返回模型列表";
   for (const pathname of paths) {
@@ -38,7 +39,7 @@ export async function listChannelCatalogue(baseUrl: string, key: string): Promis
         break;
       }
       const page = await response.json().catch(() => null) as {
-        data?: unknown; models?: unknown; has_more?: boolean; last_id?: unknown;
+        data?: unknown; models?: unknown; has_more?: boolean; last_id?: unknown; nextPageToken?: unknown;
       } | null;
       if (signal.aborted) throw new Error("拉取型号超时，请重试");
       const entries = page?.data ?? page?.models;
@@ -49,21 +50,23 @@ export async function listChannelCatalogue(baseUrl: string, key: string): Promis
       }
       let lastId: string | undefined;
       for (const entry of entries) {
-        const id = typeof entry === "string" ? entry : entry?.id ?? entry?.name;
+        if (gemini && Array.isArray(entry?.supportedGenerationMethods) && !entry.supportedGenerationMethods.includes("generateContent")) continue;
+        const raw = typeof entry === "string" ? entry : entry?.id ?? entry?.name;
+        const id = gemini && typeof raw === "string" ? raw.replace(/^models\//, "") : raw;
         if (typeof id !== "string" || !/^[\w.:+@\-[\]/]{1,200}$/.test(id) || id === key || (key.length >= 16 && id.includes(key))) continue;
         lastId = id;
         models.add(id);
       }
-      if (page?.has_more !== true) {
+      if (gemini ? !page?.nextPageToken : page?.has_more !== true) {
         if (models.size) return [...models];
         problem = "渠道返回了空的模型列表";
         if (cursors.size) throw new Error(problem);
         break;
       }
-      const cursor = page.last_id ?? lastId;
+      const cursor = gemini ? page?.nextPageToken : page?.last_id ?? lastId;
       if (typeof cursor !== "string" || !cursor || cursors.has(cursor) || cursors.size >= 100) throw new Error("渠道的模型列表分页无效");
       cursors.add(cursor);
-      endpoint.searchParams.set("after_id", cursor);
+      endpoint.searchParams.set(gemini ? "pageToken" : "after_id", cursor);
     }
   }
   throw new Error(problem);

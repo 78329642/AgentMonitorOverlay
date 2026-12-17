@@ -30,6 +30,8 @@ export interface PreviewTarget {
   diff?: FileDiff;
   /** An item in the finished turn whose recorded changes Review should show. */
   turnItemId?: string;
+  /** The edit record of `diff` in a local session, for 这次改动做了什么 (2026-11-30). */
+  change?: { sessionId: string; itemId: string; path: string };
   /** Where a relative name starts (a tool call's working directory), for a remote task's file (远程 step 3). */
   cwd?: string;
 }

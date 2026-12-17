@@ -28,6 +28,7 @@ export function AutoCompactSection({ link, settings, profile }: { link: HostLink
       </section>
     );
 
+  if (profile.runtime === "gemini") return null;
   if (profile.runtime === "antigravity")
     return (
       <section className="settings-section" aria-label="自动压缩点">

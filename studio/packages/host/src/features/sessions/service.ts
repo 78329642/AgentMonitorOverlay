@@ -194,9 +194,9 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     return this.store.listLastItems(sessionId, count, beforeSeq);
   }
 
-  editItems(sessionId: Id, firstOnly: boolean): SessionItem[] {
+  editItems(sessionId: Id, firstOnly: boolean, commands = false): SessionItem[] {
     this.requireSession(sessionId);
-    return this.store.listEditItems(sessionId, firstOnly);
+    return this.store.listEditItems(sessionId, firstOnly, commands);
   }
 
   itemsJson(sessionId: Id, afterSeq: number): Buffer {
@@ -1308,6 +1308,7 @@ const PERMISSIONS: Record<PeerRuntime, Record<PermissionLevel, string>> = {
   claude: { "read-only": "plan", write: "auto", full: "bypassPermissions" },
   dsh: { "read-only": "read-only", write: "workspace-write", full: "full-access" },
   pi: { "read-only": "read-only", write: "workspace-write", full: "full-access" },
+  gemini: { "read-only": "read-only", write: "default", full: "default" },
   antigravity: { "read-only": "read-only", write: "ask", full: "full-access" },
   deepseek: { "read-only": "read-only", write: "workspace-write", full: "full-access" },
 };
@@ -1317,6 +1318,7 @@ const PERMISSION_ORDER: Record<PeerRuntime, string[]> = {
   claude: ["plan", "default", "acceptEdits", "auto", "bypassPermissions"],
   dsh: ["read-only", "workspace-write", "full-access"],
   pi: ["full-access"],
+  gemini: ["read-only", "default"],
   antigravity: ["sandbox", "ask", "full-access"],
   deepseek: ["read-only", "full-access"],
 };
@@ -1327,6 +1329,7 @@ function isPeerRuntime(runtime: string): runtime is PeerRuntime {
 
 /** The level a permission amounts to across CLIs: 0 read-only, 1 write (anything between), 2 full. */
 function permissionLevel(runtime: PeerRuntime, permission: string): number {
+  if (runtime === "gemini") return permission === "read-only" ? 0 : 1;
   return permission === PERMISSIONS[runtime]["read-only"] ? 0 : permission === PERMISSIONS[runtime].full ? 2 : 1;
 }
 

@@ -17,7 +17,8 @@ import { DeepSeekRuntime, type DeepSeekOptions } from "./runtime/deepseek/deepse
 import type { FolderAccess } from "./runtime/dsh/folder-access.js";
 import { dshUnavailable } from "./runtime/dsh/install.js";
 import { PiRuntime, piUnavailable, type PiOptions } from "./runtime/pi/pi-runtime.js";
-import { AntigravityRuntime, agyUnavailable, type AntigravityOptions } from "./runtime/antigravity/antigravity-runtime.js";
+import { findGemini, GEMINI_MISSING, GeminiAgent } from "./runtime/gemini.js";
+import { AcpChatRuntime, AntigravityRuntime, agyUnavailable, type AntigravityOptions } from "./runtime/antigravity/antigravity-runtime.js";
 import { localClaudeHome as localClaudeHomeOf } from "./runtime/claude/claude-login.js";
 import { RuntimeRouter } from "./runtime/runtime.js";
 import { personClaudeConfig } from "./features/mcp/local.js";
@@ -88,6 +89,7 @@ export interface StartHostOptions {
   /** Where added Claude accounts' dirs go (default ~/.claude-accounts; tests their own folder). */
   claudeAccountsDir?: string;
   /** Tests: the ACP agent DSH sessions run (a fake one) instead of the DSH clone set in 设置 → 模型. */
+  geminiAgent?: { command: string; args: readonly string[] };
   dshAgent?: { command: string; args: readonly string[] };
   /** Tests: HTTP model transport; production uses the official DeepSeek endpoint. */
   deepseekClient?: DeepSeekOptions["client"];
@@ -212,6 +214,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
   let claude: ClaudeRuntime | undefined;
   let dsh: DshRuntime | undefined;
   let pi: PiRuntime | undefined;
+  let gemini: AcpChatRuntime | undefined;
   let antigravity: AntigravityRuntime | undefined;
   let deepseek: DeepSeekRuntime | undefined;
   try {
@@ -247,7 +250,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
       // DSH sessions need a built clone (设置 → 模型), Claude sessions a Claude Code (the portable build ships none); until
       // then the profile stays out of the pickers.
       unavailable: (p) =>
-        p.runtime === "deepseek" ? (credentials.read(p.credentialId ?? "deepseek-v4") ? undefined : "请先保存 DeepSeek API Key") : p.runtime === "dsh" && !options.dshAgent ? (dshUnavailable(liveKv) ?? undefined) : p.runtime === "claude" && !findClaudeCode() ? CLAUDE_CODE_MISSING : p.runtime === "pi" && !options.pi?.command ? (piUnavailable() ?? undefined) : p.runtime === "antigravity" && !options.antigravity?.agent ? (agyUnavailable() ?? undefined) : undefined,
+        p.runtime === "deepseek" ? (credentials.read(p.credentialId ?? "deepseek-v4") ? undefined : "请先保存 DeepSeek API Key") : p.runtime === "dsh" && !options.dshAgent ? (dshUnavailable(liveKv) ?? undefined) : p.runtime === "claude" && !findClaudeCode() ? CLAUDE_CODE_MISSING : p.runtime === "pi" && !options.pi?.command ? (piUnavailable() ?? undefined) : p.runtime === "gemini" && !options.geminiAgent && !findGemini() ? GEMINI_MISSING : p.runtime === "antigravity" && !options.antigravity?.agent ? (agyUnavailable() ?? undefined) : undefined,
     });
     const profiles = channels.profiles;
     const serverConfig: CodexServerManagerOptions = {
@@ -314,6 +317,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
       providers: channels.claudeProviders,
       credentials,
       claudeHome: paths.claudeHome,
+      tokenSharedDirs: ["skills"],
       ...(options.claudeBaseEnv ? { baseEnv: options.claudeBaseEnv } : {}),
       // Only an explicit dir is passed down: otherwise the CLI is left to find ~/.claude (and ~/.claude.json) itself.
       ...(options.localClaudeHome ? { localClaudeHome: options.localClaudeHome } : {}),
@@ -347,6 +351,12 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
       mcpServers: { launch: (target, native): McpLaunch => service.mcp.launch(target, native) },
       ...options.pi,
     });
+    const geminiDir = join(options.dataDir, "gemini");
+    gemini = new AcpChatRuntime({
+      store, profiles, dir: geminiDir, mcp: () => mcp, identities,
+      mcpServers: { launch: (target, native): McpLaunch => service.mcp.launch(target, native) },
+      ...(options.stopGraceMs !== undefined ? { stopGraceMs: options.stopGraceMs } : {}),
+    }, new GeminiAgent(geminiDir, channels.geminiProviders, credentials, options.geminiAgent));
     antigravity = new AntigravityRuntime({
       store,
       profiles,
@@ -359,7 +369,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
       ...options.antigravity,
     });
     deepseek = new DeepSeekRuntime(store, profiles, { credentials, ...(options.deepseekClient ? { client: options.deepseekClient } : {}), tools: (id): ReturnType<typeof amoToolsFor> => amoToolsFor(service, { sessionId: id }), instructions: (id): string => `${amoInstructions(service)}\n\n${roleCard(service, id)}`, skills: { ...(options.codexEnv?.CODEX_HOME ? { codexHome: options.codexEnv.CODEX_HOME } : {}), claudeHome: localClaudeHome } });
-    const runtime = new RuntimeRouter(store, profiles, { codex, claude, dsh, deepseek, pi, antigravity });
+    const runtime = new RuntimeRouter(store, profiles, { codex, claude, dsh, deepseek, pi, antigravity, gemini });
     const liveStore = store;
     const service = new HostService(store, runtime, profiles, {
       deferWorkflows: true,
@@ -485,6 +495,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     const finalClaude = claude;
     const finalDsh = dsh;
     const finalPi = pi;
+    const finalGemini = gemini;
     const finalAntigravity = antigravity;
     const finalDeepSeek = deepseek;
     // 2026-10-27: DSH turns that ended without their tokens and speed get them from DSH's logs, once the Host settled.
@@ -528,6 +539,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
         await finalClaude.closeAll();
         await finalDsh.closeAll();
         await finalPi.closeAll();
+        await finalGemini.closeAll();
         await finalAntigravity.closeAll();
         await finalDeepSeek.closeAll();
         const s = finalManager ?? options.servers;
@@ -547,6 +559,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     await http?.close();
     await dsh?.closeAll();
     await pi?.closeAll();
+    await gemini?.closeAll();
     await antigravity?.closeAll();
     await deepseek?.closeAll();
     if (manager instanceof SessionRelay) manager.disconnect();

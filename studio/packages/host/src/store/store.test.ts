@@ -30,6 +30,7 @@ function makeStore(path = ":memory:"): Store {
 }
 
 function removeBotReplyAttentionSchema(store: Store): void {
+  store.db.exec("DROP TABLE file_purposes; DROP TABLE tm_preferences;");
   store.db.exec("ALTER TABLE sessions DROP COLUMN previous_attention_at; ALTER TABLE sessions DROP COLUMN reply_reported;");
 }
 

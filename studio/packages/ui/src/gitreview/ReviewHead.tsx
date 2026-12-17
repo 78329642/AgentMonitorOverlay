@@ -1,6 +1,6 @@
 import { IndependentToolUpdate } from "../settings/ToolUpdate.js";
 import { createPortal as renderUpdateDialog } from "react-dom";
-import { GIT_RANGES, type GitChangedFile, type GitCommitChanges, type GitRange, type GitStatus } from "@amo-studio/protocol";
+import { GIT_RANGES, supportsFilePurpose, type GitChangedFile, type GitCommitChanges, type GitRange, type GitStatus } from "@amo-studio/protocol";
 import type { HostLink } from "../host/client.js";
 import { formatWhen } from "../attach/refs.js";
 import { MarkButton } from "../marks/MarkButton.js";
@@ -14,6 +14,8 @@ import { inAmo } from "../lib/where.js";
 import { TitleMark, WindowControls } from "../shell/WindowControls.js";
 import { countLabel, STATUS_NAME, type DiffMode } from "./logic.js";
 import { DIFF_LAYOUTS, type DiffLayout } from "./layouts.js";
+import { call } from "../host/client.js";
+import { changeNote, EXPLAIN_WIDTH, ExplainFloat } from "../files/ChangePurposeDialog.js";
 
 // The Review window's bars (stage 16 split out of ReviewApp.tsx): the head (what is compared, and how it shows) and
 // the head of the file in front.
@@ -200,11 +202,36 @@ export function ReviewHead({
   );
 }
 
+/** The diff in front, for 改动说明: a range with the listing's base, or a commit's file; and the session that opened Review. */
+export interface ExplainContext {
+  workspaceId: string;
+  worktreeSessionId?: string | undefined;
+  range: GitRange;
+  base: string | null;
+  commit: string | null;
+  sessionId: string | null;
+}
+
+/**
+ * Where a box opens: at the window's right, below the file's head, so the diff stays in sight; below a box already
+ * open there (2026-11-30: the second covered the first). One still loading is given room for a short answer.
+ */
+const explainPlace = () => {
+  const head = document.querySelector(".gr-file-head")?.getBoundingClientRect();
+  let top = (head?.bottom ?? 80) + 8;
+  for (const box of document.querySelectorAll(".float-note.change-purpose")) {
+    const r = box.getBoundingClientRect();
+    top = Math.max(top, Math.max(r.bottom, r.top + 170) + 8);
+  }
+  return { left: Math.max(16, window.innerWidth - EXPLAIN_WIDTH - 24), top: Math.max(16, Math.min(top, window.innerHeight - 220)) };
+};
+
 /** The file in front: its path and state, and where else to open it. */
 export function FileHead({
   link,
   fileRef,
   file,
+  explain,
   vscode,
   openLine,
   lineChosen,
@@ -213,6 +240,7 @@ export function FileHead({
   link: HostLink;
   fileRef: FileRef;
   file: GitChangedFile;
+  explain: ExplainContext;
   /** VS Code is on this machine. */
   vscode: boolean;
   /** The line VS Code and the viewer open at. */
@@ -223,12 +251,32 @@ export function FileHead({
 }) {
   // 远程 Reviewer (2026-11-02): a remote task's file opens in the remote viewer (fetched from its computer).
   const remote = useRemoteReview();
+  // 文件简介 and 改动说明 (2026-11-30, the person: what the conversation's ? gives, in Review too). Only in Studio and
+  // for this computer's files: the Reviewer program alone has no model channels, a remote task's files are elsewhere.
+  const { workspaceId, worktreeSessionId } = explain;
+  const explainable = inAmo() && !remote && !file.binary && supportsFilePurpose(file.path);
+  const fileKey = [explain.commit ?? explain.range, file.oldPath ?? "", file.path].join("\n");
+  // Open for this file and range only: another one in front closes them (they were about the one before).
+  const [opened, setOpened] = useState({ key: "", purpose: false, change: false });
+  const open = opened.key === fileKey ? opened : { key: fileKey, purpose: false, change: false };
+  const setOpen = (which: "purpose" | "change", on: boolean) => setOpened({ ...open, [which]: on });
+  const sessionId = explain.sessionId ?? undefined;
   return (
     <div className="gr-file-head" data-testid="review-file-head">
       <span className="gr-path">{file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}</span>
       <span className="gr-dim">{file.untracked ? "未跟踪的新文件" : STATUS_NAME[file.status]}</span>
       <span className="spacer" />
       <span className="gr-dim">{countLabel(file)}</span>
+      {explainable && file.status !== "deleted" && (
+        <button type="button" className="btn-ghost small" aria-expanded={open.purpose} title="这个文件属于哪个模块、负责什么（看文件现在的样子；和会话里的 ? 共用缓存）" onClick={() => setOpen("purpose", !open.purpose)} data-testid="review-file-purpose">
+          文件简介
+        </button>
+      )}
+      {explainable && explain.base && (
+        <button type="button" className="btn-ghost small" aria-expanded={open.change} title="这里显示的改动各处起什么作用（AI 总结，关闭 AMO 后不保留）" onClick={() => setOpen("change", !open.change)} data-testid="review-change-purpose">
+          改动说明
+        </button>
+      )}
       {/* The viewer first: the way to look at a file (2026-10-28). */}
       {file.status !== "deleted" && (
         <button
@@ -266,6 +314,35 @@ export function FileHead({
         </button>
       )}
       {!remote && file.status !== "deleted" && <MarkButton link={link} file={fileRef} line={lineChosen ? openLine : null} />}
+      {open.purpose && (
+        <ExplainFloat
+          title="文件简介"
+          path={file.path}
+          testId="review-purpose"
+          place={explainPlace}
+          loadingText="正在查找或生成文件简介…"
+          onClose={() => setOpen("purpose", false)}
+          load={async (refresh) => {
+            const got = await call(link, "POST /api/workspaces/:id/review/file-purpose", { id: workspaceId }, { path: file.path, worktreeSessionId, sessionId, ...(refresh ? { refresh: true } : {}) });
+            return { text: got.text, note: `${got.cached ? "本地缓存" : "AI 总结"} · ${got.partial ? "看了文件现在的开头和结尾" : "按文件现在的样子"}` };
+          }}
+        />
+      )}
+      {open.change && explain.base && (
+        <ExplainFloat
+          title="改动说明"
+          path={file.path}
+          testId="review-change"
+          place={explainPlace}
+          loadingText="正在生成改动说明…"
+          onClose={() => setOpen("change", false)}
+          load={async (refresh) => {
+            const at = explain.commit ? { commit: explain.commit } : { range: explain.range, ...(file.untracked !== undefined ? { untracked: file.untracked } : {}) };
+            const got = await call(link, "POST /api/workspaces/:id/review/change-purpose", { id: workspaceId }, { path: file.path, ...(file.oldPath ? { oldPath: file.oldPath } : {}), base: explain.base!, ...at, worktreeSessionId, sessionId, ...(refresh ? { refresh: true } : {}) });
+            return { text: got.text, note: changeNote(got) };
+          }}
+        />
+      )}
     </div>
   );
 }

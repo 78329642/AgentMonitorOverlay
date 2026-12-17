@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { inTurn, type AccountUsage, type ApprovalDecision, type Attachment, type Id, type McpApply, type ModelOption, type ModelProfile, type ProfileChoices, type QuestionReply, type Session, type SessionOptions, type SlashCommand, type SlashCommandList, type SlashCommandResult, type UserDelivery, type Workspace } from "@amo-studio/protocol";
+import type { GeminiAgent } from "../gemini.js";
+import { FILE_PURPOSE_INSTRUCTIONS, type FilePurposeModel, inTurn, type AccountUsage, type ApprovalDecision, type Attachment, type Id, type McpApply, type ModelOption, type ModelProfile, type ProfileChoices, type QuestionReply, type Session, type SessionOptions, type SlashCommand, type SlashCommandList, type SlashCommandResult, type UserDelivery, type Workspace } from "@amo-studio/protocol";
 import type { Store } from "../../store/store.js";
 import { MCP_SESSION_HEADER, type McpIdentities } from "../../mcp/identity.js";
 import { DeliveryToolsError, requiredDeliveryTools, sameHttpMcpLaunch, verifyHttpDeliveryTools, type HttpMcpLaunch } from "../delivery-tools.js";
@@ -122,6 +123,7 @@ interface Live {
   stopping: "user" | "send-now" | null;
   queue: Queued[];
   waiting: Map<string, WaitingApproval>;
+  route?: string;
   restartPending: boolean;
   idleTimer: NodeJS.Timeout | null;
 }
@@ -213,8 +215,8 @@ function pickPermissionOption(options: readonly PermissionOption[], decision: Ap
   return byId?.optionId ?? (allow ? "allow_once" : "reject_once");
 }
 
-/** Antigravity sessions running through `agy acp --process-per-session`. */
-export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi {
+/** One process per session. Gemini authenticates through its gateway and selects the model at launch. */
+export class AcpChatRuntime extends RuntimeBase implements SessionRuntimeApi {
   hasBackgroundWork(sessionId: Id): boolean {
     const live = this.live.get(sessionId);
     return this.starting.has(sessionId) || this.serials.has(sessionId) || !!(live?.inflight || live?.queue.length || live?.waiting.size);
@@ -231,22 +233,37 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
   private readonly nativeCommands = new WeakMap<AcpConnection, SlashCommand[]>();
   private closing = false;
 
-  constructor(private readonly options: AntigravityOptions) {
-    super(options.store, "antigravity", options.now, options.profiles);
+  constructor(private readonly options: AntigravityOptions, private readonly gemini?: GeminiAgent) {
+    super(options.store, gemini ? "gemini" : "antigravity", options.now, options.profiles);
     for (const s of this.store.listSessions()) {
-      if (s.runtime !== "antigravity" || !inTurn(s.status)) continue;
+      if (s.runtime !== this.runtimeName || !inTurn(s.status)) continue;
       this.settleLeftovers(s.id, { approvals: true });
       this.setStatus(s.id, "interrupted");
     }
   }
 
+  private get label(): string {
+    return this.gemini ? "Gemini CLI" : "Antigravity";
+  }
+
+  async explainFile(selection: FilePurposeModel, input: string, instructions = FILE_PURPOSE_INSTRUCTIONS): Promise<string> {
+    if (!this.gemini) throw unsupported("请选择支持生成文件说明的模型渠道。");
+    return this.gemini.explainFile(this.profile(selection.profileId), selection.model, input, instructions);
+  }
+
   private profile(profileId: Id): ModelProfile {
-    const p = this.options.profiles.find((x) => x.id === profileId && x.runtime === "antigravity");
-    if (!p) throw Object.assign(new Error(`未知的 Antigravity 渠道：${profileId}`), { code: "not_found" });
+    const p = this.options.profiles.find((x) => x.id === profileId && x.runtime === this.runtimeName);
+    if (!p) throw Object.assign(new Error(`未知的 ${this.label} 渠道：${profileId}`), { code: "not_found" });
     return p;
   }
 
   private checkAccess(taskId: Id | null, options: SessionOptions, purpose?: SendOptions["purpose"]): void {
+    if (this.gemini) {
+      if (taskId && this.store.getTask(taskId)?.lead) throw unsupported("Gemini CLI 暂不支持主控。");
+      if (options.permission && !["default", "read-only"].includes(options.permission)) throw unsupported("Gemini CLI 只支持按需询问和计划模式。");
+      if (purpose === "inquiry" && options.permission !== "read-only") throw unsupported("请先切换到 Gemini 计划模式再只读询问。");
+      return;
+    }
     if (taskId && this.store.getTask(taskId)?.lead) {
       if (options.permission !== "read-only") throw unsupported("Antigravity 主控必须通过只读会话启动。");
       return;
@@ -306,7 +323,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
     if (!this.options.mcpServers) return { list: [], key: "" };
     const env = this.buildEnv();
     const launch = this.options.mcpServers.launch(target, false);
-    const list = Object.entries(launch.explicit).map(([name, spec]) => acpServer(name, spec, env, cwd, "Antigravity"));
+    const list = Object.entries(launch.explicit).map(([name, spec]) => acpServer(name, spec, env, cwd, this.label));
     return { list, key: JSON.stringify(list) };
   }
 
@@ -315,6 +332,13 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
     const config = join(profile, ".gemini", "antigravity-cli");
     const cwd = join(this.options.dir, "lead-workspace");
     return { profile, config, cwd };
+  }
+
+  private spawnChat(profile: ModelProfile, cwd: string, permission: Live["permission"], model?: string, sessionId?: Id): AcpConnection {
+    if (!this.gemini) return this.spawn(cwd, permission, sessionId ?? `new-${Date.now()}`, sessionId);
+    const mode = permission === "read-only" ? "read-only" : "default";
+    const conn: AcpConnection = this.gemini.spawn(profile, cwd, this.buildEnv(), mode, model, (method, params) => this.onRequest(conn, sessionId, method, params));
+    return conn;
   }
 
   private spawn(cwd: string, permission: Live["permission"], label: string, sessionId?: Id): AcpConnection {
@@ -373,6 +397,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
   }
 
   private rememberChoices(payload: CachedChoices): void {
+    if (this.gemini) return;
     const models = parseAntigravityModels(payload.configOptions, payload.models);
     if (!models.length) return;
     this.cachedChoices = payload;
@@ -419,6 +444,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
   }
 
   async choices(profileId: Id, refresh = false): Promise<ProfileChoices> {
+    if (this.gemini) return this.gemini.choices(this.profile(profileId));
     this.profile(profileId);
     let payload: CachedChoices | null = refresh ? null : this.readCachedChoices();
     let probeErr: unknown = null;
@@ -447,6 +473,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
    * Returns null when `agy` is not installed on this machine; without `refresh` returns cached numbers without spawning `agy`.
    */
   async usage(profileId: Id, refresh = false): Promise<AccountUsage | null> {
+    if (this.gemini) return null;
     const profile = this.profile(profileId);
     const bin = this.findBinary();
     if (!bin) return null;
@@ -494,11 +521,11 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
 
   async startSession(input: Parameters<SessionRuntimeApi["startSession"]>[0]): Promise<Session> {
     const profile = this.profile(input.profileId);
-    if (input.resumeFrom) throw unsupported("Antigravity 暂不支持接续 Studio 外的会话。");
-    const options = newChatOptions(this.store, input.taskId, profile.id, "antigravity", {
+    if (input.resumeFrom) throw unsupported(`${this.label} 暂不支持接续 Studio 外的会话。`);
+    const options = newChatOptions(this.store, input.taskId, profile.id, this.runtimeName, {
       ...(profile.model && !input.options?.model ? { model: profile.model } : {}),
       ...input.options,
-      permission: input.options?.permission ?? ANTIGRAVITY_DEFAULT_PERMISSION,
+      permission: input.options?.permission ?? (this.gemini ? "default" : ANTIGRAVITY_DEFAULT_PERMISSION),
     });
     this.checkAccess(input.taskId, options, input.firstMessagePurpose);
     const bot = isBotTask(this.store, input.taskId);
@@ -510,18 +537,19 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
 
     input.beforeStart?.();
     const token = this.options.identities?.issue(bot);
-    const conn = this.spawn(cwd, permission, `new-${Date.now()}`);
+    const conn = this.spawnChat(profile, cwd, permission, options.model);
     const { list: mcpServers, amoMcp } = this.mcpServersFor(token, extra.list);
     let session: Session;
     let image = true;
     try {
       image = (await this.initialize(conn)).image;
+      await this.gemini?.authenticate(conn, profile);
       input.beforeDispatch?.();
       const created = await conn.request<{ sessionId: string; configOptions?: ConfigOption[]; models?: ModelsPayload }>("session/new", {
-        cwd: permission === "read-only" ? this.leadPaths().cwd : cwd,
+        cwd: !this.gemini && permission === "read-only" ? this.leadPaths().cwd : cwd,
         mcpServers,
       });
-      if (permission === "read-only") await this.enforceLeadMode(conn, created.sessionId);
+      if (!this.gemini && permission === "read-only") await this.enforceLeadMode(conn, created.sessionId);
       this.rememberChoices({
         ...(created.configOptions ? { configOptions: created.configOptions } : {}),
         ...(created.models ? { models: created.models } : {}),
@@ -543,7 +571,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
       conn.kill();
       throw this.explain(err);
     }
-    if (permission === "read-only") {
+    if (!this.gemini && permission === "read-only") {
       this.store.transaction(() => {
         this.store.setKv(leadRuntimeKey(session.id), session.runtimeRef!);
         this.store.setKv(leadAgentKey(session.id), session.runtimeRef!);
@@ -576,7 +604,8 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
       acpId: session.runtimeRef!,
       transcript,
       permission,
-      leadMcp: permission === "read-only" && hasMcpIdentity,
+      route: this.gemini?.route(this.profile(session.profileId), session.options.model),
+      leadMcp: !this.gemini && permission === "read-only" && hasMcpIdentity,
       images,
       applied,
       mcpKey,
@@ -607,7 +636,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
       live.waiting.clear();
       if (live.inflight) {
         live.inflight = false;
-        const msg = live.stopping ? undefined : `Antigravity 进程意外退出（${code ?? "被终止"}）`;
+        const msg = live.stopping ? undefined : `${this.label} 进程意外退出（${code ?? "被终止"}）`;
         live.transcript.closeTurn(live.stopping ? "cancelled" : "error", msg);
         this.settleLeftovers(session.id, { approvals: true });
         this.setStatus(session.id, live.stopping ? "idle" : "interrupted");
@@ -629,7 +658,8 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
   private async ensureLive(session: Session): Promise<Live> {
     const existing = this.live.get(session.id);
     if (existing && existing.conn.alive) {
-      if (existing.restartPending && !existing.inflight) {
+      const route = this.gemini?.route(this.profile(session.profileId), session.options.model);
+      if ((existing.restartPending || existing.route !== route) && !existing.inflight) {
         await this.release(session.id);
       } else {
         return existing;
@@ -643,16 +673,18 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
       const cwd = fresh.cwd ?? this.store.getWorkspace(fresh.workspaceId)?.path;
       if (!cwd) throw new Error(`找不到会话 ${fresh.id} 对应的工作区目录`);
       const permission = fresh.options.permission === "read-only" ? "read-only" : antigravityPermissionMode(fresh.options.permission);
-      const nativeCwd = permission === "read-only" ? this.leadPaths().cwd : cwd;
+      const nativeCwd = !this.gemini && permission === "read-only" ? this.leadPaths().cwd : cwd;
       const bot = isBotTask(this.store, fresh.taskId);
       const extra = permission === "read-only" || bot || taskExecutor(this.store, fresh.taskId) ? { list: [], key: "" } : this.extraMcp(fresh.id, cwd);
       const token = this.options.identities?.issue(bot);
-      const conn = this.spawn(cwd, permission, fresh.id, fresh.id);
+      const profile = this.profile(fresh.profileId);
+      const conn = this.spawnChat(profile, cwd, permission, fresh.options.model, fresh.id);
       try {
         const { image } = await this.initialize(conn);
+        await this.gemini?.authenticate(conn, profile);
         const { list: mcpServers, amoMcp } = this.mcpServersFor(token, extra.list);
         let acpId = fresh.runtimeRef;
-        const replaceLeadThread = !!acpId && permission === "read-only" && this.store.getKv(leadAgentKey(fresh.id))?.value !== acpId;
+        const replaceLeadThread = !this.gemini && !!acpId && permission === "read-only" && this.store.getKv(leadAgentKey(fresh.id))?.value !== acpId;
         const startFreshThread = !acpId || replaceLeadThread;
         let choices: CachedChoices;
         if (startFreshThread) {
@@ -660,6 +692,8 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
           const created = await conn.request<CachedChoices & { sessionId: string }>("session/new", { cwd: nativeCwd, mcpServers });
           acpId = created.sessionId;
           choices = created;
+        } else if (this.gemini) {
+          choices = await conn.request<CachedChoices>("session/load", { sessionId: acpId, cwd, mcpServers });
         } else {
           const params = { sessionId: acpId!, cwd: nativeCwd, mcpServers };
           try {
@@ -668,7 +702,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
             choices = await conn.request<CachedChoices>("session/load", params);
           }
         }
-        if (permission === "read-only") await this.enforceLeadMode(conn, acpId!);
+        if (!this.gemini && permission === "read-only") await this.enforceLeadMode(conn, acpId!);
         if (choices?.configOptions || choices?.models) {
           this.rememberChoices({
             ...(choices.configOptions ? { configOptions: choices.configOptions } : {}),
@@ -703,6 +737,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
   }
 
   private async applyOptions(sessionId: Id, live: Live): Promise<void> {
+    if (this.gemini) return;
     const s = this.requireSession(sessionId);
     const wantModel = s.options.model;
     const wantEffort = s.options.effort;
@@ -772,7 +807,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
     this.checkStopVersion(sessionId, stopVersion);
     const live = await this.ensureLive(session);
     this.checkStopVersion(sessionId, stopVersion);
-    if (blocks.length && !live.images) throw unsupported("当前 Antigravity 会话不支持图片输入。");
+    if (blocks.length && !live.images) throw unsupported(`当前 ${this.label} 会话不支持图片输入。`);
     options.beforeDispatch?.();
     if (live.inflight) {
       const itemId = makeItem("queue", live, "waiting");
@@ -811,7 +846,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
         const sessionToken = this.options.identities?.boundToken(sessionId);
         if (!sameHttpMcpLaunch(live.amoMcp, endpoint, sessionToken)) {
           if (this.live.get(sessionId) === live && !live.inflight) await this.release(sessionId);
-          throw new DeliveryToolsError(tools, [], endpoint && sessionToken ? "Antigravity 会话进程未加载最新 AMO MCP，请重试" : "AMO MCP 未绑定会话");
+          throw new DeliveryToolsError(tools, [], endpoint && sessionToken ? `${this.label} 会话进程未加载最新 AMO MCP，请重试` : "AMO MCP 未绑定会话");
         }
         await verifyHttpDeliveryTools(tools, endpoint, sessionToken, current, () => requiredDeliveryTools(this.store, this.writable(sessionId), purpose));
         break;
@@ -826,7 +861,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
     live.stopping = null;
     live.transcript.openTurn();
     for (const id of itemIds.filter(tracksInboxTurn)) {
-      this.updateItem(id, (it) => ({ ...it, raw: { runtime: "antigravity", method: it.raw?.method ?? "user/inbox", itemId: id, ...live.transcript.turnRef() } }));
+      this.updateItem(id, (it) => ({ ...it, raw: { runtime: this.runtimeName, method: it.raw?.method ?? "user/inbox", itemId: id, ...live.transcript.turnRef() } }));
     }
     this.setStatus(sessionId, "running");
     for (const id of itemIds) {
@@ -857,7 +892,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
     // agy can outlive its language server. Reconnect on the next send without replaying work.
     if (error && /^session not found(?::|$)/i.test(error.trim())) {
       live.restartPending = true;
-      error = "Antigravity 会话连接已失效，请重新发送。下次发送时会尝试恢复原会话。";
+      error = `${this.label} 会话连接已失效，请重新发送。下次发送时会尝试恢复原会话。`;
     }
     live.inflight = false;
     const stopMode = live.stopping;
@@ -969,7 +1004,12 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
     const to = antigravityPermissionMode(options.permission);
     const live = this.live.get(sessionId);
     if (!live) return updated;
-    if (from !== to) {
+    if (this.gemini) {
+      if (before.options.permission !== options.permission || before.options.model !== options.model) {
+        live.restartPending = true;
+        if (!live.inflight) await this.release(sessionId);
+      }
+    } else if (from !== to) {
       live.permission = to;
       if (to === "full-access") {
         for (const w of [...live.waiting.values()]) this.settleWaiting(sessionId, live, w, "accept");
@@ -985,11 +1025,11 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
   }
 
   async fork(): Promise<Session> {
-    throw unsupported("Antigravity 暂不支持会话分支。");
+    throw unsupported(`${this.label} 暂不支持会话分支。`);
   }
 
   async attachInfo(): Promise<{ url: string; token: string; threadId: string }> {
-    throw unsupported("Antigravity 暂不支持在终端接管会话。");
+    throw unsupported(`${this.label} 暂不支持在终端接管会话。`);
   }
 
   setWriter(sessionId: Id, writer: Session["writer"]): Session {
@@ -1004,7 +1044,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
 
   async finishArchive(sessions: readonly Session[]): Promise<void> {
     for (const s of sessions) {
-      if (s.runtime === "antigravity") await this.release(s.id);
+      if (s.runtime === this.runtimeName) await this.release(s.id);
     }
   }
 
@@ -1024,7 +1064,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
   }
 
   async answerQuestion(): Promise<void> {
-    throw unsupported("Antigravity 暂不支持表单问答卡片，请直接在对话中回复。");
+    throw unsupported(`${this.label} 暂不支持表单问答卡片，请直接在对话中回复。`);
   }
 
   async listCommands(sessionId: Id): Promise<SlashCommandList> {
@@ -1047,6 +1087,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
   }
 
   private skills(cwd?: string): Promise<SlashCommand[]> {
+    if (this.gemini) return Promise.resolve([]);
     const env = this.options.env ?? process.env;
     const home = env.AMO_STUDIO_TEST === "1" || this.options.agent
       ? join(dirname(this.store.path), "test-skill-home")
@@ -1064,7 +1105,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
   }
 
   async runCommand(sessionId: Id, name: string, args: string): Promise<SlashCommandResult> {
-    if (this.requireSession(sessionId).options.permission === "read-only") throw unsupported("Antigravity 主控不运行原生会话命令。");
+    if (this.requireSession(sessionId).options.permission === "read-only") throw unsupported(this.gemini ? "Gemini 计划模式不运行原生会话命令。" : "Antigravity 主控不运行原生会话命令。");
     const text = args ? `/${name} ${args}` : `/${name}`;
     const res = await this.sendMessage(sessionId, text);
     return { mode: res.mode };
@@ -1097,7 +1138,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
     this.live.delete(sessionId);
     if (live.idleTimer) clearTimeout(live.idleTimer);
     for (const w of [...live.waiting.values()]) this.settleWaiting(sessionId, live, w, "cancelled");
-    await live.conn.request("session/close", { sessionId: live.acpId }, 3000).catch(() => undefined);
+    if (!this.gemini) await live.conn.request("session/close", { sessionId: live.acpId }, 3000).catch(() => undefined);
     await live.conn.close(5000).catch(() => undefined);
   }
 
@@ -1167,6 +1208,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
 
   private explain(err: unknown): Error {
     const msg = err instanceof Error ? err.message : String(err);
+    if (this.gemini) return Object.assign(new Error("Gemini CLI：" + msg), { code: "runtime_error" });
     if ((err instanceof AcpError && err.code === -32000 && /auth/i.test(msg)) || /authentication required|unauthenticated/i.test(msg)) {
       return Object.assign(new Error("Antigravity 尚未登录：请在终端运行 agy 或 agy acp --login 完成登录，然后再试。"), { code: "bad_request" });
     }
@@ -1179,3 +1221,5 @@ function createdSessionApplied(options: SessionOptions): Live["applied"] {
   void options;
   return {};
 }
+
+export { AcpChatRuntime as AntigravityRuntime };

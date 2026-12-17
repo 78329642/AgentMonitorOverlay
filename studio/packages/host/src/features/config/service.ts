@@ -1,3 +1,4 @@
+import { readFilePurposeModel, writeFilePurposeModel } from "../../core/model-prefs.js";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { PLANE_WORKTREE_RETENTION_DAYS, parseRemoteProfileId, AUTO_COMPACT_MAX, AUTO_COMPACT_MIN, MAX_PROJECT_GROUPS, MAX_QUICK_MODELS, MAX_SUBSESSION_NOTES, SUBSESSION_NOTE_MAX, SUBSESSION_PERMISSIONS, type SubsessionNote, type SubsessionPermission, OPTIONAL_FEATURES, EXPERIMENTAL_FEATURES, type ExperimentalFeature, type ProjectGroup, type TopicGroup, type QuickModel, type AccountUsage, type CredentialStatus, type OptionalFeature, type ProfileChoices, type SessionPreset, type Id, type QuotaDisplay, type StudioSettings, type RoutingConfig, type RoutingGenerateInput, type RoutingGenerateResult } from "@amo-studio/protocol";
@@ -63,6 +64,7 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad" | "ch
       autoCompactProfiles: readAutoCompactProfiles(this.store),
       claudeLocal: { dir, signedIn: localClaudeSignedIn(dir) },
       claudeAccounts: this.f.claudeAccounts.state(),
+      filePurposeModel: readFilePurposeModel(this.store),
       modelPrefs: readModelPrefs(this.store),
       quotaDisplay: this.quotaDisplay(),
       quickModels: this.quickModels(),
@@ -293,7 +295,7 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad" | "ch
    * Moves the common space to another folder, replaces the 常用预设 list, turns optional features on or off, sets the
    * scratchpad shortcut (便签) and/or how the Claude subscription signs in (sessions started from then on).
    */
-  updateSettings(input: { network?: unknown; commonDir?: unknown; devUiDir?: unknown; presets?: unknown; disabledFeatures?: unknown; experimentalFeatures?: unknown; teamTasksEnabled?: unknown; planeWorktreeRetentionDays?: unknown; worktrees?: unknown; botsEnabled?: unknown; confirmBotHomeReset?: unknown; shellHelp?: unknown; scratchpadShortcut?: unknown; modelPrefs?: unknown; scratchpadSafeNewlines?: unknown; quotaDisplay?: unknown; quickModels?: unknown; autoCompactTokens?: unknown; autoCompactProfiles?: unknown; projectGroups?: unknown; topicGroups?: unknown; subsessionNotes?: unknown; routingConfig?: unknown }): StudioSettings {
+  updateSettings(input: { network?: unknown; commonDir?: unknown; devUiDir?: unknown; presets?: unknown; disabledFeatures?: unknown; experimentalFeatures?: unknown; teamTasksEnabled?: unknown; planeWorktreeRetentionDays?: unknown; worktrees?: unknown; botsEnabled?: unknown; confirmBotHomeReset?: unknown; shellHelp?: unknown; scratchpadShortcut?: unknown; filePurposeModel?: unknown; modelPrefs?: unknown; scratchpadSafeNewlines?: unknown; quotaDisplay?: unknown; quickModels?: unknown; autoCompactTokens?: unknown; autoCompactProfiles?: unknown; projectGroups?: unknown; topicGroups?: unknown; subsessionNotes?: unknown; routingConfig?: unknown }): StudioSettings {
     for (const [field, key] of [["botsEnabled", BOTS_ENABLED_KEY], ["confirmBotHomeReset", CONFIRM_BOT_HOME_RESET_KEY]] as const) {
       const value = input[field];
       if (value === undefined) continue;
@@ -333,6 +335,7 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad" | "ch
       }
       this.store.setKv(QUOTA_DISPLAY_KEY, JSON.stringify(next));
     }
+    if (input.filePurposeModel !== undefined) writeFilePurposeModel(this.store, this.profiles.map((p) => p.id), input.filePurposeModel);
     if (input.modelPrefs !== undefined) writeModelPrefs(this.store, this.profiles, input.modelPrefs);
     if (input.scratchpadShortcut !== undefined) this.f.scratchpad.setShortcut(input.scratchpadShortcut);
     if (input.scratchpadSafeNewlines !== undefined) this.f.scratchpad.setSafeNewlines(input.scratchpadSafeNewlines);
@@ -433,6 +436,11 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad" | "ch
       if (profile.runtime === "codex") await this.f.channels.syncDxxModels(profileId);
     }
     const choices = await this.wrap(() => this.runtime.choices(profileId, refresh));
+    if (profile.runtime === "gemini") {
+      const names = await this.f.channels.geminiModels(profileId, refresh);
+      const ids = new Set([...names, ...choices.models.map(model => model.id)]);
+      choices.models = [...ids].map(id => ({ id, label: id, efforts: [], isDefault: id === profile.model }));
+    }
     return applyModelPrefs(choices, readModelPrefs(this.store)[profileId]);
   }
 

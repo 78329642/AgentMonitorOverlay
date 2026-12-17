@@ -20,6 +20,8 @@ export function gitReviewRoutes(service: HostService): Route[] {
     ),
     route("GET /api/workspaces/:id/review-comments", ({ params, query }) => service.gitReview.comments(params.id!, query.get("worktree"))),
     route("POST /api/workspaces/:id/review-comments/copy", ({ params, query, body }) => service.gitReview.copy(params.id!, obj(body).ids, query.get("worktree"))),
+    route("POST /api/workspaces/:id/review/file-purpose", ({ params, body }) => service.gitReview.filePurpose(params.id!, obj(body) as never)),
+    route("POST /api/workspaces/:id/review/change-purpose", ({ params, body }) => service.gitReview.changePurpose(params.id!, obj(body) as never)),
     route("POST /api/workspaces/:id/review-comments/send", ({ params, body }) => service.gitReview.send(params.id!, obj(body).sessionId, obj(body).ids)),
     route("POST /api/workspaces/:id/review-comments", ({ params, query, body }) => service.gitReview.addComment(params.id!, obj(body) as never, query.get("worktree"))),
     route("PATCH /api/review-comments/:id", ({ params, body }) => service.gitReview.updateComment(params.id!, obj(body).note)),

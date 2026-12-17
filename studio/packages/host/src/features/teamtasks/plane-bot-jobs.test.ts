@@ -838,6 +838,7 @@ it("moves a Plane job's questions and rework to the new lead and reopens the cur
   // Simulate a 50-era DB where the work order still referenced the original Bot after a completed handoff.
   const frozen = host.teamTasks.board.approvedPlan(rootId);
   store.db.prepare("UPDATE plane_bot_jobs SET bot_id = ? WHERE id = ?").run(bot.id, job.jobId!);
+  store.db.exec("DROP TABLE file_purposes; DROP TABLE tm_preferences;");
   store.db.exec("ALTER TABLE sessions DROP COLUMN previous_attention_at; ALTER TABLE sessions DROP COLUMN reply_reported;");
   store.db.exec("ALTER TABLE plane_bot_jobs DROP COLUMN start_branch; ALTER TABLE sessions DROP COLUMN pending_handoff; DELETE FROM schema_migrations WHERE version >= 51;");
   await close();

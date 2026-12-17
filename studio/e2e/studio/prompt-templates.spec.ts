@@ -92,3 +92,29 @@ test("prompt templates on the new-task page", async () => {
   await dialog.getByTestId("prompt-ok").click();
   await expect(first).toHaveText("整理本周合进 master 的改动，按模块写成周报");
 });
+
+test("prompt templates in quick start show global and selected-project templates", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  const alpha = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
+  const beta = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("beta") });
+  await studio.api("POST", "/api/prompt-templates", { title: "全局模板", body: "全局内容" });
+  await studio.api("POST", "/api/prompt-templates", { title: "当前项目模板", body: "当前项目内容", workspaceId: alpha.id });
+  await studio.api("POST", "/api/prompt-templates", { title: "其他项目模板", body: "其他项目内容", workspaceId: beta.id });
+
+  await page.keyboard.press("Control+N");
+  const quick = page.getByRole("dialog", { name: "快速新任务" });
+  await quick.getByTestId("quick-project").click();
+  await page.getByTestId("choice-picker").getByRole("option", { name: /alpha/ }).click();
+  await quick.getByTestId("quick-templates").click();
+
+  const dialog = page.getByTestId("prompt-dialog");
+  await expect(dialog.getByTestId("prompt-item")).toHaveCount(2);
+  await expect(dialog).not.toContainText("其他项目模板");
+  await dialog.getByTestId("prompt-item").filter({ hasText: "当前项目模板" }).click();
+  await dialog.getByTestId("prompt-ok").click();
+
+  const input = quick.getByLabel("快速新任务");
+  await expect(input).toHaveText("当前项目内容");
+  await screenshot(studio.app, "studio", "quick-start-prompt-template", page);
+});

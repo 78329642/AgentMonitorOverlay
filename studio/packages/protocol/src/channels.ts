@@ -7,7 +7,7 @@ import type { Id, ModelProfile, Timestamp } from "./entities.js";
 // channel, built in or not, can be hidden from the model pickers.
 
 /** `dsh` (2026-10-19): a third-party DeepSeek endpoint run by DeepSeek Harness (its Anthropic-compatible address). */
-export type ChannelKind = "claude" | "codex" | "dsh" | "antigravity";
+export type ChannelKind = "claude" | "codex" | "dsh" | "antigravity" | "gemini";
 
 export const CODEX_OVERRIDE_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"] as const;
 export interface CodexModelOverride {
@@ -21,7 +21,7 @@ export interface CodexModelOverride {
 export interface VisionFallback { profileId: Id; baseUrl: string }
 export const DEEPSEEK_MESSAGES_URL = "https://api.deepseek.com/anthropic";
 
-export const CHANNEL_KIND_LABEL: Record<ChannelKind, string> = { claude: "第三方 Claude", codex: "第三方 Codex", dsh: "第三方 DeepSeek", antigravity: "第三方反重力" };
+export const CHANNEL_KIND_LABEL: Record<ChannelKind, string> = { claude: "第三方 Claude", codex: "第三方 Codex", dsh: "第三方 DeepSeek", gemini: "第三方 Gemini", antigravity: "第三方反重力" };
 
 /**
  * How a balance is asked for (CC Switch's 用量查询 templates):
@@ -119,7 +119,7 @@ export interface ChannelInput {
   icon?: string | null;
   baseUrl?: string;
   model?: string | null;
-  /** DSH: the site's model names; [] = DSH's built-in ones. */
+  /** DSH: the site's model names. Gemini: the catalogue pulled in the channel dialog. */
   models?: string[];
   visionFallback?: VisionFallback | null;
   smallModel?: string | null;
@@ -164,8 +164,8 @@ export interface ChannelRoutes {
   "PATCH /api/channels/:id": { req: ChannelInput; res: ModelChannel };
   /** Only a channel no session uses; otherwise hide it. */
   "DELETE /api/channels/:id": { req: void; res: { ok: true } };
-  /** DSH channel (2026-10-19): the model names the site lists (GET {baseUrl}/v1/models), for the dialog's 从网址读取. */
-  "POST /api/channels/models-test": { req: { id?: Id; baseUrl?: string; key?: string; keyFrom?: string | null }; res: { models: string[] } };
+  /** Queries a draft channel's address for model IDs without saving the draft. */
+  "POST /api/channels/models-test": { req: { id?: Id; baseUrl?: string; key?: string; keyFrom?: string | null; kind?: ChannelKind; claudeAuth?: "bearer" | "x-api-key" }; res: { models: string[] } };
   /** Asks a balance with settings not saved yet (the 添加/编辑 dialog's 测试); `id` fills in what is stored. */
   "POST /api/channels/balance-test": { req: { id?: Id; kind?: ChannelKind; baseUrl?: string; balance: BalanceConfig; key?: string; keyFrom?: string | null; accessToken?: string }; res: ChannelBalance };
   "PUT /api/profiles/:id/hidden": { req: { hidden: boolean }; res: ModelProfile[] };

@@ -31,6 +31,7 @@ interface StoredChannel {
   codexOverrides?: CodexModelOverride[];
   dxxRemoteModels?: string[];
   visionFallback?: VisionFallback;
+  discoveredModels?: string[];
   smallModel?: string | null;
   claudeAuth?: "bearer" | "x-api-key";
   keyFrom: string | null;
@@ -99,9 +100,17 @@ function httpUrl(value: unknown, what: string): string {
 /** A model id: one word, no spaces. */
 function modelId(value: unknown, what: string): string | null {
   if (value === null || value === undefined) return null;
-  const v = text(value, what, 100, false);
+  const v = text(value, what, 200, false);
   if (/\s/.test(v)) throw new ChannelError("bad_request", `${what}不能有空格`);
   return v || null;
+}
+
+function normalizeGemini(channel: StoredChannel, models?: string[]): void {
+  const url = new URL(channel.baseUrl);
+  if (url.username || url.password || url.search || url.hash) throw new ChannelError("bad_request", "Gemini 请填不含认证信息和查询参数的根地址");
+  channel.baseUrl = channel.baseUrl.replace(/\/v1(?:beta)?$/i, "");
+  if (channel.model) channel.model = channel.model.replace(/^models\//, "") || null;
+  if (models !== undefined) channel.discoveredModels = modelList(models, 10_000);
 }
 
 function applyCodexOverrides(channel: StoredChannel, value: unknown): void {
@@ -126,16 +135,16 @@ function applyCodexOverrides(channel: StoredChannel, value: unknown): void {
 }
 
 /** A DSH channel's model names: one word each, no repeats; [] when none. */
-export function modelList(value: unknown): string[] {
+export function modelList(value: unknown, limit = CHANNEL_MODELS_MAX): string[] {
   if (value === null || value === undefined) return [];
   if (!Array.isArray(value)) throw new ChannelError("bad_request", "models 要是一组模型名");
-  const out: string[] = [];
+  const out = new Set<string>();
   for (const v of value) {
     const m = modelId(v, "模型名");
-    if (m && !out.includes(m)) out.push(m);
+    if (m) out.add(m);
+    if (out.size > limit) throw new ChannelError("bad_request", `模型最多 ${limit} 个`);
   }
-  if (out.length > CHANNEL_MODELS_MAX) throw new ChannelError("bad_request", `模型最多 ${CHANNEL_MODELS_MAX} 个`);
-  return out;
+  return [...out];
 }
 
 /** DSH's id of a model on its DeepSeek route (`deepseek-official/<name>`); the name itself may hold a "/". */
@@ -196,6 +205,7 @@ export interface ChannelRegistryOptions {
 }
 
 export class ChannelRegistry {
+  readonly geminiProviders: Record<string, { baseUrl: string; revision: number }> = {};
   /** Every profile, built in first; the same array for the Host's whole life. */
   readonly profiles: ModelProfile[] = [];
 
@@ -227,7 +237,7 @@ export class ChannelRegistry {
 
   create(input: ChannelInput): ModelChannel {
     const kind = input.kind;
-    if (kind !== "claude" && kind !== "codex" && kind !== "dsh" && kind !== "antigravity") throw new ChannelError("bad_request", "渠道类型不受支持");
+    if (kind !== "claude" && kind !== "codex" && kind !== "dsh" && kind !== "antigravity" && kind !== "gemini") throw new ChannelError("bad_request", "渠道类型不受支持");
     let id: string;
     do id = `ch-${randomBytes(4).toString("hex")}`;
     while (this.profiles.some((p) => p.id === id));
@@ -242,6 +252,7 @@ export class ChannelRegistry {
       balance: balanceConfig(input.balance),
       createdAt: new Date().toISOString(),
     };
+    if (kind === "gemini") normalizeGemini(channel, input.models);
     if (usesClaudeCode(kind)) {
       channel.smallModel = modelId(input.smallModel, "快速模型");
       channel.claudeAuth = input.claudeAuth === "x-api-key" ? "x-api-key" : "bearer";
@@ -267,6 +278,8 @@ export class ChannelRegistry {
     }
     if (input.baseUrl !== undefined) c.baseUrl = httpUrl(input.baseUrl, "网址");
     if (input.model !== undefined) c.model = modelId(input.model, "模型");
+    if (c.kind === "gemini") normalizeGemini(c, input.models);
+    if (c.baseUrl !== before.baseUrl && !(c.kind === "gemini" && input.models)) delete c.discoveredModels;
     if (usesClaudeCode(c.kind)) {
       if (input.smallModel !== undefined) c.smallModel = modelId(input.smallModel, "快速模型");
       if (input.claudeAuth !== undefined) c.claudeAuth = input.claudeAuth === "x-api-key" ? "x-api-key" : "bearer";
@@ -285,6 +298,7 @@ export class ChannelRegistry {
     this.applySecrets(c, input);
     const keyChanged = this.keyOf(c) !== keyBefore;
     if (c.baseUrl !== before.baseUrl || keyChanged || (c.dxxRemoteModels && !usesDxxCatalog(c.baseUrl, c.label))) delete c.dxxRemoteModels;
+    if (keyChanged && !input.models) delete c.discoveredModels;
     this.save(this.stored().map((x) => {
       if (x.id === id) return c;
       if (x.visionFallback?.profileId === id && c.baseUrl !== before.baseUrl) delete x.visionFallback;
@@ -292,6 +306,7 @@ export class ChannelRegistry {
     }));
     if (usesClaudeCode(c.kind) && (c.baseUrl !== before.baseUrl || keyChanged)) this.options.kv.setKv(`claude:remote-models:${id}`, "");
     const routingChanged = catalogChanged || c.baseUrl !== before.baseUrl || c.model !== before.model || String(c.models ?? []) !== String(before.models ?? []) || c.label !== before.label || c.keyFrom !== before.keyFrom || keyChanged;
+    if (routingChanged && c.kind === "gemini") this.geminiProviders[id]!.revision++;
     return { channel: this.view(c), routingChanged };
   }
 
@@ -391,6 +406,19 @@ export class ChannelRegistry {
     return { key, accessToken };
   }
 
+  discoveredModels(id: string): readonly string[] {
+    return this.stored().find((c) => c.id === id)?.discoveredModels ?? [];
+  }
+
+  saveDiscoveredModels(id: string, baseUrl: string, key: string, auth: ModelChannel["claudeAuth"], models: string[]): void {
+    const list = this.stored();
+    const current = list.find((c) => c.id === id);
+    if (!current || current.baseUrl !== baseUrl || this.keyOf(current) !== key || (current.claudeAuth ?? "bearer") !== (auth ?? "bearer")) {
+      throw new ChannelError("conflict", "拉取期间渠道配置已变化，请重试");
+    }
+    this.save(list.map((c) => c.id === id ? { ...c, discoveredModels: models } : c));
+  }
+
   // ---- internals ----
 
   private stored(): StoredChannel[] {
@@ -398,7 +426,7 @@ export class ChannelRegistry {
     if (!raw) return [];
     try {
       const list = JSON.parse(raw) as unknown;
-      return Array.isArray(list) ? (list as StoredChannel[]).filter((c) => c && isChannelId(c.id) && (c.kind === "claude" || c.kind === "codex" || c.kind === "dsh" || c.kind === "antigravity")) : [];
+      return Array.isArray(list) ? (list as StoredChannel[]).filter((c) => c && isChannelId(c.id) && (c.kind === "claude" || c.kind === "codex" || c.kind === "dsh" || c.kind === "antigravity" || c.kind === "gemini")) : [];
     } catch {
       return [];
     }
@@ -513,6 +541,7 @@ export class ChannelRegistry {
     for (const k of Object.keys(codexProviders)) if (/^amo-ch-/.test(k)) delete codexProviders[k];
     for (const k of Object.keys(claudeProviders)) if (/^ch-/.test(k)) delete claudeProviders[k];
     const dshProviders = this.dshProviders;
+    for (const id of Object.keys(this.geminiProviders)) if (!channels.some((c) => c.id === id)) delete this.geminiProviders[id];
     for (const k of Object.keys(dshProviders)) if (/^ch-/.test(k)) delete dshProviders[k];
     const next: ModelProfile[] = builtins.map((p) => {
       const icon = this.options.kv.getKv(builtinIconKey(p.id))?.value;
@@ -522,7 +551,10 @@ export class ChannelRegistry {
     for (const c of channels) {
       const credentialId = c.keyFrom ?? keyId(c.id);
       const flags = { custom: true, ...(c.icon ? { icon: c.icon } : {}), ...(hidden.has(c.id) ? { hidden: true } : {}), ...(c.balance ? { balance: true } : {}) };
-      if (c.kind === "codex") {
+      if (c.kind === "gemini") {
+        this.geminiProviders[c.id] = { baseUrl: c.baseUrl, revision: this.geminiProviders[c.id]?.revision ?? 0 };
+        next.push({ id: c.id, label: c.label, runtime: "gemini", provider: c.id, model: c.model, credentialId, ...flags });
+      } else if (c.kind === "codex") {
         const provider = codexProviderId(c.id);
         codexProviders[provider] = { name: c.label, baseUrl: c.baseUrl, wireApi: "responses", envKey: `AMO_${c.id.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_KEY`, ...(c.dxxRemoteModels?.length ? { dxxRemoteModels: c.dxxRemoteModels } : {}) };
         next.push({ id: c.id, label: c.label, runtime: "codex", provider, model: c.model, credentialId, ...(c.codexOverrides ? { codexOverrides: c.codexOverrides } : {}), ...flags });

@@ -1,3 +1,5 @@
+import type { FilePurposeModel } from "@amo-studio/protocol";
+import { sharedTouches, type TouchWatcher } from "./touched.js";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import type { ApprovalDecision, Attachment, ChatSettings, HostEvent, Id, ModelProfile, ProfileChoices, QuestionReply, Session, SessionItem, SessionOptions, SessionRuntime, SessionStatus, SlashCommandList, SlashCommandResult, Workspace, AccountUsage, McpApply, OutsideSessionList, OutsideSessionPreview } from "@amo-studio/protocol";
@@ -122,6 +124,7 @@ export interface SessionRuntimeApi {
   outsidePreview?(ref: string): Promise<OutsideSessionPreview | null>;
   /** Claude only: throws why a new session of the profile cannot go on from that outside session. */
   checkResume?(profileId: Id, ref: string): Promise<void>;
+  explainFile?(model: FilePurposeModel, input: string, instructions?: string): Promise<string>;
   /** Models (with efforts) and permission settings the profile's CLI offers. `refresh`: re-probe the CLI now. */
   choices(profileId: Id, refresh?: boolean): Promise<ProfileChoices>;
   choicesForSession?(sessionId: Id): Promise<ProfileChoices>;
@@ -213,7 +216,7 @@ export interface SessionRuntimeApi {
 }
 
 /** The optional operations: a router made `around` one runtime offers only those that runtime has. */
-const OPTIONAL = ["usage", "cachedUsage", "handoff", "reclaim", "listCommands", "listProfileCommands", "runCommand", "stopBackground", "setWakeChoice", "applyChatSettings", "refreshMcp", "mcpStatus", "contextUsage", "reconnectMcp", "outsideSessions", "outsidePreview", "checkResume", "getGoal", "setGoal", "clearGoal"] as const;
+const OPTIONAL = ["explainFile", "usage", "cachedUsage", "handoff", "reclaim", "listCommands", "listProfileCommands", "runCommand", "stopBackground", "setWakeChoice", "applyChatSettings", "refreshMcp", "mcpStatus", "contextUsage", "reconnectMcp", "outsideSessions", "outsidePreview", "checkResume", "getGoal", "setGoal", "clearGoal"] as const;
 
 /**
  * Routes calls to the runtime of the session, or of the profile for new sessions. The Host's own (host-process.ts) has
@@ -638,6 +641,12 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
       if (session) this.emit("event", this.store.appendEvent({ type: "session.upserted", session }));
     }
   }
+  explainFile(model: FilePurposeModel, input: string, instructions?: string): Promise<string> {
+    const runtime = this.requireProfileRuntime(model.profileId);
+    if (!runtime.explainFile) throw Object.assign(new Error("所选模型渠道暂不支持生成文件说明"), { code: "bad_request" });
+    return runtime.explainFile(model, input, instructions);
+  }
+
   choices(profileId: Id, refresh?: boolean) {
     return this.requireProfileRuntime(profileId).choices(profileId, refresh);
   }
@@ -1132,6 +1141,7 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
       ...(raw ? { raw: { runtime: this.runtimeName, ...raw } } : {}),
     } as SessionItemInput);
     this.publish({ type: "item.appended", item });
+    this.watchCommand(item);
     return item;
   }
 
@@ -1141,6 +1151,30 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
     const next = fn(current);
     if (next === current) return;
     this.publish({ type: "item.updated", item: this.store.replaceItem(next) });
+    if (isRunningCommand(current) && !isRunningCommand(next)) void this.recordTouched(itemId);
+    else if (!isRunningCommand(current) && isRunningCommand(next)) this.watchCommand(next);
+  }
+
+  /** Folder watching for the files commands change (runtime/touched.ts); tests give their own. */
+  protected touches: TouchWatcher = sharedTouches;
+
+  /** A command starting: what changes in its project folder while it runs is noted. */
+  private watchCommand(item: SessionItem): void {
+    if (!isRunningCommand(item)) return;
+    const session = this.store.getSession(item.sessionId);
+    const root = session?.cwd ?? (session && this.store.getWorkspace(session.workspaceId)?.path);
+    if (root) this.touches.start(item.id, root);
+  }
+
+  /** A command ended: the files it changed go on its item (ToolFields.touched). */
+  private async recordTouched(itemId: Id): Promise<void> {
+    const { files, more } = await this.touches.finish(itemId);
+    if (!files.length && !more) return;
+    try {
+      this.updateItem(itemId, (item) => (item.type === "tool" ? { ...item, touched: files, ...(more ? { touchedMore: more } : {}) } : item));
+    } catch {
+      // the store closed meanwhile (the Host stopping)
+    }
   }
 
   protected messagePurposeConsumed(sessionId: Id, itemId: Id, running = true): void {
@@ -1176,4 +1210,8 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
   protected emitTransient(event: HostEventInput): void {
     this.emit("event", { ...event, seq: this.store.lastEventSeq() } as HostEvent);
   }
+}
+
+function isRunningCommand(item: SessionItem): boolean {
+  return item.type === "tool" && item.kind === "command" && item.status === "running";
 }

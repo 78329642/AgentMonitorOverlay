@@ -6,6 +6,7 @@ import { PresetsSection } from "./PresetsSection.js";
 import { ChannelNavItem, ChannelPage, SCHEME, useChannels } from "./ChannelsSection.js";
 import { ChannelDialog } from "./ChannelDialog.js";
 import { QuickModelsSection } from "./QuickModelsSection.js";
+import { FilePurposeSection } from "./FilePurposeSection.js";
 import { DshSection } from "./DshSection.js";
 import { ClaudeCodeSection } from "./ClaudeCodeSection.js";
 import { ClaudeAccountsSection } from "./ClaudeAccountsSection.js";
@@ -13,6 +14,7 @@ import { useProfiles } from "../lib/balance.js";
 
 /** What each 「+ … 方案」 adds. */
 const ADD_HINT = {
+  gemini: "添加一个用 Gemini CLI 跑的第三方渠道（Gemini 原生接口）",
   codex: "添加一个用 Codex 跑的第三方接口（OpenAI 兼容）",
   claude: "添加一个用 Claude Code 跑的第三方接口（Anthropic 兼容）",
   dsh: "添加一个用 DSH 跑的第三方 DeepSeek，支持 Anthropic 兼容地址和渠道自定义型号",
@@ -27,7 +29,7 @@ const ADD_HINT = {
 /** The built-in Claude subscription channel: it signs in through the person's own Claude Code. */
 const CLAUDE_SUBSCRIPTION = "claude-subscription";
 
-type View = { kind: "channel"; id: string } | { kind: "quick" } | { kind: "presets" };
+type View = { kind: "channel"; id: string } | { kind: "quick" } | { kind: "presets" } | { kind: "file-purpose" };
 
 /** What was open last: 设置 opens on it again (for this window). */
 let lastView: View | null = null;
@@ -95,7 +97,7 @@ export function ModelsPage({ link, settings }: { link: HostLink; settings: Studi
         {custom.map((p) => (
           <ChannelNavItem key={p.id} profile={p} channel={channels.find((c) => c.id === p.id)} selected={current.kind === "channel" && current.id === p.id} onSelect={() => select({ kind: "channel", id: p.id })} />
         ))}
-        {(["codex", "claude", "dsh", "antigravity"] as const).map((k) => (
+        {(["codex", "claude", "dsh", "antigravity", "gemini"] as const).map((k) => (
           <button key={k} type="button" className="models-nav-add" onClick={() => setDialog({ channel: null, kind: k })} title={ADD_HINT[k]} data-testid={`channel-add-${k}`}>
             + {SCHEME[k]}
           </button>
@@ -106,6 +108,9 @@ export function ModelsPage({ link, settings }: { link: HostLink; settings: Studi
         </button>
         <button type="button" aria-current={current.kind === "presets" ? "page" : undefined} className="models-nav-item plain" onClick={() => select({ kind: "presets" })} data-testid="models-nav-presets">
           常用预设
+        </button>
+        <button type="button" aria-current={current.kind === "file-purpose" ? "page" : undefined} className="models-nav-item plain" onClick={() => select({ kind: "file-purpose" })}>
+          文件简介
         </button>
       </nav>
       <div className="models-detail" key={current.kind === "channel" ? current.id : current.kind}>
@@ -127,6 +132,7 @@ export function ModelsPage({ link, settings }: { link: HostLink; settings: Studi
         )}
         {current.kind === "quick" && <QuickModelsSection link={link} settings={settings} profiles={profiles} />}
         {current.kind === "presets" && <PresetsSection link={link} presets={settings?.presets ?? []} />}
+        {current.kind === "file-purpose" && <FilePurposeSection link={link} settings={settings} profiles={profiles} />}
       </div>
       {dialog && (
         <ChannelDialog

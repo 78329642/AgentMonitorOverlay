@@ -10,6 +10,7 @@ import { CodexOverrides } from "./CodexOverrides.js";
 // templates), with a 测试 that asks once without saving.
 
 const PLACEHOLDER: Record<ChannelKind, string> = {
+  gemini: "例如 https://example.com",
   claude: "https://example.com/api/anthropic（Claude Code 的 ANTHROPIC_BASE_URL）",
   codex: "https://example.com/v1（Codex 会在后面接 /responses）",
   dsh: "https://example.com/anthropic（Anthropic 兼容的地址，像 https://api.deepseek.com/anthropic）",
@@ -92,9 +93,16 @@ export function ChannelDialog({ link, channel, channels, officialVision, kind = 
   const [error, setError] = useState<string | null>(null);
   const [test, setTest] = useState<ChannelBalance | null>(null);
   const [siteModels, setSiteModels] = useState<string[] | null>(null);
+  const catalogueVersion = useRef(0);
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => first.current?.focus(), []);
-  const set = (patch: Partial<Draft>) => setD((cur) => ({ ...cur, ...patch }));
+  const set = (patch: Partial<Draft>) => {
+    if (["kind", "baseUrl", "key", "keyFrom", "claudeAuth"].some((field) => field in patch)) {
+      catalogueVersion.current++;
+      setSiteModels(null);
+    }
+    setD((cur) => ({ ...cur, ...patch }));
+  };
   const editing = !!channel;
   const amoKeys = AMO_CHANNEL_KEYS.filter((k) => k.kind === d.kind);
   const keyFromLabel = AMO_CHANNEL_KEYS.find((k) => k.id === d.keyFrom)?.label;
@@ -114,6 +122,7 @@ export function ChannelDialog({ link, channel, channels, officialVision, kind = 
       model: d.kind === "dsh" ? null : d.model.trim() || null,
       ...(d.kind === "codex" ? { codexOverrides: d.codexOverrides.map(row => ({ ...row, model: row.model.trim() })) } : {}),
       ...(d.kind === "dsh" ? { models: modelLines(d.models), visionFallback: fallback ? d.visionFallback : null } : {}),
+      ...(d.kind === "gemini" && siteModels ? { models: siteModels } : {}),
       balance: balanceOf(d),
       ...(d.kind === "claude" || d.kind === "antigravity" ? { smallModel: d.smallModel.trim() || null, claudeAuth: d.claudeAuth } : {}),
       ...(d.key.trim() ? { key: d.key.trim() } : { keyFrom: d.keyFrom }),
@@ -153,21 +162,22 @@ export function ChannelDialog({ link, channel, channels, officialVision, kind = 
     }
   }
 
-  /** DSH: 从网址读取 — the names the site lists, to pick from. */
+  /** Read the draft endpoint with its own key without saving the channel. */
   async function readModels() {
-    setSiteModels(null);
+    const version = catalogueVersion.current;
     setError(null);
     setBusy(true);
     try {
       const r = await call(link, "POST /api/channels/models-test", {}, {
         ...(channel ? { id: channel.id } : {}),
         baseUrl: d.baseUrl,
+        kind: d.kind,
+        ...(d.kind === "claude" || d.kind === "antigravity" ? { claudeAuth: d.claudeAuth } : {}),
         ...(d.key.trim() ? { key: d.key.trim() } : d.keyFrom ? { keyFrom: d.keyFrom } : {}),
       });
-      setSiteModels(r.models);
-      if (!r.models.length) setError("网址回了一个空的模型列表");
+      if (version === catalogueVersion.current) setSiteModels(r.models);
     } catch (err) {
-      setError(err instanceof HostApiError ? err.message : String(err));
+      if (version === catalogueVersion.current) setError(err instanceof HostApiError ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -183,10 +193,10 @@ export function ChannelDialog({ link, channel, channels, officialVision, kind = 
       </span>
       {!editing && (
         <div className="kind-choices" role="radiogroup" aria-label="渠道类型">
-          {(["claude", "codex", "dsh", "antigravity"] as const).map((k) => (
+          {(["claude", "codex", "dsh", "antigravity", "gemini"] as const).map((k) => (
             <button key={k} type="button" role="radio" aria-checked={d.kind === k} className="kind-choice" onClick={() => set({ kind: k, keyFrom: null })} data-testid={`channel-kind-${k}`}>
               {CHANNEL_KIND_LABEL[k]}
-              <span className="kind-sub">{k === "claude" || k === "antigravity" ? "用 Anthropic CLI 跑" : k === "codex" ? "用 Codex 跑" : "用 DSH 跑"}</span>
+              <span className="kind-sub">{k === "claude" || k === "antigravity" ? "用 Anthropic CLI 跑" : k === "codex" ? "用 Codex 跑" : k === "gemini" ? "用 Gemini CLI 跑" : "用 DSH 跑"}</span>
             </button>
           ))}
         </div>
@@ -194,7 +204,7 @@ export function ChannelDialog({ link, channel, channels, officialVision, kind = 
       <div className="channel-form">
         <label className="channel-field">
           <span>名字</span>
-          <input ref={first} className="field" value={d.label} maxLength={40} onChange={(e) => set({ label: e.target.value })} placeholder={d.kind === "antigravity" ? "例如 反重力中转" : d.kind === "claude" ? "例如 中转 Claude" : d.kind === "dsh" ? "例如 中转 DeepSeek" : "例如 GPT-Dxx"} aria-label="渠道名字" data-testid="channel-label" />
+          <input ref={first} className="field" value={d.label} maxLength={40} onChange={(e) => set({ label: e.target.value })} placeholder={d.kind === "gemini" ? "例如 中转 Gemini" : d.kind === "antigravity" ? "例如 反重力中转" : d.kind === "claude" ? "例如 中转 Claude" : d.kind === "dsh" ? "例如 中转 DeepSeek" : "例如 GPT-Dxx"} aria-label="渠道名字" data-testid="channel-label" />
         </label>
         <label className="channel-field">
           <span>网址</span>
@@ -229,11 +239,15 @@ export function ChannelDialog({ link, channel, channels, officialVision, kind = 
           </span>
         </label>
         {d.kind !== "dsh" && (
-          <label className="channel-field">
+          <div className="channel-field">
             <span>模型</span>
-            <input className="field mono" value={d.model} spellCheck={false} onChange={(e) => set({ model: e.target.value })} placeholder={d.kind === "claude" || d.kind === "antigravity" ? "留空用 Anthropic CLI 默认型号；也可填写服务商型号" : "留空用 Codex 默认的；例如 gpt-5.6-sol"} aria-label="模型" data-testid="channel-model" />
-          </label>
+            <span className="channel-models">
+              <input className="field mono" value={d.model} spellCheck={false} onChange={(e) => set({ model: e.target.value })} placeholder={d.kind === "gemini" ? "填渠道的型号，留空用 Gemini CLI 默认型号" : d.kind === "claude" || d.kind === "antigravity" ? "留空用 Claude Code 自己的；例如 claude-opus-5-5" : "留空用 Codex 默认的；例如 gpt-5.6-sol"} aria-label="模型" data-testid="channel-model" />
+              <button type="button" className="btn-ghost small" disabled={busy || !d.baseUrl.trim()} onClick={() => void readModels()} data-testid="channel-models-read">拉取型号</button>
+            </span>
+          </div>
         )}
+        {d.kind === "gemini" && <span className="settings-hint">需要本机安装 Gemini CLI。填 Gemini 原生接口的根地址，不用加 /v1beta。若渠道不支持拉取，请手填型号。余额接口是 /v1/usage 时选 Sub2API。</span>}
         {d.kind === "codex" && <CodexOverrides model={d.model} rows={d.codexOverrides} onChange={codexOverrides => set({ codexOverrides })} />}
         {d.kind === "dsh" && (
           <>
@@ -251,7 +265,7 @@ export function ChannelDialog({ link, channel, channels, officialVision, kind = 
                   data-testid="channel-models"
                 />
                 <button type="button" className="btn-ghost small" disabled={busy || !d.baseUrl.trim()} onClick={() => void readModels()} title="向网址要它的模型列表（GET 网址/v1/models），点选加进来" data-testid="channel-models-read">
-                  从网址读取
+                  拉取型号
                 </button>
               </span>
             </div>
@@ -282,6 +296,13 @@ export function ChannelDialog({ link, channel, channels, officialVision, kind = 
             </span>
           </>
         )}
+        {d.kind !== "dsh" && siteModels?.length ? (
+          <div className="channel-site-models" role="group" aria-label="网址上的模型" data-testid="channel-site-models">
+            {siteModels.map((m) => (
+              <button key={m} type="button" className="chip small mono" aria-pressed={d.model === m} onClick={() => set({ model: m })}>{m}</button>
+            ))}
+          </div>
+        ) : null}
         {(d.kind === "claude" || d.kind === "antigravity") && (
           <>
             <label className="channel-field">
@@ -369,7 +390,7 @@ export function ChannelDialog({ link, channel, channels, officialVision, kind = 
           {error}
         </span>
       )}
-      <span className="settings-hint">Key 和令牌只存进 Windows 凭据管理器；Studio 启动会话时放进它的环境变量，不写任何文件。</span>
+      <span className="settings-hint">{d.kind === "gemini" ? "Key 和令牌保存在 Windows 凭据管理器。Studio 通过 ACP 把 Key 交给 Gemini CLI，不改 CC Switch 的配置。" : "Key 和令牌只存进 Windows 凭据管理器；Studio 启动会话时放进它的环境变量，不写任何文件。"}</span>
       <div className="settings-row end">
         <button type="button" className="btn-ghost small" onClick={onClose}>
           取消

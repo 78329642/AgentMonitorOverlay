@@ -1,3 +1,5 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { FILE_PURPOSE_INSTRUCTIONS, type FilePurposeModel } from "@amo-studio/protocol";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -634,6 +636,21 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       this.checkImageSession(session, live);
       return result;
     } finally { if (live.visionRequest === controller) live.visionRequest = undefined; }
+  }
+
+  async explainFile(selection: FilePurposeModel, input: string, instructions = FILE_PURPOSE_INSTRUCTIONS): Promise<string> {
+    const profile = this.profile(selection.profileId);
+    if (this.usesAccount(profile)) throw Object.assign(new Error("DeepSeek 桌面账号暂不支持生成文件说明。可以在设置里切换到 API Key 后重试。"), { code: "bad_request" });
+    const credential = this.credentialOf(profile);
+    const key = credential && this.options.credentials.read(credential);
+    if (!key) throw Object.assign(new Error(profile.custom ? `这个渠道还没有 Key（设置 → 模型 →「${profile.label}」→ 编辑）` : NO_KEY), { code: "bad_request" });
+    const baseURL = (profile.provider ? this.options.providers?.[profile.provider]?.baseUrl : undefined) ?? "https://api.deepseek.com/anthropic";
+    const selected = selection.model ?? profile.model;
+    if (selection.model && !this.routeAllowed(profile, selection.model)) throw Object.assign(new Error("文件简介的型号与 DeepSeek 的登录方式不匹配，请重新选择"), { code: "bad_request" });
+    const model = selected && this.routeAllowed(profile, selected) ? selected.replace(/^deepseek-official\//, "") : "deepseek-v4-flash";
+    const client = new Anthropic({ baseURL, apiKey: null, authToken: key, timeout: 45_000, maxRetries: 0 });
+    const reply = await client.messages.create({ model, max_tokens: 1536, system: instructions, messages: [{ role: "user", content: input }] });
+    return reply.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
   }
 
   async choices(profileId: Id, refresh = false): Promise<ProfileChoices> {

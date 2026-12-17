@@ -24,7 +24,7 @@ const BUILTIN_SUB: Record<string, string> = {
 };
 
 /** A third-party channel's scheme, as the list and the page call it. */
-export const SCHEME: Record<ChannelKind, string> = { codex: "Codex 方案", claude: "Claude 方案", dsh: "DSH 方案", antigravity: "反重力方案 · Anthropic CLI" };
+export const SCHEME: Record<ChannelKind, string> = { gemini: "第三方 Gemini 方案", codex: "Codex 方案", claude: "Claude 方案", dsh: "DSH 方案", antigravity: "反重力方案 · Anthropic CLI" };
 
 function subOf(p: ModelProfile, c: ModelChannel | undefined): string {
   if (c) return `${CHANNEL_KIND_LABEL[c.kind]} · ${c.baseUrl.replace(/^https?:\/\//, "")}`;

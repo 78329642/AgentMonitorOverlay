@@ -7,7 +7,7 @@ export function boardProgressLook(column: TaskColumn, status: SessionStatus | nu
   return column === "doing" && status === "idle" ? { ...SESSION_LOOK.running, label: "进行中" } : null;
 }
 
-export const RUNTIME_LETTERS: Record<Session["runtime"], string> = { claude: "C", codex: "G", dsh: "D", deepseek: "D", pi: "P", antigravity: "A", remote: "R" };
+export const RUNTIME_LETTERS: Record<Session["runtime"], string> = { claude: "C", codex: "G", dsh: "D", deepseek: "D", pi: "P", antigravity: "A", gemini: "GM", remote: "R" };
 
 export type CapsuleTone = "attention" | "error" | "running" | "idle";
 

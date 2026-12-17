@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { selectSettingsPage } from "../support/settings.js";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import type { OpenInApps, OpenInResult, Session, Task, Workspace } from "@amo-studio/protocol";
-import { defaultScript, DEMO_FILE, DEMO_FILE_TEXT } from "@amo-studio/testkit";
+import { defaultClaudeScript, defaultScript, DEMO_FILE, DEMO_FILE_TEXT } from "@amo-studio/testkit";
 import { launchStudio, screenshot, settlePaint, type Studio, confirmBookmarkNote } from "../support/studio.js";
 
 // S12-C: files in the conversation. Names in a reply, tool rows and file chips become links when the file exists. Stage
@@ -549,7 +550,7 @@ test("会话改动汇总多轮文件记录，并随当前会话切换", async ()
   await studio.api("POST", `/api/tasks/${task.id}/sessions`, { profileId: "codex-mock", text: `脚本写入文件 [[shell: ${shell}]]` });
   await page.getByTestId("session-row").filter({ hasText: "脚本写入文件" }).click();
   await approveUntilAnswered(page, "MOCK-DONE");
-  await expect(page.getByTestId("turn-changes")).toHaveCount(0);
+  await expect(page.getByTestId("turn-changes")).toContainText("script-edited.txt");
   await expect(sessionChanges).toBeEnabled();
   await expect(sessionChanges).toHaveAttribute("title", /当前会话没有已记录的文件改动.*工作区/);
   const worktreeReview = await nextWindow(app, () => sessionChanges.click());
@@ -565,4 +566,308 @@ test("会话改动汇总多轮文件记录，并随当前会话切换", async ()
   await railChanges.click();
   await expect(working).toHaveAttribute("aria-pressed", "true");
   await expect(sessionReview.getByTestId("review-file")).toHaveCount(2);
+});
+
+test("explains a changed code file on request and reuses its local summary until the content changes", async () => {
+  const explanation = "这个文件负责发出导入请求，并在网络不稳定时重试。导入流程通过它取得后续要处理的数据。";
+  // The task comes first and the file after it as JSON (purpose.ts: a channel once ignored a task given only in the
+  // system prompt); 这次改动做了什么 sends the turn's diff as `change`.
+  const isPurpose = (text: string) => text.includes(`{"path":"${DEMO_FILE}","source":`);
+  const isChange = (text: string) => text.includes(`{"path":"${DEMO_FILE}","change":`);
+  const changeExplanation = "给导入器加上了失败重试。\n- 导入请求：网络不稳定时自动再试几次，不再一次失败就报错";
+  studio = await launchStudio({ transcriptView: "standard", mockScript: (req) => {
+    if (!isPurpose(req.lastUserText)) return defaultScript(req);
+    if (req.lastUserText.includes("# New source version") && !req.afterToolOutput && req.tools.includes("collaboration.spawn_agent")) {
+      return { kind: "function_call", namespace: "collaboration", name: "spawn_agent", arguments: { task_name: "unexpected", message: "This auxiliary summary must stay a single turn." } };
+    }
+    return { kind: "text", text: explanation };
+  }, claudeMockScript: (req) => {
+    // Short answers: the Host keeps no summary over 250 characters (the default echoes the whole request).
+    if (isChange(req.lastUserText)) return { kind: "text", text: changeExplanation };
+    if (isPurpose(req.lastUserText)) return { kind: "text", text: req.lastUserText.includes("Claude summary source") ? "Claude summary source：导入器的重试逻辑。" : "导入器的重试逻辑。" };
+    return defaultClaudeScript(req);
+  } });
+  const { page, app, mock, claudeMock } = studio;
+  const dir = studio.workspace("alpha");
+  writeFileSync(join(dir, DEMO_FILE), DEMO_FILE_TEXT);
+  const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: dir });
+  await studio.api("POST", "/api/tasks", { title: "导入重试", workspaceId: ws.id, firstSession: { profileId: "codex-mock", text: "[[demo]] 给导入器加上重试" } });
+  await page.getByTestId("task-card").first().click();
+  await approveUntilAnswered(page, "retries");
+
+  const requests = () => mock!.requests.filter((r) => isPurpose(r.lastUserText) && !r.afterToolOutput);
+  const button = page.getByRole("button", { name: `查看 ${DEMO_FILE} 的用途` });
+  const details = page.getByTestId("turn-change-purpose-details");
+  await expect(button).toBeVisible();
+  expect(requests()).toHaveLength(0);
+
+  await button.click();
+  await expect(details).toContainText(explanation);
+  await expect(details).toContainText("AI 总结");
+  await expect(page.getByTestId("file-preview")).toHaveCount(0);
+  expect(requests()).toHaveLength(1);
+  expect(requests()[0]!.lastUserText).toContain("retries=3");
+  expect(requests()[0]!.tools.filter((name) => /shell|exec_command|mcp|web_search|\bamo\b/.test(name))).toEqual([]);
+  await screenshot(app, "studio", "changed-file-purpose", page);
+
+  await button.click();
+  await button.click();
+  await expect(details).toContainText("本地缓存");
+  expect(requests()).toHaveLength(1);
+
+  appendFileSync(join(dir, DEMO_FILE), "\n# New source version\n");
+  await button.click();
+  await button.click();
+  await expect(details).toContainText("AI 总结");
+  expect(requests()).toHaveLength(2);
+  expect(mock!.requests.some((r) => r.agentTask === "unexpected")).toBe(false);
+
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "设置" });
+  await selectSettingsPage(settings, "模型与渠道");
+  await settings.getByRole("button", { name: "文件简介", exact: true }).click();
+  const section = settings.getByRole("region", { name: "文件简介模型" });
+  await expect(section.getByLabel("文件简介的模型渠道")).toHaveValue("");
+  await section.getByLabel("文件简介的模型渠道").selectOption("claude-mock");
+  await section.getByLabel("文件简介的型号").selectOption("mock-claude-b");
+  await section.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(section.getByText("已保存文件简介模型")).toBeVisible();
+  await settings.getByRole("button", { name: "快速选择", exact: true }).click();
+  await settings.getByRole("button", { name: "文件简介", exact: true }).click();
+  await expect(section.getByLabel("文件简介的型号")).toHaveValue("mock-claude-b");
+  await screenshot(app, "studio", "file-purpose-model-settings", page);
+  await settings.getByRole("button", { name: "关闭设置" }).click();
+
+  await button.click();
+  await button.click();
+  await expect(details).toContainText("本地缓存");
+  expect(claudeMock!.requests.some((r) => isPurpose(r.lastUserText))).toBe(false);
+
+  appendFileSync(join(dir, DEMO_FILE), "\n# Claude summary source\n");
+  await button.click();
+  await button.click();
+  await expect(details).toContainText("Claude summary source", { timeout: 30_000 });
+  expect(claudeMock!.requests.find((r) => isPurpose(r.lastUserText))?.body.model).toBe("mock-claude-b");
+  expect(requests()).toHaveLength(2);
+  const state = await studio.api<{ sessions: Session[] }>("GET", "/api/state");
+  expect(state.sessions).toHaveLength(1);
+  expect(state.sessions[0]?.profileId).toBe("codex-mock");
+
+  await page.getByTestId("turn-change").click();
+  await expect(page.getByTestId("file-preview-diff")).toContainText("retries=3");
+
+  // 这次改动做了什么 (2026-11-30): the ? beside 本轮改动 explains the turn's change in a floating box, kept in the Host's
+  // memory. Read beside the code: a press on the diff leaves it open, its head moves it, its × closes it.
+  const changeRequests = () => claudeMock!.requests.filter((r) => isChange(r.lastUserText));
+  await page.getByTestId("fp-change-purpose").click();
+  const dialog = page.getByRole("dialog", { name: "这次改动做了什么" });
+  await expect(dialog.getByTestId("change-purpose-text")).toContainText("导入请求：网络不稳定时自动再试几次");
+  await expect(dialog).toContainText("AI 总结");
+  expect(changeRequests()).toHaveLength(1);
+  expect(changeRequests()[0]!.lastUserText).toContain("retries=3");
+  await page.getByTestId("file-preview-name").click();
+  await expect(dialog).toBeVisible();
+  const before = (await dialog.boundingBox())!;
+  const head = (await dialog.getByTestId("change-purpose-drag").boundingBox())!;
+  await page.mouse.move(head.x + 60, head.y + head.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(head.x + 20, head.y + head.height / 2 + 120, { steps: 5 });
+  await page.mouse.up();
+  const after = (await dialog.boundingBox())!;
+  expect(Math.round(after.y - before.y)).toBe(120);
+  expect(Math.round(after.x - before.x)).toBe(-40);
+  await screenshot(app, "studio", "change-purpose-dialog", page);
+  await dialog.getByTestId("change-purpose-close").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("file-preview")).toBeVisible();
+  await page.getByTestId("fp-change-purpose").click();
+  await expect(dialog).toContainText("本次运行中生成过");
+  expect(changeRequests()).toHaveLength(1);
+  await dialog.getByTestId("change-purpose-refresh").click();
+  await expect(dialog).toContainText("AI 总结");
+  expect(changeRequests()).toHaveLength(2);
+  await dialog.getByTestId("change-purpose-text").click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("file-preview")).toBeVisible();
+});
+
+test("Git Review's file head explains the file and the diff in front (文件简介 / 改动说明)", async () => {
+  // 2026-11-30: the conversation's ? and 这次改动做了什么 in Review too, beside the file's +N −M. No model is set for
+  // 文件简介 here: the session that opened Review answers (codex-mock).
+  const isPurpose = (text: string) => text.includes(`{"path":"${DEMO_FILE}","source":`);
+  const isChange = (text: string) => text.includes(`{"path":"${DEMO_FILE}","change":`);
+  studio = await launchStudio({ transcriptView: "standard", mockScript: (req) => {
+    if (isPurpose(req.lastUserText)) return { kind: "text", text: "导入模块里负责请求数据的部分，网络不稳时会重试。" };
+    if (isChange(req.lastUserText)) return { kind: "text", text: "给导入请求加上了重试。\n- 请求函数：失败后按间隔再试几次" };
+    return defaultScript(req);
+  } });
+  const { page, app, mock } = studio;
+  const dir = studio.workspace("alpha");
+  writeFileSync(join(dir, DEMO_FILE), DEMO_FILE_TEXT);
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "base");
+  const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: dir });
+  await studio.api("POST", "/api/tasks", { title: "导入重试", workspaceId: ws.id, firstSession: { profileId: "codex-mock", text: "[[demo]] 给导入器加上重试" } });
+  await page.getByTestId("task-card").first().click();
+  await approveUntilAnswered(page, "retries");
+
+  const review = await nextWindow(app, () => page.getByTestId("task-review").click());
+  const head = review.getByTestId("review-file-head");
+  await expect(head).toContainText(DEMO_FILE);
+  const purposeAsks = () => mock!.requests.filter((r) => isPurpose(r.lastUserText) && !r.afterToolOutput);
+  const changeAsks = () => mock!.requests.filter((r) => isChange(r.lastUserText) && !r.afterToolOutput);
+
+  await head.getByTestId("review-file-purpose").click();
+  const purpose = review.getByRole("dialog", { name: "文件简介" });
+  await expect(purpose.getByTestId("review-purpose-text")).toContainText("负责请求数据");
+  await expect(purpose).toContainText("AI 总结");
+  expect(purposeAsks()).toHaveLength(1);
+  await head.getByTestId("review-change-purpose").click();
+  const change = review.getByRole("dialog", { name: "改动说明" });
+  await expect(change.getByTestId("review-change-text")).toContainText("失败后按间隔再试几次");
+  expect(changeAsks()).toHaveLength(1);
+  // The diff Review shows, read again by the Host: unified text with the added lines.
+  expect(changeAsks()[0]!.lastUserText).toContain("+def fetch(url, retries=3, backoff=0.5):");
+  // Both at the window's right, below the head; the diff stays in sight and a press on it leaves them open.
+  const box = (await change.boundingBox())!;
+  const width = await review.evaluate(() => window.innerWidth);
+  expect(box.x + box.width).toBeGreaterThan(width - 60);
+  // Opened second, below the first rather than over it.
+  const first = (await purpose.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(first.y + first.height);
+  await review.locator(".gr-line.add").first().click();
+  await expect(change).toBeVisible();
+  await screenshot(app, "studio", "review-file-explain", review, "review");
+
+  // Closed and opened again: the file's summary from the project's cache, the change's from the Host's memory.
+  await purpose.getByTestId("review-purpose-close").click();
+  await change.getByTestId("review-change-close").click();
+  await expect(purpose).toHaveCount(0);
+  await expect(change).toHaveCount(0);
+  await head.getByTestId("review-file-purpose").click();
+  await expect(purpose).toContainText("本地缓存");
+  await head.getByTestId("review-change-purpose").click();
+  await expect(change).toContainText("本次运行中生成过");
+  expect(purposeAsks()).toHaveLength(1);
+  expect(changeAsks()).toHaveLength(1);
+  // 重新生成 asks the model again.
+  await change.getByTestId("review-change-refresh").click();
+  await expect(change).toContainText("AI 总结");
+  expect(changeAsks()).toHaveLength(2);
+  // The conversation's ? finds Review's summary in the same cache.
+  await page.getByRole("button", { name: `查看 ${DEMO_FILE} 的用途` }).click();
+  await expect(page.getByTestId("turn-change-purpose-details")).toContainText("本地缓存");
+  expect(purposeAsks()).toHaveLength(1);
+});
+
+test("Review opened from a conversation lists the files it edited; 全部 shows the rest", async () => {
+  // 2026-12-11, the user: 只显示本对话修改的文件，保留全部，默认只显示本对话.
+  studio = await launchStudio({ transcriptView: "standard" });
+  const { page, app } = studio;
+  const dir = studio.workspace("alpha");
+  writeFileSync(join(dir, DEMO_FILE), DEMO_FILE_TEXT);
+  writeFileSync(join(dir, "notes.md"), "# 笔记\n");
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "base");
+  // Changed by someone else, not this conversation.
+  appendFileSync(join(dir, "notes.md"), "别人改的一行\n");
+  const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: dir });
+  const { task } = await studio.api<{ task: Task; session: Session }>("POST", "/api/tasks", { title: "导入重试", workspaceId: ws.id, firstSession: { profileId: "codex-mock", text: "[[demo]] 给导入器加上重试" } });
+  await page.getByTestId("task-card").first().click();
+  await approveUntilAnswered(page, "retries");
+
+  const review = await nextWindow(app, () => page.getByTestId("task-review").click());
+  const scope = review.getByTestId("review-scope");
+  const files = review.getByTestId("review-file");
+  await expect(scope.getByRole("button", { name: "本会话 1" })).toHaveAttribute("aria-pressed", "true");
+  await expect(scope.getByRole("button", { name: "全部 2" })).toHaveAttribute("aria-pressed", "false");
+  await expect(files).toHaveCount(1);
+  await expect(files.first()).toContainText(DEMO_FILE);
+  await expect(review.getByTestId("review-file-head")).toContainText(DEMO_FILE);
+  await screenshot(app, "studio", "review-session-files", review, "review");
+
+  // 全部: the other change too, the file in front kept.
+  await scope.getByRole("button", { name: "全部 2" }).click();
+  await expect(files).toHaveCount(2);
+  await expect(review.getByTestId("review-file-head")).toContainText(DEMO_FILE);
+  await scope.getByRole("button", { name: "本会话 1" }).click();
+  await expect(files).toHaveCount(1);
+
+  // 2026-12-14, the user: 切到其他的对话没有这个功能. Another conversation of the task, Review from the task page: the
+  // same window follows it. That one changed nothing: 本会话 0 says so (2026-12-14: Review 要保证能看到变更文件), a
+  // way to the rest beside it.
+  await studio.api<Session>("POST", `/api/tasks/${task.id}/sessions`, { profileId: "codex-mock", text: "第二个对话" });
+  const rows = page.getByTestId("session-row");
+  await expect(rows).toHaveCount(2);
+  await rows.filter({ hasText: "第二个对话" }).first().click();
+  await expect(page.locator('[data-testid="session-row"][aria-current="true"]')).toContainText("第二个对话");
+  await page.getByTestId("task-review").click();
+  await expect(scope.getByRole("button", { name: "本会话 0" })).toHaveAttribute("aria-pressed", "true");
+  await expect(files).toHaveCount(0);
+  await expect(review.getByTestId("review-session-none")).toContainText("这个对话没有改过文件");
+  await scope.getByRole("button", { name: "全部 2" }).click();
+  await expect(files).toHaveCount(2);
+  // Back in the first one: its file only again.
+  await rows.filter({ hasText: "给导入器加上重试" }).first().click();
+  await page.getByTestId("task-review").click();
+  await expect(scope.getByRole("button", { name: "本会话 1" })).toHaveAttribute("aria-pressed", "true");
+  await expect(files).toHaveCount(1);
+
+  // The session's change committed, then 刷新: nothing of its left, a way to the rest.
+  git(dir, "add", DEMO_FILE);
+  git(dir, "commit", "-q", "-m", "retries");
+  await review.locator("body").press("r");
+  await expect(scope.getByRole("button", { name: "本会话 0" })).toBeVisible();
+  const none = review.getByTestId("review-session-none");
+  await expect(none).toContainText("这个对话改过的文件在这个范围里都没有改动");
+  await expect(files).toHaveCount(0);
+  await none.getByRole("button", { name: "看全部改动（1）" }).click();
+  await expect(files).toHaveCount(1);
+  await expect(files.first()).toContainText("notes.md");
+  await expect(review.getByTestId("review-file-head")).toContainText("notes.md");
+});
+
+test("files a command changed are in the turn's card (命令) and in Review's 本会话; ignored ones are not", async () => {
+  // 2026-12-14, the user: Review 以及这里，都要保证能看到变更文件. The Host watches the project while a command runs.
+  studio = await launchStudio({ transcriptView: "standard" });
+  const { page, app } = studio;
+  const dir = studio.workspace("alpha");
+  // One script, so the command reads the same in whatever shell Codex runs it.
+  writeFileSync(join(dir, "make.cmd"), "@echo off\r\necho made> gen.txt\r\necho log> build.log\r\ndel notes.md\r\n");
+  writeFileSync(join(dir, "notes.md"), "# 笔记\n");
+  writeFileSync(join(dir, "other.md"), "# 别的\n");
+  writeFileSync(join(dir, ".gitignore"), "*.log\n");
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "base");
+  // Changed by someone else, not this conversation.
+  appendFileSync(join(dir, "other.md"), "别人改的一行\n");
+  const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: dir });
+  await studio.api("POST", "/api/tasks", { title: "生成", workspaceId: ws.id, firstSession: { profileId: "codex-mock", text: "[[shell: cmd /c .\\make.cmd]]" } });
+  await page.getByTestId("task-card").first().click();
+  await approveUntilAnswered(page, "MOCK-DONE");
+
+  const changes = page.getByTestId("turn").last().getByTestId("turn-changes");
+  await expect(changes).toContainText("改动了 2 个文件");
+  const rows = changes.getByTestId("turn-change");
+  await expect(rows).toHaveCount(2);
+  const made = rows.filter({ hasText: "gen.txt" });
+  await expect(made).toContainText("新文件");
+  await expect(made.getByTestId("turn-change-command")).toHaveText("命令");
+  await expect(rows.filter({ hasText: "notes.md" })).toContainText("已删除");
+  await expect(changes).not.toContainText("build.log");
+  await screenshot(app, "studio", "turn-changes-command", page);
+
+  // A click shows git's change of that file in Review, among the session's files.
+  const review = await nextWindow(app, () => made.click());
+  const scope = review.getByTestId("review-scope");
+  const files = review.getByTestId("review-file");
+  await expect(scope.getByRole("button", { name: "本会话 2" })).toHaveAttribute("aria-pressed", "true");
+  await expect(scope.getByRole("button", { name: "全部 3" })).toBeVisible();
+  await expect(files).toHaveCount(2);
+  await expect(review.getByTestId("review-file-head")).toContainText("gen.txt");
+  await screenshot(app, "studio", "review-session-command-files", review, "review");
 });

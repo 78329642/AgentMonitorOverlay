@@ -719,4 +719,15 @@ export const MIGRATIONS: readonly Migration[] = [
   `,
   // 63: Optional reasoning effort for automatic topic memory.
   `ALTER TABLE tm_preferences ADD COLUMN effort TEXT;`,
+  // 64: file purposes are generated on demand and keyed by the version that the model read.
+  `
+  CREATE TABLE file_purposes (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    source TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, path, source, digest)
+  );
+  `,
 ];

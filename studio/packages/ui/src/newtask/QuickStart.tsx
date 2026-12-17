@@ -6,6 +6,7 @@ import { activeModel, useProfileChoices } from "../lib/choices.js";
 import { samePick } from "../lib/recents.js";
 import { EffortBars, FastToggle } from "../chat/pickers.js";
 import { MentionList, useComposerMentions } from "../attach/useMentions.js";
+import { PromptTemplateDialog } from "../attach/PromptTemplateDialog.js";
 import { capabilityChoices } from "../bots/CapabilityChips.js";
 import { useBots } from "../bots/roster.js";
 import { ResourceInput, type ResourceInputHandle } from "../attach/ResourceInput.js";
@@ -77,8 +78,7 @@ export function QuickStart({
     picks: { value: new Map(Object.entries(draft.refs ?? {})), set: (next) => update({ refs: Object.fromEntries(next) }) },
     onFile: () => {},
     onFind: () => {},
-    // Template selection is available on the full page.
-    templates: false,
+    templates: true,
   });
   useEffect(() => input.current?.focus(), []);
   const needsFullPage = mentions.bots(draft.text).length > 0 || resourceSpans(draft.text).length > 0 || !!draft.capabilityBots?.length || !!draft.goal || !!readPendingGoalStart();
@@ -161,6 +161,10 @@ export function QuickStart({
             {project && rows.preferred.includes(project.id) && <span className="chip-tag">{GROUP_HEADINGS.topic}</span>}
             <span aria-hidden="true">▾</span>
           </button>
+          <button type="button" className="quick-pick" onClick={() => mentions.askTemplate(input.current?.selectionStart ?? draft.text.length)} disabled={busy} title="选择提示词模板并插入到输入框" data-testid="quick-templates">
+            <span className="quick-pick-lab">提示词</span>
+            <span className="quick-pick-value">模板</span>
+          </button>
           {topic && <label className="quick-pick quick-lead" title={canLead ? "主控只读项目，负责派工和验收" : LOCAL_LEAD_MODEL_REQUIRED}>
             <input type="checkbox" checked={!!draft.localLead} disabled={busy || (!draft.localLead && !canLead)} onChange={(e) => { update({ localLead: e.target.checked }); setError(""); }} data-testid="quick-lead" />
             主控任务
@@ -207,6 +211,20 @@ export function QuickStart({
             closePicker();
           }}
           onClose={closePicker}
+        />
+      )}
+      {mentions.askingTemplate && (
+        <PromptTemplateDialog
+          link={link}
+          workspaceId={draft.projectId}
+          projects={rows.projects}
+          onDone={(body) => {
+            const caret = mentions.finishTemplate(body);
+            requestAnimationFrame(() => {
+              input.current?.focus();
+              if (caret !== null) input.current?.setSelectionRange(caret, caret);
+            });
+          }}
         />
       )}
     </div>

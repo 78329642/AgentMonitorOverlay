@@ -1,3 +1,5 @@
+import { codexFilePurpose } from "./file-purpose.js";
+import { type FilePurposeModel } from "@amo-studio/protocol";
 import { randomUUID } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { relative } from "node:path";
@@ -1174,6 +1176,13 @@ export class CodexRuntime extends RuntimeBase {
   }
 
   /** Models (from the profile's app-server, `model/list`) and permission settings. */
+  async explainFile(selection: FilePurposeModel, input: string, instructions?: string): Promise<string> {
+    const profile = this.profile(selection.profileId);
+    const { client } = await this.handleFor(profile.id);
+    const { config: _config, ...model } = codexThreadParams(profile);
+    return codexFilePurpose(client, selection.model, model, input, instructions);
+  }
+
   async choices(profileId: Id, refresh = false): Promise<ProfileChoices> {
     const profile = this.profile(profileId);
     let models = await this.profileModels(profile, refresh);

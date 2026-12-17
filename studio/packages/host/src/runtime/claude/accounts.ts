@@ -377,10 +377,32 @@ const same = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).t
  * is when it holds anything (never deleted), and replaced by the link when empty.
  */
 export function linkShared(defaultDir: string, dir: string): void {
-  mkdirSync(dir, { recursive: true });
-  for (const name of SHARED_DIRS) {
+  mkdirSync(join(defaultDir, "projects"), { recursive: true });
+  linkDirs(defaultDir, dir, SHARED_DIRS);
+  for (const name of SHARED_FILES) {
     const src = join(defaultDir, name);
-    if (name === "projects") mkdirSync(src, { recursive: true });
+    if (!existsSync(src)) continue;
+    const dst = join(dir, name);
+    let differs = true;
+    try {
+      differs = !readFileSync(src).equals(readFileSync(dst));
+    } catch {
+      differs = true;
+    }
+    if (differs) copyFileSync(src, dst);
+  }
+}
+
+/**
+ * Links `names` of `defaultDir` into `dir` as directory junctions (only those `defaultDir` has), by linkShared's rule
+ * for what already stands there. Nothing is copied. Also what a token login's sessions get of the person's own dir
+ * (2026-12-02, the user: 全局技能 in Studio's own config dir too) — there without `projects` and the settings files.
+ */
+export function linkDirs(defaultDir: string, dir: string, names: readonly string[]): void {
+  if (same(defaultDir, dir)) return;
+  mkdirSync(dir, { recursive: true });
+  for (const name of names) {
+    const src = join(defaultDir, name);
     if (!existsSync(src)) continue;
     const dst = join(dir, name);
     let st: ReturnType<typeof lstatSync> | null = null;
@@ -405,18 +427,6 @@ export function linkShared(defaultDir: string, dir: string): void {
       continue;
     }
     symlinkSync(src, dst, "junction");
-  }
-  for (const name of SHARED_FILES) {
-    const src = join(defaultDir, name);
-    if (!existsSync(src)) continue;
-    const dst = join(dir, name);
-    let differs = true;
-    try {
-      differs = !readFileSync(src).equals(readFileSync(dst));
-    } catch {
-      differs = true;
-    }
-    if (differs) copyFileSync(src, dst);
   }
 }
 

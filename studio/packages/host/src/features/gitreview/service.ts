@@ -10,6 +10,8 @@ import {
   sortComments,
   type GitBaseMode,
   type GitBranches,
+  type ChangePurpose,
+  type FilePurpose,
   type GitChanges,
   type GitCommentPassage,
   type GitCommentPoint,
@@ -25,6 +27,8 @@ import {
   type ReviewOpenRequest,
   type ReviewOpenResult,
   type ReviewOpenTarget,
+  type ReviewChangePurposeRequest,
+  type ReviewFilePurposeRequest,
   type Workspace,
 } from "@amo-studio/protocol";
 import { isAbsolute, relative, resolve } from "node:path";
@@ -33,6 +37,7 @@ import { newId } from "../../store/store.js";
 import type { SendMode } from "../../runtime/runtime.js";
 import { HostError } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
+import { gitDiffText } from "../chatfiles/purpose.js";
 import { GitError, mergeBase, readBranches, readChanges, readCommit, readCommitFileDiff, readFileDiff, readLog, readStatus, resolveCommit } from "./git.js";
 
 const NOTE_MAX = 10_000;
@@ -42,7 +47,7 @@ const LINE_TEXT_MAX = 2_000;
  * Git Review (stage 11, S11-D): a project's changes as git sees them (status, changed files of a range, one file's
  * diff), comments on their lines, and sending the comments to a session as one message grouped by file.
  */
-export class GitReviewFeature extends Feature<"projects" | "sessions"> {
+export class GitReviewFeature extends Feature<"chatFiles" | "projects" | "sessions"> {
   private worktree(workspaceId: Id, sessionId?: string | null): string | undefined {
     if (sessionId == null) return undefined;
     const session = this.store.getSession(sessionId);
@@ -126,6 +131,31 @@ export class GitReviewFeature extends Feature<"projects" | "sessions"> {
       }
       return readFileDiff(dir, r, base, path, typeof oldPath === "string" && oldPath ? oldPath : undefined, untracked);
     });
+  }
+
+  /**
+   * 文件简介 in the file's head (2026-11-30): the file as it is now, as the conversation's ? explains it (one cache).
+   * The model is 文件简介's, else that of the session that opened Review.
+   */
+  filePurpose(workspaceId: Id, input: Partial<ReviewFilePurposeRequest>): Promise<FilePurpose> {
+    return this.f.chatFiles.projectFilePurpose(workspaceId, input.path, input, this.directory(workspaceId, input.worktreeSessionId));
+  }
+
+  /**
+   * 改动说明 in the file's head (2026-11-30): what the diff in front does. The Host reads it from git again rather than
+   * take the window's text, so what is explained is the project's own change.
+   */
+  async changePurpose(workspaceId: Id, input: Partial<ReviewChangePurposeRequest>): Promise<ChangePurpose> {
+    const diff = input.commit
+      ? await this.commitDiff(workspaceId, input.commit, input.base, input.path, input.oldPath, input.worktreeSessionId)
+      : await this.diff(workspaceId, input.range ?? "working", input.path, input.oldPath, { base: input.base, untracked: input.untracked === true ? "1" : input.untracked === false ? "0" : undefined }, input.worktreeSessionId);
+    if (diff.binary) throw new HostError("bad_request", "二进制文件不能生成改动说明");
+    if (diff.tooLarge) throw new HostError("bad_request", "这个文件的改动太大，无法生成说明");
+    const kinds = new Set(diff.lines.map((l) => l.kind));
+    // Every line added: a new file; every line removed: a deleted one (git shows them so).
+    const kind = kinds.has("context") ? "update" : !kinds.has("del") ? "add" : !kinds.has("add") ? "delete" : "update";
+    const { diff: text, after } = gitDiffText(diff);
+    return this.f.chatFiles.projectChangePurpose(workspaceId, diff.path, { diff: text, after: kind === "delete" ? null : after, kind }, input);
   }
 
   /** HEAD's history, newest first (S13-B). */

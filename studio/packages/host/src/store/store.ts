@@ -6,6 +6,7 @@ import { timeSync } from "../core/stalls.js";
 import { collectSubtreeIds, ENDED_STATUSES, pruneLinks, recordedFileEdits, type CanvasDoc, type HostEvent, type Id, type Session, type SessionItem, type SessionOptions, type Task, type TaskColumn, type TaskRemote, type Topic, type Workspace } from "@amo-studio/protocol";
 import { enqueueItem } from "./topic-memory.js";
 import { DocumentStore } from "./documents.js";
+import { FilePurposeCache } from "./file-purposes.js";
 import { ATTACHMENT_ID, str, strOrNull, toItem, toSession, toTask, toTopic, toWorkspace, type Row } from "./rows.js";
 import { MIGRATIONS } from "./migrations.js";
 import { kvPrefixes, MCP_SESSION_PREFIX, MCP_TOKEN_PREFIX, MESSAGE_PURPOSE_PREFIX, TASK_CAPABILITIES_PREFIX, TASK_PARTICIPATION_PREFIX, TASK_COMPLETION_ARCHIVE_PREFIX, TASK_EXECUTOR_PREFIX } from "./kv-keys.js";
@@ -79,11 +80,13 @@ export function newId(prefix: string): Id {
  */
 export class Store extends DocumentStore {
   readonly db: DatabaseSync;
+  readonly filePurposes: FilePurposeCache;
 
   constructor(readonly path: string, private readonly now: () => Date = () => new Date()) {
     super();
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
+    this.filePurposes = new FilePurposeCache(this.db, path);
     try {
       this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2000;");
       this.migrate();
@@ -207,6 +210,8 @@ export class Store extends DocumentStore {
   removeWorkspace(id: Id): void {
     const used = this.db.prepare("SELECT 1 FROM tasks WHERE workspace_id = ? UNION SELECT 1 FROM sessions WHERE workspace_id = ? LIMIT 1").get(id, id);
     if (used) throw new Error(`workspace ${id} is still used by tasks or sessions`);
+    // A data-management purge clears the cache after its enclosing transaction commits.
+    if (!this.db.isTransaction) this.filePurposes.remove(id);
     // Git Review comments belong to the project and go with it.
     this.db.prepare("DELETE FROM review_comments WHERE workspace_id = ?").run(id);
     // So do its file marks (S12-D).
@@ -502,7 +507,7 @@ export class Store extends DocumentStore {
    * canvases, their cards and dependencies on other canvases, and the events that carried them. Mail they sent to
    * others stays with the recipient; todos keep their text and lose the link. One transaction: all or nothing.
    */
-  purge(ids: { sessionIds: readonly Id[]; taskIds: readonly Id[]; topicIds: readonly Id[]; workspaceIds: readonly Id[] }): void {
+  purge(ids: { sessionIds: readonly Id[]; taskIds: readonly Id[]; topicIds: readonly Id[]; workspaceIds: readonly Id[] }): CanvasDoc[] {
     const sessions = new Set(ids.sessionIds);
     const tasks = new Set(ids.taskIds);
     const topics = new Set(ids.topicIds);
@@ -510,7 +515,8 @@ export class Store extends DocumentStore {
       const stmt = this.db.prepare(sql);
       for (const id of list) stmt.run(id);
     };
-    this.transaction(() => {
+    return this.transaction(() => {
+      const canvases: CanvasDoc[] = [];
       // Even archived children retain their explicit owner. Every deletion path (including remote copies) must
       // reject a dangling manager before removing any records, rather than rely on a foreign-key error midway.
       const retained = this.listTasks().find((task) => !tasks.has(task.id) && task.managerTaskId && tasks.has(task.managerTaskId));
@@ -543,13 +549,15 @@ export class Store extends DocumentStore {
         const nodes = doc.nodes.filter((n) => (n.kind !== "task" && n.kind !== "ref") || !tasks.has(n.taskId));
         const edges = doc.edges.filter((e) => !tasks.has(e.from) && !tasks.has(e.to));
         if (nodes.length === doc.nodes.length && edges.length === doc.edges.length) continue;
-        this.putCanvas(pruneLinks({
+        const next = pruneLinks({
           ...doc,
           version: doc.version + 1,
           nodes,
           edges,
           updatedAt: this.timestamp(),
-        }));
+        });
+        this.putCanvas(next);
+        canvases.push(next);
       }
       each(topics, "DELETE FROM topics WHERE id = ?");
       for (const id of ids.workspaceIds) this.removeWorkspace(id);
@@ -571,6 +579,7 @@ export class Store extends DocumentStore {
         const chunk = gone.slice(i, i + 50);
         this.db.prepare(`DELETE FROM events WHERE ${chunk.map(() => "instr(payload, ?) > 0").join(" OR ")}`).run(...chunk);
       }
+      return canvases;
     });
   }
 
@@ -692,12 +701,12 @@ export class Store extends DocumentStore {
   }
 
   /** Filter before materializing tool output. A paged transcript still needs to know about older edits. */
-  listEditItems(sessionId: Id, firstOnly: boolean): SessionItem[] {
-    const rows = this.db.prepare(`SELECT seq, body FROM items WHERE session_id = ? AND type = 'tool' AND instr(body, '"files"') ORDER BY seq`);
+  listEditItems(sessionId: Id, firstOnly: boolean, commands = false): SessionItem[] {
+    const rows = this.db.prepare(`SELECT seq, body FROM items WHERE session_id = ? AND type = 'tool' AND (instr(body, '"files"') OR (? AND instr(body, '"touched"'))) ORDER BY seq`);
     const edits: SessionItem[] = [];
-    for (const row of rows.iterate(sessionId)) {
+    for (const row of rows.iterate(sessionId, Number(commands))) {
       const item = toItem(row);
-      if (!recordedFileEdits(item).length) continue;
+      if (!recordedFileEdits(item).length && !(commands && item.type === "tool" && item.touched?.length)) continue;
       edits.push(item);
       if (firstOnly) break;
     }

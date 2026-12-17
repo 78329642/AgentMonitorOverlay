@@ -620,6 +620,21 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     return reassigning || clean.topicId !== undefined || startingTopicTask || movingProject ? this.host.transaction(update) : update();
   }
 
+  checkDeletion(id: Id): void {
+    const task = this.requireTask(id);
+    if (task.remote || task.archivedAt) throw new HostError("conflict", "请在看板选择本地未归档任务。");
+    if (this.taskArchives.has(id) || this.hasStartingSession(id) || task.holderSwitch || hasPendingBotReply(this.store, id)) {
+      throw new HostError("conflict", "任务正在启动、归档或切换持卡人，请稍后再删除。");
+    }
+    if (this.store.listTasks().some(child => child.managerTaskId === id)) throw new HostError("conflict", "请先转交或解除直属任务（含已归档任务）再删除主控。");
+    const sessions = this.store.listSessions({ taskId: id });
+    const ticket = planeTicketChatForRoot(this.store, id);
+    if (ticket) sessions.push(ticket);
+    if (sessions.some(s => sessionMoving(s) || this.runtime.hasPendingDispatch?.(s.id) || this.runtime.hasBackgroundWork?.(s.id, s.runtime) || s.writer === "terminal-shared" || s.writer === "terminal-handoff")) {
+      throw new HostError("conflict", "任务有会话还在工作，请先结束会话中的工作再删除任务。");
+    }
+  }
+
   /** Archives the task with all its sessions (forks and subagents included). */
   async archiveTask(id: Id, { preserveDelivery = false } = {}): Promise<Task> {
     const task = this.requireTask(id);

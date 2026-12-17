@@ -12,7 +12,7 @@ import { listOrder, STATUS_GLYPH, STATUS_NAME } from "./logic.js";
 // with its status icon and type icon, names that never get cut at the end, the splitter that sizes the list, and the
 // right-click menu of a file.
 
-export function FileListHead({ summary, layout, onChange, treeLabel = "目录树" }: { summary: string; layout: ListLayout; onChange(layout: ListLayout): void; treeLabel?: string }) {
+export function FileListHead({ summary, layout, onChange, treeLabel = "目录树" }: { summary: React.ReactNode; layout: ListLayout; onChange(layout: ListLayout): void; treeLabel?: string }) {
   return (
     <div className="gr-files-head">
       <span>{summary}</span>

@@ -377,6 +377,34 @@ test("归档 on the 完成 column's head archives every finished task, the one o
   expect(state.tasks.filter((t) => t.archivedAt).map((t) => t.title).sort()).toEqual(["拆掉旧的掉落表", "改日志格式", "补掉落表测试"].sort());
 });
 
+test("deletes a task from its board card only after confirmation", async () => {
+  studio = await launchStudio();
+  const { page, app } = studio;
+  const { task } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title: "废弃的掉落表任务" });
+  await studio.api("POST", "/api/tasks", { title: "保留的任务" });
+  const card = page.getByTestId("task-card").filter({ hasText: task.title });
+  const confirm = page.getByTestId("board-delete-confirm");
+  const openConfirm = async () => {
+    await card.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "删除任务…" }).click();
+    await expect(confirm).toContainText(task.title);
+  };
+
+  await openConfirm();
+  await expect(confirm.getByRole("button", { name: "取消" })).toBeFocused();
+  await screenshot(app, "studio", "board-delete-task", page);
+  await confirm.getByRole("button", { name: "取消" }).click();
+  await expect(card).toBeVisible();
+
+  await openConfirm();
+  await confirm.getByRole("button", { name: "删除任务" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await expect(page.getByTestId("archived-open")).toHaveCount(0);
+  const state = await studio.api<{ tasks: Task[] }>("GET", "/api/state");
+  expect(state.tasks.map((t) => t.title)).toEqual(["保留的任务"]);
+});
+
 test("a card title with a long unbroken word (a path) wraps inside its card (2026-10-16)", async () => {
   studio = await launchStudio();
   const { page } = studio;
