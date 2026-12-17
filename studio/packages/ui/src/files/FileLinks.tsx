@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { remoteFileKind, type FileDiff } from "@amo-studio/protocol";
+import { isCommitRef, remoteFileKind, type FileDiff } from "@amo-studio/protocol";
 import { copyText, HostApiError, type HostLink } from "../host/client.js";
 import { ActionMenu } from "../lib/ActionMenu.js";
 import { MarkdownFileLinks, type MarkdownFileLinkProps } from "../lib/markdown.js";
@@ -11,6 +11,8 @@ import { useExistingPath } from "./exists.js";
 import { showToast } from "../lib/toast.js";
 import { fileName, parseInlinePath, parseLinkTarget } from "./paths.js";
 import { IconFileSolid, IconFolderSolid } from "../attach/icons.js";
+import { botSurface } from "../bots/botSurface.js";
+import { commitMaterial } from "../chat/materials.js";
 
 // Files named in the conversation become links (stage 12, S12-C). Stage 13: a click opens the file in the viewer
 // window (查看器; a change of this turn still opens in the quick look beside the conversation), Ctrl+click opens VS
@@ -307,6 +309,7 @@ export function FileLink({
   };
   const effectiveRefKind = refKind ?? (showIcon ? (found.dir ? "folder" : "file") : undefined);
   const props = {
+    ...(!ctx.remote && botSurface(() => ({ kind: "file", title: fileName(found.path), text: where, hint: found.dir ? "松手引用目录路径" : "松手引用文件路径" }))),
     className: `file-link${effectiveRefKind ? " amo-ref" : ""}${className ? ` ${className}` : ""}`,
     role: "link",
     "data-testid": testId,
@@ -344,6 +347,10 @@ export function FileLink({
 
 /** A written path may name a file. Explicit Markdown links may also name a directory. */
 function MentionLink({ kind, target, children, fallback }: MarkdownFileLinkProps) {
+  const ctx = useFileLinks();
+  if (kind === "code" && !ctx?.remote && isCommitRef(target.toLowerCase()) && /[a-f]/i.test(target) && /\d/.test(target)) {
+    return <span {...botSurface(() => commitMaterial(target, ctx?.cwd))}>{children}</span>;
+  }
   const mention = kind === "link" ? parseLinkTarget(target) : parseInlinePath(target);
   if (!mention) return <>{fallback}</>;
   return (

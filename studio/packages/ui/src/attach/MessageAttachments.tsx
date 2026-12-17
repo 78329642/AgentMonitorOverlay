@@ -7,13 +7,15 @@ import { lineSuffix } from "@amo-studio/protocol";
 import { baseName, dirName, type FileRefItem } from "./refs.js";
 import { IconFile, IconFileSolid } from "./icons.js";
 import { FileLink, useFileLinks, viewFile } from "../files/FileLinks.js";
+import { imageSurface } from "../chat/materials.js";
+import { botSurface } from "../bots/botSurface.js";
 
 // What a person's message carries besides its text: thumbnails opening the separate viewer, and referenced files.
 
 /** The Host link, for loading attachment images in the transcript (provided by the conversation). */
 export const AttachLink = createContext<HostLink | null>(null);
 
-export function MessageImages({ images, inline = false }: { images: readonly MessageImage[]; inline?: boolean }) {
+export function MessageImages({ images, inline = false, label }: { images: readonly MessageImage[]; inline?: boolean; label?: string | undefined }) {
   const link = useContext(AttachLink);
   const files = useFileLinks();
   if (!images.length) return null;
@@ -25,11 +27,12 @@ export function MessageImages({ images, inline = false }: { images: readonly Mes
         const url = src(img);
         // Remote message attachments are already copied to this Host, including their local path (CopyImages).
         return url ? (
-          <button key={`${img.path}-${i}`} type="button" className="msg-image amo-ref resource-image" data-ref-kind="image" data-ref-tag="图片" title="查看大图" onClick={() => viewFile({ file: { path: img.path } }, null, files?.sessionId)}>
+          <button key={`${img.path}-${i}`} type="button" className="msg-image amo-ref resource-image" data-ref-kind="image" data-ref-tag="图片" title="查看大图" onClick={() => viewFile({ file: { path: img.path } }, null, files?.sessionId)}
+            {...(!files?.remote && imageSurface(img, label))}>
             <img src={url} alt={baseName(img.path)} loading="lazy" />
           </button>
         ) : (
-          <span key={`${img.path}-${i}`} className="file-chip amo-ref" data-ref-kind="image" data-ref-tag="图片" title={img.path}>
+          <span key={`${img.path}-${i}`} className="file-chip amo-ref" data-ref-kind="image" data-ref-tag="图片" title={img.path} {...(!files?.remote && imageSurface(img, label))}>
             <IconFile />
             <span className="file-chip-name">{baseName(img.path)}</span>
           </span>
@@ -46,6 +49,7 @@ export function MessageImages({ images, inline = false }: { images: readonly Mes
  */
 export function MessageFiles({ files, inline = false }: { files: readonly (string | FileRefItem)[]; inline?: boolean }) {
   const [copied, setCopied] = useState<string | null>(null);
+  const links = useFileLinks();
   if (!files.length) return null;
   const Container = inline ? "span" : "div";
   return (
@@ -68,6 +72,7 @@ export function MessageFiles({ files, inline = false }: { files: readonly (strin
             key={`${path}${lines}`}
             path={path}
             line={ref.startLine ?? undefined}
+            endLine={ref.endLine ?? undefined}
             className="file-chip"
             refKind="file"
             testId="msg-file"
@@ -78,6 +83,7 @@ export function MessageFiles({ files, inline = false }: { files: readonly (strin
                 data-ref-kind="file"
                 data-ref-tag="文件"
                 data-testid="msg-file"
+                {...(links && !links.remote && botSurface(() => ({ kind: "file", title: baseName(path), text: tip, hint: "松手仅引用路径" })))}
                 title={`${tip}\n点击复制路径`}
                 onClick={() => {
                   void copyText(path);

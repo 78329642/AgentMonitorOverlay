@@ -3,6 +3,7 @@ import type { Session, SessionStatus, Task, Topic, Workspace } from "@amo-studio
 import { SESSION_LOOK, needsPerson } from "../lib/status.js";
 import { readStored, writeStored } from "../lib/stored.js";
 import { IconChevronDown, IconChevronRight } from "../chat/icons.js";
+import { sessionSurface } from "./botMaterials.js";
 
 /** User preference for collapsing active/running sessions into a dedicated sidebar group (T3 Code style). */
 const PREF_KEY = "amo.sidebarRunningGroup";
@@ -134,6 +135,7 @@ export function AgentInboxNav({ sessions, tasks, workspaces, topics, currentSess
         key={session.id}
         type="button"
         className="nav-row nav-agent-row"
+        {...sessionSurface(session, session.options?.model || session.runtime)}
         data-testid={`nav-agent-${session.id}`}
         data-status={session.status}
         aria-current={active || undefined}

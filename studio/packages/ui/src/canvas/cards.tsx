@@ -3,6 +3,8 @@ import { CARD_H_DESC, LAYOUT, managementHeight, taskCardSize, taskWhere, type Ca
 import { COLUMN_NAMES, needsPerson, relativeTime, SESSION_LOOK, taskSessionLook, taskSessions, taskStatus, type StatusLook } from "../lib/status.js";
 import type { ContextHint } from "./useContextHints.js";
 import { TaskRunner } from "../board/TaskRunner.js";
+import { taskSurface } from "../board/botMaterials.js";
+import { botSurface } from "../bots/botSurface.js";
 import { TaskModels } from "../lib/TaskModels.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
 import { HolderBadge, RouteDeclineMark } from "../task/HolderTag.js";
@@ -92,6 +94,8 @@ export function TaskCard({ node, task, sessions, profiles, choices, workspaces, 
       tabIndex={0}
       aria-label={task.title || "未命名任务"}
       data-testid="canvas-card"
+      {...taskSurface(task, [where, workflowLabel || look?.label, management?.pending && `${management.pending} 项待确认`].filter(Boolean).join(" · "))}
+      data-bot-lasso=""
       data-node-id={node.id}
       data-group-id={node.groupId ?? ""}
       data-color={node.color}
@@ -190,6 +194,8 @@ export function RefCard({ node, target, topics, sessions, profiles, choices, wor
       aria-label={`引用 ${target?.title || "未命名任务"}`}
       title={gone ? "引用的任务已不在了；删掉这张卡片即可" : "引用卡片：任务属于别的专题，删掉卡片不影响任务"}
       data-testid="canvas-ref"
+      {...(target && taskSurface(target, home))}
+      data-bot-lasso=""
       data-node-id={node.id}
       data-group-id={node.groupId ?? ""}
       data-color={node.color}
@@ -229,6 +235,8 @@ export function NoteCard({ node, selected, flag, handles, onMouseDown, onContext
       className={`canvas-note${size ? " is-sized" : ""}${selected ? " selected" : ""}`}
       style={size ? { left: node.pos.x, top: node.pos.y, width: size.w, height: size.h } : { left: node.pos.x, top: node.pos.y, width: NOTE_W, minHeight: NOTE_H }}
       data-testid="canvas-note"
+      {...(node.text.trim() && botSurface(() => ({ kind: "text", key: node.id, title: "画布便签", text: node.text, hint: "松手整理便签" })))}
+      data-bot-lasso=""
       data-node-id={node.id}
       data-group-id={node.groupId ?? ""}
       data-color={node.color}

@@ -47,6 +47,8 @@ import { LeadRun, LeadWorkflowPanel, leadRunLabel } from "../bots/LeadWorkflow.j
 import { LegacyLeadIssues } from "../bots/LeadLifecycle.js";
 import type { LeadAttentionTarget } from "../bots/lead-navigation.js";
 import { useBots } from "../bots/roster.js";
+import { botSurface } from "../bots/botSurface.js";
+import { taskSurface } from "../board/botMaterials.js";
 import { HolderSwitchDialog } from "../task/HolderTag.js";
 import { holderSwitchBlock } from "../task/holder.js";
 import { CanvasEdgeBeacons, CanvasMinimap, CanvasRadarPill } from "./CanvasStatusRadar.js";
@@ -114,7 +116,7 @@ interface CanvasPageProps {
   workspaces: readonly Workspace[];
   onOpenTask(taskId: Id, sessionId?: Id, passage?: import("../host/client.js").Passage): void;
   /** "在专题里新建任务": the draft task page with this topic picked. */
-  onNewTask?(center?: Point): void;
+  onNewTask?(center?: Point, participant?: { id: string; name: string }): void;
   /** A question to open once the canvas has it (from Focus); `nav` changes with each ask. */
   openCallout?: { id: Id; nav: number };
   focusTask?: { id: Id; nav: number; attention?: LeadAttentionTarget };
@@ -1241,6 +1243,19 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const detailAnchor = selectedRect && onScreen(selectedRect);
   // The other cards, which the box tries not to cover (the side covering least of them wins).
   const detailAvoid = selectedRect && !compact ? (shown?.nodes ?? []).filter((n) => !(selection?.kind === "node" && n.id === selection.id)).map((n) => onScreen(rectOf(n))) : [];
+  // The viewport also contains menus, controls and read-only cards. Only the background is a draft target.
+  const { ref: registerCanvas, ...canvasSurface } = botSurface(hit => {
+    if (!onNewTask || !botsEnabled || compact || topic.archivedAt || !doc || taskList ||
+      (hit !== viewport.current && hit !== world.current && !hit.classList.contains("canvas-group"))) return null;
+    return {
+      kind: "canvas", title: topic.title, text: topic.title, hint: "松手在此新建任务",
+      onDrop: (id, event) => {
+        const bot = bots.find(b => b.enabled && b.id === id);
+        if (!bot) return setNotice({ text: "机器人暂不可用，请重新选择。", error: true });
+        onNewTask(worldAt(event.clientX, event.clientY), { id, name: bot.name });
+      },
+    };
+  });
 
   return (
     <section className="canvas-page" aria-label="画布" data-task-list={taskList || undefined}>
@@ -1306,7 +1321,12 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
       <div className="canvas-row">
       <div
         className={drag?.kind === "pan" ? "canvas-viewport panning" : "canvas-viewport"}
-        ref={viewport}
+        {...canvasSurface}
+        ref={element => {
+          viewport.current = element;
+          const release = registerCanvas(element);
+          return () => { release?.(); viewport.current = null; };
+        }}
         style={gridStyle(view)}
         onMouseDown={startMarquee}
         onMouseMove={(e) => {
@@ -1746,7 +1766,9 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
             </>
           )}
         </div>
-        {!compact && <div className="canvas-hint">中键移动视角 · 左键拖动卡片 · 空白处框选 · Ctrl／Shift 点击或框选多选 · 滚轮缩放 · Del 删除 · 双击打开任务 · 右键更多操作</div>}
+        {!compact && <div className="canvas-hint"><span>中键移动视角 · 左键拖动卡片 · 空白处框选 · Ctrl／Shift 点击或框选多选 · 滚轮缩放 · Del 删除 · 双击打开任务 · 右键更多操作</span>
+          <span className="canvas-bot-hint">Ctrl 圈住卡片中心 · Shift 停留收集 · 空白处新建任务</span>
+        </div>}
         {!compact && !taskList && (
           <button
             type="button"
@@ -1772,7 +1794,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
             const task = cardTaskById.get(node.taskId);
             if (!task) return [];
             const status = leadRunLabel(task, sessionsByTask.get(task.id) ?? []);
-            return <button type="button" key={node.id} className="btn-ghost small" aria-pressed={selection?.kind === "node" && selection.id === node.id} onClick={() => locateTask(node.taskId)}>{task.title || "未命名任务"}{status && ` · ${status}`}</button>;
+            return <button type="button" key={node.id} className="btn-ghost small" {...taskSurface(task, status || undefined)} aria-pressed={selection?.kind === "node" && selection.id === node.id} onClick={() => locateTask(node.taskId)}>{task.title || "未命名任务"}{status && ` · ${status}`}</button>;
           })}
         </div>}
         {shown && selection && !compact && (

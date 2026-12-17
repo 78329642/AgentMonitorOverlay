@@ -17,7 +17,8 @@ import { needsPerson, relativeTime } from "../lib/status.js";
 import { showToast } from "../lib/toast.js";
 import { SidebarPlaneJob } from "../teamtasks/PlaneBotConversation.js";
 import { BotAvatar, BotGroupAvatar } from "./BotAvatar.js";
-import { botSource, botTarget } from "./botDrag.js";
+import { botSurface, openBotAction } from "./botSurface.js";
+import { botSource } from "./botDrag.js";
 import { BotCreation, type BotCreationEntry } from "./BotCreation.js";
 import { BotEntityDialog, type BotEntity, type BotEntityEdit } from "./BotEntityDialog.js";
 import { BOT_SORTS, BotNavMenu, type BotFilters, type BotMenuAnchor, type BotSort } from "./BotNavMenu.js";
@@ -71,6 +72,10 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
 }) {
   const bots = useBots(link);
   const groups = useBotGroups(link);
+  const partner = (bot: StudioBot) => botSurface(() => ({
+    kind: "partner", key: bot.id, title: bot.name, text: "", hint: "松手与「" + bot.name + "」组队", memberIds: [bot.id],
+    reorder: (id, after) => move(id, bot.id, after), disabled: !bot.enabled,
+  }));
   const skin = useActiveSkin();
   const bs = skin.botStatus;
   const botStyleVars = useMemo(() => botStatusCssVars(bs), [bs]);
@@ -251,7 +256,8 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
     }
     const bot = entity.item;
     const path = (bot.workspaceId ? workspaces.find((workspace) => workspace.id === bot.workspaceId) : workspaces.find(isCommon))?.path;
-    return [[{ label: "带队专题…", icon: <IconPeople />, run: () => nav.openLeadTopics(bot.id) }], [rename,
+    return [[{ label: "机器人工位…", icon: <IconSparkle />, run: () => openBotAction({ ids: [bot.id], items: [], number: "lab" }) },
+      { label: "带队专题…", icon: <IconPeople />, run: () => nav.openLeadTopics(bot.id) }], [rename,
       { label: "Bot 设置…", icon: <IconPlan />, run: () => nav.openSettings(bot.id) },
       { label: bot.enabled ? "暂停 Bot" : "继续 Bot", icon: bot.enabled ? <IconPause /> : <IconAgent />, disabled: !live, run: () => {
         void call(link, "PATCH /api/bots/:id", { id: bot.id }, { enabled: !bot.enabled }).catch((err) => showToast({ text: String(err.message ?? err), error: true }));
@@ -363,7 +369,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
             type="button"
             key={bot.id}
             data-bot-id={bot.id}
-            {...(bot.enabled ? botSource(bot) : {})}
+            {...partner(bot)} {...(bot.enabled ? botSource(bot) : {})}
             className={`nav-rail-btn${tall ? " is-bot-tall" : ""}`}
             aria-label={bot.name}
             data-state={state}
@@ -442,7 +448,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
               type="button"
               key={bot.id}
               className={`nav-rail-drawer-row${tall ? " is-bot-tall" : ""}`}
-              {...(bot.enabled ? botSource(bot) : {})}
+              {...partner(bot)} {...(bot.enabled ? botSource(bot) : {})}
               data-state={state}
               data-paused={!bot.enabled || undefined}
               aria-current={active || undefined}
@@ -502,6 +508,8 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
       </div>}
       <div className="bot-nav-list" role="group" aria-label="Bots">
         {shownGroups.map(({ group, members }) => <button key={group.id} type="button" className="nav-row bot-nav-group" aria-label={group.name}
+          {...botSurface(() => ({ kind: "group", key: group.id, title: group.name, text: "", hint: "松手与小队协作", memberIds: group.memberIds }))}
+          {...(members.length && { ...botSource({ id: group.id, name: group.name }), "data-bot-team": JSON.stringify(group.memberIds) })}
           aria-current={nav.groupId === group.id || undefined} onContextMenu={(event) => rightClick(event, { kind: "group", item: group })}
           onClick={() => { markRead(`group:${group.id}`); nav.open({ groupId: group.id }); }}>
           <BotGroupAvatar members={members} size={19} />
@@ -534,14 +542,8 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
             >
             <button type="button" className="nav-row bot-nav-profile" aria-label={bot.name} aria-describedby={statusId} aria-current={selected || undefined}
               {...(manual || bot.enabled ? botSource(bot, manual) : {})}
-              ref={manual ? botTarget((source, event, hit, drop) => {
-                if (!source.sortable || source.id === bot.id) return;
-                const row = hit.closest<HTMLElement>(".bot-nav-item")!;
-                const rect = row.querySelector(".bot-nav-profile")!.getBoundingClientRect();
-                const after = event.clientY > rect.top + rect.height / 2;
-                row.dataset.drop = after ? "after" : "before";
-                if (drop) move(source.id, bot.id, after);
-              }) : undefined}
+              {...partner(bot)}
+              data-bot-sort={manual ? "" : undefined}
               title={tooltip}
               onContextMenu={(event) => rightClick(event, { kind: "bot", item: bot })}
               onClick={() => { markRead(`bot:${bot.id}`); openHome(bot, home); }}

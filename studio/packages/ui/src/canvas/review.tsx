@@ -7,6 +7,7 @@ import { relativeTime, SESSION_LOOK } from "../lib/status.js";
 import { Modal } from "../lib/Modal.js";
 import type { ItemChange } from "./changes.js";
 import { continuingThread } from "./review-relations.js";
+import { botSurface } from "../bots/botSurface.js";
 
 // 画布审阅 (2026-10-27, plans/done/review-canvas.md): a review's items as cards, the agents' remarks and questions pinned to
 // cards as bubbles, the window a question is answered in, and the sidebar's 沟通 list.
@@ -100,6 +101,9 @@ export function ItemCard({
       tabIndex={0}
       aria-label={`审阅条目 #${node.num} ${node.title}`}
       data-testid="canvas-item"
+      {...botSurface(() => ({ kind: "text", key: node.id, title: `审阅 #${node.num} · ${node.title}`,
+        text: [statusLabel(node.status), node.body, node.conclusion && `结论：${node.conclusion}`].filter(Boolean).join("\n"), hint: "松手复核审阅条目" }))}
+      data-bot-lasso=""
       data-node-id={node.id}
       data-group-id={node.groupId ?? ""}
       data-color={node.color}

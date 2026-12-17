@@ -17,6 +17,7 @@ import { ArchiveChildren } from "./ArchiveChildren.js";
 import { useStoredIds } from "../lib/storedIds.js";
 import { dutyOfSession, useDuty } from "../duty/duty.js";
 import { executionHolder } from "./holder.js";
+import { sessionSurface } from "../board/botMaterials.js";
 
 const KIND = { main: "会话", fork: "分支", sub: "子 agent" } as const;
 
@@ -377,6 +378,7 @@ function TreeLevel({
               <button
                 type="button"
                 role="treeitem"
+                {...sessionSurface(s, modelOf(s))}
                 className={depth > 0 ? "srow tree-row child" : "srow tree-row"}
                 aria-current={s.id === selected}
                 aria-level={depth + 1}

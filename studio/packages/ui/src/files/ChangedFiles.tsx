@@ -1,11 +1,14 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { SessionItem } from "@amo-studio/protocol";
 import { IconFile } from "../attach/icons.js";
-import { openReview } from "../gitreview/open.js";
+import { openReview, useIsGitRepo } from "../gitreview/open.js";
+import { RecentCommits } from "../gitreview/RecentCommits.js";
 import { turnChanges, type ChangedFile } from "./changes.js";
 import { useExistingPath } from "./exists.js";
 import { useFileLinks, type PreviewTarget } from "./FileLinks.js";
 import { fileName, folderOf } from "./paths.js";
+import { changeSetMaterial, changeSurface } from "../chat/materials.js";
+import { botSurface } from "../bots/botSurface.js";
 
 // Under a finished turn's reply (stage 12, S12-C, after DSH's changed-files card): the files the turn changed with
 // their line counts. A click shows the turn's recorded diff in the quick look; Review opens that same turn.
@@ -18,10 +21,18 @@ export function TurnChanges({ items }: { items: readonly SessionItem[] }) {
 }
 
 function ChangesCard({ workspaceId, sessionId, files, turnItemId }: { workspaceId: string | null; sessionId: string | null; files: ChangedFile[]; turnItemId: string }) {
+  const ctx = useFileLinks()!;
+  const repository = useIsGitRepo(ctx.link, sessionId ? workspaceId : null);
+  const [history, setHistory] = useState(false);
   const added = files.reduce((n, f) => n + f.added, 0);
   const removed = files.reduce((n, f) => n + f.removed, 0);
+  const group = useMemo(() => {
+    if (ctx.remote) return {};
+    const material = changeSetMaterial(files, "本轮改动", `turn:${sessionId}:${turnItemId}`, ctx.cwd);
+    return botSurface(() => material);
+  }, [files, sessionId, turnItemId, ctx.remote, ctx.cwd]);
   return (
-    <div className="turn-changes" data-testid="turn-changes">
+    <div className="turn-changes" data-testid="turn-changes" {...group}>
       <div className="tc-head">
         <span className="tc-title">改动了 {files.length} 个文件</span>
         {(added > 0 || removed > 0) && (
@@ -30,12 +41,14 @@ function ChangesCard({ workspaceId, sessionId, files, turnItemId }: { workspaceI
           </span>
         )}
         <span className="spacer" />
+        {repository && workspaceId && sessionId && <button type="button" className="tc-review" aria-expanded={history} onClick={() => setHistory(!history)} title="展开当前分支的最近提交，可拖入机器人审查">最近提交</button>}
         {workspaceId && sessionId && (
-          <button type="button" className="tc-review" onClick={() => openReview({ workspaceId, sessionId, turnItemId, file: files[0]!.path })} data-testid="turn-changes-review">
+          <button type="button" className="tc-review" {...group} onClick={() => openReview({ workspaceId, sessionId, turnItemId, file: files[0]!.path })} data-testid="turn-changes-review">
             在 Review 里看
           </button>
         )}
       </div>
+      {repository && history && workspaceId && sessionId && <RecentCommits key={sessionId} link={ctx.link} workspaceId={workspaceId} sessionId={sessionId} cwd={ctx.cwd} />}
       {files.map((f) => (
         <ChangeRow key={f.path} file={f} turnItemId={turnItemId} />
       ))}
@@ -53,6 +66,7 @@ function ChangeRow({ file, turnItemId }: { file: ChangedFile; turnItemId: string
       type="button"
       className="tc-row"
       data-testid="turn-change"
+      {...(!ctx.remote && changeSurface(file, target.file.path))}
       title={`${found?.path ?? file.path}\n点击查看这一轮的改动 · 右键更多`}
       onClick={(e) => (e.ctrlKey || e.metaKey ? ctx.editor({ file: target.file }) : ctx.preview(target))}
       onContextMenu={(e) => {

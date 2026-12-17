@@ -3,6 +3,19 @@
   initial-value: 0deg;
   inherits: false;
 }
+.bot-flight-dock { position: fixed; z-index: 2147483643; top: 38%; right: 0; display: grid; gap: 10px; pointer-events: none; }
+.bot-flight-dock > div { pointer-events: auto; writing-mode: vertical-rl; padding: 11px 8px; font-weight: 600; font-size: 12px; letter-spacing: .08em; border-radius: 12px 0 0 12px; box-shadow: 0 4px 14px #0003; background: var(--panel); border: 1px solid var(--border); border-right: none; color: var(--primary); }
+.bot-flight-dock > [data-flight-pad="32"] { background: radial-gradient(ellipse at right, #090714, #221d42 68%, #6751b0); color: #edeaff; border-color: #ae98fb; }
+.bot-drag-preview > div[data-mood]::after { content: attr(data-mood); position: absolute; right: -10px; top: -9px; display: grid; place-items: center; border-radius: 50%; background: var(--panel); color: var(--primary); box-shadow: 0 2px 6px #0003; font-size: 14px; font-weight: bold; width: 22px; height: 22px; }
+.bot-drag-preview > div[data-mood] { position: relative; }
+.bot-flight-tail { position: absolute; top: 16px; right: calc(100% + 10px); display: flex; flex-direction: row-reverse; }
+.bot-flight-tail i { width: 22px; height: 25px; font-style: normal; display: grid; place-items: center; border: 1px solid var(--ring); background: var(--panel); color: var(--text); margin-left: -5px; box-shadow: 0 2px 6px #0002; border-radius: 5px; font-size: 11px; rotate: -9deg; animation: bot-lift .22s ease-out; }
+.bot-flight-tail i:nth-child(2) { rotate: 9deg; margin-top: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-bot-neighbor] .bot-avatar { animation: bot-greet .55s ease-in-out both; }
+  @keyframes bot-greet { 35% { transform: translateY(-3px) rotate(-14deg) scale(1.12); } 70% { transform: rotate(8deg); } 100% { transform: rotate(-5deg); } }
+}
+.bot-toys { color: var(--text-dim); font-size: var(--fs-cap); display: flex; align-items: center; gap: 5px; }
 
 .draft-bot-drop { display: none; }
 .bot-drag-preview {
@@ -10,12 +23,13 @@
   display: grid; place-content: center; user-select: none; will-change: translate;
   --ring: var(--primary); filter: drop-shadow(0 5px 10px #0005);
 }
+.bot-drag-preview[hidden] { display: none; }
 .bot-drag-preview[data-mode="join"] { --ring: #12b69b; }
 .bot-drag-preview[data-mode="blocked"] { --ring: #e29b37; }
 .bot-drag-preview > div {
   display: grid; border-radius: 50%; background: var(--panel); outline: 2px solid var(--ring);
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--ring) 22%, transparent);
-  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), outline-color 150ms ease, box-shadow 150ms ease;
+  transition: rotate 110ms ease-out, transform 150ms cubic-bezier(0.22, 1, 0.36, 1), outline-color 150ms ease, box-shadow 150ms ease;
 }
 .bot-drag-preview:is([data-mode="join"], [data-mode="message"]) > div {
   transform: scale(1.1);
@@ -25,10 +39,10 @@
 .bot-drag-preview .bot-avatar { width: 45px !important; height: 45px !important; }
 .bot-drag-preview > span {
   display: flex; flex-direction: column; align-items: center; position: absolute;
-  top: 27px; width: 176px; left: calc(-88px + var(--label-shift));
+  top: 27px; width: min(278px, 96vw); left: calc(max(-139px, -48vw) + var(--label-shift));
 }
 .bot-drag-preview.labels-above > span { top: auto; bottom: 30px; }
-.bot-drag-preview strong, .bot-drag-preview small {
+.bot-drag-preview strong, .bot-drag-preview small, .bot-drag-preview .bot-flight-keys {
   max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 16px;
   background: var(--panel); color: var(--text); font-size: 14px; line-height: 22px; padding: 0 10px;
 }
@@ -36,6 +50,7 @@
 .bot-drag-preview small { background: var(--ring); color: var(--on-primary); font-size: 12px; font-weight: 650; }
 .bot-drag-preview:is([data-mode="join"], [data-mode="blocked"]) small { color: #091c20; }
 .bot-drag-preview small:empty { display: none; }
+.bot-drag-preview .bot-flight-keys { margin-top: 3px; border: 1px solid var(--border); font-size: 12px; line-height: 20px; font-weight: 550; }
 @media (prefers-reduced-motion: no-preference) {
   .bot-drag-preview > div { animation: bot-lift 200ms ease-out; }
   .bot-drag-preview small:not(:empty), [data-drag-bot] .draft-bot-drop { animation: bot-lift 190ms ease-out; }
@@ -275,7 +290,7 @@
   78% { transform: translateX(2px); opacity: 0.5; }
 }
 
-[data-drag-bot] .draft-bot-drop {
+[data-drag-bot] .draft-bot-drop[data-bot-direct] {
   display: grid; place-items: center; position: absolute; inset: auto 0 calc(100% + 6px); z-index: 5;
   min-height: 48px; background: var(--panel); border-radius: 12px; color: var(--primary);
 }
@@ -289,14 +304,14 @@
 .resource-input[data-bot-dropped] {
   scrollbar-gutter: auto;
 }
-[data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input]),
+[data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over]),
 [data-bot-dropped],
 .bot-drag-zone {
   --bd-c: var(--primary);
   --bd-r: 12px;
 }
 [data-drag-bot] .tbp-section[data-bot-join],
-.tbp-section[data-bot-dropped] { --bd-r: 10px; }
+.tbp-section[data-bot-dropped] { --bd-r: calc(var(--r-l, 10px) - 1px); }
 [data-drag-bot] [data-bot-over="join"],
 [data-bot-dropped="join"],
 .bot-drag-zone[data-bot-over="join"],
@@ -307,7 +322,7 @@
 .bot-drag-zone[data-bot-dropped="blocked"] { --bd-c: var(--attention-border); }
 
 /* 共享 ::after 覆盖层：不占用 .resource-input[data-empty]::before 占位符，零布局抖动。 */
-[data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+[data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
 [data-bot-dropped]::after,
 .bot-drag-zone::after {
   content: ""; position: absolute; inset: 1px; z-index: 2; pointer-events: none;
@@ -316,7 +331,7 @@
 }
 
 /* ---- V1: 行进虚线（marching，默认） ---- */
-:root:is(:not([data-bot-drag-style]), [data-bot-drag-style="marching"])[data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+:root:is(:not([data-bot-drag-style]), [data-bot-drag-style="marching"])[data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
 .bot-drag-zone[data-drag-style="marching"]::after {
   border-radius: 4px;
   background-color: color-mix(in srgb, var(--bd-c) 4%, transparent);
@@ -358,7 +373,7 @@
 }
 
 /* ---- V2: 流光环绕（orbit） ---- */
-:root[data-bot-drag-style="orbit"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+:root[data-bot-drag-style="orbit"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
 .bot-drag-zone[data-drag-style="orbit"]::after {
   padding: 1.5px;
   background: conic-gradient(
@@ -415,7 +430,7 @@
 }
 
 /* ---- V3: 战术瞄准（hud） ---- */
-:root[data-bot-drag-style="hud"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+:root[data-bot-drag-style="hud"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
 .bot-drag-zone[data-drag-style="hud"]::after {
   border-radius: 6px;
   background-image:
@@ -455,7 +470,7 @@
 }
 
 /* ---- V4: 全息扫描（radar） ---- */
-:root[data-bot-drag-style="radar"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+:root[data-bot-drag-style="radar"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
 .bot-drag-zone[data-drag-style="radar"]::after {
   border: 1px solid color-mix(in srgb, var(--bd-c) 58%, transparent);
   background-color: color-mix(in srgb, var(--bd-c) 4%, transparent);
@@ -517,7 +532,7 @@
 }
 
 /* ---- V5: 磁吸光晕（pulse） ---- */
-:root[data-bot-drag-style="pulse"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+:root[data-bot-drag-style="pulse"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
 .bot-drag-zone[data-drag-style="pulse"]::after {
   border: 1.5px solid color-mix(in srgb, var(--bd-c) 72%, transparent);
   background-color: color-mix(in srgb, var(--bd-c) 4%, transparent);
@@ -545,12 +560,12 @@
 }
 
 /* ---- V6: 炫彩霓虹（prism，高辨识） ---- */
-:root[data-bot-drag-style="prism"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input]),
+:root[data-bot-drag-style="prism"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over]),
 .bot-drag-zone[data-drag-style="prism"] {
   border-radius: var(--bd-r);
   box-shadow: inset 0 0 20px rgba(192, 132, 252, 0.14), 0 0 14px rgba(34, 211, 238, 0.24);
 }
-:root[data-bot-drag-style="prism"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+:root[data-bot-drag-style="prism"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
 .bot-drag-zone[data-drag-style="prism"]::after {
   inset: 0;
   padding: 2.5px;
@@ -593,7 +608,7 @@
 }
 
 /* ---- V7: 能量信标（beacon，高辨识） ---- */
-:root[data-bot-drag-style="beacon"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+:root[data-bot-drag-style="beacon"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
 .bot-drag-zone[data-drag-style="beacon"]::after {
   inset: 0;
   border: 2.5px solid var(--bd-c);
@@ -622,12 +637,12 @@
 }
 
 /* ---- V8: 警戒斜纹（stripe，高辨识） ---- */
-:root[data-bot-drag-style="stripe"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input]),
+:root[data-bot-drag-style="stripe"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over]),
 .bot-drag-zone[data-drag-style="stripe"] {
   border-radius: var(--bd-r);
   background-image: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--bd-c) 10%, transparent) 0 8px, transparent 8px 16px);
 }
-:root[data-bot-drag-style="stripe"][data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+:root[data-bot-drag-style="stripe"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
 .bot-drag-zone[data-drag-style="stripe"]::after {
   inset: 0;
   padding: 3px;
@@ -667,6 +682,392 @@
   animation: bot-drop-stripe 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* ============================================================================
+   S1–S10 空间感应降噪风格（由 botSpatialFx.ts 实时驱动 --bd-op / --bd-lx / --bd-ly / data-bd-edge）
+   ============================================================================ */
+.bot-flight-fx {
+  position: fixed; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 2147483644;
+}
+
+.bot-flight-frame[data-bot-candidate]:is(
+  [data-drag-style="spotlight"],
+  [data-drag-style="tether"],
+  [data-drag-style="edge-magnet"],
+  [data-drag-style="sonar"],
+  [data-drag-style="compass"],
+  [data-drag-style="rim-light"],
+  [data-drag-style="firefly"],
+  [data-drag-style="prism-caustics"],
+  [data-drag-style="plasma-arc"],
+  [data-drag-style="stardust"],
+  [data-drag-style="aurora-ribbon"],
+  [data-drag-style="holo-scan"]
+) {
+  opacity: var(--bd-op, 0);
+  transition: opacity 120ms ease;
+}
+
+.bot-drag-zone:not(.bot-flight-frame):is(
+  [data-drag-style="spotlight"],
+  [data-drag-style="tether"],
+  [data-drag-style="edge-magnet"],
+  [data-drag-style="sonar"],
+  [data-drag-style="compass"],
+  [data-drag-style="rim-light"],
+  [data-drag-style="firefly"],
+  [data-drag-style="prism-caustics"],
+  [data-drag-style="plasma-arc"],
+  [data-drag-style="stardust"],
+  [data-drag-style="aurora-ribbon"],
+  [data-drag-style="holo-scan"]
+) {
+  --bd-op: 1;
+  --bd-lx: 24%;
+  --bd-ly: 28%;
+}
+
+/* ---- S1: 聚光探照灯 (spotlight) ---- */
+:root[data-bot-drag-style="spotlight"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
+.bot-drag-zone[data-drag-style="spotlight"]::after {
+  border: 1px solid color-mix(in srgb, var(--bd-c) 58%, transparent);
+  background-color: color-mix(in srgb, var(--bd-c) 5%, transparent);
+}
+:root[data-bot-drag-style="spotlight"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="spotlight"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="spotlight"]::after {
+  inset: 0;
+  border: 1.5px solid var(--bd-c);
+  background-color: color-mix(in srgb, var(--bd-c) 12%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bd-c) 18%, transparent), 0 0 20px color-mix(in srgb, var(--bd-c) 26%, transparent);
+}
+
+/* ---- S2: 最近三项雷达 (tether) ---- */
+:root[data-bot-drag-style="tether"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
+.bot-drag-zone[data-drag-style="tether"]::after {
+  border: 1px dashed color-mix(in srgb, var(--bd-c) 68%, transparent);
+  background-color: color-mix(in srgb, var(--bd-c) 6%, transparent);
+}
+:root[data-bot-drag-style="tether"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="tether"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="tether"]::after {
+  inset: 0;
+  border: 1.5px solid var(--bd-c);
+  background-color: color-mix(in srgb, var(--bd-c) 12%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--bd-c) 26%, transparent);
+}
+
+/* ---- S3: 单边磁吸 (edge-magnet) —— 用圆角边框蒙版平滑过渡，绝不在四角产生斜切尖刺或直角裁切 ---- */
+:root[data-bot-drag-style="edge-magnet"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
+.bot-drag-zone[data-drag-style="edge-magnet"]::after {
+  inset: 0;
+  padding: 2px;
+  border: none;
+  background: linear-gradient(90deg, var(--bd-c) 0%, color-mix(in srgb, var(--bd-c) 35%, transparent) 18%, transparent 38%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  box-shadow: none;
+}
+.bot-flight-frame[data-drag-style="edge-magnet"][data-bd-edge="right"]::after {
+  background: linear-gradient(270deg, var(--bd-c) 0%, color-mix(in srgb, var(--bd-c) 35%, transparent) 18%, transparent 38%);
+}
+.bot-flight-frame[data-drag-style="edge-magnet"][data-bd-edge="top"]::after {
+  background: linear-gradient(180deg, var(--bd-c) 0%, color-mix(in srgb, var(--bd-c) 35%, transparent) 22%, transparent 46%);
+}
+.bot-flight-frame[data-drag-style="edge-magnet"][data-bd-edge="bottom"]::after {
+  background: linear-gradient(0deg, var(--bd-c) 0%, color-mix(in srgb, var(--bd-c) 35%, transparent) 22%, transparent 46%);
+}
+:root[data-bot-drag-style="edge-magnet"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="edge-magnet"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="edge-magnet"]::after {
+  inset: 0;
+  padding: 0;
+  -webkit-mask: none; mask: none;
+  border: 1.5px solid var(--bd-c);
+  background: color-mix(in srgb, var(--bd-c) 10%, transparent);
+  box-shadow: inset 0 0 14px color-mix(in srgb, var(--bd-c) 22%, transparent);
+}
+
+/* ---- S4: 声呐水波纹 (sonar) ---- */
+:root[data-bot-drag-style="sonar"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
+.bot-drag-zone[data-drag-style="sonar"]::after {
+  border: 1px solid color-mix(in srgb, #38d9c0 74%, var(--bd-c));
+  background-color: color-mix(in srgb, #38d9c0 7%, transparent);
+  box-shadow: inset 0 0 12px color-mix(in srgb, #38d9c0 14%, transparent);
+}
+:root[data-bot-drag-style="sonar"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="sonar"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="sonar"]::after {
+  inset: 0;
+  border: 1.5px solid #38d9c0;
+  background-color: color-mix(in srgb, #38d9c0 13%, transparent);
+  box-shadow: 0 0 0 3px rgba(56, 217, 192, 0.18), 0 0 22px rgba(56, 217, 192, 0.28);
+}
+
+/* ---- S5: 径向罗盘仪 (compass) ---- */
+:root[data-bot-drag-style="compass"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
+.bot-drag-zone[data-drag-style="compass"]::after {
+  border: 1px solid color-mix(in srgb, var(--bd-c) 38%, transparent);
+  background: radial-gradient(circle at 18px 50%, color-mix(in srgb, var(--bd-c) 22%, transparent), transparent 44%);
+}
+.bot-flight-frame[data-drag-style="compass"][data-bot-candidate]::after {
+  border-color: transparent;
+  background: none;
+}
+:root[data-bot-drag-style="compass"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="compass"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="compass"]::after {
+  inset: 0;
+  border: 1.5px solid var(--bd-c);
+  background: color-mix(in srgb, var(--bd-c) 11%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bd-c) 18%, transparent);
+}
+
+/* ---- S6: 物理受光边 (rim-light) ---- */
+:root[data-bot-drag-style="rim-light"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
+.bot-drag-zone[data-drag-style="rim-light"]::after {
+  padding: 1.5px;
+  background: radial-gradient(210px circle at var(--bd-lx, 24%) var(--bd-ly, 28%), color-mix(in srgb, var(--bd-c) 95%, #fff), color-mix(in srgb, var(--bd-c) 24%, transparent) 52%, transparent 78%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+:root[data-bot-drag-style="rim-light"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="rim-light"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="rim-light"]::after {
+  inset: 0; padding: 0;
+  -webkit-mask: none; mask: none;
+  border: 1.5px solid var(--bd-c);
+  background: color-mix(in srgb, var(--bd-c) 12%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bd-c) 18%, transparent), 0 0 22px color-mix(in srgb, var(--bd-c) 26%, transparent);
+}
+
+/* ---- S7: 流萤粒子桥 (firefly) ---- */
+:root[data-bot-drag-style="firefly"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
+.bot-drag-zone[data-drag-style="firefly"]::after {
+  border: 1px solid color-mix(in srgb, #4de6c8 45%, var(--bd-c));
+  background: radial-gradient(circle at 20% 50%, rgba(77, 230, 200, 0.12), transparent 55%);
+}
+:root[data-bot-drag-style="firefly"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="firefly"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="firefly"]::after {
+  inset: 0;
+  border: 1.5px solid #4de6c8;
+  background-color: rgba(77, 230, 200, 0.12);
+  box-shadow: 0 0 0 3px rgba(77, 230, 200, 0.18), 0 0 22px rgba(77, 230, 200, 0.28);
+}
+
+/* ---- S8: 棱镜折射光场 (prism-caustics) ---- */
+:root[data-bot-drag-style="prism-caustics"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
+.bot-drag-zone[data-drag-style="prism-caustics"]::after {
+  padding: 2px;
+  background: radial-gradient(200px circle at var(--bd-lx, 24%) var(--bd-ly, 28%), #ffffff 0%, #6fffe9 22%, #a875ff 48%, #ff6ec7 70%, transparent 86%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 6px rgba(168, 117, 255, 0.45));
+}
+:root[data-bot-drag-style="prism-caustics"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="prism-caustics"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="prism-caustics"]::after {
+  inset: 0;
+  padding: 2px;
+  border: none;
+  background: conic-gradient(from var(--bot-drag-angle), #ff5ea8, #ffd166, #38f2c8, #5b8cff, #c46bff, #ff5ea8);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: bot-drag-prism 1.9s linear infinite;
+  filter: drop-shadow(0 0 8px rgba(168, 117, 255, 0.55));
+}
+
+/* ---- S9: 赛博电弧充能 (plasma-arc) —— 纯圆角边框蒙版单边充能，无外溢直角阴影 ---- */
+:root[data-bot-drag-style="plasma-arc"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
+.bot-drag-zone[data-drag-style="plasma-arc"]::after {
+  inset: 0;
+  padding: 2px;
+  border: none;
+  background: linear-gradient(90deg, #4df6ff 0%, #a45cff 14%, rgba(164, 92, 255, 0.25) 28%, transparent 46%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  box-shadow: none;
+}
+.bot-flight-frame[data-drag-style="plasma-arc"][data-bd-edge="right"]::after {
+  background: linear-gradient(270deg, #4df6ff 0%, #a45cff 14%, rgba(164, 92, 255, 0.25) 28%, transparent 46%);
+}
+.bot-flight-frame[data-drag-style="plasma-arc"][data-bd-edge="top"]::after {
+  background: linear-gradient(180deg, #4df6ff 0%, #a45cff 18%, rgba(164, 92, 255, 0.25) 34%, transparent 54%);
+}
+.bot-flight-frame[data-drag-style="plasma-arc"][data-bd-edge="bottom"]::after {
+  background: linear-gradient(0deg, #4df6ff 0%, #a45cff 18%, rgba(164, 92, 255, 0.25) 34%, transparent 54%);
+}
+:root[data-bot-drag-style="plasma-arc"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="plasma-arc"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="plasma-arc"]::after {
+  inset: 0;
+  padding: 2px;
+  border: none;
+  background: conic-gradient(from var(--bot-drag-angle), #4df6ff, #a45cff, #4df6ff, #60a5fa, #4df6ff);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: bot-drag-prism 1.8s linear infinite;
+  box-shadow: none;
+}
+
+/* ---- S10: 星尘彗尾星环 (stardust) ---- */
+:root[data-bot-drag-style="stardust"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
+.bot-drag-zone[data-drag-style="stardust"]::after {
+  border: 1px solid rgba(255, 214, 138, 0.44);
+  background: radial-gradient(circle at var(--bd-lx, 24%) var(--bd-ly, 28%), rgba(255, 198, 122, 0.16), rgba(176, 114, 255, 0.08) 55%, transparent 85%);
+  box-shadow: 0 0 14px rgba(176, 114, 255, 0.18);
+}
+:root[data-bot-drag-style="stardust"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="stardust"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="stardust"]::after {
+  inset: 0;
+  padding: 2px;
+  border: none;
+  background: conic-gradient(from var(--bot-drag-angle), #ffd166, #ff7eb6, #a875ff, #4df6ff, #ffd166);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: bot-drag-prism 2.6s linear infinite;
+  filter: drop-shadow(0 0 8px rgba(255, 190, 118, 0.48));
+}
+
+/* ---- S11: 极光磁力丝带 (aurora-ribbon) ---- */
+:root[data-bot-drag-style="aurora-ribbon"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
+.bot-drag-zone[data-drag-style="aurora-ribbon"]::after {
+  inset: 0;
+  padding: 1.5px;
+  border: none;
+  background: radial-gradient(200px circle at var(--bd-lx, 24%) var(--bd-ly, 28%), #38f2c8 0%, #8b6bff 42%, #ff5ea8 70%, transparent 90%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+:root[data-bot-drag-style="aurora-ribbon"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="aurora-ribbon"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="aurora-ribbon"]::after {
+  inset: 0;
+  padding: 2px;
+  border: none;
+  background: conic-gradient(from var(--bot-drag-angle), #38f2c8, #5b8cff, #b266ff, #ff5ea8, #38f2c8);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: bot-drag-prism 2.4s linear infinite;
+}
+
+/* ---- S12: 全息脉冲扫描仪 (holo-scan) ---- */
+:root[data-bot-drag-style="holo-scan"][data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
+.bot-drag-zone[data-drag-style="holo-scan"]::after {
+  inset: 0;
+  padding: 1.5px;
+  border: none;
+  background: linear-gradient(135deg, rgba(64, 242, 255, 0.9), rgba(255, 64, 180, 0.78));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+:root[data-bot-drag-style="holo-scan"][data-drag-bot] [data-bot-over]::after,
+.bot-drag-zone[data-drag-style="holo-scan"][data-bot-over]::after,
+.skin-drag-style-card:hover .bot-drag-zone[data-drag-style="holo-scan"]::after {
+  inset: 0;
+  padding: 2px;
+  border: none;
+  background: conic-gradient(from var(--bot-drag-angle), #40f2ff, #ff40b4, #40f2ff, #7aa2ff, #40f2ff);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: bot-drag-prism 1.8s linear infinite;
+}
+
+/* S1–S12 通用阻断与落地态 */
+:root:is(
+  [data-bot-drag-style="spotlight"],
+  [data-bot-drag-style="tether"],
+  [data-bot-drag-style="edge-magnet"],
+  [data-bot-drag-style="sonar"],
+  [data-bot-drag-style="compass"],
+  [data-bot-drag-style="rim-light"],
+  [data-bot-drag-style="firefly"],
+  [data-bot-drag-style="prism-caustics"],
+  [data-bot-drag-style="plasma-arc"],
+  [data-bot-drag-style="stardust"],
+  [data-bot-drag-style="aurora-ribbon"],
+  [data-bot-drag-style="holo-scan"]
+)[data-drag-bot] [data-bot-over="blocked"]::after,
+.bot-drag-zone:is(
+  [data-drag-style="spotlight"],
+  [data-drag-style="tether"],
+  [data-drag-style="edge-magnet"],
+  [data-drag-style="sonar"],
+  [data-drag-style="compass"],
+  [data-drag-style="rim-light"],
+  [data-drag-style="firefly"],
+  [data-drag-style="prism-caustics"],
+  [data-drag-style="plasma-arc"],
+  [data-drag-style="stardust"],
+  [data-drag-style="aurora-ribbon"],
+  [data-drag-style="holo-scan"]
+)[data-bot-over="blocked"]::after {
+  inset: 0; padding: 0;
+  -webkit-mask: none; mask: none;
+  border: 1.5px solid var(--bd-c);
+  background: color-mix(in srgb, var(--bd-c) 12%, transparent);
+  box-shadow: none; animation: none;
+}
+
+:root:is(
+  [data-bot-drag-style="spotlight"],
+  [data-bot-drag-style="tether"],
+  [data-bot-drag-style="edge-magnet"],
+  [data-bot-drag-style="sonar"],
+  [data-bot-drag-style="compass"],
+  [data-bot-drag-style="rim-light"],
+  [data-bot-drag-style="firefly"],
+  [data-bot-drag-style="prism-caustics"],
+  [data-bot-drag-style="plasma-arc"],
+  [data-bot-drag-style="stardust"],
+  [data-bot-drag-style="aurora-ribbon"],
+  [data-bot-drag-style="holo-scan"]
+) [data-bot-dropped]:not([data-bot-dropped="blocked"])::after,
+.bot-drag-zone:is(
+  [data-drag-style="spotlight"],
+  [data-drag-style="tether"],
+  [data-drag-style="edge-magnet"],
+  [data-drag-style="sonar"],
+  [data-drag-style="compass"],
+  [data-drag-style="rim-light"],
+  [data-drag-style="firefly"],
+  [data-drag-style="prism-caustics"],
+  [data-drag-style="plasma-arc"],
+  [data-drag-style="stardust"],
+  [data-drag-style="aurora-ribbon"],
+  [data-drag-style="holo-scan"]
+)[data-bot-dropped]:not([data-bot-dropped="blocked"])::after {
+  inset: 0; padding: 0;
+  -webkit-mask: none; mask: none;
+  border: 2px solid var(--bd-c);
+  background: color-mix(in srgb, var(--bd-c) 14%, transparent);
+  animation: bot-drop-pulse 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 /* 不可用松手：统一琥珀轻抖提示 */
 [data-bot-dropped="blocked"]::after,
 .bot-drag-zone[data-bot-dropped="blocked"]::after {
@@ -680,8 +1081,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input]),
-  [data-drag-bot] :where(.draft-bot-drop, .tbp-section[data-bot-join], .resource-input[data-bot-input])::after,
+  [data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over]),
+  [data-drag-bot] :where([data-bot-direct], .tbp-section[data-bot-over], .resource-input[data-bot-over])::after,
   [data-bot-dropped]::after,
   .bot-drag-zone,
   .bot-drag-zone::after {
@@ -689,11 +1090,28 @@
   }
 }
 
-[data-drag-bot] .tbp-section[data-bot-join] .tbp-section-head > button { display: none; }
-[data-drag-bot] .tbp-section[data-bot-join] .tbp-section-head::after { content: "拖到这里加入"; color: var(--primary); font-size: var(--fs-cap); }
+[data-drag-bot] .tbp-section:is([data-bot-direct], [data-bot-over]) .tbp-section-head > button { display: none; }
+[data-drag-bot] .tbp-section:is([data-bot-direct], [data-bot-over]) .tbp-section-head::after { content: "拖到这里加入"; color: var(--primary); font-size: var(--fs-cap); }
 [data-drag-bot] .tbp-section[data-bot-over="blocked"] .tbp-section-head::after { content: "已加入或不可用"; }
 [data-bot-source] { touch-action: none; user-select: none; -webkit-user-drag: none; }
 .bot-mention-chip[data-bot-source], [data-bot-source] .bot-avatar { cursor: grab; }
 html[data-drag-bot], html[data-drag-bot] * { cursor: none !important; user-select: none !important; }
 .bot-dispatch { margin: 6px 14px; font-size: var(--fs-cap); color: var(--text-dim); max-height: 130px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .bot-dispatch summary { cursor: pointer; color: var(--primary); }
+
+/* Reuse all eight skin variants on a fixed frame, including on inline links and zoomed cards. */
+.bot-drag-zone.bot-flight-frame { position: fixed; z-index: 2147483645; pointer-events: none; --bd-r: 9px; }
+.bot-flight-path { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2147483644; }
+.bot-flight-path path { fill: none; stroke: var(--primary); stroke-width: 1.6; stroke-dasharray: 3 6; opacity: .46; stroke-linecap: round; }
+.bot-flight-path.loop path { fill: color-mix(in srgb, var(--primary) 12%, transparent); opacity: 1; stroke-width: 2; }
+.bot-flight-frame[data-bot-candidate] { z-index: 2147483643; }
+.bot-flight-frame[data-bot-selection] { --bd-r: 4px; }
+.bot-flight-frame[data-bot-selection]::after { border-radius: 4px; }
+.bot-flight-frame[data-bot-candidate="canvas"] { opacity: .65; }
+.bot-drag-preview small[data-number]::before { content: attr(data-number); margin-right: 7px; font-variant-numeric: tabular-nums; padding-right: 6px; border-right: 1px solid currentColor; }
+.bot-drag-preview[data-pocket] > div::before { content: "✦　✧　✦"; color: #ffb22f; position: absolute; font-size: 16px; white-space: nowrap; top: -20px; left: -14px; text-shadow: 0 1px 3px #0006; }
+.bot-drag-preview .bot-group-faces .bot-avatar { width: 31px !important; height: 31px !important; }
+@media (prefers-reduced-motion: reduce) {
+  .bot-drag-preview > div, .bot-drag-zone.bot-flight-frame::after { transition: none; }
+  .bot-flight-frame[data-bot-dropped] { display: none; }
+}

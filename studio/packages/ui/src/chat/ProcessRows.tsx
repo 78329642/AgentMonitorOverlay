@@ -31,6 +31,8 @@ import { FileLink, useFileLinks } from "../files/FileLinks.js";
 import { remoteProjectPath } from "../remote/reviewer.js";
 import { Elapsed, ToolImages } from "./cli/CliRows.js";
 import { parseInlinePath } from "../files/paths.js";
+import { botSurface } from "../bots/botSurface.js";
+import { changeSurface, commitMaterial } from "./materials.js";
 
 // Rows of a turn's work, after DSH's ui-chat / ui-tool: a group header summarising the work, and one line per
 // thought or tool call that opens into its detail (thinking text, terminal output, diff, input/output).
@@ -185,7 +187,12 @@ export function ToolRow({ item, inlineFiles }: { item: ToolItem; inlineFiles?: b
   // A read or an edit of one file: its name opens the quick look (stage 12).
   const mention = kind === "read" || kind === "edit" ? parseInlinePath(summary) : null;
   return (
-    <div className="pr pr-tool" data-testid="tool" data-status={item.status} data-kind={kind}>
+    <div className="pr pr-tool" data-testid="tool" data-status={item.status} data-kind={kind}
+      {...((item.status === "failed" || !!item.exitCode) && botSurface(hit => ({
+        kind: "error", title: "工具运行失败", hint: "松手排查失败原因",
+        // A long command may show just its last few lines. Never include the collapsed output.
+        text: [summary || toolTitle(item), item.exitCode != null && `退出码 ${item.exitCode}`, open && hit.closest(".pr-tool")?.querySelector<HTMLElement>(":scope > .pr-body")?.innerText].filter(Boolean).join("\n"),
+      })))}>
       <RowButton icon={<Icon />} open={open} expandable={expandable} onToggle={() => setOpen((v) => !v)}>
         <Shimmer active={running} className="pr-title">
           {toolTitle(item)}
@@ -284,7 +291,8 @@ function ReopenButton({ item }: { item: ToolItem }) {
       打开查看包
     </button>
   ) : (
-    <button type="button" className="pr-link pr-pack" onClick={() => reopenReview(target.review, item.sessionId, remoteTask)} title="再打开 agent 打开过的这个 Review" data-testid="tool-open-review">
+    <button type="button" className="pr-link pr-pack" onClick={() => reopenReview(target.review, item.sessionId, remoteTask)} title="再打开 agent 打开过的这个 Review" data-testid="tool-open-review"
+      {...(!remoteTask && target.review.commit && botSurface(() => commitMaterial(target.review.commit!, target.review.workspaceId)))}>
       <IconOpenWindow />
       打开 Review
     </button>
@@ -356,12 +364,13 @@ function TerminalCard({ item }: { item: ToolItem }) {
 
 /** One file's change, coloured by line (DSH DiffBlock). */
 function DiffCard({ file, cwd, showHeading = true }: { file: FileDiff; cwd?: string | undefined; showHeading?: boolean }) {
+  const remote = useFileLinks()?.remote;
   const all = (file.diff ?? "").replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
   // A long patch (a new 5000-line file) shows its start; the rest on request (2026-10-20: every line was drawn).
   const [full, setFull] = useState(false);
   const lines = full ? all : all.slice(0, DIFF_LINES_SHOWN);
   return (
-    <div className="pr-diff">
+    <div className="pr-diff" {...(!remote && changeSurface(file))}>
       {showHeading && <div className="pr-diff-head">
         <span className="pr-diff-path">
           <FileLink path={file.path} cwd={cwd}>

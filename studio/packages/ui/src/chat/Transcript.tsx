@@ -23,13 +23,15 @@ import { skillTokens } from "../attach/skillTokens.js";
 import type { SlashCommand } from "@amo-studio/protocol";
 import { BotAvatar, TranscriptBots } from "../bots/BotAvatar.js";
 import { BotConversation, BotReply } from "../bots/BotRequests.js";
+import { botSurface } from "../bots/botSurface.js";
+import { mentionSurface, replySurface } from "./materials.js";
 
 /** The line under a message whose @ names were explained to the model (2026-11-05: sub-session setups named too). */
 function mentionBrief(blocks: string): string {
   const kinds = ["项目", "专题", "任务", "会话"].filter((k) => blocks.includes(`提到的${k}：`));
+  if (blocks.includes("子会话派工组（")) return kinds.length ? `AMO：已附上${kinds.join("、")}说明和子会话派工组` : "AMO：已指定本条消息的子会话派工组";
   const sub = blocks.includes("子会话的设定（") || blocks.includes("子会话的开法（");
   if (!kinds.length && sub) return "AMO：已附上子会话设定";
-  if (blocks.includes("子会话派工组（")) return kinds.length ? `AMO：已附上${kinds.join("、")}说明和子会话派工组` : "AMO：已指定本条消息的子会话派工组";
   return `AMO：已附上提到的${kinds.join("、") || "任务、会话"}说明${sub ? "和子会话设定" : ""}`;
 }
 import { TurnChanges } from "../files/ChangedFiles.js";
@@ -380,7 +382,7 @@ function StandaloneItem({ item, busy, highlights, onApprove }: { item: SessionIt
       return <QuestionRecord item={item} />;
     case "error":
       return (
-        <div className="msg-error" role="alert" data-testid="msg-error">
+        <div className="msg-error" role="alert" data-testid="msg-error" {...botSurface(() => ({ kind: "error", title: "本轮运行失败", text: item.message, hint: "松手诊断这条报错" }))}>
           <span className="state-dot error" aria-hidden="true" />
           <span className="msg-error-title">本轮运行失败</span>
           <span className="msg-error-text">{item.message}</span>
@@ -440,7 +442,7 @@ function UserBubble({ item }: { item: Extract<SessionItem, { type: "user" }> }) 
       const label = part.slice(token.start, token.end);
       const props = { className: "skill-token amo-ref", "data-ref-kind": "skill", "data-ref-tag": REF_KIND_TAGS.skill, title: skill.description };
       parts.push(<Fragment key={token.start}>{renderPlainFilePaths(part.slice(at, token.start))}
-        <button type="button" {...props} aria-label={`打开技能 ${skill.name}`} onClick={() => openSkill(skill.name)}>{label}</button>
+        <button type="button" {...props} {...mentionSurface("技能", label)} aria-label={`打开技能 ${skill.name}`} onClick={() => openSkill(skill.name)}>{label}</button>
       </Fragment>);
       at = token.end;
     }
@@ -457,26 +459,29 @@ function UserBubble({ item }: { item: Extract<SessionItem, { type: "user" }> }) 
       const tag = REF_KIND_TAGS[kind];
       const tip = kind === "session" ? (detail ? `${p.text}\n${detail}` : p.text) : detail;
       const body = kind === "session" ? <span className="amo-ref-label">{p.text}</span> : p.text;
-      if (navigate && bot) return <button type="button" key={i} className="mention-link bot-mention-chip amo-ref" data-ref-kind="bot" data-ref-tag={REF_KIND_TAGS.bot} onClick={() => navigate("机器人", bot.id)}><BotAvatar name={name} avatar={bot.avatar} size={18} />{name}</button>;
-      if (navigate && target) return <button type="button" key={i} className="mention-link mention-token amo-ref" data-ref-kind={kind} data-ref-tag={tag} title={tip} data-testid="msg-mention" onClick={() => navigate(target[1]!, target[2]!)}>{body}</button>;
-      return bot ? <span key={i} className="bot-mention-chip amo-ref" data-ref-kind="bot" data-ref-tag={REF_KIND_TAGS.bot}><BotAvatar name={name} avatar={bot.avatar} size={18} />{name}</span>
-        : <span key={i} className="mention-token amo-ref" data-ref-kind={kind} data-ref-tag={tag} title={tip} data-testid="msg-mention">{body}</span>;
+      const surface = bot ? mentionSurface("机器人", p.text, bot.id) : mentionSurface(tag, p.text, target?.[2]);
+      if (navigate && bot) return <button type="button" key={i} {...surface} className="mention-link bot-mention-chip amo-ref" data-ref-kind="bot" data-ref-tag={REF_KIND_TAGS.bot} onClick={() => navigate("机器人", bot.id)}><BotAvatar name={name} avatar={bot.avatar} size={18} />{name}</button>;
+      if (navigate && target) return <button type="button" key={i} {...surface} className="mention-link mention-token amo-ref" data-ref-kind={kind} data-ref-tag={tag} title={tip} data-testid="msg-mention" onClick={() => navigate(target[1]!, target[2]!)}>{body}</button>;
+      return bot ? <span key={i} {...surface} className="bot-mention-chip amo-ref" data-ref-kind="bot" data-ref-tag={REF_KIND_TAGS.bot}><BotAvatar name={name} avatar={bot.avatar} size={18} />{name}</span>
+        : <span key={i} {...surface} className="mention-token amo-ref" data-ref-kind={kind} data-ref-tag={tag} title={tip} data-testid="msg-mention">{body}</span>;
     })
     : renderText(part));
   const copyable = !!(text.trim() || item.images?.length || refs.length || annotations.length);
   return (
     <div className="msg-user-row" data-bot-letter={heading ? true : undefined}>
-      <div className="msg-user" data-testid="msg-user" data-item-id={item.id} data-copyable={copyable ? "" : undefined}>
+      <div className="msg-user" data-testid="msg-user" data-item-id={item.id} data-copyable={copyable ? "" : undefined}
+        {...(text.trim() && botSurface(hit => hit.closest(".msg-image, .file-chip, .icon-btn") ? null : ({ kind: "text", key: item.id, title: "消息正文", text, hint: "松手讨论这段文字" })))}>
         {heading && <strong className="bot-letter-heading">{heading}</strong>}
         {!!item.reportSources?.length && <div className="bot-letter-heading">来自 {item.reportSources.map(source =>
           navigate ? <button type="button" key={source.sessionId} className="mention-link mention-token amo-ref" data-ref-kind="session" data-ref-tag={REF_KIND_TAGS.session}
-            title={`打开来源会话 · ${source.title}`} onClick={() => navigate("会话", source.sessionId)}>{source.title}</button>
-            : <span key={source.sessionId}>{source.title}</span>)}</div>}
+            {...mentionSurface("会话", source.title, source.sessionId)} title={`打开来源会话 · ${source.title}`} onClick={() => navigate("会话", source.sessionId)}>{source.title}</button>
+            : <span key={source.sessionId} {...mentionSurface("会话", source.title, source.sessionId)}>{source.title}</span>)}</div>}
         {inline.images.length ? <MessageImages images={inline.images} /> : null}
         {annotations.length > 0 && (
           <span className="msg-anno-refs">
             {annotations.map((r) => (
-              <span key={r.n} className="anno-ref sent amo-ref" data-ref-kind="anno" data-ref-tag={REF_KIND_TAGS.anno} title={`「${r.quote}」\n${r.note}`} data-testid="msg-annotation-ref">
+              <span key={r.n} className="anno-ref sent amo-ref" data-ref-kind="anno" data-ref-tag={REF_KIND_TAGS.anno} title={`「${r.quote}」\n${r.note}`} data-testid="msg-annotation-ref"
+                {...botSurface(() => ({ kind: "text", title: `批注${r.n}`, text: `「${r.quote}」\n${r.note}`, hint: "松手讨论这条批注" }))}>
                 批注{r.n}
               </span>
             ))}
@@ -566,8 +571,12 @@ function DeliveryLine({ item }: { item: Extract<SessionItem, { type: "user" }> }
 const STREAM_CARET = <span className="stream-caret" aria-label="生成中" />;
 
 function AgentReply({ item, highlights }: { item: AgentItem; highlights: readonly Annotation[] }) {
+  const files = useFileLinks();
+  const surface = useMemo(() => !item.streaming && item.markdown ? replySurface(item.id, item.markdown, !files?.remote) : {},
+    [item.id, item.streaming, item.markdown, files?.remote]);
   return (
-    <div className="msg-agent" data-testid="msg-agent" data-item-id={item.id} data-item-type="agent" data-streaming={item.streaming || undefined}>
+    <div className="msg-agent" data-testid="msg-agent" data-item-id={item.id} data-item-type="agent" data-streaming={item.streaming || undefined}
+      {...surface}>
       {item.markdown ? <Markdown source={item.markdown} highlights={highlights} {...(item.streaming ? { trailing: STREAM_CARET } : {})} /> : null}
       {item.streaming && !item.markdown ? STREAM_CARET : null}
     </div>

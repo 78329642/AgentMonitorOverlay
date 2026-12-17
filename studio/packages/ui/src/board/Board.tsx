@@ -23,6 +23,7 @@ import { IconChevronDown, IconChevronRight } from "../chat/icons.js";
 import { buildRootLeadSummaries, type RootLeadSummary } from "./leadTree.js";
 import { LeadCommandModal, LeadSegBar } from "./LeadCommandModal.js";
 import { rectFromDom, type RectBox } from "./leadCardMotion.js";
+import { taskSurface, topicSurface } from "./botMaterials.js";
 
 /** What the board shows: everything, one topic's tasks, or one project's. Archived tasks are never on the board. */
 export type Scope = { kind: "all" } | { kind: "topic"; id: string } | { kind: "workspace"; id: string };
@@ -322,7 +323,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
                 return (
                   <div className="topic-group" key={key} data-testid="topic-group" data-topic={g.topic?.title ?? ""} data-group-index={i}>
                     <div className={g.topic ? "topic-group-head" : "topic-group-head none"}>
-                      <button type="button" className="topic-group-toggle" aria-expanded={!collapsed} title={`${collapsed ? "展开" : "折叠"}「${title}」`} onClick={() => {
+                      <button type="button" className="topic-group-toggle" {...(g.topic && topicSurface(g.topic, tasks))} aria-expanded={!collapsed} title={`${collapsed ? "展开" : "折叠"}「${title}」`} onClick={() => {
                         if (!collapsed) selection.setSelected((selected) => {
                           const next = new Set(selected);
                           for (const task of g.tasks) next.delete(task.id);
@@ -449,6 +450,7 @@ function TaskCard({
   return (
     <Card
       {...(leadSummary ? {} : taskButton)}
+      {...taskSurface(task, [look?.label, meta, asks].filter(Boolean).join(" · "))}
       className={`card${off ? " remote-off" : ""}${selected ? " selected" : ""}${unseen ? " review-unseen" : ""}${leadSummary ? " is-root-lead" : ""}${leadSummary && leadSummary.counts.blocked > 0 ? " has-lead-alert" : ""}`}
       onClick={(event) => onOpen(task, event)}
       draggable={draggable}

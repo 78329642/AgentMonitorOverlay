@@ -10,6 +10,7 @@ import { ArchiveIcon, formatDay } from "./Archived.js";
 import { EditableName } from "./EditableName.js";
 import { PopMenu, below, type Anchor } from "./TaskHead.js";
 import { SessionSwitcher } from "./SessionSwitcher.js";
+import { sessionSurface } from "../board/botMaterials.js";
 
 // The bar over a session's conversation and the banners under it (stage 16 split out of TaskPage.tsx).
 
@@ -109,7 +110,7 @@ export function SessionHead({
           <svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
         </button>
       )}
-      <span className="thread-title">
+      <span className="thread-title" {...sessionSurface(session, model)}>
         <EditableName
           value={session.title}
           placeholder="新会话"

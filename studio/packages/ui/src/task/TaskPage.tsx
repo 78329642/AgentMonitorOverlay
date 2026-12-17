@@ -43,6 +43,8 @@ import { BookmarkCancelled } from "../marks/NotePrompt.js";
 import { MarkButton } from "../marks/MarkButton.js";
 import { FileLinks, type PreviewTarget } from "../files/FileLinks.js";
 import { recordedEdits } from "../files/changes.js";
+import { taskInfoSurface, taskSurface, topicSurface } from "../board/botMaterials.js";
+import { marksSurface, reviewSurface, sessionChangesSurface } from "./botTargets.js";
 import { IconFile } from "../attach/icons.js";
 import { FilePreview } from "../files/FilePreview.js";
 import { ArchiveIcon, formatDay, TaskArchivedDialog } from "./Archived.js";
@@ -144,10 +146,10 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
 
   useEffect(() => {
-    if (!selected || !own.some((s) => s.id === selected)) {
-      const first = firstSession();
     // The session event may arrive before the create response stores the filed input and its group.
     if (!selected && busy && (task.firstMessage || task.firstMessageAttachments?.length)) return;
+    if (!selected || !own.some((s) => s.id === selected)) {
+      const first = firstSession();
       if (first) setSelected(first.id);
     }
   }, [selected, own, busy, task.firstMessage, task.firstMessageAttachments]);
@@ -230,10 +232,15 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const sessionBranch = sessionWorkspaceId === task.workspaceId ? git : otherSessionGit;
   const reviewSession = session && !session.archivedAt ? session : latestMainSession(sessions, task.id);
   const reviewWorkspaceId = reviewSession?.workspaceId ?? task.workspaceId;
+  const reviewTarget = reviewSurface(link, task, workspaces.find(w => w.id === reviewWorkspaceId), reviewSession);
+  const marksTarget = marksSurface(link, task, taskTopic);
+  const changesTarget = useMemo(() => sessionChangesSurface(task, session, reviewItems, session?.cwd || sessionWorkspace?.path),
+    [task, session, reviewItems, sessionWorkspace?.path]);
   const gitRepo = useIsGitRepo(link, copy ? null : reviewWorkspaceId);
   const otherSessionRepo = useIsGitRepo(link, localSessionId && sessionWorkspaceId !== reviewWorkspaceId ? sessionWorkspaceId : null);
   const canReviewSessionGit = !!localSessionId && (!!session?.cwd || (sessionWorkspaceId === reviewWorkspaceId ? gitRepo : otherSessionRepo));
   const sessionChangesAction = {
+    ...changesTarget,
     title: hasSessionChanges
       ? "查看当前会话所有已记录的文件改动"
       : canReviewSessionGit
@@ -261,6 +268,9 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const rootDelivery = useRootDelivery(link, task, tasks, !copy && !inBotWorkspace && !planeBotJob, deliveryReviewOpen);
   const rootDeliveryPending = rootDelivery.isRoot && !!rootDelivery.pendingReview && !planeBotJob;
   const rootDeliveryBadge = rootResultStatusBadge(rootDelivery.latestRootResult);
+  const deliveryTarget = taskInfoSurface(task, "交付与验收", [rootDelivery.version > 0 && `第 ${rootDelivery.version} 版交付`, rootDeliveryBadge.text].filter(Boolean).join(" · "), "松手引用交付状态 · 不验收");
+  const manager = tasks.find(t => t.id === task.managerTaskId);
+  const management = task.lead && !task.managerTaskId ? "总主控" : manager ? `直属主控 · ${manager.title || "未命名主控"} · ${manager.id}` : task.managerTaskId ? "直属主控 · 暂不可读" : "直属主控 · 未分配";
   useEffect(() => {
     if (lastDeliveryTaskId.current === task.id) return;
     lastDeliveryTaskId.current = task.id;
@@ -883,7 +893,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
         <div className="task-side-slot" style={inBotWorkspace ? undefined : { "--task-side-width": `${sidebarW.width}px` } as CSSProperties}>
           {sidebar && <aside className={inBotWorkspace ? "task-sidebar" : "task-sidebar task-hub"} aria-label="任务侧栏">
             {!inBotWorkspace && (
-              <section className={hubCompact ? "task-hub-card compact" : "task-hub-card"} aria-label="任务信息与操作">
+              <section className={hubCompact ? "task-hub-card compact" : "task-hub-card"} aria-label="任务信息与操作" {...taskSurface(task)}>
                 <div className="task-hub-top">
                   <button
                     type="button"
@@ -894,11 +904,12 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                     aria-label={`状态：${COLUMN_NAMES[task.column]}`}
                     onClick={(e) => setStatusAt(below(e.currentTarget))}
                     data-testid="task-status"
+                    {...taskInfoSurface(task, "任务状态", `当前状态 · ${COLUMN_NAMES[task.column]}`, `松手引用状态 · ${COLUMN_NAMES[task.column]}（不更改）`)}
                   >
                     <span className="meta-dot" style={{ background: task.archivedAt ? "var(--text-faint)" : STATUS_DOT[task.column] }} />
                     {task.archivedAt ? "已归档" : COLUMN_NAMES[task.column]}
                   </button>
-                  <CopyId id={task.id} label="任务" className="task-hub-id" testId="task-id" />
+                  <span {...taskInfoSurface(task, "任务编号", "", "松手引用完整任务编号")}><CopyId id={task.id} label="任务" className="task-hub-id" testId="task-id" /></span>
                   <span className="spacer" />
                   <button
                     type="button"
@@ -936,7 +947,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                   </button>
                 </div>
 
-                <h1 className="task-title task-hub-title" data-testid="task-title">
+                <h1 className="task-title task-hub-title" data-testid="task-title" {...taskSurface(task, undefined, "松手引用任务名与任务说明")}>
                   {ownerBot && <BotAvatar name={ownerBot.name} avatar={ownerBot.avatar} size={24} />}
                   <EditableName
                     value={task.title}
@@ -974,6 +985,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                       setRoutingMenu((current) => (current ? null : { at: below(trigger), trigger }));
                     }}
                     data-testid="task-routing-group"
+                    {...taskInfoSurface(task, "主控派工组", leadRoutingLabel)}
                   >
                     <span>主控派工组</span>
                     <strong>{leadRoutingLabel}</strong>
@@ -991,6 +1003,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                     className="task-hub-review-chip"
                     onClick={() => setDeliveryReviewOpen(true)}
                     data-testid="task-hub-compact-review"
+                    {...deliveryTarget}
                   >
                     <span>● 待你审核 · 第 {rootDelivery.version} 版交付</span>
                     <span className="task-hub-review-chip-cta">
@@ -1008,6 +1021,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                       task={task}
                       workspace={taskWorkspace}
                       topic={taskTopic}
+                      tasks={tasks}
                       branch={git}
                       hideStatus
                       hideId
@@ -1031,6 +1045,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                             });
                           }}
                           data-testid="task-review"
+                          {...reviewTarget}
                         >
                           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
                             <path d="M3 2.5h7l3 3v8H3z" />
@@ -1052,6 +1067,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                           title="书签：这个专题记下的文件和对话片段（Ctrl+Shift+M）"
                           onClick={() => openMarks({ topicId: task.topicId ?? "none", workspaceId: task.workspaceId, taskId: task.id })}
                           data-testid="task-marks"
+                          {...marksTarget}
                         >
                           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
                             <path d="M4.5 2.5h7v11l-3.5-2.6-3.5 2.6z" />
@@ -1067,6 +1083,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                           disabled={busy}
                           onClick={() => void archiveTask()}
                           data-testid="task-archive"
+                          {...taskInfoSurface(task, "归档前检查", `当前状态 · ${COLUMN_NAMES[task.column]}，尚未归档。请只分析归档前需要核对的事项。`, "松手预览归档前检查 · 不会归档")}
                         >
                           <ArchiveIcon size={14} />
                           归档
@@ -1081,6 +1098,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                           data-pending={rootDeliveryPending ? "true" : undefined}
                           onClick={() => setDeliveryReviewOpen(true)}
                           data-testid="task-delivery-review-open"
+                          {...deliveryTarget}
                         >
                           <span>
                             <strong>交付与验收</strong>
@@ -1089,13 +1107,14 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                           <span className="root-delivery-pill" data-tone={rootDeliveryBadge.tone}>{rootDeliveryBadge.text}</span>
                         </button>
                       )}
-                      <button type="button" className="link-btn" aria-expanded={managementOpen} onClick={() => setManagementOpen(!managementOpen)} data-testid="task-management-toggle">
-                        {task.lead && !task.managerTaskId ? "总主控 · 查看管理与交付" : <>直属主控：{tasks.find((t) => t.id === task.managerTaskId)?.title || "未分配"}{task.lead ? " · 查看管理与交付" : " · 设置归属"}</>}
+                      <button type="button" className="link-btn" aria-expanded={managementOpen} onClick={() => setManagementOpen(!managementOpen)} data-testid="task-management-toggle"
+                        {...taskInfoSurface(task, "主控归属", management, "松手引用主控归属 · 不更改")}>
+                        {task.lead && !task.managerTaskId ? "总主控 · 查看管理与交付" : <>直属主控：{manager?.title || "未分配"}{task.lead ? " · 查看管理与交付" : " · 设置归属"}</>}
                       </button>
                       {!copy && <TaskContext link={link} task={task} tasks={tasks} session={session} />}
-                      {!copy && topicIsLive && !task.archivedAt && <button type="button" className="link-btn" onClick={() => openCanvas(task.topicId!, task.id)}>在专题画布定位</button>}
+                      {!copy && topicIsLive && !task.archivedAt && <button type="button" className="link-btn" {...topicSurface(taskTopic!, tasks)} onClick={() => openCanvas(task.topicId!, task.id)}>在专题画布定位</button>}
                       {waitingOn.length > 0 && (
-                        <span className="task-waiting" data-testid="task-waiting" title={WAITING_HINT}>
+                        <span className="task-waiting" data-testid="task-waiting" title={WAITING_HINT} {...taskInfoSurface(task, "等待前置", waitingOn.join("、"))}>
                           等待前置：{waitingOn.join("、")}
                         </span>
                       )}
@@ -1247,6 +1266,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                 title={`最终交付待你审核（第 ${rootDelivery.version} 版）· 点击查看或退回`}
                 onClick={() => setDeliveryReviewOpen(true)}
                 data-testid="rail-delivery-review"
+                {...deliveryTarget}
               >
                 <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
                   <path d="M2.5 9.5 4 3.5h8l1.5 6v3h-11zM2.5 9.5h3.2l1 1.5h2.6l1-1.5h3.2" />
@@ -1260,7 +1280,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
               </button>
             )}
             {!inBotWorkspace && !copy && (gitRepo || reviewSession?.cwd) && (
-              <button type="button" className="rail-quick-btn" aria-label="Review" title="Git Review" onClick={() => openReview({ workspaceId: reviewWorkspaceId, ...(reviewSession ? { sessionId: reviewSession.id } : {}), ...(reviewSession?.cwd ? { worktreeSessionId: reviewSession.id } : {}) })} data-testid="task-review">
+              <button type="button" className="rail-quick-btn" aria-label="Review" title="Git Review" {...reviewTarget} onClick={() => openReview({ workspaceId: reviewWorkspaceId, ...(reviewSession ? { sessionId: reviewSession.id } : {}), ...(reviewSession?.cwd ? { worktreeSessionId: reviewSession.id } : {}) })} data-testid="task-review">
                 <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3zM6 7.5h4M8 5.5v4M6 11.5h4" /></svg>
               </button>
             )}
@@ -1270,7 +1290,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
               </button>
             )}
             {!inBotWorkspace && !copy && (
-              <button type="button" className="rail-quick-btn" aria-label="书签" title="书签" onClick={() => openMarks({ topicId: task.topicId ?? "none", workspaceId: task.workspaceId, taskId: task.id })} data-testid="task-marks">
+              <button type="button" className="rail-quick-btn" aria-label="书签" title="书签" {...marksTarget} onClick={() => openMarks({ topicId: task.topicId ?? "none", workspaceId: task.workspaceId, taskId: task.id })} data-testid="task-marks">
                 <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h7v11l-3.5-2.6-3.5 2.6z" /></svg>
               </button>
             )}

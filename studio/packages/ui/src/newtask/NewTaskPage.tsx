@@ -62,6 +62,7 @@ interface NewTaskPageProps {
   /** Where the page was opened from: preselects the project or the topic of a fresh draft. */
   scope: Scope;
   canvasCenter?: Point;
+  participant?: { id: string; name: string };
   /** What "←" says: where it returns (看板 or 画布). */
   backLabel?: string;
   onBack(): void;
@@ -75,7 +76,7 @@ interface NewTaskPageProps {
  * 草稿任务页 (design/ui-directions/new-task.html): no dialog, the main area becomes an empty task. Projects and topics are
  * rows of chips (both may stay unpicked: no project runs in the common folder). The draft follows the shared composer shortcuts.
  */
-export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], profiles, scope, canvasCenter, backLabel = "看板", onBack, onCreated, dialog }: NewTaskPageProps) {
+export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], profiles, scope, canvasCenter, participant, backLabel = "看板", onBack, onCreated, dialog }: NewTaskPageProps) {
   const { draft, update, reset } = useTaskDraft(profiles, dialog?.initial);
   const taskEnter = useTaskEnter(draft.text);
   const { todoShortcut } = taskEnter;
@@ -183,7 +184,19 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   // A fresh draft starts where the page was opened from (in a topic, with its one preferred project); a draft with text
   // keeps its own choices.
   useEffect(() => {
-    if (!dialog && !hasCapabilities && !draft.text.trim()) {
+    if (!dialog && participant && scope.kind === "topic") {
+      const fresh = !hasCapabilities && !draft.text.trim() && !draft.title.trim() && !draft.goal;
+      const patch: Partial<TaskDraft> = fresh ? { projectId: null, ...rows.topicPatch(scope.id, null) } : {};
+      const project = projects.find(p => p.id === (fresh ? patch.projectId : draft.projectId));
+      if (!fresh && draft.topicId !== scope.id) {
+        setError("有其他专题或未归专题的草稿，已原样保留。请先处理草稿，再从画布拖入机器人。");
+      } else if (draft.goal || !botsEnabled || (project?.allowedBotIds && !project.allowedBotIds.includes(participant.id))) {
+        if (fresh) update(patch);
+        setError(draft.goal ? "Goal 草稿不能添加参与机器人。" : `当前项目不可用「${participant.name}」，请更换项目或机器人。`);
+      } else if (!capabilities.some(ref => ref.id === participant.id)) {
+        update({ ...patch, capabilityBots: [...capabilities, participant] });
+      }
+    } else if (!dialog && !hasCapabilities && !draft.text.trim()) {
       const projectId = scope.kind === "workspace" ? scope.id : null;
       update({ projectId, ...rows.topicPatch(scope.kind === "topic" ? scope.id : null, projectId) });
     }
@@ -291,6 +304,8 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   async function submitTask(draft: TaskDraft, file: boolean) {
     if (localLead && localLeadUnavailable) return setError(localLeadUnavailable);
     if (capabilities.some(ref => !eligible.some(bot => bot.id === ref.id))) return setError("有参与机器人在当前项目不可用，请移除后再开始。");
+    const routingIssue = mentions.routingError(draft.text);
+    if (routingIssue || (draft.goal && mentions.routing(draft.text).length)) return setError(routingIssue ?? "目标模式不支持指定子会话派工组。");
     const { recipients, delegated } = targets;
     if (recipients.length) {
       if (targets.dispatch?.error) return setError(targets.dispatch.error);
@@ -304,8 +319,6 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     if (switchesLeadBranch && file) return setError("在项目原目录切换分支需要直接开始任务。");
     if (resume && file) return setError("接续的会话不能放进待办：直接点「接续」，第一句话可以不写。");
     if (resume && draft.pick.profileId !== CLAUDE_SUBSCRIPTION) return setError("接续已有会话只能用 Claude 订阅：先在下面选回它。");
-    const routingIssue = mentions.routingError(draft.text);
-    if (routingIssue || (draft.goal && mentions.routing(draft.text).length)) return setError(routingIssue ?? "目标模式不支持指定子会话派工组。");
     if (!resume && !draft.text.trim() && (file || attach.empty)) return setError(file ? "写一句话再放进待办。" : "写一句话或添加图片、文件再开始。");
     if (!file && !profileId) return setError("先选一个模型。");
     if (attach.uploading) return setError("图片还在上传，稍等一下。");

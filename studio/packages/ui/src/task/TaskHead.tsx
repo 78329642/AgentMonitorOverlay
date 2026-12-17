@@ -5,6 +5,7 @@ import { COLUMN_NAMES } from "../lib/status.js";
 import { CopyId } from "../lib/CopyId.js";
 import { ContextMenu } from "../lib/ContextMenu.js";
 import { dutyOfTask, openDuty, useDuty } from "../duty/duty.js";
+import { taskInfoSurface, topicSurface } from "../board/botMaterials.js";
 
 // The task page's head (2026-10-14, 方案 A): the title, and under it one quiet line of what the task is — status,
 // project, branch, topic — each a word that opens its own small picker. No boxes until hovered.
@@ -304,6 +305,7 @@ const Icon = {
  */
 export function TaskMeta({
   task,
+  tasks,
   workspace,
   topic,
   branch,
@@ -317,6 +319,7 @@ export function TaskMeta({
   onGitOpen,
 }: {
   task: Task;
+  tasks: readonly Task[];
   workspace: Workspace | undefined;
   topic: Topic | undefined;
   branch: string | null;
@@ -330,6 +333,7 @@ export function TaskMeta({
   onGitOpen(): void;
 }) {
   const duty = dutyOfTask(useDuty(), task.id);
+  const project = workspace && !isCommon(workspace) ? `AMO 项目 ${workspace.id} · ${workspace.name}\n${workspace.path}` : "未指定项目";
   const parts: ReactNode[] = hideStatus ? [] : [
     <button key="status" type="button" className="meta-item status" disabled={disabled} title="改状态" aria-label={`状态：${COLUMN_NAMES[task.column]}`} onClick={(e) => onStatus(below(e.currentTarget))} data-testid="task-status">
       <span className="meta-dot" style={{ background: STATUS_DOT[task.column] }} />
@@ -345,27 +349,31 @@ export function TaskMeta({
     );
   else
     parts.push(
-      <button key="project" type="button" className="meta-item" disabled={disabled || !!workspaceDisabledReason} title={[workspaceDisabledReason ?? (task.archivedAt ? "请先恢复任务，再切换工作区" : "切换工作区"), workspace?.path, workspace?.description].filter(Boolean).join("\n")} aria-haspopup="dialog" onClick={onWorkspace} data-testid="task-project">
+      <button key="project" type="button" className="meta-item" disabled={disabled || !!workspaceDisabledReason} title={[workspaceDisabledReason ?? (task.archivedAt ? "请先恢复任务，再切换工作区" : "切换工作区"), workspace?.path, workspace?.description].filter(Boolean).join("\n")} aria-haspopup="dialog" onClick={onWorkspace} data-testid="task-project"
+        {...taskInfoSurface(task, "任务项目", project, "松手引用项目信息 · 不切换")}>
         {Icon.folder}
         {workspace && !isCommon(workspace) ? workspace.name : "未指定项目"}
       </button>,
     );
   if (branch)
     parts.push(
-      <button key="branch" type="button" className="meta-item mono" title="用 Git 编辑器打开仓库；在设置 → Git 编辑器中选择程序" aria-label={`用 Git 编辑器打开仓库，当前分支：${branch}`} onClick={onGitOpen} data-testid="task-branch">
+      <button key="branch" type="button" className="meta-item mono" title="用 Git 编辑器打开仓库；在设置 → Git 编辑器中选择程序" aria-label={`用 Git 编辑器打开仓库，当前分支：${branch}`} onClick={onGitOpen} data-testid="task-branch"
+        {...taskInfoSurface(task, "Git 分支", `${project}\n当前分支 · ${branch}`, `松手引用分支 · ${branch}`)}>
         {Icon.branch}
         {branch}
       </button>,
     );
   if (!task.remote) parts.push(
-    <button key="topic" type="button" className="meta-item" disabled={disabled} aria-label={topic ? `专题：${topic.title}` : "专题：无"} title={topic ? [`专题：${topic.title}`, topic.description, "点击换专题；左栏右键专题可以改名字和说明"].filter(Boolean).join("\n") : "不在专题里；点击放进专题"} onClick={onTopic} data-testid="task-topic">
+    <button key="topic" type="button" className="meta-item" disabled={disabled} aria-label={topic ? `专题：${topic.title}` : "专题：无"} title={topic ? [`专题：${topic.title}`, topic.description, "点击换专题；左栏右键专题可以改名字和说明"].filter(Boolean).join("\n") : "不在专题里；点击放进专题"} onClick={onTopic} data-testid="task-topic"
+      {...(topic && !task.archivedAt && !task.botId ? topicSurface(topic, tasks) : taskInfoSurface(task, "所属专题", "任务未加入专题", "松手引用任务 · 未加入专题"))}>
       {Icon.topic}
       {topic ? topic.title : "—"}
     </button>,
   );
   if (duty.length)
     parts.push(
-      <button key="duty" type="button" className="meta-item" title={`值守开着：${duty.map((i) => i.title).join("、")}。到点（检查到有事）会在这个任务里开会话。点击看值守`} onClick={openDuty} data-testid="task-duty">
+      <button key="duty" type="button" className="meta-item" title={`值守开着：${duty.map((i) => i.title).join("、")}。到点（检查到有事）会在这个任务里开会话。点击看值守`} onClick={openDuty} data-testid="task-duty"
+        {...taskInfoSurface(task, "任务值守", duty.map(i => i.title).join("、"))}>
         <span className="duty-chip">值守</span>
         {duty.length > 1 ? `${duty.length} 项` : duty[0]!.title}
       </button>,

@@ -11,7 +11,9 @@ import type { Scope } from "./board/Board.js";
 import { ScopeNav } from "./board/ScopeNav.js";
 import { canvasTopicFor } from "./canvas/topic.js";
 import { canvasBridgeView, leadCanvasView } from "./bots/lead-navigation.js";
-import { BotWorkspace } from "./bots/BotWorkspace.js";
+import { BotActions } from "./bots/BotActions.js";
+import { WatchLayer } from "./bots/BotWatch.js";
+import { BotWorkspace, botConversationView } from "./bots/BotWorkspace.js";
 import { BotLeadTopicsDialog } from "./bots/LeadConversation.js";
 import { useBots } from "./bots/roster.js";
 import { useHostState } from "./host/useHostState.js";
@@ -537,6 +539,13 @@ export function App() {
           {/* A page that fails to render says so; the title bar, the left column and the sessions carry on. */}
           {computers.inbox && <DeviceInbox/>}
           <Activity mode={computers.inbox ? "hidden" : "visible"}>
+          {botsEnabled && !remote && !computers.inbox && <>
+            <BotActions link={link} live={live} bots={availableBots} tasks={state.tasks} sessions={state.sessions} workspaces={state.workspaces} profiles={state.profiles}
+              onTask={taskId => setView({ kind: "task", taskId, nav: Date.now() })} onChat={(bot, session) => setView(botConversationView(bot, session))} onGroup={groupId => setView({ kind: "bots", groupId })} />
+            <WatchLayer link={link} bots={availableBots} tasks={state.tasks} sessions={state.sessions} topicId={canvasTopic?.id}
+              taskId={shown.kind === "task" ? shown.taskId : undefined} sessionId={shown.kind === "task" ? shown.sessionId : undefined}
+              onTask={(taskId, sessionId) => setView({ kind: "task", taskId, sessionId, nav: Date.now() })} />
+          </>}
           <main className="main">
             <PaneBoundary resetKey={team ? "team" : JSON.stringify(shown)}>
               {workspaceBot ? <BotWorkspace key={workspaceBot.id} bot={workspaceBot} context={ctx}
@@ -565,6 +574,7 @@ export function App() {
           state={state}
           settings={settings}
           {...(settingsOpen.page ? { page: settingsOpen.page } : {})}
+          startRoutingId={settingsOpen.routingId}
           startBotId={settingsOpen.botId}
           startWorktreeProject={settingsOpen.worktreeProject}
           gorillaTarget={settingsOpen.gorilla}
@@ -574,7 +584,6 @@ export function App() {
             if (!status.robot || !settingsOpen.gorilla?.onConnected) return;
             settingsOpen.gorilla.onConnected(status);
             setSettingsOpen(false);
-          startRoutingId={settingsOpen.routingId}
           }}
           onOpenTask={(taskId, sessionId) => {
             setSettingsOpen(false);
