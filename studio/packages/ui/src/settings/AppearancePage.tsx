@@ -5,7 +5,7 @@ import { PET_SKINS } from "../focus/petSkin.js";
 import { BOT_STATUS_PRESETS, BOT_STATUS_STYLES } from "../bots/botStatusVisual.js";
 import {
   activeSkin, applySkin, BUILTIN_SKINS, DEFAULT_LINK_COLORS, DEFAULT_SKIN_ID, deleteCustomSkin, isBuiltinSkin, newSkinId, normalizeSkin, saveCustomSkin, setActiveSkin,
-  setCustomCssPaused, SKIN_BASES, SKIN_BOT_DRAG_STYLES, SKIN_BRAND_PRESETS, SKIN_CODE_FONTS, SKIN_LINK_STYLES, SKIN_UI_FONTS, useSkins,
+  setCustomCssPaused, SKIN_BASES, SKIN_BOT_ASTROLABE_STYLES, SKIN_BOT_DRAG_STYLES, SKIN_BOT_WHEEL_STYLES, SKIN_BRAND_PRESETS, SKIN_CODE_FONTS, SKIN_LINK_STYLES, SKIN_UI_FONTS, useSkins,
   type SkinBotStatusColors, type SkinBotStatusConfig, type SkinConfig, type SkinLinkColors, type SkinLinkConfig, type SkinSurfaceOverrides,
 } from "../lib/skin.js";
 import "../bots/botDrag.css";
@@ -424,6 +424,68 @@ function BotsTab({
                   aria-hidden="true"
                 >
                   <span>{dragPreview === "over" ? "松手插入" : "拖入框选"}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </Row>
+      <Row
+        title="拖动右键轮盘样式（5 版切换）"
+        hint="左键拖动机器人途中按住右键，在机器人头像周围展开径向选择轮盘（桌面助手 / 窗外取材 / 黑洞取消 / 口袋），不遮挡屏幕四周。"
+      >
+        <div className="skin-drag-styles" role="radiogroup" aria-label="机器人右键轮盘样式">
+          {SKIN_BOT_WHEEL_STYLES.map((s) => {
+            const active = bs.wheelStyle === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                className="skin-link-style-card skin-drag-style-card"
+                aria-checked={active}
+                data-testid={`skin-bot-wheel-${s.id}`}
+                onClick={() => patch({ wheelStyle: s.id })}
+              >
+                <span className="skin-link-style-head">
+                  <span className="skin-link-style-code">{s.code}</span>
+                  <strong>{s.name}</strong>
+                </span>
+                <span className="skin-link-style-desc skin-drag-desc" title={s.desc}>{s.desc}</span>
+                <span className={`bot-wheel-mini style-${s.id}`} aria-hidden="true">
+                  <i /><i /><i /><i />
+                  <b />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </Row>
+      <Row
+        title="成长工坊星盘样式（3 版切换）"
+        hint="控制成长工坊里 RPG 技能星盘的视觉与轨道形态。技能拖入星盘自动挂载生效，单击星核可切为挂载休眠（留在星盘但暂不生效），拖回右侧星库彻底卸下。"
+      >
+        <div className="skin-drag-styles" role="radiogroup" aria-label="成长工坊星盘样式">
+          {SKIN_BOT_ASTROLABE_STYLES.map((s) => {
+            const active = bs.astrolabeStyle === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                className="skin-link-style-card skin-drag-style-card"
+                aria-checked={active}
+                data-testid={`skin-bot-astrolabe-${s.id}`}
+                onClick={() => patch({ astrolabeStyle: s.id })}
+              >
+                <span className="skin-link-style-head">
+                  <span className="skin-link-style-code">{s.code}</span>
+                  <strong>{s.name}</strong>
+                </span>
+                <span className="skin-link-style-desc skin-drag-desc" title={s.desc}>{s.desc}</span>
+                <span className={`bot-astrolabe-mini style-${s.id}`} aria-hidden="true">
+                  <i /><i /><i /><i />
+                  <b />
                 </span>
               </button>
             );

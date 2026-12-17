@@ -33,6 +33,10 @@ export type SkinBotDragStyle =
 export const SPATIAL_BOT_DRAG_STYLES: ReadonlySet<SkinBotDragStyle> = new Set([
   "spotlight", "tether", "edge-magnet", "sonar", "compass", "rim-light", "firefly", "prism-caustics", "plasma-arc", "stardust", "aurora-ribbon", "holo-scan",
 ]);
+/** 拖动机器人时右键呼出的 GTA 风格径向轮盘皮肤（5 版）。 */
+export type SkinBotWheelStyle = "tactical" | "pills" | "orbs" | "airy-solid" | "aurora-jewel";
+/** 成长工坊星盘天赋树外观（2026-12-17 用户定，3 版精修：日食双轨 / 自由星座 / 琉璃天文馆）。 */
+export type SkinBotAstrolabeStyle = "eclipse" | "constellation" | "prism";
 export type SkinCanvasPattern = "dots" | "grid" | "plain";
 export type SkinCanvasEdge = "solid" | "dashed" | "glow";
 export type SkinComposerStyle = "floating" | "flat" | "accent";
@@ -93,6 +97,8 @@ export interface SkinBotStatusConfig {
   expandedMulti: SkinBotExpandedMulti;
   expandedRing: boolean;
   dragStyle: SkinBotDragStyle;
+  wheelStyle: SkinBotWheelStyle;
+  astrolabeStyle: SkinBotAstrolabeStyle;
   colors: SkinBotStatusColors;
 }
 
@@ -245,6 +251,20 @@ export const SKIN_BOT_DRAG_STYLES: ReadonlyArray<{ id: SkinBotDragStyle; code: s
   { id: "holo-scan", code: "S12", name: "全息脉冲扫描仪", desc: "绚丽降噪：自带青/品红全息雷达环与旋转扇叶，扫过目标短暂亮起残影" },
 ];
 
+export const SKIN_BOT_WHEEL_STYLES: ReadonlyArray<{ id: SkinBotWheelStyle; code: string; name: string; desc: string }> = [
+  { id: "airy-solid", code: "R7", name: "零黑幕实心亮", desc: "不压暗背景，轻磨砂扇区 + 高对比实心高亮选中" },
+  { id: "tactical", code: "R1", name: "经典 GTA 盘", desc: "深色磨砂环形扇区，选中外弹高亮，辨识度高" },
+  { id: "pills", code: "R2", name: "玻璃胶囊环", desc: "围绕机器人头像的 4 颗悬浮圆角胶囊 + 指向光束" },
+  { id: "orbs", code: "R6", name: "能量星盘", desc: "4 颗悬浮能量球环绕，滑向即放大发光，遮挡最小" },
+  { id: "aurora-jewel", code: "R9", name: "极光宝石", desc: "深邃暗紫玻璃底 + 青紫粉极光渐变流光选中" },
+];
+
+export const SKIN_BOT_ASTROLABE_STYLES: ReadonlyArray<{ id: SkinBotAstrolabeStyle; code: string; name: string; desc: string }> = [
+  { id: "eclipse", code: "A01", name: "日食双轨星盘", desc: "深空曜蓝 + 60 分度天文刻环：内环阳轨放生效星核，外环月蚀暗轨承接休眠星核，单击丝滑跃迁" },
+  { id: "constellation", code: "A04", name: "自由星座星群", desc: "三色丝绸星云底幕（项目金 / 插件紫 / 全局青）+ 星座光丝连线，休眠星核缩为蚀月暗星自动断线" },
+  { id: "prism", code: "A05", name: "琉璃天文馆", desc: "Carbon & Indigo × 72 分度精密表盘与光学折射玻璃星核，深浅双主题均克制耐看" },
+];
+
 export const DEFAULT_BOT_STATUS: SkinBotStatusConfig = {
   frame: "circle",
   railName: "dock",
@@ -260,6 +280,8 @@ export const DEFAULT_BOT_STATUS: SkinBotStatusConfig = {
   expandedMulti: "dots",
   expandedRing: false,
   dragStyle: "marching",
+  wheelStyle: "airy-solid",
+  astrolabeStyle: "eclipse",
   colors: {
     help: "#f59e0b",
     review: "#a78bfa",
@@ -931,6 +953,8 @@ function normalizeBotStatus(v: unknown): SkinBotStatusConfig {
     expandedMulti: oneOf(b.expandedMulti, ["chips", "dots", "preview"], DEFAULT_BOT_STATUS.expandedMulti),
     expandedRing: b.expandedRing !== false,
     dragStyle: oneOf(b.dragStyle, SKIN_BOT_DRAG_STYLES.map((x) => x.id), DEFAULT_BOT_STATUS.dragStyle),
+    wheelStyle: oneOf(b.wheelStyle, SKIN_BOT_WHEEL_STYLES.map((x) => x.id), DEFAULT_BOT_STATUS.wheelStyle),
+    astrolabeStyle: oneOf(b.astrolabeStyle, SKIN_BOT_ASTROLABE_STYLES.map((x) => x.id), DEFAULT_BOT_STATUS.astrolabeStyle),
     colors: {
       help: hex(c.help, DEFAULT_BOT_STATUS.colors.help),
       review: hex(c.review, DEFAULT_BOT_STATUS.colors.review),
@@ -1155,7 +1179,10 @@ export function applySkin(skin: SkinConfig = activeSkin()): void {
   const lc = skin.linkConfig ?? DEFAULT_LINK_CONFIG;
   root.dataset.linkStyle = lc.style;
   root.dataset.linkIcons = lc.showIcon ? "on" : "off";
-  root.dataset.botDragStyle = (skin.botStatus ?? DEFAULT_BOT_STATUS).dragStyle;
+  const bs = skin.botStatus ?? DEFAULT_BOT_STATUS;
+  root.dataset.botDragStyle = bs.dragStyle;
+  root.dataset.botWheelStyle = bs.wheelStyle;
+  root.dataset.botAstrolabeStyle = bs.astrolabeStyle;
   if (typeof window !== "undefined") {
     const solidBg = deriveSkin(skin, skin.mode).bgSolid;
     (window as Window & { amo?: { setWindowBg?: (hex: string) => void } }).amo?.setWindowBg?.(solidBg);
