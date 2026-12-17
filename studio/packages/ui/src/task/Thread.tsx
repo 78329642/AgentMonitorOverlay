@@ -1174,7 +1174,7 @@ ${d}` : restored));
                   } : undefined,
                 }}
                 continuous={settings?.modelPrefs?.[session.profileId]?.continuousMode === true}
-                link={link} session={session} attach={attach} composerDisabled={readOnly} profile={profile} profiles={profiles} presets={presets} disabled={readOnly || isRemote} botChat={botChat} lockPermission={lockPermission} onSwitchSession={onJump} onOpenTicket={canOpenTicket ? () => openTicket() : undefined} />
+                link={link} session={session} attach={attach} composerDisabled={readOnly} profile={profile} profiles={profiles} presets={presets} disabled={readOnly || isRemote} botChat={botChat} lead={!!task?.lead} lockPermission={lockPermission} onSwitchSession={onJump} onOpenTicket={canOpenTicket ? () => openTicket() : undefined} />
               <div className="chat-send-actions">
                 <span
                   className="composer-hint"

@@ -120,6 +120,8 @@ export function planeBotWorkspaceId(store: Store, taskId: Id): Id | undefined {
   return job?.workspace_id;
 }
 
+export const PLANE_TICKET_INSTRUCTION = "plane-ticket-instruction:";
+
 /** The ticket chat lives on the Bot's own task, outside the execution topic. */
 export function planeTicketChatForRoot(store: Store, taskId: Id): Session | undefined {
   const job = store.db.prepare("SELECT id FROM plane_bot_jobs WHERE root_task_id = ? AND manual_intake = 1 AND archived_at IS NULL")

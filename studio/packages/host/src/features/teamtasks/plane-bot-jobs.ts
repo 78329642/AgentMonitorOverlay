@@ -6,7 +6,7 @@ import { activeManagementTerm, leadBotUnavailable } from "../../core/bot-lead-ac
 import type { FeatureHost } from "../../core/feature.js";
 import { HostError, textPreview } from "../../core/shared.js";
 import { underIncludingArchived } from "../../store/lead-tree.js";
-import { assertPlaneManagedBase, inPlaneBotWorktree, planeBotWorkerSession, planeGitHead, planeManagedScope, planeProjectPathBlocked, planeSelfTestOwner, planeWorktreeRetentionDays, registerPlaneSharedTree, registerPlaneSharedUnity, usesPlaneLeadTree, usesPlaneSharedCheckout, usesPlaneSharedUnity, type PlaneManagedScope } from "../../store/plane-bot.js";
+import { PLANE_TICKET_INSTRUCTION, assertPlaneManagedBase, inPlaneBotWorktree, planeBotWorkerSession, planeGitHead, planeManagedScope, planeProjectPathBlocked, planeSelfTestOwner, planeWorktreeRetentionDays, registerPlaneSharedTree, registerPlaneSharedUnity, usesPlaneLeadTree, usesPlaneSharedCheckout, usesPlaneSharedUnity, type PlaneManagedScope } from "../../store/plane-bot.js";
 import { git, parseNameStatus } from "../gitreview/git.js";
 import { GORILLA_SUMMARY_LIMIT, type GorillaCardDetail } from "../gorilla/board.js";
 import { forkGitOptions, resolveLocalBranch, resolveProjectBranch, switchProjectBranch } from "../sessions/fork-worktree.js";
@@ -115,7 +115,7 @@ function passingUnityChecks(criteria: readonly string[], outcome: Awaited<Return
 }
 
 const botUnityInstruction = (leadTree: boolean) => [leadTree ? BOT_UNITY_LEAD_TREE : BOT_UNITY_TREE, UNITY_CANDIDATE_INSTRUCTION, BOT_UNITY_INSTRUCTION,
-  "若工程为 JellybeanUnity/Assets/MagicWarrior，临时验收代码、测试程序集及其元数据统一放在 JellybeanUnity/Assets/MagicWarrior/Tests/ 和 Tests.meta。此目录只进入验收版本，不接入业务分支。若已被忽略，仅在本单独立执行工作树中用 git add -f --sparse -- 显式暂存本次需要的具体测试文件及对应 .meta，不要提交或修改忽略规则。可用 git for-each-ref refs/amo/fixtures/ 查找本地旧夹具，用 git show 只读查阅。不要在目录外添加临时测试辅助代码。",
+  "若工程为 JellybeanUnity/Assets/MagicWarrior，临时验收代码、测试程序集及其元数据统一放在 JellybeanUnity/Assets/MagicWarrior/Tests/ 和 Tests.meta。此目录只进入验收版本，不接入业务分支。若已被忽略，仅在本单独立执行工作树中用 task_git（action=stage、force=true，paths 逐项列出本次需要的测试文件及对应 .meta）暂存，核对回执。不要提交或修改忽略规则。可用 git for-each-ref refs/amo/fixtures/ 查找本地旧夹具，用 git show 只读查阅。不要在目录外添加临时测试辅助代码。",
   "提交前先做项目可用的预编译、资源和 GUID 核对。首次覆盖的新场景先做最小开窗探针，再补全业务验收。", UNITY_REWORK_INSTRUCTION].join("\n");
 
 // 总主控的共享执行树 (2026-12-02): the lead reads in the job's one tree and every card works in it. A Unity job's tree checks
@@ -958,7 +958,7 @@ export class PlaneBotJobs {
     const term = this.host.botLeads.currentTerm(root.id);
     const lead = term?.sessionId ? this.store.getSession(term.sessionId) : undefined;
     if (!lead || !activeManagementTerm(this.store, lead)) throw new HostError("conflict", "总主控尚未启动，请稍后再转达。");
-    return this.host.sessions.inbox.put(lead.id, `【用户通过工单聊天追加的要求】\n${text}`, sessionId, `plane-ticket-instruction:${itemId}`, { purpose: "work", afterTurn: true });
+    return this.host.sessions.inbox.put(lead.id, `【用户通过工单聊天追加的要求】\n${text}`, sessionId, PLANE_TICKET_INSTRUCTION + itemId, { purpose: "work", afterTurn: true });
   }
 
   private async ensureTicketChat(job: JobRow): Promise<void> {

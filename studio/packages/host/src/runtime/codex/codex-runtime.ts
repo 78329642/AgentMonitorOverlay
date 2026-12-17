@@ -3,6 +3,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { AMO_MCP_SERVER_NAME, inTurn, type ApprovalDecision, type Attachment, type Id, type ModelOption, type ModelProfile, type ProfileChoices, type QuestionReply, type Session, type SessionOptions, type SlashCommand, type SlashCommandList, type SlashCommandResult, type UserDelivery, type Workspace, type AccountUsage, type codex } from "@amo-studio/protocol";
+import { manualLeadPermission } from "../../store/bot-leads.js";
 import { isPlaneBotWorker, planeManagedWorktreeWorker, planeSelfTestOwner, planeSharedUnityWorker } from "../../store/plane-bot.js";
 import { SHARED_UNITY_WORKER_INSTRUCTION } from "../../features/guide/role.js";
 import { taskExecutionNetworkAccess, taskExecutionPermission } from "../../store/task-execution-permission.js";
@@ -988,9 +989,20 @@ export class CodexRuntime extends RuntimeBase {
 
   /** Switches model, effort or permissions; Codex applies them from the next turn (a running turn keeps its own). */
   /** Options go with the next turn; 完全访问 also accepts what the running turn is waiting for (asks.ts). */
-  async setOptions(sessionId: Id, options: SessionOptions): Promise<Session> {
+  async setOptions(sessionId: Id, options: SessionOptions, checkLeadEdit?: () => void): Promise<Session> {
     return this.withGoalMutation(sessionId, async () => {
       const session = this.requireSession(sessionId);
+      if (checkLeadEdit && this.leadTask(session.taskId)) {
+        checkLeadEdit();
+        if (session.options.permission !== options.permission) {
+          this.requireLeadThread(session);
+          if (this.sessionState(sessionId).activeTurnId) throw new Error("请等主控当前轮次结束后再切换权限。");
+          const key = `codex-lead-grant:${sessionId}`;
+          if (options.permission === "read-only") this.store.deleteKv(key);
+          else this.store.setKv(key, `${session.runtimeRef}:${options.permission}`);
+        }
+        return this.updateSession(sessionId, { options });
+      }
       options = updatedChatOptions(this.store, session, options);
       // Serialize even the first Goal activation with option edits: neither may capture the other's old permissions.
       if (session.goal) {
@@ -1842,14 +1854,19 @@ export class CodexRuntime extends RuntimeBase {
    * effort (they stick for later turns too), and reasoning summaries — models that keep their thinking private (GPT)
    * still show what they thought about.
    */
-  private turnOptions({ profileId, options, taskId, workspaceId, cwd }: Pick<Session, "profileId" | "options" | "taskId" | "workspaceId" | "cwd">, purpose: SendOptions["purpose"] = "work") {
+  private turnOptions(session: Session, purpose?: SendOptions["purpose"]) {
+    const { profileId, options, taskId, workspaceId, cwd } = session;
     // Old sessions can retain an effort no longer available on this channel.
     const profile = this.options.profiles.find(p => p.id === profileId);
     const rule = profile?.codexOverrides?.find(r => r.model === (options.model ?? profile.model));
     const effort = rule && !rule.efforts.includes(options.effort ?? "") ? rule.defaultEffort : options.effort;
-    const { approvalPolicy, sandbox, reviewer } = purpose === "inquiry" ? { approvalPolicy: "never" as const, sandbox: "read-only" as const, reviewer: "user" as const } : this.permissionOf(options, taskId);
+    // Only an explicit work turn consumes the user's grant. Resume, forks and unattended Goal settings stay read-only.
+    const manual = (purpose === "work" || purpose === "reopen") && this.leadTask(taskId) && manualLeadPermission(this.store, session);
+    const { approvalPolicy, sandbox, reviewer } = purpose === "inquiry" || manual
+      ? { approvalPolicy: "never" as const, sandbox: !manual ? "read-only" : options.permission === "full-auto" ? "danger-full-access" : "workspace-write", reviewer: "user" as const }
+      : this.permissionOf(options, taskId);
     const selfTest = !!planeSelfTestOwner(this.store, taskId);
-    const onlyWorktree = sandbox === "workspace-write" && (selfTest || !!taskExecutionPermission(this.store, taskId) || planeManagedWorktreeWorker(this.store, taskId));
+    const onlyWorktree = sandbox === "workspace-write" && (manual || selfTest || !!taskExecutionPermission(this.store, taskId) || planeManagedWorktreeWorker(this.store, taskId));
     const sandboxPolicy: codex.v2.SandboxPolicy =
       sandbox === "danger-full-access"
         ? { type: "dangerFullAccess" }
@@ -1966,10 +1983,10 @@ export class CodexRuntime extends RuntimeBase {
     const config: CodexConfig = {};
     // This automatic run needs an actual Windows sandbox. Apply a per-thread default without changing the user's config.
     const windows = read.config.windows;
-    if ((selfTest || worktreeWorker) && process.platform === "win32" && (!windows || typeof windows !== "object" || !("sandbox" in windows))) {
+    if ((selfTest || worktreeWorker || lead) && process.platform === "win32" && (!windows || typeof windows !== "object" || !("sandbox" in windows))) {
       config["windows.sandbox"] = "unelevated";
     }
-    if (selfTest || worktreeWorker) {
+    if (selfTest || worktreeWorker || lead) {
       // Thread-level entry points such as native review need the work turn's write boundary, even before the first turn.
       config["sandbox_workspace_write.network_access"] = networkAccess;
       config["sandbox_workspace_write.writable_roots"] = [];
@@ -1987,6 +2004,7 @@ export class CodexRuntime extends RuntimeBase {
       if (!selfTest && amo && typeof amo === "object" && !Array.isArray(amo)) {
         if (this.options.identities) config["mcp_servers.amo.enabled"] = true;
         if (lead) for (const name of LEAD_MANAGEMENT_TOOLS) config[`mcp_servers.amo.tools.${name}.approval_mode`] = "approve";
+        if (worktreeWorker && taskExecutionPermission(this.store, taskId) === "workspace-write") config["mcp_servers.amo.tools.task_git.approval_mode"] = "approve";
       }
       for (const name of Object.keys(servers)) {
         if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error("Codex MCP 服务名无法安全隔离，不能启动只读主控。");

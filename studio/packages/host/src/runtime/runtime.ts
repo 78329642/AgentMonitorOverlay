@@ -126,7 +126,7 @@ export interface SessionRuntimeApi {
   choices(profileId: Id, refresh?: boolean): Promise<ProfileChoices>;
   choicesForSession?(sessionId: Id): Promise<ProfileChoices>;
   /** Switches the session's model, effort or permissions (Claude: at once; Codex: from the next turn). */
-  setOptions(sessionId: Id, options: SessionOptions): Promise<Session>;
+  setOptions(sessionId: Id, options: SessionOptions, checkLeadEdit?: () => void): Promise<Session>;
   /**
    * Renames the session in its runtime (Codex thread name, Claude session title), so the CLI's own resume lists show
    * it too; the stored title follows.
@@ -648,7 +648,12 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
   }
   setOptions(sessionId: Id, options: SessionOptions) {
     this.checkLeadOptions(sessionId, options);
-    return this.forSession(sessionId).setOptions(sessionId, options);
+    const session = this.store.getSession(sessionId);
+    const lead = session?.taskId && this.store.getTask(session.taskId)?.lead;
+    return this.forSession(sessionId).setOptions(sessionId, options, lead ? () => {
+      if (this.hasPendingDispatch(sessionId) && options.permission !== session.options.permission) throw new Error("主控正在发送消息，请在空闲时调整权限。");
+      this.checkLeadOptions(sessionId, options);
+    } : undefined);
   }
   async usage(profileId: Id, refresh: boolean): Promise<AccountUsage | AccountUsage[] | null> {
     const r = this.forProfile(profileId);

@@ -250,6 +250,7 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
   mkdirSync(join(game, "Packages"));
   mkdirSync(join(game, "ProjectSettings"));
   writeFileSync(join(game, "Assets", "seed.txt"), "base");
+  writeFileSync(join(repo, ".gitignore"), "JellybeanUnity/Assets/MagicWarrior/Tests/\n");
   writeFileSync(join(game, "Packages", "manifest.json"), "{}");
   writeFileSync(join(game, "ProjectSettings", "ProjectVersion.txt"), "m_EditorVersion: 6000.3.6f1\n");
   git("add", "--", ".");
@@ -283,7 +284,7 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
       expect(session?.status).toBe("idle");
       return session!;
     }, later);
-    expect(await host.sessions.forkOptions(worker.id)).toEqual({ git: null });
+    expect(await host.sessions.forkOptions(worker.id)).toEqual({ permissionLocked: true, git: null });
     expect(worker.cwd).toBe(lead.cwd);
     expect(readFileSync(join(worker.cwd!, "JellybeanUnity", "Assets", "seed.txt"), "utf8")).toBe("base");
     expect(fake.calls).toContainEqual(expect.objectContaining({ method: "turn/start", params: expect.objectContaining({
@@ -295,6 +296,20 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
       const fixtures = join(worker.cwd!, "JellybeanUnity/Assets/MagicWarrior/Tests");
       mkdirSync(fixtures, { recursive: true });
       writeFileSync(join(fixtures, "Probe.cs"), "fixture");
+      const paths = ["JellybeanUnity/Assets/MagicWarrior/Tests/Probe.cs"];
+      expect(gitAt(worker.cwd!, "check-ignore", "--", ...paths)).toBe(paths[0]);
+      for (const sessionId of [worker.id, lead.id]) {
+        const tool = amoToolsFor(host, { sessionId }).find(t => t.name === "task_git")!;
+        // A notification can be the last idle turn. Simulate the person's inquiry followed by explicit work.
+        queueMessagePurpose(store, sessionId, "inquiry", false);
+        expect((await tool.run({ action: "stage", paths, force: true })).isError).toBe(true);
+        queueMessagePurpose(store, sessionId, "work", false);
+        const result = await tool.run({ action: "stage", paths, force: true });
+        expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+        expect(gitAt(worker.cwd!, "diff", "--cached", "--name-only")).toBe(paths[0]);
+        expect((await tool.run({ action: "commit", paths, message: "forbidden" })).isError).toBe(true);
+      }
+      expect(git("diff", "--cached", "--name-only")).toBe("");
     }
     const leaf = host.orchestration.submit(worker.id, name, "核对自己的二进制文件", {
       acceptanceChecks: unityPlayModeTest
@@ -669,10 +684,12 @@ it("restores an existing ticket's missing chat and scopes Bot tools to that tick
   await host.botLeads.flush();
   const firstLead = host.botLeads.currentTerm(first.rootTaskId!)!.sessionId;
   const secondLead = host.botLeads.currentTerm(second.rootTaskId!)!.sessionId;
+  await vi.waitFor(() => expect(store.getSession(firstLead!)?.status).toBe("idle"), waitOptions);
   const requestText = "请把工单的尺寸单位统一成像素。";
   store.appendItem({ id: "first-ticket-instruction", sessionId: first.botSessionId!, type: "user", text: requestText, createdAt: new Date().toISOString() });
   const relay = amoToolsFor(host, { sessionId: first.botSessionId! }).find((tool) => tool.name === "team_bot_feedback")!;
-  expect((await relay.run({ request: requestText })).isError).toBeUndefined();
+  expect((await relay.run({ jobId: second.jobId, request: requestText })).isError).toBe(true);
+  expect(JSON.parse((await relay.run({ request: requestText })).content[0]!.text)).toMatchObject({ delivered: true });
   expect((await relay.run({ request: requestText })).isError).toBeUndefined();
   expect(store.findItems(firstLead!, "user", {}, { limit: 20 }).filter((entry) => entry.type === "user" && entry.text.includes(requestText))).toHaveLength(1);
   expect(store.findItems(secondLead!, "user", {}, { limit: 20 }).some((entry) => entry.type === "user" && entry.text.includes(requestText))).toBe(false);
@@ -693,6 +710,37 @@ it("restores an existing ticket's missing chat and scopes Bot tools to that tick
   expect((await orders.run({ jobId: second.jobId })).isError).toBe(true);
   const feedback = tools.find((tool) => tool.name === "team_bot_feedback")!;
   expect((await feedback.run({ jobId: second.jobId, request: "请改另一张工单" })).isError).toBe(true);
+});
+
+it("limits held ticket instructions to the original chat and current lead, including manual resend", async () => {
+  const { host, jobs, request, store } = prepare(undefined, undefined, false);
+  const job = await jobs.intake(itemId, { ...request, useWorktree: false });
+  await host.botLeads.flush();
+  const lead = host.botLeads.currentTerm(job.rootTaskId!)!.sessionId!;
+  const chat = job.botSessionId!;
+  const inbox = host.sessions.inbox;
+  await vi.waitFor(() => expect(store.getSession(lead)?.status).toBe("idle"), waitOptions);
+  const blocked = vi.spyOn(inbox, "canAutoDispatch").mockReturnValue(false);
+  const text = "请继续原工单";
+  store.appendItem({ id: "ticket-retry", sessionId: chat, type: "user", text, createdAt: new Date().toISOString() });
+  const id = "plane-ticket-instruction:ticket-retry";
+  await jobs.sendTicketChatInstruction(chat, "ticket-retry", text);
+  expect(store.getItem(id)).toMatchObject({ delivery: "held", relayFromSessionId: chat, afterTurn: true });
+  await inbox.put(lead, text, chat, "ordinary-relay", { purpose: "work", afterTurn: true });
+  expect(store.getItem("ordinary-relay")).toMatchObject({ delivery: "expired" });
+  store.db.prepare("UPDATE plane_bot_jobs SET archived_at = ? WHERE id = ?").run(new Date().toISOString(), job.jobId!);
+  inbox.reconcile(lead);
+  expect(store.getItem(id)).toMatchObject({ delivery: "expired", deliveryReason: expect.stringContaining("工单") });
+  store.db.prepare("UPDATE plane_bot_jobs SET archived_at = NULL WHERE id = ?").run(job.jobId!);
+  await expect(inbox.resend(lead, id)).rejects.toMatchObject({ code: "read_only" });
+  store.appendItem({ id: "ticket-next", sessionId: chat, type: "user", text, createdAt: new Date().toISOString() });
+  await jobs.sendTicketChatInstruction(chat, "ticket-next", text);
+  const next = "plane-ticket-instruction:ticket-next";
+  expect(store.getItem(next)).toMatchObject({ delivery: "held" });
+  store.db.prepare("UPDATE studio_bot_lead_terms SET ended_at = ? WHERE session_id = ?").run(new Date().toISOString(), lead);
+  blocked.mockRestore();
+  await expect(inbox.sendNow(lead, next)).rejects.toMatchObject({ code: "read_only" });
+  expect(store.getItem(next)).toMatchObject({ delivery: "expired" });
 });
 
 it("checks Plane intake preferences again before reserving a new job", async () => {
@@ -837,6 +885,7 @@ it("moves a Plane job's questions and rework to the new lead and reopens the cur
   await host.bots.remove(bot.id);
   // Simulate a 50-era DB where the work order still referenced the original Bot after a completed handoff.
   const frozen = host.teamTasks.board.approvedPlan(rootId);
+  store.db.exec("DROP TABLE tm_preferences;"); // Created by migration 62, extended in 63.
   store.db.prepare("UPDATE plane_bot_jobs SET bot_id = ? WHERE id = ?").run(bot.id, job.jobId!);
   store.db.exec("ALTER TABLE sessions DROP COLUMN previous_attention_at; ALTER TABLE sessions DROP COLUMN reply_reported;");
   store.db.exec("ALTER TABLE plane_bot_jobs DROP COLUMN start_branch; ALTER TABLE sessions DROP COLUMN pending_handoff; DELETE FROM schema_migrations WHERE version >= 51;");

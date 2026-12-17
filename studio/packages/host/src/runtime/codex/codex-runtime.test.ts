@@ -155,6 +155,21 @@ describe("CodexRuntime", () => {
     expect(received).toHaveBeenCalledWith(s.id, text);
   });
 
+  it("uses a human lead grant on work turns only, then restores read-only", async () => {
+    store.updateTask(taskId, { lead: true });
+    const s = await runtime.startSession({ taskId, topicId: null, profileId: "p-ds", workspace, text: "read" });
+    await until(idle(s.id), "lead idle");
+    const fake = servers.fakes.get("p-ds")!;
+    for (const [permission, purpose, expected] of [
+      ["workspace-write", "work", "workspaceWrite"], ["full-auto", "inquiry", "readOnly"], ["full-auto", "work", "dangerFullAccess"], ["read-only", "work", "readOnly"],
+    ] as const) {
+      await runtime.setOptions(s.id, { permission }, () => {});
+      await runtime.sendMessage(s.id, "check", [], { purpose });
+      await until(idle(s.id), "lead idle");
+      expect(fake.calls.filter(x => x.method === "turn/start").at(-1)!.params).toMatchObject({ sandboxPolicy: { type: expected } });
+    }
+  });
+
   it("locks lead starts, forks, resumed threads and turns to read-only without escalation", async () => {
     store.updateTask(taskId, { lead: true });
     const handle = await servers.ensure("p-ds");

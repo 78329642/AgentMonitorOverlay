@@ -83,12 +83,13 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
         const dispatch = plane && usesPlaneSharedCheckout(service.store, plane)
           ? "派工时只在执行卡要用还没检出的路径时写 execution: { kind: \"worktree\", baseCommit: 批准基准, sparsePaths: [...] }（Host 在这棵树里追加检出），其余情况省略 execution"
           : "派工时省略 execution";
-        lines.push(`- 执行树：本管理树共用总主控的工作树（每个项目一棵；没有可用提交的项目在原项目目录，总主控所在项目任命时没有提交的就一直在原目录）。主控在其中只读，执行任务在其中修改；${dispatch}，修改同一批文件的任务用 dependsOn 排成先后。同目录拆多张可写卡时填写 phase（scaffold / test-only / impl / prod-fix / review）与 ownedPaths（项目相对文件或目录）：跨卡共用底座先拆为 scaffold；多模块写测试可先用 test-only 配互不重叠的 ownedPaths 并行（不改共用生产代码），待复现真实缺陷后再以 prod-fix 按共用文件串行修复；Host 会自动校核并行写入路径冲突。`);
+        lines.push(`- 执行树：本管理树共用总主控的工作树（每个项目一棵；没有可用提交的项目在原项目目录，总主控所在项目任命时没有提交的就一直在原目录）。主控默认只读，执行任务在其中修改；${dispatch}，修改同一批文件的任务用 dependsOn 排成先后。同目录拆多张可写卡时填写 phase（scaffold / test-only / impl / prod-fix / review）与 ownedPaths（项目相对文件或目录）：跨卡共用底座先拆为 scaffold；多模块写测试可先用 test-only 配互不重叠的 ownedPaths 并行（不改共用生产代码），待复现真实缺陷后再以 prod-fix 按共用文件串行修复；Host 会自动校核并行写入路径冲突。`);
       } else if (leadPolicyRoot(service.store, root.id)) {
         lines.push("- 执行位置：总主控选择了不用工作树，本管理树的任务都在原项目目录执行；派工时省略 execution，修改同一批文件的任务用 dependsOn 排成先后。同目录拆多张可写卡时填写 phase 与 ownedPaths，互不重叠的可写路径可并行，重叠路径须用 dependsOn 排先后；Host 会自动校核并行写入冲突。");
       }
       lines.push(f.task.lead ? "- 分工与验收：task_plan_propose 自动创建并启动下级任务。用 task_workflow 读取交付和待决问题，用 task_review_result 验收或退回、task_decision_answer 回答直属问题。全部下辖验收完成后用 task_submit_result 汇总交付，不能把会话停止当成任务完成。" : "- 工作完成后必须用 task_submit_result 提交摘要和实际验证证据，自动回报直属主控；等待验收或按退回意见修改。handoff_submit 和普通回复不代替交付。不要自己用 task_update 标记完成。");
       if (f.role === "lead") {
+        lines.push("- 主控默认本地文件只读，用户可在 Studio 调整当前 Codex 主控的文件权限。工作回合即使只读也可用 task_git 按文件暂存，用户要求本地提交时再用 commit。猩球工单只暂存。只读询问不执行写操作。");
         lines.push("- 需要二级主控时，派工填 lead: true 即可启动本地只读主控；可以指定模型，省略时沿用当前模型渠道和型号。需要指定某个机器人带队时才填 leadBotId，可用 task_lead_bots 查询。");
       }
       if (f.role === "lead" && f.task.leadMode !== "local") {
@@ -115,6 +116,7 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
         lines.push("- 本任务的项目文件只读。评审或调查完成后直接用 task_submit_result 把结果和证据交给直属主控。保持现有权限，交付内容直接填入工具参数。");
       }
       if (f.task.managerTaskId && taskExecutionPermission(service.store, f.task.id) === "workspace-write") {
+        lines.push("- 使用 task_git 按清单暂存本卡文件，避免沙箱无法创建 index.lock。用户要求本地提交时再用 commit。猩球工单只暂存。");
         const enabled = taskExecutionNetworkAccess(service.store, f.task.id);
         lines.push(`- Codex 执行会话联网：${enabled ? "已授权本项目的工作回合。" : "关闭。需要访问外部服务时由直属主控或用户授权。"} 当前状态见 task_get。`);
       }

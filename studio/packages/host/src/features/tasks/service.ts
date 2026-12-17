@@ -592,6 +592,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
         for (const session of this.store.listSessions({ taskId: id })) {
           if (supportsLeadRuntime(session.runtime) && session.runtime !== "claude") this.store.deleteKv(`${session.runtime}-lead-readonly:${session.id}`);
           if (session.runtime === "codex") this.store.deleteKv(CODEX_PROMOTED_THREAD_PREFIX + session.id);
+          if (session.runtime === "codex") this.store.deleteKv(`codex-lead-grant:${session.id}`);
         }
       }
       this.publish({ type: "task.upserted", task });

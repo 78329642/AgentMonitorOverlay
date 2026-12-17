@@ -483,6 +483,9 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     if (!session?.taskId) return;
     this.assertCurrentHolderSession(sessionId);
     this.f.tasks.leadPromotion.assertAvailable(session.taskId);
+    if (this.currentTerm(session.taskId)?.sessionId === session.id || isLocalLeadSession(this.store, session, { allowPaused: true })) {
+      throw new HostError("read_only", "该操作只适用于普通会话，当前会话是主控。");
+    }
     if (session.botLeadTerm || this.store.getTask(session.taskId)?.lead || hasLeadAppointment(this.store, session.taskId)) throw new HostError("read_only", "该操作不能用于任命主控或交接前的历史会话。");
   }
 
@@ -509,12 +512,20 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
 
   assertSessionOptions(sessionId: Id, options: SessionOptions): void {
     const session = this.store.getSession(sessionId);
-    if (!session || !isLocalLeadSession(this.store, session, { allowPaused: true })) {
+    const currentBot = session?.taskId && this.currentTerm(session.taskId)?.sessionId === sessionId;
+    if (!session || (!currentBot && !isLocalLeadSession(this.store, session, { allowPaused: true }))) {
       this.assertOrdinarySession(sessionId);
       return;
     }
-    if (options.permission !== session.options.permission || JSON.stringify(options.mcp) !== JSON.stringify(session.options.mcp)) {
-      throw new HostError("read_only", "主控会话的只读权限和 MCP 配置在启动后固定。");
+    if (currentBot) this.assertManagementSession(sessionId);
+    if (JSON.stringify(options.mcp) !== JSON.stringify(session.options.mcp)) throw new HostError("read_only", "主控的 MCP 配置在启动后固定。");
+    if (options.permission !== session.options.permission) {
+      if (session.runtime !== "codex" || !["read-only", "workspace-write", "full-auto"].includes(options.permission ?? "")) {
+        throw new HostError("read_only", "主控只支持在 Codex 会话中切换只读、工作区可写或完全访问。");
+      }
+      if (session.status !== "idle" || session.goal?.status === "active" || this.store.findItems(session.id, "background", { state: "running" }).length) {
+        throw new HostError("conflict", "请先等主控空闲、暂停 Goal 并结束后台命令，再切换权限。");
+      }
     }
   }
 
@@ -1236,8 +1247,8 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     // A Plane Unity job's tree checks out only the docs at first: its cards still name the paths they need (2026-12-02).
     const plane = inTree ? planeManagedScope(this.store, task.id) : undefined;
     const dispatch = plane && usesPlaneSharedCheckout(this.store, plane) ? "派工时只在执行卡要用还没检出的路径时按工单说明写 execution.sparsePaths，其余情况省略 execution" : "派工时省略 execution";
-    const tree = inTree ? `本管理树使用总主控的共享执行树：你的会话在其中只读运行，下级任务都在同一棵树里执行。${dispatch}；修改同一批文件的任务用 dependsOn 排成先后，不要同时派。同目录拆多张可写卡时用 phase（scaffold / test-only / impl / prod-fix / review）和 ownedPaths 明确写入边界：共用夹具/底座先单独拆 scaffold，互不重叠目录的 test-only 卡可直接并行，待复现缺陷后再按共用文件串行派 prod-fix；Host 会自动拦截并行写入路径冲突。` : "";
-    return [`你是本任务的现任机器人主控 ${term.name}。本地文件只读。禁止开写入会话、操作用户级任命、代替用户做最终验收。`,
+    const tree = inTree ? `本管理树使用总主控的共享执行树：你的会话默认在其中只读运行，下级任务都在同一棵树里执行。${dispatch}；修改同一批文件的任务用 dependsOn 排成先后，不要同时派。同目录拆多张可写卡时用 phase（scaffold / test-only / impl / prod-fix / review）和 ownedPaths 明确写入边界：共用夹具/底座先单独拆 scaffold，互不重叠目录的 test-only 卡可直接并行，待复现缺陷后再按共用文件串行派 prod-fix；Host 会自动拦截并行写入路径冲突。` : "";
+    return [`你是本任务的现任机器人主控 ${term.name}。默认本地文件只读，只有用户可调整当前主控的文件权限。工作回合可用 task_git 按文件暂存或按用户要求本地提交，猩球工单只暂存。禁止开写入会话、操作用户级任命、代替用户做最终验收。`,
       "开工时直接采用启动指令和角色卡中的资料。需要刷新角色、任期或收到角色变更提示时，再调用 amo_whoami。工具未直接列出时，搜索要调用的工具名，例如 task_plan_propose 或 task_workflow。发现无结果或调用失败时，报告工具名和实际返回。",
       tree,
       `【任期】${term.termId} · 第 ${term.generation} 代\n【任务】${task.id} · ${task.title}\n【专题】${task.topicId}\n【项目】${task.workspaceId}`,

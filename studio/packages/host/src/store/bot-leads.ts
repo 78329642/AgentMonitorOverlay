@@ -252,9 +252,15 @@ export class BotLeadStore {
   }
 }
 
+// A manual grant is valid for one native thread only. New appointments still use the read-only snapshot.
+export function manualLeadPermission(store: Store, session: Session): boolean {
+  return session.runtime === "codex" && !!session.runtimeRef && (session.options.permission === "workspace-write" || session.options.permission === "full-auto")
+    && store.getKv(`codex-lead-grant:${session.id}`)?.value === `${session.runtimeRef}:${session.options.permission}`;
+}
+
 export function leadSessionShape(store: Store, session: Session, term: BotLeadTerm): boolean {
   const nativeProof = session.runtime === "claude" ? session.runtimeRef : store.getKv(`${session.runtime}-lead-readonly:${session.id}`)?.value;
   return session.taskId === term.taskId && session.kind === "main" && !session.parentId && !session.archivedAt && session.writer === "workbench"
-    && !!session.runtimeRef && session.profileId === term.snapshot.profileId && session.runtime === term.snapshot.runtime && session.options.permission === term.snapshot.options.permission
+    && !!session.runtimeRef && session.profileId === term.snapshot.profileId && session.runtime === term.snapshot.runtime && (session.options.permission === term.snapshot.options.permission || manualLeadPermission(store, session))
     && nativeProof === session.runtimeRef && matchesLeadTerm(session.botLeadTerm ?? null, term);
 }

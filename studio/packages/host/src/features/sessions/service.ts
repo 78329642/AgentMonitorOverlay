@@ -142,7 +142,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     // A Fast or permission edit may repeat the model fields, including defaults filled in when the session started.
     const changedModel = next.model !== s.options.model || next.effort !== s.options.effort;
     // While awaiting a cross-runtime handoff, the target runtime has not started yet; save options directly.
-    if (s.pendingHandoff && !s.runtimeRef) {
+    if (s.pendingHandoff && !s.runtimeRef && !s.botLeadTerm && !(s.taskId && this.store.getTask(s.taskId)?.lead)) {
       const updated = this.store.updateSession(sessionId, { options: next });
       this.publish({ type: "session.upserted", session: updated });
       if (changedModel) this.rememberHolderModel(updated, s.options);

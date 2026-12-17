@@ -565,7 +565,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
     if (!session) return false;
     try {
       const referred = annotationRefs.list.map((a) => a.id);
-      const post = (restartClaudeRef?: string) => call(link, "POST /api/sessions/:id/messages", { id: session.id }, { text, ...(session.botLeadTerm ? { purpose: "inquiry" } : {}), ...(attachments.length ? { attachments } : {}), ...(referred.length ? { annotations: referred } : {}), ...(now ? { now: true } : {}), ...(afterTurn ? { afterTurn: true } : {}), ...(restartClaudeRef ? { restartClaudeRef } : {}) });
+      const post = (restartClaudeRef?: string) => call(link, "POST /api/sessions/:id/messages", { id: session.id }, { text, ...(session.botLeadTerm ? { purpose: "work" } : {}), ...(attachments.length ? { attachments } : {}), ...(referred.length ? { annotations: referred } : {}), ...(now ? { now: true } : {}), ...(afterTurn ? { afterTurn: true } : {}), ...(restartClaudeRef ? { restartClaudeRef } : {}) });
       try {
         await post();
       } catch (err) {
@@ -574,7 +574,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
         await post(err.details.ref);
       }
       annotationRefs.sent();
-      if (rootDeliveryPending) {
+      if (rootDeliveryPending && !session.botLeadTerm) {
         setSentPulseKey((n) => n + 1);
         setToast({ text: `普通对话已发送：第 ${rootDelivery.version} 版最终交付仍为「待审阅」，如需返工请点「退回修改」。` });
       }
@@ -820,7 +820,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                 />
               )}
               leadReadOnly={leadReadOnly}
-              lockPermission={localLead}
+              lockPermission={!!task.lead && (leadReadOnly || session?.runtime !== "codex")}
               link={link}
               {...(ownerBot && proposalChatId ? { turnAction: (turnId: string | undefined, latest: boolean) => <BotTopicProposalCards key={`${proposalChatId}:${turnId ?? "latest"}`}
                 link={link} bot={ownerBot} rows={topicProposals} turnId={turnId} latest={latest} onOpenTopic={(proposal) => openCanvas(proposal.topicId!, proposal.taskId!)} onChanged={reloadTopicProposals} /> } : {})}

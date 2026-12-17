@@ -27,7 +27,8 @@ export function localLeadSession(task: Task, sessions: readonly Session[]) {
   if (!task.lead || task.leadMode !== "local" || task.botLead || task.botId || task.archivedAt || task.remote) return undefined;
   const session = sessions.find((item) => item.taskId === task.id && item.kind === "main" && !item.parentId && !item.archivedAt);
   return session && session.workspaceId === task.workspaceId && session.writer === "workbench" && !session.botLeadTerm &&
-    supportsLeadRuntime(session.runtime) && session.options.permission === readOnlyBotPermission(session.runtime) ? session : undefined;
+    supportsLeadRuntime(session.runtime) && (session.options.permission === readOnlyBotPermission(session.runtime) ||
+      session.runtime === "codex" && ["workspace-write", "full-auto"].includes(session.options.permission ?? "")) ? session : undefined;
 }
 
 export function leadRunLabel(task: Task, sessions?: readonly Session[]) {
@@ -111,7 +112,7 @@ export function LeadRun({ link, task, sessions, directory, botsEnabled = true, s
   const details = <>
     {sidebar && reason && <p className="side-note" role="status">{reason}</p>}
     {legacy?.summary && <p className="workflow-text">{legacy.summary}</p>}
-    {local && live && <p className="side-note">主控只读项目，安排执行任务并验收交付。</p>}
+    {local && live && <p className="side-note">主控默认只读项目，可按文件暂存和本地提交。Codex 权限可在会话下方调整。</p>}
     {projected && live && !botsEnabled && <p className="side-note">在「设置 → 工具与自动化 → Bots」启用后可继续管理这棵树。</p>}
     {!!handoff?.blockers.length && <ul className="lead-handoff-blockers">{handoff.blockers.map((blocker, index) => <li key={`${blocker.kind}:${blocker.sessionId}:${index}`}>
       <button type="button" className="link-btn" onClick={() => onOpen(task.id, blocker.sessionId)}>{BLOCKER[blocker.kind]} · {sessions.find((item) => item.id === blocker.sessionId)?.title || "打开原会话"}</button>

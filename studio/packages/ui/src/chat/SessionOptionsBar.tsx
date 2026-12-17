@@ -30,6 +30,7 @@ export function SessionOptionsBar({
   disabled,
   botChat = false,
   lockPermission = false,
+  lead = false,
   onSwitchSession,
   onOpenTicket,
   references,
@@ -47,6 +48,7 @@ export function SessionOptionsBar({
   disabled: boolean;
   botChat?: boolean;
   lockPermission?: boolean;
+  lead?: boolean;
   onSwitchSession?(sessionId: string): void;
   goal: ComponentProps<typeof ComposerAddMenu>["goal"];
   references?: ComponentProps<typeof ComposerAddMenu>["references"];
@@ -128,7 +130,7 @@ export function SessionOptionsBar({
     void apply(next, `型号换成「${label}」`);
   };
 
-  const otherProfiles = session.runtime === "remote" || botChat || lockPermission
+  const otherProfiles = session.runtime === "remote" || botChat || lead || lockPermission
     ? []
     : profiles.filter((p) => p.id !== session.profileId && !p.unavailable && !p.hidden);
 
@@ -214,7 +216,10 @@ export function SessionOptionsBar({
             <span className="tray-note">{when}</span>
             <kbd>Alt P</kbd>
           </div>
-          <PermissionTiles choices={choices} value={session.options.permission ?? null} onChange={ultra.permission} disabled={busy} />
+          {lead && <p className="side-note">{session.status === "idle" ? "仅对当前主控的工作回合生效。只读询问不执行写操作。" : "请等主控空闲后再调整权限。"}</p>}
+          <PermissionTiles choices={lead ? { ...choices, permissions: choices.permissions.filter(p => ["read-only", "workspace-write", "full-auto"].includes(p.id)) } : choices}
+            descriptions={lead ? { "read-only": "文件只读，可暂存和本地提交", "workspace-write": "可改工作区文件，不能越界", "full-auto": "不受沙箱限制，不再询问" } : undefined}
+            value={session.options.permission ?? null} onChange={ultra.permission} disabled={busy || lead && session.status !== "idle"} />
           <SandboxHint
             link={link}
             workspaceId={session.workspaceId}
@@ -486,7 +491,7 @@ export function SessionOptionsBar({
             aria-pressed={sameOptions(p.options, session.options)}
             disabled={disabled || busy}
             title={optionsSummary(choices, p.options)}
-            onClick={() => void apply(p.options, `已换成预设「${p.name}」`)}
+            onClick={() => void apply(lead ? { ...p.options, permission: session.options.permission } : p.options, `已换成预设「${p.name}」`)}
             data-testid="preset-chip"
           >
             {p.name}
