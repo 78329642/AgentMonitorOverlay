@@ -380,6 +380,8 @@
       "anchors": [
         { "label": "会话工作树工具栏（打开文件夹、刷新、查看 Diff、清理）", "path": "studio/packages/ui/src/task/WorktreeBar.tsx", "anchor": "export function WorktreeBar" },
         { "label": "工作树管理页", "path": "studio/packages/ui/src/settings/WorktreesPage.tsx", "anchor": "export function WorktreesPage" },
+        { "label": "共享 Unity 验收树永久保留、旧树检查和验收文件过期", "path": "studio/packages/host/src/features/teamtasks/plane-unity-retention.ts", "anchor": "export async function reclaimUnityStorage(" },
+        { "label": "成功验收逐帧截图保留期限", "path": "studio/packages/ui/src/settings/WorktreeReclaimPanel.tsx", "anchor": "async function saveFrameDays(" },
         { "label": "工作树设置面板", "path": "studio/packages/ui/src/settings/WorktreesSettingsPanel.tsx", "anchor": "export function WorktreesSettingsPanel" },
         { "label": "工作树设置读写与校验", "path": "studio/packages/host/src/features/worktrees/settings.ts", "anchor": "export function readWorktreeSettings" },
         { "label": "清单、手动删除与自动清理", "path": "studio/packages/host/src/features/worktrees/service.ts", "anchor": "export class WorktreesFeature" },
