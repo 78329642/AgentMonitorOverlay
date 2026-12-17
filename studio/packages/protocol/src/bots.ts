@@ -411,7 +411,12 @@ export interface BotRoutes {
   "POST /api/bots": { req: BotInput; res: StudioBot };
   "PUT /api/bots/:id": {
     req: (BotInput & { expectedFiles?: Pick<BotInput, "purpose" | "memory"> })
-      | { changes: Partial<BotInput>; expectedFiles: Partial<Pick<BotInput, "purpose" | "memory">> };
+      | {
+        changes: Partial<BotInput>;
+        expectedFiles: Partial<Pick<BotInput, "purpose" | "memory">>;
+        /** When replacing skills, compare the original assignments and the scope of their catalog in the same save. */
+        expectedSkills?: Required<Pick<BotInput, "profileId" | "workspaceId" | "skills">>;
+      };
     res: StudioBot;
   };
   "PATCH /api/bots/:id": { req: Partial<Pick<BotInput, "name" | "enabled">>; res: StudioBot };

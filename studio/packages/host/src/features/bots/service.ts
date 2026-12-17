@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { acceptsBotMessages, DEFAULT_BOT_PREFERENCES, GORILLA_SOURCE_PREFIX, TASK_DESCRIPTION_MAX, botMentionNames, defaultBotPermission, inTurn, isCommon, type BotDestination, type BotGroup, type BotGroupPost, type BotInput, type BotItem, type BotLesson, type BotPeerKind, type BotPeerReplyStage, type BotPeerRequest, type BotPreferences, type BotRequest, type BotSidebarData, type Id, type NewSessionInput, type Session, type SessionItem, type StudioBot, type Task, type TaskResult } from "@amo-studio/protocol";
 import { autoIntakeRules } from "./auto-intake.js";
 import { Feature } from "../../core/feature.js";
@@ -472,6 +473,12 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     if (previous && Object.hasOwn(input, "changes")) {
       if (!input.changes || typeof input.changes !== "object" || Array.isArray(input.changes)) throw new HostError("bad_request", "Bot 设置改动无效。");
       fields = input.changes as Record<string, unknown>;
+      // Check the draft against the current Bot inside updateSettings' queue, before writing either Markdown file.
+      if (Object.hasOwn(fields, "skills") && input.expectedSkills !== undefined && !isDeepStrictEqual(input.expectedSkills, {
+        profileId: previous.profileId, workspaceId: previous.workspaceId, skills: previous.skills ?? [],
+      })) {
+        throw new HostError("conflict", "机器人的项目、渠道或技能已变化。请重新打开成长工坊，核对后再保存。");
+      }
       for (const [field, name] of [["purpose", "SOUL.md"], ["memory", "MEMORY.md"]] as const) {
         if (Object.hasOwn(fields, field) && expected?.[field] !== previous[field]) {
           throw new HostError("conflict", `${name} 已在其他地方修改。可以复制这次编辑的文字，再放弃未保存的改动。`);

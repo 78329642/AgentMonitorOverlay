@@ -54,6 +54,38 @@ it("migrates old memory to one directory per Bot and uses on-disk Markdown witho
   expect(existsSync(host.bots.files(other.id).folder)).toBe(true);
 });
 
+it("checks concurrent skill edits inside the Bot save queue before writing any files", async () => {
+  const { host } = start();
+  const bot = host.bots.save(input);
+  const expectedSkills = { profileId: bot.profileId, workspaceId: bot.workspaceId, skills: [] };
+  const first = { id: "first", name: "检查", source: "global", label: "本机" };
+  const second = { ...first, id: "second", name: "整理" };
+  const [accepted, stale] = await Promise.allSettled([
+    host.bots.updateSettings({ changes: { skills: [first] }, expectedFiles: {}, expectedSkills }, bot.id),
+    host.bots.updateSettings({ changes: { skills: [second], memory: "不能写入" }, expectedFiles: { memory: bot.memory }, expectedSkills }, bot.id),
+  ]);
+  expect(accepted).toMatchObject({ status: "fulfilled", value: { skills: [first] } });
+  expect(stale).toMatchObject({ status: "rejected", reason: { code: "conflict", message: expect.stringContaining("技能已变化") } });
+  expect(host.bots.bot(bot.id)).toMatchObject({ memory: bot.memory, skills: [first] });
+
+  await host.bots.updateSettings({ changes: { memory: "独立更新" }, expectedFiles: { memory: bot.memory } }, bot.id);
+  const cleared = await host.bots.updateSettings({ changes: { skills: [] }, expectedFiles: {}, expectedSkills: { ...expectedSkills, skills: [first] } }, bot.id);
+  expect(cleared).toMatchObject({ memory: "独立更新", skills: [] });
+});
+
+it("rejects stale skill scopes and still accepts clients without a skill baseline", async () => {
+  const { host, root } = start();
+  const bot = host.bots.save(input);
+  const project = host.projects.addWorkspace({ path: root });
+  const expectedSkills = { profileId: bot.profileId, workspaceId: bot.workspaceId, skills: [] };
+  const changes = { skills: [{ id: "test", name: "检查", source: "global", label: "本机" }] };
+  await host.bots.updateSettings({ changes: { workspaceId: project.id }, expectedFiles: {} }, bot.id);
+  await expect(host.bots.updateSettings({ changes, expectedFiles: {}, expectedSkills }, bot.id)).rejects.toMatchObject({ code: "conflict" });
+  await host.bots.updateSettings({ changes: { workspaceId: null, profileId: "dsh-memory-fixture" }, expectedFiles: {} }, bot.id);
+  await expect(host.bots.updateSettings({ changes, expectedFiles: {}, expectedSkills }, bot.id)).rejects.toMatchObject({ code: "conflict" });
+  await expect(host.bots.updateSettings({ changes, expectedFiles: {} }, bot.id)).resolves.toMatchObject(changes);
+});
+
 it("keeps notes in the owning Bot folder and rejects stale writes and traversal", () => {
   const { host } = start();
   const bot = host.bots.save(input);
