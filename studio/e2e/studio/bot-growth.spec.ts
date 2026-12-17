@@ -105,40 +105,11 @@ test("23–26 astrolabe drag auto-save, dormant standby, 3 skin editions, fusion
   } finally { await studio.close(); }
 });
 
-test("23 astrolabe mounted skill rotates with its ring and pauses on hover", async () => {
+for (const reducedMotion of ["no-preference", "reduce"] as const) test(`23 astrolabe keeps mounted skills still with reduced motion ${reducedMotion}`, async () => {
   const studio = await launchStudio({ taskSidebar: false });
   try {
     const { page, panel, open } = await growthStudio(studio);
-    await open();
-    const sky = panel.getByTestId("bot-astrolabe-sky");
-    const vault = panel.getByTestId("bot-astrolabe-vault");
-    await vault.getByRole("button", { name: /装备 文档检索/ }).click();
-    const star = sky.locator(".astro-star").filter({ hasText: "文档检索" });
-    await expect(star).toBeVisible();
-    const center = async () => {
-      const box = await star.boundingBox();
-      if (!box) throw new Error("挂载技能星核没有可测量的位置");
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    };
-    const beforeOrbit = await center();
-    await page.waitForTimeout(600);
-    const afterOrbit = await center();
-    expect(Math.hypot(afterOrbit.x - beforeOrbit.x, afterOrbit.y - beforeOrbit.y)).toBeGreaterThan(2);
-    await page.mouse.move(afterOrbit.x, afterOrbit.y);
-    await expect.poll(() => star.evaluate(node => node.matches(":hover"))).toBe(true);
-    await page.waitForTimeout(100);
-    const beforePause = await center();
-    await page.waitForTimeout(300);
-    const afterPause = await center();
-    expect(Math.hypot(afterPause.x - beforePause.x, afterPause.y - beforePause.y)).toBeLessThan(1);
-  } finally { await studio.close(); }
-});
-
-test("23 astrolabe keeps mounted skills still when reduced motion is requested", async () => {
-  const studio = await launchStudio({ taskSidebar: false });
-  try {
-    const { page, panel, open, button } = await growthStudio(studio);
-    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.emulateMedia({ reducedMotion });
     await open();
     const sky = panel.getByTestId("bot-astrolabe-sky");
     await panel.getByTestId("bot-astrolabe-vault").getByRole("button", { name: /装备 文档检索/ }).click();
@@ -149,6 +120,7 @@ test("23 astrolabe keeps mounted skills still when reduced motion is requested",
       if (!box) throw new Error("挂载技能星核没有可测量的位置");
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     };
+    await screenshot(studio.app, "studio", `bot-astrolabe-still-${reducedMotion}`, page);
     const before = await center();
     await page.waitForTimeout(600);
     const after = await center();

@@ -123,11 +123,11 @@ function AstroRingsSvg({ edition }: { edition: SkinBotAstrolabeStyle }) {
             <stop offset="100%" stopColor="var(--astro-purple)" stopOpacity="0.4" />
           </linearGradient>
         </defs>
-        <g className="astro-spin-cw">
+        <g>
           <circle cx="300" cy="300" r="158" fill="none" stroke="url(#amoPrismRing)" strokeWidth="1.15" />
           <circle cx="300" cy="300" r="152" fill="none" stroke="var(--astro-line)" strokeWidth="0.55" opacity="0.7" />
         </g>
-        <g className="astro-spin-ccw">
+        <g>
           <circle cx="300" cy="300" r="228" fill="none" stroke="var(--astro-line)" strokeWidth="0.9" strokeDasharray="2 10" />
           {ticks.map((t, i) => (
             <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="var(--astro-line-strong)" strokeWidth={t.major ? 1.05 : 0.6} opacity={t.major ? 0.52 : 0.25} />
@@ -145,13 +145,13 @@ function AstroRingsSvg({ edition }: { edition: SkinBotAstrolabeStyle }) {
           <stop offset="100%" stopColor="var(--astro-cyan)" stopOpacity="0.52" />
         </linearGradient>
       </defs>
-      <g className="astro-spin-cw">
+      <g>
         <circle cx="300" cy="300" r="144" fill="none" stroke="url(#amoSunRing)" strokeWidth="1.25" />
         <circle cx="300" cy="300" r="136" fill="none" stroke="var(--astro-line)" strokeWidth="0.6" strokeDasharray="3 7" />
         <polygon points="300,149 303.5,157 296.5,157" fill="var(--astro-gold)" opacity="0.82" />
         <polygon points="300,451 303.5,443 296.5,443" fill="var(--astro-cyan)" opacity="0.72" />
       </g>
-      <g className="astro-spin-ccw">
+      <g>
         <circle cx="300" cy="300" r="228" fill="none" stroke="var(--astro-line-strong)" strokeWidth="1" strokeDasharray="3 8" />
         <circle cx="300" cy="300" r="250" fill="none" stroke="var(--astro-line)" strokeWidth="0.7" />
         {ticks.map((t, i) => (
@@ -455,7 +455,6 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
     }));
     const smoothPos = new Map<string, { x: number; y: number }>();
     let time = 0;
-    let orbitTime = 0;
     let raf = 0;
 
     const drawFrame = (advance: boolean) => {
@@ -470,14 +469,9 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      if (advance) {
-        time += 16;
-        if (!sky.querySelector(".astro-star:hover, .astro-star:focus-visible")) orbitTime += 16;
-      }
+      if (advance) time += 16;
       const cx = w / 2;
       const cy = h / 2;
-      const innerRotation = orbitTime / 110_000 * Math.PI * 2;
-      const outerRotation = -orbitTime / 160_000 * Math.PI * 2;
       const light = isLightMode();
       const { mountedStars: stars, edition: ed, selectedId: selId } = stateRef.current;
 
@@ -512,11 +506,11 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
         const act = stars.filter((e) => e.state === "active");
         const dor = stars.filter((e) => e.state === "dormant");
         act.forEach((e, i) => {
-          const a = (i / Math.max(1, act.length)) * Math.PI * 2 - Math.PI / 2 + innerRotation;
+          const a = (i / Math.max(1, act.length)) * Math.PI * 2 - Math.PI / 2;
           targets.set(e.skill.id, { x: cx + Math.cos(a) * rInner, y: cy + Math.sin(a) * rInner * 0.94, state: e.state, skill: e.skill });
         });
         dor.forEach((e, i) => {
-          const a = (i / Math.max(1, dor.length)) * Math.PI * 2 - Math.PI / 4 + outerRotation;
+          const a = (i / Math.max(1, dor.length)) * Math.PI * 2 - Math.PI / 4;
           targets.set(e.skill.id, { x: cx + Math.cos(a) * rOuter, y: cy + Math.sin(a) * rOuter * 0.93, state: e.state, skill: e.skill });
         });
       } else if (ed === "constellation") {
@@ -531,8 +525,8 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
           const list = groups[src];
           const c = centers[src];
           list.forEach((e, i) => {
-            const ang = (i / Math.max(1, list.length)) * Math.PI * 2 - 0.6 + innerRotation;
-            const rad = Math.min(w, h) * 0.115;
+            const ang = (i / Math.max(1, list.length)) * Math.PI * 2 - 0.6;
+            const rad = list.length === 1 ? 0 : Math.min(w, h) * 0.115;
             targets.set(e.skill.id, { x: c.x + Math.cos(ang) * rad, y: c.y + Math.sin(ang) * rad, state: e.state, skill: e.skill });
           });
         });
@@ -542,7 +536,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
           const cnt = ring === 0 ? Math.min(stars.length, 8) : Math.max(1, stars.length - 8);
           const idx = ring === 0 ? i : i - 8;
           const r = ring === 0 ? rInner * 1.12 : rOuter;
-          const a = (idx / cnt) * Math.PI * 2 - Math.PI / 2 + (ring === 0 ? innerRotation : outerRotation);
+          const a = (idx / cnt) * Math.PI * 2 - Math.PI / 2;
           targets.set(e.skill.id, { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.94, state: e.state, skill: e.skill });
         });
       }

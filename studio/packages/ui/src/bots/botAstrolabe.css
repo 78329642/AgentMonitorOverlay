@@ -226,17 +226,6 @@
 
 .astro-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 2; }
 .astro-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
-@media (prefers-reduced-motion: no-preference) {
-  .astro-spin-cw { transform-origin: 50% 50%; animation: astro-spin-cw 110s linear infinite; }
-  .astro-spin-ccw { transform-origin: 50% 50%; animation: astro-spin-ccw 160s linear infinite; }
-}
-.astro-sky:has(.astro-star:hover, .astro-star:focus-visible) .astro-spin-cw,
-.astro-sky:has(.astro-star:hover, .astro-star:focus-visible) .astro-spin-ccw,
-.astro-sky:has(.astro-star:hover, .astro-star:focus-visible) .astro-core::before {
-  animation-play-state: paused;
-}
-@keyframes astro-spin-cw { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-@keyframes astro-spin-ccw { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
 
 /* Center Sanctuary Core */
 .astro-core {
@@ -269,9 +258,6 @@
   inset: -13px;
   border-radius: 999px;
   border: 1px dashed color-mix(in srgb, var(--primary) 32%, transparent);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .astro-core::before { animation: astro-spin-cw 48s linear infinite; }
 }
 .astro-core-active { font: 700 10.5px/1 var(--font-code); color: var(--primary); margin-top: 2px; font-variant-numeric: tabular-nums; }
 .astro-core-dormant { font: 600 9.5px/1 var(--font-code); color: var(--text-dim); font-variant-numeric: tabular-nums; }
