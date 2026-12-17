@@ -1070,12 +1070,12 @@ it("starts a real isolated Git worktree for an approved result once", async () =
   expect(host.bots.workerHandoff(first.task.id, "unrelated-request")).toBeUndefined();
 });
 
-it("delivers an opted-in Bot question once, refuses a handoff, acknowledges it and sends progress to the actual source", async () => {
+it("delivers an allowed Bot question once, refuses a handoff, acknowledges it and sends progress to the actual source", async () => {
   const { host, store } = start();
   const preferences = { ...DEFAULT_BOT_PREFERENCES, allowPeerCollaboration: true };
   const alpha = host.bots.save({ ...input, preferences });
   const beta = host.bots.save({ ...input, preferences, name: "开发搭档" });
-  const outsider = host.bots.save({ ...input, name: "私人机器人" });
+  const outsider = host.bots.save({ ...input, name: "私人机器人", preferences: { ...DEFAULT_BOT_PREFERENCES, allowPeerCollaboration: false } });
   const home = await host.bots.home(alpha.id);
   await host.sessions.sendMessage(home.id, "请处理协作 [[slow]]", [], [], { fromPerson: true });
   await vi.waitFor(() => expect(store.getSession(home.id)?.status).toBe("running"));

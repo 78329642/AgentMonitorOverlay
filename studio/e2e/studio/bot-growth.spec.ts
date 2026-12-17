@@ -80,7 +80,7 @@ test("23–26 astrolabe drag auto-save, dormant standby, 3 skin editions, fusion
     await button("创建新机器人").click();
     await expect(panel.getByRole("status")).toContainText("已创建");
     const child = (await roster()).find(bot => bot.name === "原型核查员");
-    expect(child).toMatchObject({ memory: "", workspaceId: null, permission: "plan", preferences: { allowGroupAsk: false, allowPlaneIntake: false, allowPeerCollaboration: false } });
+    expect(child).toMatchObject({ memory: "", workspaceId: null, permission: "plan", preferences: { allowGroupAsk: false, allowPlaneIntake: false, allowPeerCollaboration: true } });
     expect(child?.skills?.map(row => row.name)).toEqual(["文档检索"]);
     await button("拜师").click();
     await expect(panel.getByLabel("选择搭档")).toHaveValue(second.id);

@@ -31,7 +31,7 @@ export function botsTools({ service, caller, model }: ToolContext): AmoTool[] {
     }),
   }, {
     name: "bot_peers", title: "查找可协作的 Bot", readOnly: true, autoApprove: true,
-    description: "List local Bot teammates that opted into peer collaboration. In a group the list is scoped to its members. Set forWorkItem to find potential work-item owners if your session is the appointed lead.",
+    description: "List local Bot teammates that allow peer collaboration. This is enabled by default and can be turned off per Bot. In a group the list is scoped to its members. Set forWorkItem to find potential work-item owners if your session is the appointed lead.",
     inputSchema: { forWorkItem: z.boolean().optional() },
     run: (args) => write(caller, (c) => service.bots.peerCandidates(c.sessionId, args.forWorkItem === true)),
   }, {
@@ -90,7 +90,7 @@ export function botsTools({ service, caller, model }: ToolContext): AmoTool[] {
     run: () => write(caller, (c) => service.bots.listItems(c.sessionId).map((item) => itemView(item, true))),
   }, ...(session?.botLeadTerm ? [{
     name: BOT_WORK_ITEM_REASSIGN_TOOL, title: "将当前工单转交给 Bot", readOnly: false, autoApprove: true,
-    description: "Transfer your currently appointed work item to another opted-in Bot. The task, topic, evidence and children stay attached to the same work item. Use bot_peers with forWorkItem=true. Give a concrete handoff summary and use the same operationId when retrying. The replacement starts after the current turn safely ends.",
+    description: "Transfer your currently appointed work item to another Bot that allows peer collaboration. The task, topic, evidence and children stay attached to the same work item. Use bot_peers with forWorkItem=true. Give a concrete handoff summary and use the same operationId when retrying. The replacement starts after the current turn safely ends.",
     inputSchema: { botId, summary: z.string().min(1).max(8_000), operationId },
     run: (args) => write(caller, (c) => {
       const term = service.botLeads.assertManagementSession(c.sessionId);

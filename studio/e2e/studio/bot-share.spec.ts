@@ -78,7 +78,7 @@ test("Bot share downloads an independent copy and previews an offline link befor
     const copy = bots.find(bot => bot.id !== original.id)!;
     expect(bots.find(bot => bot.id === original.id)).toMatchObject({ memory: original.memory, purpose: original.purpose });
     expect(copy).toMatchObject({ name: "发布复核 (2)", avatar: original.avatar, memory: "已核对的经验。", purpose: "仅复核发布说明。",
-      model: "mock-model", permission: "read-only", workspaceId: null, preferences: { allowPlaneIntake: false, allowPeerCollaboration: false },
+      model: "mock-model", permission: "read-only", workspaceId: null, preferences: { allowPlaneIntake: false, allowPeerCollaboration: true },
       skills: [{ name: "review", id: "receiver-id" }] });
     const duty = await api<DutyState>("GET", "/api/duty");
     expect(duty.items.find(i => i.action.kind === "bot" && i.action.botId === copy.id && !i.action.job)).toMatchObject({

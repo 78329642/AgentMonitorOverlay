@@ -30,7 +30,7 @@ export interface BotPreferences {
   /** Incoming mentions, group messages and Bot questions. Defaults to true. */
   receiveMessages?: boolean;
   allowGroupAsk: boolean;
-  /** Opt in to autonomous questions with other opted-in local Bots (handoffs ended 2026-12-11; work goes on cards). */
+  /** Peer questions are enabled by default. Set false to disable them for this Bot (handoffs ended 2026-12-11; work goes on cards). */
   allowPeerCollaboration?: boolean;
   /** Older settings default to accepting new Plane work items handed to this Bot. */
   allowPlaneIntake?: boolean;
@@ -63,7 +63,7 @@ export interface BotAutoIntake {
 export const BOT_AUTO_INTAKE_LIMITS = { projects: 50, keywords: 20, requesters: 20, length: 40 } as const;
 
 export const DEFAULT_BOT_PREFERENCES: BotPreferences = {
-  allowGroupAsk: true, allowPeerCollaboration: false, allowPlaneIntake: true, planeConcurrency: DEFAULT_PLANE_BOT_CONCURRENCY, inactiveDays: 5, notifications: { approval: false, completed: false, failed: false },
+  allowGroupAsk: true, allowPeerCollaboration: true, allowPlaneIntake: true, planeConcurrency: DEFAULT_PLANE_BOT_CONCURRENCY, inactiveDays: 5, notifications: { approval: false, completed: false, failed: false },
 };
 
 export interface BotFiles { folder: string; notes: string[] }

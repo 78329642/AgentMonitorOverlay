@@ -304,9 +304,9 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
         </div>
         <div className="bot-settings-details" hidden={section !== "access"}>
           <section className="bot-settings-card"><h4>访问权限</h4>
-            <BotPreference label="允许同群 Bot 提问" hint="接收你指示群成员转发的问题。双方开启主动协作后，也可以在群里主动联系。" checked={preferences.allowGroupAsk} disabled={busy}
+            <BotPreference label="允许同群 Bot 提问" hint="接收你指示群成员转发的问题。主动联系同伴由“允许 Bot 主动协作”单独控制。" checked={preferences.allowGroupAsk} disabled={busy}
               onChange={(allowGroupAsk) => change("preferences", { ...preferences, allowGroupAsk })} />
-            <BotPreference label="允许 Bot 主动协作" hint="可与同样开启此设置的本机 Bot 互相提问和回答。要别的 Bot 交付工作，由主控派卡给它。" checked={preferences.allowPeerCollaboration === true} disabled={busy}
+            <BotPreference label="允许 Bot 主动协作" hint="默认开启，可与同样允许协作的本机 Bot 互相提问和回答。关闭后，这个 Bot 不会主动联系同伴。要别的 Bot 交付工作，由主控派卡给它。" checked={preferences.allowPeerCollaboration !== false} disabled={busy}
               onChange={(allowPeerCollaboration) => change("preferences", { ...preferences, allowPeerCollaboration })} />
           </section>
           <BotSkillsSection link={link} name={draft.name} profileId={draft.profileId} workspaceId={draft.workspaceId} shared={shared} skills={draft.skills}

@@ -30,7 +30,7 @@ export function newColleague(profile: ModelProfile, name: string, avatar: string
   return {
     profileId: profile.id, permission: readOnlyBotPermission(profile.runtime), workspaceId: null,
     name: name.trim(), avatar, purpose: purpose.trim(), memory: "", enabled: true, skills,
-    preferences: { ...DEFAULT_BOT_PREFERENCES, allowGroupAsk: false, allowPlaneIntake: false, allowPeerCollaboration: false },
+    preferences: { ...DEFAULT_BOT_PREFERENCES, allowGroupAsk: false, allowPlaneIntake: false },
   };
 }
 

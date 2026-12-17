@@ -121,7 +121,7 @@ export function SharePreview({ data, result, patrol, onPatrol, disabled }: {
 }) {
   return <div className="bot-share-card">
     <strong>确认后创建独立副本</strong>
-    <p className="settings-hint">请核对职责、记忆和本机权限。接单和主动协作默认关闭。</p>
+    <p className="settings-hint">请核对职责、记忆和本机权限。主动协作默认开启，接单保持关闭。</p>
     {data.model && <p>原模型 · {[data.model.runtime, data.model.model ?? "渠道默认", data.model.effort, data.model.fast ? "Fast" : ""].filter(Boolean).join(" · ")}。以当前选择为准。</p>}
     {!result && <p>正在匹配本机技能…</p>}
     {result?.note && <p>{result.note}</p>}

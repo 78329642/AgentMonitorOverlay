@@ -1029,7 +1029,7 @@ test("group Bots see peer replies and ask another runtime to answer in the same 
   await expect(returned.getByText("收到了，谢谢。", { exact: true })).toBeVisible({ timeout: 25_000 });
 });
 
-test("opted-in Bots follow group mentions, contact a peer in private and receive the result", async () => {
+test("Bots allow peer collaboration by default, follow group mentions and receive private peer replies", async () => {
   let developerId = "";
   const own = studio = await launchStudio({ mockScript: (req) => {
     if (req.lastUserText.includes("请安排缺陷修复") && !req.afterToolOutput) {
@@ -1056,7 +1056,9 @@ test("opted-in Bots follow group mentions, contact a peer in private and receive
   await settings.getByRole("group", { name: "Bot 列表" }).getByRole("button", { name: tester.name, exact: true }).click();
   await settings.getByRole("navigation", { name: "Bot 设置分区" }).getByRole("button", { name: "访问与技能", exact: true }).click();
   const peerSetting = settings.getByRole("switch", { name: "允许 Bot 主动协作" });
-  await expect(peerSetting).not.toBeChecked();
+  await expect(peerSetting).toBeChecked();
+  await peerSetting.uncheck();
+  await expect.poll(async () => (await own.api<StudioBot[]>("GET", "/api/bots")).find((bot) => bot.id === tester.id)?.preferences?.allowPeerCollaboration).toBe(false);
   await peerSetting.check();
   await expect.poll(async () => (await own.api<StudioBot[]>("GET", "/api/bots")).find((bot) => bot.id === tester.id)?.preferences?.allowPeerCollaboration).toBe(true);
   await screenshot(app, "studio", "bots-peer-collaboration-setting", page);

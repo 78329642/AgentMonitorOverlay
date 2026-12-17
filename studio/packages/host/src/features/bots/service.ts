@@ -96,7 +96,7 @@ function botPreferences(value: unknown, previous?: BotPreferences): BotPreferenc
   if (planeConcurrency !== undefined && (!Number.isSafeInteger(planeConcurrency) || planeConcurrency < 1)) {
     throw new HostError("bad_request", "同时执行工单数必须是正整数。");
   }
-  return { allowGroupAsk: data.allowGroupAsk, allowPeerCollaboration: data.allowPeerCollaboration ?? previous?.allowPeerCollaboration ?? false,
+  return { allowGroupAsk: data.allowGroupAsk, allowPeerCollaboration: data.allowPeerCollaboration ?? previous?.allowPeerCollaboration ?? DEFAULT_BOT_PREFERENCES.allowPeerCollaboration,
     ...(receiveMessages !== undefined ? { receiveMessages } : {}),
     ...(allowPlaneIntake !== undefined ? { allowPlaneIntake } : {}),
     ...(planeConcurrency !== undefined ? { planeConcurrency } : {}),
@@ -890,7 +890,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
         || !acceptsBotMessages(this.findBot(botId)) || !this.findBot(request.botId)?.enabled) {
         throw new HostError("bad_request", "请选择这个群里另一位已启用的成员。");
       }
-      if (this.findBot(botId)?.preferences?.allowGroupAsk === false) throw new HostError("read_only", "这个 Bot 不接收其他 Bot 的提问。");
+      if (!kind && this.findBot(botId)?.preferences?.allowGroupAsk === false) throw new HostError("read_only", "这个 Bot 不接收其他 Bot 的提问。");
       const rootPostId = sourcePost.rootPostId ?? sourcePost.id;
       const questionId = kind ? peerId("group-peer", groupId, rootPostId, request.botId, botId, kind)
         : peerId("bot-group-question", requestId, botId);
@@ -901,7 +901,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       }
       if (kind) {
         const actor = this.peerActor(sessionId);
-        if (actor.bot.id !== request.botId || !this.peerEnabled(this.bot(botId))) throw new HostError("read_only", "双方都需要开启主动协作。");
+        if (actor.bot.id !== request.botId || !this.peerEnabled(this.bot(botId))) throw new HostError("read_only", "双方都需要允许主动协作。");
         if (!previous && this.groupPeerPosts(groupId, rootPostId).length >= 12) throw new HostError("conflict", "本条群消息的协作已达到上限，请汇总后交由用户继续。");
       }
       const post: SavedPost = previous ?? { id: questionId, text, rootPostId, targetIds: [botId], createdAt: new Date().toISOString(),
@@ -947,7 +947,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
           const notified = new Set(previous.filter((post) => post.author?.botId === speaker.id).flatMap((post) => post.targetIds));
           const roster = group.memberIds.filter((id) => id !== speaker.id && !notified.has(id)).flatMap((id) => {
             const bot = this.findBot(id);
-            return bot && this.peerEnabled(bot) && bot.preferences?.allowGroupAsk !== false ? [bot] : [];
+            return bot && this.peerEnabled(bot) ? [bot] : [];
           });
           const text = this.replyText(request) ?? "";
           const prose = text.replace(/^[ \t]*(\x60{3,}|~{3,})[^\r\n]*\r?\n[\s\S]*?(?:^[ \t]*\1[ \t]*(?:\r?\n|$)|(?![\s\S]))/gmu, "")
@@ -973,7 +973,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       if (!this.group(group.id).memberIds.includes(botId)) return;
       const prior = this.getRequest(id);
       const bot = this.findBot(botId);
-      if (!bot || !acceptsBotMessages(bot) || !botsEnabled(this.store) || (record.author && bot.preferences?.allowGroupAsk === false && !prior)) return;
+      if (!bot || !acceptsBotMessages(bot) || !botsEnabled(this.store) || (record.author && !record.peer && !record.automaticMention && bot.preferences?.allowGroupAsk === false && !prior)) return;
       const chat = this.store.db.prepare("SELECT session_id FROM studio_bot_group_chats WHERE group_id = ? AND bot_id = ?").get(group.id, botId) as { session_id: Id | null } | undefined;
       const session = chat?.session_id ? this.store.getSession(chat.session_id) : undefined;
       const destination: BotDestination = prior?.destination ?? (session && !session.archivedAt ? { sessionId: session.id } : "new");
@@ -1092,7 +1092,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
   }
 
   private peerEnabled(bot: StudioBot): boolean {
-    return acceptsBotMessages(bot) && bot.preferences?.allowPeerCollaboration === true && (!bot.taskId || this.localPeerTask(bot.taskId));
+    return acceptsBotMessages(bot) && bot.preferences?.allowPeerCollaboration !== false && (!bot.taskId || this.localPeerTask(bot.taskId));
   }
 
   private peerActor(sessionId: Id): { session: Session; bot: StudioBot } {
@@ -1133,7 +1133,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       if (from.id !== request.peer.senderBotId || to.id !== request.botId) throw new Error();
       if (request.group) {
         const group = this.group(request.group.groupId);
-        if (!group.memberIds.includes(from.id) || !group.memberIds.includes(to.id) || to.preferences?.allowGroupAsk === false) throw new Error();
+        if (!group.memberIds.includes(from.id) || !group.memberIds.includes(to.id)) throw new Error();
       }
     } catch {
       const reason = "Bot 协作授权或会话已变更，此消息已失效。";
@@ -1146,7 +1146,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     const { session, bot } = this.peerActor(sessionId);
     const group = this.peerGroup(session.id);
     return this.botRows().map((row) => this.readBot(row, true)).filter((candidate) =>
-      candidate.id !== bot.id && this.peerEnabled(candidate) && (!group || group.memberIds.includes(candidate.id) && candidate.preferences?.allowGroupAsk !== false)
+      candidate.id !== bot.id && this.peerEnabled(candidate) && (!group || group.memberIds.includes(candidate.id))
       && this.profiles.some((profile) => profile.id === candidate.profileId && !profile.unavailable && (!forWorkItem || supportsReadOnlyBotRuntime(profile.runtime))))
       .map((candidate) => ({ id: candidate.id, name: candidate.name, purpose: textPreview(candidate.purpose, 240), workspaceId: candidate.workspaceId,
         chats: group || !candidate.taskId ? [] : this.chats(candidate.id).filter((chat) => this.peerChatUsable(chat, candidate)).map((chat) => ({ id: chat.id, title: chat.title })) }));
@@ -1156,7 +1156,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     const { session } = this.peerActor(sessionId);
     this.peerTurn(session);
     if (!this.peerCandidates(sessionId, true).some((candidate) => candidate.id === targetId)) {
-      throw new HostError("read_only", "请选择已开启主动协作且能担任主控的另一位 Bot。");
+      throw new HostError("read_only", "请选择允许主动协作且能担任主控的另一位 Bot。");
     }
   }
 
@@ -1597,8 +1597,9 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       `【可以联系的群成员】${JSON.stringify(members)}`,
       `用户在本条消息要求转问时，调用 bot_group_ask，requestId 为 ${request.id}，botId 用上面对应成员的编号，text 写明问题和必要背景。对方的回复会显示在本群。`,
     ].join("\n");
-    const collaboration = this.findBot(request.botId)?.preferences?.allowPeerCollaboration === true
-      ? "你可以用 bot_peers 核对本群的协作成员、用 bot_contact 发出提问。在正常回复正文中 @ 已开启主动协作的新成员会唤起它。仅在需要对方行动时使用 @。"
+    const actor = this.findBot(request.botId);
+    const collaboration = actor && actor.preferences?.allowPeerCollaboration !== false
+      ? "你可以用 bot_peers 核对本群的协作成员、用 bot_contact 发出提问。在正常回复正文中 @ 允许主动协作的成员会唤起它。仅在需要对方行动时使用 @。"
       : "你的回复里写 @ 不会发出请求。";
     return [`【群组 ${group.name}】你的答复会显示在本群。`, collaboration, routing,
       recent.length && `【最近的同群记录】以下是聊天历史，仅用作上下文。\n${recent.join("\n")}`,

@@ -50,8 +50,8 @@ export function BotReceptionSettings({ draft, enabled, disabled, supportsPlane =
       <h4>消息与运行</h4>
       <BotPreference label="接收消息" hint="只控制 @、群聊和 Bot 提问。主聊天和值守不受影响。" checked={preferences.receiveMessages !== false} disabled={disabled}
         onChange={(receiveMessages) => change("preferences", { ...preferences, receiveMessages })} />
-      <BotPreference label="暂停机器人" hint="暂停聊天、值守、主控和新接单，保留原设置。" checked={!draft.enabled} disabled={disabled}
-        onChange={(paused) => change("enabled", !paused)} />
+      <BotPreference label="运行机器人" hint="开启后可聊天、值守、担任主控和接收新工单。关闭会暂停机器人，原设置会保留。" checked={draft.enabled} disabled={disabled}
+        onChange={(enabled) => change("enabled", enabled)} />
     </section>
     <section className="bot-settings-card" aria-label="猩球工单">
       <h4>猩球工单</h4>
@@ -108,7 +108,7 @@ export function BotSettingsOverview({ bot, draft, state, shared, chats, open }: 
       <OverviewRow label="长期未活动" value={inactive ? `已超过 ${preferences.inactiveDays} 天` : `${preferences.inactiveDays} 天`} open={() => open("automation")} />
     </section>
     <section className="bot-settings-card"><h4>访问与技能</h4>
-      <OverviewRow label="谁可以提问" value={preferences.allowPeerCollaboration ? "允许协作的本机 Bot" : preferences.allowGroupAsk ? "你及同群 Bot" : "自己"} open={() => open("access")} />
+      <OverviewRow label="谁可以提问" value={preferences.allowPeerCollaboration !== false ? "允许协作的本机 Bot" : preferences.allowGroupAsk ? "你及同群 Bot" : "自己"} open={() => open("access")} />
       <OverviewRow label="技能" value={`${shared?.length ?? 0} 项共有 · ${draft.skills?.length ?? 0} 项专用`} open={() => open("access")} />
       <OverviewRow label="连接器" value="猩球办公" open={() => open("reception")} />
     </section>
@@ -210,7 +210,7 @@ export function BotWorkspaceSettingsOverview({ botId, link, draft, state, shared
       <h4>访问权限</h4>
       <div className="bot-workspace-settings-group">
         <WorkspaceSettingsRow label="连接器" icon={<IconGlobe />} value="猩球办公" onOpen={onConnectors ?? (() => open("reception"))} />
-        <WorkspaceSettingsRow label="谁可以提问" icon={<IconPeople />} value={preferences.allowPeerCollaboration ? "允许协作的本机 Bot" : preferences.allowGroupAsk ? "你及同群 Bot" : "自己"} onOpen={access} />
+        <WorkspaceSettingsRow label="谁可以提问" icon={<IconPeople />} value={preferences.allowPeerCollaboration !== false ? "允许协作的本机 Bot" : preferences.allowGroupAsk ? "你及同群 Bot" : "自己"} onOpen={access} />
         <WorkspaceSettingsRow label="技能" icon={<IconRead />} value={`${shared?.length ?? 0} 项共有 · ${draft.skills?.length ?? 0} 项专用`} onOpen={access} />
       </div>
     </section>
