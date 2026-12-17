@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { HostEvent, SessionItem } from "@amo-studio/protocol";
 import { emitHostEvent, emitHostReconnect } from "../host/events.js";
-import { subscribeSessionItems, type EarlierItems } from "../host/useSessionItems.js";
+import { subscribeSessionItems, createRecentHistory, type EarlierItems } from "../host/useSessionItems.js";
 import { createTranscriptBuilder } from "./turns.js";
 
 const sessionId = "stream";
@@ -42,6 +42,44 @@ function deferredItems() {
   const promise = new Promise<readonly SessionItem[]>((done) => { resolve = done; });
   return { promise, resolve };
 }
+
+it("shows recent messages before a slow read, without crossing Hosts or replaying invalid history", async () => {
+  const cache = createRecentHistory(), link = { url: "local", token: "test" };
+  const pages = { size: 4, read: async () => [], recent: cache, link };
+  const slow = deferredItems(), snapshots: (readonly SessionItem[])[] = [];
+  const open = (read: () => Promise<readonly SessionItem[]>) => subscribeSessionItems(sessionId, read, rows => snapshots.push(rows), vi.fn(), pages);
+  const close = open(async () => [answer]);
+  await Promise.resolve();
+  close();
+  emitHostEvent(delta(answer.id, "continued"));
+  expect(cache.get({ ...link, token: "other" }, sessionId, 4)).toBeUndefined();
+  snapshots.length = 0;
+  const back = open(() => slow.promise);
+  expect(snapshots[0]?.[0]).toMatchObject({ markdown: "Start continued" });
+  emitHostEvent(delta(answer.id, " live"));
+  emitHostEvent(durable({ ...answer, id: "other" }));
+  expect(snapshots.at(-1)?.[0]).toMatchObject({ markdown: "Start continued live" });
+  slow.resolve([answer]);
+  await Promise.resolve();
+  expect(snapshots.at(-1)?.[0]).toMatchObject({ markdown: "Start continued live" });
+  back();
+  emitHostEvent({ type: "items.reloaded", sessionId, seq: 2 });
+  expect(cache.get(link, sessionId, 4)).toBeUndefined();
+  cache.close();
+});
+
+it("bounds recent history and discards it on purge and reconnect", () => {
+  const cache = createRecentHistory(), link = { url: "local", token: "test" };
+  for (const id of ["a", "b", "c", "d"]) cache.save(link, id, 2, [liveTurn, answer, tool]);
+  expect(cache.get(link, "a", 2)).toBeUndefined();
+  expect(cache.get(link, "b", 2)).toEqual([answer, tool]);
+  emitHostEvent({ type: "data.purged", seq: 1, sessionIds: ["b"], taskIds: [], workspaceIds: [], topicIds: [] });
+  expect(cache.get(link, "b", 2)).toBeUndefined();
+  expect(cache.get(link, "c", 2)).toBeDefined();
+  emitHostReconnect();
+  expect(cache.get(link, "c", 2)).toBeUndefined();
+  cache.close();
+});
 
 it("pages from the tail boundary, preserving pending forms, live changes and later appends", async () => {
   const rows = history();

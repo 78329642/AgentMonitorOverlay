@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { HostEvent, SessionItem } from "@amo-studio/protocol";
 import { call, type HostLink } from "./client.js";
 import { onHostEvent, onHostReconnect } from "./events.js";
@@ -65,7 +65,44 @@ interface HistoryPages {
   size: number;
   read(before: number): Promise<readonly SessionItem[]>;
   keep?: string;
+  recent?: ReturnType<typeof createRecentHistory>;
+  link?: HostLink;
 }
+
+// Keep only the last few closed transcripts. Continue applying events while away so
+// a fast return also sees edits, resolved approvals and the current streaming text.
+export function createRecentHistory() {
+  const entries = new Map<string, { link: HostLink; size: number; items: readonly SessionItem[] }>();
+  const offReconnect = onHostReconnect(() => entries.clear());
+  const offEvent = onHostEvent(event => {
+    if (event.type === "data.purged") {
+      for (const id of event.sessionIds) entries.delete(id);
+    } else if (event.type === "items.reloaded") entries.delete(event.sessionId);
+    else if (event.type === "item.appended" || event.type === "item.updated" || event.type === "item.delta") {
+      const id = event.type === "item.delta" ? event.sessionId : event.item.sessionId;
+      const entry = entries.get(id);
+      if (entry) {
+        entry.items = applyItemEvent(entry.items, event, id);
+        if (entry.items.length > entry.size) entry.items = entry.items.slice(-entry.size);
+      }
+    }
+  });
+  return {
+    get(link: HostLink, id: string, size: number) {
+      const entry = entries.get(id);
+      return entry && entry.link.url === link.url && entry.link.token === link.token && entry.size === size ? entry.items : undefined;
+    },
+    remove(id: string) { entries.delete(id); },
+    save(link: HostLink, id: string, size: number, items: readonly SessionItem[]) {
+      entries.delete(id);
+      if (!items.length) return;
+      entries.set(id, { link, size, items: items.length > size ? items.slice(-size) : items });
+      if (entries.size > 3) entries.delete(entries.keys().next().value!);
+    },
+    close() { offEvent(); offReconnect(); entries.clear(); },
+  };
+}
+const recentHistory = createRecentHistory();
 
 function mergeHistory(older: readonly SessionItem[], current: readonly SessionItem[]) {
   // The first tail may also contain much older pending approvals. Keep their live state.
@@ -111,6 +148,13 @@ export function subscribeSessionItems(
   pages?: HistoryPages,
 ): () => void {
   let items = emptyItems;
+  const recent = pages?.recent, link = pages?.link;
+  const cached = recent && link && pages ? recent.get(link, sessionId, pages.size) : undefined;
+  recent?.remove(sessionId);
+  let preview = pages?.keep && !cached?.some(row => row.id === pages.keep) ? undefined : cached;
+  // Keep the initial prefix separate. Buffered events are replayed once on the HTTP snapshot.
+  let prefix = preview;
+  if (preview) publish(preview);
   let cancelled = false;
   let loaded = false;
   let reads = 0;
@@ -168,10 +212,19 @@ export function subscribeSessionItems(
     const batch = pending;
     pending = new Map();
     if (loaded) update(applyDeltas(items, batch));
-    else buffered.push(batch);
+    else {
+      buffered.push(batch);
+      if (preview) publish(preview = applyDeltas(preview, batch));
+    }
   };
   const load = () => {
     flush();
+    if (reads && preview) {
+      // A reload invalidates the cached version even if its first read is still pending.
+      prefix = preview = undefined;
+      buffered.length = 0;
+      publish(emptyItems);
+    }
     loaded = false;
     const read = ++reads;
     updates = undefined;
@@ -195,7 +248,8 @@ export function subscribeSessionItems(
       before = boundary;
       earlier = before ? { loading: false, load: loadEarlier } : undefined;
       flush();
-      let next = items.length ? restoreStreamingText(fetched, items) : fetched;
+      let next = items.length || prefix ? restoreStreamingText(fetched, prefix ?? items) : fetched;
+      prefix = preview = undefined;
       for (const event of buffered.splice(0)) {
         next = event instanceof Map ? applyDeltas(next, event) : applyItemEvent(next, event, sessionId);
       }
@@ -217,14 +271,17 @@ export function subscribeSessionItems(
       case "item.delta":
         if (event.sessionId !== sessionId || !event.append) return;
         pending.set(event.itemId, (pending.get(event.itemId) ?? "") + event.append);
-        if (loaded) timer ??= setTimeout(flush, DELTA_INTERVAL_MS);
+        if (loaded || preview) timer ??= setTimeout(flush, DELTA_INTERVAL_MS);
         return;
       case "item.appended":
       case "item.updated":
         if (event.item.sessionId !== sessionId) return;
         if (event.type === "item.updated") updates?.set(event.item.id, event.item);
         flush();
-        if (!loaded) buffered.push(event);
+        if (!loaded) {
+          buffered.push(event);
+          if (preview) publish(preview = applyItemEvent(preview, event, sessionId));
+        }
         else update(applyItemEvent(items, event, sessionId));
         return;
     }
@@ -232,6 +289,7 @@ export function subscribeSessionItems(
   const offReconnect = onHostReconnect(load);
   load();
   return () => {
+    if (recent && link && pages && (loaded || preview)) recent.save(link, sessionId, pages.size, applyDeltas(preview ?? items, pending));
     cancelled = true;
     clearTimeout(timer);
     offEvent();
@@ -244,9 +302,10 @@ export function useSessionItems(link: HostLink, sessionId: string | null, tail?:
   const { url, token } = link;
   const [state, setState] = useState<{ link: HostLink; sessionId: string; tail: number | undefined; items: readonly SessionItem[]; error: string | null; earlier: EarlierItems | undefined }>();
 
-  useEffect(() => {
+  // Start history before the child panels' passive effects compete for Host connections.
+  // On a return visit, commit the preview before painting the empty conversation.
+  useLayoutEffect(() => {
     if (!sessionId) return;
-    // Reconnecting can yield a new link object for the same Host. Keep its live prefix until the reconnect read.
     const link = { url, token };
     return subscribeSessionItems(
       sessionId,
@@ -256,7 +315,7 @@ export function useSessionItems(link: HostLink, sessionId: string | null, tail?:
         link, sessionId, tail, error, earlier: undefined,
         items: prev?.link.url === url && prev.link.token === token && prev.sessionId === sessionId && prev.tail === tail ? prev.items : emptyItems,
       })),
-      paged && tail ? { size: tail, ...(keep ? { keep } : {}), read: (before) => call(link, "GET /api/sessions/:id/items", { id: sessionId }, undefined, { tail: String(tail), before: String(before) }) } : undefined,
+      paged && tail ? { size: tail, recent: recentHistory, link, ...(keep ? { keep } : {}), read: (before) => call(link, "GET /api/sessions/:id/items", { id: sessionId }, undefined, { tail: String(tail), before: String(before) }) } : undefined,
     );
   }, [url, token, sessionId, tail, paged, keep]);
 
