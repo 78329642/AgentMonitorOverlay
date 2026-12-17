@@ -1,0 +1,24 @@
+.bot-desk { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); font-size: var(--fs-sm); line-height: 1.55; }
+.bot-desk p { margin: 0; font-size: var(--fs-xs); color: var(--text-dim); }
+.bot-desk-top { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 12px; background: linear-gradient(100deg, color-mix(in srgb, var(--primary) 12%, transparent), transparent); }
+.bot-desk-top > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bot-desk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 9px; }
+.bot-desk-grid:empty { display: none; }
+.bot-desk-tile { border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; color: var(--text-dim); min-width: 0; overflow-wrap: anywhere; }
+.bot-desk-tile > strong { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--text); font-weight: 600; }
+.bot-desk-tile b { font: 600 12px/1.6 var(--font-code); color: var(--primary); padding: 0 6px; border-radius: 6px; background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.bot-desk-tile[data-alert] { border-color: color-mix(in srgb, var(--attention) 52%, var(--border)); background: color-mix(in srgb, var(--attention) 7%, transparent); }
+.bot-desk-tile[data-alert] b { color: var(--attention); background: color-mix(in srgb, var(--attention) 11%, transparent); }
+.bot-desk-tile details { max-height: 168px; overflow: auto; }
+.bot-desk-tile summary { cursor: pointer; }
+.bot-desk-tile div + div { padding-top: 5px; margin-top: 5px; border-top: 1px dotted var(--border); }
+.bot-desk .link-btn { max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.bot-desk select { min-width: 0; width: 100%; text-overflow: ellipsis; }
+.bot-desk-face { display: flex; position: relative; }
+.bot-desk-face i { position: absolute; bottom: -4px; right: -6px; font-style: normal; font-size: 18px; line-height: 1.2; }
+@media (prefers-reduced-motion: no-preference) {
+  .bot-desk[data-toys] .bot-avatar { animation: bot-desk-hello .72s ease-in-out; }
+  .bot-desk[data-toys] :is(.bot-desk-tile[data-alert] b, .bot-desk-face i) { animation: bot-desk-raise .68s ease-out 2; }
+}
+@keyframes bot-desk-hello { 35% { transform: translateY(-4px) rotate(-12deg); } 68% { transform: translateY(-1px) rotate(9deg); } }
+@keyframes bot-desk-raise { 50% { transform: translateY(-3px) rotate(-7deg); } }
