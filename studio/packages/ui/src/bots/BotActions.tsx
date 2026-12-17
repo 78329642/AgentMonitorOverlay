@@ -67,9 +67,9 @@ function ActionDialog({ action, onClose, start, ...props }: Props & { action: Bo
   const partner = bots.find(b => b.id === action.partnerIds?.[0]);
   const ids = [...new Set([...action.ids, ...(action.partnerIds ?? [])])];
   const mode = !lab && action.items.length > 0 ? "brief" : lab ? "lab" : growth ? "growth" : action.partnerIds ? "duo" : "pocket";
-  const minW = mode === "lab" ? 460 : 380;
-  const minH = mode === "lab" ? 360 : 300;
-  const size = useDialogSize(`amo.botAction.size.${mode}.v1`, minW, minH, true);
+  const minW = mode === "growth" ? 640 : mode === "lab" ? 460 : 380;
+  const minH = mode === "growth" ? 460 : mode === "lab" ? 360 : 300;
+  const size = useDialogSize(`amo.botAction.size.${mode}.v2`, minW, minH, true);
   const title = lab ? "机器人工位 · " + (bot?.name ?? "") : growth ? "成长工坊" : titles[action.number] || "机器人操作";
   const dialogClass = ["bot-action", `bot-action--${mode}`, lab ? "lab-dialog" : "", size.customized ? "is-resized" : "", size.resizing ? "is-resizing" : ""].filter(Boolean).join(" ");
   return <Modal portal testId="bot-action" className={dialogClass} style={size.style} backdropClassName="bot-action-layer" label={title} onClose={onClose} busy={busy}>
@@ -88,7 +88,7 @@ function ActionDialog({ action, onClose, start, ...props }: Props & { action: Bo
       {!lab && action.items.length > 0 ? <BotBrief {...props} action={action} busy={busy} setBusy={setBusy} onRemember={text=>{setSeed(text);setLab(true);}} onClose={onClose} onChat={(b, s) => { onClose(); onChat(b, s); }} /> :
         !bot ? <p role="alert" className="form-error">这位机器人已被移除。</p> : lab ? <LabPanel {...props} bot={bot} busy={busy} onBusy={setBusy} onClose={onClose}
         seed={seed} start={stops=>start(bot,stops)} onTask={id=>{onClose();onTask(id)}} onChat={(b,s)=>{onClose();onChat(b,s)}}/> :
-        growth ? <BotGrowth onBusy={setBusy} link={link} bot={bot} partner={partner} profiles={profiles} tasks={tasks} bots={bots} onClose={onClose} /> :
+        growth ? <BotGrowth onBusy={setBusy} link={link} bot={bot} partner={partner} profiles={profiles} tasks={tasks} bots={bots} workspaces={props.workspaces} onClose={onClose} /> :
         action.partnerIds ? <BotDuo onBusy={setBusy} link={link} bots={bots} groups={groups} initialIds={ids} onGroup={id => { onClose(); onGroup(id); }} onClose={onClose} /> :
         <Pocket link={link} bot={bot} tasks={tasks} onClose={onClose} onTask={id => { onClose(); onTask(id); }} />}
     </div>

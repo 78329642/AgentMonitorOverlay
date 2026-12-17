@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { BOT_SKILL_LIMIT, supportsReadOnlyBotRuntime, type BotSkillCatalog, type BotSkillRef, type ModelProfile, type StudioBot, type Task } from "@amo-studio/protocol";
+import { BOT_SKILL_LIMIT, supportsReadOnlyBotRuntime, type BotSkillCatalog, type BotSkillRef, type ModelProfile, type StudioBot, type Task, type Workspace } from "@amo-studio/protocol";
 import { IconBranch, IconPeople, IconRead, IconSparkle } from "../chat/icons.js";
 import { call, type HostLink } from "../host/client.js";
+import { useActiveSkin } from "../lib/skin.js";
 import { readStoredJson, writeStoredJson } from "../lib/stored.js";
+import { BotAstrolabe } from "./BotAstrolabe.js";
 import { BotAvatar, randomBotMascot } from "./BotAvatar.js";
 import { learnedChanges, lineage, newColleague, partnerships, type Lineage } from "./growthModel.js";
 import "./botGrowth.css";
 
 type GrowthProps = {
   link: HostLink; bot: StudioBot; bots: readonly StudioBot[]; partner?: StudioBot; profiles: readonly ModelProfile[];
-  tasks: readonly Task[]; onClose(): void; onBusy?(busy: boolean): void;
+  tasks: readonly Task[]; workspaces?: readonly Workspace[]; onClose(): void; onBusy?(busy: boolean): void;
 };
 const pages = [
   { id: 23, label: "装备", Icon: IconRead }, { id: 24, label: "孵化", Icon: IconSparkle },
@@ -26,7 +28,9 @@ function remember(relation: Lineage) {
 }
 
 export function BotGrowth(props: GrowthProps) {
-  const { bot, bots, partner } = props;
+  const { bot, bots, partner, link, profiles, workspaces = [] } = props;
+  const skin = useActiveSkin();
+  const edition = skin.botStatus.astrolabeStyle ?? "eclipse";
   const [page, setPage] = useState<number>(23);
   const others = bots.filter(candidate => candidate.id !== bot.id);
   const [other, setOther] = useState(partner?.id ?? others[0]?.id);
@@ -34,23 +38,90 @@ export function BotGrowth(props: GrowthProps) {
   const [busy, setBusy] = useState(false);
   // A saved skill must be available for fusion even before the live roster refresh arrives.
   const [lastSave, setLastSave] = useState<{ before: StudioBot; saved: StudioBot }>();
+  const currentBot = lastSave?.before === bot ? lastSave.saved : bot;
+  const [stats, setStats] = useState<{ accepted: number; returned: number }>();
+  const [savePill, setSavePill] = useState<{ state: "idle" | "saving" | "saved" | "error"; text: string }>({ state: "idle", text: "改动自动保存" });
+  const pillTimer = useRef<number>(0);
+
+  useEffect(() => {
+    let active = true;
+    void call(link, "GET /api/bots/delivery-stats").then(rows => {
+      const mine = rows.find(row => row.botId === bot.id)?.rows ?? [];
+      if (active) setStats(mine.reduce((sum, row) => ({ accepted: sum.accepted + row.accepted, returned: sum.returned + row.returned }), { accepted: 0, returned: 0 }));
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [bot.id, link]);
+
+  useEffect(() => () => window.clearTimeout(pillTimer.current), []);
+
+  function updateAutoSaveStatus(next: { state: "idle" | "saving" | "saved" | "error"; text: string }) {
+    window.clearTimeout(pillTimer.current);
+    setSavePill(next);
+    if (next.state === "saved") {
+      pillTimer.current = window.setTimeout(() => setSavePill({ state: "idle", text: "改动自动保存" }), 1800);
+    }
+  }
+
+  const badge = !stats ? "成长中" : stats.accepted >= 100 ? "百次验收" : stats.accepted >= 10 ? "交付熟手" : stats.accepted ? "初次过关" : "新面孔";
+  const profileLabel = profiles.find(p => p.id === currentBot.profileId)?.label ?? "默认渠道";
   const pair = page === 24 || page === 25;
-  return <section className="bot-growth" data-testid="bot-growth" aria-label="机器人成长工坊">
-    <div className="growth-tabs">{pages.map(({ id, label, Icon }) => <button type="button" key={id} className="btn-ghost small" disabled={busy} aria-pressed={page === id} onClick={() => setPage(id)}>
-      <small aria-hidden="true">{id}</small><Icon />{label}
-    </button>)}</div>
-    <div className="growth-row">
-      <BotAvatar name={bot.name} avatar={bot.avatar} size={32} /><strong>{bot.name}</strong>
-      {pair && <><span>{page === 25 ? "向谁学习" : "与谁组合"}</span>
-        {peer && <BotAvatar name={peer.name} avatar={peer.avatar} size={28} />}
-        <select className="field" aria-label="选择搭档" value={peer?.id ?? ""} disabled={!others.length || busy} onChange={event => setOther(event.target.value)}>
-          {!peer && <option value="">选择机器人</option>}
-          {others.map(candidate => <option value={candidate.id} key={candidate.id}>{candidate.name}</option>)}
-        </select></>}
+
+  return <section className="bot-astro" data-edition={edition} data-testid="bot-growth" aria-label="机器人成长工坊">
+    <div className="astro-subbar">
+      <div className="astro-hero">
+        <span className="astro-hero-orb"><BotAvatar name={currentBot.name} avatar={currentBot.avatar} size={28} /></span>
+        <div className="astro-hero-title">
+          <strong>{currentBot.name} <span className="astro-pill gold">{badge}</span></strong>
+          <small>{profileLabel} · 验收 {stats?.accepted ?? 0} 次</small>
+        </div>
+      </div>
+
+      <div className="astro-seg" role="tablist" aria-label="成长工坊分区">
+        {pages.map(({ id, label, Icon }) => (
+          <button type="button" key={id} disabled={busy} aria-pressed={page === id} onClick={() => setPage(id)}>
+            <small aria-hidden="true">{id}</small><Icon />{label}
+          </button>
+        ))}
+      </div>
+
+      {page === 23 && (
+        <div className="astro-subbar-right">
+          <span className={`astro-autosave${savePill.state === "idle" ? " idle" : savePill.state === "saving" ? " saving" : ""}`} role="status">
+            {savePill.state === "saved" ? `✓ ${savePill.text}` : savePill.text}
+          </span>
+        </div>
+      )}
     </div>
-    {page === 26 ? <Family {...props} /> : pair && !peer ? <p>{others.length ? "请选择一位搭档。" : "请先创建另一位机器人。"}</p> :
-      <GrowthEditor key={[page, bot.id, peer?.id].join("/")} {...props} bot={lastSave?.before === bot ? lastSave.saved : bot} partner={peer} page={page} busy={busy}
-        setBusy={value => { setBusy(value); props.onBusy?.(value); }} onSaved={saved => setLastSave({ before: bot, saved })} />}
+
+    {page === 23 ? (
+      <BotAstrolabe
+        key={bot.id}
+        link={link}
+        bot={currentBot}
+        profiles={profiles}
+        workspaces={workspaces}
+        onBusy={value => { setBusy(value); props.onBusy?.(value); }}
+        onSaved={saved => setLastSave({ before: bot, saved })}
+        onAutoSaveStatus={updateAutoSaveStatus}
+      />
+    ) : (
+      <div className="astro-subpage">
+        <div className="bot-growth">
+          <div className="growth-row">
+            <BotAvatar name={currentBot.name} avatar={currentBot.avatar} size={32} /><strong>{currentBot.name}</strong>
+            {pair && <><span>{page === 25 ? "向谁学习" : "与谁组合"}</span>
+              {peer && <BotAvatar name={peer.name} avatar={peer.avatar} size={28} />}
+              <select className="field" aria-label="选择搭档" value={peer?.id ?? ""} disabled={!others.length || busy} onChange={event => setOther(event.target.value)}>
+                {!peer && <option value="">选择机器人</option>}
+                {others.map(candidate => <option value={candidate.id} key={candidate.id}>{candidate.name}</option>)}
+              </select></>}
+          </div>
+          {page === 26 ? <Family {...props} bot={currentBot} /> : pair && !peer ? <p>{others.length ? "请选择一位搭档。" : "请先创建另一位机器人。"}</p> :
+            <GrowthEditor key={[page, bot.id, peer?.id].join("/")} {...props} bot={currentBot} partner={peer} page={page} busy={busy}
+              setBusy={value => { setBusy(value); props.onBusy?.(value); }} onSaved={saved => setLastSave({ before: bot, saved })} />}
+        </div>
+      </div>
+    )}
   </section>;
 }
 

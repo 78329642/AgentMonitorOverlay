@@ -24,20 +24,52 @@ async function growthStudio(studio: Studio) {
   return { page, panel, first, second, open, roster, button };
 }
 
-test("23–26 skill drag, read-only fusion, selective mentorship and local family never dispatch a message", async () => {
+test("23–26 astrolabe drag auto-save, dormant standby, 3 skin editions, fusion, mentorship and family", async () => {
   const studio = await launchStudio({ taskSidebar: false });
   try {
     const { page, panel, first, second, open, roster, button } = await growthStudio(studio);
     await open();
-    const skill = panel.getByRole("checkbox", { name: /文档检索/ });
-    await expect(skill).not.toBeChecked();
-    await panel.locator(".growth-check").filter({ hasText: "文档检索" }).dragTo(panel.locator(".growth-slot"));
-    await expect(skill).toBeChecked();
-    expect((await roster())[0]?.skills ?? []).toEqual([]);
-    await button("保存装备").click();
-    await expect(panel.getByRole("status")).toContainText("已为");
-    expect((await roster()).find(bot => bot.id === first.id)?.skills?.map(item => item.name)).toEqual(["文档检索"]);
+    const sky = panel.getByTestId("bot-astrolabe-sky");
+    const vault = panel.getByTestId("bot-astrolabe-vault");
+    const card = vault.locator(".astro-vcard").filter({ hasText: "文档检索" });
+    await expect(card).toBeVisible();
+
+    // 1. 拖入星盘自动挂载生效（无需保存按钮）
+    await card.dragTo(sky);
+    const star = sky.locator(".astro-star").filter({ hasText: "文档检索" });
+    await expect(star).toBeVisible();
+    await expect(star).toHaveAttribute("data-state", "active");
+    await expect.poll(async () => (await roster()).find(bot => bot.id === first.id)?.skills?.map(item => item.name) ?? []).toEqual(["文档检索"]);
+    await screenshot(studio.app, "studio", "bot-astrolabe-eclipse-dark", page);
+
+    // 2. 单击星核切换为「挂载休眠」：留在星盘但从 Host 生效列表中移除
+    await star.click();
+    await expect(star).toHaveAttribute("data-state", "dormant");
+    await expect.poll(async () => (await roster()).find(bot => bot.id === first.id)?.skills ?? []).toEqual([]);
+    await screenshot(studio.app, "studio", "bot-astrolabe-dormant-dark", page);
+
+    // 3. 再次单击星核唤醒生效
+    await star.click();
+    await expect(star).toHaveAttribute("data-state", "active");
+    await expect.poll(async () => (await roster()).find(bot => bot.id === first.id)?.skills?.map(item => item.name) ?? []).toEqual(["文档检索"]);
+
+    // 4. 切换三套星盘皮肤预览并截图验证（自由星座 / 琉璃天文馆深浅主题）
+    await page.evaluate(() => {
+      const el = document.querySelector("[data-testid='bot-growth']");
+      if (el) el.setAttribute("data-edition", "constellation");
+    });
+    await screenshot(studio.app, "studio", "bot-astrolabe-constellation-dark", page);
+    await page.evaluate(() => {
+      const el = document.querySelector("[data-testid='bot-growth']");
+      if (el) el.setAttribute("data-edition", "prism");
+      document.documentElement.dataset.theme = "light";
+    });
+    await screenshot(studio.app, "studio", "bot-astrolabe-prism-light", page);
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+
+    // 5. 孵化 / 拜师 / 家谱流程保持完整可用
     await button("孵化").click();
+    const skill = panel.getByRole("checkbox", { name: /文档检索/ });
     await panel.getByLabel("新机器人名称").fill("原型核查员");
     await skill.check();
     await expect(panel.getByLabel(/合并后的职责/)).toHaveValue(first.purpose + "\n\n" + second.purpose);
@@ -69,13 +101,11 @@ test("23–26 skill drag, read-only fusion, selective mentorship and local famil
   } finally { await studio.close(); }
 });
 
-test("growth preserves a competing skill edit made while the save is in flight", async () => {
+test("growth preserves a competing skill edit made while the auto-save is in flight", async () => {
   const studio = await launchStudio({ taskSidebar: false });
   try {
-    const { page, panel, first, open, roster, button } = await growthStudio(studio);
+    const { page, panel, first, open, roster } = await growthStudio(studio);
     await open();
-    const skill = panel.getByRole("checkbox", { name: /文档检索/ });
-    await skill.check();
     const path = "/api/bots/" + first.id;
     const other = { id: "review", name: "复核", label: "本机", source: "global" };
     // A second client commits after any renderer-side read, before the original PUT reaches the Host.
@@ -83,23 +113,27 @@ test("growth preserves a competing skill edit made while the save is in flight",
       if (route.request().method() === "PUT") await studio.api("PUT", path, { changes: { skills: [other] }, expectedFiles: {} });
       await route.continue();
     });
-    await button("保存装备").click();
+    await panel.getByRole("button", { name: /装备 文档检索/ }).click();
     await expect(panel.getByRole("alert")).toContainText("技能已变化");
-    await expect(skill).toBeChecked();
+    await expect(panel.getByTestId("bot-astrolabe-sky").locator(".astro-star").filter({ hasText: "文档检索" })).toBeVisible();
     expect((await roster()).find(bot => bot.id === first.id)?.skills).toEqual([other]);
   } finally { await studio.close(); }
 });
 
-test("growth prevents stale memory writes and discards unconfirmed configuration", async () => {
+test("growth prevents stale memory writes and supports dragging stars out to unmount", async () => {
   const studio = await launchStudio({ taskSidebar: false });
   try {
-    const { page, panel, first, open, roster, button } = await growthStudio(studio);
+    const { panel, first, open, roster, button } = await growthStudio(studio);
     await open();
-    await panel.getByRole("checkbox", { name: /文档检索/ }).check();
-    await page.keyboard.press("Escape");
-    await expect(panel).toHaveCount(0);
+    await panel.getByRole("button", { name: /预挂休眠 文档检索/ }).click();
+    const star = panel.getByTestId("bot-astrolabe-sky").locator(".astro-star").filter({ hasText: "文档检索" });
+    await expect(star).toHaveAttribute("data-state", "dormant");
+    // 预挂休眠不会写入 Host 生效技能列表
     expect((await roster()).find(bot => bot.id === first.id)?.skills ?? []).toHaveLength(0);
-    await open();
+    // 拖回右侧星库彻底卸下
+    await star.dragTo(panel.getByTestId("bot-astrolabe-vault"));
+    await expect(star).toHaveCount(0);
+
     await button("拜师").click();
     await panel.getByLabel("追加经验").fill("本地编辑");
     await studio.api("PUT", "/api/bots/" + first.id, { changes: { memory: "外部修改" }, expectedFiles: { memory: first.memory } });

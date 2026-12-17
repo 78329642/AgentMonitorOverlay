@@ -23,7 +23,8 @@
   container-name: bot-action;
 }
 .modal.bot-action.bot-action--lab { width: min(760px, calc(100vw - 32px)); }
-.modal.bot-action.bot-action--growth { width: min(640px, calc(100vw - 32px)); }
+.modal.bot-action.bot-action--growth { width: min(1060px, calc(100vw - 32px)); height: min(690px, calc(100vh - 32px)); }
+.modal.bot-action.bot-action--growth .bot-action-body { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 .modal.bot-action.bot-action--duo { width: min(640px, calc(100vw - 32px)); }
 .modal.bot-action.bot-action--brief { width: min(640px, calc(100vw - 32px)); }
 .modal.bot-action.is-resizing { user-select: none; }
