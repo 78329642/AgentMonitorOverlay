@@ -165,3 +165,72 @@ test("值守: an item hangs under another, shown under it; the parent off turns 
   await expect(panel.getByTestId("duty-dialog-item").filter({ hasText: "自动打包" })).toContainText("挂在「日常值守」下");
   await screenshot(app, "studio", "duty-dialog-child", page);
 });
+
+test("值守: 机器人值守卡片、按机器人筛选与表单选择器均展示头像", async () => {
+  studio = await launchStudio();
+  const { page, app } = studio;
+  const orca = await studio.api<{ id: string }>("POST", "/api/bots", {
+    name: "Orca 更新观察员",
+    purpose: "跟踪上游发布并整理实用建议",
+    memory: "",
+    profileId: "codex-mock",
+    avatar: "mascot:B1",
+    workspaceId: null,
+    enabled: true,
+  });
+  const releaser = await studio.api<{ id: string }>("POST", "/api/bots", {
+    name: "发版机器人",
+    purpose: "每日例行检查与发版准备",
+    memory: "",
+    profileId: "codex-mock",
+    avatar: "mascot:F1",
+    workspaceId: null,
+    enabled: false,
+  });
+  await studio.api("POST", "/api/duty/items", {
+    title: "Orca 每日更新与实用建议",
+    enabled: true,
+    schedule: { daily: "00:00" },
+    action: {
+      kind: "bot",
+      botId: orca.id,
+      prompt: "联网查官方发布说明，按时间汇总上次成功检查以来的新发布，给出日期、版本、原文直链、重要变化、修复和升级风险，并结合现状给出优先级最高的一条借鉴建议与最小验证方法。",
+    },
+  });
+  const dutyState = await studio.api<{ items: Array<{ id: string; title: string }> }>("GET", "/api/duty");
+  const parentId = dutyState.items.find((i) => i.title === "发版机器人 · 整理记忆")!.id;
+  await studio.api("POST", "/api/duty/items", {
+    title: "每天 0 点发版",
+    enabled: true,
+    parentId,
+    schedule: { daily: "00:00" },
+    action: { kind: "bot", botId: releaser.id, prompt: "开始发版本" },
+  });
+
+  await page.getByRole("button", { name: "设置" }).click();
+  const dialog = page.getByRole("dialog", { name: "设置" });
+  await selectSettingsPage(dialog, "值守");
+
+  const botStrip = dialog.getByRole("group", { name: "按机器人筛选" });
+  await expect(botStrip.locator(".bot-avatar img")).toHaveCount(2);
+  await expect(dialog.getByTestId("duty-item")).toHaveCount(4);
+  await expect(dialog.getByTestId("duty-item").first().locator(".duty-page-avatar .bot-avatar img")).toHaveCount(1);
+  await expect(dialog.getByTestId("duty-item").filter({ hasText: "每天 0 点发版" }).locator(".duty-parent-tag .bot-avatar img")).toHaveCount(1);
+  await screenshot(app, "studio", "settings-duty-bots", page);
+
+  // Filter by Orca bot chip.
+  await botStrip.getByRole("button", { name: /Orca 更新观察员/ }).click();
+  await expect(dialog.getByTestId("duty-item")).toHaveCount(2);
+  await botStrip.getByRole("button", { name: /全部机器人/ }).click();
+  await expect(dialog.getByTestId("duty-item")).toHaveCount(4);
+
+  // Open new item form and verify visual Bot avatar picker.
+  await dialog.getByTestId("duty-new").click();
+  const form = dialog.getByTestId("duty-form");
+  await form.getByRole("radio", { name: "运行 Bot" }).click();
+  const picker = form.getByTestId("duty-bot-picker");
+  await expect(picker.locator(".bot-avatar img")).toHaveCount(2);
+  await picker.getByRole("radio", { name: /Orca 更新观察员/ }).click();
+  await expect(picker.getByRole("radio", { name: /Orca 更新观察员/ })).toHaveAttribute("aria-checked", "true");
+  await screenshot(app, "studio", "settings-duty-bot-picker", page);
+});
