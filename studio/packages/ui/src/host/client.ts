@@ -117,6 +117,15 @@ declare global {
       openCanvasMini?(target: { topicId?: string }): Promise<void>;
       /** In the 画布小窗: keep it on top of other windows (or not); without a value, whether it is. */
       canvasMiniTop?(on?: boolean): Promise<boolean>;
+      openBotDesktop?(id: string): Promise<void>;
+      outsideGhost?(icon: string | null, name?: string, style?: string): void;
+      outsideDrop?(id:string,pick:boolean,icon:string,capture:boolean):Promise<import("../../../app/src/outside-view.js").ReviewMaterial | undefined>;
+      onReviewDrag?(cb: (drag: import("../../../app/src/outside-view.js").ReviewDrag | null) => void): () => void;
+      finishReviewDrop?(ticket: string, item: import("../../../app/src/outside-view.js").ReviewMaterial | null): void;
+      outsideTake?():Promise<import("../../../app/src/outside-view.js").OutsideDrop|undefined>;
+      outsideMedia?(token:string):Promise<Uint8Array>;
+      onOutside?(cb:()=>void):()=>void;
+      dockBotDesktop?(action: "left" | "right" | "fold" | "expand"): Promise<void>;
       /** One window drag's summary, for logs/resize-trace.log (Electron). */
       trace?(summary: unknown): void;
       windowControls?: {

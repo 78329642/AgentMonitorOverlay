@@ -1,0 +1,10 @@
+.outside-card { background: var(--panel); border-radius: 12px; border: 1px solid var(--primary); display: grid; gap: 7px; padding: 12px; min-width: 0; }
+.outside-card > div:not(.outside-region) { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.outside-card strong { flex: 1; }
+.outside-card p { margin:0; overflow-wrap:anywhere; line-height:1.45; max-height:64px; overflow:auto; user-select:text; }
+.outside-card small { color:var(--text-dim); line-height:1.5; overflow-wrap:anywhere; }
+.outside-card .outside-region { position:relative; touch-action:none; cursor:crosshair; user-select:none; overflow:hidden; border-radius:6px; }
+.outside-region img { display:block; pointer-events:none; width:100%; }
+.outside-region i { position:absolute; border:2px solid #74f4d6; box-shadow:0 0 0 1000px #03091b99; pointer-events:none; }
+.bot-flight-dock > [data-flight-pad="94"] { background:color-mix(in srgb,var(--primary) 14%,var(--panel)); }
+@media(max-height:620px){.bot-flight-dock { top: max(4px, calc(50% - 168px)); gap:5px; }}

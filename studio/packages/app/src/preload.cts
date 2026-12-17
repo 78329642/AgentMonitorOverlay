@@ -168,6 +168,19 @@ electron.contextBridge.exposeInMainWorld("amo", {
   /** 画布小窗 (2026-10-27): a topic's canvas in the small window on top; and, there, whether it stays on top. */
   openCanvasMini: (target: { topicId?: string }): Promise<void> => electron.ipcRenderer.invoke("amo:open-canvas-mini", target),
   canvasMiniTop: (on?: boolean): Promise<boolean> => electron.ipcRenderer.invoke("amo:canvas-mini-top", on),
+  openBotDesktop: (id: string): Promise<void> => electron.ipcRenderer.invoke("amo:open-bot-desktop", id),
+  outsideGhost: (icon: string | null, name?: string, style?: string) => electron.ipcRenderer.send("outside:ghost",icon,name,style),
+  onReviewDrag: (cb: (drag: import("./outside-view.js").ReviewDrag | null) => void) => onDesktopEvent("outside:review", cb),
+  finishReviewDrop: (ticket: string, item: unknown) => electron.ipcRenderer.send("outside:review-result",ticket,item),
+  outsideDrop: (id:string,pick:boolean,icon:string,capture:boolean) => electron.ipcRenderer.invoke("outside:drop",id,pick,icon,capture),
+  outsideTake: () => electron.ipcRenderer.invoke("outside:take"),
+  outsideMedia: (token:string) => electron.ipcRenderer.invoke("outside:media",token),
+  onOutside: (cb:()=>void) => {
+    const listen = () => cb();
+    electron.ipcRenderer.on("outside:available",listen);
+    return () => electron.ipcRenderer.removeListener("outside:available",listen);
+  },
+  dockBotDesktop: (action: "left" | "right" | "fold" | "expand"): Promise<void> => electron.ipcRenderer.invoke("amo:dock-bot-desktop", action),
   openInWorkbench: (target: { taskId?: string; sessionId?: string; show?: boolean; passage?: Passage; topicId?: string; calloutId?: string }): Promise<void> =>
     electron.ipcRenderer.invoke("amo:open-in-workbench", target),
   onNavigate: (cb: (target: { taskId: string; sessionId?: string; passage?: Passage; topicId?: string; calloutId?: string }) => void): (() => void) => {
