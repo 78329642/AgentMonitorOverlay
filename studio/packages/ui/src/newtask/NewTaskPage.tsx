@@ -28,10 +28,8 @@ import { useDraftChoices } from "./useDraftChoices.js";
 import { MentionList, useComposerMentions } from "../attach/useMentions.js";
 import { FileSelector } from "../attach/FileSelector.js";
 import { PromptTemplateDialog } from "../attach/PromptTemplateDialog.js";
-import { SubSessionDialog } from "../attach/SubSessionDialog.js";
 import { sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
 import { joinBotDrop } from "../bots/botDrag.js";
-import { subSessionSetups } from "../attach/mentions.js";
 import { useAttachments } from "../attach/useAttachments.js";
 import { AttachmentInput } from "../attach/AttachmentInput.js";
 import { SlashMenu, useSlashCommands } from "../chat/cli/SlashMenu.js";
@@ -222,8 +220,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     onFind: (query) => setFinding({ query }),
     onMark: (ref) => attach.addRefs([ref]),
     inlineFiles: true,
-    // 2026-11-05: the task's first session may start sub-sessions, so 开子会话… is offered here too.
-    subsession: true,
+    routingConfig: localLead || draft.goal ? undefined : routingConfig,
   });
   const targets = useBotRecipients(link, recipients, mentions.bots(draft.text), busy, { draft: draft.text });
   const slash = useSlashCommands({ link, session: null, draft: { profileId, workspaceId: draft.projectId }, text: draft.text, setText: (text) => update({ text }), actions: mentions.actions,
@@ -299,7 +296,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
       if (targets.dispatch?.error) return setError(targets.dispatch.error);
       if (file || !canMentionCapability) return setError("给机器人发消息需要直接开始普通任务。");
       if (targets.input.botMentions.length !== recipients.length) return setError("机器人已改名或不可用，请重新选择。");
-      if (!attach.empty || mentions.setups(draft.text).length) return setError("给机器人发消息只支持文字，请将附件或子会话设置另发。");
+      if (!attach.empty || mentions.routing(draft.text).length) return setError("给机器人发消息只支持文字，请将附件或派工组提及另发。");
       if (!targets.requestText(draft.text)) return setError("请输入要交给机器人的事。");
     }
     if (draft.goal && file) return setError("Goal 需要直接开始，不能放进待办；关闭 Goal 后可以存为待办。");
@@ -307,10 +304,10 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     if (switchesLeadBranch && file) return setError("在项目原目录切换分支需要直接开始任务。");
     if (resume && file) return setError("接续的会话不能放进待办：直接点「接续」，第一句话可以不写。");
     if (resume && draft.pick.profileId !== CLAUDE_SUBSCRIPTION) return setError("接续已有会话只能用 Claude 订阅：先在下面选回它。");
+    const routingIssue = mentions.routingError(draft.text);
+    if (routingIssue || (draft.goal && mentions.routing(draft.text).length)) return setError(routingIssue ?? "目标模式不支持指定子会话派工组。");
     if (!resume && !draft.text.trim() && (file || attach.empty)) return setError(file ? "写一句话再放进待办。" : "写一句话或添加图片、文件再开始。");
     if (!file && !profileId) return setError("先选一个模型。");
-    // A 子会话设定 lives with the session it is sent to: a filed task has none yet (2026-11-05).
-    if (file && Object.entries(draft.refs ?? {}).some(([name, r]) => r.kind === "subsession" && draft.text.includes(`@${name}`))) return setError("放进待办不带子会话设定：直接开始，或者先去掉 @子会话。");
     if (attach.uploading) return setError("图片还在上传，稍等一下。");
     if (attach.failed) return setError("有图片上传失败，请移除或重新添加后再试。");
     setBusy(true);
@@ -318,7 +315,6 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     setError("");
     try {
       const { text, ids: images } = resourceMessage(draftText(draft), attach.images);
-      const setups = draft.refs ? subSessionSetups(draft.text, new Map(Object.entries(draft.refs))) : [];
       const { refs: _refs, ...rest } = draft;
       if (routingConfig && !routingGroup) delete rest.routingGroupId;
       // An older Host has no shared lead tree (2026-12-02): it is not offered the choice, so it gets none.
@@ -328,7 +324,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
       // 草稿会跨页面复用，点击位置只属于本次打开的专题。
       const center = scope.kind === "topic" && scope.id === draft.topicId ? canvasCenter : undefined;
       const at = Date.now();
-      const created = await submitDraft(link, { ...rest, title: title || (recipients.length ? draft.text.trim().slice(0, 60) : ""), text: recipients.length ? "" : text, localLead, canvasCenter: center }, file, images, resume?.id, setups, runtime, worktree, dialog?.create);
+      const created = await submitDraft(link, { ...rest, title: title || (recipients.length ? draft.text.trim().slice(0, 60) : ""), text: recipients.length ? "" : text, localLead, canvasCenter: center }, file, images, resume?.id, runtime, worktree, dialog?.create);
       if (created.session && recipients.length) {
         const sourceSessionId = created.session.id;
         const id = crypto.randomUUID();
@@ -661,7 +657,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               }}
               onSelect={(selection) => { mentions.track(selection); slash.track(selection); }}
               mentions={mentions.names}
-              mentionKinds={mentions.kinds}
+              mentionKinds={mentions.kinds} routingIds={mentions.routingIds}
               skills={slash.skills}
               onOpenSkill={slash.openSkill}
               onKeyDown={(e) => {
@@ -790,7 +786,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
 
           <div className="foot-hints">
             <span>
-              <kbd>@</kbd>{canMentionCapability ? "添加机器人，引用项目、任务、文件" : "引用项目、任务、文件"}
+              <kbd>@</kbd>{canMentionCapability ? "添加机器人，引用项目、任务、文件" : "引用项目、任务、文件"}{!localLead && !draft.goal && routingGroups.length > 0 ? "，选择派工组" : ""}
             </span>
             <span><kbd>Alt 1–4</kbd>换常用模型</span>
             <span><kbd>Alt E</kbd>思考强度加一档</span>
@@ -853,21 +849,6 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
           projects={projects}
           onDone={(body) => {
             const caret = mentions.finishTemplate(body);
-            requestAnimationFrame(() => {
-              input.current?.focus();
-              if (caret !== null) input.current?.setSelectionRange(caret, caret);
-            });
-          }}
-        />
-      )}
-      {mentions.askingSubsession && (
-        <SubSessionDialog
-          link={link}
-          profiles={profiles}
-          defaultPick={draft.pick}
-          notes={settings?.subsessionNotes ?? []}
-          onDone={(spec) => {
-            const caret = mentions.finishSubsession(spec);
             requestAnimationFrame(() => {
               input.current?.focus();
               if (caret !== null) input.current?.setSelectionRange(caret, caret);

@@ -1,3 +1,4 @@
+import type { MentionPick } from "../attach/mentions.js";
 import { readStoredJson, writeStoredJson } from "../lib/stored.js";
 
 // What is being written in a session's composer, kept per session across switching sessions and restarts (2026-10-15:
@@ -6,11 +7,23 @@ import { readStoredJson, writeStoredJson } from "../lib/stored.js";
 const KEY = "amo.sessionDrafts";
 const MAX = 50;
 
-type Drafts = Record<string, { text: string; at: number; goal?: boolean; goalBudget?: string }>;
+type Drafts = Record<string, { text: string; at: number; goal?: boolean; goalBudget?: string; routing?: [string, string][] }>;
 
 function readAll(): Drafts {
   const v = readStoredJson(KEY);
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Drafts) : {};
+}
+
+/** Routing can change the model and cost. Restore only a saved ID, never guess by the display name. */
+export function draftRoutingPicks(sessionId: string | null | undefined): Map<string, MentionPick> {
+  const draft = sessionId && readAll()[sessionId];
+  const picks = new Map<string, MentionPick>();
+  if (draft && typeof draft.text === "string" && Array.isArray(draft.routing)) {
+    for (const pair of draft.routing) {
+      if (Array.isArray(pair) && typeof pair[0] === "string" && typeof pair[1] === "string" && draft.text?.includes(`@${pair[0]}`)) picks.set(pair[0], { kind: "routing", id: pair[1] });
+    }
+  }
+  return picks;
 }
 
 /** Keep the pending Goal marker separate from ordinary message text. */
@@ -24,11 +37,12 @@ export function readSessionDraft(sessionId: string | null | undefined): string {
 }
 
 /** A bare /goal is a draft even before the objective is typed. */
-export function writeSessionDraft(sessionId: string | null | undefined, text: string, now = Date.now(), goal = false, goalBudget = ""): void {
+export function writeSessionDraft(sessionId: string | null | undefined, text: string, now = Date.now(), goal = false, goalBudget = "", picks?: ReadonlyMap<string, MentionPick>): void {
   if (!sessionId) return;
   try {
     const all = readAll();
-    if (text.trim() || goal) all[sessionId] = { text, at: now, ...(goal ? { goal, goalBudget } : {}) };
+    const routing = picks ? [...picks].flatMap(([name, p]): [string, string][] => p.kind === "routing" && text.includes(`@${name}`) ? [[name, p.id]] : []) : [];
+    if (text.trim() || goal) all[sessionId] = { text, at: now, ...(routing.length ? { routing } : {}), ...(goal ? { goal, goalBudget } : {}) };
     else if (sessionId in all) delete all[sessionId];
     else return;
     const kept = Object.entries(all)

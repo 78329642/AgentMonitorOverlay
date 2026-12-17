@@ -172,7 +172,7 @@ export function App() {
     return () => setDutyOpener(null);
   }, []);
   // Open, and on which page when something asked for one; `at` remounts it there.
-  const [settingsOpen, setSettingsOpen] = useState<false | { page?: SettingsPage; botId?: string; worktreeProject?: string; gorilla?: GorillaSettingsTarget; at: number }>(false);
+  const [settingsOpen, setSettingsOpen] = useState<false | { page?: SettingsPage; routingId?: string; botId?: string; worktreeProject?: string; gorilla?: GorillaSettingsTarget; at: number }>(false);
   const versions = useToolVersions(!!settingsOpen);
   // 设置 on a page asked for from deep inside (the composer's MCP tray: 管理 MCP…).
   useEffect(() => {
@@ -445,7 +445,8 @@ export function App() {
     <FeaturesProvider disabled={disabled}>
     <MentionTopics.Provider value={state.topics}>
     <MentionNavigation.Provider value={(kind, id) => {
-      if (kind === "机器人") setView({ kind: "bots", botId: id });
+      if (kind === "派工组") setSettingsOpen({ page: "routing", routingId: id, at: Date.now() });
+      else if (kind === "机器人") setView({ kind: "bots", botId: id });
       else if (kind === "项目") setView({ kind: "board" }, { kind: "workspace", id });
       else if (kind === "专题") setView({ kind: "canvas" }, { kind: "topic", id });
       else if (kind === "任务") setView({ kind: "task", taskId: id, nav: Date.now() });
@@ -573,6 +574,7 @@ export function App() {
             if (!status.robot || !settingsOpen.gorilla?.onConnected) return;
             settingsOpen.gorilla.onConnected(status);
             setSettingsOpen(false);
+          startRoutingId={settingsOpen.routingId}
           }}
           onOpenTask={(taskId, sessionId) => {
             setSettingsOpen(false);

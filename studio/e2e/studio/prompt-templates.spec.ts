@@ -85,7 +85,7 @@ test("prompt templates on the new-task page", async () => {
   await expect(first).toBeFocused();
   await first.pressSequentially("/");
   const menu = page.getByTestId("slash-menu");
-  await expect(menu.locator('[data-group="amo"]')).toHaveText([/开子会话…/, /提示词模板…/]);
+  await expect(menu.locator('[data-group="amo"]')).toHaveText([/提示词模板…/, /goal/]);
   await menu.getByRole("option", { name: /提示词模板/ }).click();
   const dialog = page.getByTestId("prompt-dialog");
   await expect(dialog.getByTestId("prompt-item")).toHaveCount(1);

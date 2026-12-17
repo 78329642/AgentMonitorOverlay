@@ -18,7 +18,7 @@ interface SavedInput {
 const KEY = "amo.inputHistory.v1";
 
 // Older versions could resend a recalled message as plain text. Only reuse passive
-// references from the same body, never Bot destinations, commit actions or sub-session settings.
+// references from the same body, never Bot destinations, commit actions or routing choices.
 export function repeatedReferences(text: string, entries: ReturnType<typeof inputHistory>, before = entries.length) {
   const picks = new Map<string, MentionPick>();
   if (!text.includes("@")) return picks;
@@ -50,7 +50,7 @@ function read(): SavedInput[] {
   try {
     const data = JSON.parse(sessionStorage.getItem(KEY) ?? "[]");
     if (Array.isArray(data)) return recent = data.filter(row => typeof row?.draft === "string" && typeof row.at === "number" &&
-      Array.isArray(row.picks) && row.picks.every((p: unknown) => Array.isArray(p) && typeof p[0] === "string" && typeof p[1]?.kind === "string"));
+      Array.isArray(row.picks) && row.picks.every((p: unknown) => Array.isArray(p) && typeof p[0] === "string" && typeof p[1]?.kind === "string" && p[1].kind !== "subsession"));
   } catch { /* Storage unavailable. */ }
   return recent = [];
 }

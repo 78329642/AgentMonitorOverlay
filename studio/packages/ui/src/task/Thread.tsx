@@ -1,8 +1,8 @@
-import { acceptsBotMessages } from "@amo-studio/protocol";
+import { acceptsBotMessages, sessionRoutingMention } from "@amo-studio/protocol";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type SetStateAction } from "react";
-import { readComposerDraft, writeSessionDraft } from "./sessionDraft.js";
+import { draftRoutingPicks, readComposerDraft, writeSessionDraft } from "./sessionDraft.js";
 import type { EarlierItems } from "../host/useSessionItems.js";
-import { splitAnnotationRefs, splitHandoffContext, splitRoleUpdate, type Annotation, type ApprovalDecision, type DecisionRequest, type ModelProfile, type Session, type SessionItem, type SessionPreset, type SlashCommand, type SubsessionNote, type SubsessionSetup, type Task, type Workspace } from "@amo-studio/protocol";
+import { splitAnnotationRefs, splitHandoffContext, splitRoleUpdate, type Annotation, type ApprovalDecision, type DecisionRequest, type ModelProfile, type Session, type SessionItem, type SessionPreset, type SlashCommand, type RoutingConfig, type Task, type Workspace } from "@amo-studio/protocol";
 import { call, copyText, HostApiError, type HostLink } from "../host/client.js";
 import { SessionOptionsBar } from "../chat/SessionOptionsBar.js";
 import { SessionGoalBar, useSessionGoal } from "../chat/SessionGoal.js";
@@ -35,7 +35,6 @@ import { sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js
 import { AttachLink } from "../attach/MessageAttachments.js";
 import { MentionList, useComposerMentions } from "../attach/useMentions.js";
 import { FileSelector } from "../attach/FileSelector.js";
-import { SubSessionDialog } from "../attach/SubSessionDialog.js";
 import { QuickCommitDialog } from "../attach/QuickCommitDialog.js";
 import { PromptTemplateDialog } from "../attach/PromptTemplateDialog.js";
 import { markFileMessage } from "../marks/open.js";
@@ -109,10 +108,8 @@ interface ThreadProps {
   firstMessage?: string;
   /** The session's model profile (its account mark and models). */
   profile?: ModelProfile;
-  /** Every model profile: 开子会话… in the / menu picks one. */
   profiles?: readonly ModelProfile[];
-  /** 设置 → 子会话: the person's notes on models as sub-sessions. */
-  subsessionNotes?: readonly SubsessionNote[];
+  routingConfig?: RoutingConfig;
   /** Tasks the composer can @ (the message then says which AMO tasks they are). */
   tasks?: readonly Task[];
   /** Sessions the composer can @ (those of the same project or topic are offered). */
@@ -131,8 +128,7 @@ interface ThreadProps {
   busy: boolean;
   onApprove(item: ApprovalItem, decision: ApprovalDecision): void;
   onJump(sessionId: string): void;
-  /** `subsessions`: the 子会话设定 the message names (2026-11-05). */
-  onSend(text: string, attachments: string[], delivery: { now: boolean; afterTurn: boolean }, subsessions: SubsessionSetup[]): Promise<boolean>;
+  onSend(text: string, attachments: string[], delivery: { now: boolean; afterTurn: boolean }): Promise<boolean>;
   onInterrupt(): void;
   /** 立即发送 a waiting message / 重新发送 one never read (the buttons under it). */
   onDelivery?(itemId: string, action: DeliveryAction): void;
@@ -159,7 +155,7 @@ interface ThreadProps {
 
 
 /** Conversation of one session plus its composer. */
-export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, emptyBot, botChat = false, reviewCapsule, composerNotice, presets, session, firstMessage, profile, profiles = [], subsessionNotes = [], tasks = [], sessions = [], projects, items, earlier, annotations, annotationRefs, model, busy, onApprove, onJump, onSend, onInterrupt, onDelivery, onSaveAnnotation, onEditAnnotation, onDeleteAnnotation, onBookmark, initialScroll, atPassage = false, onError, decisions = [], remote, leadDirectory, leadReadOnly, lockPermission, messageAction, turnAction, localTicketBot }: ThreadProps) {
+export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, emptyBot, botChat = false, reviewCapsule, composerNotice, presets, session, firstMessage, profile, profiles = [], routingConfig, tasks = [], sessions = [], projects, items, earlier, annotations, annotationRefs, model, busy, onApprove, onJump, onSend, onInterrupt, onDelivery, onSaveAnnotation, onEditAnnotation, onDeleteAnnotation, onBookmark, initialScroll, atPassage = false, onError, decisions = [], remote, leadDirectory, leadReadOnly, lockPermission, messageAction, turnAction, localTicketBot }: ThreadProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
@@ -173,13 +169,13 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   const draft = composer.text;
   // Kept a moment after typing stops, not on every key (2026-10-20: each key read, sorted and wrote every session's
   // draft); written at once when the session changes or the page goes.
-  const pendingDraft = useRef<typeof composer | null>(null);
+  const pendingDraft = useRef<(typeof composer & { picks?: ReadonlyMap<string, MentionPick> }) | null>(null);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const flushDraft = useCallback(() => {
     clearTimeout(draftTimer.current);
     const p = pendingDraft.current;
     pendingDraft.current = null;
-    if (p) writeSessionDraft(p.id, p.text, Date.now(), p.goal, p.goalBudget);
+    if (p) writeSessionDraft(p.id, p.text, Date.now(), p.goal, p.goalBudget, p.picks);
   }, []);
   useEffect(() => {
     window.addEventListener("pagehide", flushDraft);
@@ -204,9 +200,12 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   const view = useTranscriptView();
   const input = useRef<ResourceInputHandle>(null);
   const [picks, setPicks] = useState<ReadonlyMap<string, MentionPick>>(new Map());
+  useLayoutEffect(() => {
+    if (pendingDraft.current?.id === sessionId) pendingDraft.current.picks = picks;
+  }, [sessionId, picks, draft]);
   const pendingReferences = useRef<string | null>(null);
   useEffect(() => {
-    setPicks(new Map());
+    setPicks(draftRoutingPicks(sessionId));
     const saved = readComposerDraft(sessionId).text;
     pendingReferences.current = saved.includes("@") ? saved : null;
   }, [sessionId]);
@@ -216,7 +215,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     if (items.at(-1)?.sessionId !== sessionId) return;
     pendingReferences.current = null;
     const refs = repeatedReferences(draft, inputHistory(sessionId, items, !session?.startedBy));
-    setPicks(current => current.size ? current : refs);
+    if (refs.size) setPicks(current => new Map([...refs, ...current]));
   }, [sessionId, session?.startedBy, items, draft]);
   const recall = useRef<{ sessionId: string; shown: string; index: number; entries: ReturnType<typeof inputHistory> } | null>(null);
   useEffect(() => {
@@ -329,7 +328,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     onFind: (query) => setFinding({ query }),
     onMark: (ref) => attach.addRefs([ref]),
     inlineFiles: true,
-    subsession: !composer.goal,
+    routingConfig: session?.taskId && !session.archivedAt && session.kind !== "sub" && !task?.lead && !remote && !botChat && !leadReadOnly && !composer.goal ? routingConfig : undefined,
     commit: !composer.goal,
     ...(projects ? { projects } : {}),
   });
@@ -602,6 +601,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   /** "要修改": text already typed goes at once; otherwise the composer collects it. */
   async function revise(feedback: string): Promise<boolean> {
     if (!session || !planReview) return false;
+    if (mentions.routing(feedback).length) { onError?.("计划的修改意见不支持 @派工组，请用普通消息发送。"); return false; }
     if (attach.images.length) {
       onError?.("计划的修改意见暂时不能带图片：请先移除图片，或取消修改后用普通消息发送。文字和文件会保留。");
       return false;
@@ -649,6 +649,8 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   async function send(action: "send" | "opposite" | "now" = "send") {
     const text = draft.trim();
     if (!canSend) return;
+    const routingIssue = mentions.routingError(text);
+    if (routingIssue) return onError?.(routingIssue);
     const at = Date.now();
     const previous = items.findLast(item => item.type === "user" && item.sessionId === sessionId)?.id;
     const commandGoal = canGoal && !isRevising ? goalCommand(text) : null;
@@ -659,8 +661,8 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
         if (!commandGoal) { input.current?.focus(); return; }
       }
       const objective = commandGoal ?? text;
-      if (attach.images.length || referring || mentions.bots(objective).length || mentions.setups(objective).length) {
-        goal.updateDraft({ note: "目标支持文字和文件引用。请移除图片、批注、机器人或子会话设置，或取消目标模式后发送。" });
+      if (attach.images.length || referring || mentions.bots(objective).length || mentions.routing(objective).length) {
+        goal.updateDraft({ note: "目标支持文字和文件引用。请移除图片、批注、机器人或派工组提及，或取消目标模式后发送。" });
         return;
       }
       const message = resourceMessage(mentions.preview(objective), []).text;
@@ -691,8 +693,8 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
         onError?.("原来的 Bot 已改名或不可用，请重新选择。");
         return;
       }
-      if (!attach.empty || mentions.setups(text).length) {
-        onError?.("Bot 提及目前只支持文字，请将附件或子会话设置另发。");
+      if (!attach.empty || mentions.routing(text).length) {
+        onError?.("Bot 提及目前只支持文字，请将附件或派工组提及另发。");
         return;
       }
       const request = botTargets.requestText(text);
@@ -733,7 +735,6 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     }
     // Clear at once so the next message can be typed while this one is on its way; put it back if sending failed
     // (and nothing new was typed meanwhile). Clearing after the request would wipe what was typed in between.
-    const setups = text ? mentions.setups(text) : [];
     const { text: message, ids } = resourceMessage(text ? mentions.expand(text) : "", attach.images);
     setDraft("");
     const sent = attach.take();
@@ -745,15 +746,21 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     // the hint says it is on its way; given up on: its text comes back into the composer, saying why.
     const sid = session?.id ?? "";
     let settled = false;
+    const restoreRouting = () => {
+      if (currentComposer.current?.id !== sid) return;
+      const routing = [...picks].filter(([, pick]) => pick.kind === "routing");
+      if (routing.length) setPicks(current => new Map([...routing, ...current]));
+    };
     const restoreDraft = (current: string) => current.includes(text) ? current : current.trim() ? `${text}\n\n${current}` : text;
     const slow = setTimeout(() => !settled && setSending(sid), SEND_SLOW_MS);
     const giveUp = setTimeout(() => {
       if (settled) return;
       setSending((cur) => (cur === sid ? null : cur));
       setDraft(restoreDraft);
+      restoreRouting();
       onError?.(`发出去 ${SEND_GIVE_UP_MS / 1000} 秒了，Host 还没回应：文字放回了输入框。先看一眼对话里有没有这条，没有再发。`);
     }, SEND_GIVE_UP_MS);
-    const ok = await onSend(message, ids, { now: givesWay, afterTurn }, setups);
+    const ok = await onSend(message, ids, { now: givesWay, afterTurn });
     settled = true;
     clearTimeout(slow);
     clearTimeout(giveUp);
@@ -765,6 +772,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     else {
       if (givesWay) setHaltAsked((cur) => (cur?.kind === "now" ? null : cur));
       setDraft(restoreDraft);
+      restoreRouting();
       attach.restore(sent);
     }
   }
@@ -776,7 +784,10 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     onInterrupt();
     if (back) {
       const original = [...items].reverse().find((i) => i.type === "user" && i.text === back);
-      const restored = original?.type === "user" ? attach.restoreMessage(back, original.images ?? []) : back;
+      const group = sessionRoutingMention(back);
+      const message = group ? back.replace(group.block, "") : back;
+      if (group) setPicks(current => new Map(current).set(group.tag, { kind: "routing", id: group.id }));
+      const restored = original?.type === "user" ? attach.restoreMessage(message, original.images ?? []) : message;
       setDraft((d) => (d.trim() ? `${restored}
 
 ${d}` : restored));
@@ -921,7 +932,7 @@ ${d}` : restored));
               (firstMessage ? (
                 <div className="thread-empty thread-first" data-testid="task-first-message">
                   <div>这个任务还没有会话。放进待办时写的第一句话在这里，在左侧新建一个会话，它会放进输入框，看过再发：</div>
-                  <blockquote className="thread-first-text">{firstMessage}</blockquote>
+                  <blockquote className="thread-first-text">{splitMentionRefs(firstMessage).text}</blockquote>
                 </div>
               ) : (
                 <div className="thread-empty">这个任务还没有会话。在左侧新建一个会话即可开始。</div>
@@ -1089,7 +1100,7 @@ ${d}` : restored));
                   slash.track(selection);
                 }}
                 mentions={mentions.names}
-                mentionKinds={mentions.kinds}
+                mentionKinds={mentions.kinds} routingIds={mentions.routingIds}
                 {...botTargets.input}
                 dropBot={goalMode || isRevising || sendingBot ? undefined : mentions.dropBot}
                 skills={slash.skills}
@@ -1231,22 +1242,6 @@ ${d}` : restored));
         <QuickCommitDialog
           onDone={(push) => {
             const caret = mentions.finishCommit(push);
-            requestAnimationFrame(() => {
-              const el = input.current;
-              el?.focus();
-              if (el && caret !== null) el.setSelectionRange(caret, caret);
-            });
-          }}
-        />
-      )}
-      {mentions.askingSubsession && session && (
-        <SubSessionDialog
-          link={link}
-          profiles={profiles}
-          defaultPick={{ profileId: session.profileId, model: session.options.model ?? null }}
-          notes={subsessionNotes}
-          onDone={(spec) => {
-            const caret = mentions.finishSubsession(spec);
             requestAnimationFrame(() => {
               const el = input.current;
               el?.focus();

@@ -29,6 +29,7 @@ function mentionBrief(blocks: string): string {
   const kinds = ["项目", "专题", "任务", "会话"].filter((k) => blocks.includes(`提到的${k}：`));
   const sub = blocks.includes("子会话的设定（") || blocks.includes("子会话的开法（");
   if (!kinds.length && sub) return "AMO：已附上子会话设定";
+  if (blocks.includes("子会话派工组（")) return kinds.length ? `AMO：已附上${kinds.join("、")}说明和子会话派工组` : "AMO：已指定本条消息的子会话派工组";
   return `AMO：已附上提到的${kinds.join("、") || "任务、会话"}说明${sub ? "和子会话设定" : ""}`;
 }
 import { TurnChanges } from "../files/ChangedFiles.js";

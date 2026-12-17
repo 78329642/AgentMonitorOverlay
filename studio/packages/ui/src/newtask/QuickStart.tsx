@@ -79,6 +79,7 @@ export function QuickStart({
     onFind: () => {},
     // Template selection is available on the full page.
     templates: false,
+    routingConfig: draft.localLead || draft.goal ? undefined : settings?.routingConfig,
   });
   useEffect(() => input.current?.focus(), []);
   const needsFullPage = mentions.bots(draft.text).length > 0 || resourceSpans(draft.text).length > 0 || !!draft.capabilityBots?.length || !!draft.goal || !!readPendingGoalStart();
@@ -90,11 +91,13 @@ export function QuickStart({
   async function submit(file: boolean) {
     if (needsFullPage) return onExpand();
     if (busy) return;
+    const issue = mentions.routingError(draft.text);
+    if (issue) return setError(issue);
     if (!draft.text.trim()) return setError("写一句话再开始。");
     setBusy(true);
     setError("");
     try {
-      const created = await submitDraft(link, { ...draft, localLead: !!topic && !!draft.localLead }, file, [], undefined, undefined, runtime);
+      const created = await submitDraft(link, { ...draft, localLead: !!topic && !!draft.localLead }, file, [], undefined, runtime);
       reset();
       onCreated(created.task, created.session);
     } catch (err) {
@@ -124,7 +127,7 @@ export function QuickStart({
             onChange={(text) => update({ text })}
             onSelect={mentions.track}
             mentions={mentions.names}
-            mentionKinds={mentions.kinds}
+            mentionKinds={mentions.kinds} routingIds={mentions.routingIds}
             onKeyDown={(e) => {
               if (mentions.onKeyDown(e)) return;
               if (e.key === "Escape") {

@@ -467,7 +467,6 @@
 .settings-page-content[data-layout="split"] { padding: 16px 20px 18px; }
 .settings-page-content[data-layout="split"] > .settings-page-inner { max-width: none; flex: 1; min-height: 0; gap: 12px; }
 .settings-page-inner > .settings-section { flex: none; gap: 10px; padding: 16px 18px; border: 1px solid var(--settings-border); border-radius: var(--settings-radius, 11px); background: var(--settings-card); }
-.settings-page-inner > .settings-section.subsession-page { padding: 0; border: 0; background: transparent; border-radius: 0; }
 .settings-page-intro { flex: none; margin: -2px 0 0; max-width: 60ch; font-size: 12.5px; line-height: 1.6; color: var(--text-dim); }
 .settings-search-empty { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; margin: 0; padding: 36px 8px; text-align: center; color: var(--text-dim); }
 .settings-search-empty svg { margin-bottom: 4px; width: 24px; height: 24px; }
@@ -706,78 +705,6 @@
 
 /* 设置 → 模型 → 快速选择 */
 .quick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-/* 设置 → 子会话：渠道在上方，型号和编辑器独立滚动，切换型号不再拉长整页。 */
-.settings-page-content:has(.subsession-page) { overflow: hidden; }
-.subsession-page { flex: 1; min-height: 0; gap: 12px; container-type: inline-size; }
-.subsession-rules { position: relative; flex: none; font-size: 12px; color: var(--text-dim); }
-.subsession-rules summary { cursor: pointer; list-style: none; padding: 4px 9px; border-radius: 7px; border: 1px solid var(--settings-border); background: var(--settings-well); }
-.subsession-rules summary:hover { border-color: var(--primary); color: var(--primary); }
-.subsession-rules > div { position: absolute; right: 0; top: 34px; z-index: 3; width: min(320px, 80cqw); padding: 14px; border: 1px solid var(--settings-border-strong); border-radius: 10px; background: var(--settings-card); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3); }
-.subsession-rules p { margin: 0 0 10px; }
-.subsession-rules p:last-child { margin-bottom: 0; }
-.subsession-rules b { color: var(--text); }
-.subsession-channel-tabs { flex: none; display: flex; flex-wrap: wrap; gap: 6px; max-height: 92px; overflow-y: auto; padding: 6px; border: 1px solid var(--settings-border); border-radius: 10px; background: var(--settings-card); }
-.subsession-channel-tab { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; padding: 5px 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text-dim); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-.subsession-channel-tab > span:not(.mark) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.subsession-channel-tab small { flex: none; font-size: 10px; color: var(--text-faint); }
-.subsession-channel-tab:hover { background: var(--settings-well); color: var(--text); }
-.subsession-channel-tab[aria-pressed="true"] { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: var(--settings-active); color: var(--primary); font-weight: 600; }
-.subsession-secondary { font-size: 10px; color: var(--text-faint); }
-.subsession-split { flex: 1; min-height: 0; display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 12px; }
-.subsession-models { min-width: 0; overflow-y: auto; padding: 10px 8px; border: 1px solid var(--settings-border); border-radius: 11px; background: var(--settings-card); }
-.subsession-models > input { width: 100%; min-width: 0; margin-bottom: 10px; font-size: 12px; }
-.subsession-models-label { display: flex; justify-content: space-between; padding: 10px 9px 5px; font-size: 10.5px; font-weight: 600; color: var(--text-faint); }
-.subsession-model { position: relative; width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.subsession-model > span { flex: 1; min-width: 0; }
-.subsession-model b { display: block; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
-.subsession-model small { display: block; margin-top: 2px; color: var(--text-faint); font-size: 10.5px; }
-.subsession-model .subsession-model-source { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.subsession-model:hover { background: var(--settings-well); }
-.subsession-model[aria-current="page"] { background: var(--settings-active); }
-.subsession-model[aria-current="page"] b { color: var(--primary); }
-.subsession-configured-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--running); }
-.subsession-list-empty { display: block; padding: 10px 9px; font-size: 11.5px; color: var(--text-faint); }
-.subsession-editor { min-width: 0; overflow-y: auto; padding: 16px 18px; border: 1px solid var(--settings-border); border-radius: 11px; background: var(--settings-card); display: flex; flex-direction: column; gap: 15px; }
-.subsession-editor > * { flex-shrink: 0; }
-.subsession-editor-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.subsession-editor-title > b { min-width: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-.subsession-editor header p { margin: 5px 0 0; font-size: 11px; }
-.subsession-configured { flex: none; font-size: 10px; color: var(--running-text); background: color-mix(in srgb, var(--running) 12%, transparent); padding: 1px 6px; border-radius: 4px; }
-.subsession-configured.inherited { color: var(--text-dim); background: var(--panel-raised); }
-.subsession-editor-section { padding-top: 12px; border-top: 1px solid var(--border); }
-.subsession-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
-.subsession-section-head b { font-size: 12px; font-weight: 600; }
-.subsession-section-head > span, .subsession-editor .link-btn { font-size: 10.5px; }
-.subsession-section-head > span { color: var(--text-faint); }
-.subsession-defaults { display: flex; flex-direction: column; gap: 10px; }
-.subsession-default-field { display: grid; grid-template-columns: 75px minmax(0, 1fr); align-items: start; gap: 8px; }
-.subsession-default-field > :first-child { padding-top: 5px; font-size: 12px; color: var(--text-dim); }
-.subsession-default-field > :first-child small { display: block; font-size: 10px; }
-.subsession-default-field > div { min-width: 0; }
-.subsession-default-field select { max-width: 100%; font-size: 12px; }
-.subsession-control-hint { display: block; margin-top: 4px; color: var(--text-faint); font-size: 10.5px; }
-.subsession-control-hint:empty { display: none; }
-.subsession-segments { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--settings-border); border-radius: 8px; background: var(--settings-well); }
-.subsession-segments button { padding: 4px 9px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-dim); font: inherit; font-size: 11.5px; cursor: pointer; }
-.subsession-segments button:hover:not(:disabled) { color: var(--text); }
-.subsession-segments button[aria-pressed="true"] { background: var(--settings-active); border-color: color-mix(in srgb, var(--primary) 55%, transparent); color: var(--primary); font-weight: 600; box-shadow: var(--settings-shadow-seg); }
-.subsession-segments button:disabled { opacity: 0.4; cursor: default; }
-.subsession-editor-section > p { margin: 0 0 8px; font-size: 11px; }
-.subsession-editor textarea { width: 100%; min-height: 96px; resize: vertical; font-size: 12px; }
-.subsession-text-footer, .subsession-editor-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--text-faint); font-size: 10px; }
-.subsession-text-footer { margin-top: 4px; }
-.subsession-inherited-note { margin-top: 12px; padding-left: 10px; border-left: 2px solid var(--border-strong); font-size: 11px; color: var(--text-dim); }
-.subsession-inherited-note > span { color: var(--text-faint); font-size: 10px; }
-.subsession-inherited-note p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.subsession-editor-footer { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
-.subsession-page button:focus-visible, .subsession-rules summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-@container (max-width: 530px) {
-  .subsession-split { grid-template-columns: 148px minmax(0, 1fr); }
-  .subsession-editor { padding: 12px; }
-  .subsession-default-field { grid-template-columns: minmax(0, 1fr); gap: 3px; }
-  .subsession-channel-tab { padding: 4px 6px; gap: 5px; }
-  .subsession-channel-tab small { display: none; }
-}
 .quick-row { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--border); cursor: grab; }
 .quick-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .quick-row[data-dragging] { opacity: 0.45; }

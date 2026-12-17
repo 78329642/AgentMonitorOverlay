@@ -63,13 +63,13 @@
     {
       "id": "studio.sessions",
       "label": "会话：发消息、收件箱、子会话",
-      "aliases": ["session", "SessionsFeature", "会话收件箱", "SessionInbox", "排队", "插话", "立即发送", "子会话", "子会话进度", "session_start", "session_send", "消息投递", "@子会话", "subsession"],
+      "aliases": ["session", "SessionsFeature", "会话收件箱", "SessionInbox", "排队", "插话", "立即发送", "子会话", "子会话进度", "session_start", "session_send", "消息投递", "@派工组", "session_routes", "subsession"],
       "category": "host",
-      "purpose": "会话的生命周期和消息：新建、发送、排队（一轮在跑时）、立即发送、停止；agent 和 Studio 自己往会话里送的东西（值守、传话）统一走会话收件箱；session_start 开的子会话和 @ 子会话的设定（setup）。普通本地 Codex 任务可用 session_switch_worktree 按用户指定的本地分支和检出类型（稀疏或全量）新建工作树，待本轮结束后在原线程切换目录。具体怎么跑交给 runtime。",
+      "purpose": "会话的生命周期和消息：新建、发送、排队（一轮在跑时）、立即发送、停止；agent 和 Studio 自己往会话里送的东西（值守、传话）统一走会话收件箱；session_routes 查询子会话可用的派工行为和模型，session_start 按 route 开同任务子会话。普通本地 Codex 任务可用 session_switch_worktree 按用户指定的本地分支和检出类型（稀疏或全量）新建工作树，待本轮结束后在原线程切换目录。具体怎么跑交给 runtime。",
       "steps": [
         "新的「往会话里送一句话」的来源：走 SessionInbox，不要直接调 runtime 发送（人停下的会话要先压着，见 message-delivery 方案）。",
         "用户选择等本轮结束时，发消息传 afterTurn。RuntimeRouter 把忙碌会话的消息交给 SessionInbox 持久排队，每一条单独开一轮；立即发送可以提前送某一条。",
-        "子会话的默认设定：sessions/setups.ts（kv subsession-setup:），界面在 设置 → 子会话。",
+        "普通会话和 AMO 子会话按已送达消息里的 @派工组 或全局默认组解析模型、强度和 Fast，未配组时可直接选模型。Bot 持卡路线仅用于主控执行卡，主控不能用此入口另开执行会话。",
         "主对话里的子会话进度：用派工当轮记录、子会话状态和回传消息的投递状态生成正文与输入框上方汇总。"
       ],
       "anchors": [
@@ -77,14 +77,14 @@
         { "label": "长对话分页、重连和历史消息合并", "path": "studio/packages/ui/src/host/useSessionItems.ts", "anchor": "export function subscribeSessionItems" },
         { "label": "按消息序号读取更早一页", "path": "studio/packages/host/src/features/sessions/service.ts", "anchor": "itemsBefore(sessionId:" },
         { "label": "会话收件箱", "path": "studio/packages/host/src/features/sessions/inbox.ts", "anchor": "export class SessionInbox" },
-        { "label": "子会话设定", "path": "studio/packages/host/src/features/sessions/setups.ts", "anchor": "export function checkSetups" },
+        { "label": "子会话派工组和路线", "path": "studio/packages/host/src/features/config/routing-resolve.ts", "anchor": "export function sessionRoutes" },
         { "label": "session_start 等工具", "path": "studio/packages/host/src/features/sessions/mcp.ts", "anchor": "session_start" },
         { "label": "对话区", "path": "studio/packages/ui/src/chat/Transcript.tsx", "anchor": "export const Transcript" },
         { "label": "子会话进度汇总", "path": "studio/packages/ui/src/chat/DelegatedSessions.tsx", "anchor": "export function DelegationDock" },
-        { "label": "子会话设置页", "path": "studio/packages/ui/src/settings/SubsessionPage.tsx" }
+        { "label": "消息的派工组引用", "path": "studio/packages/protocol/src/routing.ts", "anchor": "export function sessionRoutingRef" }
       ],
       "related": ["runtime.common", "ui.chat", "studio.relays"],
-      "next": ["studio/plans/done/message-delivery.md", "studio/plans/done/send-now.md", "studio/plans/done/subsession-mention-2026-11-05.md", "studio/plans/done/subsession-settings-layout.md", "studio/plans/done/chat-delegated-sessions.md"]
+      "next": ["studio/plans/done/message-delivery.md", "studio/plans/done/send-now.md", "studio/packages/host/src/features/sessions/peer.test.ts", "studio/plans/done/chat-delegated-sessions.md"]
     },
     {
       "id": "studio.tasks",
@@ -412,7 +412,7 @@
       "label": "对话里的命令与技能（/ 和 $ 菜单、后台命令）",
       "aliases": ["/ 菜单", "$", "技能", "Skills", "快速指令", "快捷指令", "slash", "CliFeature", "后台命令", "background command"],
       "category": "host",
-      "purpose": "输入框 / 的「AMO 扩展功能」可打开子会话设定、快速提交和提示词模板。消息开头的 / 还列出 Studio 与 runtime 的指令和技能，$ 在光标处搜索并插入技能；新建任务第一句话按所选项目与模型发现可用于首条消息的指令与技能，不创建会话或调用模型。完整技能引用自动高亮，可点击打开真实 SKILL.md；手动输入与草稿恢复同样生效。支持筛选、键盘选择和补全。还包括运行命令、后台命令的停止和输出、对话设置。API 直连（DeepSeek）的会话没有 CLI 可以问，技能列表和 `$名字` 的展开由 Host 自己读过磁盘后再给出（见 runtime.api）。",
+      "purpose": "输入框 / 的「AMO 扩展功能」可打开快速提交和提示词模板。消息开头的 / 还列出 Studio 与 runtime 的指令和技能，$ 在光标处搜索并插入技能；新建任务第一句话按所选项目与模型发现可用于首条消息的指令与技能，不创建会话或调用模型。完整技能引用自动高亮，可点击打开真实 SKILL.md；手动输入与草稿恢复同样生效。支持筛选、键盘选择和补全。还包括运行命令、后台命令的停止和输出、对话设置。API 直连（DeepSeek）的会话没有 CLI 可以问，技能列表和 `$名字` 的展开由 Host 自己读过磁盘后再给出（见 runtime.api）。",
       "anchors": [
         { "label": "CliFeature", "path": "studio/packages/host/src/features/cli/service.ts", "anchor": "export class CliFeature" },
         { "label": "协议", "path": "studio/packages/protocol/src/cli.ts" },

@@ -33,13 +33,13 @@ export const REF_KIND_TAGS: Record<RefLinkKind, string> = {
 
 /** 输入框选中的 MentionPick → 统一超链接类型。 */
 export function mentionPickKind(pick: MentionPick): RefLinkKind {
-  if (pick.kind === "subsession" || pick.kind === "commit") return "action";
+  if (pick.kind === "routing" || pick.kind === "commit") return "action";
   return pick.kind;
 }
 
 /** 已发送消息拆出来的 @ 提及（splitMentionRefs）→ 统一超链接类型。 */
 export function mentionTargetKind(name: string, detail?: string): RefLinkKind {
-  if (name === QUICK_COMMIT || name.startsWith("子会话·")) return "action";
+  if (name === QUICK_COMMIT || name.startsWith("子会话·") || name.startsWith("派工组·")) return "action";
   if (detail) {
     if (detail.startsWith("AMO 任务 ")) return "task";
     if (detail.startsWith("AMO 专题 ")) return "topic";

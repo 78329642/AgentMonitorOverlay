@@ -1,4 +1,5 @@
-import { useImperativeHandle, useLayoutEffect, useRef, type ClipboardEvent, type CSSProperties, type DragEventHandler, type KeyboardEvent, type Ref } from "react";
+import { MentionNavigation } from "./MentionNavigation.js";
+import { useContext, useImperativeHandle, useLayoutEffect, useRef, type ClipboardEvent, type CSSProperties, type DragEventHandler, type KeyboardEvent, type Ref } from "react";
 import "./resourceInput.css";
 import { botTarget, startBotDrag, type BotDrop } from "../bots/botDrag.js";
 import { replaceResources } from "./inlineResources.js";
@@ -44,6 +45,7 @@ export interface ResourceInputProps {
   "data-testid"?: string;
   resources: readonly InputResource[];
   mentions?: readonly string[];
+  routingIds?: Readonly<Record<string, string>>;
   mentionKinds?: Readonly<Record<string, RefLinkKind>>;
   botMentions?: readonly { id: string; name: string; avatar?: string | null }[];
   onBotSettings?(at: { id: string; x: number; y: number }): void;
@@ -147,6 +149,7 @@ function setSelection(root: HTMLElement, start: number, end: number) {
 export function ResourceInput(props: ResourceInputProps) {
   const [newline] = useNewlineShortcut();
   const root = useRef<HTMLDivElement>(null);
+  const navigate = useContext(MentionNavigation);
   const latest = useRef(props);
   latest.current = props;
   const held = useRef<Snapshot>({ text: props.value, start: props.value.length, end: props.value.length });
@@ -207,6 +210,14 @@ export function ResourceInput(props: ResourceInputProps) {
           span.dataset.refKind = kind;
           span.dataset.refTag = REF_KIND_TAGS[kind];
           span.textContent = `@${name}`;
+          const routingId = latest.current.routingIds?.[name];
+          if (typeof routingId === "string" && navigate) {
+            span.dataset.routingId = routingId;
+            span.setAttribute("role", "link");
+            span.tabIndex = 0;
+            span.title = "打开模型分工设置";
+            span.style.cursor = "pointer";
+          }
           const bot = latest.current.botMentions?.find((b) => b.name === name);
           if (bot) {
             span.className = "bot-mention-chip amo-ref";
@@ -428,7 +439,7 @@ export function ResourceInput(props: ResourceInputProps) {
     const el = root.current;
     if (!el || composing.current) return;
     // Editable skill spans must be redrawn as names change, including punctuation typed at their boundary.
-    const nextSignature = JSON.stringify([props.resources, props.mentions, props.mentionKinds, props.botMentions, !!props.dropBot, props.skills, props.skills?.length ? props.value : null]);
+    const nextSignature = JSON.stringify([props.resources, props.mentions, props.mentionKinds, props.routingIds, props.botMentions, !!props.dropBot, props.skills, props.skills?.length ? props.value : null]);
     const current = readNode(el);
     const focused = document.activeElement === el;
     let selection = restoreOnFocus.current && !focused ? held.current : selectionAt(el, held.current);
@@ -457,6 +468,11 @@ export function ResourceInput(props: ResourceInputProps) {
     if (composing.current || event.nativeEvent.isComposing) return;
     const skill = event.target instanceof HTMLElement && event.target !== root.current ? event.target.dataset.inputSkill : undefined;
     const chord = enterKey(event);
+    if (event.target instanceof HTMLElement && event.target.dataset.routingId && (chord === "plain" || event.key === " ")) {
+      event.preventDefault();
+      navigate?.("派工组", event.target.dataset.routingId);
+      return;
+    }
     if (event.target instanceof HTMLElement && event.target.hasAttribute("data-bot-settings") && (chord === "plain" || event.key === " ")) {
       event.preventDefault();
       const box = event.target.getBoundingClientRect();
@@ -521,7 +537,7 @@ export function ResourceInput(props: ResourceInputProps) {
       ref={el => {
         root.current = el;
         if (!el) return;
-        const remove = props.dropBot && !props.disabled ? botTarget(dropBot)(el) : undefined;
+        const remove = props.dropBot && !props.disabled ? botTarget(dropBot, id => !!props.dropBot?.bots.some(item => item.id === id))(el) : undefined;
         return () => { remove?.(); root.current = null; };
       }}
       className="resource-input"
@@ -596,10 +612,12 @@ export function ResourceInput(props: ResourceInputProps) {
       onCopy={(event) => copy(event, false)}
       onCut={(event) => copy(event, true)}
       onMouseDown={(event) => {
-        if ((event.target as Element).closest(".resource-atom button, [data-input-skill], [data-bot-settings]")) event.preventDefault();
+        if ((event.target as Element).closest(".resource-atom button, [data-input-skill], [data-routing-id], [data-bot-settings]")) event.preventDefault();
       }}
       onClick={(event) => {
         const target = event.target as Element;
+        const routingId = target.closest<HTMLElement>("[data-routing-id]")?.dataset.routingId;
+        if (routingId) return navigate?.("派工组", routingId);
         const bot = target.closest<HTMLElement>("[data-bot-settings]");
         if (bot) {
           const box = bot.getBoundingClientRect();

@@ -149,7 +149,7 @@ test("a routing group hands a behavior to a Bot and the lead's route puts it on 
 
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "设置", exact: true });
-  await dialog.getByRole("tab", { name: "主控派工组", exact: true }).click();
+  await dialog.getByRole("tab", { name: "模型分工", exact: true }).click();
   const column = dialog.getByTestId("rg-bot-lane");
   await dialog.locator(".rg-pool-chip", { hasText: "复杂 UI" }).dragTo(column);
   const row = column.getByTestId("rg-bot-route");
@@ -192,7 +192,7 @@ test("a routing group hands a behavior to a Bot and the lead's route puts it on 
   // A disabled Bot stays on the route, shown red; the lead's dispatch on it fails and nothing is created.
   await studio.api("PATCH", `/api/bots/${bot.id}`, { enabled: false });
   await page.getByRole("button", { name: "设置", exact: true }).click();
-  await dialog.getByRole("tab", { name: "主控派工组", exact: true }).click();
+  await dialog.getByRole("tab", { name: "模型分工", exact: true }).click();
   await expect(row).toHaveAttribute("data-unavailable", "");
   await expect(row).toContainText("Bot 已停用，派工会失败");
   await capture(studio, info, "bot-holder-routing-unavailable");

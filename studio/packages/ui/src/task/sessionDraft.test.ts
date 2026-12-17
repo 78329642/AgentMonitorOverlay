@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { readComposerDraft, readSessionDraft, writeSessionDraft } from "./sessionDraft.js";
+import { draftRoutingPicks, readComposerDraft, readSessionDraft, writeSessionDraft } from "./sessionDraft.js";
 
 const store = new Map<string, string>();
 const fake = {
@@ -22,6 +22,16 @@ describe("session drafts", () => {
     writeSessionDraft("s1", "  ");
     expect(readSessionDraft("s1")).toBe("");
     expect(Object.keys(JSON.parse(store.get("amo.sessionDrafts")!))).toEqual(["s2"]);
+  });
+
+  it("keeps explicit routing IDs in an unsent message only until its mention is removed", () => {
+    (globalThis as { localStorage?: unknown }).localStorage = fake;
+    const picks = new Map([["派工组·设计", { kind: "routing" as const, id: "design" }]]);
+    writeSessionDraft("s1", "帮我 @派工组·设计", 1, false, "", picks);
+    expect(draftRoutingPicks("s1")).toEqual(picks);
+    expect(draftRoutingPicks("s2").size).toBe(0);
+    writeSessionDraft("s1", "帮我", 2, false, "", picks);
+    expect(draftRoutingPicks("s1").size).toBe(0);
   });
 
   it("keeps only the most recent fifty", () => {

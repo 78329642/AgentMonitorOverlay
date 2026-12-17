@@ -4,7 +4,6 @@ import { call, HostApiError, type HostLink } from "../host/client.js";
 import { ModelsPage } from "./ModelsPage.js";
 import { NetworkPage } from "./NetworkPage.js";
 import { TopicMemoryPage } from "./TopicMemoryPage.js";
-import { SubsessionPage } from "./SubsessionPage.js";
 import { RoutingGroupsPage } from "./RoutingGroupsPage.js";
 import { FeaturesSection } from "./FeaturesSection.js";
 import { DevUiSection } from "./DevUi.js";
@@ -61,9 +60,8 @@ const PAGES = [
   { id: "common", group: "general", layout: "form", label: "项目与目录", keywords: "默认 公共 工作 文件夹 访问 权限 沙箱" },
   { id: "scratchpad", group: "general", layout: "form", label: "便签", keywords: "随手记 快捷键" },
   { id: "models", group: "models", layout: "split", label: "模型与渠道", keywords: "渠道 Claude GPT Codex DeepSeek Pi Antigravity 登录 账号 密钥 API Key 常用预设 型号 排序 隐藏 压缩 Fast 持续模式 Goal 目标" },
-  { id: "subsession", group: "models", layout: "split", label: "子会话", keywords: "型号 渠道 Fast 启动选项 权限 默认" },
   { id: "topic-memory", group: "models", layout: "form", label: "专题记忆", keywords: "增量 记忆 整理 自动 间隔 频率 分钟 型号 渠道 模型 本机提取 Codex Claude" },
-  { id: "routing", group: "models", layout: "wide", label: "主控派工组", keywords: "主控 派工 分组 行为池 模型 路由 合作 精密思考 codex AI生成" },
+  { id: "routing", group: "models", layout: "wide", label: "模型分工", keywords: "分配模型 主控派工组 子会话 子对话 默认 Fast 思考强度 主控 派工 分组 行为池 模型 路由 合作 精密思考 codex AI生成" },
   { id: "prompt-templates", group: "models", layout: "wide", label: "提示词模板", keywords: "提示词 模板 prompt template 常用 新建 编辑 全局 项目" },
   { id: "quota", group: "models", layout: "wide", label: "额度", keywords: "用量 余额 订阅 GPT Claude DeepSeek 左下角" },
   { id: "stats", group: "models", layout: "stats", label: "用量统计", keywords: "用量 token 费用 花费 消耗 图表" },
@@ -87,9 +85,8 @@ export type SettingsPage = (typeof PAGES)[number]["id"];
 const INTROS: Partial<Record<SettingsPage, string>> = {
   scratchpad: "便签是独立的小程序，跟 Studio 一起安装。Studio 重启不会关掉它，它的设置也在它自己那里（托盘图标右键 → 设置…）。",
   appearance: "深色和浅色作为不同皮肤管理：选一套预设或自由组合配色、背景、阅读与机器人状态，保存后 Studio 各窗口同步生效。",
-  subsession: "设置 AI 开子会话时的默认选项，以及如何使用每个模型。",
   "topic-memory": "各专题独立保存记忆。只整理新增内容。",
-  routing: "配置主控派发子任务时，各类行为由哪个模型负责。Bots、新建主控和升级主控可直接引用派工组。",
+  routing: "主控派任务和普通会话开子会话共用这里的模型、强度和 Fast。开子会话时可在输入框 @派工组，未指定时用默认组。交给 Bot 的行为仅用于主控派任务。",
   "prompt-templates": "管理全局和各项目的常用提示词。在输入框中输入 /，选择「提示词模板…」即可粘入。",
   quota: "Studio 能跟踪的额度：GPT、Claude 订阅的用量，和设置了余额查询的渠道（在 设置 → 模型 里给渠道选查询方式）。左下角点开能看每个窗口剩多少、什么时候重置。",
   mcp: "会话除了 Studio 自带的 amo，还能用哪些 MCP。这里是全局的默认；某个项目可以在「编辑项目」里另外开关，某个会话可以在输入框上方的「MCP」按钮里开关。改了以后，正在运行的 Claude 会话下一次调用工具就能用上 Studio 里加的；换掉本机配置的那几个，要等这一轮回复结束后从下一条消息起生效。DeepSeek 会话从下一条消息起生效。Codex 只用 Studio 里加的、全局开着的，要等 Codex 下次启动（比如重启 Studio）才生效，也不能按项目或会话开关。",
@@ -116,7 +113,7 @@ function matchedKeyword(page: (typeof PAGES)[number], terms: readonly string[]):
 }
 
 /** Settings defaults to all groups open for fast scanning while allowing independent collapse; search temporarily previews matches. */
-export function SettingsDialog({ link, state, settings, page: startPage, startBotId, startWorktreeProject, gorillaTarget, gorillaSessionId, onGorillaConnected, onClose, onOpenBotChat, onOpenTask }: { link: HostLink; /** The window's live snapshot (值守's forms offer its tasks, projects and models). */ state: StateSnapshot; settings: StudioSettings | null; /** Opens on this page. */ page?: SettingsPage; startBotId?: string; startWorktreeProject?: string; gorillaTarget?: GorillaSettingsTarget; gorillaSessionId?: string; onGorillaConnected?: GorillaSettingsTarget["onConnected"]; onClose(): void; onOpenBotChat?: (session: Session) => void; onOpenTask?: (taskId: string, sessionId?: string) => void }) {
+export function SettingsDialog({ link, state, settings, page: startPage, startBotId, startRoutingId, startWorktreeProject, gorillaTarget, gorillaSessionId, onGorillaConnected, onClose, onOpenBotChat, onOpenTask }: { link: HostLink; /** The window's live snapshot (值守's forms offer its tasks, projects and models). */ state: StateSnapshot; settings: StudioSettings | null; /** Opens on this page. */ page?: SettingsPage; startBotId?: string; startRoutingId?: string; startWorktreeProject?: string; gorillaTarget?: GorillaSettingsTarget; gorillaSessionId?: string; onGorillaConnected?: GorillaSettingsTarget["onConnected"]; onClose(): void; onOpenBotChat?: (session: Session) => void; onOpenTask?: (taskId: string, sessionId?: string) => void }) {
   const [selectedPage, setPage] = useState<SettingsPage>(startPage ?? lastPage);
   const [expanded, setExpanded] = useState<Set<SettingsGroup>>(() => {
     const next = new Set(lastExpanded);
@@ -350,9 +347,8 @@ export function SettingsDialog({ link, state, settings, page: startPage, startBo
                   {page === "appearance" && <AppearancePage link={link} profiles={state.profiles} />}
 
                   {page === "models" && <ModelsPage link={link} settings={settings} />}
-                  {page === "subsession" && <SubsessionPage link={link} settings={settings} />}
                   {page === "topic-memory" && <TopicMemoryPage link={link} profiles={state.profiles} tasks={state.tasks} topics={state.topics} />}
-                  {page === "routing" && <RoutingGroupsPage link={link} settings={settings} />}
+                  {page === "routing" && <RoutingGroupsPage initialGroupId={startRoutingId} link={link} settings={settings} />}
                   {page === "prompt-templates" && <PromptTemplateManager link={link} projects={state.workspaces.filter((w) => !isCommon(w))} />}
                   {page === "quota" && <QuotaPage link={link} settings={settings} />}
                   {page === "stats" && <StatsPage link={link} />}

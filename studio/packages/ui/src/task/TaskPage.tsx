@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useContentFade } from "../shell/motion.js";
-import { planeTicketChatJobId } from "@amo-studio/protocol";
-import { isManagedBy, projectWorkspaces, selectLeadRoutingGroup, supportsLeadRuntime, type Annotation, type BotTopicProposal, type ApprovalDecision, type ChecklistItem, type GorillaBoardReference, type ModelProfile, type Session, type SessionOptions, type SubsessionSetup, type Task, type TaskColumn, type TodoView, type Topic, type Workspace } from "@amo-studio/protocol";
+import { planeTicketChatJobId, sessionRoutingMention } from "@amo-studio/protocol";
+import { isManagedBy, projectWorkspaces, selectLeadRoutingGroup, supportsLeadRuntime, type Annotation, type BotTopicProposal, type ApprovalDecision, type ChecklistItem, type GorillaBoardReference, type ModelProfile, type Session, type SessionOptions, type Task, type TaskColumn, type TodoView, type Topic, type Workspace } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink, type Passage } from "../host/client.js";
 import { HISTORY_PAGE_SIZE, useReviewItems, useSessionItems } from "../host/useSessionItems.js";
 import { useLiveResource } from "../host/live.js";
@@ -146,9 +146,11 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   useEffect(() => {
     if (!selected || !own.some((s) => s.id === selected)) {
       const first = firstSession();
+    // The session event may arrive before the create response stores the filed input and its group.
+    if (!selected && busy && (task.firstMessage || task.firstMessageAttachments?.length)) return;
       if (first) setSelected(first.id);
     }
-  }, [selected, own]);
+  }, [selected, own, busy, task.firstMessage, task.firstMessageAttachments]);
 
   const session = own.find((s) => s.id === selected) ?? null;
   const conversation = useContentFade(session?.id ?? null);
@@ -414,8 +416,10 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
     return run(starts(input.profileId, () => call(link, "POST /api/tasks/:id/sessions", { id: task.id }, confirmed ? { ...input, confirmed } : input)), (s) => {
       if ((task.firstMessage || task.firstMessageAttachments?.length) && !copy) {
         const images = (task.firstMessageAttachments ?? []).map((id) => ({ id }));
-        const draft = restoreMessageDraft(task.firstMessage ?? "", images);
-        writeSessionDraft(s.id, draft);
+        const message = task.firstMessage ?? "";
+        const group = sessionRoutingMention(message);
+        const draft = restoreMessageDraft(group ? message.replace(group.block, "") : message, images);
+        writeSessionDraft(s.id, draft, Date.now(), false, "", group ? new Map([[group.tag, { kind: "routing", id: group.id }]]) : undefined);
         if (readSessionDraft(s.id) === draft) {
           void call(link, "PATCH /api/tasks/:id", { id: task.id }, { firstMessage: "" }).catch(() => undefined);
         }
@@ -547,11 +551,11 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const approve = (approvalId: string, decision: ApprovalDecision) =>
     session ? run(() => call(link, "POST /api/approvals/:approvalId", { approvalId }, { sessionId: session.id, decision })) : Promise.resolve();
   const interrupt = (id: string) => run(() => call(link, "POST /api/sessions/:id/interrupt", { id }));
-  async function send(text: string, attachments: string[], { now, afterTurn }: { now: boolean; afterTurn: boolean }, subsessions: SubsessionSetup[]): Promise<boolean> {
+  async function send(text: string, attachments: string[], { now, afterTurn }: { now: boolean; afterTurn: boolean }): Promise<boolean> {
     if (!session) return false;
     try {
       const referred = annotationRefs.list.map((a) => a.id);
-      const post = (restartClaudeRef?: string) => call(link, "POST /api/sessions/:id/messages", { id: session.id }, { text, ...(session.botLeadTerm ? { purpose: "inquiry" } : {}), ...(attachments.length ? { attachments } : {}), ...(referred.length ? { annotations: referred } : {}), ...(now ? { now: true } : {}), ...(afterTurn ? { afterTurn: true } : {}), ...(subsessions.length ? { subsessions } : {}), ...(restartClaudeRef ? { restartClaudeRef } : {}) });
+      const post = (restartClaudeRef?: string) => call(link, "POST /api/sessions/:id/messages", { id: session.id }, { text, ...(session.botLeadTerm ? { purpose: "inquiry" } : {}), ...(attachments.length ? { attachments } : {}), ...(referred.length ? { annotations: referred } : {}), ...(now ? { now: true } : {}), ...(afterTurn ? { afterTurn: true } : {}), ...(restartClaudeRef ? { restartClaudeRef } : {}) });
       try {
         await post();
       } catch (err) {
@@ -825,7 +829,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
               {...(task.firstMessage ? { firstMessage: task.firstMessage } : {})}
               {...(session && profile(session.profileId) ? { profile: profile(session.profileId)! } : {})}
               profiles={profiles}
-              subsessionNotes={settings?.subsessionNotes ?? []}
+              routingConfig={routingConfig}
               tasks={tasks}
               sessions={sessions}
               // A remote task runs on the other computer: this one's projects mean nothing there.
