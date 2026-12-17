@@ -67,7 +67,7 @@ function makePreview(origin: Element, name: string, paused: boolean, canSnip: bo
     const keys = document.createElement("span");
     keys.className = "bot-flight-keys";
     const inCanvas = !!document.querySelector(".canvas-page");
-    keys.textContent = ["Shift 停留收集", inCanvas && "Ctrl 圈选", canSnip && "Alt 截图", "右键轮盘"].filter(Boolean).join(" · ");
+    keys.textContent = ["Shift 停留收集", inCanvas && "Ctrl 圈选", canSnip ? "右键轮盘 · 截图" : "右键轮盘"].filter(Boolean).join(" · ");
     labels.append(keys);
   }
   preview.append(face, labels);
@@ -88,8 +88,7 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
   const team = origin.getAttribute("data-bot-team");
   const ids: string[] = team ? JSON.parse(team) : [id];
   const paused = !!origin.closest('[data-paused="true"]');
-  const canSnip = () => !team && !paused && !!window.amo?.outsideDrop && !!window.amo.outsideRegion && labEnabled(94) && labEnabled(96);
-  let snipping = false;
+  const canSnip = () => !team && !paused && !!window.amo?.outsideDrop && labEnabled(94) && labEnabled(96);
   const selection = document.getSelection();
   const selected = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
   const excerpt = selected?.toString().trim();
@@ -146,8 +145,8 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
     const current = beginBotIntent();
     void window.amo?.outsideDrop?.(id, pick, icon(), labEnabled(96)).then(item => {
       if (item && current()) openBotAction({ ids: [id], number: "07", items: [item] });
-    }).catch(error => { if (current()) showError(String(error)); }).finally(()=>{
-      if (snipping) end();
+    }).catch(error => {
+      if (current()) showError(String(error).replace(/^Error: Error invoking remote method 'outside:drop': Error: /,""));
     });
   }
   function resetTarget() {
@@ -186,14 +185,29 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
     if (!team && !paused && window.amo?.outsideDrop && labEnabled(94)) {
       items.push({ id: "outside", label: "窗外取材", short: "取材", sub: "取景其他窗口", tone: "violet" });
     }
+    if (!loop.length && canSnip()) items.push({ id: "snip", label: "框选截图", short: "截图", sub: "移入后框选", tone: "violet" });
     items.push({ id: "cancel", label: "黑洞取消", short: "取消", sub: "取消本次拖拽", tone: "danger" });
     if (!team && !paused) {
-      items.push({ id: "pocket", label: "查看口袋", short: "口袋", sub: "随身资料与工坊" });
+      items.push({ id: "pocket", label: "打开工位", short: "工位", sub: "工单、成长与资料" });
     }
     return items;
   }
-  function runWheelChoice(picked: WheelItem) {
-    if (picked.id === "desktop") action("30", []);
+  function runWheelChoice(picked: WheelItem, shift: boolean) {
+    if (picked.id === "snip" && canSnip()) {
+      // The next left press belongs to the picker. Never reuse the robot drag.
+      // Suppress the original right release if it beats the picker window.
+      const release = new AbortController();
+      const untilRelease = { capture:true, signal:release.signal };
+      window.addEventListener("contextmenu", e=>{
+        e.preventDefault();
+        e.stopPropagation();
+        release.abort();
+      },untilRelease);
+      window.addEventListener("blur",()=>release.abort(),{signal:release.signal});
+      window.addEventListener("pointerdown",()=>release.abort(),untilRelease);
+      effects?.outside(true);
+      takeOutside(shift ? "region-hidden" : "region");
+    } else if (picked.id === "desktop") action("30", []);
     else if (picked.id === "outside") takeOutside(true);
     else if (picked.id === "pocket") action("03", []);
     else if (picked.id === "bag") action("14", bag);
@@ -210,39 +224,33 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
     preview.classList.add("wheel-open");
     wheel.open(lastPoint, wheelItems());
   }
-  function onRightRelease() {
+  function onRightRelease(shift:boolean) {
     if (!rightDown) return;
     rightDown = false;
     if (!wheel?.isOpen) return;
     preview?.classList.remove("wheel-open");
     const picked = wheel.close(true);
-    if (picked) runWheelChoice(picked);
+    if (picked) runWheelChoice(picked,shift);
   }
-  function update(e: PointerEvent, drop: boolean, shift = e.shiftKey, ctrl = e.ctrlKey, alt = e.altKey) {
+  function update(e: PointerEvent, drop: boolean, shift = e.shiftKey, ctrl = e.ctrlKey) {
     if (!preview) return;
     const point = { x: e.clientX, y: e.clientY };
     lastPoint = point;
     const rBit = (e.buttons & 2) !== 0;
-    if (snipping) {
-      if (rBit) { end(); return; }
-      window.amo?.outsideRegion?.(point,drop);
-      if (drop) snipping = false;
-      return;
-    }
     if (!drop && rBit && !rightDown) onRightPress();
     else if (!drop && !rBit && rightDown) {
-      onRightRelease();
-      // A wheel choice ends the drag inside this pointermove. Don't repaint the target below it.
+      onRightRelease(shift);
       if (controller.signal.aborted) return;
     }
     if (wheel?.isOpen) {
       if (drop) {
         preview.classList.remove("wheel-open");
         const picked = wheel.close(true);
-        if (picked) { runWheelChoice(picked); return; }
+        if (picked) { runWheelChoice(picked,shift); return; }
         return;
       }
-      wheel.move(point);
+      const hovered = wheel.move(point);
+      if (hovered?.id === "snip" && e.button !== 2) runWheelChoice(hovered,shift);
       return;
     }
     position(preview, point.x, point.y);
@@ -253,16 +261,6 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
     clearTimeout(idle);
     const pad = hit?.closest<HTMLElement>("[data-flight-pad]");
     const beyond = point.x < 0 || point.y < 0 || point.x >= innerWidth || point.y >= innerHeight;
-    if (alt && !drop && canSnip() && !bag.length && !loop.length && !pocket) {
-      if (outside) { outside = false; window.amo?.outsideGhost?.(null); }
-      stopCollecting(); frame.clear(); frame.point(null); updateChoices(false, true);
-      toys?.approach(null);
-      effects?.outside(true);
-      root.dataset.dragBot = "region";
-      snipping = true;
-      takeOutside({start:point,hide:shift});
-      return;
-    }
     frame.point(beyond ? null : point);
     effects?.outside(beyond);
     if (beyond) toys?.approach(null);
@@ -315,7 +313,7 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
     if (pocket) {
       updateChoices(shift, beyond);
       stopCollecting(); frame.clear();
-      label("03", "摇到了！松手查看口袋", "join");
+      label("03", "摇到了！松手打开工位", "join");
       preview.dataset.pocket = "";
       if (drop) action("03", []);
       return;
@@ -374,7 +372,7 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
       frame.show(target, blocked ? "blocked" : "message", drop, range);
       if (blocked) label(number, team && item.onDrop ? "请使用单个机器人" : "已暂停，无法协作", "blocked");
       else if (self) {
-        label(team ? "21" : "03", team ? "松手使用这支小队" : "松手查看我的口袋");
+        label(team ? "21" : "03", team ? "松手使用这支小队" : "松手打开工位");
         if (drop) action(team ? "21" : "03", [], team ? ids : undefined);
       } else {
         label(number, item.hint);
@@ -401,14 +399,13 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
       label(input ? "R2" : "R1", mode === "join" ? "松手加入任务" : mode === "message" ? (chip && target.contains(chip) ? "松手移动标签" : "松手插入标签") : team ? "请使用单个机器人" : input ? "当前无法插入标签" : "已加入或不可用", mode);
       return;
     }
-    label("01", paused ? "已暂停 · 可拖动排序" : team ? "拖到任务或资料上" : "摇一摇看口袋", "");
+    label("01", paused ? "已暂停 · 可拖动排序" : team ? "拖到任务或资料上" : "摇一摇打开工位", "");
     idle = window.setTimeout(() => label(toys?.mood ? "33" : "02", toys?.mood || "要带我去哪？Esc 飞回去", ""), 1600);
   }
 
   function end(thrown = false) {
     if (controller.signal.aborted) return;
     controller.abort();
-    if (snipping) { snipping = false; window.amo?.outsideRegion?.(null,true); }
     if (outside) window.amo?.outsideGhost?.(null);
     stopCollecting(); clearTimeout(idle); frame.point(null); frame.clear();
     wheel?.destroy(); wheel = undefined; rightDown = false;
@@ -449,12 +446,11 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
   window.addEventListener("mousedown", e => {
     if (e.button !== 2 || !preview) return;
     e.preventDefault();
-    if (snipping) { end(); return; }
     lastPoint = { x: e.clientX, y: e.clientY };
     onRightPress();
   }, options);
   window.addEventListener("mouseup", e => {
-    if (e.button === 2) onRightRelease();
+    if (e.button === 2) onRightRelease(e.shiftKey);
   }, options);
   window.addEventListener("contextmenu", e => {
     if (!preview) return;
@@ -464,13 +460,8 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
   window.addEventListener("pointercancel", e => { if (e.pointerId === pointerId) end(); }, options);
   window.addEventListener("blur", () => end(), { signal: controller.signal });
   const modifiers = (event: KeyboardEvent) => {
-    if (!lastEvent || event.repeat || !["Shift", "Control", "Alt"].includes(event.key)) return;
-    // Don't open the compact sidebar's Alt labels over the frame we're about to capture.
-    if (event.key === "Alt" && event.type === "keydown" && canSnip()) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-    if (!snipping) update(lastEvent, false, event.shiftKey, event.ctrlKey, event.altKey);
+    if (!lastEvent || event.repeat || !["Shift", "Control"].includes(event.key)) return;
+    update(lastEvent, false, event.shiftKey, event.ctrlKey);
   };
   window.addEventListener("keydown", modifiers, options);
   window.addEventListener("keyup", modifiers, options);

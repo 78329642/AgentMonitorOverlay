@@ -29,9 +29,9 @@ test("01–03, 22, 32–33 shake, status, wheel cancellation and lost focus clea
     for (const x of [490, 675, 490, 675, 490]) await page.mouse.move(x, 320, { steps: 3 });
     await expect(hint).toHaveAttribute("data-number", "03");
     await page.mouse.up();
-    await expect(panel).toContainText("随身口袋");
+    await expect(panel).toContainText("机器人工位");
     await expect(panel).toContainText("新面孔");
-    await screenshot(studio.app, "studio", "bot-flight-pocket", page);
+    await screenshot(studio.app, "studio", "bot-flight-station", page);
     await page.keyboard.press("Escape");
     // Releasing the secondary button while still holding the primary sends pointermove before mouseup.
     await start();
@@ -42,6 +42,7 @@ test("01–03, 22, 32–33 shake, status, wheel cancellation and lost focus clea
       const { x, y, width, height } = document.querySelector(".bot-flight-frame[data-bot-over]")!.getBoundingClientRect();
       const point = { clientX: x + width / 2, clientY: y + height / 2, bubbles: true };
       root.dispatchEvent(new MouseEvent("mousedown", { ...point, button: 2, buttons: 3 }));
+      if (!document.querySelector(".bot-wheel-root")?.textContent?.includes("打开工位")) throw Error("轮盘中没有工位入口");
       const cancel = document.querySelector(".bot-wheel-root .is-danger")!;
       const rect = cancel.getBoundingClientRect();
       const pointerId = 1;
@@ -92,20 +93,21 @@ test("all eight configured skins share candidate, hover and landing effects, red
     const { page } = studio;
     const { start, stop, card, first, hint, panel } = await scene(studio);
     const candidate = page.locator('.bot-flight-frame[data-bot-candidate="task"]').first();
-    const pad = page.locator('.bot-flight-frame[data-bot-candidate="32"]');
+    const otherCard = page.locator('.bot-flight-frame[data-bot-candidate="task"]').last();
     const keys = page.locator(".bot-drag-preview .bot-flight-keys");
     for (const skin of ["marching", "orbit", "hud", "radar", "pulse", "prism", "beacon", "stripe"]) {
       await page.evaluate(style => { document.documentElement.dataset.botDragStyle = style; }, skin);
       await start();
       const animation = "bot-drag-" + (skin === "marching" ? "march" : skin);
-      for (const zone of [candidate, pad]) {
+      await expect(page.locator('.bot-flight-frame[data-bot-candidate="task"]')).toHaveCount(2);
+      for (const zone of [candidate, otherCard]) {
         await expect(zone).toHaveAttribute("data-drag-style", skin);
         expect(await zone.evaluate(el => getComputedStyle(el, "::after").animationName)).toBe(animation);
       }
       await card(first).hover();
       await expect(hint).toHaveAttribute("data-number", "10");
       await expect(keys).toBeVisible();
-      await expect(keys).toHaveText(/Shift 停留收集.*Ctrl 圈选/);
+      await expect(keys).toHaveText(/Shift 停留收集.*右键轮盘/);
       const frame = page.locator('.bot-flight-frame[data-bot-over]');
       await expect(frame).toHaveAttribute("data-drag-style", skin);
       expect(await frame.evaluate(el => getComputedStyle(el, "::after").animationName)).not.toBe("none");
@@ -125,8 +127,8 @@ test("all eight configured skins share candidate, hover and landing effects, red
     }
     await page.emulateMedia({ reducedMotion: "reduce" });
     await start(); await card(first).hover();
-    await expect(pad).toBeVisible();
-    expect(await pad.evaluate(el => getComputedStyle(el, "::after").animationName)).toBe("none");
+    await expect(otherCard).toBeVisible();
+    expect(await otherCard.evaluate(el => getComputedStyle(el, "::after").animationName)).toBe("none");
     expect(await page.locator('.bot-flight-frame[data-bot-over]').evaluate(el => getComputedStyle(el, "::after").animationName)).toBe("none");
     await stop(); await expect(panel).toBeHidden();
     await expect(page.locator(".bot-flight-frame, [data-bot-direct]")).toHaveCount(0);
@@ -224,7 +226,7 @@ test("05 selected lines follow zoom and scroll clipping as candidates, on hover 
       }, state)).toBe(true);
     };
     await start();
-    await page.locator('[data-flight-pad="32"]').hover();
+    await page.mouse.move(640, 25);
     await check("[data-bot-candidate]");
     await reply.evaluate(el => { el.scrollTop = 17; });
     await check("[data-bot-candidate]");

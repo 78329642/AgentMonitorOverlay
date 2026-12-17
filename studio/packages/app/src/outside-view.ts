@@ -1,4 +1,4 @@
-export type OutsidePick = boolean | { start: Point; hide: boolean };
+export type OutsidePick = boolean | "region" | "region-hidden";
 export type OutsideDelivery = OutsideDrop | { screenshot: Uint8Array };
 export interface OutsideDrop {
   token: string;
@@ -11,25 +11,20 @@ export interface OutsideDrop {
 }
 type Rect = { x:number; y:number; width:number; height:number };
 type Point = { x:number; y:number };
-// Keep the selection on the monitor where Alt was pressed, even if the cursor leaves it.
+// Keep the selection on the monitor where the new left press occurred.
 export function regionArea(start: Point, end: Point, display: Rect) {
   const x = (p:Point) => Math.max(0,Math.min(1,(p.x-display.x)/display.width));
   const y = (p:Point) => Math.max(0,Math.min(1,(p.y-display.y)/display.height));
   return [x(start),y(start),x(end),y(end)] as const;
 }
-// Only allocate a window for the outline and its size tag. Keep the tag on-screen.
+// The mask and cursor use DIP while the size tag describes the captured pixels.
 export function regionOutline(start:Point, end:Point, display:Rect, pixels:{width:number;height:number}) {
   const area = regionArea(start,end,display);
   const box = regionClip(area,display), crop = regionClip(area,pixels);
   if (!box || !crop) return;
-  const width = Math.min(display.width,Math.max(112,box.width+4));
-  const height = Math.min(display.height,box.height+34);
-  const x = Math.max(0,Math.min(display.width-width,box.x-2));
-  const y = Math.max(0,Math.min(display.height-height,box.y-(box.y>=32 ? 32 : 2)));
   return {
-    bounds:{x:display.x+x,y:display.y+y,width,height},
-    box:{...box,x:box.x-x,y:box.y-y},
-    label:{x:Math.min(width-112,box.x-x),y:box.y>=32 ? box.y-y-30 : Math.min(height-24,box.y-y+box.height+6),text:crop.width+" × "+crop.height},
+    box,
+    label:{x:Math.max(0,Math.min(display.width-112,box.x)),y:box.y>=32 ? box.y-30 : Math.min(display.height-24,box.y+box.height+6),text:crop.width+" × "+crop.height},
   };
 }
 export function regionClip(value: unknown, image: {width:number;height:number}): Rect | undefined {

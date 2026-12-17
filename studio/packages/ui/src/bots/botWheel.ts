@@ -2,7 +2,7 @@ import type { Point } from "./botSurface.js";
 import type { SkinBotWheelStyle } from "../lib/skin.js";
 
 export interface WheelItem {
-  id: "desktop" | "outside" | "cancel" | "pocket" | "bag";
+  id: "desktop" | "outside" | "snip" | "cancel" | "pocket" | "bag";
   label: string;
   short: string;
   sub: string;
@@ -221,6 +221,13 @@ export function createBotWheel(origin: Element) {
     } else {
       hubTitle.textContent = "继续拖动";
       avatarWrap.style.transform = "";
+    }
+    // Hover activation requires entering the visible control, not just its direction.
+    if (chosen?.item.id === "snip") {
+      if (chosen.dom) {
+        const rect = chosen.dom.getBoundingClientRect();
+        if (point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom) return chosen.item;
+      } else if (dist >= 54 && dist <= 136) return chosen.item;
     }
   }
 

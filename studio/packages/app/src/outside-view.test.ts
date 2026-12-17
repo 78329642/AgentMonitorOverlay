@@ -1,20 +1,19 @@
 import { expect, it } from "vitest";
 import { beside, outsideClip, regionArea, regionClip, regionOutline } from "./outside-view.js";
 
-it("96 anchors at Alt on the original monitor and clamps the release to its edges",()=>{
+it("96 anchors at a new left press and clamps the release to the selected monitor",()=>{
   const display={x:-1600,y:-400,width:1600,height:1000};
   const area=regionArea({x:-800,y:100},{x:100,y:-480},display);
   expect(area).toEqual([.5,.5,1,0]);
   expect(regionClip(area,{width:2400,height:1500})).toEqual({x:1200,y:0,width:1200,height:750});
 });
 
-it("96 sizes the transparent outline to the selection and keeps its tag on screen",()=>{
+it("96 positions the cutout on the original display and keeps its tag on screen",()=>{
   const display = {x:-1600,y:-400,width:1600,height:1000}, pixels={width:2400,height:1500};
   const start={x:-8,y:-400}, end={x:10,y:-320};
   const outline=regionOutline(start,end,display,pixels)!;
-  expect(outline.bounds).toEqual({x:-112,y:-400,width:112,height:114});
-  expect(outline.label).toEqual({x:0,y:86,text:"12 × 120"});
-  expect(outline.box).toEqual({x:104,y:0,width:8,height:80});
+  expect(outline.label).toEqual({x:1488,y:86,text:"12 × 120"});
+  expect(outline.box).toEqual({x:1592,y:0,width:8,height:80});
   expect(regionOutline(start,start,display,pixels)).toBeUndefined();
 });
 

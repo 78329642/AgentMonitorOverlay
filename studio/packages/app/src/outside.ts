@@ -28,10 +28,18 @@ body.picking .cancel-bar{display:flex}
 
 const regionHtml = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <style>
-body{margin:0;overflow:hidden;background:transparent;pointer-events:none}
-div{position:fixed;box-sizing:border-box;border:1px solid white;outline:1px solid #141b25}
-output{position:fixed;padding:3px 8px;border-radius:5px;background:#141b25;color:white;white-space:nowrap;font:500 12px/18px "Segoe UI",sans-serif}
-</style><div hidden></div><output hidden></output>`;
+body{margin:0;height:100vh;overflow:hidden;background:transparent;cursor:crosshair;user-select:none;color:white;font:500 13px/20px "Microsoft YaHei",sans-serif;opacity:0}
+body.active{opacity:1;animation:enter 200ms cubic-bezier(.22,.65,.32,1)}
+@keyframes enter{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){body.active{animation:none}}
+div,output,section{pointer-events:none}div{position:fixed;box-sizing:border-box;outline:1px solid #fff;box-shadow:0 0 0 2px #8253ed,0 0 0 150vmax rgba(94,47,178,.26)}
+div.empty{inset:0;background:rgba(94,47,178,.26);outline:none;box-shadow:none}
+div:not(.empty):after{content:"";position:absolute;inset:-3px;--corner:linear-gradient(white,white);background:var(--corner) top left,var(--corner) top right,var(--corner) bottom left,var(--corner) bottom right;background-size:6px 6px;background-repeat:no-repeat}
+output,section{position:fixed;background:#281943ed;border:1px solid #c9afff80;white-space:nowrap}
+output{padding:2px 8px;border-radius:5px;font:600 12px/18px "Segoe UI",sans-serif}
+section{left:50%;transform:translateX(-50%);top:18px;border-radius:24px;padding:7px 16px;box-shadow:0 4px 16px #17073522}
+section.bottom{top:auto;bottom:18px}b{color:#d7c2ff;margin-right:12px}small{margin-left:14px;color:#d9cfea;font-size:12px}
+</style><div class="empty"></div><output hidden></output><section><b>框选截图</b><span>按住左键拖动选择区域</span><small>Esc 或右键取消</small></section>`;
 
 function captureSize({bounds,scaleFactor}:Electron.Display) {
   const scale = Math.min(scaleFactor,4096/Math.max(bounds.width,bounds.height));
@@ -73,8 +81,8 @@ export function installOutside(main: BrowserWindow, preload:string, testing:bool
   const ghost = outsideGhost(bounds => overlay(bounds), testing);
   let timer: NodeJS.Timeout | undefined, idle:NodeJS.Timeout | undefined;
   let selecting: ((at?: Point) => void) | undefined;
-  let region: { end:Point; released:boolean; paint?:()=>void } | undefined;
-  let opacity: number | undefined;
+  type RegionChoice = { display?: Electron.Display; area: ReturnType<typeof regionArea>; at:Point };
+  let region: { screens:Map<BrowserWindow,Electron.Display | undefined>; finish:(choice?:RegionChoice)=>void } | undefined;
   let working = false, hidden = false, capture = false, escRegistered = false;
   const owner = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => !main.isDestroyed() && event.sender===main.webContents && event.senderFrame===event.sender.mainFrame;
   const desk = (event: Electron.IpcMainInvokeEvent) => {
@@ -83,15 +91,6 @@ export function installOutside(main: BrowserWindow, preload:string, testing:bool
     return win;
   };
   const point = () => testing ? (globalThis as {__amoOutsidePoint?:Point}).__amoOutsidePoint ?? {x:240,y:180} : screen.getCursorScreenPoint();
-  // Use the pointer event's position, not a later cursor sample after the IPC queue drains.
-  // Outside the workbench, the cursor may have crossed into a different DPI domain.
-  function regionPoint(client:Point) {
-    if (testing) return client;
-    const bounds = main.getContentBounds(), zoom = main.webContents.getZoomFactor();
-    const x = Math.round(client.x * zoom), y = Math.round(client.y * zoom);
-    if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) return point();
-    return { x:bounds.x+x, y:bounds.y+y };
-  }
   function clearGhost(releasing = false) {
     clearInterval(timer); clearTimeout(idle);
     timer = undefined;
@@ -101,8 +100,6 @@ export function installOutside(main: BrowserWindow, preload:string, testing:bool
   function restore() {
     if (hidden && !main.isDestroyed()) main.showInactive();
     hidden = false;
-    if (opacity !== undefined && !main.isDestroyed()) main.setOpacity(opacity);
-    opacity = undefined;
   }
   function clearPickers() {
     selecting = undefined;
@@ -115,28 +112,28 @@ export function installOutside(main: BrowserWindow, preload:string, testing:bool
     for (const win of pickers) if (!win.isDestroyed()) win.destroy();
     pickers.clear();
   }
-  function cancel() { clearGhost(); ghost.destroy(); selecting?.(); clearPickers(); restore(); }
+  function cancel() { clearGhost(); ghost.destroy(); selecting?.(); region?.finish(); clearPickers(); restore(); }
   function overlay(bounds:Electron.Rectangle, icon?:string, outline = false) {
-    const picking = icon !== undefined;
+    const picking = icon !== undefined || outline;
     const win = new BrowserWindow({ ...bounds, ...(testing ? { x:-32000,y:-32000 } : {}), frame:false, transparent:true, hasShadow:false, show:false,
       skipTaskbar:true, alwaysOnTop:true, resizable:false, movable:false, focusable:picking && !testing, fullscreenable:false,
-      webPreferences:{preload:join(dirname(preload),"outside-preload.cjs"),sandbox:true,contextIsolation:true,nodeIntegration:false} });
+      webPreferences:{preload:join(dirname(preload),"outside-preload.cjs"),sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:!outline} });
     if (!picking) win.setIgnoreMouseEvents(true);
     win.webContents.setWindowOpenHandler(()=>({action:"deny"}));
     win.webContents.on("will-navigate",e=>e.preventDefault());
-    if (picking || outline) {
-      const loadGuard = setTimeout(() => { if (!win.isDestroyed() && selecting) cancel(); }, 1800);
+    if (picking) {
+      const loadGuard = setTimeout(() => { if (!win.isDestroyed() && pickers.has(win)) cancel(); }, 1800);
       win.once("closed", () => {
         clearTimeout(loadGuard);
-        if (selecting && pickers.has(win)) cancel();
+        if (pickers.delete(win) && (selecting || region)) cancel();
       });
       win.webContents.once("did-finish-load",()=>{
         clearTimeout(loadGuard);
         if (win.isDestroyed()) return;
         win.webContents.setZoomFactor(1);
-        if (outline) return;
         const p=point();
-        win.webContents.send("outside:paint",icon,picking,{clientX:p.x-bounds.x,clientY:p.y-bounds.y});
+        if (outline) win.webContents.send("outside:region-init");
+        else win.webContents.send("outside:paint",icon,picking,{clientX:p.x-bounds.x,clientY:p.y-bounds.y});
         if (!testing) {
           if (screen.getDisplayNearestPoint(p).id===screen.getDisplayMatching(bounds).id) win.show();
           else win.showInactive();
@@ -173,7 +170,7 @@ export function installOutside(main: BrowserWindow, preload:string, testing:bool
     } finally { working=false; restore(); }
   }
   ipcMain.on("outside:ghost",(event,icon:unknown,name:unknown,style:unknown)=>{
-    if (!owner(event) || selecting || working) return;
+    if (!owner(event) || selecting || region || working) return;
     if (typeof icon!=="string") { clearGhost(); return; }
     if (timer || icon.length>60000 || (icon && !icon.startsWith("data:image/png;base64,"))) return;
     const face: DragFace = { icon, name: typeof name === "string" ? name.slice(0,120) : "", style: typeof style === "string" ? style.slice(0,24) : undefined };
@@ -197,81 +194,65 @@ export function installOutside(main: BrowserWindow, preload:string, testing:bool
     timer=setInterval(follow,16);
     idle=setTimeout(clearGhost,60000);
   });
-  // The workbench retains pointer capture. A click-through window draws only the
-  // outline and dimensions. No desktop image is requested until the button is up.
-  async function selectRegion(id:string, start:Point, hide:boolean) {
-    const display = testing ? undefined : screen.getDisplayNearestPoint(start);
-    const bounds = display?.bounds ?? {x:0,y:0,width:860,height:520};
-    const pixels = display ? captureSize(display) : bounds;
-    const drag: NonNullable<typeof region> = { end:start, released:false };
-    region = drag;
-    const release = new Promise<Point | undefined>(resolve => { selecting = resolve; });
+  // Like the point picker, the region picker owns a fresh mouse gesture. Each
+  // sandboxed window reports local coordinates only for its own display.
+  async function selectRegion(id:string, hide:boolean) {
+    const screens = new Map<BrowserWindow,Electron.Display | undefined>();
+    const selection = new Promise<RegionChoice | undefined>(resolve=>{ region = {screens,finish:resolve}; });
     try {
-      if (!testing && hide) {
-        opacity = main.getOpacity();
-        main.setOpacity(0);
+      for (const display of testing ? [undefined] : screen.getAllDisplays()) {
+        const win = overlay(display?.bounds ?? {x:0,y:0,width:860,height:520},undefined,true);
+        screens.set(win,display);
+        pickers.add(win);
+      }
+      if (!testing && hide && main.isVisible()) { hidden=true;main.hide(); }
+      if (!testing) {
+        try { escRegistered = globalShortcut.register("Escape", cancel); } catch { escRegistered = false; }
       }
       idle = setTimeout(cancel,30000);
-      const win = overlay({x:start.x,y:start.y,width:112,height:34},undefined,true);
-      pickers.add(win);
-      const paint = () => {
-        if (win.isDestroyed()) return;
-        const outline = regionOutline(start,drag.end,bounds,pixels);
-        if (!outline) {
-          if (win.isVisible()) win.hide();
-          return;
-        }
-        win.setBounds(testing ? {...outline.bounds,x:-32000,y:-32000} : outline.bounds);
-        win.webContents.send("outside:region",outline.box,outline.label);
-        if (!testing && !win.isVisible()) win.showInactive();
-      };
-      win.webContents.once("did-finish-load",()=>{
-        if (region !== drag || drag.released) return;
-        drag.paint = paint;
-        paint();
-      });
-      const at = await release;
-      if (!at || region !== drag) return;
-      const area = regionArea(start,at,bounds);
-      if (!regionClip(area,bounds)) throw new Error("选区太小，请重新拖动机器人截图。");
-      // Remove the outline before the compositor supplies the live frame.
-      pickers.delete(win);
-      win.destroy();
+      const choice = await selection;
+      if (!choice || region?.screens !== screens) return;
+      const {display,at,area} = choice;
+      // Remove every tint before asking for the current frame, including on mirrored screens.
+      working = true;
+      clearPickers();
       if (!testing) await delay(32);
-      if (region !== drag) return;
+      if (main.isDestroyed()) return;
       const image = display ? await captureDisplay(display) :
         nativeImage.createFromDataURL((globalThis as {__amoOutside?:OutsideDrop}).__amoOutside?.preview ?? "");
-      if (region !== drag) return;
       if (!image || image.isEmpty()) throw new Error("无法截取屏幕，请重试或粘贴截图。");
       const rect = regionClip(area,image.getSize());
-      if (!rect) throw new Error("选区太小，请重新拖动机器人截图。");
-      clearPickers();
-      working = true;
-      try { await showDraft(id,at,{screenshot:image.crop(rect).toPNG()}); }
-      finally { working = false; restore(); }
+      if (!rect) throw new Error("选区太小，请重新框选。");
+      await showDraft(id,at,{screenshot:image.crop(rect).toPNG()});
     } finally {
-      if (region === drag) cancel();
+      if (region?.screens === screens) cancel();
+      working = false;
+      restore();
     }
   }
-  ipcMain.on("outside:region-update",(event,at:unknown,finish:unknown)=>{
-    if (!owner(event) || !region || region.released) return;
-    if (at === null) { cancel(); return; }
-    if (!isPoint(at)) return;
-    region.end = regionPoint(at);
-    if (finish === true) {
-      region.released = true;
-      selecting?.(region.end);
-    } else region.paint?.();
+  ipcMain.on("outside:region-update",(event,start:unknown,end:unknown,finish:unknown)=>{
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || !region?.screens.has(win) || event.senderFrame !== event.sender.mainFrame) return;
+    if (start === null) { cancel(); return; }
+    if (!isPoint(start) || !isPoint(end)) return;
+    const display = region.screens.get(win);
+    const {width,height} = win.getContentBounds();
+    const bounds = {x:0,y:0,width,height};
+    const outline = regionOutline(start,end,bounds,display ? captureSize(display) : bounds);
+    if (finish === true && outline) {
+      region.finish({display,at:point(),area:regionArea(start,end,bounds)});
+    } else {
+      win.webContents.send("outside:region",outline?.box,outline?.label,finish === true);
+    }
   });
   ipcMain.handle("outside:drop",async(event,id:unknown,pick:unknown,icon:unknown,allowCapture:unknown)=>{
     if (!owner(event) || typeof id!=="string" || !/^[\w-]{1,80}$/.test(id) || typeof icon!=="string" || icon.length>60000 || (icon && !icon.startsWith("data:image/png;base64,"))) throw new Error("无法识别机器人。");
-    if (working || selecting) throw new Error("请先完成上一次取景。");
+    if (working || selecting || region) throw new Error("请先完成上一次取景。");
     if (typeof pick !== "boolean") {
-      if (allowCapture !== true || !pick || typeof pick !== "object" || !("start" in pick) || !isPoint(pick.start) ||
-          !("hide" in pick) || typeof pick.hide !== "boolean") throw new Error("无法开始框选截图。");
+      if (allowCapture !== true || (pick !== "region" && pick !== "region-hidden")) throw new Error("无法开始框选截图。");
       clearGhost();
       ghost.destroy();
-      return selectRegion(id,regionPoint(pick.start),pick.hide);
+      return selectRegion(id,pick === "region-hidden");
     }
     capture = allowCapture===true;
     const at = point();
@@ -293,7 +274,6 @@ export function installOutside(main: BrowserWindow, preload:string, testing:bool
   ipcMain.on("outside:choose",(event,ok:unknown)=>{
     const win=BrowserWindow.fromWebContents(event.sender);
     if (!win || !pickers.has(win) || !selecting || event.senderFrame!==win.webContents.mainFrame) return;
-    if (region) return;
     const choose=selecting,at=point();
     clearPickers();
     if (ok!==true) restore();

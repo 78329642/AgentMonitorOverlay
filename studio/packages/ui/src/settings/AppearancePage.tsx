@@ -432,7 +432,7 @@ function BotsTab({
       </Row>
       <Row
         title="拖动右键轮盘样式（5 版切换）"
-        hint="左键拖动机器人途中按住右键，在机器人头像周围展开径向选择轮盘（桌面助手 / 窗外取材 / 黑洞取消 / 口袋），不遮挡屏幕四周。"
+        hint="左键拖动机器人途中按住右键，在机器人头像周围展开轮盘，可选桌面助手、窗外取材、框选截图、黑洞取消和工位。"
       >
         <div className="skin-drag-styles" role="radiogroup" aria-label="机器人右键轮盘样式">
           {SKIN_BOT_WHEEL_STYLES.map((s) => {
@@ -453,7 +453,7 @@ function BotsTab({
                 </span>
                 <span className="skin-link-style-desc skin-drag-desc" title={s.desc}>{s.desc}</span>
                 <span className={`bot-wheel-mini style-${s.id}`} aria-hidden="true">
-                  <i /><i /><i /><i />
+                  <i /><i /><i /><i /><i />
                   <b />
                 </span>
               </button>
