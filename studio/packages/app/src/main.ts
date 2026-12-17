@@ -14,7 +14,7 @@ import { resolveDataDir, writePortableConfig } from "./paths.js";
 import { runSetup, SETUP_TEMP_PROFILE } from "./setup.js";
 import { installNotesLink } from "./notes-link.js";
 import { installWindowControls, sendMaximized, setupReviewWindows, setupViewerWindows } from "@amo-studio/reviewer";
-import { TrayMenu, type MenuEntry } from "@amo-studio/traymenu";
+import { TrayMenu, menuHeight, menuHtml, type MenuEntry } from "@amo-studio/traymenu";
 import { installMarksWindow } from "./marks-window.js";
 import { installCanvasWindow } from "./canvas-window.js";
 import { ResizeTrace } from "./resize-trace.js";
@@ -36,8 +36,7 @@ import type { UpdateAction, ReleaseRequest, VersionView } from "./version-view.j
 //                         menu is reached through globals instead)
 //   AMO_STUDIO_PORT       Host port (tests use 0)
 // The tray (2026-10-29, the user): × on the workbench only hides it; Studio and the Host stay, sessions go on. The tray
-// icon (or starting Studio again) brings the window back; its 完全退出 stops the Host too (POST /api/shutdown, asking
-// first when sessions are at work).
+// icon brings it back. 退出 Studio closes the desktop only. 停止后台并退出 explicitly stops the Runtime too.
 
 const here = dirname(fileURLToPath(import.meta.url));
 const studioRoot = resolve(here, "..", "..", "..");
@@ -83,7 +82,8 @@ let focusDrag: ReturnType<typeof trackFocusDrag> | null = null;
 let tray: Tray | null = null;
 /** The app is quitting: the workbench window really closes (otherwise × only hides it). */
 let appQuitting = false;
-/** 完全退出 is under way (asking, stopping the Host). */
+let leaveRunning = false;
+/** An explicit request to stop the backend is in progress. */
 let quittingCompletely = false;
 /** Resize trace (logs/resize-trace.log), made once the app is ready. */
 let trace: ResizeTrace | null = null;
@@ -172,24 +172,21 @@ function showMain(): void {
   bringForward(mainWindow);
 }
 
-/** A question of 完全退出: the system's dialog; in tests recorded and answered from __amoQuitAnswers (default: 取消). */
+/** Native confirmation, recorded in tests and answered from __amoQuitAnswers (default: 取消). */
 async function ask(options: { message: string; detail: string; yes: string }): Promise<boolean> {
   if (testMode) {
     const g = globalThis as { __amoQuitAsked?: Array<{ message: string; detail: string; yes: string }>; __amoQuitAnswers?: boolean[] };
     (g.__amoQuitAsked ??= []).push(options);
     return g.__amoQuitAnswers?.shift() ?? false;
   }
-  const r = await dialog.showMessageBox({ type: "warning", title: "完全退出 AMO Studio", message: options.message, detail: options.detail, buttons: [options.yes, "取消"], defaultId: 1, cancelId: 1, noLink: true });
+  const r = await dialog.showMessageBox({ type: "warning", title: "停止后台并退出", message: options.message, detail: options.detail, buttons: [options.yes, "取消"], defaultId: 1, cancelId: 1, noLink: true });
   return r.response === 0;
 }
 
-/**
- * The tray's 完全退出 (2026-10-29): the Host stops too, then this shell. With sessions at work the Host refuses until the
- * person agrees to cut them (asked once the Host has said how many, so a session started meanwhile is counted). A Host
- * that cannot be asked (an older one without the route, or one not answering) is left as it is, after saying so.
- */
+/** Only this explicit action may interrupt a session. If the count changes from
+ * idle to busy, the first shutdown is refused and the person must confirm again. */
 async function quitCompletely(): Promise<void> {
-  if (quittingCompletely) return;
+  if (quittingCompletely || appQuitting) return;
   const conn = host;
   if (!conn) {
     appQuitting = true;
@@ -198,23 +195,32 @@ async function quitCompletely(): Promise<void> {
   }
   quittingCompletely = true;
   try {
-    let answer = await requestShutdown(conn, false);
+    const status = await readHostJson<{ running: number }>(conn, "/api/health");
+    const confirmInterrupt = (n: number) => ask({
+      message: `有 ${n} 个会话或后台任务正在运行，停止后台会中断当前工作。`,
+      detail: "如果希望会话继续，请取消并选择「退出 Studio（会话继续）」。重新打开 Studio 后可查看回复、处理审批。",
+      yes: "中断工作并退出",
+    });
+    const running = status?.running ?? 0;
+    const confirmed = running > 0 ? await confirmInterrupt(running) : await ask({
+      message: "停止后台并退出 Studio？",
+      detail: "停止后，值守和自动接单等后台服务会暂停，直到下次启动 Studio。",
+      yes: "停止后台并退出",
+    });
+    if (!confirmed || host !== conn || appQuitting) return;
+    let answer = await requestShutdown(conn, running > 0);
     if (!answer.ok && answer.reason === "running") {
-      const n = answer.running;
-      const yes = await ask({
-        message: `有 ${n} 个会话正在进行，完全退出会中断${n === 1 ? "它" : "它们"}。`,
-        detail: "完全退出会连 Studio 的后台（Host）一起关掉，这些会话正在做的事会被打断。\n只想关掉窗口的话，点窗口右上角的 ×：会话会在后台继续，点托盘图标就能回来。",
-        yes: "中断会话并退出",
-      });
-      if (!yes) return;
+      // Work admitted after the idle confirmation has not yet been approved for interruption.
+      if (running > 0 || !await confirmInterrupt(answer.running) || host !== conn || appQuitting) return;
       answer = await requestShutdown(conn, true);
     }
     if (!answer.ok) {
       if (answer.reason === "running") return; // more came up while asking: the person asks again
       const pid = conn.pid ? `（进程 ${conn.pid}）` : "";
       const why = answer.reason === "unsupported" ? `Studio 的后台${pid}是更早的版本启动的，不能从这里关掉。` : `Studio 的后台${pid}没有回应，没能让它关掉：${answer.message}`;
-      const yes = await ask({ message: why, detail: "可以只退出 Studio 的窗口和托盘，后台留着；要关掉后台，可以在任务管理器里结束它，或者重启电脑。", yes: "只退出窗口和托盘" });
+      const yes = await ask({ message: why, detail: "可以先退出窗口和托盘，保留后台。重新打开 Studio 后可再次尝试停止后台。", yes: "只退出窗口和托盘" });
       if (!yes) return;
+      leaveRunning = true;
       trace?.note("host", `完全退出: the Host was left running (${answer.reason})`);
     } else {
       // Stopping: nothing to start again; out of sight while the Host finishes (closing sessions takes a moment).
@@ -233,16 +239,36 @@ async function quitCompletely(): Promise<void> {
   }
 }
 
+function exitDesktop() {
+  if (!host || appQuitting || quittingCompletely) return;
+  leaveRunning = true;
+  appQuitting = true;
+  app.quit();
+}
+
 function restartDesktop() {
-  // Only the production shell has a detached Host. Keep its live streams, approvals and tools connected.
   if (testMode || !host || appQuitting || quittingCompletely) return;
+  const restart = join(studioRoot, "..", "restart-amo.bat");
+  if (!app.isPackaged && !portableDir && resolve(dataDir).toLowerCase() === join(studioRoot, ".data").toLowerCase() && existsSync(restart)) {
+    // The source coordinator owns this restart, including its cancelable build
+    // and rollback. A custom data directory must never touch the default one.
+    void shell.openPath(restart).then(error => { if (error) dialog.showErrorBox("未能重启 Studio", error); });
+    return;
+  }
   appQuitting = true;
   app.relaunch({ args: [...process.argv.slice(1).filter((arg) => !arg.startsWith("--amo-expect-host=")), "--amo-expect-host=" + host.pid] });
   app.quit();
 }
 
 function trayItems(devUi = false): Array<{ label: string; click: () => void } | { type: "separator" }> {
-  return [{ label: "打开 Studio", click: showMain }, { label: "重启界面（会话继续）", click: restartDesktop }, ...(devUi ? [{ label: "恢复安装版界面", click: () => void leaveDevUi() }] : []), { type: "separator" as const }, { label: "完全退出", click: () => void quitCompletely() }];
+  return [
+    { label: "打开 Studio", click: showMain },
+    { label: "重启 Studio", click: restartDesktop },
+    ...(devUi ? [{ label: "恢复安装版界面", click: () => void leaveDevUi() }] : []),
+    { type: "separator" },
+    { label: "退出 Studio（会话继续）", click: exitDesktop },
+    { label: "停止后台并退出", click: () => void quitCompletely() },
+  ];
 }
 
 /**
@@ -262,11 +288,15 @@ async function leaveDevUi(): Promise<void> {
 }
 
 /** The menu on a right-click (2026-10-29, the user: like 便签's, not Windows' own; @amo-studio/traymenu). */
-const trayWindow = new TrayMenu({ label: "AMO Studio 菜单" });
-async function openTrayMenu(): Promise<void> {
+const trayStyle = { label: "AMO Studio 菜单", width: 208 };
+const trayWindow = new TrayMenu(trayStyle);
+function trayEntries(devUi: boolean): MenuEntry[] {
   const entries: MenuEntry[] = [{ kind: "title", label: "AMO Studio" }];
-  for (const i of trayItems(await devUiOn())) entries.push("label" in i ? { kind: "item", label: i.label, strong: i.click === showMain, run: i.click } : { kind: "rule" });
-  trayWindow.open(entries);
+  for (const i of trayItems(devUi)) entries.push("label" in i ? { kind: "item", label: i.label, strong: i.click === showMain, run: i.click } : { kind: "rule" });
+  return entries;
+}
+async function openTrayMenu(): Promise<void> {
+  trayWindow.open(trayEntries(await devUiOn()));
 }
 
 /** The tray icon at each scale Windows may ask for: assets/icon-16…32.png (scripts/make-icons.mjs), else the window icon shrunk. */
@@ -293,6 +323,7 @@ function createTray(): void {
 
 /** The running Studio for this data directory. */
 const shellFile = join(dataDir, "shell.json");
+const backgroundFile = join(dataDir, "desktop-exit.json");
 const startedAt = new Date().toISOString();
 function writeShellFile(ready = false): void {
   try {
@@ -684,11 +715,14 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv) || detachAsked(p
         hostBin: join(studioRoot, "packages", "host", "dist", "bin.js"),
         uiDir: join(studioRoot, "packages", "ui", "dist"),
         ...(process.env.AMO_STUDIO_PORT !== undefined ? { port: Number(process.env.AMO_STUDIO_PORT) } : {}),
-        attached: testMode,
+        attached: testMode && process.env.AMO_STUDIO_TEST_DETACHED !== "1",
         version: STUDIO_VERSION,
       };
       const expectedPid = process.env.AMO_STUDIO_EXPECT_HOST ?? process.argv.find((arg) => arg.startsWith("--amo-expect-host="))?.split("=")[1];
       delete process.env.AMO_STUDIO_EXPECT_HOST;
+      // Cancel the prior desktop's idle exit before the very first health probe.
+      try { rmSync(backgroundFile, { force: true }); }
+      catch { console.warn("Could not remove the desktop exit marker. The live window also prevents idle shutdown."); }
       host = await connectHost(expectedPid ? { ...link, expectedPid: Number(expectedPid) } : link);
       if (dataChoice.source === "previous" && dataChoice.configPath) writePortableConfig(dataChoice.configPath, { dataDir });
       writeShellFile();
@@ -730,6 +764,10 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv) || detachAsked(p
       else
         Object.assign(globalThis, {
           __studioTray: () => trayItems().map((i) => ("label" in i ? i.label : "—")),
+          __studioTrayPreview: () => {
+            const entries = trayEntries(false);
+            return { html: menuHtml(entries, trayStyle.label), height: menuHeight(entries), width: trayStyle.width };
+          },
           __studioTrayClick: (label: string) => {
             const item = trayItems().find((i) => "label" in i && i.label === label);
             if (item && "click" in item) item.click();
@@ -815,13 +853,17 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv) || detachAsked(p
     // Quitting stops (in tests) or leaves the Host; it is not to be restarted.
     stopKeepAlive?.();
     // The Host is resident; only a Host this shell attached (tests) stops with the app.
-    if (quitting || !host?.child || !testMode) return;
+    if (quitting || !host?.child || !testMode || leaveRunning) return;
     event.preventDefault();
     quitting = true;
     void stopHost(host).finally(() => app.quit());
   });
   app.on("will-quit", () => {
     trace?.mark("quit", "will-quit");
+    if (leaveRunning && host?.runtimePid) {
+      try { writeFileSync(backgroundFile, JSON.stringify({ runtimePid: host.runtimePid, desktopPid: process.pid })); }
+      catch { console.warn("Could not arm idle shutdown. The Runtime is still running."); }
+    }
     removeShellFile();
     tray?.destroy();
     tray = null;

@@ -122,6 +122,29 @@ async function fixture({ running = 0, buildExit = 0 } = {}) {
 }
 
 describe.skipIf(process.platform !== "win32")("源码版双击重启", () => {
+  it("已退出桌面时直接接回忙碌的后台，不要求旧窗口，也不请求关闭", async () => {
+    const { studio, shutdowns, run } = await fixture({ running: 1 });
+    const data = join(studio, ".data");
+    const host = JSON.parse(readFileSync(join(data, "host.json"), "utf8"));
+    writeFileSync(join(data, "host.json"), JSON.stringify({ ...host, runtimePid: process.pid }));
+    writeFileSync(join(data, "desktop-exit.json"), JSON.stringify({ runtimePid: process.pid, desktopPid: 2147483647 }));
+    copyFileSync(process.execPath, join(studio, "node_modules/electron/dist/electron.exe"));
+    writeFileSync(join(studio, "packages/app/index.js"), `
+      const fs = require("fs");
+      if (process.env.AMO_STUDIO_EXPECT_HOST !== "${process.pid}" || process.argv.some(arg => arg.startsWith("--amo-detach-desktop"))) process.exit(2);
+      process.chdir(process.env.AMO_STUDIO_DATA_DIR);
+      fs.writeFileSync("shell.json", JSON.stringify({pid:process.pid,hostPid:${process.pid},ready:true}));
+      setInterval(()=>{ if(fs.existsSync("finish"))process.exit(0) },25);
+      setTimeout(()=>process.exit(1),10000);
+    `);
+    expect(existsSync(join(data, "shell.json"))).toBe(false);
+    const result = await run();
+    expect(result.code, result.output).toBe(0);
+    expect(shutdowns).toEqual([]);
+    expect(JSON.parse(readFileSync(join(data, "shell.json"), "utf8"))).toMatchObject({ hostPid: process.pid, ready: true });
+    expect(readFileSync(join(studio, "packages/app/dist/main.js"), "utf8")).toBe("new");
+  }, 15000);
+
   it.each([
     { running: 0, expected: "new" },
     { running: 1, expected: "new" },

@@ -230,6 +230,11 @@ export class PlaneBotJobs {
   private stopReclaiming = false;
   private reclaimPass?: Promise<void>;
   private readonly restoringTopics = new Map<string, Promise<void>>();
+  get keepsHostAlive(): boolean {
+    return !!(this.advancing.size || this.archiving.size || this.checking.size || this.queueWakeScheduled || this.archiveCheckRunning ||
+      this.pendingOriginalReviews.size || this.startingOriginalCheckouts.size || this.stallTimers.size ||
+      this.writebackTimers.size || this.intakeTimers.size || this.reclaimPass || this.restoringTopics.size);
+  }
   private readonly reclaimErrors = new Map<string, string>();
   reclaimExecution?: (scope: PlaneManagedScope, result: TaskResult, eligible: () => boolean) => Promise<void>;
   restoreExecution?: (scope: PlaneManagedScope, result: TaskResult) => Promise<void>;

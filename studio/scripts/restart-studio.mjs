@@ -65,6 +65,11 @@ function checkOwner(host) {
 }
 const sameHost = (a, b) => !!a && a.pid === b?.pid && a.url === b.url && a.startedAt === b.startedAt && a.runtimePid === b.runtimePid;
 const desktopOf = (shell, host) => shell?.desktopRestart === true && shell.hostPid === host.pid && alive(shell.pid) && resolve(shell.exe).toLowerCase() === electron.toLowerCase();
+function leftInBackground(host) {
+  const exit = readJson(join(dataDir, "desktop-exit.json"));
+  return !!exit && exit.runtimePid === host.runtimePid && alive(host.runtimePid) &&
+    Number.isSafeInteger(exit.desktopPid) && exit.desktopPid > 0 && !alive(exit.desktopPid);
+}
 
 async function waitForExit(...pids) {
   const deadline = Date.now() + 20000;
@@ -205,9 +210,13 @@ async function restart() {
   const hostRunning = alive(host?.pid);
   if (!hostRunning && alive(host?.runtimePid)) throw new Error("执行服务还在运行，Host 暂未接通。请稍后再试。");
   const busy = hostRunning && (await health(host)).running > 0;
-  if (busy && !desktopOf(shell, host)) throw new Error("有会话正在运行，当前窗口不支持单独重启。请等会话结束后再重启一次。");
+  const hasDesktop = alive(shell?.pid);
+  // Only an explicit exit receipt permits a windowless live update. Legacy
+  // desktops and a new shell still connecting must not be mistaken for one.
+  const canReopen = () => hasDesktop ? desktopOf(shell, host) : leftInBackground(host);
+  if (busy && !canReopen()) throw new Error("有会话正在运行，当前窗口不支持单独重启。请等会话结束后再重启一次。");
   if (alive(shell?.pid) && resolve(shell.exe).toLowerCase() !== electron.toLowerCase()) throw new Error("当前数据目录由其他版本的 Studio 使用，请先关闭那个版本。");
-  if (!hostRunning && alive(shell?.pid)) throw new Error("Studio 窗口仍在运行，但后台未响应。请先在托盘中完全退出 Studio 后重试。");
+  if (!hostRunning && hasDesktop) throw new Error("Studio 窗口仍在运行，但后台未响应。请先在托盘中退出 Studio 后重试。");
 
   const stage = createStage(studioRoot);
   let successor;
@@ -215,7 +224,7 @@ async function restart() {
   try {
     const { signature, restartSignature, business, businessBuild } = await buildCandidate(stage);
     checkOwner(host);
-    if (shell?.pid !== currentShell()?.pid || (hostRunning ? !sameHost(host, currentHost()) : alive(currentHost()?.pid))) throw new Error("构建期间窗口或后台已切换，请重新运行。");
+    if (shell?.pid !== currentShell()?.pid || (busy && !canReopen()) || (hostRunning ? !sameHost(host, currentHost()) : alive(currentHost()?.pid))) throw new Error("构建期间窗口或后台已切换，请重新运行。");
     // An incompatible change has a different owner. Prepare it while the old version
     // serves all sessions, then hand over the data directory once the last job settles.
     const transfer = hostRunning && host.handover === 1 && host.restartSignature && signature !== host.restartSignature;
@@ -237,7 +246,7 @@ async function restart() {
           check() {
             successor.check();
             checkOwner(host);
-            if (shell?.pid !== currentShell()?.pid || !sameHost(host, currentHost())) throw new Error("等待期间窗口或后台已切换，未关闭后台。");
+            if (shell?.pid !== currentShell()?.pid || (busy && !canReopen()) || !sameHost(host, currentHost())) throw new Error("等待期间窗口或后台已切换，未关闭后台。");
           },
           progress: (count) => note(count ? canTransfer ? "正在等尚不能交接的请求或其他模型任务结束，已托管的 Codex 会话可以继续。" : `当前版本不支持在线交接，还有 ${count} 个会话或后台任务，空闲后继续更新。` : "正在等待已受理的请求处理完。"),
         });
@@ -248,7 +257,7 @@ async function restart() {
     const swapHost = install && kept?.bridge === 1 && !!kept.runtimePid;
     let changed = [];
     if (kept) {
-      if (!desktopOf(shell, host)) throw new Error("构建期间有会话开始运行，当前窗口不支持单独重启。");
+      if (!canReopen()) throw new Error("构建期间有会话开始运行，当前窗口不支持单独重启。");
       if (!kept.restartSignature || restartSignature(studioRoot) !== kept.restartSignature) throw new Error("磁盘上的共用组件与当前后台不一致。已保留当前窗口，请等会话结束后再重启。");
       if (swapHost && business) {
         const installed = businessBuild(join(studioRoot, "packages/host/dist"));
@@ -257,11 +266,12 @@ async function restart() {
       }
       await health(kept);
       note(swapHost ? "保留执行服务，更新工作台 Host 和界面。" : install ? "仅更新界面，会话继续。" : "执行服务或共用组件有变动，仅重开原界面。请等会话结束后再双击更新。");
-      await detach(shell, host);
+      if (hasDesktop) await detach(shell, host);
     } else if (hostRunning) {
       await waitForExit(host.pid, host.runtimePid, shell?.pid);
     }
 
+    if (!hasDesktop && alive(currentShell()?.pid)) throw new Error("工作台已重新打开，未切换版本。");
     let rollback;
     const attempt = {};
     try {

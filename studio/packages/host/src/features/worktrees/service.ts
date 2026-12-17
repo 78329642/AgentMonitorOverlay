@@ -102,6 +102,7 @@ export class WorktreesFeature extends Feature<"bots" | "taskPlans" | "teamTasks"
   private readonly removing = new Map<Id, string[]>();
   private draining = false;
   private cleaning = false;
+  get keepsHostAlive(): boolean { return this.draining || this.cleaning || this.removing.size > 0; }
   private cleanupDelay: ReturnType<typeof setTimeout> | null = null;
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
 

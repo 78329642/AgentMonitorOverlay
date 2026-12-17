@@ -14,6 +14,7 @@ export type { RouteContext } from "./route.js";
 export { HostPortInUseError, NOT_MATCHED, type HostServer, type RouteHandler } from "../desktop/server.js";
 
 export interface HostServerOptions extends DesktopOptions {
+  desktopDataDir?: string;
   service: HostService;
   mcpIdentities?: McpIdentities;
   version?: string;
@@ -39,13 +40,20 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
   let parking = false;
   let fenced = false;
   let writes = 0;
+  function stop(running: number, kept: boolean) {
+    shuttingDown = true;
+    service.runtime.beginShutdown?.();
+    // Let the shutdown receipt reach the caller before closing sockets.
+    setTimeout(() => options.onShutdown!(running, kept), 100);
+  }
   const routes: Route[] = [
     route("GET /api/state", () => service.snapshot()),
     // The shell's keepalive asks this (2026-10-27): it answers at once, without building the whole state. 2026-10-28: also
     // without the token, with how many sessions are at work (counted as the board's 进行中, sessionMoving), so the AMO
     // platform can ask before it updates Studio. A number only: no titles or other content. 2026-10-29: and the version
     // of the Studio that started it, so the platform can tell a Host older than the Studio it has installed.
-    route("GET /api/health", () => ({ ok: true, pid: hostPid(), running: runningCount(), version: options.version ?? "dev" }), { open: true }),
+    route("GET /api/health", () => shuttingDown ? new JsonReply(503, { ok: false, pid: hostPid() })
+      : { ok: true, pid: hostPid(), running: runningCount(), version: options.version ?? "dev" }, { open: true }),
     // 完全退出 / 重启 Studio (2026-10-29): stops the Host, with the token (POST is never open). Sessions at work are not cut
     // unless the caller says so ({ interrupt: true }, after asking the person): otherwise 409 with how many there are.
     // The platform never sends it (AGENTS.md, constraint 6).
@@ -73,10 +81,7 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
               }
               if (!kept) return new JsonReply(409, { ok: false, running, error: { code: "conflict", message: `${running} 个会话正在进行，没有关闭后台` } });
             }
-            shuttingDown = true;
-            service.runtime.beginShutdown?.();
-            // After the answer has gone out: stopping closes every connection.
-            setTimeout(() => options.onShutdown!(running, kept), 100);
+            stop(running, kept);
             return { ok: true, running, ...(kept ? { kept } : {}) };
           }),
         ]
@@ -89,6 +94,11 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
     routes: [...routes, ...FEATURES.flatMap((f) => f.routes(service))],
     core: routes,
     stopping: () => shuttingDown || parking,
+    canStopWhenIdle: () => !!options.onShutdown && !shuttingDown && !parking && !writes && !service.liveWindows &&
+      !service.duty.keepsHostAlive && !service.gorilla.keepsHostAlive && !service.teamTasks.keepsHostAlive &&
+      !service.taskPlans.keepsHostAlive && !service.sessions.inbox.keepsHostAlive && !service.topicMemory.keepsHostAlive &&
+      !service.worktrees.keepsHostAlive && runningCount() === 0,
+    stopWhenIdle: () => stop(0, false),
     log: (line) => service.log(line),
     devUiDir: () => service.config.devUiDir(),
     subscribe(since, emit) {
@@ -131,5 +141,5 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
         return await timeSync(`HTTP ${target.method} ${target.path}`, () => target.handle(context));
       } finally { if (write) writes--; }
     },
-  } satisfies DesktopApi & { core: Route[]; stopping(): boolean };
+  } satisfies DesktopApi & { core: Route[]; stopping(): boolean; canStopWhenIdle(): boolean; stopWhenIdle(): void };
 }

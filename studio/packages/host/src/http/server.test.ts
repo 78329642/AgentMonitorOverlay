@@ -13,7 +13,7 @@ import { FakeServers } from "../runtime/codex/fake-servers.test-support.js";
 import { HostService } from "../service.js";
 import { Store } from "../store/store.js";
 import { setTaskExecutionPermission } from "../store/task-execution-permission.js";
-import { HostPortInUseError, startHostServer, type HostServer } from "./server.js";
+import { HostPortInUseError, runtimeApi, startHostServer, type HostServer } from "./server.js";
 
 // Each test boots a fresh server, and the OS may hand out a port that a closed server just used. A pooled keep-alive
 // socket to that old server would then fail ("fetch failed"), so test requests never reuse connections.
@@ -70,6 +70,26 @@ const ok = async <T>(method: string, path: string, body?: unknown) => {
 };
 
 describe("关闭期间的会话保护", () => {
+  it("退出桌面后的空闲回收须等值守关闭、实时连接断开、所有写请求完成", async () => {
+    const api = runtimeApi({ service, token: TOKEN, onShutdown() {} }, () => process.pid);
+    await until(() => api.canStopWhenIdle(), "startup jobs settled");
+    const unsubscribe = api.subscribe(0, () => {});
+    expect(api.canStopWhenIdle()).toBe(false);
+    unsubscribe();
+    store.setKv("duty.items", JSON.stringify([{ enabled: true }]));
+    expect(api.canStopWhenIdle()).toBe(false);
+    store.setKv("duty.items", JSON.stringify([{ enabled: false }]));
+    expect(api.canStopWhenIdle()).toBe(true);
+    let finish!: () => void;
+    const blocked = new Promise<void>(resolve => { finish = resolve; });
+    const target = { ...api.routes[0]!, method: "POST", path: "/api/test", handle: () => blocked };
+    const admitted = api.invoke(target, { method: "POST", path: target.path, body: {}, query: new URLSearchParams(), params: {} });
+    expect(api.canStopWhenIdle()).toBe(false);
+    finish();
+    await admitted;
+    expect(api.canStopWhenIdle()).toBe(true);
+  });
+
   it("先接收的写请求阻止关闭；一旦接受关闭，REST、MCP 和内部投递都不能再启动工作", async () => {
     await http.close();
     let entered!: () => void, release!: () => void;

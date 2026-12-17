@@ -32,6 +32,8 @@ export class TeamBoardPoller {
     return !this.stopped && this.active();
   }
 
+  get checking(): boolean { return !!this.pending; }
+
   add(name: string, pass: TeamBoardPass): void {
     this.passes.set(name, pass);
   }

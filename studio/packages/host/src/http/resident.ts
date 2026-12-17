@@ -6,6 +6,7 @@ import { obj, untypedRoute } from "./route.js";
 import { HOST_BRIDGE_VERSION, type Binding } from "./runtime-bridge.js";
 import { runtimeApi, type HostServerOptions } from "./server.js";
 import { initialBusiness, prepareBusiness } from "./business.js";
+import { watchDesktopExit } from "./desktop-idle.js";
 
 export interface ResidentServer extends HostServer {
   readonly hostPid: number;
@@ -136,12 +137,17 @@ export async function startResidentServer(options: HostServerOptions, publish: (
     await control.close();
     throw error;
   }
+  const testIdle = process.env.AMO_STUDIO_TEST === "1" ? Number(process.env.AMO_STUDIO_TEST_IDLE_MS) : NaN;
+  const cancelIdle = options.desktopDataDir && watchDesktopExit(options.desktopDataDir,
+    () => !closing && !switching && active.alive && api.canStopWhenIdle(), api.stopWhenIdle,
+    Number.isFinite(testIdle) && testIdle > 0 ? testIdle : undefined);
   return {
     url: "http://127.0.0.1:" + binding.port, port: binding.port,
     runtimePort: control.port, get hostPid() { return pid; },
     canDetach: () => !closing && !switching && !api.stopping(),
     async close() {
       closing = true;
+      if (cancelIdle) cancelIdle();
       clearTimeout(recoveryTimer);
       await Promise.all([control.close(), candidate?.close(), active.close()]);
     },

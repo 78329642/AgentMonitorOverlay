@@ -64,6 +64,7 @@ export class GorillaFeature extends Feature<"botLeads" | "bots" | "data" | "task
   });
   private readonly actions = new GorillaChatActions(this.host);
   private active?: AbortController;
+  get keepsHostAlive(): boolean { return !!this.active || this.configuring; }
   private onlineState: GorillaChatStatus["state"] = "paused";
   private error?: string;
   private configuring = false;

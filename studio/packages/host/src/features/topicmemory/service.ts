@@ -26,6 +26,7 @@ export class TopicMemoryFeature extends Feature<"config"> {
   private sweeping = false;
   private stopped = false;
   private running = new Map<string, AbortController>();
+  get keepsHostAlive(): boolean { return this.sweeping || this.running.size > 0; }
 
   start() {
     if (this.timer) return;

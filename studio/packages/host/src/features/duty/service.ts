@@ -89,6 +89,7 @@ interface Running {
 export class DutyFeature extends Feature<"sessions" | "tasks"> {
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly running = new Map<Id, Running>();
+  get keepsHostAlive(): boolean { return this.running.size > 0 || this.items().some(item => item.enabled); }
   private readonly jobs = new Map<string, DutyJob>();
   private readonly checks = new Map<string, DutyCheckJob>();
   botJob?: {

@@ -62,6 +62,7 @@ export class SessionInbox extends Feature<"sharedContext"> {
   /** One delivery at a time per session; `again`: something came meanwhile, look once more after it. */
   private readonly flushing = new Map<Id, Promise<void>>();
   private readonly dispatchingItems = new Set<Id>();
+  get keepsHostAlive(): boolean { return this.flushing.size > 0 || this.dispatchingItems.size > 0; }
   private readonly again = new Set<Id>();
   /**
    * Sessions the person stopped (2026-11-04, the user): what is held waits for their next message, and goes in with it,

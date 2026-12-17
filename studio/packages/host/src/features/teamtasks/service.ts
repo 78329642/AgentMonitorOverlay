@@ -25,6 +25,15 @@ export class TeamTasksFeature extends Feature<"tasks" | "bots" | "orchestration"
   readonly planeQuestions = new PlaneBotQuestions(this.host, this.board, this.poller);
   readonly planeAutoIntake = new PlaneBotAutoIntake(this.host, this.gorilla, this.planeBots, this.poller);
 
+  get keepsHostAlive(): boolean {
+    // Merely being signed in starts the poller, even when both passes have no work.
+    if (this.poller.checking || this.planeBots.keepsHostAlive) return true;
+    if (!this.poller.running) return false;
+    const { settings } = this.planeAutoIntake.view();
+    return (settings.enabled && settings.scopes.some(scope => scope.conditions.enabled)) ||
+      this.store.listDecisions({ state: "open" }).some(d => this.planeQuestions.canAskRequester(d));
+  }
+
   loadReplies(): void {
     const stored = this.store.getKv(replyKey);
     if (!stored) return;

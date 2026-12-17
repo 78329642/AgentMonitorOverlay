@@ -40,6 +40,7 @@ const START_HELD = "派工启动期间管理权限或前置交付已变化，开
 export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions" | "tasks" | "topics" | "orchestration" | "sharedContext"> {
   private starting: Promise<void> | null = null;
   private startScheduled: NodeJS.Immediate | undefined;
+  get keepsHostAlive(): boolean { return !!this.starting || !!this.startScheduled; }
   private stopped = false;
   currentTerm?: (taskId: Id) => BotLeadTerm | null;
   assertManagementSession?: (sessionId: Id, expectedTerm?: BotLeadTermRef) => BotLeadTerm;

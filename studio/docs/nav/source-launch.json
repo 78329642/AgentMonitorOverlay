@@ -4,7 +4,7 @@
     {
       "id": "app.sourceLaunch",
       "label": "源码版启动与双击重启",
-      "aliases": ["启动", "重启", "bat", "restart-amo", "start-studio", "源码版", "端口冲突", "Runtime", "常驻执行服务", "无感重启", "进程接管", "会话保活", "Daemon", "托管进程", "消息回放"],
+      "aliases": ["启动", "重启", "bat", "restart-amo", "start-studio", "源码版", "端口冲突", "Runtime", "常驻执行服务", "无感重启", "进程接管", "会话保活", "Daemon", "托管进程", "消息回放", "托盘退出", "空闲回收"],
       "category": "app",
       "purpose": "start-studio.cmd 启动开发版。根目录 restart-amo.bat 在 studio/build 独立构建，固定使用 studio/.data。可在线换兼容的业务、HTTP Host 和界面。源码版的 Codex 连接由独立进程托管，执行服务换版时按序补回消息和审批。只有不支持交接的工作需要等待。",
       "anchors": [
@@ -23,7 +23,9 @@
         { "label": "候选进程和数据库预检", "path": "studio/scripts/standby-runtime.mjs", "anchor": "async function verifyDatabase" },
         { "label": "IPC 和窗口事件订阅", "path": "studio/packages/host/src/http/host-child.ts", "anchor": "export class HostChild" },
         { "label": "工作台 HTTP 和 WebSocket", "path": "studio/packages/host/src/desktop/server.ts", "anchor": "export async function startDesktopServer" },
-        { "label": "托盘重启界面", "path": "studio/packages/app/src/main.ts", "anchor": "function restartDesktop()" },
+        { "label": "托盘重启 Studio", "path": "studio/packages/app/src/main.ts", "anchor": "function restartDesktop()" },
+        { "label": "退出桌面保留会话", "path": "studio/packages/app/src/main.ts", "anchor": "function exitDesktop()" },
+        { "label": "退出后空闲回收", "path": "studio/packages/host/src/http/desktop-idle.ts", "anchor": "export function watchDesktopExit" },
         { "label": "工作台接通事件流", "path": "studio/packages/ui/src/App.tsx", "anchor": "workbenchReady?." },
         { "label": "启动入口", "path": "studio/start-studio.ps1" },
         { "label": "会话保护", "path": "studio/packages/host/src/http/server.ts", "anchor": "route(\"POST /api/shutdown\"" }
