@@ -52,6 +52,7 @@
       { "label": "共享 Unity 验收排队与录像证据", "path": "studio/packages/host/src/features/teamtasks/plane-unity-review.ts", "anchor": "export class PlaneUnityReviews" },
       { "label": "共享 Unity 接入时分离临时测试，保留完整验收提交", "path": "studio/packages/host/src/features/teamtasks/plane-original-review-git.ts", "anchor": "export function unityIntegrationCommit(" },
       { "label": "目标分支空闲时跨分支接入，保护当前工作区", "path": "studio/packages/host/src/features/teamtasks/plane-original-review-git.ts", "anchor": "export function integrateReview(" },
+      { "label": "工单回归先推送并核实远端提交，再通过和回写", "path": "studio/packages/host/src/features/teamtasks/plane-original-review-git.ts", "anchor": "export async function pushReview(" },
       { "label": "Unity 人工最终验收前核对本版机器人报告", "path": "studio/packages/host/src/features/teamtasks/plane-bot-jobs.ts", "anchor": "assertSharedUnityAcceptance(" },
       { "label": "总主控排队运行、读取实测并生成验收文档", "path": "studio/packages/host/src/features/teamtasks/plane-bot-jobs.ts", "anchor": "async verifyUnityByBot(" },
       { "label": "普通任务核对候选提交、复用验收树并读取本任务证据", "path": "studio/packages/host/src/features/teamtasks/plane-bot-jobs.ts", "anchor": "async verifyUnityForTask(" },

@@ -39,7 +39,7 @@ export function TaskWorkflow({ link, task, tasks, onOpenTask, planeBot = false, 
     && tasks.some((t) => t.id === result.taskId && (t.lead || planeBot && t.id === task.id) && !t.managerTaskId && !t.archivedAt && !t.remote)
     && workflow.results.filter((r) => r.taskId === result.taskId).at(-1)?.id === result.id;
   const reviewInSidebar = !!(planeBot && reviewTarget && visibleResults[0] && canUserReview(visibleResults[0]));
-  const reviewHint = visibleResults[0] && pendingBot(visibleResults[0]) ? "" : separatePlaneReview ? "单独验收只更新工单状态。接入本地开发分支请使用「通过并接入」。" : planeBot === "manual"
+  const reviewHint = visibleResults[0] && pendingBot(visibleResults[0]) ? "" : separatePlaneReview ? "单独验收只更新工单状态。要交付代码，请使用「接入并推送后通过」。" : planeBot === "manual"
     ? visibleResults[0]?.state === "submitted" ? "请在工程中验收。通过后原单将移到 Done，并通知发起人。" : ""
     : planeBot ? "验收通过后，Studio 会将交付摘要和验证记录写回 猩球原单。" : "下级（含二级主控）的交付由直属主控验收或退回；总主控的最终交付等待你在这里明确验收或退回，通过后才完成。";
   const noticeHistory = !!workflow.deliveryNotices?.length && <details className="workflow-notice-history" data-testid="workflow-delivery-history"><summary>管理通知 · {workflow.deliveryNotices.filter((n) => n.state === "waiting").length} 条等待发送 · 查看历史</summary>{workflow.deliveryNotices.map((notice) => <div key={notice.id} className="workflow-text" data-testid="workflow-notice" data-state={notice.state}><strong>{{ waiting: "等待发送", delivered: "已送入会话", expired: "已过期", failed: "发送失败" }[notice.state]}</strong><p>{notice.detail}</p>{notice.replacesNoticeId && <span className="dim">已按当前要求重新生成，原通知保留在历史中。</span>}</div>)}</details>;
@@ -212,7 +212,7 @@ export function UserReview({ link, result, mismatch, planeBot = false, waitingFo
   if (unified) {
     const needsUnityForReject = !!(canOriginalReturn && matchingOriginal?.canReturn);
     const acceptLabel = pending ? "正在处理…" : effectiveMode === "integrate"
-      ? (matchingOriginal?.state === "integrating" ? "核对并继续接入" : "确认通过并接入")
+      ? (matchingOriginal?.state === "integrating" ? "核对推送并继续" : "确认推送并通过")
       : "验收通过";
     const acceptDisabled = cannotSubmit || (effectiveMode === "integrate" && confirmGit && !savedUnity);
     return <div className="workflow-user-review workflow-user-review-unified" data-testid="workflow-user-review">
@@ -230,15 +230,15 @@ export function UserReview({ link, result, mismatch, planeBot = false, waitingFo
       <div className="workflow-unified-bar">
         <div className="workflow-unified-left">
           {canIntegrate && <div className="workflow-mode-switch" role="group" aria-label="通过方式">
-            <button type="button" aria-pressed={effectiveMode === "integrate"} disabled={pending} onClick={() => setMode("integrate")}>通过并接入{matchingOriginal?.branch ? ` ${matchingOriginal.branch}` : ""}</button>
-            <button type="button" aria-pressed={effectiveMode === "only"} disabled={pending} onClick={() => setMode("only")}>仅标记通过</button>
+            <button type="button" aria-pressed={effectiveMode === "integrate"} disabled={pending} onClick={() => setMode("integrate")}>接入并推送{matchingOriginal?.branch ? ` origin/${matchingOriginal.branch}` : ""}</button>
+            <button type="button" aria-pressed={effectiveMode === "only"} disabled={pending || matchingOriginal?.state === "integrating"} onClick={() => setMode("only")}>仅标记通过</button>
           </div>}
           {((effectiveMode === "integrate" && confirmGit) || needsUnityForReject) && <label className="workflow-unity-confirm">
             <input type="checkbox" checked={savedUnity} disabled={pending} onChange={(e) => setSavedUnity(e.target.checked)} />
             <span>Unity 已退出运行模式</span>
           </label>}
           {!canIntegrate && waitingForBot && <span className="side-note">机器人验收中，需要修改时可直接点右侧「退回修改」。</span>}
-          {!canIntegrate && !waitingForBot && <span className="side-note">{matchingOriginal ? "仅更新工单状态；如需接入本地分支请在「诊断与日志」准备验收版本。" : hint}</span>}
+          {!canIntegrate && !waitingForBot && <span className="side-note">{matchingOriginal ? "仅更新工单状态。如需接入并推送，请在「诊断与日志」准备验收版本。" : hint}</span>}
         </div>
         <div className="workflow-review-actions">
           <button type="button" className="btn-ghost small workflow-return-btn" disabled={pending} aria-expanded={rejecting} onClick={() => setRejecting((open) => !open)}>退回修改</button>

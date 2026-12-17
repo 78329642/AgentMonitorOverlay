@@ -396,7 +396,7 @@ export class PlaneBotJobs {
       const result = this.host.orchestration.results(taskId).at(-1);
       if (result?.id === input.resultId && this.requiresSharedUnityEvidence(taskId, result)) {
         if (input.action === "switch") throw new HostError("conflict", "请在项目的「共享 Unity 验收」中运行交付。");
-        this.assertSharedUnityAcceptance(taskId, result);
+        this.assertSharedUnityAcceptance(taskId, result, true);
         sharedUnity = true;
       }
     }
@@ -414,7 +414,8 @@ export class PlaneBotJobs {
     return !!result.worktrees?.some((tree) => tree.changedPaths?.some((path) => path.startsWith(prefix) && /^(Assets|Packages|ProjectSettings)\//.test(path.slice(prefix.length))));
   }
 
-  assertSharedUnityAcceptance(taskId: string, result: TaskResult): void {
+  assertSharedUnityAcceptance(taskId: string, result: TaskResult, integrating = false): void {
+    if (!integrating) this.originalReviews.assertPushComplete(taskId, result.id);
     if (!this.requiresSharedUnityEvidence(taskId, result)) return;
     const job = this.taskJob(taskId), scope = job && this.originalScope(job);
     const review = scope && this.originalReviews.view(scope, result.id);
@@ -2283,7 +2284,8 @@ export class PlaneBotJobs {
     this.changed(job.item_id, job.task_id, job.root_task_id);
     const evidence = original?.state === "integrated" ? original.evidence : undefined;
     const integrated = evidence ? `已接入本地提交 ${original?.integrationCommit ?? original?.commit}\n环境：${evidence.environment}\n已测：${evidence.tested}\n未测：${evidence.untested || "无记录"}${evidence.artifacts ? `\n证据：${evidence.artifacts}` : ""}` : "";
-    const text = deliveryText(["AMO Studio · 人工验收通过", `交付摘要\n${result.summary}`, `验证记录\n${result.verification}`, acceptanceSection(result), integrated], GORILLA_SUMMARY_LIMIT);
+    const pushed = this.originalReviews.pushedCommit(taskId, result.id);
+    const text = deliveryText(["AMO Studio · 人工验收通过", pushed && original ? `已推送 origin/${original.branch}，提交 ${pushed}` : "", `交付摘要\n${result.summary}`, `验证记录\n${result.verification}`, acceptanceSection(result), integrated], GORILLA_SUMMARY_LIMIT);
     const currentResult = () => {
       const current = this.findJob(job.id);
       return !!current && this.accepted(current)?.id === result.id;

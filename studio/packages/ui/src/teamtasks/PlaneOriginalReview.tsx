@@ -136,7 +136,7 @@ export function PlaneOriginalReview({ link, job, onJobChange, onReload, onOpen, 
             onClick={() => { setEvidence(review.evidenceSource === "manual" ? review.evidence ?? noEvidence : noEvidence); setEditor("evidence"); }}>登记这版实测</button>}
           {showReturn && <button type="button" className="btn-ghost small" disabled={busy} onClick={() => setEditor("return")}>退回修改</button>}
           {showIntegrate && <button type="button" className="btn-primary small" disabled={busy || confirmGit && !savedUnity || review.unity?.requiresRecording && review.unity.current?.state !== "ready"}
-            onClick={() => void update({ action: "integrate", resultId, commit })}>{review.state === "integrating" ? "核对并继续接入" : "通过并接入"}</button>}
+            onClick={() => void update({ action: "integrate", resultId, commit })}>{review.state === "integrating" ? "核对推送并继续" : "接入并推送后通过"}</button>}
         </div>
       </div>;
     })()}

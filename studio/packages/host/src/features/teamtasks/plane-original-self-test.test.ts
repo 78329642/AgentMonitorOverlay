@@ -93,11 +93,18 @@ it.each([false, true])("invalidates old automatic evidence while allowing indepe
   const integrate = { action: "integrate" as const, resultId: "result", commit };
   expect(service.view(scope, "result")).toMatchObject({ selfTest: { state: "unverified" } });
   expect(service.view(scope, "result")?.evidence).toBeUndefined();
+  if (integration) {
+    service.recover(scope);
+    expect(() => service.assertPushComplete("root", "result")).toThrow("尚未确认远端推送");
+    expect(accept).not.toHaveBeenCalled();
+  }
   await expect(service.act(scope, integrate)).rejects.toThrow("没有可用于接入的验证记录");
   expect(accept).not.toHaveBeenCalled();
   await service.act(scope, { ...integrate, action: "evidence", evidence: { environment: "原工程", tested: "人工确认倍率为 5", untested: "无", artifacts: "" } });
   expect(service.view(scope, "result")).toMatchObject({ evidenceSource: "manual" });
+  reviewGit(cwd, ["remote", "add", "origin", cwd]);
   await service.act(scope, integrate);
+  expect(service.pushedCommit("root", "result")).toBe(commit);
   expect(accept).toHaveBeenCalledOnce();
   expect(accept.mock.calls[0]).toEqual(["root", "result", true, expect.stringContaining("人工确认倍率为 5")]);
 });

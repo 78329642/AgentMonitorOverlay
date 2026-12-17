@@ -2,7 +2,7 @@ import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, unlinkSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { integrateReview, isUnityFixture, localReviewEdits, prepareReviewCommit, reviewBranch, reviewGit, reviewRef, switchReview, unityIntegrationCommit } from "./plane-original-review-git.js";
+import { integrateReview, isUnityFixture, localReviewEdits, prepareReviewCommit, pushReview, reviewBranch, reviewGit, reviewRef, switchReview, unityIntegrationCommit } from "./plane-original-review-git.js";
 
 const scratch: string[] = [];
 afterEach(() => { for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -29,6 +29,45 @@ function fixture() {
   const candidate = (target: string, pin = "first") => prepareReviewCommit(repo, tree, target, `refs/amo/test/${pin}`, () => {});
   return { repo, worker, git, write, record, baseCommit, candidate };
 }
+
+it.each([false, true])("publishes on top of newer origin only with identical delivery blobs (overlap=%s)", async (overlap) => {
+  const { repo, git, baseCommit, candidate, record } = fixture();
+  const landing = await candidate(baseCommit);
+  const origin = join(repo, ".git", "origin.git");
+  git("init", "-q", "--bare", origin);
+  git("remote", "add", "origin", origin);
+  const teammate = record(overlap ? "release.md" : "other.md", "Teammate\n");
+  git("push", "-q", "origin", "dev");
+  const publish = () => pushReview(repo, "dev", baseCommit, landing, () => {});
+  if (overlap) {
+    await expect(publish()).rejects.toThrow("冲突");
+    expect(reviewRef(origin, "refs/heads/dev")).toBe(teammate);
+    return;
+  }
+  const tip = await publish();
+  expect(reviewRef(origin, "refs/heads/dev")).toBe(tip);
+  expect(git("show", "-s", "--format=%P", tip)).toBe(teammate + " " + landing);
+  expect(git("show", tip + ":other.md")).toBe("Teammate");
+  expect(git("show", tip + ":release.md")).toBe("Worker result");
+  await expect(pushReview(repo, "dev", baseCommit, landing, () => {}, tip)).resolves.toBe(tip);
+  await expect(pushReview(repo, "dev", baseCommit, landing, () => {}, landing)).rejects.toThrow("手动合并");
+  await publish();
+  expect(reviewRef(origin, "refs/heads/dev")).toBe(tip);
+}, 20000);
+
+it("does not publish unrelated local commits or create missing remote branches", async () => {
+  const { repo, git, baseCommit, record, candidate } = fixture();
+  const origin = join(repo, ".git", "origin.git");
+  git("init", "-q", "--bare", origin);
+  git("remote", "add", "origin", origin);
+  git("push", "-q", "origin", "dev");
+  const target = record("unrelated.txt", "Local only");
+  const landing = await candidate(target);
+  await expect(pushReview(repo, "dev", target, landing, () => {})).rejects.toThrow("基线");
+  await expect(pushReview(repo, "missing", target, landing, () => {})).rejects.toThrow("推送");
+  expect(reviewRef(origin, "refs/heads/dev")).toBe(baseCommit);
+  expect(reviewRef(origin, "refs/heads/missing")).toBeNull();
+}, 20000);
 
 it("freezes explicitly staged ignored fixtures, then lands only business files on an idle branch without touching a dirty checkout", async () => {
   const { repo, worker, git, write, record } = fixture();

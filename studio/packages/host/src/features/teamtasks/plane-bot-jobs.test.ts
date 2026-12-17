@@ -56,6 +56,14 @@ function gitAt(cwd: string, ...args: string[]): string {
   return execFileSync("git", ["-C", cwd, ...args], { windowsHide: true, encoding: "utf8" }).trim();
 }
 
+function seedOrigin(git: (...args: string[]) => string) {
+  const remote = join(git("rev-parse", "--show-toplevel"), ".git", "test-origin.git");
+  git("init", "--bare", "-q", remote);
+  git("remote", "add", "origin", remote);
+  git("push", "--quiet", "origin", "main");
+  return remote;
+}
+
 function prepare(writeback?: "lost-receipt", projectSubdir?: string, legacy = true) {
   const root = mkdtempSync(join(tmpdir(), "amo-studio-test-plane-bot-"));
   cleanup.push(() => { removeTempDir(root); });
@@ -604,7 +612,16 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
     beforeSubmit();
     throw new HostError("runtime_error", "模拟摘要回执丢失");
   });
+  const origin = seedOrigin(git);
   git("switch", "-c", "feature-in-progress");
+  gitAt(origin, "config", "receive.denyCurrentBranch", "refuse");
+  gitAt(origin, "symbolic-ref", "HEAD", "refs/heads/main");
+  gitAt(origin, "config", "core.bare", "false");
+  await expect(jobs.originalReview(b.rootTaskId, { action: "integrate", resultId: b.resultId, commit: b.commit })).rejects.toThrow("推送");
+  expect(host.orchestration.results(b.rootTaskId).at(-1)?.state).toBe("submitted");
+  expect(() => host.orchestration.reviewByUser(b.rootTaskId, b.resultId, true, "仅标记通过")).toThrow("尚未确认远端推送");
+  expect(finish).not.toHaveBeenCalled();
+  gitAt(origin, "config", "core.bare", "true");
   await jobs.originalReview(b.rootTaskId, { action: "integrate", resultId: b.resultId, commit: b.commit });
   await vi.waitFor(async () => expect(await jobs.forTask(b.rootTaskId)).toMatchObject({ state: "sent", requesterReview: "waiting" }), later);
   expect(recordingPaths).toEqual([join(launches[1]!, "runtime.mp4")]);
@@ -614,9 +631,11 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
   expect(git("rev-parse", "HEAD")).toBe(base);
   expect(git("branch", "--show-current")).toBe("feature-in-progress");
   const landing = git("rev-parse", "main");
+  expect(gitAt(origin, "rev-parse", "main")).toBe(landing);
   expect(git("diff", "--name-only", landing, b.commit!)).toBe("JellybeanUnity/Assets/MagicWarrior/Tests/Probe.cs");
   expect((await jobs.forTask(b.rootTaskId))?.originalReview).toMatchObject({ state: "integrated", commit: b.commit, integrationCommit: landing });
   expect(finish.mock.calls[0]![0].summary).toContain(landing);
+  expect(finish.mock.calls[0]![0].summary).toContain("已推送 origin/main");
   git("switch", "main");
   vi.spyOn(board, "readPlaneBotFeedback").mockResolvedValue({ status: "confirmed", commentId: "requester-confirmed-unity" });
   host.teamTasks.planeFeedback.refresh();
@@ -2261,6 +2280,7 @@ it("recovers a candidate already fast-forwarded when interrupted before the form
   await jobs.originalReview(rootId, { action: "evidence", resultId: result.id, commit,
     evidence: { environment: "隔离仓库", tested: "核对 feature.txt 的内容", untested: "Unity 未运行", artifacts: "" } });
   const action = { action: "integrate" as const, resultId: result.id, commit };
+  seedOrigin(git);
   vi.spyOn(host.orchestration, "reviewByUser").mockImplementationOnce(() => { throw new Error("simulate interruption after Git"); });
   await expect(jobs.originalReview(rootId, action)).rejects.toThrow("simulate interruption after Git");
   expect(git("rev-parse", "HEAD")).toBe(commit);
@@ -2316,6 +2336,7 @@ async function deliverForWorktreeReclamation(integrate = true, applySparse = fal
   expect(prepared.originalReview?.state).toBe("ready");
   const commit = prepared.originalReview!.commit!;
   if (integrate) {
+    seedOrigin(git);
     await jobs.originalReview(rootId, { action: "evidence", resultId: result.id, commit,
       evidence: { environment: "隔离仓库", tested: "核对 fixture.txt", untested: "", artifacts: "验收证据" } });
     await jobs.originalReview(rootId, { action: "integrate", resultId: result.id, commit });
