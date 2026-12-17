@@ -168,8 +168,8 @@ function AstroRingsSvg({ edition }: { edition: SkinBotAstrolabeStyle }) {
           <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="var(--astro-line-strong)" strokeWidth={t.major ? 1.05 : 0.6} opacity={t.major ? 0.52 : 0.25} />
         ))}
       </g>
-      <text x="300" y="128" textAnchor="middle" fill="var(--primary)" fontSize="10" letterSpacing="1.5" opacity="0.78">内环 · 生效阳轨</text>
-      <text x="300" y="34" textAnchor="middle" fill="var(--text-dim)" fontSize="10" letterSpacing="1.5" opacity="0.68">外环 · 休眠暗轨</text>
+      <text x="300" y="468" textAnchor="middle" fill="var(--primary)" fontSize="10" letterSpacing="1.5" opacity="0.72">内环 · 生效阳轨</text>
+      <text x="300" y="576" textAnchor="middle" fill="var(--text-dim)" fontSize="10" letterSpacing="1.5" opacity="0.62">外环 · 休眠暗轨</text>
     </svg>
   );
 }

@@ -188,7 +188,7 @@
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 372px;
+  grid-template-columns: minmax(0, 1fr) 400px;
   overflow: hidden;
 }
 
@@ -546,25 +546,28 @@
 .astro-vault-tabs {
   flex: none;
   display: flex;
-  gap: 3px;
-  padding: 9px 12px 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 8px 10px 0;
   border-bottom: 1px solid var(--astro-line);
-  overflow-x: auto;
+  overflow-x: hidden;
 }
 .astro-vault-tabs button {
   flex: none;
   height: 30px;
-  padding: 0 9px;
+  padding: 0 6px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text-dim);
-  font: 600 12px/1 var(--font-ui);
+  font: 600 11.5px/1 var(--font-ui);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   transition: color 140ms ease, border-color 140ms ease;
+  white-space: nowrap;
 }
 .astro-vault-tabs button:hover { color: var(--text); }
 .astro-vault-tabs button[aria-pressed="true"] {
