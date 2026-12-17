@@ -4,7 +4,7 @@ import { Feature } from "../../core/feature.js";
 import { isLocalLeadSession } from "../../core/bot-lead-access.js";
 import { HostError, sessionMoving, textPage, textPreview } from "../../core/shared.js";
 import { recordResult } from "../../store/topic-memory.js";
-import { newId } from "../../store/store.js";
+import { newId, type Store } from "../../store/store.js";
 import { TASK_PARTICIPATION_PREFIX } from "../../store/kv-keys.js";
 import { taskDispatchRoute } from "../../store/task-dispatch-route.js";
 import { assertPlaneManagedBase, inPlaneBotWorktree, isPlaneBotWorker, planeBotWorkspaceId, planeManagedMemberVersion, planeManagedScope, usesPlaneSharedCheckout, usesPlaneSharedTree } from "../../store/plane-bot.js";
@@ -321,7 +321,12 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
       if (latest && (previous?.id !== latest.id || latest.state !== previous.state || latest.review !== previous.review)) recordResult(this.store.db, latest);
     });
   }
-  private notices(): Notice[] { return JSON.parse(this.store.getKv(OUTBOX_KEY)?.value ?? "[]") as Notice[]; }
+  private outbox?: { row: ReturnType<Store["getKv"]>; notices: Notice[] };
+  private notices(): readonly Notice[] {
+    const row = this.store.cachedKv(OUTBOX_KEY);
+    if (!this.outbox || this.outbox.row !== row) this.outbox = { row, notices: JSON.parse(row?.value ?? "[]") as Notice[] };
+    return this.outbox.notices;
+  }
   private saveNotices(notices: Notice[]): void { this.store.setKv(OUTBOX_KEY, JSON.stringify(notices)); }
 
   /** Run before inbox recovery: migrate only facts recoverable from durable producer records. */
@@ -865,8 +870,10 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
     if (notice.expiredAt || notice.retiredAt) return false;
     const source = this.store.getTask(notice.sourceTaskId), target = this.store.getTask(notice.targetTaskId);
     if (!source || !target || source.archivedAt || target.archivedAt || source.remote || target.remote || (source.topicId && this.store.getTopic(source.topicId)?.archivedAt)) return false;
-    if (notice.direction !== "user-return" && !managementRoot(this.store.listTasks(), source.id)) return false;
-    if (notice.rootTaskId && managementRoot(this.store.listTasks(), source.id)?.id !== notice.rootTaskId) return false;
+    if (notice.direction !== "user-return" || notice.rootTaskId) {
+      const root = managementRoot(this.store.listTasks(), source.id);
+      if (!root || notice.rootTaskId && root.id !== notice.rootTaskId) return false;
+    }
     if (notice.direction === "user-return" ? source.id !== target.id || !this.humanReviewable(source) : notice.direction === "up" ? source.managerTaskId !== target.id : target.managerTaskId !== source.id) return false;
     if (notice.decisionId) { const d = this.store.getDecision(notice.decisionId); if (d?.state !== "open" || d.taskId !== source.id || d.routedToTaskId !== target.id) return false; }
     if (notice.resultId) {

@@ -116,6 +116,7 @@ export class Store extends DocumentStore {
       return out;
     } catch (err) {
       this.db.exec("ROLLBACK");
+      this.cachedValues.clear();
       throw err;
     }
   }
@@ -784,6 +785,18 @@ export class Store extends DocumentStore {
 
   // Key/value settings
 
+  // Only opt in large, frequently read records. Local writes invalidate synchronously,
+  // including reads inside a failed transaction. data_version covers other connections.
+  private readonly cachedValues = new Map<string, { version: number; row: ReturnType<Store["getKv"]> }>();
+  cachedKv(key: string) {
+    const version = (this.db.prepare("PRAGMA data_version").get() as { data_version: number }).data_version;
+    const cached = this.cachedValues.get(key);
+    if (cached?.version === version) return cached.row;
+    const row = this.getKv(key);
+    this.cachedValues.set(key, { version, row });
+    return row;
+  }
+
   getKv(key: string): { value: string; updatedAt: string } | undefined {
     const r = this.db.prepare("SELECT value, updated_at FROM kv WHERE key = ?").get(key) as Row | undefined;
     return r && { value: str(r.value), updatedAt: str(r.updated_at) };
@@ -799,10 +812,12 @@ export class Store extends DocumentStore {
     this.db
       .prepare("INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
       .run(key, value, updatedAt);
+    this.cachedValues.delete(key);
     return { value, updatedAt };
   }
 
   deleteKv(key: string): void {
     this.db.prepare("DELETE FROM kv WHERE key = ?").run(key);
+    this.cachedValues.delete(key);
   }
 }
