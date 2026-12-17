@@ -1,8 +1,8 @@
 // A pointer-only overlay. It has no Studio bridge, Host token or access to the page underneath.
 import electron = require("electron");
 // The application tsconfig is Node-only. Describe just the isolated overlay DOM.
-type OverlayNode = {src:string; hidden:boolean; style:{left:string; top:string}; textContent:string; classList:{add(name:string):void; toggle(name:string,force:boolean):void}};
-type Pointer = {clientX:number;clientY:number;button:number;key:string;preventDefault():void};
+type OverlayNode = {src:string; hidden:boolean; style:{left:string; top:string}; textContent:string; classList:{add(name:string):void; toggle(name:string,force:boolean):void}; addEventListener?(name:string,cb:(e:Pointer)=>void):void};
+type Pointer = {clientX:number;clientY:number;button:number;key:string;preventDefault():void;stopPropagation?():void};
 declare const window:{addEventListener(name:string,cb:(e:Pointer)=>void):void};
 declare const document:{body:OverlayNode;querySelector(selector:string):OverlayNode|null};
 declare const innerWidth:number, innerHeight:number;
@@ -26,6 +26,10 @@ electron.ipcRenderer.on("outside:paint", (_event, icon:string, picking:boolean, 
     badge.style.top = Math.max(0,Math.min(innerHeight-65,e.clientY+12))+"px";
   };
   if (initial.clientX>=0 && initial.clientX<innerWidth && initial.clientY>=0 && initial.clientY<innerHeight) position(initial);
+  const cancelBtn = document.querySelector("#cancelPick");
+  cancelBtn?.addEventListener?.("mouseup", e => { e.stopPropagation?.(); electron.ipcRenderer.send("outside:choose", false); });
+  const bar = document.querySelector(".cancel-bar");
+  bar?.addEventListener?.("mouseup", e => { e.stopPropagation?.(); });
   window.addEventListener("mousemove",position);
   window.addEventListener("mouseleave",()=>{badge.hidden=true;});
   window.addEventListener("contextmenu",e=>e.preventDefault());

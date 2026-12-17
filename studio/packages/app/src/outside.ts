@@ -1,4 +1,4 @@
-import { BrowserWindow, desktopCapturer, ipcMain, screen, type Point } from "electron";
+import { BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen, type Point } from "electron";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { open } from "node:fs/promises";
@@ -17,7 +17,12 @@ body:not(.picking).above div{top:auto;bottom:13px;flex-direction:column-reverse}
 body:not(.picking) :is(img,i){background:#f5f7ff;outline:2px solid #7186fa;box-shadow:0 0 0 6px #7186fa55}
 body:not(.picking) :is(strong,span){max-width:258px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;border-radius:16px;padding:0 10px;line-height:22px}
 strong{margin-top:5px;background:#202845f5;border:1px solid #879bff}.above strong{margin:0 0 5px}
-body:not(.picking) span{font-size:12px;background:#485bca}</style>
+body:not(.picking) span{font-size:12px;background:#485bca}
+.cancel-bar{display:none;position:fixed;top:18px;left:50%;transform:translateX(-50%);gap:12px;align-items:center;padding:8px 14px;border-radius:999px;background:#111624f5;border:1px solid #879bff88;color:#e8eeff;font:500 13px "Microsoft YaHei";cursor:default;z-index:10;box-shadow:0 12px 32px #0009}
+body.picking .cancel-bar{display:flex}
+.cancel-bar button{border:1px solid #f26d8577;background:#f26d8528;color:#ffb8c6;border-radius:999px;padding:4px 12px;font:600 12px "Microsoft YaHei";cursor:pointer}
+.cancel-bar button:hover{background:#f26d8548;color:#fff}</style>
+<section class="cancel-bar"><span>点击桌面任意窗口取景 · 右键或按 Esc 取消</span><button type="button" id="cancelPick">取消取景</button></section>
 <div><img alt="" hidden><i hidden>🤖</i><strong></strong><span>94 · 松手取景预览 · 不自动发送</span></div>`;
 
 async function capturePreview(point: Point) {
@@ -48,7 +53,7 @@ export function installOutside(main: BrowserWindow, preload:string, testing:bool
   const ghost = outsideGhost(bounds => overlay(bounds), testing);
   let timer: NodeJS.Timeout | undefined, idle:NodeJS.Timeout | undefined;
   let selecting: ((at?: Point) => void) | undefined;
-  let working = false, hidden = false, capture = false;
+  let working = false, hidden = false, capture = false, escRegistered = false;
   const owner = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => !main.isDestroyed() && event.sender===main.webContents && event.senderFrame===event.sender.mainFrame;
   const desk = (event: Electron.IpcMainInvokeEvent) => {
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -69,6 +74,10 @@ export function installOutside(main: BrowserWindow, preload:string, testing:bool
   function clearPickers() {
     selecting = undefined;
     clearTimeout(idle);
+    if (escRegistered) {
+      try { globalShortcut.unregister("Escape"); } catch { /* ignore */ }
+      escRegistered = false;
+    }
     for (const win of pickers) if (!win.isDestroyed()) win.destroy();
     pickers.clear();
   }
@@ -81,16 +90,21 @@ export function installOutside(main: BrowserWindow, preload:string, testing:bool
     if (!picking) win.setIgnoreMouseEvents(true);
     win.webContents.setWindowOpenHandler(()=>({action:"deny"}));
     win.webContents.on("will-navigate",e=>e.preventDefault());
-    if (picking) win.webContents.once("did-finish-load",()=>{
-      if (win.isDestroyed()) return;
-      win.webContents.setZoomFactor(1);
-      const p=point();
-      win.webContents.send("outside:paint",icon,picking,{clientX:p.x-bounds.x,clientY:p.y-bounds.y});
-      if (!testing) {
-        if (screen.getDisplayNearestPoint(p).id===screen.getDisplayMatching(bounds).id) win.show();
-        else win.showInactive();
-      }
-    });
+    if (picking) {
+      const loadGuard = setTimeout(() => { if (!win.isDestroyed() && selecting) cancel(); }, 1800);
+      win.once("closed", () => clearTimeout(loadGuard));
+      win.webContents.once("did-finish-load",()=>{
+        clearTimeout(loadGuard);
+        if (win.isDestroyed()) return;
+        win.webContents.setZoomFactor(1);
+        const p=point();
+        win.webContents.send("outside:paint",icon,picking,{clientX:p.x-bounds.x,clientY:p.y-bounds.y});
+        if (!testing) {
+          if (screen.getDisplayNearestPoint(p).id===screen.getDisplayMatching(bounds).id) win.show();
+          else win.showInactive();
+        }
+      });
+    }
     void win.loadURL("data:text/html;charset=utf-8,"+encodeURIComponent(html)).catch(()=>{ if (!win.isDestroyed()) cancel(); });
     return win;
   }
@@ -103,7 +117,9 @@ export function installOutside(main: BrowserWindow, preload:string, testing:bool
       // The test renderer must never read the user's real screen or inspect other apps.
       const fixture = (globalThis as {__amoOutside?:OutsideDrop}).__amoOutside;
       const clip = testing ? { ...(fixture ?? {kind:"window" as const,title:"窗外取景"}), preview:capture ? fixture?.preview : undefined, token:randomUUID() } :
-        await Promise.race([scene(at,preview),new Promise<never>((_,fail)=>setTimeout(()=>fail(new Error("取景超时，请重试。")),6500).unref())]);
+        await Promise.race([scene(at,preview),new Promise<OutsideDrop>(resolve=>setTimeout(async()=>{
+          resolve({ kind:"window", title:"窗外取景", token:randomUUID(), preview: await preview?.catch(()=>undefined) });
+        },2800).unref())]);
       restore();
       if (main.isDestroyed()) return;
       const win = await openAssistant(id);
@@ -152,7 +168,10 @@ export function installOutside(main: BrowserWindow, preload:string, testing:bool
     try {
       for(const display of screen.getAllDisplays()) pickers.add(overlay(display.bounds,icon));
       if (!testing && main.isVisible()) { hidden=true;main.hide(); }
-      idle=setTimeout(cancel,30000);
+      if (!testing) {
+        try { escRegistered = globalShortcut.register("Escape", cancel); } catch { escRegistered = false; }
+      }
+      idle=setTimeout(cancel,15000);
       const chosen = await new Promise<Point | undefined>(resolve => { selecting = resolve; });
       if (chosen) return deliver(id,chosen);
     } catch (e) { cancel();throw e; }
