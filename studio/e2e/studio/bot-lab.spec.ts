@@ -21,7 +21,7 @@ async function prepare(studio: Studio) {
   const open = async () => {
     await source.click({button:"right"});
     await page.getByText("机器人工位…",{exact:true}).click();
-    await expect(btn("玩法开关")).toBeVisible();
+    await expect(btn("概览")).toBeVisible();
   };
   const close = async () => { await page.keyboard.press("Escape"); await expect(panel).toBeHidden(); };
   const requests = () => studio.api<BotRequest[]>("GET","/api/bot-requests");
@@ -63,12 +63,13 @@ test("62–64, 69–70, 74, 76, 85 classify and preview a meal, confirm text mem
     await expect(panel.getByLabel("新增记忆")).toHaveValue("界面验收需要检查明暗主题与键盘焦点。");
     await btn("预览记忆").click(); await shot("vault"); await btn("确认追加记忆").click();
     await expect(panel).toContainText("已追加到长期记忆"); await close();
-    await open(); await btn("玩法开关").click();
+    await open(); await btn("设置").click(); await btn("玩法开关").click();
     await panel.getByText("拖文字喂给机器人",{exact:false}).click(); await shot("switches"); await close();
     await feed("dragover"); await expect(page.locator(".robot-desktop-hint")).toHaveCount(0);
-    await open(); await btn("玩法开关").click(); await btn("关闭全部新增玩法").click();
-    await expect(btn("工作状态")).toHaveCount(0); await close();
-    await open(); await expect(btn("协作交接")).toHaveCount(0); await btn("全部开启").click();
+    await open(); await btn("设置").click(); await btn("玩法开关").click(); await btn("关闭全部新增玩法").click();
+    await btn("工作").click(); await expect(btn("工作状态")).toHaveCount(0); await close();
+    await open(); await btn("协作").click(); await expect(btn("协作交接")).toHaveCount(0);
+    await btn("设置").click(); await btn("玩法开关").click(); await btn("全部开启").click(); await btn("协作").click();
     await expect(btn("协作交接")).toBeVisible();
     expect(await requests()).toHaveLength(0);
   } finally { await s.close(); }
@@ -79,18 +80,18 @@ test("65/93 bound route and spotlight, work history, wishes, health and map",asy
   try {
     const { page, open, btn, panel, source, shot, requests } = await prepare(s);
     await source.click({button:"right"}); await shot("menu"); await page.keyboard.press("Escape");
-    await open(); await btn("带我看").click(); await shot("guide");
+    await open(); await btn("协作").click(); await btn("带我看").click(); await shot("guide");
     await btn(/定位/).first().click(); const tour = page.getByTestId("lab-tour");
     await expect(tour).toBeVisible(); await page.keyboard.press("Escape");
     expect(await requests()).toHaveLength(0);
-    await open(); await btn("带我看").click(); await btn(/发送标题/).click();
+    await open(); await btn("协作").click(); await btn("带我看").click(); await btn(/发送标题/).click();
     await btn("按 AI 路线带看").click({timeout:30000});
     await expect(tour).toContainText("1 / 2"); await expect(tour).toContainText("核对深色");
     await shot("spot"); await tour.getByText("下一步").click(); await expect(tour).toContainText("检查按钮");
     await shot("next"); await tour.getByText("结束").click(); await expect(tour).toHaveCount(0);
-    await open(); await expect(panel.getByLabel("工位会话")).toBeVisible();
+    await open(); await btn("工作").click(); await expect(panel.getByLabel("工位会话")).toBeVisible();
     await shot("status"); await panel.getByText(/复制变更清单/).scrollIntoViewIfNeeded(); await shot("trace");
-    await btn("记忆与工具").click(); await panel.getByLabel("新愿望").fill("希望能自动对比两种主题");
+    await btn("资料与记忆").click(); await btn("记忆与工具").click(); await panel.getByLabel("新愿望").fill("希望能自动对比两种主题");
     await btn("保存愿望").click(); await expect(panel).toContainText("希望能自动对比"); await shot("wish");
     await btn(/88.*体检/).click(); await btn("开始体检").click(); await expect(panel).toContainText("Host 已响应"); await shot("health");
     await btn(/90.*探索地图/).click(); await expect(panel.getByLabel("探索会话")).toBeVisible(); await shot("map");
@@ -102,7 +103,7 @@ test("67, 71–73, 87 relay sends once per independent chat and only returns an 
   const s = await launchStudio({mockScript:()=>({kind:"text",text:"建议加测键盘焦点。"})});
   try {
     const { open, btn, panel, shot, requests } = await prepare(s);
-    await open(); await btn("协作交接").click();
+    await open(); await btn("协作").click(); await btn("协作交接").click();
     await panel.getByLabel("协作内容").fill("请做一次可用性检查，重点核对登录按钮。"); await shot("recommend");
     await btn(/71.*交接/).click(); await panel.getByLabel("青柠",{exact:true}).check(); await shot("handoff");
     await btn(/72.*平行/).click(); await panel.getByLabel("青柠",{exact:true}).check(); await panel.getByLabel("小紫",{exact:true}).check();

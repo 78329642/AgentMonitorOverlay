@@ -10,15 +10,20 @@ export interface ReviewTabMeta {
   diagnosticsRunning?: boolean;
 }
 
-export function PlaneBotReviewDialog({ label, title, subtitle, status, hasDelivery, splitDelivery, awaitingReview, tabMeta, footer, onClose, children }: {
+export type ReviewStatusTone = "neutral" | "pending" | "running" | "success" | "error";
+
+export function PlaneBotReviewDialog({ label, title, badge, subtitle, status, statusTone, hasDelivery, splitDelivery, awaitingReview, tabMeta, footerLeft, footer, onClose, children }: {
   label: string;
   title: string;
+  badge?: string;
   subtitle?: string;
   status?: string;
+  statusTone?: ReviewStatusTone;
   hasDelivery?: boolean;
   splitDelivery?: boolean;
   awaitingReview: boolean;
   tabMeta?: ReviewTabMeta;
+  footerLeft?: ReactNode;
   footer?: ReactNode;
   onClose(): void;
   children(reviewTarget: HTMLDivElement | null, openTab: (tab: ReviewTab) => void): ReactNode;
@@ -26,6 +31,7 @@ export function PlaneBotReviewDialog({ label, title, subtitle, status, hasDelive
   const [reviewTarget, setReviewTarget] = useState<HTMLDivElement | null>(null);
   const [view, setView] = useState<ReviewTab>("runtime");
   const body = useRef<HTMLDivElement>(null);
+  const resolvedTone: ReviewStatusTone = statusTone ?? (awaitingReview ? "pending" : "neutral");
   const select = (next: ReviewTab) => {
     if (next === view) return;
     if (body.current) {
@@ -40,7 +46,8 @@ export function PlaneBotReviewDialog({ label, title, subtitle, status, hasDelive
         <div className="plane-bot-review-title-block">
           <div className="plane-bot-review-title-row">
             <h2 className="modal-title">{title}</h2>
-            {(awaitingReview || status) && <span className="plane-bot-review-status" role="status" data-pending={awaitingReview}>{awaitingReview ? "待用户审核" : status}</span>}
+            {badge && <span className="plane-bot-review-badge">{badge}</span>}
+            {(awaitingReview || status) && <span className="plane-bot-review-status" role="status" data-pending={awaitingReview} data-tone={resolvedTone}>{awaitingReview ? "待用户审核" : status}</span>}
           </div>
           {subtitle && <p className="plane-bot-review-subtitle dim">{subtitle}</p>}
         </div>
@@ -69,9 +76,17 @@ export function PlaneBotReviewDialog({ label, title, subtitle, status, hasDelive
       <div className="plane-bot-review-body" ref={body}>{children(reviewTarget, select)}</div>
       <div className="plane-bot-review-actions">
         <div className="plane-bot-review-decision" ref={setReviewTarget} />
-        {(!splitDelivery || footer) && <footer className="plane-bot-review-footer">
-          {footer}
-          {!splitDelivery && <button type="button" className="btn-ghost small" onClick={onClose}>关闭</button>}
+        {(!splitDelivery || footer || footerLeft) && <footer className="plane-bot-review-footer" data-split-footer={footerLeft ? "true" : undefined}>
+          {footerLeft ? <>
+            <div className="plane-bot-review-footer-left">{footerLeft}</div>
+            <div className="plane-bot-review-footer-right">
+              {!splitDelivery && <button type="button" className="btn-ghost small plane-bot-btn-subtle" onClick={onClose}>关闭</button>}
+              {footer}
+            </div>
+          </> : <>
+            {footer}
+            {!splitDelivery && <button type="button" className="btn-ghost small" onClick={onClose}>关闭</button>}
+          </>}
         </footer>}
       </div>
     </div>

@@ -732,7 +732,7 @@
 }
 .astro-vmini:disabled { opacity: 0.45; cursor: default; }
 
-/* Right Panel Cards (Mind / Duty / Gear) */
+/* Mounted skills */
 .astro-panel-pad {
   flex: 1 1 auto;
   min-height: 0;
@@ -743,39 +743,6 @@
   gap: 12px;
   scrollbar-width: thin;
   scrollbar-color: var(--astro-line-strong) transparent;
-}
-.astro-pcard {
-  flex: none;
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--astro-card);
-  border: 1px solid var(--astro-line);
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-.astro-pcard-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12.5px;
-  font-weight: 650;
-}
-.astro-pcard label {
-  font-size: 11.5px;
-  color: var(--text-dim);
-  font-weight: 600;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.astro-pcard textarea.field {
-  min-height: 82px;
-  height: auto;
-  padding: 8px 10px;
-  line-height: 1.55;
-  resize: vertical;
 }
 .astro-alert {
   flex: none;

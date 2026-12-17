@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Session, SessionItem, StudioBot } from "@amo-studio/protocol";
 import { TINY_PNG_BASE64 } from "@amo-studio/testkit";
-import { launchStudio, screenshot, windowState } from "../support/studio.js";
+import { launchStudio, screenshot, settlePaint, windowState } from "../support/studio.js";
 
 test("30 桌面助手可贴边、收起、复用，31 拖文件或粘贴截图后确认发送", async () => {
   const studio = await launchStudio();
@@ -33,11 +33,11 @@ test("30 桌面助手可贴边、收起、复用，31 拖文件或粘贴截图�
     await page.mouse.move(rect.x + rect.width + 65, rect.y + rect.height / 2, { steps: 5 });
     await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2, { steps: 5 });
     await page.mouse.up();
-    const pocket = page.getByTestId("bot-action");
-    await pocket.locator("summary").filter({ hasText: "拖入文件或粘贴截图" }).click();
-    await expect(pocket.getByLabel("向桌面助手提问")).toBeVisible();
+    const station = page.getByTestId("bot-action");
+    await station.locator("summary").filter({ hasText: "拖入文件或粘贴截图" }).click();
+    await expect(station.getByLabel("向桌面助手提问")).toBeVisible();
     const opening = app.waitForEvent("window");
-    await pocket.getByRole("button", { name: /打开桌面助手/ }).click();
+    await station.getByRole("button", { name: /打开桌面助手/ }).click();
     const win = await opening;
     const draft = win.getByTestId("bot-desktop-draft");
     await expect(draft).toContainText(bot.name);
@@ -82,8 +82,14 @@ test("30 桌面助手可贴边、收起、复用，31 拖文件或粘贴截图�
     await source.hover();
     await page.mouse.down();
     await page.mouse.move(rect.x + rect.width + 65, rect.y + rect.height / 2, { steps: 5 });
-    await page.locator('[data-flight-pad="30"]').hover();
-    await expect(page.locator(".bot-drag-preview small")).toHaveText("松手打开桌面助手");
+    await page.mouse.down({ button: "right" });
+    const desktop = page.locator(".bot-wheel-label").filter({ hasText: "桌面助手" });
+    await expect(desktop).toBeVisible();
+    await settlePaint(page);
+    const option = (await desktop.boundingBox())!;
+    await page.mouse.move(option.x + option.width / 2, option.y + option.height / 2);
+    await expect(desktop).toHaveClass(/is-on/);
+    await page.mouse.up({ button: "right" });
     await page.mouse.up();
     await expect(field).toBeVisible();
     expect(app.windows().filter(w => w.url().includes("#bot-desktop?"))).toHaveLength(1);

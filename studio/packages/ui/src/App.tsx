@@ -540,8 +540,8 @@ export function App() {
           {computers.inbox && <DeviceInbox/>}
           <Activity mode={computers.inbox ? "hidden" : "visible"}>
           {botsEnabled && !remote && !computers.inbox && <>
-            <BotActions link={link} live={live} bots={availableBots} tasks={state.tasks} sessions={state.sessions} workspaces={state.workspaces} profiles={state.profiles}
-              onTask={taskId => setView({ kind: "task", taskId, nav: Date.now() })} onChat={(bot, session) => setView(botConversationView(bot, session))} onGroup={groupId => setView({ kind: "bots", groupId })} />
+            <BotActions context={ctx} onCanvas={(topicId, taskId, attention) => setView(leadCanvasView(topicId, taskId, attention, shown))} link={link} live={live} bots={availableBots} tasks={state.tasks} sessions={state.sessions} workspaces={state.workspaces} profiles={state.profiles}
+              onTask={(taskId, sessionId) => setView({ kind: "task", taskId, sessionId, nav: Date.now() })} onChat={(bot, session) => setView(botConversationView(bot, session))} onGroup={groupId => setView({ kind: "bots", groupId })} />
             <WatchLayer link={link} bots={availableBots} tasks={state.tasks} sessions={state.sessions} topicId={canvasTopic?.id}
               taskId={shown.kind === "task" ? shown.taskId : undefined} sessionId={shown.kind === "task" ? shown.sessionId : undefined}
               onTask={(taskId, sessionId) => setView({ kind: "task", taskId, sessionId, nav: Date.now() })} />
@@ -549,8 +549,7 @@ export function App() {
           <main className="main">
             <PaneBoundary resetKey={team ? "team" : JSON.stringify(shown)}>
               {workspaceBot ? <BotWorkspace key={workspaceBot.id} bot={workspaceBot} context={ctx}
-                selectedSession={shown.kind === "task" ? shown.sessionId : undefined}
-                onCanvas={(topicId, taskId, attention) => setView(leadCanvasView(topicId, taskId, attention, shown))}>{content}</BotWorkspace> : content}
+                selectedSession={shown.kind === "task" ? shown.sessionId : undefined}>{content}</BotWorkspace> : content}
             </PaneBoundary>
           </main>
           </Activity>

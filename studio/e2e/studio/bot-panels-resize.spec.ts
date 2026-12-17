@@ -13,7 +13,7 @@ async function dragBy(page: Page, locator: ReturnType<Page["locator"]>, dx: numb
   await page.mouse.up();
 }
 
-test("pocket, lab and growth dialogs support free resizing, persistence and reset in both themes", async () => {
+test("bot station moves and shares its size across tabs and entry points in both themes", async () => {
   const studio = await launchStudio({ taskSidebar: false });
   try {
     const { page, app } = studio;
@@ -46,35 +46,39 @@ test("pocket, lab and growth dialogs support free resizing, persistence and rese
     const panel = page.getByTestId("bot-action");
     const grip = page.getByTestId("bot-action-resize-grip");
 
-    // 1. 打开随身口袋（通过事件触发 03 口袋）
+    // 原有 03 手势直达工位。
     await page.evaluate((id) => {
       window.dispatchEvent(new CustomEvent("amo:bot-action", { detail: { serial: 1, number: "03", ids: [id], items: [] } }));
     }, mint.id);
     await expect(panel).toBeVisible();
-    await expect(panel.getByRole("heading", { name: "随身口袋" })).toBeVisible();
-    const beforePocket = await panel.boundingBox();
-    expect(beforePocket).not.toBeNull();
-    await screenshot(app, "studio", "bot-pocket-dark", page);
+    await expect(panel.getByRole("heading", { name: /机器人工位/ })).toBeVisible();
+    const beforeOverview = await panel.boundingBox();
+    expect(beforeOverview).not.toBeNull();
+    await screenshot(app, "studio", "station-overview-dark", page);
 
-    // 拖动右下角抓手调大随身口袋
+    await dragBy(page, panel.locator(".bot-action-head h2"), 36, 20);
+    expect((await panel.boundingBox())!.x).toBeGreaterThan(beforeOverview!.x + 25);
+    await panel.getByRole("button", { name: "恢复默认大小" }).click();
+    expect(Math.abs((await panel.boundingBox())!.x - beforeOverview!.x)).toBeLessThan(3);
+    // 拖动右下角抓手调大工位
     await dragBy(page, grip, 90, 60);
-    const afterPocket = await panel.boundingBox();
-    expect(afterPocket!.width).toBeGreaterThan(beforePocket!.width + 80);
-    expect(afterPocket!.height).toBeGreaterThan(beforePocket!.height + 50);
-    await screenshot(app, "studio", "bot-pocket-resized-dark", page);
+    const afterOverview = await panel.boundingBox();
+    expect(afterOverview!.width).toBeGreaterThan(beforeOverview!.width + 80);
+    expect(afterOverview!.height).toBeGreaterThan(beforeOverview!.height + 50);
+    await screenshot(app, "studio", "station-overview-resized-dark", page);
 
     // 切到浅色主题再拍一张
     await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
-    await screenshot(app, "studio", "bot-pocket-resized-light", page);
+    await screenshot(app, "studio", "station-overview-resized-light", page);
 
     // 点击恢复默认大小
     await panel.getByRole("button", { name: "恢复默认大小" }).click();
-    const resetPocket = await panel.boundingBox();
-    expect(Math.abs(resetPocket!.width - beforePocket!.width)).toBeLessThan(8);
+    const resetOverview = await panel.boundingBox();
+    expect(Math.abs(resetOverview!.width - beforeOverview!.width)).toBeLessThan(8);
 
-    // 2. 切到成长工坊，验证独立尺寸并自由缩小/调大
-    await panel.getByRole("button", { name: "成长工坊", exact: true }).click();
-    await expect(panel.getByRole("heading", { name: "成长工坊" })).toBeVisible();
+    // 2. 切到成长工坊，验证共享尺寸并自由缩小/调大
+    await panel.getByRole("button", { name: "成长", exact: true }).click();
+    await expect(panel.getByTestId("bot-growth")).toBeVisible();
     const beforeGrowth = await panel.boundingBox();
     await dragBy(page, grip, -90, -55);
     const afterGrowth = await panel.boundingBox();
@@ -83,9 +87,9 @@ test("pocket, lab and growth dialogs support free resizing, persistence and rese
     await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
     await screenshot(app, "studio", "bot-growth-resized-dark", page);
 
-    // 3. 返回口袋再进入机器人工位，拖动调宽，验证持久化和宽屏排版
-    await panel.getByRole("button", { name: "返回", exact: true }).click();
-    await panel.getByRole("button", { name: "机器人工位", exact: true }).click();
+    // 切换页签保留尺寸。
+    await panel.getByRole("button", { name: "工作", exact: true }).click();
+    expect(Math.abs((await panel.boundingBox())!.width - afterGrowth!.width)).toBeLessThan(3);
     await expect(panel.getByRole("heading", { name: /机器人工位/ })).toBeVisible();
     const beforeLab = await panel.boundingBox();
     await dragBy(page, grip, 80, 50);

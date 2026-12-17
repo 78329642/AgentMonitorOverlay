@@ -179,8 +179,8 @@
 .bot-workspace-line:hover:not(:disabled), .bot-workspace-chat-row:hover:not(:disabled) { background: var(--chip); }
 .bot-workspace-line:disabled, .bot-workspace-chat-row:disabled { color: var(--text-dim); cursor: default; }
 
-/* Connectors, Chats & Tickets tabs */
-.bot-workspace-connectors, .bot-workspace-chats, .bot-workspace-tickets { padding: 6px 10px 18px; }
+/* Chats */
+.bot-workspace-chats { padding: 6px 10px 18px; }
 .bot-workspace-chat-tools { display: flex; align-items: stretch; gap: 6px; }
 .bot-workspace-chat-tools > label { flex: 1; }
 .bot-workspace-chat-tools > button { display: inline-flex; flex: none; align-items: center; gap: 3px; padding-inline: 8px; white-space: nowrap; }
@@ -191,22 +191,6 @@
 .bot-workspace-chat-row strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
 .bot-workspace-chat-row time { flex: none; color: var(--text-dim); font-size: 11px; font-variant-numeric: tabular-nums; }
 
-.bot-workspace-tickets .plane-bot-jobs { padding: 0; border: 0; background: transparent; }
-.bot-workspace-tickets .plane-bot-job-list > header {
-  padding: 9px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel-raised);
-  margin-bottom: 8px;
-}
-.bot-workspace-tickets .plane-bot-job {
-  border-radius: var(--r-m);
-  border: 1px solid var(--border);
-  background: var(--panel-raised);
-}
-.bot-workspace-tickets .plane-bot-job:hover { background: var(--chip); }
-
-.bot-share-download { text-decoration: none; display: inline-flex; align-items: center; }
 .bot-workspace-home-status { display: flex; flex-direction: column; align-items: center; padding-inline: 12px; text-align: center; }
 .bot-workspace-conversation > .taskpage .thread-col { min-width: 0; }
 .bot-workspace-chat-welcome .bot-chat-empty { padding-top: clamp(32px, 10vh, 95px); }
@@ -214,9 +198,6 @@
 @container (max-width: 500px) {
   .bot-workspace-panel { position: absolute; z-index: 12; inset: 0 0 0 auto; width: min(350px, 92cqw); box-shadow: -8px 0 26px rgb(0 0 0 / .18); }
 }
-
-.bot-workspace:has(.bot-workspace-tickets .plane-bot-job-page) > .bot-workspace-conversation { display: none; }
-.bot-workspace-panel:has(.plane-bot-job-page) { position: relative; flex: 1; width: auto; border-left: 0; box-shadow: none; }
 
 .bot-suggestion { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-bottom: 6px; padding: 8px 9px; border: 1px solid var(--border); border-radius: var(--r-m); background: var(--panel); font-size: 12px; }
 .bot-suggestion header { display: flex; align-items: center; gap: 6px; min-width: 0; }

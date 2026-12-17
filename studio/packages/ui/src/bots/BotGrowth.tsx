@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { BOT_SKILL_LIMIT, supportsReadOnlyBotRuntime, type BotSkillCatalog, type BotSkillRef, type ModelProfile, type StudioBot, type Task, type Workspace } from "@amo-studio/protocol";
+import { BOT_SKILL_LIMIT, supportsReadOnlyBotRuntime, type BotSkillCatalog, type BotSkillRef, type ModelProfile, type StudioBot, type Task } from "@amo-studio/protocol";
 import { IconBranch, IconPeople, IconRead, IconSparkle } from "../chat/icons.js";
 import { call, type HostLink } from "../host/client.js";
 import { useActiveSkin } from "../lib/skin.js";
 import { readStoredJson, writeStoredJson } from "../lib/stored.js";
+import { useDeliverySummary } from "./stationData.js";
 import { BotAstrolabe } from "./BotAstrolabe.js";
 import { BotAvatar, randomBotMascot } from "./BotAvatar.js";
 import { learnedChanges, lineage, newColleague, partnerships, type Lineage } from "./growthModel.js";
@@ -11,7 +12,7 @@ import "./botGrowth.css";
 
 type GrowthProps = {
   link: HostLink; bot: StudioBot; bots: readonly StudioBot[]; partner?: StudioBot; profiles: readonly ModelProfile[];
-  tasks: readonly Task[]; workspaces?: readonly Workspace[]; onClose(): void; onBusy?(busy: boolean): void;
+  tasks: readonly Task[]; onClose(): void; onBusy?(busy: boolean): void;
 };
 const pages = [
   { id: 23, label: "装备", Icon: IconRead }, { id: 24, label: "孵化", Icon: IconSparkle },
@@ -28,7 +29,7 @@ function remember(relation: Lineage) {
 }
 
 export function BotGrowth(props: GrowthProps) {
-  const { bot, bots, partner, link, profiles, workspaces = [] } = props;
+  const { bot, bots, partner, link, profiles } = props;
   const skin = useActiveSkin();
   const edition = skin.botStatus.astrolabeStyle ?? "eclipse";
   const [page, setPage] = useState<number>(23);
@@ -39,18 +40,10 @@ export function BotGrowth(props: GrowthProps) {
   // A saved skill must be available for fusion even before the live roster refresh arrives.
   const [lastSave, setLastSave] = useState<{ before: StudioBot; saved: StudioBot }>();
   const currentBot = lastSave?.before === bot ? lastSave.saved : bot;
-  const [stats, setStats] = useState<{ accepted: number; returned: number }>();
+  const { stats, badge } = useDeliverySummary(link, bot.id);
   const [savePill, setSavePill] = useState<{ state: "idle" | "saving" | "saved" | "error"; text: string }>({ state: "idle", text: "改动自动保存" });
   const pillTimer = useRef<number>(0);
 
-  useEffect(() => {
-    let active = true;
-    void call(link, "GET /api/bots/delivery-stats").then(rows => {
-      const mine = rows.find(row => row.botId === bot.id)?.rows ?? [];
-      if (active) setStats(mine.reduce((sum, row) => ({ accepted: sum.accepted + row.accepted, returned: sum.returned + row.returned }), { accepted: 0, returned: 0 }));
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, [bot.id, link]);
 
   useEffect(() => () => window.clearTimeout(pillTimer.current), []);
 
@@ -62,7 +55,6 @@ export function BotGrowth(props: GrowthProps) {
     }
   }
 
-  const badge = !stats ? "成长中" : stats.accepted >= 100 ? "百次验收" : stats.accepted >= 10 ? "交付熟手" : stats.accepted ? "初次过关" : "新面孔";
   const profileLabel = profiles.find(p => p.id === currentBot.profileId)?.label ?? "默认渠道";
   const pair = page === 24 || page === 25;
 
@@ -72,7 +64,7 @@ export function BotGrowth(props: GrowthProps) {
         <span className="astro-hero-orb"><BotAvatar name={currentBot.name} avatar={currentBot.avatar} size={28} /></span>
         <div className="astro-hero-title">
           <strong>{currentBot.name} <span className="astro-pill gold">{badge}</span></strong>
-          <small>{profileLabel} · 验收 {stats?.accepted ?? 0} 次</small>
+          <small>{profileLabel} · 验收 {stats?.accepted ?? "—"} 次</small>
         </div>
       </div>
 
@@ -98,8 +90,6 @@ export function BotGrowth(props: GrowthProps) {
         key={bot.id}
         link={link}
         bot={currentBot}
-        profiles={profiles}
-        workspaces={workspaces}
         onBusy={value => { setBusy(value); props.onBusy?.(value); }}
         onSaved={saved => setLastSave({ before: bot, saved })}
         onAutoSaveStatus={updateAutoSaveStatus}

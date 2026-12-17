@@ -485,9 +485,10 @@ test("Bot reception settings show and save message and Plane intake independentl
   await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
   const panel = page.getByRole("complementary", { name: `${bot.name} 的 Bot 侧栏` });
   await panel.getByRole("button", { name: "Bot 设置", exact: true }).click();
-  await panel.getByRole("button", { name: "接收与接单", exact: true }).click();
-  await expect(panel.getByRole("switch", { name: "接收消息", exact: true })).toBeChecked();
-  await expect(panel.getByRole("switch", { name: "接收 猩球工单", exact: true })).not.toBeChecked();
+  const station = page.getByTestId("bot-action");
+  await station.getByRole("button", { name: "接收与接单", exact: true }).click();
+  await expect(station.getByRole("switch", { name: "接收消息", exact: true })).toBeChecked();
+  await expect(station.getByRole("switch", { name: "接收 猩球工单", exact: true })).not.toBeChecked();
 });
 
 test("autosave preserves a Bot document updated outside Settings", async () => {
@@ -1594,8 +1595,8 @@ test("a Bot's 工程笔记 are written in 角色与记忆, read in 文件, and i
   await page.unroute(`**/api/bots/${bot.id}/lessons**`);
 
   // 文件 lists the notes under projects/, by project name, searchable by content.
-  await home.getByRole("navigation", { name: "Bot 页面" }).getByRole("button", { name: "文件", exact: true }).click();
-  const files = home.getByRole("region", { name: "Bot 文件" });
+  await home.getByRole("button", { name: "资料与记忆", exact: true }).click();
+  const files = page.getByTestId("bot-action").getByRole("region", { name: "Bot 文件" });
   await files.getByRole("button", { name: "projects", exact: true }).click();
   await files.getByRole("button", { name: alpha.name, exact: true }).click();
   await expect(files.getByRole("region", { name: "文件预览" })).toContainText("改界面要截图");

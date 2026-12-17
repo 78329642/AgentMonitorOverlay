@@ -1,18 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BOT_ITEM_STATUS_LABEL,
   BOT_SKILL_LIMIT,
-  botItemClosed,
-  supportsBotRuntime,
-  type BotItem,
   type BotSkillCatalog,
   type BotSkillChoice,
   type BotSkillRef,
-  type BotSuggestion,
-  type DutyItem,
-  type ModelProfile,
   type StudioBot,
-  type Workspace,
 } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { useActiveSkin, type SkinBotAstrolabeStyle } from "../lib/skin.js";
@@ -23,14 +15,12 @@ import "./botAstrolabe.css";
 export type AstrolabeProps = {
   link: HostLink;
   bot: StudioBot;
-  profiles: readonly ModelProfile[];
-  workspaces: readonly Workspace[];
   onSaved(saved: StudioBot): void;
   onBusy?(busy: boolean): void;
   onAutoSaveStatus?(status: { state: "idle" | "saving" | "saved" | "error"; text: string }): void;
 };
 
-type RightTab = "vault" | "mounted" | "mind" | "duty" | "gear";
+type RightTab = "vault" | "mounted";
 type SourceFilter = "all" | "project" | "plugin" | "global";
 type DragPayload = { skill: BotSkillRef; from: "vault" | "sky" };
 
@@ -176,11 +166,11 @@ function AstroRingsSvg({ edition }: { edition: SkinBotAstrolabeStyle }) {
 
 const DUST_TINTS = ["#dbeafe", "#fef3c7", "#e9d5ff", "#ccfbf1", "#ffffff"];
 
-export function BotAstrolabe({ link, bot, profiles, workspaces, onSaved, onBusy, onAutoSaveStatus }: AstrolabeProps) {
+export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: AstrolabeProps) {
   const skin = useActiveSkin();
   const edition: SkinBotAstrolabeStyle = skin.botStatus.astrolabeStyle ?? "eclipse";
 
-  // Keep latest confirmed server baseline for optimistic locking (expectedSkills / expectedFiles).
+  // Keep latest confirmed server baseline for optimistic locking (expectedSkills).
   const [serverBot, setServerBot] = useState<StudioBot>(bot);
   const serverBotRef = useRef(bot);
   useEffect(() => {
@@ -768,7 +758,7 @@ export function BotAstrolabe({ link, bot, profiles, workspaces, onSaved, onBusy,
                 data-testid={`astrolabe-star-${skill.id}`}
                 data-state={state}
                 draggable
-                title={dorm ? `${skill.name}（已挂载 · 休眠不生效）单击点亮，拖回右侧卸下` : `${skill.name}（生效中）单击切为休眠，拖回右侧卸下`}
+                title={dorm ? `${skill.name}（已挂载 · 休眠不生效）单击点亮，拖回星库卸下` : `${skill.name}（生效中）单击切为休眠，拖回星库卸下`}
                 onClick={() => toggleSleep(skill.id)}
                 onDragStart={(e) => {
                   setDrag({ skill, from: "sky" });
@@ -833,14 +823,14 @@ export function BotAstrolabe({ link, bot, profiles, workspaces, onSaved, onBusy,
             <div className="astro-insp-left">
               <div className="astro-insp-info">
                 <b>星盘已就绪</b>
-                <p>从右侧星库拖入技能到星盘挂载生效；单击星核切换「生效 ⇄ 休眠」；拖回右侧彻底卸下。</p>
+                <p>从星库拖入技能即可生效。单击星核切换生效或休眠，拖回星库即可卸下。</p>
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* RIGHT: 120+ SKILL VAULT / MOUNTED / MIND / DUTY / GEAR */}
+      {/* 技能星库与已挂载技能 */}
       <aside
         className={`astro-vault${vaultDropOver ? " unequip-ready" : ""}`}
         data-testid="bot-astrolabe-vault"
@@ -868,9 +858,6 @@ export function BotAstrolabe({ link, bot, profiles, workspaces, onSaved, onBusy,
           <button type="button" aria-pressed={rightTab === "mounted"} onClick={() => setRightTab("mounted")}>
             已挂载 <span className="astro-pill">{mountedStars.length}</span>
           </button>
-          <button type="button" aria-pressed={rightTab === "mind"} onClick={() => setRightTab("mind")}>职责记忆</button>
-          <button type="button" aria-pressed={rightTab === "duty"} onClick={() => setRightTab("duty")}>值守建议</button>
-          <button type="button" aria-pressed={rightTab === "gear"} onClick={() => setRightTab("gear")}>属性护甲</button>
         </div>
 
         {(saveError || catalogError) && (
@@ -1007,309 +994,7 @@ export function BotAstrolabe({ link, bot, profiles, workspaces, onSaved, onBusy,
           </div>
         )}
 
-        {rightTab === "mind" && (
-          <MindPanel
-            link={link}
-            bot={serverBot}
-            workspaces={workspaces}
-            onSaved={(updated) => { serverBotRef.current = updated; setServerBot(updated); onSaved(updated); }}
-            notifyStatus={notifyStatus}
-          />
-        )}
-
-        {rightTab === "duty" && <DutySuggestionsPanel link={link} bot={serverBot} />}
-
-        {rightTab === "gear" && (
-          <GearPanel
-            link={link}
-            bot={serverBot}
-            profiles={profiles}
-            workspaces={workspaces}
-            onSaved={(updated) => { serverBotRef.current = updated; setServerBot(updated); onSaved(updated); }}
-            notifyStatus={notifyStatus}
-          />
-        )}
       </aside>
-    </div>
-  );
-}
-
-function MindPanel({
-  link, bot, workspaces, onSaved, notifyStatus,
-}: {
-  link: HostLink;
-  bot: StudioBot;
-  workspaces: readonly Workspace[];
-  onSaved(saved: StudioBot): void;
-  notifyStatus(state: "idle" | "saving" | "saved" | "error", text: string): void;
-}) {
-  const [purpose, setPurpose] = useState(bot.purpose);
-  const [memory, setMemory] = useState(bot.memory);
-  const [scope, setScope] = useState("");
-  const [note, setNote] = useState<string | null>(null);
-  const [noteLoaded, setNoteLoaded] = useState(false);
-  const [noteBase, setNoteBase] = useState<string | null>(null);
-  const [err, setErr] = useState("");
-  const baseRef = useRef(bot);
-  baseRef.current = bot;
-
-  useEffect(() => { setPurpose(bot.purpose); }, [bot.id, bot.purpose]);
-  useEffect(() => { setMemory(bot.memory); }, [bot.id, bot.memory]);
-
-  useEffect(() => {
-    if (!scope) return;
-    let alive = true;
-    setNoteLoaded(false);
-    setErr("");
-    void call(link, "GET /api/bots/:id/project-notes", { id: bot.id }).then(async (rows) => {
-      const has = rows.some((r) => r.workspaceId === scope);
-      const val = has ? (await call(link, "GET /api/bots/:id/project-notes/:workspaceId", { id: bot.id, workspaceId: scope })).text : null;
-      if (alive) { setNote(val ?? ""); setNoteBase(val); setNoteLoaded(true); }
-    }).catch((e) => { if (alive) setErr(message(e)); });
-    return () => { alive = false; };
-  }, [link, bot.id, scope]);
-
-  async function saveCore(field: "purpose" | "memory", value: string) {
-    const base = baseRef.current;
-    if (value === base[field]) return;
-    setErr("");
-    notifyStatus("saving", "自动保存中…");
-    try {
-      const updated = await call(link, "PUT /api/bots/:id", { id: base.id }, {
-        changes: { [field]: value },
-        expectedFiles: { [field]: base[field] },
-      });
-      onSaved(updated);
-      notifyStatus("saved", field === "purpose" ? "职责已保存" : "记忆已保存");
-    } catch (e) {
-      setErr(message(e));
-      notifyStatus("error", "保存失败");
-    }
-  }
-
-  async function saveProjectNote(value: string) {
-    if (!scope || !noteLoaded || value === (noteBase ?? "")) return;
-    setErr("");
-    notifyStatus("saving", "保存工程笔记…");
-    try {
-      await call(link, "PUT /api/bots/:id/project-notes/:workspaceId", { id: bot.id, workspaceId: scope }, { text: value, expected: noteBase });
-      setNoteBase(value);
-      notifyStatus("saved", "工程笔记已保存");
-    } catch (e) {
-      setErr(message(e));
-      notifyStatus("error", "保存失败");
-    }
-  }
-
-  return (
-    <div className="astro-panel-pad">
-      {err && <div role="alert" className="form-error">{err}</div>}
-      <div className="astro-pcard">
-        <div className="astro-pcard-head">
-          <span>职业职责（Purpose）</span>
-          <span className="astro-pill">{purpose.length} / 8000</span>
-        </div>
-        <textarea
-          className="field"
-          rows={4}
-          aria-label="编辑职责"
-          value={purpose}
-          onChange={(e) => setPurpose(e.target.value)}
-          onBlur={() => void saveCore("purpose", purpose)}
-        />
-        <small style={{ color: "var(--text-dim)", fontSize: 11 }}>移开焦点自动保存到机器人档案。</small>
-      </div>
-
-      <div className="astro-pcard">
-        <div className="astro-pcard-head">
-          <span>记忆与工程笔记</span>
-          <select className="field" style={{ width: "auto", maxWidth: 165, height: 24, fontSize: 11.5 }} aria-label="记忆范围" value={scope} onChange={(e) => setScope(e.target.value)}>
-            <option value="">长期记忆（通用）</option>
-            {workspaces.map((w) => <option key={w.id} value={w.id}>工程 · {w.name}</option>)}
-          </select>
-        </div>
-        {!scope ? (
-          <textarea
-            className="field"
-            rows={6}
-            aria-label="编辑长期记忆"
-            value={memory}
-            onChange={(e) => setMemory(e.target.value)}
-            onBlur={() => void saveCore("memory", memory)}
-          />
-        ) : !noteLoaded ? (
-          <p style={{ fontSize: "var(--fs-cap)", color: "var(--text-dim)", margin: 0 }}>正在读取工程笔记…</p>
-        ) : (
-          <textarea
-            className="field"
-            rows={6}
-            aria-label="编辑工程笔记"
-            value={note ?? ""}
-            onChange={(e) => setNote(e.target.value)}
-            onBlur={() => void saveProjectNote(note ?? "")}
-          />
-        )}
-        <small style={{ color: "var(--text-dim)", fontSize: 11 }}>
-          {scope ? "仅在所选工程持卡开工时读取，移开焦点自动保存。" : "长期记忆会用于后续聊天，移开焦点自动保存。"}
-        </small>
-      </div>
-    </div>
-  );
-}
-
-function DutySuggestionsPanel({ link, bot }: { link: HostLink; bot: StudioBot }) {
-  const [duties, setDuties] = useState<DutyItem[]>();
-  const [suggestions, setSuggestions] = useState<BotSuggestion[]>();
-  const [items, setItems] = useState<BotItem[]>();
-  const [error, setError] = useState("");
-  const [epoch, setEpoch] = useState(0);
-
-  useEffect(() => {
-    let alive = true;
-    setError("");
-    void Promise.all([
-      call(link, "GET /api/duty"),
-      call(link, "GET /api/bots/:id/suggestions", { id: bot.id }),
-      call(link, "GET /api/bots/:id/items", { id: bot.id }),
-    ]).then(([dutyState, sugs, botItems]) => {
-      if (!alive) return;
-      setDuties(dutyState.items.filter((d) => d.action.kind === "bot" && d.action.botId === bot.id));
-      setSuggestions(sugs.filter((s) => s.status === "open"));
-      setItems(botItems.filter((i) => !botItemClosed(i.status)));
-    }).catch((e) => { if (alive) setError(message(e)); });
-    return () => { alive = false; };
-  }, [link, bot.id, epoch]);
-
-  async function toggleDuty(item: DutyItem) {
-    try {
-      const next = await call(link, "PATCH /api/duty/items/:id", { id: item.id }, { enabled: !item.enabled });
-      setDuties(next.items.filter((d) => d.action.kind === "bot" && d.action.botId === bot.id));
-    } catch (e) { setError(message(e)); }
-  }
-
-  async function dismissSuggestion(s: BotSuggestion) {
-    try {
-      await call(link, "POST /api/bots/:id/suggestions/:suggestionId/:action", { id: bot.id, suggestionId: s.id, action: "dismiss" });
-      setSuggestions((prev) => prev?.filter((row) => row.id !== s.id));
-    } catch (e) { setError(message(e)); }
-  }
-
-  const scheduleText = (d: DutyItem) => "daily" in d.schedule ? `每天 ${d.schedule.daily}` : `每 ${Math.round(d.schedule.every / 60)} 分钟`;
-
-  return (
-    <div className="astro-panel-pad">
-      {error && <div role="alert" className="form-error">{error}</div>}
-
-      <div className="astro-pcard">
-        <div className="astro-pcard-head">
-          <span>定时值守</span>
-          <button type="button" className="btn-ghost small" onClick={() => setEpoch((n) => n + 1)}>刷新</button>
-        </div>
-        {!duties ? <small style={{ color: "var(--text-dim)" }}>读取中…</small> : duties.length ? duties.map((d) => (
-          <div key={d.id} className="astro-vcard" style={{ ["--gem" as string]: d.enabled ? "var(--astro-cyan)" : "var(--astro-dormant)", cursor: "pointer" }} onClick={() => void toggleDuty(d)}>
-            <div className="astro-vinfo">
-              <b>{d.title}</b>
-              <small>{scheduleText(d)}</small>
-            </div>
-            <span className={`astro-pill ${d.enabled ? "cyan" : "dormant"}`}>{d.enabled ? "运行中" : "已暂停"}</span>
-          </div>
-        )) : <small style={{ color: "var(--text-dim)" }}>暂未给该机器人配置定时值守。</small>}
-      </div>
-
-      <div className="astro-pcard">
-        <div className="astro-pcard-head">
-          <span>巡视建议</span>
-          <span className="astro-pill gold">{suggestions?.length ?? "—"}</span>
-        </div>
-        {!suggestions ? <small style={{ color: "var(--text-dim)" }}>读取中…</small> : suggestions.length ? suggestions.map((s) => (
-          <div key={s.id} className="astro-vcard" style={{ ["--gem" as string]: "var(--astro-gold)", cursor: "default" }}>
-            <div className="astro-vinfo">
-              <b>{s.title}</b>
-              <small>{s.reason || s.action}</small>
-            </div>
-            <button type="button" className="astro-vmini" onClick={() => void dismissSuggestion(s)}>忽略</button>
-          </div>
-        )) : <small style={{ color: "var(--text-dim)" }}>暂无待处理的巡视建议。</small>}
-      </div>
-
-      <div className="astro-pcard">
-        <div className="astro-pcard-head">
-          <span>未结待办</span>
-          <span className="astro-pill">{items?.length ?? "—"}</span>
-        </div>
-        {!items ? <small style={{ color: "var(--text-dim)" }}>读取中…</small> : items.length ? items.slice(0, 6).map((item) => (
-          <div key={item.id} className="astro-vcard" style={{ ["--gem" as string]: "var(--primary)", cursor: "default" }}>
-            <div className="astro-vinfo">
-              <b>{item.title}</b>
-              <small>{item.waitNote || BOT_ITEM_STATUS_LABEL[item.status]}</small>
-            </div>
-            <span className="astro-pill">{BOT_ITEM_STATUS_LABEL[item.status]}</span>
-          </div>
-        )) : <small style={{ color: "var(--text-dim)" }}>没有未结待办事项。</small>}
-      </div>
-    </div>
-  );
-}
-
-function GearPanel({
-  link, bot, profiles, workspaces, onSaved, notifyStatus,
-}: {
-  link: HostLink;
-  bot: StudioBot;
-  profiles: readonly ModelProfile[];
-  workspaces: readonly Workspace[];
-  onSaved(saved: StudioBot): void;
-  notifyStatus(state: "idle" | "saving" | "saved" | "error", text: string): void;
-}) {
-  const [err, setErr] = useState("");
-  const choices = profiles.filter((p) => !p.hidden && !p.unavailable && supportsBotRuntime(p.runtime));
-  const currentProfile = profiles.find((p) => p.id === bot.profileId);
-
-  async function patchField(changes: Partial<Pick<StudioBot, "profileId" | "workspaceId" | "permission">>) {
-    setErr("");
-    notifyStatus("saving", "自动保存中…");
-    try {
-      const updated = await call(link, "PUT /api/bots/:id", { id: bot.id }, { changes, expectedFiles: {} });
-      onSaved(updated);
-      notifyStatus("saved", "属性已更新");
-    } catch (e) {
-      setErr(message(e));
-      notifyStatus("error", "保存失败");
-    }
-  }
-
-  return (
-    <div className="astro-panel-pad">
-      {err && <div role="alert" className="form-error">{err}</div>}
-      <div className="astro-pcard">
-        <div className="astro-pcard-head"><span>职业与护甲（自动保存）</span></div>
-        <label>
-          模型渠道
-          <select className="field" aria-label="机器人渠道" value={bot.profileId} onChange={(e) => void patchField({ profileId: e.target.value })}>
-            {choices.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-          </select>
-        </label>
-        <label>
-          权限护甲
-          <select className="field" aria-label="机器人权限" value={bot.permission ?? ""} onChange={(e) => void patchField({ permission: e.target.value || null })}>
-            <option value="">渠道默认（{currentProfile?.runtime === "claude" ? "计划只读" : "只读"}）</option>
-            <option value="read-only">只读模式（read-only）</option>
-            <option value="plan">计划模式（plan）</option>
-            <option value="ask">询问确认（ask）</option>
-            <option value="full-access">完整工程访问（full-access）</option>
-          </select>
-        </label>
-        <label>
-          归属项目（营地）
-          <select className="field" aria-label="机器人绑定项目" value={bot.workspaceId ?? ""} onChange={(e) => void patchField({ workspaceId: e.target.value || null })}>
-            <option value="">全局游侠（不绑定项目）</option>
-            {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-          </select>
-        </label>
-        <small style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}>
-          星盘外观皮肤（日食双轨 / 自由星座 / 琉璃天文馆）可在「设置 → 外观皮肤 → 机器人状态」里自由切换。
-        </small>
-      </div>
     </div>
   );
 }

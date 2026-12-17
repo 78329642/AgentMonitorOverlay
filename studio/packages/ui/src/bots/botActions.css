@@ -1,4 +1,4 @@
-/* Shared Carbon & Indigo resizable modal shell for 随身口袋 / 机器人工位 / 成长工坊 / 组队 / 资料简报 */
+/* Shared Carbon & Indigo resizable modal shell for 机器人工位 / 成长工坊 / 组队 / 资料简报 */
 .modal-backdrop.bot-action-layer {
   z-index: 3000;
   align-items: center;
@@ -22,10 +22,6 @@
   container-type: inline-size;
   container-name: bot-action;
 }
-.modal.bot-action.bot-action--lab { width: min(760px, calc(100vw - 32px)); }
-.modal.bot-action.bot-action--growth { width: min(1060px, calc(100vw - 32px)); height: min(690px, calc(100vh - 32px)); }
-.modal.bot-action.bot-action--growth .bot-action-body { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
-.modal.bot-action.bot-action--duo { width: min(640px, calc(100vw - 32px)); }
 .modal.bot-action.bot-action--brief { width: min(640px, calc(100vw - 32px)); }
 .modal.bot-action.is-resizing { user-select: none; }
 
@@ -84,7 +80,7 @@
   display: flex;
   flex-direction: column;
 }
-.modal.bot-action.is-resized .bot-action-body > :is(.bot-pocket, .bot-growth, .bot-duo, .bot-brief) {
+.modal.bot-action.is-resized .bot-action-body > .bot-brief {
   flex: 1 1 auto;
   min-height: 0;
 }
@@ -150,13 +146,12 @@
 
 /* Shared row/flex utilities */
 .bot-brief-foot,
-.bot-pocket-intro,
 .bot-brief-doc,
 .bot-pocket-row { display: flex; align-items: center; gap: 10px; }
 
 /* Brief / Material modal */
 .bot-brief { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.bot-brief p, .bot-pocket p { margin: 0; line-height: 1.6; color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot-brief p { margin: 0; line-height: 1.6; color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
 .bot-brief-picks, .bot-brief-people { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 .bot-brief-people {
   padding: 8px 10px;
@@ -183,7 +178,7 @@
 .bot-brief-doc, .bot-brief-pairs > div { padding: 10px 12px; overflow-wrap: anywhere; }
 .bot-brief-doc + .bot-brief-doc, .bot-brief-pairs > div + div { border-top: 1px solid var(--divider); }
 .bot-brief-doc details { min-width: 0; flex: 1; }
-.bot-brief summary, .bot-pocket summary { cursor: pointer; line-height: 1.6; }
+.bot-brief summary { cursor: pointer; line-height: 1.6; }
 .bot-brief-doc small { color: var(--text-dim); margin-left: 6px; }
 .bot-brief-doc img { max-width: 100%; max-height: 22vh; border-radius: var(--r-m); margin-top: 8px; border: 1px solid var(--border); }
 .bot-brief-picks button[aria-pressed=true] {
@@ -211,7 +206,7 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 20%, transparent);
 }
 .bot-brief-doc textarea { margin-top: 8px; }
-.bot-brief-preview, .bot-brief-foot > span, .bot-pocket details { font-size: var(--fs-cap); color: var(--text-dim); }
+.bot-brief-preview, .bot-brief-foot > span { font-size: var(--fs-cap); color: var(--text-dim); }
 .bot-brief-preview {
   padding: 8px 11px;
   border-radius: var(--r-m);
@@ -237,102 +232,6 @@
 }
 .bot-brief-foot > span { margin-right: auto; }
 
-/* Pocket (随身口袋) — Carbon & Indigo Bento layout */
-.bot-pocket {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-.bot-pocket-hero {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px;
-  border-radius: var(--r-l);
-  border: 1px solid var(--border);
-  background: var(--panel-raised);
-}
-.bot-pocket-intro { align-items: flex-start; gap: 12px; }
-.bot-pocket-identity { min-width: 0; flex: 1; overflow-wrap: anywhere; }
-.bot-pocket-name-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.bot-pocket-name-row strong { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
-.bot-pocket-rank {
-  border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
-  background: color-mix(in srgb, var(--primary) 10%, var(--panel));
-  color: var(--primary);
-}
-.bot-pocket-rank b {
-  font: 600 10.5px/1 var(--font-code);
-  color: var(--primary);
-  opacity: 0.85;
-}
-.bot-pocket-identity p { max-height: 76px; overflow: auto; margin-top: 4px; font-size: var(--fs-cap); }
-
-.bot-pocket-stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-.bot-pocket-metric {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 5px;
-  padding: 8px 10px;
-  border-radius: var(--r-m);
-  border: 1px solid var(--border);
-  background: var(--panel);
-}
-.bot-pocket-metric span {
-  flex-basis: 100%;
-  font-size: 11px;
-  color: var(--text-faint);
-}
-.bot-pocket-metric strong {
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-.bot-pocket-metric small { font-size: 11px; color: var(--text-dim); }
-
-.bot-pocket-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-.bot-pocket-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-  border-radius: var(--r-l);
-  border: 1px solid var(--border);
-  background: var(--panel-raised);
-  min-width: 0;
-}
-.bot-pocket-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--divider);
-}
-.bot-pocket-card-head h3 {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
-  margin: 0;
-}
-.bot-pocket-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.bot-pocket-empty { font-size: var(--fs-cap); padding: 4px 2px; }
 .bot-pocket-row {
   width: 100%;
   text-align: left;
@@ -386,17 +285,3 @@ button.bot-pocket-row:hover {
 .bot-pocket-tips summary { color: var(--text-dim); font-weight: 500; }
 .bot-pocket-tips summary:hover { color: var(--text); }
 .bot-pocket-tips p { margin-top: 6px; font-size: var(--fs-cap); }
-
-/* Responsive adaptation when user resizes the modal */
-@container bot-action (min-width: 640px) {
-  .bot-pocket-columns:has(> :nth-child(2)) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container bot-action (max-width: 440px) {
-  .bot-pocket-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .bot-pocket > * { animation: bot-lift .18s ease-out; }
-}

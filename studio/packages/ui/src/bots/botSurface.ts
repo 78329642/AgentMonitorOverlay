@@ -18,7 +18,12 @@ export type BotMaterial = {
   memberIds?: string[];
   onDrop?: (botId: string, event: PointerEvent) => void;
 };
-export type BotAction = { ids: string[]; items: BotMaterial[]; number: string; partnerIds?: string[] };
+export type StationPage = "概览" | "工作状态" | "团队工单" | "待办与任务" | "请求记录" | "自动化" | "成长" | "资料目录" | "职责与记忆" | "记忆与工具" | "协作交接" | "组队" | "带我看" | "设置" | "接收与接单" | "玩法开关";
+export type StationTarget = { page: StationPage; jobKey?: string };
+export function openStation(id: string, page: StationPage = "概览", jobKey?: string) {
+  openBotAction({ ids: [id], number: "lab", items: [], station: { page, jobKey } });
+}
+export type BotAction = { station?: StationTarget; ids: string[]; items: BotMaterial[]; number: string; partnerIds?: string[] };
 type Resolve = (hit: Element) => BotMaterial | null;
 const surfaces = new WeakMap<Element, Resolve>();
 export function botSurface(read: Resolve) {

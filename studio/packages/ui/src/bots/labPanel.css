@@ -1,18 +1,4 @@
 /* LabPanel (机器人工位) — Carbon & Indigo resizable layout */
-.modal.bot-action.lab-dialog {
-  width: min(760px, calc(100vw - 32px));
-}
-.lab-dialog .bot-action-head h2 {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.lab-dialog .bot-action-body {
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
 .lab-panel {
   width: 100%;
   flex: 1 1 auto;
