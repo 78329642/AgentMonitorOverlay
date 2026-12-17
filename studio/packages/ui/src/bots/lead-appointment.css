@@ -67,3 +67,14 @@
 .canvas-page[data-task-list="true"] .canvas-zoom { display: none; }
 .canvas-lead-identity { display: flex; align-items: center; gap: 4px; }
 .canvas-lead-identity > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lead-current-bot .bot-avatar { margin: 0 2px; vertical-align: -3px; }
+.lead-term-btn { display: inline-flex; align-items: center; gap: 6px; justify-self: start; }
+.lead-bot-select, .lead-bot-select::picker(select) { appearance: base-select; }
+.lead-bot-select { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 4px 10px 4px 8px; background-image: none; cursor: pointer; }
+.lead-bot-select > button, .lead-bot-select > option:not([hidden]) { display: flex; align-items: center; gap: 9px; min-width: 0; color: inherit; font: inherit; text-align: left; }
+.lead-bot-select > button { flex: 1; border: 0; background: transparent; padding: 0; }
+.lead-bot-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lead-bot-select::picker(select) { width: anchor-size(width); max-height: min(280px, 44vh); margin-block: 4px; padding: 4px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--panel-raised); color: var(--text); box-shadow: 0 6px 20px var(--shadow-soft); overflow: auto; }
+.lead-bot-select > option:not([hidden]) { min-height: 36px; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
+.lead-bot-select > option:checked { background: var(--tint); font-weight: 600; }
+.lead-bot-select > option:hover { background: var(--settings-well); }
