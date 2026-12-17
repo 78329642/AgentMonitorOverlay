@@ -27,6 +27,7 @@ test("a Bot chat restores a historical message receipt by task id across same-na
   const input = "请把窄屏也纳入临时验收";
   await submitMessage(own, home.id, input);
   await workbench(page);
+  await page.getByRole("region", { name: "机器人列表" }).getByRole("button", { name: bot.name, exact: true }).click();
   await page.getByRole("button", { name: "打开主聊天", exact: true }).click();
   const row = page.locator(".msg-user-row").filter({ hasText: input });
   await expect(row).toBeVisible();

@@ -321,7 +321,7 @@ export function TaskBotPanel({
         </div>
         {onOpenBot && activeBot && (
           <button type="button" className="tbp-foot-link" onClick={() => onOpenBot(botId)}>
-            <span>前往 {botName} 工作台（记忆与设置）</span>
+            <span>打开 {botName} 的工位</span>
             <span aria-hidden="true">→</span>
           </button>
         )}
@@ -418,7 +418,7 @@ export function TaskBotPanel({
       ? { label: "任期记录", icon: <IconClock />, run: () => setLeadDialog("history") }
       : undefined;
     const botHomeAction = activeBot && onOpenBot
-      ? { label: `打开 ${activeBot.name} 工作台`, run: () => onOpenBot(activeBot.id) }
+      ? { label: `打开 ${activeBot.name} 的工位`, run: () => onOpenBot(activeBot.id) }
       : undefined;
     const hasMenu = !!(replaceAction || historyAction || botHomeAction);
 
@@ -669,7 +669,7 @@ export function TaskBotPanel({
     const dotState = isPending ? "attention" : isFailed ? "failed" : liveSes?.status === "running" ? "running" : undefined;
 
     const noteAction = activeBot && currentProjectNote ? { label: "查看本工程笔记", run: () => setNoteOpen(true) } : undefined;
-    const botHomeAction = activeBot && onOpenBot ? { label: `打开 ${activeBot.name} 工作台`, run: () => onOpenBot(activeBot.id) } : undefined;
+    const botHomeAction = activeBot && onOpenBot ? { label: `打开 ${activeBot.name} 的工位`, run: () => onOpenBot(activeBot.id) } : undefined;
     const removeAction = execHolder && !isPending
       ? { label: "取下 Bot（只用模型）", run: () => setHolderDialog({ off: true }), disabled: !!switchBlocked, title: switchBlocked, danger: true }
       : undefined;

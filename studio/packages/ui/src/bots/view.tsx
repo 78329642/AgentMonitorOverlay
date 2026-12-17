@@ -1,74 +1,36 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { inTurn, type BotRequest, type BotSidebarData, type DecisionRequest, type ModelProfile, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
-import type { ViewDef } from "../shell/views.js";
+import { useEffect, useRef, useState } from "react";
+import type { BotGroup, Session, StateSnapshot, StudioBot } from "@amo-studio/protocol";
+import { ArrowLeft, ListFilter, Plus, Search, Settings2, Users, UsersRound, X } from "lucide-react";
+import type { ViewDef, ViewContext } from "../shell/views.js";
 import { call, type HostLink } from "../host/client.js";
-import { useLiveResource } from "../host/live.js";
-import { BotRequestList } from "./BotRequests.js";
-import { botChatName, groupMembers, useBotGroups, useBots } from "./roster.js";
-import { BOT_NAV_STATUS_LABELS, botNavStatuses, botNavTickets, type BotNavStatus } from "./botNavStatus.js";
 import { OPEN_SETTINGS_EVENT } from "../mcp/shared.js";
-import { scheduleText } from "../settings/DutyPage.js";
-import { setDuty, useDuty } from "../duty/duty.js";
 import { BotAvatar, BotGroupAvatar } from "./BotAvatar.js";
 import { BotGroupPage } from "./BotGroupChat.js";
 import { BotGroupDialog } from "./BotGroupDialog.js";
-import { useSettings } from "../settings/useSettings.js";
-import { PlaneBotJobs } from "../teamtasks/PlaneBotJobs.js";
-import { usePlaneBotAttention } from "../teamtasks/planeBotAttention.js";
-import { useLeadWorkStatus } from "../focus/leadAttention.js";
-import { replyNeedsPerson } from "../focus/managedAttention.js";
-import { unseenSessions, useSessionSeen, withGrants } from "../lib/sessionSeen.js";
-import { needsPerson } from "../lib/status.js";
-import type { LeadCanvasOpen } from "./LeadAppointment.js";
-import { leadCanvasView } from "./lead-navigation.js";
-import { onHostEvent, onHostReconnect } from "../host/events.js";
 import { BotChatEmpty, BotWorkspaceChat } from "./BotWorkspaceChat.js";
-import { isLongPurpose, summarizePurpose } from "./purpose.js";
 import { botConversationView } from "./BotWorkspace.js";
-import { Markdown } from "../lib/markdown.js";
-import { IconClock, IconOpenWindow, IconPeople, IconPlus, IconRead, IconSearch, IconX } from "../chat/icons.js";
+import { groupMembers, useBotGroups, useBots } from "./roster.js";
+import { statusLabels, useBotActivity } from "./BotActivity.js";
+import { LabPanel } from "./LabPanel.js";
+import { Tour } from "./LabGuide.js";
+import type { Stop } from "./guideStops.js";
+import { botSource } from "./botDrag.js";
+import { botSurface, type StationPage } from "./botSurface.js";
+import { leadCanvasView } from "./lead-navigation.js";
+import { summarizePurpose } from "./purpose.js";
 import "./BotsWorkbench.css";
 
 const RESTORE_HOME = "恢复任务并打开主聊天";
-const EMPTY_SIDEBAR: BotSidebarData = { previews: {}, workers: [] };
-const STATUS_PRIORITY: Record<BotNavStatus, number> = { idle: 0, paused: 1, waiting: 2, queued: 3, working: 4, archivable: 5, review: 6, help: 7 };
-
-const EFFORT_LABELS: Record<string, string> = {
-  low: "低推理",
-  medium: "中推理",
-  high: "高推理",
-  xhigh: "极高推理",
-};
-
-function botModelLabel(bot: StudioBot, profiles: readonly ModelProfile[]): string {
-  const profile = profiles.find((item) => item.id === bot.profileId);
-  return bot.model || profile?.label || "默认模型";
-}
-
-function botStatusInfo(bot: StudioBot, navStatus: BotNavStatus, chats: readonly Session[], requests: readonly BotRequest[]): {
-  state: BotNavStatus | "disabled";
-  label: string;
-  pendingCount: number;
-} {
-  if (!bot.enabled) return { state: "disabled", label: "已停用", pendingCount: 0 };
-  const pendingChats = chats.filter((chat) => chat.status === "awaiting-answer" || chat.status === "awaiting-approval" || chat.status === "awaiting-review").length;
-  const waitingReqs = requests.filter((row) => row.status === "waiting").length;
-  const pendingCount = pendingChats + waitingReqs;
-  let status: BotNavStatus = navStatus;
-  if (pendingCount > 0 && STATUS_PRIORITY.help > STATUS_PRIORITY[status]) status = "help";
-  else if (requests.some((row) => row.status === "running" || row.status === "queued") && STATUS_PRIORITY.working > STATUS_PRIORITY[status]) status = "working";
-  return { state: status, label: BOT_NAV_STATUS_LABELS[status], pendingCount };
-}
 
 export const botsView: ViewDef<"bots"> = {
   kind: "bots",
-  render: (view, { link, state, data, online, setView }) => {
+  render: (view, context) => {
+    const { link, state, online, setView } = context;
     const openChat = (taskId: string, sessionId?: string, botId?: string) => setView({ kind: "task", taskId, ...(sessionId ? { sessionId } : {}), back: { ...view, ...(botId ? { botId } : {}) }, ...(botId ? { botWorkspace: botId } : {}), nav: Date.now() });
     if (view.chat && view.botId) return <BotConversationStart key={`${view.botId}:${view.chat}:${view.nav ?? 0}`} link={link} botId={view.botId}
       state={state} mode={view.chat} initialText={view.initialText} online={online} onOpen={(bot, session) => setView(botConversationView(bot, session))} onOpenTask={openChat} />;
     return view.groupId ? <BotGroupPage link={link} id={view.groupId} onOpen={openChat} onBack={() => setView({ kind: "bots" })} />
-      : <BotsWorkbench link={link} state={state} decisions={data.openDecisions} botId={view.botId} online={online} onCanvas={(topicId, taskId, attention) => setView(leadCanvasView(topicId, taskId, attention, view))}
-        onPick={(botId) => setView({ kind: "bots", botId })} onNewChat={(botId) => setView({ kind: "bots", botId, chat: "new", nav: Date.now() })} onGroup={(groupId) => setView({ kind: "bots", groupId })} onOpen={openChat} />;
+      : <BotTeamOverview context={context} botId={view.botId} />;
   },
 };
 
@@ -125,313 +87,134 @@ function BotConversationStart({ link, botId, state, mode, initialText, online, o
   return <BotWorkspaceChat link={link} bot={bot} bots={bots} online={online} initialText={initialText} state={state} onOpenTask={onOpenTask} onOpen={onOpen} />;
 }
 
-function openSettings(page: "bots" | "duty") {
-  window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: page }));
+const categories = ["全部", "待处理", "进行中", "空闲", "已暂停"] as const;
+type Category = typeof categories[number];
+type Status = keyof typeof statusLabels;
+
+function category(status: Status): Category {
+  switch (status) {
+    case "idle": return "空闲";
+    case "paused": return "已暂停";
+    case "working": case "queued": case "waiting": return "进行中";
+    default: return "待处理";
+  }
 }
 
-function BotsWorkbench({ link, state, decisions, botId, online, onPick, onNewChat, onGroup, onOpen, onCanvas }: {
-  link: HostLink; state: StateSnapshot; decisions: readonly DecisionRequest[]; botId?: string; online?: boolean;
-  onPick(botId: string): void; onNewChat(botId: string): void; onGroup(groupId: string): void;
-  onOpen(taskId: string, sessionId?: string, botId?: string): void; onCanvas: LeadCanvasOpen;
-}) {
-  const { sessions, tasks, topics, workspaces, profiles } = state;
+const normalize = (value: string) => value.normalize("NFKC").trim().toLocaleLowerCase();
+
+function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: string }) {
+  const { link, state, online, setView } = context;
+  const onGroup = (groupId: string) => setView({ kind: "bots", groupId });
+  const [busy, setBusy] = useState(false);
+  const [tour, setTour] = useState<{ bot: StudioBot; stops: Stop[] }>();
+  const [page, setPage] = useState<StationPage>("概览");
   const bots = useBots(link);
   const groups = useBotGroups(link);
-  const duty = useDuty();
-  const teamTasksEnabled = useSettings(link)?.teamTasksEnabled === true;
-  const planeJobs = usePlaneBotAttention(teamTasksEnabled && online !== false ? link : null);
-  const leadWork = useLeadWorkStatus(link, state);
-  const [sidebarData] = useLiveResource({
-    initial: EMPTY_SIDEBAR,
-    load: online !== false ? () => call(link, "GET /api/bots/sidebar") : null,
-    reloadOn: (event) => event.type === "bots.changed" || event.type === "data.purged" || event.type === "task.upserted" || event.type === "session.upserted",
-    reloadDelay: 250,
-  }, [link, online]);
-  const seen = useSessionSeen();
-  const seenData = useMemo(() => withGrants(seen, tasks, sessions), [seen, tasks, sessions]);
-  const reviewSessionIds = useMemo(
-    () => new Set(unseenSessions(sessions, seenData).filter((session) => !needsPerson(session.status) && replyNeedsPerson(session, tasks, sessions, bots)).map((session) => session.id)),
-    [sessions, seenData, tasks, bots],
-  );
-  const ticketsByTask = useMemo(() => botNavTickets(planeJobs), [planeJobs]);
-  const navStatuses = botNavStatuses(tasks, sessions, sidebarData.workers, decisions, leadWork, planeJobs, ticketsByTask, reviewSessionIds);
-  const [requests, setRequests] = useState<BotRequest[]>([]);
-  const [error, setError] = useState("");
-  const [opening, setOpening] = useState(false);
-  const [creatingGroup, setCreatingGroup] = useState(false);
-  const [revision, setRevision] = useState(0);
+  const { statusDetails, ticketsByTask, unseenReplies } = useBotActivity();
   const [search, setSearch] = useState("");
-  const [charterOpen, setCharterOpen] = useState(false);
-  const [charterSheetOpen, setCharterSheetOpen] = useState(false);
-  const [reqFilter, setReqFilter] = useState<"all" | "active" | "completed">("all");
-  const [togglingDutyId, setTogglingDutyId] = useState<string | null>(null);
-
-  const bot = bots.find((item) => item.id === botId) ?? bots[0];
-  const archivedTaskId = tasks.find((task) => task.id === bot?.taskId && task.archivedAt)?.id;
-  const chatsForBot = (item: StudioBot) => item.taskId ? sessions.filter((s) => s.taskId === item.taskId && !s.parentId && s.kind === "main") : [];
-  const chats = bot ? chatsForBot(bot) : [];
-  const scheduled = duty?.items.filter((item) => item.action.kind === "bot" && item.action.botId === bot?.id) ?? [];
-  const rows = requests.filter((row) => row.botId === bot?.id);
-  const pending = chats.filter((chat) => chat.status === "awaiting-answer" || chat.status === "awaiting-approval" || chat.status === "awaiting-review");
-  const directory = { link, tasks, topics, workspaces, profiles, bots, decisions, onCanvas, onTask: onOpen };
-
-  const query = search.trim().toLowerCase();
-  const filteredBots = query ? bots.filter((item) => item.name.toLowerCase().includes(query) || item.purpose.toLowerCase().includes(query)) : bots;
-  const enabledCount = bots.filter((item) => item.enabled).length;
-  const activeRows = rows.filter((row) => row.status !== "completed" && row.status !== "stopped");
-  const completedRows = rows.filter((row) => row.status === "completed");
-  const shownRows = reqFilter === "active" ? activeRows : reqFilter === "completed" ? completedRows : rows;
-
+  const [filter, setFilter] = useState<Category>("全部");
+  const [editing, setEditing] = useState<BotGroup | "new">();
+  const term = normalize(search);
+  const models = new Map(state.profiles.map(p => [p.id, p.label]));
+  const teams = groups.map(group => ({ group, members: groupMembers(group, bots) }));
+  const matchingTeams = teams.filter(({ group, members }) =>
+    normalize([group.name, ...members.map(bot => bot.name)].join(" ")).includes(term));
+  const groupHits = new Set(teams.filter(({ group }) => normalize(group.name).includes(term)).flatMap(({ group }) => group.memberIds));
+  const all = bots.map(bot => {
+    const primary = statusDetails.get(bot.id)?.primary ?? "idle";
+    const unread = bot.homeSessionId && unseenReplies.has(bot.homeSessionId);
+    const status: Status = !bot.enabled ? "paused" : primary === "idle" && unread ? "unread" : primary;
+    const tickets = bot.taskId ? ticketsByTask.get(bot.taskId) ?? [] : [];
+    const model = bot.model || models.get(bot.profileId) || "默认模型";
+    return { bot, status, model, tickets, category: category(status) };
+  });
+  // Filtering the directory must not replace a station while someone is editing it.
+  const [initialId, setInitialId] = useState(botId);
+  const active = all.find(row => row.bot.id === (botId ?? initialId)) ?? all[0];
+  const rail = useRef<HTMLDivElement>(null);
+  const activeId = active?.bot.id;
   useEffect(() => {
-    setCharterOpen(false);
-    setCharterSheetOpen(false);
-    setReqFilter("all");
-  }, [bot?.id]);
+    if (!activeId) return;
+    setInitialId(activeId);
+    rail.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [activeId]);
+  const roster = all.filter(({bot, model}) => !term || groupHits.has(bot.id) || normalize([bot.name, bot.purpose, model].join(" ")).includes(term));
+  const shown = roster.filter(row => filter === "全部" || row.category === filter);
+  const count = (key: Category) => key === "全部" ? roster.length : roster.filter(row => row.category === key).length;
+  const noMatches = !roster.length && !matchingTeams.length && !!term;
 
-  useEffect(() => {
-    if (!charterSheetOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setCharterSheetOpen(false); };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [charterSheetOpen]);
-
-  useEffect(() => {
-    let active = true;
-    const load = () => { void call(link, "GET /api/bot-requests").then((rows) => { if (active) setRequests(rows); }).catch(() => {}); };
-    load();
-    const interval = setInterval(load, 2500);
-    const offEvents = onHostEvent((event) => { if (event.type === "bot-lead.changed" || event.type === "bots.changed") load(); });
-    const offReconnect = onHostReconnect(load);
-    return () => { active = false; clearInterval(interval); offEvents(); offReconnect(); };
-  }, [link.url, link.token, revision]);
-
-  async function openHome() {
-    if (!bot || opening) return;
-    setOpening(true);
-    setError("");
-    try {
-      if (archivedTaskId) await call(link, "POST /api/tasks/:id/unarchive", { id: archivedTaskId });
-      const home = await call(link, "POST /api/bots/:id/home", { id: bot.id }, {});
-      if (home.taskId) onOpen(home.taskId, home.id, bot.id);
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-    finally { setOpening(false); }
-  }
-
-  async function toggleDuty(id: string, enabled: boolean) {
-    if (togglingDutyId) return;
-    setTogglingDutyId(id);
-    setError("");
-    try { setDuty(await call(link, "PATCH /api/duty/items/:id", { id }, { enabled })); }
-    catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-    finally { setTogglingDutyId(null); }
-  }
-
-  const currentStatus = bot ? botStatusInfo(bot, navStatuses.get(bot.id) ?? "idle", chats, rows) : null;
-  const purposeTrimmed = bot?.purpose.trim() ?? "";
-  const longPurpose = bot ? isLongPurpose(purposeTrimmed) : false;
-  const purposeSummary = bot ? (longPurpose ? summarizePurpose(purposeTrimmed, bot.name) : purposeTrimmed) : "";
-
-  return <section className="bots-workbench" aria-label="Bots 工作台">
-    <div className="bots-wb-sidebar">
-      <div className="bots-wb-sidebar-head">
-        <div>
-          <h2>Bots</h2>
-          <div className="bots-wb-sidebar-sub">{enabledCount}/{bots.length} 启用 · {groups.length} 群组</div>
-        </div>
-        <button className="btn-ghost small" type="button" onClick={() => openSettings("bots")}>管理 Bots</button>
+  const manage = () => window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: "bots" }));
+  return <section className="bot-team" aria-label="机器人团队总览">
+    <aside className="bot-team-rail">
+      <header className="bot-team-header">
+        <button type="button" className="bot-icon-button" title="返回看板" aria-label="返回看板" onClick={() => setView({ kind: "board" })}><ArrowLeft /></button>
+        <h2>机器人团队</h2>
+        <button type="button" className="bot-icon-button" title="管理机器人" aria-label="管理 Bots" onClick={manage}><Settings2 /></button>
+      </header>
+      <div className="bot-team-tools">
+        <label className="bot-team-search"><Search aria-hidden="true" />
+          <input type="search" aria-label="搜索机器人和群组" placeholder="搜索机器人或群组" title="搜索名称、职责、模型或群组" value={search} onChange={event => setSearch(event.target.value)} />
+          {search && <button type="button" className="bot-icon-button" aria-label="清空搜索" onClick={() => setSearch("")}><X /></button>}
+        </label>
       </div>
-
-      {bots.length > 0 && <label className="bots-wb-search">
-        <IconSearch />
-        <input type="search" value={search} aria-label="筛选 Bot" placeholder="筛选 Bot 或职责…" onChange={(event) => setSearch(event.target.value)} />
-      </label>}
-
-      <aside className="bots-wb-roster-block" aria-label="Bot 列表">
-        <div className="bots-wb-section-head"><span>我的 Bots ({filteredBots.length})</span></div>
-        <div className="bots-roster">
-          {filteredBots.map((item) => {
-            const itemChats = chatsForBot(item);
-            const itemReqs = requests.filter((row) => row.botId === item.id);
-            const info = botStatusInfo(item, navStatuses.get(item.id) ?? "idle", itemChats, itemReqs);
-            return <button key={item.id} className="wb-nav-link bots-roster-item" aria-pressed={item.id === bot?.id}
-              aria-label={item.enabled ? item.name : `${item.name} 已停用`} type="button"
-              onClick={() => { onPick(item.id); setError(""); }}>
-              <span className="bots-roster-avatar">
-                <BotAvatar name={item.name} avatar={item.avatar} size={30} />
-                <span className="bots-status-dot" data-state={info.state} aria-hidden="true" />
+      <div className="bot-team-scroll" ref={rail}>
+        <section className="bot-team-directory" aria-label="机器人列表">
+          <header><h3>成员 <span>{shown.length}</span></h3>
+            <label className="bot-team-filter" data-active={filter !== "全部"}>
+              <ListFilter aria-hidden="true" />{filter === "全部" ? "全部状态" : filter}
+              <select aria-label="按状态筛选" value={filter} onChange={event => setFilter(event.target.value as Category)}>
+                {categories.map(key => <option key={key} value={key}>{key} ({count(key)})</option>)}
+              </select>
+            </label>
+          </header>
+          {shown.map(({bot, status, tickets, model, category}) =>
+            <button type="button" key={bot.id} disabled={busy} className="bot-team-member" aria-label={bot.name} aria-pressed={active?.bot.id === bot.id}
+              {...(bot.enabled && !busy ? botSource(bot) : {})}
+              {...botSurface(() => ({ kind: "partner", key: bot.id, title: bot.name, text: "", hint: "松手与「" + bot.name + "」组队", memberIds: [bot.id], disabled: !bot.enabled || busy }))}
+              aria-describedby={`team-status-${bot.id}`} title={`${bot.name} · ${model}\n${summarizePurpose(bot.purpose,bot.name)}`}
+              onClick={() => { if (active?.bot.id !== bot.id) setView({kind:"bots", botId:bot.id}); }}>
+              <BotAvatar name={bot.name} avatar={bot.avatar} size={44} />
+              <span className="bot-team-copy"><strong>{bot.name}</strong>
+                <span className="bot-team-state" id={`team-status-${bot.id}`} data-category={category}>
+                  <i />{statusLabels[status]}{!!tickets.length && <small>· {tickets.length} 张工单</small>}
+                </span>
               </span>
-              <span className="bots-roster-copy" aria-hidden="true">
-                <span className="bots-roster-name">{item.name}</span>
-                <span className="bots-roster-sub">{item.enabled ? botModelLabel(item, profiles) : "已停用"}</span>
-              </span>
-              {info.pendingCount > 0 && <span className="bots-roster-badge" aria-hidden="true">{info.pendingCount}</span>}
-              {info.pendingCount === 0 && (info.state === "help" || info.state === "review" || info.state === "archivable") && <span className="bots-roster-status-tag" data-state={info.state} aria-hidden="true">{info.label}</span>}
-              {info.pendingCount === 0 && info.state === "working" && <span className="bots-roster-pulse" aria-hidden="true" />}
-            </button>;
+            </button>)}
+          {!shown.length && <div className="bot-team-empty">
+            {noMatches ? "没有匹配的机器人或群组" : !bots.length ? "还没有机器人" : "当前筛选下没有机器人"}
+            {(term || filter !== "全部") && <button type="button" className="link-btn" onClick={() => { setSearch(""); setFilter("全部"); }}>清除筛选</button>}
+          </div>}
+        </section>
+        <section className="bot-team-groups" aria-label="协作群组">
+          <header><h3>协作群组 <span>{matchingTeams.length}</span></h3>
+            <button className="bot-icon-button" type="button" title="新建群组" aria-label="新建群组" disabled={online === false} onClick={() => setEditing("new")}><Plus /></button>
+          </header>
+          {matchingTeams.map(({group, members}) => {
+            const names = members.map(bot => bot.name).join("、");
+            return <div className="bot-team-group" key={group.id}>
+              <button type="button" className="bot-team-profile" aria-label={`打开群聊 ${group.name}`} onClick={() => onGroup(group.id)}>
+                <BotGroupAvatar members={members} size={25} />
+                <span className="bot-team-copy"><strong>{group.name}</strong><small title={names}>{members.length} 人{names && " · " + names}</small></span>
+              </button>
+              <button type="button" className="bot-icon-button" disabled={online === false} title="管理成员" aria-label={`管理成员 ${group.name}`} onClick={() => setEditing(group)}><Users /></button>
+            </div>;
           })}
-          {!bots.length && <p className="settings-hint">还没有 Bot。可通过侧栏的加号创建。</p>}
-          {bots.length > 0 && !filteredBots.length && <p className="settings-hint">没有匹配的 Bot。</p>}
-        </div>
-      </aside>
-
-      <div className="bots-wb-divider" aria-hidden="true" />
-
-      <section className="bots-wb-groups" aria-label="Bot 群组">
-        <div className="bots-wb-section-head">
-          <span>协作群组 ({groups.length})</span>
-          <button type="button" className="btn-ghost small" onClick={() => setCreatingGroup(true)}>新建群组</button>
-        </div>
-        <div className="bots-roster">
-          {groups.map((group) => {
-            const members = groupMembers(group, bots);
-            return <button type="button" className="wb-nav-link bots-wb-group-item" key={group.id} onClick={() => onGroup(group.id)}>
-              <BotGroupAvatar members={members} size={22} />
-              <span className="bots-roster-copy">
-                <span className="bots-roster-name">{group.name}</span>
-                <span className="bots-roster-sub">{members.length} 成员</span>
-              </span>
-            </button>;
-          })}
-          {!groups.length && <p className="settings-hint" style={{ paddingInline: 6 }}>暂无群组。</p>}
-        </div>
-      </section>
-    </div>
-
-    <div className="bots-workbench-detail">
-      {bot && <>
-        <header className="bots-wb-hero">
-          <div className="bots-wb-hero-id">
-            <BotAvatar name={bot.name} avatar={bot.avatar} size={48} />
-            <div className="bots-wb-hero-copy">
-              <div className="bots-wb-hero-title">
-                <h3>{bot.name}</h3>
-                {currentStatus && <span className="bots-wb-pill" data-state={currentStatus.state}>{currentStatus.label}</span>}
-              </div>
-
-              {purposeSummary && <div className="bots-wb-purpose-row">
-                <p className={`bots-wb-purpose${longPurpose ? " clamped" : ""}`}>{purposeSummary}</p>
-                {longPurpose && <div className="bots-purpose-actions">
-                  <button type="button" className="bots-purpose-trigger" aria-expanded={charterOpen} onClick={() => setCharterOpen((open) => !open)}>
-                    <IconRead />{charterOpen ? "收起完整职责" : `展开完整职责（${purposeTrimmed.length} 字）`}
-                  </button>
-                  <button type="button" className="bots-purpose-trigger" onClick={() => setCharterSheetOpen(true)}>侧栏阅读</button>
-                </div>}
-              </div>}
-
-              <div className="bots-wb-meta">
-                <span className="bots-wb-pill">{botModelLabel(bot, profiles)}</span>
-                {bot.effort && <span className="bots-wb-pill">{EFFORT_LABELS[bot.effort] ?? bot.effort}</span>}
-                {bot.fast && <span className="bots-wb-pill" data-tone="accent">Fast</span>}
-              </div>
-            </div>
-          </div>
-
-          <div className="bots-wb-hero-actions">
-            <button type="button" className="btn-ghost" disabled={!bot.enabled || online === false} onClick={() => onNewChat(bot.id)}><IconPlus />新聊天</button>
-            <button type="button" className="btn-primary" disabled={!bot.enabled || opening || online === false} onClick={() => void openHome()}>{archivedTaskId ? RESTORE_HOME : "打开主聊天"}</button>
-          </div>
-        </header>
-
-        {longPurpose && charterOpen && <section className="bots-purpose-doc" aria-label="完整职责说明">
-          <div className="bots-purpose-doc-head">
-            <div className="bots-purpose-doc-title"><IconRead /><span>{bot.name} · 完整职责说明</span><span className="bots-bento-count">{purposeTrimmed.length} 字</span></div>
-            <div className="settings-row">
-              <button type="button" className="btn-ghost small" onClick={() => setCharterSheetOpen(true)}>全高侧栏阅读</button>
-              <button type="button" className="btn-ghost small" onClick={() => setCharterOpen(false)}>收起</button>
-            </div>
-          </div>
-          <div className="bots-purpose-doc-body"><Markdown source={bot.purpose} /></div>
-        </section>}
-
-        {archivedTaskId && <p className="side-note">{bot.name}的聊天任务已归档。</p>}
-        {error && <p className="form-error" role="alert">{error}</p>}
-
-        {!!pending.length && <section className="bots-wb-attention" aria-label="待你处理">
-          <div className="bots-wb-attention-head"><strong>待你处理（{pending.length}）</strong></div>
-          <div className="bots-wb-attention-list">
-            {pending.map((chat) => <button key={chat.id} className="btn-primary small" type="button" onClick={() => onOpen(chat.taskId!, chat.id, bot.id)}>{botChatName(chat, bot.homeSessionId)} ↗</button>)}
-          </div>
-        </section>}
-
-        {teamTasksEnabled && <PlaneBotJobs key={bot.id} link={link} botId={bot.id} onOpen={onOpen} />}
-
-        <div className="bots-wb-bento-row">
-          <section className="bots-bento-card" aria-label="聊天记录">
-            <div className="bots-bento-head">
-              <div className="bots-bento-title"><IconPeople /><span>聊天记录</span><span className="bots-bento-count">{chats.length}</span></div>
-              <button type="button" className="btn-ghost small" disabled={!bot.enabled || online === false} onClick={() => onNewChat(bot.id)}>新建</button>
-            </div>
-            {chats.length === 0 ? <div className="bots-empty-box">还没有聊天。点右上角「打开主聊天」即可开始。</div>
-              : <div className="bots-chat-list">
-                {[...chats].reverse().map((chat) => {
-                  const isHome = chat.id === bot.homeSessionId;
-                  const running = inTurn(chat.status);
-                  return <button key={chat.id} className="bots-chat-row" type="button" onClick={() => onOpen(chat.taskId!, chat.id, bot.id)}>
-                    <span className="bots-chat-row-left">
-                      <span className="bots-chat-kind" data-kind={isHome ? "home" : "topic"}>{isHome ? "主" : "话"}</span>
-                      <span className="bots-chat-title">{botChatName(chat, bot.homeSessionId)}</span>
-                    </span>
-                    <span className="bots-chat-row-right">
-                      {chat.archivedAt ? <span className="bots-wb-pill">已归档</span> : running ? <span className="bots-wb-pill" data-tone="running">运行中</span> : null}
-                      <IconOpenWindow />
-                    </span>
-                  </button>;
-                })}
-              </div>}
-          </section>
-
-          <section className="bots-bento-card" aria-label="值守">
-            <div className="bots-bento-head">
-              <div className="bots-bento-title"><IconClock /><span>值守</span><span className="bots-bento-count">{scheduled.length}</span></div>
-              <button className="btn-ghost small" type="button" onClick={() => openSettings("duty")}>管理值守</button>
-            </div>
-            {scheduled.length ? <div className="bots-duty-list">
-              {scheduled.map((item) => <div key={item.id} className="bots-duty-row">
-                <div className="bots-duty-copy">
-                  <div className="bots-duty-title">{item.title}</div>
-                  <div className="bots-duty-sub">{scheduleText(item.schedule)}{item.enabled ? "" : " · 已停用"}</div>
-                </div>
-                <input type="checkbox" className="bot-setting-switch" role="switch" checked={item.enabled}
-                  disabled={online === false || togglingDutyId === item.id}
-                  aria-label={`开启「${item.title}」`}
-                  onChange={(event) => void toggleDuty(item.id, event.target.checked)} />
-              </div>)}
-            </div> : <div className="bots-empty-box">暂无值守。可在「管理值守」中选择「运行 Bot」。</div>}
-          </section>
-        </div>
-
-        {!!rows.length && <section className="bots-bento-card" aria-label="请求记录">
-          <div className="bots-bento-head">
-            <div className="bots-bento-title"><span>请求记录</span><span className="bots-bento-count">{rows.length}</span></div>
-            <div className="bots-req-filters" role="group" aria-label="筛选请求记录">
-              <button type="button" aria-pressed={reqFilter === "all"} onClick={() => setReqFilter("all")}>全部 ({rows.length})</button>
-              <button type="button" aria-pressed={reqFilter === "active"} onClick={() => setReqFilter("active")}>待处理 ({activeRows.length})</button>
-              <button type="button" aria-pressed={reqFilter === "completed"} onClick={() => setReqFilter("completed")}>已完成 ({completedRows.length})</button>
-            </div>
-          </div>
-          {shownRows.length ? <BotRequestList rows={shownRows} bots={bots} onOpen={onOpen} leadDirectory={directory} onChanged={() => setRevision((n) => n + 1)} />
-            : <div className="bots-empty-box">当前筛选下没有请求记录。</div>}
-        </section>}
-      </>}
-    </div>
-
-    {bot && longPurpose && charterSheetOpen && <div className="bots-charter-backdrop" role="dialog" aria-modal="true" aria-label={`${bot.name} 完整职责说明`}
-      onClick={(event) => { if (event.target === event.currentTarget) setCharterSheetOpen(false); }}>
-      <div className="bots-charter-sheet">
-        <div className="bots-charter-sheet-head">
-          <div className="bot-identity">
-            <BotAvatar name={bot.name} avatar={bot.avatar} size={32} />
-            <div>
-              <strong>{bot.name} · 完整职责说明</strong>
-              <div className="settings-hint">{purposeTrimmed.length} 字</div>
-            </div>
-          </div>
-          <button type="button" className="btn-ghost small" aria-label="关闭职责说明" onClick={() => setCharterSheetOpen(false)}><IconX /></button>
-        </div>
-        <div className="bots-charter-sheet-body"><Markdown source={bot.purpose} /></div>
+          {!matchingTeams.length && <div className="bot-team-empty">{term ? "没有匹配的群组" : "暂无群组"}</div>}
+        </section>
       </div>
-    </div>}
-
-    {creatingGroup && <BotGroupDialog link={link} bots={bots} onClose={() => setCreatingGroup(false)} onSaved={(group) => { setCreatingGroup(false); onGroup(group.id); }} />}
+    </aside>
+    {active ? <section className="bot-team-station station-dialog" aria-label={`机器人工位 · ${active.bot.name}`} data-testid="team-station">
+      <LabPanel key={active.bot.id} bot={active.bot} bots={bots} context={context} link={link} live={online !== false}
+        tasks={state.tasks} sessions={state.sessions} workspaces={state.workspaces} profiles={state.profiles}
+        embedded={{ model: active.model, status: statusLabels[active.status], page, setPage }} busy={busy} onBusy={setBusy} onClose={() => setPage("概览")}
+        start={stops => setTour({ bot: active.bot, stops })}
+        onChat={(bot,session) => setView(botConversationView(bot,session))} onGroup={onGroup}
+        onTask={(taskId, sessionId) => setView({ kind: "task", taskId, sessionId, nav: Date.now() })}
+        onCanvas={(topicId, taskId, attention) => setView(leadCanvasView(topicId, taskId, attention, { kind:"bots", botId: active.bot.id }))} />
+    </section> : <div className="bot-team-empty"><UsersRound /><strong>创建第一位机器人</strong>
+      <button type="button" className="btn-primary" onClick={manage}>管理机器人</button></div>}
+    {tour && <Tour {...tour} close={() => setTour(undefined)} />}
+    {editing && <BotGroupDialog link={link} bots={bots} group={editing === "new" ? undefined : editing}
+      onClose={() => setEditing(undefined)} onSaved={saved => { setEditing(undefined); if (editing === "new") onGroup(saved.id); }} />}
   </section>;
 }

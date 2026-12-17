@@ -70,7 +70,7 @@ export function BotNavMenu({ anchor, sort, filters, onSort, onFilter, onCreate, 
         {filter("hidePaused", "隐藏已暂停的 Bots", <IconAgent />)}
         {filter("hideIdleWorkers", "隐藏休眠的工作者", <IconClock />)}
         <hr className="menu-rule" />
-        {action("打开 Bots 工作台", onWorkbench)}
+        {action("机器人团队总览", onWorkbench)}
         {action("Bots 设置", onSettings)}
       </> : action("新建群组", () => onCreate("group"))}
     </div>

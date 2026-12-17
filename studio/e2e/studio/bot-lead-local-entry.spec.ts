@@ -16,8 +16,14 @@ const requestRow = (page: Page) => page.getByTestId("bot-request").filter({ hasT
 const canvasCard = (page: Page, title: string) => page.getByTestId("canvas-card").filter({ hasText: title });
 const originalLink = (page: Page) => requestRow(page).getByRole("button", { name: "打开专题画布", exact: true });
 
+async function requestHistory(page: Page) {
+  await workbench(page);
+  await page.getByRole("region", { name: "机器人列表" }).getByRole("button", { name: "清单机器人", exact: true }).click();
+  await page.getByTestId("team-station").getByRole("button", { name: /^请求记录/ }).click();
+}
+
 async function reopenOriginalRequest(own: Studio) {
-  if (!await originalLink(own.page).isVisible()) await workbench(own.page);
+  if (!await originalLink(own.page).isVisible()) await requestHistory(own.page);
   await expect(originalLink(own.page)).toBeVisible();
 }
 
@@ -43,7 +49,7 @@ for (const winner of ["continue", "worker"] as const) {
       workspaceId: ws.id, title: leadTitle, topic: { topicTitle: "清单验收专题" }, botId: bot.id, start: false });
     const main = own.page;
     const second = await otherWindow(own);
-    await Promise.all([workbench(main), workbench(second)]);
+    await Promise.all([requestHistory(main), requestHistory(second)]);
     await expect(requestRow(main).getByRole("button", { name: "让清单机器人带队", exact: true })).toHaveCount(0);
     await requestRow(main).getByRole("button", { name: "交给主控安排", exact: true }).click();
     const form = main.getByTestId("lead-appointment");
@@ -114,7 +120,7 @@ test("a missing Codex executable retains the first appointment and original Bot 
   studio = undefined;
   studio = await launchStudio({ root, env: { AMO_STUDIO_CODEX: join(root, "absent-codex.exe") } });
   const { page } = studio;
-  await workbench(page);
+  await requestHistory(page);
   const requestedAt = performance.now();
   const { receipt, term } = await requestAppointment(studio, ws.id, bot.id);
   expect(receipt).toMatchObject({ action: "create", state: { kind: "appointed", term: { runState: "pending" } } });
@@ -166,7 +172,7 @@ test("closing the isolated app before its first model turn preserves the Bot rec
   studio = undefined;
   studio = await launchStudio({ root, env: { AMO_STUDIO_CODEX: startingProgram } });
   const { page } = studio;
-  await workbench(page);
+  await requestHistory(page);
   const { receipt, term } = await requestAppointment(studio, ws.id, bot.id);
   await expect(originalLink(page)).toBeVisible();
   const termId = term.termId;

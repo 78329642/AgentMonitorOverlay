@@ -24,9 +24,9 @@ export const workflow = (studio: Studio, taskId: string) => studio.api<TaskWorkf
 export const requestById = async (studio: Studio, id: string) => (await studio.api<BotRequest[]>("GET", "/api/bot-requests")).find((row) => row.id === id);
 
 export async function workbench(page: Page) {
-  if (await page.getByRole("region", { name: "Bots 工作台" }).isVisible()) return;
+  if (await page.getByRole("region", { name: "机器人团队总览" }).isVisible()) return;
   await page.getByRole("button", { name: "Bot 选项", exact: true }).click();
-  await page.getByRole("menuitem", { name: "打开 Bots 工作台", exact: true }).click();
+  await page.getByRole("menuitem", { name: "机器人团队总览", exact: true }).click();
 }
 
 export async function otherWindow(studio: Studio): Promise<Page> {

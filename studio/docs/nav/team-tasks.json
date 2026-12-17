@@ -64,7 +64,7 @@
       { "label": "执行卡追加稀疏检出路径", "path": "studio/packages/host/src/features/taskplans/worktrees.ts", "anchor": "async expand(" },
       { "label": "隔离验收提交的 Bot 自测", "path": "studio/packages/host/src/features/teamtasks/plane-original-self-test.ts", "anchor": "export class PlaneOriginalSelfTest" },
       { "label": "Bot 对话中的计划、提问和验收", "path": "studio/packages/ui/src/teamtasks/PlaneBotConversation.tsx", "anchor": "export function PlaneBotConversation" },
-      { "label": "Bots 工作台的猩球工单", "path": "studio/packages/ui/src/teamtasks/PlaneBotJobs.tsx", "anchor": "export function PlaneBotJobs" },
+      { "label": "机器人工位的猩球工单", "path": "studio/packages/ui/src/teamtasks/PlaneBotJobs.tsx", "anchor": "export function PlaneBotJobs" },
       { "label": "Studio 团队任务入口", "path": "studio/packages/ui/src/teamtasks/StudioTeamBoard.tsx", "anchor": "export const teamBoardView" }
     ],
     "related": ["studio.tasks"],

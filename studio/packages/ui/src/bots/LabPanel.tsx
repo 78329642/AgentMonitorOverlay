@@ -24,7 +24,7 @@ import { BotWorkspaceSettings } from "./BotsPage.js";
 import type { StationPage, StationTarget } from "./botSurface.js";
 import { useBotGroups } from "./roster.js";
 import { useStationRequests } from "./stationData.js";
-import { StationOverview } from "./StationOverview.js";
+import { StationOverview, TeamStationHeader } from "./StationOverview.js";
 import { readStored, writeStored } from "../lib/stored.js";
 import { toyKey } from "./botToys.js";
 import "./labPanel.css";
@@ -53,7 +53,9 @@ function Switches() {
     <p>94 允许把单个头像拖出窗口，松手后读取落点信息。96 同时截取落点附近的可见画面供本机预览。两项都开启时，拖动头像并按住右键移到「框选截图」，紫色遮罩随即淡入。松开鼠标后，按住左键框选，松手加入草稿。移入「框选截图」时按住 Shift 可隐藏工作台。发送前请检查隐私内容。</p>
   </div>;
 }
-type Props = BotActionProps & {bot:StudioBot; onClose():void; onBusy(b:boolean):void; busy:boolean; start(stops:Stop[]):void; seed?:string; members?:string[]; target?:StationTarget};
+type Props = BotActionProps & {bot:StudioBot; onClose():void; onBusy(b:boolean):void; busy:boolean; start(stops:Stop[]):void; seed?:string; members?:string[]; target?:StationTarget;
+  embedded?: { model: string; status: string; page: StationPage; setPage(page: StationPage): void };
+};
 
 const tabs = [
   { name: "概览", icon: LayoutGrid, pages: ["概览"] },
@@ -67,8 +69,21 @@ const tabs = [
 function Requests({ link, bot, context, bots, onCanvas, open }: Props & { open(id:string, session?:string):void }) {
   const [rows,,reload] = useStationRequests(link,bot);
   const { tasks, topics, profiles, workspaces } = context.state;
-  return rows.length ? <BotRequestList rows={rows} bots={bots} onOpen={open} onChanged={reload}
-    leadDirectory={{ link, bots, tasks, topics, profiles, workspaces, decisions: context.data.openDecisions, onCanvas, onTask: open }} /> : <p className="settings-hint">暂无请求记录</p>;
+  const filters = {
+    "全部": rows,
+    "待处理": rows.filter(row => row.status !== "completed" && row.status !== "stopped"),
+    "已完成": rows.filter(row => row.status === "completed"),
+  };
+  const [filter, setFilter] = useState<keyof typeof filters>("全部");
+  const shown = filters[filter];
+  return rows.length ? <>
+    <div className="bot-brief-picks" role="group" aria-label="筛选请求记录">
+      {(["全部", "待处理", "已完成"] as const).map(name => <button key={name} className="btn-ghost small" type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>{name} ({filters[name].length})</button>)}
+    </div>
+    {!shown.length && <p className="settings-hint">当前筛选下没有请求记录。</p>}
+    <BotRequestList rows={shown} bots={bots} onOpen={open} onChanged={reload}
+    leadDirectory={{ link, bots, tasks, topics, profiles, workspaces, decisions: context.data.openDecisions, onCanvas, onTask: open }} />
+  </> : <p className="settings-hint">暂无请求记录</p>;
 }
 
 function Tasks(props: Props) {
@@ -104,11 +119,12 @@ function StationSettings({ props, page, go }: { props: Props; page: StationPage;
 }
 
 export function LabPanel(props: Props) {
-  const { bot, busy, context, target, onChat, onTask, onClose } = props;
+  const { bot, busy, context, target, embedded, onChat, onTask, onClose } = props;
   useEffect(() => {
+    if (embedded) return;
     window.addEventListener(OPEN_SETTINGS_EVENT, onClose);
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onClose);
-  }, [onClose]);
+  }, [onClose, embedded]);
   const enabled = useLab();
   const [choice,choose] = useState<StationTarget>(target ?? {page:props.seed ? "记忆与工具" : "概览"});
   const groups = tabs.map(tab => ({ ...tab, pages: tab.pages.filter((page: StationPage) => {
@@ -116,11 +132,13 @@ export function LabPanel(props: Props) {
     const section = sections.find(([title]) => page === title);
     return !section || !section[1].length || section[1].some(enabled);
   }) }));
-  const active = groups[tabs.findIndex(group => group.pages.some(p => p === choice.page))] ?? groups[0]!;
-  const page: StationPage = active.pages.some(p=>p===choice.page) ? choice.page : active.pages[0]!;
+  const selected = embedded?.page ?? choice.page;
+  const active = groups[tabs.findIndex(group => group.pages.some(p => p === selected))] ?? groups[0]!;
+  const page: StationPage = active.pages.some(p=>p===selected) ? selected : active.pages[0]!;
   const [seed, setSeed] = useState(props.seed);
   function go(page: StationPage, jobKey?: string) {
     if (page !== "记忆与工具") setSeed(undefined);
+    embedded?.setPage(page);
     choose({page,jobKey});
   }
   function open(taskId:string, sessionId?:string) {
@@ -129,7 +147,7 @@ export function LabPanel(props: Props) {
   }
   function body() {
     switch (page) {
-      case "概览": return <StationOverview {...props} go={go} />;
+      case "概览": return <StationOverview {...props} embedded={!!embedded} go={go} />;
       case "工作状态": return <LabStatus {...props}/>;
       case "团队工单": return <PlaneBotJobs link={props.link} botId={bot.id} initialJob={choice.jobKey} onOpen={open} onLeave={onClose} station showEmpty />;
       case "请求记录": return <Requests {...props} open={open} />;
@@ -145,6 +163,7 @@ export function LabPanel(props: Props) {
     }
   }
   return <div className="lab-panel" data-page={page}>
+    {embedded && <TeamStationHeader {...props} model={embedded.model} status={embedded.status} />}
     <nav aria-label="工位分区" className="station-tabs">{groups.map(({ name, icon: Icon, pages }) =>
       <button type="button" key={name} disabled={busy} aria-current={active.name===name?"page":undefined} onClick={()=>go(pages[0]!)}><Icon/>{name}</button>
     )}</nav>

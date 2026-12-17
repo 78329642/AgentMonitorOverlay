@@ -487,7 +487,7 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
             rail
           />
         )}
-        {bots && <button type="button" className="nav-rail-btn" aria-label="打开 Bots 工作台" aria-current={bots.current} title="打开 Bots 工作台" onClick={() => bots.open()}><IconAgent /></button>}
+        {bots && <button type="button" className="nav-rail-btn" aria-label="机器人团队总览" aria-current={bots.current} title="机器人团队总览" onClick={() => bots.open()}><IconAgent /></button>}
         <div className="nav-rail-sep" aria-hidden="true" />
         <button
           type="button"

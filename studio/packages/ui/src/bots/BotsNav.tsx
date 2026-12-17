@@ -1,43 +1,39 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { inTurn, isCommon, type BotSidebarData, type DecisionRequest, type ModelProfile, type PlaneBotAttention, type Session, type StudioBot, type Task, type Workspace } from "@amo-studio/protocol";
+import { inTurn, isCommon, type ModelProfile, type PlaneBotAttention, type Session, type StudioBot, type Task, type Workspace } from "@amo-studio/protocol";
 import { call, copyText, type HostLink } from "../host/client.js";
-import { useLiveResource } from "../host/live.js";
+import { statusLabels, useBotActivity } from "./BotActivity.js";
 import { IconAgent, IconChevronDown, IconChevronRight, IconCopy, IconEdit, IconPause, IconPeople, IconPlan, IconPlus, IconSearch, IconSparkle, IconTrash, IconWorktree, IconX } from "../chat/icons.js";
 import { moveNav, navOrder, useNavOrder } from "../board/navOrder.js";
 import { BellGlyph } from "../shell/WorkbenchShortcuts.js";
 import { ActionMenu, type MenuAction } from "../lib/ActionMenu.js";
 import { readStored, readStoredJson, writeStored, writeStoredJson } from "../lib/stored.js";
-import type { useLeadWorkStatus } from "../focus/leadAttention.js";
-import { replyNeedsPerson } from "../focus/managedAttention.js";
 import { useStoredIds } from "../lib/storedIds.js";
-import { noteSeen, unseenSessions, useSessionSeen, withGrants } from "../lib/sessionSeen.js";
+import { noteSeen } from "../lib/sessionSeen.js";
 import { useActiveSkin } from "../lib/skin.js";
 import { needsPerson, relativeTime } from "../lib/status.js";
 import { showToast } from "../lib/toast.js";
 import { SidebarPlaneJob } from "../teamtasks/PlaneBotConversation.js";
 import { BotAvatar, BotGroupAvatar } from "./BotAvatar.js";
-import { botSurface, openBotAction } from "./botSurface.js";
+import { botSurface, openStation } from "./botSurface.js";
 import { botSource } from "./botDrag.js";
 import { BotCreation, type BotCreationEntry } from "./BotCreation.js";
 import { BotEntityDialog, type BotEntity, type BotEntityEdit } from "./BotEntityDialog.js";
 import { BOT_SORTS, BotNavMenu, type BotFilters, type BotMenuAnchor, type BotSort } from "./BotNavMenu.js";
-import { groupMembers, unreadBotHomes, useBotGroups, useBots } from "./roster.js";
-import { BOT_NAV_STATUS_LABELS, botNavStatusDetails, botNavTickets, botTicketSummary, type BotNavStatusDetail } from "./botNavStatus.js";
+import { groupMembers, useBotGroups, useBots } from "./roster.js";
+import { botTicketSummary, type BotNavStatusDetail } from "./botNavStatus.js";
 import { BOT_SHORT_LABELS, botStatusCssVars, botStatusGlowFilter, botStatusRingBackground, botStatusRingBloom } from "./botStatusVisual.js";
 
 const FOLD_KEY = "amo.bots.folded";
 const FILTER_KEY = "amo.bots.filters";
 const SORT_KEY = "amo.bots.sort";
 const UNREAD_KEY = "amo.bots.unread";
-const EMPTY_SIDEBAR: BotSidebarData = { previews: {}, workers: [] };
 const byName = new Intl.Collator("zh-CN", { numeric: true });
 const isActive = (session: Session) => inTurn(session.status) || needsPerson(session.status);
 const compareRecent = (a: string, b: string) => b.localeCompare(a);
 const normalizeSearch = (value: string) => value.normalize("NFKC").trim().toLowerCase();
 
 const EMPTY_STATUS_DETAIL: BotNavStatusDetail = { primary: "idle", entries: [], segments: [], total: 0 };
-const statusLabels = { ...BOT_NAV_STATUS_LABELS, unread: "有新回复" };
 type SidebarStatus = keyof typeof statusLabels;
 const statusPaths: Record<SidebarStatus, string> = {
   idle: "M12.5 8a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Z",
@@ -52,9 +48,6 @@ const statusPaths: Record<SidebarStatus, string> = {
 };
 
 export interface BotsNavActions {
-  planeJobs: readonly PlaneBotAttention[];
-  leadWork: ReturnType<typeof useLeadWorkStatus>;
-  decisions: readonly DecisionRequest[];
   current: boolean;
   botId?: string;
   groupId?: string;
@@ -92,7 +85,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
   });
   const order = useNavOrder("bots");
   const unread = useStoredIds(UNREAD_KEY);
-  const seen = useSessionSeen();
+  const { detail, tasksById, unseenReplies, ticketsByTask, statusDetails } = useBotActivity();
   const [menu, setMenu] = useState<BotMenuAnchor>();
   const [context, setContext] = useState<{ entity: BotEntity; x: number; y: number; trigger: HTMLButtonElement }>();
   const [edit, setEdit] = useState<BotEntityEdit>();
@@ -107,16 +100,6 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
   const [dockPeek, setDockPeek] = useState<Array<{ id: string; left: number; top: number }>>([]);
   const [drawerBox, setDrawerBox] = useState<{ left: number; top: number; height: number; scrollTop: number } | null>(null);
   const railMode = bs.railName;
-  const [detail] = useLiveResource({
-    initial: EMPTY_SIDEBAR,
-    load: live ? () => call(link, "GET /api/bots/sidebar") : null,
-    reloadOn: (event) => event.type === "bots.changed" || event.type === "data.purged" ||
-      (event.type === "task.upserted" && !event.task.botId) ||
-      (event.type === "session.upserted" && bots.some((bot) => bot.taskId && bot.taskId === event.session.taskId)) ||
-      (event.type === "item.appended" && event.item.type === "agent" && event.item.streaming === false && sessions.some((session) =>
-        session.id === event.item.sessionId && !!session.taskId && bots.some((bot) => bot.taskId === session.taskId))),
-    reloadDelay: 250,
-  }, [link, live]);
   useEffect(() => { if (search && !folded) searchBox.current?.focus(); }, [search, folded]);
   useEffect(() => () => { if (drawerTimer.current !== null) window.clearTimeout(drawerTimer.current); }, []);
   useEffect(() => {
@@ -169,17 +152,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
     for (const rows of map.values()) rows.sort((a, b) => compareRecent(a.updatedAt, b.updatedAt));
     return map;
   }, [sessions]);
-  const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
-  const seenData = useMemo(() => withGrants(seen, tasks, sessions), [seen, tasks, sessions]);
-  const unseen = useMemo(() => unseenSessions(sessions, seenData), [sessions, seenData]);
-  const unseenReplies = useMemo(() => new Set(unreadBotHomes(bots, tasksById, unseen).map(({ session }) => session.id)), [bots, tasksById, unseen]);
-  const reviewSessionIds = useMemo(
-    () => new Set(unseen.filter((session) => !needsPerson(session.status) && replyNeedsPerson(session, tasks, sessions, bots)).map((session) => session.id)),
-    [unseen, tasks, sessions, bots],
-  );
   const unreadHome = (bot: StudioBot) => bot.homeSessionId && unseenReplies.has(bot.homeSessionId) ? bot.homeSessionId : null;
-  const ticketsByTask = useMemo(() => botNavTickets(nav.planeJobs), [nav.planeJobs]);
-  const statusDetails = botNavStatusDetails(tasks, sessions, detail.workers, nav.decisions, nav.leadWork, nav.planeJobs, ticketsByTask, bs.maxSegments, reviewSessionIds);
   const term = normalizeSearch(query);
   const rows = bots.map((bot) => {
     const chats = bot.taskId ? byTask.get(bot.taskId) ?? [] : [];
@@ -256,7 +229,7 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
     }
     const bot = entity.item;
     const path = (bot.workspaceId ? workspaces.find((workspace) => workspace.id === bot.workspaceId) : workspaces.find(isCommon))?.path;
-    return [[{ label: "机器人工位…", icon: <IconSparkle />, run: () => openBotAction({ ids: [bot.id], items: [], number: "lab" }) },
+    return [[{ label: "机器人工位…", icon: <IconSparkle />, run: () => openStation(bot.id) },
       { label: "带队专题…", icon: <IconPeople />, run: () => nav.openLeadTopics(bot.id) }], [rename,
       { label: "Bot 设置…", icon: <IconPlan />, run: () => nav.openSettings(bot.id) },
       { label: bot.enabled ? "暂停 Bot" : "继续 Bot", icon: bot.enabled ? <IconPause /> : <IconAgent />, disabled: !live, run: () => {

@@ -11,6 +11,8 @@ import type { Scope } from "./board/Board.js";
 import { ScopeNav } from "./board/ScopeNav.js";
 import { canvasTopicFor } from "./canvas/topic.js";
 import { canvasBridgeView, leadCanvasView } from "./bots/lead-navigation.js";
+import { BotActivityProvider } from "./bots/BotActivity.js";
+import { openStation } from "./bots/botSurface.js";
 import { BotActions } from "./bots/BotActions.js";
 import { WatchLayer } from "./bots/BotWatch.js";
 import { BotWorkspace, botConversationView } from "./bots/BotWorkspace.js";
@@ -448,7 +450,7 @@ export function App() {
     <MentionTopics.Provider value={state.topics}>
     <MentionNavigation.Provider value={(kind, id) => {
       if (kind === "派工组") setSettingsOpen({ page: "routing", routingId: id, at: Date.now() });
-      else if (kind === "机器人") setView({ kind: "bots", botId: id });
+      else if (kind === "机器人" && botsEnabled) openStation(id);
       else if (kind === "项目") setView({ kind: "board" }, { kind: "workspace", id });
       else if (kind === "专题") setView({ kind: "canvas" }, { kind: "topic", id });
       else if (kind === "任务") setView({ kind: "task", taskId: id, nav: Date.now() });
@@ -484,7 +486,9 @@ export function App() {
         duty={{ on: duty?.items.filter((i) => i.enabled).length ?? 0, total: duty?.items.length ?? 0, running: (duty?.running.length ?? 0) > 0, open: () => setDutyOpen(true) }}
       />
       <DevUiBar link={link} dir={settings?.devUiDir ?? null} />
+      <BotActivityProvider enabled={botsEnabled} link={link} live={live} tasks={state.tasks} sessions={state.sessions} planeJobs={planeJobs} leadWork={leadWork} decisions={openDecisions}>
       <div className="body">
+        <Activity mode={shown.kind === "bots" && !shown.chat && !shown.groupId && !computers.inbox ? "hidden" : "visible"}>
         <ScopeNav
           link={link}
           workspaces={state.workspaces}
@@ -496,7 +500,6 @@ export function App() {
           live={live}
           teamBoard={teamTasksEnabled ? { open: !!team, toggle: () => setView(team ? lastLocalView.current : { kind: "team" }) } : undefined}
           bots={botsEnabled ? {
-            planeJobs, leadWork, decisions: openDecisions,
             current: shown.kind === "bots" || (shown.kind === "task" && (shown.back?.kind === "bots" || state.tasks.some((task) => task.id === shown.taskId && task.botId))),
             ...(shown.kind === "bots" ? { botId: shown.botId, groupId: shown.groupId } : {}),
             ...(shown.kind === "task" ? { taskId: shown.taskId, sessionId: shown.sessionId, botId: shown.botWorkspace } : {}),
@@ -535,6 +538,7 @@ export function App() {
           // 全景 (11-04): from the left column, not a tab; a task opened from it counts as in it.
           panorama={views.some((d) => d.kind === "panorama") ? { current: shown.kind === "panorama" || ("back" in shown && shown.back?.kind === "panorama"), open: () => setView({ kind: "panorama" }) } : undefined}
         />
+        </Activity>
         <div className="main-col">
           {/* A page that fails to render says so; the title bar, the left column and the sessions carry on. */}
           {computers.inbox && <DeviceInbox/>}
@@ -555,6 +559,7 @@ export function App() {
           </Activity>
         </div>
       </div>
+      </BotActivityProvider>
       </Activity>
       {remote && <DesktopWorkspace key={desk.selected} focus={focus} mark={mascot?.src} views={views.filter(v => v.kind === "board")}
         settingsOpen={!!settingsOpen} settings={() => setSettingsOpen({ at: Date.now() })}/>}

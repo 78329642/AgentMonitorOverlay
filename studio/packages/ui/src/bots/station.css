@@ -53,6 +53,10 @@
 .station-job > svg { color: var(--text-dim); }
 .station-overview { display: grid; gap: 16px; }
 .station-identity { gap: 14px; }
+.station-identity .link-btn { font-size: var(--fs-cap); }
+.station-chat-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.station-card:has(.markdown) { overflow-wrap: anywhere; overflow-x: auto; }
+.station-dialog [aria-label="筛选请求记录"] { margin-bottom: 12px; }
 .station-identity > div { flex: 1; min-width: 0; }
 .station-identity strong { font-size: 16px; overflow-wrap: anywhere; }
 .station-identity p { color: var(--text-dim); margin: 4px 0 0; }
