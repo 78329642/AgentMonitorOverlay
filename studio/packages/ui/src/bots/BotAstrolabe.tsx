@@ -455,6 +455,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
     }));
     const smoothPos = new Map<string, { x: number; y: number }>();
     let time = 0;
+    let orbitTime = 0;
     let raf = 0;
 
     const drawFrame = (advance: boolean) => {
@@ -469,9 +470,14 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      if (advance) time += 16;
+      if (advance) {
+        time += 16;
+        if (!sky.querySelector(".astro-star:hover, .astro-star:focus-visible")) orbitTime += 16;
+      }
       const cx = w / 2;
       const cy = h / 2;
+      const innerRotation = orbitTime / 110_000 * Math.PI * 2;
+      const outerRotation = -orbitTime / 160_000 * Math.PI * 2;
       const light = isLightMode();
       const { mountedStars: stars, edition: ed, selectedId: selId } = stateRef.current;
 
@@ -506,11 +512,11 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
         const act = stars.filter((e) => e.state === "active");
         const dor = stars.filter((e) => e.state === "dormant");
         act.forEach((e, i) => {
-          const a = (i / Math.max(1, act.length)) * Math.PI * 2 - Math.PI / 2;
+          const a = (i / Math.max(1, act.length)) * Math.PI * 2 - Math.PI / 2 + innerRotation;
           targets.set(e.skill.id, { x: cx + Math.cos(a) * rInner, y: cy + Math.sin(a) * rInner * 0.94, state: e.state, skill: e.skill });
         });
         dor.forEach((e, i) => {
-          const a = (i / Math.max(1, dor.length)) * Math.PI * 2 - Math.PI / 4;
+          const a = (i / Math.max(1, dor.length)) * Math.PI * 2 - Math.PI / 4 + outerRotation;
           targets.set(e.skill.id, { x: cx + Math.cos(a) * rOuter, y: cy + Math.sin(a) * rOuter * 0.93, state: e.state, skill: e.skill });
         });
       } else if (ed === "constellation") {
@@ -525,8 +531,8 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
           const list = groups[src];
           const c = centers[src];
           list.forEach((e, i) => {
-            const ang = (i / Math.max(1, list.length)) * Math.PI * 2 - 0.6;
-            const rad = list.length === 1 ? 0 : Math.min(w, h) * 0.115;
+            const ang = (i / Math.max(1, list.length)) * Math.PI * 2 - 0.6 + innerRotation;
+            const rad = Math.min(w, h) * 0.115;
             targets.set(e.skill.id, { x: c.x + Math.cos(ang) * rad, y: c.y + Math.sin(ang) * rad, state: e.state, skill: e.skill });
           });
         });
@@ -536,7 +542,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
           const cnt = ring === 0 ? Math.min(stars.length, 8) : Math.max(1, stars.length - 8);
           const idx = ring === 0 ? i : i - 8;
           const r = ring === 0 ? rInner * 1.12 : rOuter;
-          const a = (idx / cnt) * Math.PI * 2 - Math.PI / 2;
+          const a = (idx / cnt) * Math.PI * 2 - Math.PI / 2 + (ring === 0 ? innerRotation : outerRotation);
           targets.set(e.skill.id, { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.94, state: e.state, skill: e.skill });
         });
       }

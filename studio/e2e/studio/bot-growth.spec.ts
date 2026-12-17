@@ -41,17 +41,19 @@ test("23–26 astrolabe drag auto-save, dormant standby, 3 skin editions, fusion
     const star = sky.locator(".astro-star").filter({ hasText: "文档检索" });
     await expect(star).toBeVisible();
     await expect(star).toHaveAttribute("data-state", "active");
+    const vaultBox = await vault.boundingBox();
+    if (vaultBox) await page.mouse.move(vaultBox.x + vaultBox.width / 2, vaultBox.y + 100);
     await expect.poll(async () => (await roster()).find(bot => bot.id === first.id)?.skills?.map(item => item.name) ?? []).toEqual(["文档检索"]);
     await screenshot(studio.app, "studio", "bot-astrolabe-eclipse-dark", page);
 
     // 2. 单击星核切换为「挂载休眠」：留在星盘但从 Host 生效列表中移除
-    await star.click();
+    await star.click({ force: true });
     await expect(star).toHaveAttribute("data-state", "dormant");
     await expect.poll(async () => (await roster()).find(bot => bot.id === first.id)?.skills ?? []).toEqual([]);
     await screenshot(studio.app, "studio", "bot-astrolabe-dormant-dark", page);
 
     // 3. 再次单击星核唤醒生效
-    await star.click();
+    await star.click({ force: true });
     await expect(star).toHaveAttribute("data-state", "active");
     await expect.poll(async () => (await roster()).find(bot => bot.id === first.id)?.skills?.map(item => item.name) ?? []).toEqual(["文档检索"]);
 
@@ -103,6 +105,57 @@ test("23–26 astrolabe drag auto-save, dormant standby, 3 skin editions, fusion
   } finally { await studio.close(); }
 });
 
+test("23 astrolabe mounted skill rotates with its ring and pauses on hover", async () => {
+  const studio = await launchStudio({ taskSidebar: false });
+  try {
+    const { page, panel, open } = await growthStudio(studio);
+    await open();
+    const sky = panel.getByTestId("bot-astrolabe-sky");
+    const vault = panel.getByTestId("bot-astrolabe-vault");
+    await vault.getByRole("button", { name: /装备 文档检索/ }).click();
+    const star = sky.locator(".astro-star").filter({ hasText: "文档检索" });
+    await expect(star).toBeVisible();
+    const center = async () => {
+      const box = await star.boundingBox();
+      if (!box) throw new Error("挂载技能星核没有可测量的位置");
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const beforeOrbit = await center();
+    await page.waitForTimeout(600);
+    const afterOrbit = await center();
+    expect(Math.hypot(afterOrbit.x - beforeOrbit.x, afterOrbit.y - beforeOrbit.y)).toBeGreaterThan(2);
+    await page.mouse.move(afterOrbit.x, afterOrbit.y);
+    await expect.poll(() => star.evaluate(node => node.matches(":hover"))).toBe(true);
+    await page.waitForTimeout(100);
+    const beforePause = await center();
+    await page.waitForTimeout(300);
+    const afterPause = await center();
+    expect(Math.hypot(afterPause.x - beforePause.x, afterPause.y - beforePause.y)).toBeLessThan(1);
+  } finally { await studio.close(); }
+});
+
+test("23 astrolabe keeps mounted skills still when reduced motion is requested", async () => {
+  const studio = await launchStudio({ taskSidebar: false });
+  try {
+    const { page, panel, open, button } = await growthStudio(studio);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open();
+    const sky = panel.getByTestId("bot-astrolabe-sky");
+    await panel.getByTestId("bot-astrolabe-vault").getByRole("button", { name: /装备 文档检索/ }).click();
+    const star = sky.locator(".astro-star").filter({ hasText: "文档检索" });
+    await expect(star).toBeVisible();
+    const center = async () => {
+      const box = await star.boundingBox();
+      if (!box) throw new Error("挂载技能星核没有可测量的位置");
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const before = await center();
+    await page.waitForTimeout(600);
+    const after = await center();
+    expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(1);
+  } finally { await studio.close(); }
+});
+
 test("growth preserves a competing skill edit made while the auto-save is in flight", async () => {
   const studio = await launchStudio({ taskSidebar: false });
   try {
@@ -133,7 +186,9 @@ test("growth prevents stale memory writes and supports dragging stars out to unm
     // 预挂休眠不会写入 Host 生效技能列表
     expect((await roster()).find(bot => bot.id === first.id)?.skills ?? []).toHaveLength(0);
     // 拖回右侧星库彻底卸下
-    await star.dragTo(panel.getByTestId("bot-astrolabe-vault"));
+    await star.hover({ force: true });
+    await expect.poll(() => star.evaluate(node => node.matches(":hover"))).toBe(true);
+    await star.dragTo(panel.getByTestId("bot-astrolabe-vault"), { force: true });
     await expect(star).toHaveCount(0);
 
     await button("拜师").click();
