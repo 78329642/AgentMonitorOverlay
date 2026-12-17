@@ -8,7 +8,8 @@ import type { CodexServerHandle } from "../runtime/codex/server-manager.js";
 
 // Bump together with the checkpoint representation. A new generation may use an
 // older daemon only if it speaks this entire contract, not just the RPC methods.
-export const RELAY_VERSION = 1;
+// v2 applies the discovered Dxx models when launching the app-server. An older daemon would ignore them.
+export const RELAY_VERSION = 2;
 export const MAX_PACKET = 128 * 1024 * 1024;
 export interface Endpoint { pid: number; port: number; instance: string; version: number }
 export type Connection = Omit<CodexServerHandle, "client"> & { generation: number };

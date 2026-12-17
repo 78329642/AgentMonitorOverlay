@@ -4,7 +4,8 @@ import { inTurn, type ChannelBalance, type ChannelInput, type ClaudeCodeStatus, 
 import { askBalance } from "../../runtime/balance.js";
 import { claudeCodeStatus } from "../../runtime/claude/executable.js";
 import { ChannelError, balanceConfig, type ChannelRegistry } from "../../runtime/channels.js";
-import { listSiteModels } from "../../runtime/site-models.js";
+import { dxxCodexModels } from "../../runtime/codex/dxx-catalog.js";
+import { listChannelCatalogue, listSiteModels } from "../../runtime/site-models.js";
 import { claudeEndpoint, codexEndpoint } from "../../runtime/endpoints.js";
 import { localClaudeHome } from "../../runtime/claude/claude-login.js";
 import { HostError } from "../../core/shared.js";
@@ -16,6 +17,7 @@ import { Feature } from "../../core/feature.js";
  */
 export class ChannelsFeature extends Feature {
   private readonly balances = new Map<string, { at: number; value: ChannelBalance }>();
+  private readonly dxxSyncs = new Map<string, Promise<void>>();
 
   private get registry(): ChannelRegistry {
     const r = this.options.channels;
@@ -59,12 +61,7 @@ export class ChannelsFeature extends Feature {
   }
 
   async update(id: string, input: ChannelInput): Promise<ModelChannel & { note?: string }> {
-    const { channel, routingChanged } = this.run(() => this.registry.update(id, input, () => {
-      // Do not expose a new model catalog while a live app-server is still enforcing the previous one.
-      if (this.store.listSessions().some(s => s.profileId === id && (inTurn(s.status) || s.writer === "terminal-handoff" || s.writer === "terminal-shared" || this.runtime.hasPendingDispatch?.(s.id) || this.runtime.hasBackgroundWork?.(s.id, s.runtime)))) {
-        throw new HostError("conflict", "这个渠道还有会话正在运行或已交给终端，请等会话空闲并交回 Studio 后再保存型号设置。");
-      }
-    }));
+    const { channel, routingChanged } = this.run(() => this.registry.update(id, input, () => this.requireIdleCatalogue(id)));
     this.balances.delete(id);
     let note: string | undefined;
     if (routingChanged && channel.kind === "codex" && this.options.restartProfileServer) {
@@ -73,6 +70,13 @@ export class ChannelsFeature extends Feature {
     }
     this.changed();
     return note ? { ...channel, note } : channel;
+  }
+
+  private requireIdleCatalogue(id: string): void {
+    // The app-server must have stopped enforcing the old catalogue before showing the new one.
+    if (this.store.listSessions().some(s => s.profileId === id && (inTurn(s.status) || s.writer === "terminal-handoff" || s.writer === "terminal-shared" || this.runtime.hasPendingDispatch?.(s.id) || this.runtime.hasBackgroundWork?.(s.id, s.runtime)))) {
+      throw new HostError("conflict", "这个渠道还有会话正在运行或已交给终端，请等会话空闲并交回 Studio 后再更新型号。");
+    }
   }
 
   remove(id: string): { ok: true } {
@@ -172,5 +176,34 @@ export class ChannelsFeature extends Feature {
     this.run(() => saveModels(models));
     this.changed();
     return models;
+  }
+
+  async syncDxxModels(id: string): Promise<void> {
+    const pending = this.dxxSyncs.get(id);
+    if (pending) return pending;
+    const target = this.run(() => this.registry.beginDxxModelSync(id));
+    if (!target) return;
+    const sync = this.readCatalogue(target.baseUrl, target.key).then(async listed => {
+      const models = dxxCodexModels(listed);
+      if (JSON.stringify(models) === JSON.stringify(target.models)) return;
+      this.requireIdleCatalogue(id);
+      const save = () => this.run(() => target.save(models));
+      if (this.options.restartProfileServer) {
+        if (!(await this.options.restartProfileServer(id, save))) {
+          throw new HostError("conflict", "请等这个渠道的会话空闲后再拉取型号");
+        }
+      } else save();
+      this.changed();
+    }).finally(() => this.dxxSyncs.delete(id));
+    this.dxxSyncs.set(id, sync);
+    return sync;
+  }
+
+  private async readCatalogue(baseUrl: string, key: string): Promise<string[]> {
+    try {
+      return await listChannelCatalogue(baseUrl, key);
+    } catch (err) {
+      throw new HostError("bad_request", err instanceof Error ? err.message : "拉取远端模型失败");
+    }
   }
 }

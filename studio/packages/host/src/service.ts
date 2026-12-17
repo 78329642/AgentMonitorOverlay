@@ -162,7 +162,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
       /** DeepSeek on a DSH clone (stage 17): 设置 → 模型 →「检查」 runs through it. */
       dsh?: DshRuntime;
       /** Restarts a Codex profile's app-server so it picks up a channel's new address or key; false while it is busy. */
-      restartProfileServer?: (profileId: Id) => Promise<boolean>;
+      restartProfileServer?: (profileId: Id, afterStop?: () => void) => Promise<boolean>;
     } = {},
   ) {
     super();

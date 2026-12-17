@@ -1,4 +1,5 @@
 import { dirname, isAbsolute, join } from "node:path";
+import { isIP } from "node:net";
 import { fileURLToPath } from "node:url";
 import type { BalanceConfig, codex, McpServerSpec, ModelProfile } from "@amo-studio/protocol";
 import type { CredentialReader } from "./credentials.js";
@@ -18,6 +19,14 @@ export interface CodexProviderDef {
   envKey: string;
   /** Model catalog file (absolute, or relative to packages/host/assets/codex), applied only on servers whose default is this provider. */
   catalog?: string;
+  dxxRemoteModels?: string[];
+}
+
+export function usesDxxCatalog(baseUrl: string, label: string): boolean {
+  const hostname = URL.parse(baseUrl)?.hostname.replace(/^\[|\]$/g, "");
+  if (!hostname) return false;
+  // The same Dxx gateway may be configured by IP. On an IP endpoint the explicit channel label identifies it.
+  return hostname === "gorilla-api.dxxapi.com" || (isIP(hostname) !== 0 && label.trim().toLowerCase() === "gpt-dxx");
 }
 
 /**
@@ -59,6 +68,7 @@ const ASSETS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "as
 
 export interface CodexServerSpec {
   codexOverrides?: ModelProfile["codexOverrides"];
+  dxxRemoteModels?: string[];
   useDxxCatalog: boolean;
   profileId: string;
   /** `-c key=value` pairs for `codex app-server`. Contains no secrets. */
@@ -139,7 +149,7 @@ export function codexServerSpec(
     if (def.catalog) configArgs.push(...configArg("model_catalog_json", (isAbsolute(def.catalog) ? def.catalog : join(assetsDir, def.catalog)).replaceAll("\\", "/")));
     // Dxx advertises Astra with only "none", then rejects that effort. Codex clamps turn/start
     // to the discovered levels even when Studio explicitly sends "high". Use the CLI's bundled catalog.
-    else if (URL.parse(def.baseUrl)?.hostname === "gorilla-api.dxxapi.com") {
+    else if (usesDxxCatalog(def.baseUrl, profile.label)) {
       useDxxCatalog = true;
     }
     if (useDxxCatalog || profile.codexOverrides?.length) configArgs.push("-c", "features.api_key_model_discovery=false");
@@ -200,7 +210,8 @@ export function codexServerSpec(
   const secrets = [...new Set([...[...used].map((id) => providers[id]!.envKey), AMO_MCP_TOKEN_ENV, ...mcpSecrets])].sort();
   configArgs.push("-c", "shell_environment_policy.ignore_default_excludes=false", "-c", `shell_environment_policy.exclude=[${secrets.map(tomlString).join(",")}]`);
 
-  return { profileId: profile.id, configArgs, env, missingCredentials, useDxxCatalog, ...(profile.provider && profile.codexOverrides?.length ? { codexOverrides: profile.codexOverrides } : {}) };
+  const dxxRemoteModels = useDxxCatalog && profile.provider ? providers[profile.provider]?.dxxRemoteModels : undefined;
+  return { profileId: profile.id, configArgs, env, missingCredentials, useDxxCatalog, ...(dxxRemoteModels?.length ? { dxxRemoteModels } : {}), ...(profile.provider && profile.codexOverrides?.length ? { codexOverrides: profile.codexOverrides } : {}) };
 }
 
 /** A thread's `config` (thread/start, fork, resume): Codex config keys with JSON values. */

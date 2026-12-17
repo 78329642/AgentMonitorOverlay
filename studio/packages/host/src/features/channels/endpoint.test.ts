@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelProfile } from "@amo-studio/protocol";
 import { removeTempDir } from "@amo-studio/testkit";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
@@ -9,6 +9,7 @@ import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
 import { RuntimeRouter } from "../../runtime/runtime.js";
 import { ChannelRegistry } from "../../runtime/channels.js";
 import { StaticCredentialReader } from "../../runtime/credentials.js";
+import { codexServerSpec, type CodexProviderDef } from "../../runtime/profiles.js";
 import { HostService } from "../../service.js";
 import { Store } from "../../store/store.js";
 
@@ -73,4 +74,50 @@ describe("ChannelsFeature.endpoint", () => {
     expect(service.channels.endpoint("relay")).toBeNull();
     expect(() => service.channels.endpoint("nope")).toThrow();
   });
+});
+
+it("refreshes the Dxx Codex catalogue from the channel API without disturbing busy sessions", async () => {
+  const providerUrl = "https://192.0.2.1";
+  const fetchCatalogue = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({
+    data: [{ id: "gpt-6.2-astra" }, { id: "gpt-6.3-astra" }, { id: "gpt-image-2" }],
+  }));
+  try {
+    const providers: Record<string, CodexProviderDef> = {};
+    const credentials = new StaticCredentialReader({});
+    const channels = new ChannelRegistry({ kv: store, credentials, builtins: [], codexProviders: providers, claudeProviders: {} });
+    const channel = channels.create({ kind: "codex", label: "GPT-DXX", baseUrl: providerUrl, key: "test-key" });
+    const runtime = new RuntimeRouter(store, channels.profiles, {});
+    const spec = () => codexServerSpec(channels.profiles.find(profile => profile.id === channel.id)!, channels.profiles, credentials, { providers });
+    vi.spyOn(runtime, "choices").mockImplementation(async profileId => ({
+      profileId, models: (spec().dxxRemoteModels ?? ["gpt-6.2-astra"]).map(id => ({ id, label: id, efforts: ["high"] })),
+      permissions: [], defaultPermission: "", source: "cli",
+    }));
+    const restarts: string[] = [];
+    const host = new HostService(store, runtime, channels.profiles, { channels, restartProfileServer: async (id, afterStop) => {
+      restarts.push(id);
+      afterStop?.();
+      return true;
+    } });
+    const workspaceId = store.addWorkspace({ path: root, name: "test" }).id;
+    const taskId = store.createTask({ workspaceId, title: "test", column: "doing" }).id;
+    const session = store.createSession({ taskId, workspaceId, topicId: null, runtime: "codex", profileId: channel.id, title: "", status: "running", writer: "workbench", runtimeRef: null, parentId: null, kind: "main" });
+
+    await expect(host.config.choices(channel.id, true)).rejects.toThrow(/空闲/);
+    expect(restarts).toEqual([]);
+    expect(spec().dxxRemoteModels).toBeUndefined();
+
+    store.updateSession(session.id, { status: "idle" });
+    const pulled = await host.config.choices(channel.id, true);
+    expect(pulled.models.map(model => model.id)).toEqual(["gpt-6.2-astra", "gpt-6.3-astra"]);
+    expect(fetchCatalogue).toHaveBeenCalledWith(expect.objectContaining({ href: providerUrl + "/v1/models" }), expect.objectContaining({ headers: expect.objectContaining({ authorization: "Bearer test-key" }) }));
+    await host.config.choices(channel.id, true);
+    expect(restarts).toEqual([channel.id]);
+    fetchCatalogue.mockResolvedValue(new Response(null, { status: 403 }));
+    await expect(host.config.choices(channel.id, true)).rejects.toThrow(/认证失败/);
+    expect((await host.config.choices(channel.id)).models.map(model => model.id)).toContain("gpt-6.3-astra");
+    await host.channels.update(channel.id, { baseUrl: "https://relay.example" });
+    expect(spec().dxxRemoteModels).toBeUndefined();
+  } finally {
+    fetchCatalogue.mockRestore();
+  }
 });

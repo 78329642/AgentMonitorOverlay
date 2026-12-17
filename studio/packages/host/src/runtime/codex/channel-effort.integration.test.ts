@@ -1,11 +1,15 @@
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { ModelProfile } from "@amo-studio/protocol";
 import { mockCodexProvider, removeTempDir, startMockModel } from "@amo-studio/testkit";
 import { Store } from "../../store/store.js";
+import { HostService } from "../../service.js";
+import { ChannelRegistry } from "../channels.js";
 import { StaticCredentialReader } from "../credentials.js";
+import type { CodexProviderDef } from "../profiles.js";
+import { RuntimeRouter } from "../runtime.js";
 import { CodexRuntime } from "./codex-runtime.js";
 import { CodexServerManager } from "./server-manager.js";
 
@@ -45,6 +49,53 @@ it("sends the selected effort and Fast tier to a local third-party Responses end
     await manager.stopAll();
     store.close();
     await mock.close();
+    removeTempDir(root);
+  }
+}, 35000);
+
+it("loads a remote Dxx model into the real app-server before returning refreshed choices", async () => {
+  const root = mkdtempSync(join(tmpdir(), "amo-codex-dxx-model-"));
+  const home = join(root, "codex-home");
+  mkdirSync(home);
+  const store = new Store(":memory:");
+  const credentials = new StaticCredentialReader({});
+  const providers: Record<string, CodexProviderDef> = {};
+  const channels = new ChannelRegistry({ kv: store, credentials, codexProviders: providers, claudeProviders: {}, builtins: [] });
+  const channel = channels.create({ kind: "codex", label: "GPT-DXX", baseUrl: "https://gorilla-api.dxxapi.com", key: "mock-key" });
+  const models = ["gpt-6.3-astra", "gpt-99.3-astra", "gpt-image-2"];
+  const manager = new CodexServerManager({
+    dataDir: join(root, "data"), profiles: channels.profiles, credentials, cwd: root, providers,
+    env: { CODEX_HOME: home, HTTP_PROXY: "http://127.0.0.1:9", HTTPS_PROXY: "http://127.0.0.1:9", NO_PROXY: "127.0.0.1,localhost" },
+    portRange: [47940, 47949],
+  });
+  const native = new CodexRuntime({ store, servers: manager, profiles: channels.profiles, sandbox: "read-only" });
+  const runtime = new RuntimeRouter(store, channels.profiles, { codex: native });
+  let opening: ReturnType<typeof manager.ensure> | undefined;
+  const host = new HostService(store, runtime, channels.profiles, { channels, restartProfileServer: async (id, save) => {
+    const closing = manager.stop(id, () => {
+      native.invalidateModelCache(id);
+      save?.();
+    });
+    opening = manager.ensure(id);
+    await closing;
+    return true;
+  } });
+  const fetchCatalogue = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: models.map(id => ({ id })) }));
+  try {
+    const before = await manager.ensure(channel.id);
+    expect((await host.config.choices(channel.id)).models.map(model => model.id)).not.toContain("gpt-99.3-astra");
+    const refreshed = await host.config.choices(channel.id, true);
+    expect(await opening).not.toBe(before);
+    expect(refreshed.models).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "gpt-6.3-astra", efforts: expect.arrayContaining(["high"]) }),
+      expect.objectContaining({ id: "gpt-99.3-astra", efforts: expect.arrayContaining(["high"]) }),
+    ]));
+    expect(refreshed.models.map(model => model.id)).not.toContain("gpt-image-2");
+    expect(refreshed.models.find(model => model.id === "gpt-99.3-astra")?.fast).toBeUndefined();
+  } finally {
+    fetchCatalogue.mockRestore();
+    await manager.stopAll();
+    store.close();
     removeTempDir(root);
   }
 }, 35000);

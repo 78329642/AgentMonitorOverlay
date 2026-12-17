@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { ModelChannel, ModelProfile, ProfileChoices, Session, StateSnapshot, StudioSettings, Task, Workspace } from "@amo-studio/protocol";
-import { MOCK_MODEL_CATALOG } from "@amo-studio/testkit";
+import { listenInStudioRange, MOCK_MODEL_CATALOG } from "@amo-studio/testkit";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
 // 设置 → 模型 → 渠道 (2026-10-15): the person's own third-party Codex and Claude endpoints, run against the mocks; the
@@ -435,6 +435,45 @@ test("设置 → 模型 → a channel's 自动压缩点: 272k by default, its ow
   await expect(section.getByTestId("auto-compact-input")).toHaveValue("272");
   await expect(section.getByTestId("auto-compact-shared-tag")).toBeVisible();
   await expect.poll(own).toBeUndefined();
+});
+
+test("refreshes a GPT-DXX IP channel through the resident server and selects the new model", async () => {
+  const newModel = "gpt-99.3-astra";
+  const relay = server = createServer((req, res) => {
+    if (req.url !== "/v1/models") return res.writeHead(404).end();
+    if (req.headers.authorization !== "Bearer mock-model-key") return res.writeHead(401).end();
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: newModel }, { id: "gpt-image-2" }] }));
+  });
+  await listenInStudioRange(relay);
+  studio = await launchStudio();
+  const { page, app, dataDir } = studio;
+  const running = JSON.parse(readFileSync(join(dataDir, "host.json"), "utf8"));
+  expect(running.relay).toBeGreaterThan(0);
+  const channel = await studio.api<ModelChannel>("POST", "/api/channels", {
+    kind: "codex", label: "GPT-DXX", key: "mock-model-key", baseUrl: `http://127.0.0.1:${(relay.address() as AddressInfo).port}`,
+  });
+  const choiceIds = async () => (await studio!.api<ProfileChoices>("GET", `/api/profiles/${channel.id}/choices`)).models.map(model => model.id);
+  expect(await choiceIds()).not.toContain(newModel);
+
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "设置" });
+  await selectSettingsPage(dialog, "模型与渠道");
+  await dialog.locator(`[data-testid="channel-nav"][data-id="${channel.id}"]`).click();
+  await expect(dialog.getByTestId("model-pull-catalogue")).toHaveCount(0);
+  await dialog.getByTestId("model-pull-remote").click();
+  await expect(dialog.getByTestId("model-pull-status")).toContainText("新增 1 个");
+  expect(await choiceIds()).toContain(newModel);
+  expect(await choiceIds()).not.toContain("gpt-image-2");
+  await screenshot(app, "studio", "dxx-ip-model-refresh", page);
+
+  await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
+  await page.getByRole("button", { name: "+ 新任务" }).click();
+  await page.getByTestId("all-models").click();
+  const drawer = page.getByTestId("model-drawer");
+  await drawer.getByRole("tab", { name: "GPT-DXX", exact: true }).click();
+  const model = drawer.getByRole("group", { name: "GPT-DXX", exact: true }).getByRole("button", { name: newModel, exact: true });
+  await model.click();
+  await expect(page.getByTestId("all-models")).toHaveAccessibleName(newModel);
 });
 
 test("a third-party DeepSeek channel run by DSH: its address, its own key and the site's model names reach DSH (2026-10-19)", async () => {

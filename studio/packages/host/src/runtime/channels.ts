@@ -3,7 +3,7 @@ import { AMO_CHANNEL_KEYS, CHANNEL_ICON_MAX_BYTES, CHANNEL_MODELS_MAX, CODEX_OVE
 import type { ClaudeProviderDef } from "./claude/claude-env.js";
 import { CLAUDE_BUILTIN_MODELS, CLAUDE_EFFORTS } from "./choices.js";
 import type { CredentialReader, CredentialStore } from "./credentials.js";
-import type { CodexProviderDef } from "./profiles.js";
+import { usesDxxCatalog, type CodexProviderDef } from "./profiles.js";
 import type { DshProviderDef } from "./dsh/dsh-runtime.js";
 import { readDshSource } from "./dsh/install.js";
 
@@ -29,6 +29,7 @@ interface StoredChannel {
   /** DSH: the site's own model names. */
   models?: string[];
   codexOverrides?: CodexModelOverride[];
+  dxxRemoteModels?: string[];
   visionFallback?: VisionFallback;
   smallModel?: string | null;
   claudeAuth?: "bearer" | "x-api-key";
@@ -282,13 +283,15 @@ export class ChannelRegistry {
     if (catalogChanged) beforeCatalogChange?.();
     const keyBefore = this.keyOf(before);
     this.applySecrets(c, input);
+    const keyChanged = this.keyOf(c) !== keyBefore;
+    if (c.baseUrl !== before.baseUrl || keyChanged || (c.dxxRemoteModels && !usesDxxCatalog(c.baseUrl, c.label))) delete c.dxxRemoteModels;
     this.save(this.stored().map((x) => {
       if (x.id === id) return c;
       if (x.visionFallback?.profileId === id && c.baseUrl !== before.baseUrl) delete x.visionFallback;
       return x;
     }));
-    if (usesClaudeCode(c.kind) && (c.baseUrl !== before.baseUrl || this.keyOf(c) !== keyBefore)) this.options.kv.setKv(`claude:remote-models:${id}`, "");
-    const routingChanged = catalogChanged || c.baseUrl !== before.baseUrl || c.model !== before.model || String(c.models ?? []) !== String(before.models ?? []) || c.label !== before.label || c.keyFrom !== before.keyFrom || this.keyOf(c) !== keyBefore;
+    if (usesClaudeCode(c.kind) && (c.baseUrl !== before.baseUrl || keyChanged)) this.options.kv.setKv(`claude:remote-models:${id}`, "");
+    const routingChanged = catalogChanged || c.baseUrl !== before.baseUrl || c.model !== before.model || String(c.models ?? []) !== String(before.models ?? []) || c.label !== before.label || c.keyFrom !== before.keyFrom || keyChanged;
     return { channel: this.view(c), routingChanged };
   }
 
@@ -305,6 +308,26 @@ export class ChannelRegistry {
       const c = { ...current, models: modelList(models.slice(0, CHANNEL_MODELS_MAX)) };
       this.save(this.stored().map((x) => (x.id === id ? c : x)));
       return this.view(c);
+    };
+  }
+
+  /** Captures the saved endpoint while the catalogue is fetched and the idle server is stopped. */
+  beginDxxModelSync(id: string): { baseUrl: string; key: string; models: string[]; save(models: string[]): void } | null {
+    const before = this.require(id);
+    if (before.kind !== "codex" || !usesDxxCatalog(before.baseUrl, before.label)) return null;
+    const key = this.keyOf(before);
+    if (!key) throw new ChannelError("bad_request", "请先在渠道设置里保存 API Key");
+    return {
+      baseUrl: before.baseUrl,
+      key,
+      models: before.dxxRemoteModels ?? [],
+      save: (models) => {
+        const current = this.require(id);
+        if (current.baseUrl !== before.baseUrl || !usesDxxCatalog(current.baseUrl, current.label) || this.keyOf(current) !== key) {
+          throw new ChannelError("conflict", "拉取期间渠道配置已更改，请重新拉取");
+        }
+        this.save(this.stored().map(channel => channel.id === id ? { ...channel, dxxRemoteModels: models } : channel));
+      },
     };
   }
 
@@ -501,7 +524,7 @@ export class ChannelRegistry {
       const flags = { custom: true, ...(c.icon ? { icon: c.icon } : {}), ...(hidden.has(c.id) ? { hidden: true } : {}), ...(c.balance ? { balance: true } : {}) };
       if (c.kind === "codex") {
         const provider = codexProviderId(c.id);
-        codexProviders[provider] = { name: c.label, baseUrl: c.baseUrl, wireApi: "responses", envKey: `AMO_${c.id.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_KEY` };
+        codexProviders[provider] = { name: c.label, baseUrl: c.baseUrl, wireApi: "responses", envKey: `AMO_${c.id.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_KEY`, ...(c.dxxRemoteModels?.length ? { dxxRemoteModels: c.dxxRemoteModels } : {}) };
         next.push({ id: c.id, label: c.label, runtime: "codex", provider, model: c.model, credentialId, ...(c.codexOverrides ? { codexOverrides: c.codexOverrides } : {}), ...flags });
       } else if (c.kind === "dsh") {
         // DSH talks to the channel's address with its key. Its models: the site's own names when the channel lists

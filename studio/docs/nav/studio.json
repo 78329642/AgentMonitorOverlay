@@ -290,7 +290,7 @@
     {
       "id": "studio.channels",
       "label": "模型渠道、账号和额度",
-      "aliases": ["渠道", "channel", "额度", "quota", "余额", "balance", "Claude 多账号", "ClaudeAccounts", "profile", "UsageFooter", "默认开启 Fast", "故障转移", "备用渠道", "failover"],
+      "aliases": ["渠道", "channel", "额度", "quota", "余额", "balance", "Claude 多账号", "ClaudeAccounts", "profile", "UsageFooter", "默认开启 Fast", "故障转移", "备用渠道", "failover", "拉取远端模型"],
       "category": "host",
       "purpose": "会话能选的模型（profile）：内置的、用户加的第三方渠道（设置 → 模型与渠道）、Claude 多账号。点击渠道详情标题旁的图标可更换或恢复默认图标。每个渠道可排序、隐藏或恢复单个型号，并设定新会话默认型号。内置 GPT 和第三方 Codex 渠道可分别设置持续模式开关和新会话的 Fast 默认值。订阅额度和渠道余额显示在左下角和额度页。Claude 订阅使用本机 Claude Code 登录；第三方 Claude 和反重力方案可分别配置 Anthropic 兼容 API。",
       "anchors": [
@@ -299,6 +299,7 @@
         { "label": "Codex 型号目录与 Dxx 兼容处理", "path": "studio/packages/host/src/runtime/codex/dxx-catalog.ts", "anchor": "export function dxxCatalog" },
         { "label": "渠道详情与图标设置", "path": "studio/packages/ui/src/settings/ChannelsSection.tsx", "anchor": "export function ChannelPage" },
         { "label": "型号顺序和会话默认设置", "path": "studio/packages/ui/src/settings/ModelDefaultsSection.tsx", "anchor": "export function ModelDefaultsSection" },
+        { "label": "GPT-DXX 将远端型号加入 Codex 兼容目录", "path": "studio/packages/host/src/features/channels/service.ts", "anchor": "async syncDxxModels" },
         { "label": "Codex 跨渠道故障转移的备用顺序和错误分类", "path": "studio/packages/host/src/runtime/codex/failover.ts", "anchor": "export function fallbackQueue" },
         { "label": "ChannelsFeature（余额）", "path": "studio/packages/host/src/features/channels/service.ts", "anchor": "cachedBalance" },
         { "label": "问余额", "path": "studio/packages/host/src/runtime/balance.ts", "anchor": "export async function askBalance" },

@@ -67,6 +67,7 @@ function connect(endpoint: Endpoint, token: string) {
 export class SessionRelay extends EventEmitter<CodexServerManagerEvents> {
   private readonly connections = new Map<string, Connection>();
   private readonly handles = new Map<string, CodexServerHandle>();
+  private readonly stops = new Map<string, Promise<void>>();
   private readonly pending = new Map<number, (reply: Receipt) => void>();
   private serial = 0;
   private through = 0;
@@ -209,10 +210,15 @@ export class SessionRelay extends EventEmitter<CodexServerManagerEvents> {
     return { profiles, providers: o.providers ?? {}, secrets, extra: o.extraMcp?.() ?? {}, network: o.network?.(), baseEnv: o.baseEnv?.(), env: o.env };
   }
 
-  async ensure(profile: string) {
+  async ensure(profile: string): Promise<CodexServerHandle> {
     // Workflow listeners must be installed before replay, but their recovery
     // jobs cannot use the provider until the MCP front and replay are connected.
     if (!await this.online || this.parked) throw new Error("会话托管连接尚未就绪或已交接。");
+    const stopping = this.stops.get(profile);
+    if (stopping) {
+      await stopping.catch(() => undefined);
+      return this.ensure(profile);
+    }
     const active = this.handles.get(profile);
     if (active?.client.isOpen) return active;
     if (this.switching) throw new Error("会话正在交接。");
@@ -222,7 +228,14 @@ export class SessionRelay extends EventEmitter<CodexServerManagerEvents> {
     return handle;
   }
 
-  async stop(profile: string) { await this.call({ type: "stop", profile }); }
+  stop(profile: string, afterStop?: () => void): Promise<void> {
+    const closing = this.stops.get(profile) ?? this.call({ type: "stop", profile });
+    const stopped = closing.then(() => afterStop?.()).finally(() => {
+      if (this.stops.get(profile) === stopped) this.stops.delete(profile);
+    });
+    this.stops.set(profile, stopped);
+    return stopped;
+  }
   async stopAll() {
     try { await this.call({ type: "stopAll" }); }
     finally { this.disconnect(); }
@@ -232,7 +245,7 @@ export class SessionRelay extends EventEmitter<CodexServerManagerEvents> {
   detachAll() { this.disconnect(); }
 
   async park(check: (handles: Map<string, CodexServerHandle>) => CodexCheckpoint | undefined, fence: (held: boolean) => boolean) {
-    const busy = () => this.pending.size > 0 || [...this.handles.values()].some(h => h.client.pendingRequests);
+    const busy = () => this.pending.size > 0 || this.stops.size > 0 || [...this.handles.values()].some(h => h.client.pendingRequests);
     if (this.switching || this.parked || busy() || !check(this.handles)) return false;
     this.switching = true;
     try {

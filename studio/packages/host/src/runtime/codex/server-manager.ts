@@ -74,6 +74,7 @@ interface Entry {
   pid: number | null;
   handle: CodexServerHandle | null;
   starting: Promise<CodexServerHandle> | null;
+  stopping: Promise<void> | null;
   startAbort: AbortController | null;
   failures: number;
   restartTimer: NodeJS.Timeout | null;
@@ -111,6 +112,7 @@ export class CodexServerManager extends EventEmitter<CodexServerManagerEvents> {
   ensure(profileId: string): Promise<CodexServerHandle> {
     this.stopping = false;
     const entry = this.entry(profileId);
+    if (entry.stopping) return entry.stopping.catch(() => undefined).then(() => this.ensure(profileId));
     if (entry.handle?.client.isOpen) return Promise.resolve(entry.handle);
     if (!entry.starting) {
       const abort = new AbortController();
@@ -130,12 +132,22 @@ export class CodexServerManager extends EventEmitter<CodexServerManagerEvents> {
 
   /** A gap between socket connections does not imply that the native process has exited. */
   hasServerResources(): boolean {
-    return [...this.entries.values()].some(e => e.starting || e.restartTimer || e.child || e.pid || e.handle);
+    return [...this.entries.values()].some(e => e.starting || e.stopping || e.restartTimer || e.child || e.pid || e.handle);
   }
 
   /** Stops one server and forgets its pid; port and token are kept for the next start. */
-  async stop(profileId: string): Promise<void> {
+  stop(profileId: string, afterStop?: () => void): Promise<void> {
     const entry = this.entries.get(profileId) ?? this.entry(profileId);
+    // A dispatch arriving during a catalogue change must start with the config committed by afterStop.
+    const closing = entry.stopping ?? this.stopEntry(entry);
+    const stopped = closing.then(afterStop).finally(() => {
+      if (entry.stopping === stopped) entry.stopping = null;
+    });
+    entry.stopping = stopped;
+    return stopped;
+  }
+
+  private async stopEntry(entry: Entry): Promise<void> {
     entry.startAbort?.abort();
     this.clearTimers(entry);
     const handle = entry.handle;
@@ -204,6 +216,7 @@ export class CodexServerManager extends EventEmitter<CodexServerManagerEvents> {
       pid: saved?.pid ?? null,
       handle: null,
       starting: null,
+      stopping: null,
       startAbort: null,
       failures: 0,
       restartTimer: null,
@@ -285,7 +298,7 @@ export class CodexServerManager extends EventEmitter<CodexServerManagerEvents> {
     const cmd = this.options.codexCommand ?? resolveCodexCommand();
     if (spec.useDxxCatalog || spec.codexOverrides?.length) {
       try {
-        const catalog = await prepareDxxCatalog(cmd, this.options.dataDir, withoutWindowsApps({ ...withoutHostEnv(process.env), ...cmd.env, ...this.options.env }), signal, spec.codexOverrides, !!spec.useDxxCatalog);
+        const catalog = await prepareDxxCatalog(cmd, this.options.dataDir, withoutWindowsApps({ ...withoutHostEnv(process.env), ...cmd.env, ...this.options.env }), signal, spec.codexOverrides, spec.useDxxCatalog, spec.dxxRemoteModels);
         if (catalog) spec.configArgs.push("-c", `model_catalog_json=${JSON.stringify(catalog.replaceAll("\\", "/"))}`);
       } catch {
         // Older CLIs may not support debug models --bundled.
