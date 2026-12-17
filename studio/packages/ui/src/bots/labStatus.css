@@ -1,21 +1,113 @@
-.bot-desk { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); font-size: var(--fs-sm); line-height: 1.55; }
-.bot-desk p { margin: 0; font-size: var(--fs-xs); color: var(--text-dim); }
-.bot-desk-top { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 12px; background: linear-gradient(100deg, color-mix(in srgb, var(--primary) 12%, transparent), transparent); }
+/* LabStatus (工作状态) — Bento tiles responsive to dialog width */
+.bot-desk {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  min-width: 0;
+}
+.bot-desk p { margin: 0; font-size: var(--fs-cap); color: var(--text-dim); }
+.bot-desk-top {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: var(--r-l);
+  border: 1px solid var(--border);
+  background: var(--panel-raised);
+}
 .bot-desk-top > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.bot-desk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 9px; }
+.bot-desk-top strong { display: block; font-size: 14px; font-weight: 650; color: var(--text); }
+.bot-desk-top p { margin-top: 2px; }
+
+.bot-desk-session-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--r-l);
+  border: 1px solid var(--border);
+  background: var(--panel-raised);
+}
+.bot-desk-session-label {
+  flex: none;
+  font-size: var(--fs-cap);
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.bot-desk-session-bar select { flex: 1; min-width: 0; text-overflow: ellipsis; }
+.bot-desk-loading { padding: 6px 2px; }
+
+.bot-desk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 10px;
+}
 .bot-desk-grid:empty { display: none; }
-.bot-desk-tile { border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; color: var(--text-dim); min-width: 0; overflow-wrap: anywhere; }
-.bot-desk-tile > strong { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--text); font-weight: 600; }
-.bot-desk-tile b { font: 600 12px/1.6 var(--font-code); color: var(--primary); padding: 0 6px; border-radius: 6px; background: color-mix(in srgb, var(--primary) 10%, transparent); }
-.bot-desk-tile[data-alert] { border-color: color-mix(in srgb, var(--attention) 52%, var(--border)); background: color-mix(in srgb, var(--attention) 7%, transparent); }
-.bot-desk-tile[data-alert] b { color: var(--attention); background: color-mix(in srgb, var(--attention) 11%, transparent); }
-.bot-desk-tile details { max-height: 168px; overflow: auto; }
-.bot-desk-tile summary { cursor: pointer; }
-.bot-desk-tile div + div { padding-top: 5px; margin-top: 5px; border-top: 1px dotted var(--border); }
-.bot-desk .link-btn { max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+
+.bot-desk-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-l);
+  padding: 11px 13px;
+  background: var(--panel-raised);
+  color: var(--text-dim);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  transition: border-color 140ms ease;
+}
+.bot-desk-tile:hover { border-color: var(--border-strong); }
+.bot-desk-tile.is-wide { grid-column: 1 / -1; }
+.bot-desk-tile > strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.bot-desk-tile b {
+  font: 600 11px/1.4 var(--font-code);
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border));
+  background: color-mix(in srgb, var(--primary) 9%, var(--panel));
+}
+.bot-desk-tile-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-cap);
+}
+.bot-desk-tile[data-alert] {
+  border-color: var(--attention-border);
+  background: var(--attention-bg);
+}
+.bot-desk-tile[data-alert] b {
+  color: var(--attention);
+  border-color: var(--attention-border);
+  background: var(--panel);
+}
+.bot-desk-tile details { max-height: 180px; overflow: auto; }
+.bot-desk-tile summary { cursor: pointer; color: var(--primary); font-weight: 500; }
+.bot-desk-tile-body > div + div {
+  padding-top: 5px;
+  margin-top: 2px;
+  border-top: 1px solid var(--divider);
+}
+.bot-desk .link-btn { max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; color: var(--primary); padding: 0 2px; height: auto; }
 .bot-desk select { min-width: 0; width: 100%; text-overflow: ellipsis; }
-.bot-desk-face { display: flex; position: relative; }
-.bot-desk-face i { position: absolute; bottom: -4px; right: -6px; font-style: normal; font-size: 18px; line-height: 1.2; }
+.bot-desk-face { display: flex; position: relative; flex-shrink: 0; }
+.bot-desk-face i { position: absolute; bottom: -4px; right: -6px; font-style: normal; font-size: 16px; line-height: 1.2; }
+
+@container lab-panel (max-width: 480px) {
+  .bot-desk-session-bar { flex-direction: column; align-items: stretch; gap: 6px; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .bot-desk[data-toys] .bot-avatar { animation: bot-desk-hello .72s ease-in-out; }
   .bot-desk[data-toys] :is(.bot-desk-tile[data-alert] b, .bot-desk-face i) { animation: bot-desk-raise .68s ease-out 2; }
