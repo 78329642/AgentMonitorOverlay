@@ -1,4 +1,5 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
+import type { OutsidePick } from "../../../app/src/outside-view.js";
 import { bagFull, beginBotIntent, collect, insideLoop, materialKey, openBotAction, readSurface, shakeDetector, surfaceNumbers, type BotMaterial, type Point } from "./botSurface.js";
 import { flightEffects, targetFrame } from "./botFlight.js";
 import { dragToys } from "./botToys.js";
@@ -51,7 +52,7 @@ function position(preview: HTMLElement, x: number, y: number) {
   preview.style.setProperty("--label-shift", `${Math.max(edge - x, Math.min(0, innerWidth - edge - x))}px`);
 }
 
-function makePreview(origin: Element, name: string, paused: boolean) {
+function makePreview(origin: Element, name: string, paused: boolean, canSnip: boolean) {
   const preview = document.createElement("div");
   preview.className = "bot-drag-preview";
   preview.setAttribute("aria-hidden", "true");
@@ -66,7 +67,7 @@ function makePreview(origin: Element, name: string, paused: boolean) {
     const keys = document.createElement("span");
     keys.className = "bot-flight-keys";
     const inCanvas = !!document.querySelector(".canvas-page");
-    keys.textContent = inCanvas ? "Shift 停留收集 · Ctrl 圈选 · 右键轮盘" : "Shift 停留收集 · 右键轮盘";
+    keys.textContent = ["Shift 停留收集", inCanvas && "Ctrl 圈选", canSnip && "Alt 截图", "右键轮盘"].filter(Boolean).join(" · ");
     labels.append(keys);
   }
   preview.append(face, labels);
@@ -87,6 +88,8 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
   const team = origin.getAttribute("data-bot-team");
   const ids: string[] = team ? JSON.parse(team) : [id];
   const paused = !!origin.closest('[data-paused="true"]');
+  const canSnip = () => !team && !paused && !!window.amo?.outsideDrop && !!window.amo.outsideRegion && labEnabled(94) && labEnabled(96);
+  let snipping = false;
   const selection = document.getSelection();
   const selected = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
   const excerpt = selected?.toString().trim();
@@ -138,12 +141,14 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
       return cachedIcon;
     } catch { return ""; }
   }
-  function takeOutside(pick:boolean) {
+  function takeOutside(pick:OutsidePick) {
     landed = true;
     const current = beginBotIntent();
     void window.amo?.outsideDrop?.(id, pick, icon(), labEnabled(96)).then(item => {
       if (item && current()) openBotAction({ ids: [id], number: "07", items: [item] });
-    }).catch(error => { if (current()) showError(String(error)); });
+    }).catch(error => { if (current()) showError(String(error)); }).finally(()=>{
+      if (snipping) end();
+    });
   }
   function resetTarget() {
     if (!previous) return;
@@ -213,11 +218,17 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
     const picked = wheel.close(true);
     if (picked) runWheelChoice(picked);
   }
-  function update(e: PointerEvent, drop: boolean, shift = e.shiftKey, ctrl = e.ctrlKey) {
+  function update(e: PointerEvent, drop: boolean, shift = e.shiftKey, ctrl = e.ctrlKey, alt = e.altKey) {
     if (!preview) return;
     const point = { x: e.clientX, y: e.clientY };
     lastPoint = point;
     const rBit = (e.buttons & 2) !== 0;
+    if (snipping) {
+      if (rBit) { end(); return; }
+      window.amo?.outsideRegion?.(point,drop);
+      if (drop) snipping = false;
+      return;
+    }
     if (!drop && rBit && !rightDown) onRightPress();
     else if (!drop && !rBit && rightDown) {
       onRightRelease();
@@ -242,6 +253,16 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
     clearTimeout(idle);
     const pad = hit?.closest<HTMLElement>("[data-flight-pad]");
     const beyond = point.x < 0 || point.y < 0 || point.x >= innerWidth || point.y >= innerHeight;
+    if (alt && !drop && canSnip() && !bag.length && !loop.length && !pocket) {
+      if (outside) { outside = false; window.amo?.outsideGhost?.(null); }
+      stopCollecting(); frame.clear(); frame.point(null); updateChoices(false, true);
+      toys?.approach(null);
+      effects?.outside(true);
+      root.dataset.dragBot = "region";
+      snipping = true;
+      takeOutside({start:point,hide:shift});
+      return;
+    }
     frame.point(beyond ? null : point);
     effects?.outside(beyond);
     if (beyond) toys?.approach(null);
@@ -387,6 +408,7 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
   function end(thrown = false) {
     if (controller.signal.aborted) return;
     controller.abort();
+    if (snipping) { snipping = false; window.amo?.outsideRegion?.(null,true); }
     if (outside) window.amo?.outsideGhost?.(null);
     stopCollecting(); clearTimeout(idle); frame.point(null); frame.clear();
     wheel?.destroy(); wheel = undefined; rightDown = false;
@@ -407,7 +429,7 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
       root.setPointerCapture(pointerId);
       beginBotIntent();
       root.dataset.dragBot = "";
-      preview = makePreview(origin, name, paused);
+      preview = makePreview(origin, name, paused, canSnip());
       toys = dragToys(preview, origin, !paused && !team);
       wheel = createBotWheel(origin);
       effects = flightEffects(preview, { x: clientX, y: clientY });
@@ -427,6 +449,7 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
   window.addEventListener("mousedown", e => {
     if (e.button !== 2 || !preview) return;
     e.preventDefault();
+    if (snipping) { end(); return; }
     lastPoint = { x: e.clientX, y: e.clientY };
     onRightPress();
   }, options);
@@ -441,7 +464,13 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
   window.addEventListener("pointercancel", e => { if (e.pointerId === pointerId) end(); }, options);
   window.addEventListener("blur", () => end(), { signal: controller.signal });
   const modifiers = (event: KeyboardEvent) => {
-    if (lastEvent && !event.repeat && (event.key === "Shift" || event.key === "Control")) update(lastEvent, false, event.shiftKey, event.ctrlKey);
+    if (!lastEvent || event.repeat || !["Shift", "Control", "Alt"].includes(event.key)) return;
+    // Don't open the compact sidebar's Alt labels over the frame we're about to capture.
+    if (event.key === "Alt" && event.type === "keydown" && canSnip()) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    if (!snipping) update(lastEvent, false, event.shiftKey, event.ctrlKey, event.altKey);
   };
   window.addEventListener("keydown", modifiers, options);
   window.addEventListener("keyup", modifiers, options);

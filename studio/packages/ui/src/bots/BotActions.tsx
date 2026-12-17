@@ -185,7 +185,7 @@ function Pocket({ link, bot, tasks, onTask, onClose }: Pick<Props, "link" | "tas
     </div>
     <div className="bot-pocket-footer">
       <label className="bot-toys"><input type="checkbox" defaultChecked={readStored(toyKey) !== "0"} onChange={event => writeStored(toyKey, event.target.checked ? "1" : "0")} /> 趣味动作 · 牵引线、状态气泡和碰头动画</label>
-      <details className="bot-pocket-tips"><summary>拖动小抄</summary><p>拖到回复上获取第二意见，拖到另一位机器人中间组队。按住 Shift 在不同资料上停留收集。进入画布后按住 Ctrl 圈住卡片中心。按 Esc 取消。</p></details>
+      <details className="bot-pocket-tips"><summary>拖动小抄</summary><p>拖到回复上获取第二意见，拖到另一位机器人中间组队。按住 Shift 在不同资料上停留收集。进入画布后按住 Ctrl 圈住卡片中心。拖动单个头像到截图起点，按一下 Alt，继续拖动框选，松开左键加入草稿。按 Shift + Alt 开始框选可隐藏工作台。按 Esc 取消。</p></details>
     </div>
   </div>;
 }

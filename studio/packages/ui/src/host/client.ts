@@ -119,10 +119,11 @@ declare global {
       canvasMiniTop?(on?: boolean): Promise<boolean>;
       openBotDesktop?(id: string): Promise<void>;
       outsideGhost?(icon: string | null, name?: string, style?: string): void;
-      outsideDrop?(id:string,pick:boolean,icon:string,capture:boolean):Promise<import("../../../app/src/outside-view.js").ReviewMaterial | undefined>;
+      outsideDrop?(id:string,pick:import("../../../app/src/outside-view.js").OutsidePick,icon:string,capture:boolean):Promise<import("../../../app/src/outside-view.js").ReviewMaterial | undefined>;
+      outsideRegion?(at:{x:number;y:number} | null,finish:boolean):void;
       onReviewDrag?(cb: (drag: import("../../../app/src/outside-view.js").ReviewDrag | null) => void): () => void;
       finishReviewDrop?(ticket: string, item: import("../../../app/src/outside-view.js").ReviewMaterial | null): void;
-      outsideTake?():Promise<import("../../../app/src/outside-view.js").OutsideDrop|undefined>;
+      outsideTake?():Promise<import("../../../app/src/outside-view.js").OutsideDelivery|undefined>;
       outsideMedia?(token:string):Promise<Uint8Array>;
       onOutside?(cb:()=>void):()=>void;
       dockBotDesktop?(action: "left" | "right" | "fold" | "expand"): Promise<void>;

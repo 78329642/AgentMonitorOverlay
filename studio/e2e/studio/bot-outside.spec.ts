@@ -1,8 +1,8 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { StudioBot } from "@amo-studio/protocol";
-import { launchStudio, screenshot, type Studio } from "../support/studio.js";
+import type { Session, SessionItem, StudioBot } from "@amo-studio/protocol";
+import { launchStudio, screenshot, settlePaint, studioRoot, type Studio } from "../support/studio.js";
 
 async function scene(s:Studio) {
   const {page,app}=s;
@@ -26,6 +26,16 @@ async function scene(s:Studio) {
     await source.hover();await page.mouse.down();await page.mouse.move(520,280,{steps:6});
   }
   const beyond=async()=>{await start();await page.mouse.move(-35,280,{steps:5});};
+  async function wheel(label:"桌面助手"|"窗外取材") {
+    await start();
+    await page.mouse.down({button:"right"});
+    const rect = await page.locator(".bot-wheel-label").filter({hasText:label}).boundingBox();
+    if (!rect) throw new Error("没有找到轮盘选项 "+label);
+    await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+    await expect(page.locator(".bot-wheel-hub strong")).toHaveText(label);
+    await page.mouse.up({button:"right"});
+    await page.mouse.up();
+  }
   const desktop=async()=>{
     await expect.poll(()=>app.windows().some(w=>w.url().includes("#bot-desktop?"))).toBe(true);
     const win=app.windows().find(w=>w.url().includes("#bot-desktop?"))!;
@@ -33,8 +43,114 @@ async function scene(s:Studio) {
     return {win,field:win.getByLabel("向桌面助手提问"),card:win.getByTestId("outside-card"),shot:(name:string)=>screenshot(app,"studio","outside-"+name,win,"bot-desktop")};
   };
   const overlays=()=>app.windows().filter(w=>w.url().startsWith("data:text/html"));
-  return {bot,start,beyond,mock,desktop,overlays,source};
+  return {bot,start,beyond,mock,desktop,overlays,source,wheel,preview};
 }
+
+test("96 Alt 一次按下左键完成框选截图，可取消和追加，确认后仅发送选区给拖动的机器人", async () => {
+  const s = await launchStudio();
+  try {
+    const { page, app } = s;
+    const { bot, start, mock, desktop, overlays, preview } = await scene(s);
+    const chats = () => s.api<Session[]>("GET", "/api/bots/"+bot.id+"/chats");
+    async function pick(hide = false) {
+      await start();
+      await page.mouse.move(490,380);
+      await expect(page.locator(".bot-flight-keys")).toContainText("Alt 截图");
+      if (hide) await page.keyboard.down("Shift");
+      await page.keyboard.press("Alt");
+      if (hide) await page.keyboard.up("Shift");
+      await expect(page.locator("html")).toHaveAttribute("data-drag-bot","region");
+      await expect.poll(()=>overlays().length).toBe(1);
+      const picker = overlays()[0]!;
+      await expect(picker.locator("output")).toHaveCount(1);
+      await expect(picker.locator("img,aside,section")).toHaveCount(0);
+      await expect(picker.locator("body")).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+      return picker;
+    }
+    async function cancelled() {
+      await page.mouse.up();
+      await expect.poll(()=>overlays().length).toBe(0);
+      await expect(page.locator("[data-drag-bot]")).toHaveCount(0);
+      expect(app.windows().some(w=>w.url().includes("#bot-desktop?"))).toBe(false);
+    }
+    await pick(true);
+    await page.keyboard.press("Escape");
+    await cancelled();
+    await pick();
+    await page.mouse.down({button:"right"});
+    await page.mouse.up({button:"right"});
+    await cancelled();
+    await pick();
+    await cancelled();
+    await expect(page.getByText(/选区太小/).first()).toBeVisible();
+    await page.evaluate(()=>{
+      let downs=0;
+      window.addEventListener("pointerdown",e=>{if (e.button===0) document.body.dataset.downs=String(++downs);},true);
+    });
+    const picker = await pick();
+    const overlay = await app.browserWindow(picker);
+    // Keep the offscreen compositor active through the last pointer move.
+    await overlay.evaluate(win=>win.webContents.setBackgroundThrottling(false));
+    await page.mouse.move(50,160,{steps:8});
+    await expect(picker.locator("output")).toHaveText("440 × 220");
+    await expect.poll(()=>overlay.evaluate(win=>win.getContentSize())).toEqual([444,254]);
+    await settlePaint(picker);
+    const png = await overlay.evaluate(async win=>(await win.webContents.capturePage()).toPNG().toString("base64"));
+    // Check the actual outline pixels before compositing on the mock desktop for review.
+    const shotData = await page.evaluate(async ([background,outline])=>{
+      const base=new Image(), lines=new Image();
+      base.src=background; lines.src="data:image/png;base64,"+outline;
+      await Promise.all([base.decode(),lines.decode()]);
+      const c=document.createElement("canvas"); c.width=860;c.height=520;
+      const ctx=c.getContext("2d")!;
+      ctx.drawImage(lines,0,0,444,254);
+      const alpha=(x:number,y:number)=>ctx.getImageData(x,y,1,1).data[3];
+      const samples=[alpha(200,120),alpha(200,12),alpha(2,120)];
+      ctx.drawImage(base,0,0);
+      ctx.drawImage(lines,48,128,444,254);
+      return {samples,png:c.toDataURL().split(",")[1]!};
+    },[preview,png] as const);
+    expect(shotData.samples).toEqual([0,0,255]);
+    writeFileSync(join(studioRoot,"screenshots/studio/outside-region.png"),Buffer.from(shotData.png,"base64"));
+    // No screen data existed at Alt-down. Only the frame at release can supply the crop.
+    await mock("window","测试屏幕");
+    await page.mouse.up();
+    await expect(page.locator("body")).toHaveAttribute("data-downs","1");
+    await expect.poll(()=>overlays().length).toBe(0);
+    const { win, field, shot } = await desktop();
+    const images = win.locator('.robot-desktop-files [data-state="ready"] img');
+    await expect(images).toHaveCount(1);
+    await expect(images).toHaveJSProperty("naturalWidth",440);
+    await expect(images).toHaveJSProperty("naturalHeight",220);
+    expect(await images.evaluate((image:HTMLImageElement)=>{
+      const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d")!;
+      ctx.drawImage(image,0,0);
+      return Array.from(ctx.getImageData(0,0,1,1).data);
+    })).toEqual([29,80,68,255]);
+    await expect(field).toHaveValue(/请分析截图/);
+    await shot("region-draft");
+    await field.fill("对比两张图");
+    // Release promptly, even if the overlay hasn't loaded yet. Keep Alt held this time.
+    await start();
+    await page.mouse.move(500,100);
+    await page.keyboard.down("Alt");
+    await page.mouse.move(820,420);
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await expect(images.last()).toHaveJSProperty("naturalWidth",320);
+    await expect(images).toHaveCount(2);
+    await expect(field).toHaveValue("对比两张图");
+    expect(await chats()).toHaveLength(0);
+    await win.getByRole("button",{name:"发送到新聊天"}).click();
+    await expect(win.getByRole("button",{name:"打开聊天"})).toBeVisible();
+    const rows = await chats();
+    expect(rows).toHaveLength(1);
+    const items = await s.api<SessionItem[]>("GET","/api/sessions/"+rows[0]!.id+"/items");
+    const question = items.find(item=>item.type==="user");
+    expect(question?.images).toHaveLength(2);
+    expect(question?.text).toContain("对比两张图");
+  } finally { await s.close(); }
+});
 
 // Hold encoding before useAttachments sees any upload. The desktop must already block sending.
 async function holdEncoder(win: Page) {
@@ -115,9 +231,8 @@ async function sampleMovie(page: Page) {
 test("98 file selection, drops and paste queue every movie without adding implicit path references", async () => {
   const s = await launchStudio();
   try {
-    const { start, desktop } = await scene(s);
-    await start();
-    await s.page.locator('[data-flight-pad="30"]').hover(); await s.page.mouse.up();
+    const { wheel, desktop } = await scene(s);
+    await wheel("桌面助手");
     const { win, field, shot } = await desktop();
     const paths = ["第一段.webm", "第二段.webm", "说明.txt"].map(name => join(s.root, name));
     const bytes = Buffer.from(await sampleMovie(s.page));
@@ -161,12 +276,15 @@ test("94 and 96 are independent switches, no capture when disabled and no draft 
       await page.keyboard.press("Escape");
     };
     await toggle("窗外取材");
-    await beyond();await expect(page.locator('[data-flight-pad="94"]')).toHaveCount(0);await page.mouse.up();
+    await beyond();await expect(page.locator(".bot-flight-keys")).not.toContainText("Alt 截图");
+    await page.mouse.up();
     expect(overlays()).toHaveLength(0);
     expect(s.app.windows().some(w=>w.url().includes("#bot-desktop?"))).toBe(false);
     await toggle("窗外取材");await toggle("贴图取景");
     await mock("web","Garden",{url:"https://example.org/garden"});
+    await page.keyboard.down("Alt");
     await beyond();await page.mouse.up();
+    await page.keyboard.up("Alt");
     const {win,card,field}=await desktop();
     await expect(card).toContainText("Garden");await expect(card.locator("img")).toHaveCount(0);
     await expect(card.getByText("引用网页")).toBeVisible();
@@ -216,12 +334,10 @@ test("94 pickup overlay handles Escape and click; 95 link drop removes query and
   const s=await launchStudio();
   try {
     const {page,app}=s;
-    const {start,bot,mock,desktop,overlays}=await scene(s);
+    const {wheel,bot,mock,desktop,overlays}=await scene(s);
     const pick=async()=>{
-      await start();await page.locator('[data-flight-pad="94"]').hover();
-      await expect(page.locator(".bot-drag-preview small")).toContainText("再点目标");
-      await screenshot(app,"studio","outside-pad",page);
-      await page.mouse.up();await expect.poll(()=>overlays().length).toBeGreaterThan(0);
+      await wheel("窗外取材");
+      await expect.poll(()=>overlays().length).toBeGreaterThan(0);
       const picker=overlays()[0]!;
       await expect(picker.locator("body")).toHaveClass("picking");
       return picker;

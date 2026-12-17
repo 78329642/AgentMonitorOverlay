@@ -27,7 +27,7 @@ function Switches() {
     <div className="bot-brief-picks"><button className="btn-ghost small" onClick={()=>change(all,false)}>关闭全部新增玩法</button>
       <button className="btn-ghost small" onClick={()=>change(all,true)}>全部开启</button></div>
     <div className="lab-switches">{labNames.map((name,i)=><label key={i}><input type="checkbox" checked={enabled(i+62)} onChange={e=>change([62+i],e.target.checked)}/><b>{62+i}</b>{name}</label>)}</div>
-    <p>94 允许把单个头像拖出窗口，松手后读取落点信息。96 同时截取落点附近的可见画面供本机预览，关闭后不再截屏。图片加入草稿时才交给工作台，发送前请检查隐私内容。</p>
+    <p>94 允许把单个头像拖出窗口，松手后读取落点信息。96 同时截取落点附近的可见画面供本机预览。两项都开启时，拖动头像到截图起点，按 Alt 继续拖动框选，松开左键就把选区加入草稿。按 Shift + Alt 开始框选可隐藏工作台。发送前请检查隐私内容。</p>
   </div>;
 }
 export function LabPanel(props: BotActionProps & {bot:StudioBot; onClose():void; onBusy(b:boolean):void; busy:boolean; start(stops:Stop[]):void; seed?:string}) {

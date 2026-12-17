@@ -1096,6 +1096,7 @@
 [data-bot-source] { touch-action: none; user-select: none; -webkit-user-drag: none; }
 .bot-mention-chip[data-bot-source], [data-bot-source] .bot-avatar { cursor: grab; }
 html[data-drag-bot], html[data-drag-bot] * { cursor: none !important; user-select: none !important; }
+html[data-drag-bot="region"], html[data-drag-bot="region"] * { cursor: crosshair !important; }
 .bot-dispatch { margin: 6px 14px; font-size: var(--fs-cap); color: var(--text-dim); max-height: 130px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .bot-dispatch summary { cursor: pointer; color: var(--primary); }
 

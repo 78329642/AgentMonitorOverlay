@@ -172,7 +172,8 @@ electron.contextBridge.exposeInMainWorld("amo", {
   outsideGhost: (icon: string | null, name?: string, style?: string) => electron.ipcRenderer.send("outside:ghost",icon,name,style),
   onReviewDrag: (cb: (drag: import("./outside-view.js").ReviewDrag | null) => void) => onDesktopEvent("outside:review", cb),
   finishReviewDrop: (ticket: string, item: unknown) => electron.ipcRenderer.send("outside:review-result",ticket,item),
-  outsideDrop: (id:string,pick:boolean,icon:string,capture:boolean) => electron.ipcRenderer.invoke("outside:drop",id,pick,icon,capture),
+  outsideDrop: (id:string,pick:import("./outside-view.js").OutsidePick,icon:string,capture:boolean) => electron.ipcRenderer.invoke("outside:drop",id,pick,icon,capture),
+  outsideRegion: (at:{x:number;y:number} | null,finish:boolean) => electron.ipcRenderer.send("outside:region-update",at,finish),
   outsideTake: () => electron.ipcRenderer.invoke("outside:take"),
   outsideMedia: (token:string) => electron.ipcRenderer.invoke("outside:media",token),
   onOutside: (cb:()=>void) => {

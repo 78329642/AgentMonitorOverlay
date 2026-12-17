@@ -139,6 +139,7 @@ function DesktopDraft({ bot, link, live, desktop, sessions, files }: { bot: Stud
   const attach = useAttachments(link);
   const enabled = useLab();
   const [outside,setOutside] = useState<OutsideDrop>();
+  const [screenshots,setScreenshots] = useState<File[]>([]);
   const [videos, setVideos] = useState<File[]>([]);
   const video = enabled(98) ? videos[0] : undefined;
   const [over,setOver] = useState("");
@@ -150,7 +151,10 @@ function DesktopDraft({ bot, link, live, desktop, sessions, files }: { bot: Stud
       try {
         const clip=await window.amo?.outsideTake?.();
         if (live && clip) {
-          setOutside(clip);
+          if ("screenshot" in clip) {
+            const file = new File([new Uint8Array(clip.screenshot)], "框选截图.png", { type:"image/png" });
+            setScreenshots(list=>[...list,file]);
+          } else setOutside(clip);
           body.current?.scrollTo(0,0);
         }
       } catch (e) { if(live) setError(String(e)); }
@@ -191,6 +195,14 @@ function DesktopDraft({ bot, link, live, desktop, sessions, files }: { bot: Stud
   }, [files, accept]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  // A successful send clears its own draft. Keep any new captures for the next one.
+  useEffect(()=>{
+    if (sending || !screenshots.length) return;
+    attach.addImages(screenshots);
+    setScreenshots([]);
+    setDraft(old=>old.trim() ? old : "请分析截图中的内容，指出问题并给出处理建议。");
+    field.current?.focus();
+  },[sending,screenshots,attach.addImages]);
   const inFlight = useRef(false);
   // Encoding and local file reads precede useAttachments.uploading. Hold the same
   // draft until the file reaches that hook, including the gap before React renders.
@@ -231,7 +243,7 @@ function DesktopDraft({ bot, link, live, desktop, sessions, files }: { bot: Stud
   const blocked = !bot.enabled ? "机器人已暂停" : !live ? "工作台连接中断" : "";
   const busy = !!blocked || sending;
   const text = withFileRefs(draft.trim(), attach.files.map(attach.refOf));
-  const canSend = !busy && !processing && !!draft.trim() && !attach.failed && !attach.uploading && text.length <= 20000;
+  const canSend = !busy && !processing && !screenshots.length && !!draft.trim() && !attach.failed && !attach.uploading && text.length <= 20000;
   useEffect(() => {
     if (!desktop) return;
     const resized = () => setFolded(innerHeight < 150);

@@ -4,7 +4,7 @@
     {
       "id": "studio.bots",
       "label": "Bots（主聊天、群组、值守）",
-      "aliases": ["Bot", "机器人头像", "多机器人", "共同持卡", "参与机器人", "引用机器人能力", "机器人", "机器人主控", "Bot 接单", "主控任命", "审核员", "主聊天", "Bot 模板", "Bot 分享链接", "Bot 技能", "共有技能", "专用技能", "Bot 设置", "主聊天切换模型", "Bot 资料目录", "Bot 记忆", "巡视", "主动协作", "Bot 工单转交", "巡视建议", "主动发现待办", "bot_suggest", "Bot 事项", "事项", "bot_item_add", "bot_item_set", "等你决定"],
+      "aliases": ["Bot", "机器人头像", "框选截图", "机器人截图", "窗外取材", "贴图取景", "多机器人", "共同持卡", "参与机器人", "引用机器人能力", "机器人", "机器人主控", "Bot 接单", "主控任命", "审核员", "主聊天", "Bot 模板", "Bot 分享链接", "Bot 技能", "共有技能", "专用技能", "Bot 设置", "主聊天切换模型", "Bot 资料目录", "Bot 记忆", "巡视", "主动协作", "Bot 工单转交", "巡视建议", "主动发现待办", "bot_suggest", "Bot 事项", "事项", "bot_item_add", "bot_item_set", "等你决定"],
       "category": "host",
       "purpose": "本机 Bot 可选全部可用的本机模型渠道、型号和推理强度，职责、记忆和主聊天独立保存。所有本机渠道均可担任只读主控和从 Plane 接单带队。侧栏独立 Bots 区可折叠、搜索、排序、创建和管理 Bot 与群组。群聊可指定默认回复成员、提及成员或 @everyone，并逐条查看、停止每位成员的回复。工作台汇总历史、待办和自动运行。新建任务和会话可以 @ 添加多个机器人共同持卡，右侧「机器人」管理成员，按实际参与共享交付成绩与经验。在 @ 列表点机器人发消息，点右侧「加入」添加参与成员。新任务开始时直接发送机器人消息。",
       "steps": [
@@ -27,6 +27,8 @@
         { "label": "跨窗拖入 Git Review", "path": "studio/packages/app/src/review-drag.ts", "anchor": "export function reviewDrag" },
         { "label": "Review 文件与差异预览", "path": "studio/packages/ui/src/gitreview/useReviewDrag.ts", "anchor": "export function useReviewDrag" },
         { "label": "桌面助手、窗外取材与选点遮罩", "path": "studio/packages/app/src/outside.ts", "anchor": "export function installOutside" },
+        { "label": "Alt 框选截图与选区尺寸", "path": "studio/packages/app/src/outside-preload.cts", "anchor": "outside:region" },
+        { "label": "截图加入桌面助手草稿并确认发送", "path": "studio/packages/ui/src/bots/BotDesktop.tsx", "anchor": "function DesktopDraft" },
         { "label": "网页和本地文件落点识别", "path": "studio/packages/app/src/outside-target.ts", "anchor": "export async function inspectOutside" },
         { "label": "贴图取景、裁剪与预览", "path": "studio/packages/ui/src/bots/OutsideCard.tsx", "anchor": "export function OutsideCard" },
         { "label": "本地视频选帧", "path": "studio/packages/ui/src/bots/OutsideVideo.tsx", "anchor": "export function OutsideVideo" },
