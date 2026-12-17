@@ -313,9 +313,11 @@ export function FocusApp() {
     const root = botRoot(prompt.taskId);
     if (root) workingRoots.delete(root.id);
   }
-  const progressSessions = localSessions.filter((s) => !botRoot(s.taskId));
+  const under = hangsUnderOf(state.sessions);
+  const progressSessions = localSessions.filter((s) => !botRoot(s.taskId) && s.kind !== "sub" && !under(s));
   const workingSubs = subsByParent(state.sessions.filter((s) => !botRoot(s.taskId)));
-  const running = progressSessions.filter((s) => s.status === "running").length + workingRoots.size;
+  const runningSessions = progressSessions.filter((s) => !needsPerson(s.status) && (s.status === "running" || runningSubs(s.id, workingSubs).length > 0));
+  const running = runningSessions.length + workingRoots.size;
   // 置顶 (2026-10-21): one session of each pinned task, on top; listed nowhere else. Its task's other sessions do not
   // show under 进行中 either (10-22).
   const pinned = pins.ids.flatMap((id) => {
@@ -330,9 +332,8 @@ export function FocusApp() {
   const latestBotReply = botReplies[0]?.session;
   // 进行中 (2026-10-20): what is working now, so the open panel tells what goes on, not only what waits. Also a session
   // waiting for subagents of its own (2026-10-21).
-  const under = hangsUnderOf(state.sessions);
-  const working = progressSessions
-    .filter((s) => s.kind !== "sub" && !under(s) && (s.status === "running" || runningSubs(s.id, workingSubs).length > 0) && !needsPerson(s.status) && !pinnedTask(s))
+  const working = runningSessions
+    .filter((s) => !pinnedTask(s))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const shown = list.filter((s) => !isPinned(s));
   const openId = open && shown.some((s) => s.id === open) ? open : shown[0] && shown[0].id !== folded ? shown[0].id : null;
@@ -540,7 +541,8 @@ export function FocusApp() {
   const openNextRunning = () => {
     const targets = new Map<string, () => void>();
     for (const root of workingRoots.values()) targets.set("root:" + root.id, () => openWorkingRoot(root));
-    for (const s of [...pinned.filter((s) => s.status === "running"), ...working, ...progressSessions.filter((s) => s.status === "running")]) {
+    for (const s of [...pinned, ...working, ...runningSessions]) {
+      if (!runningSessions.includes(s)) continue;
       targets.set(s.id, () => goTo(s.id, s.taskId));
     }
     if (!targets.size) return;

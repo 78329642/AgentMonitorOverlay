@@ -91,6 +91,12 @@ test("the caller shows a live child above the composer while it is idle", async 
   await expect(composer).toHaveText("动画再快一点");
   await expect(row).toContainText("本轮已回传", { timeout: 25_000 });
   await expect(progress).toHaveCount(0, { timeout: 20_000 });
+  await row.locator(".delegation-chevron").click();
+  await expect(row.locator(".delegation-details")).toBeVisible();
+  await row.locator(".delegation-chevron").click();
+  await expect(row.locator(".delegation-details")).toBeHidden();
+  await row.locator(".delegation-name").click();
+  await expect(page.getByTestId("thread")).toContainText("[[delegation-delay]]");
 });
 
 test("a question in a delegated session can be opened from the caller's summary", async () => {

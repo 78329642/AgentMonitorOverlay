@@ -3,6 +3,10 @@
 .delegation-entry { min-width: 0; min-height: 36px; display: flex; align-items: center; gap: 8px; padding: 4px 7px; border-radius: var(--r-m); font: inherit; font-size: var(--fs-body); color: var(--chat-label); background: transparent; cursor: pointer; }
 .delegation-entry::marker { content: ""; }
 .delegation-entry::-webkit-details-marker { display: none; }
+.delegation-row summary:has(.delegation-open) { padding: 0; gap: 0; }
+.delegation-open { flex: 1; min-width: 0; min-height: 36px; display: flex; align-items: center; gap: 8px; padding: 4px 7px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.delegation-open + .delegation-chevron { width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: var(--r-m); }
+.delegation-open + .delegation-chevron:hover { background: var(--chat-hover); }
 .delegation-entry:hover, .delegation-toggle:hover, .delegation-details button:hover, .delegation-review:hover { background: var(--chat-hover); }
 .delegation-model-mark { display: inline-flex; flex: none; }
 .delegation-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: left; }

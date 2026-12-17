@@ -33,9 +33,14 @@ export function DelegationRow({ itemId, onOpen }: { itemId: string; onOpen(id: s
       if (expandedRows.size > 200) expandedRows.delete(expandedRows.values().next().value!);
     } else expandedRows.delete(itemId);
   }}>
-    <summary className="delegation-entry">
-      <Identity row={row} profiles={profiles} />
-      <Status row={row} />
+    <summary className="delegation-entry" aria-label="展开或收起子会话详情">
+      {row.session ? <button type="button" className="delegation-open" title="进入子会话" onClick={() => onOpen(row.item.childSessionId)}>
+        <Identity row={row} profiles={profiles} />
+        <Status row={row} />
+      </button> : <>
+        <Identity row={row} profiles={profiles} />
+        <Status row={row} />
+      </>}
       <span className="delegation-chevron" aria-hidden="true"><IconChevronRight /></span>
     </summary>
     <div className="delegation-details">
