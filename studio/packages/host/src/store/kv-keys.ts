@@ -19,6 +19,7 @@ export interface KvKey {
 }
 
 export const CODEX_PROMOTED_THREAD_PREFIX = "codex-lead-promoted-thread:";
+export const SESSION_ROUTING_PREFIX = "sessions.routing-group:";
 export const SESSION_WORKTREE_SWITCH_PREFIX = "sessions.worktree-switch:";
 
 export const KV_KEYS: readonly KvKey[] = [
@@ -66,7 +67,6 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "settings:agent-shell-help", scope: "global", owner: "runtime/agent-env.ts", what: "设置 → 功能 → 命令行适配：关掉时为 0（默认开）" },
   { key: "settings:quota-display", scope: "global", owner: "core/shared.ts", what: "设置 → 额度：各账号的额度显示在哪" },
   { key: "settings:quick-models", scope: "global", owner: "core/shared.ts", what: "设置 → 模型 → 快速选择" },
-  { key: "settings:subsession-notes", scope: "global", owner: "core/shared.ts", what: "设置 → 子会话：人写的模型用法" },
   { key: "routing-config", scope: "global", owner: "features/config/routing.ts", what: "公用行为和主控派工组配置" },
   { key: "settings:git-editor", scope: "global", owner: "features/openin/git-editor.ts", what: "设置 → Git 编辑器：手动指定的程序路径，空值为自动检测" },
   { key: "settings:project-groups", scope: "global", owner: "core/shared.ts", what: "左栏的项目分组" },
@@ -122,6 +122,7 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "sessions.inbox", scope: "global", owner: "features/sessions/inbox.ts", what: "收件箱里有待送消息的会话" },
   { key: "sessions.inbox.paused", scope: "global", owner: "features/sessions/inbox.ts", what: "用户停止会话后暂停自动投递，重启仍保持" },
   { key: "sessions.inbox.systemPause:", scope: "session", owner: "features/sessions/inbox.ts", what: "系统暂停投递的原因，手动停止或恢复时清除" },
+  { key: SESSION_ROUTING_PREFIX, scope: "session", owner: "store/store.ts", what: "最近送达的消息显式提及的子会话派工组，下一条未指定时清除" },
   { key: SESSION_WORKTREE_SWITCH_PREFIX, scope: "session", owner: "features/sessions/service.ts", what: "原会话待执行的工作树切换，阻止下一轮消息提前投递" },
   { key: "sessions.peer-queue", scope: "global", owner: "features/sessions/inbox.ts", what: "收件箱以前 session_send 的队列（启动时迁进收件箱，过一两个版本删）" },
   { key: "plane-bot.intake-retries", scope: "global", owner: "features/teamtasks/plane-bot-jobs.ts", what: "未创建执行根的 Plane 接单恢复次数，按原请求隔离" },
@@ -156,7 +157,6 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "annotation-seq:", scope: "session", owner: "features/review/service.ts", what: "批注编号" },
   { key: "report-turn:", scope: "session", owner: "features/sessions/service.ts", what: "已汇报过的那一轮" },
   { key: "claude.login:", scope: "session", owner: "runtime/claude/claude-login.ts", what: "会话用的 Claude 登录方式" },
-  { key: "subsession-setup:", scope: "session", owner: "features/sessions/setups.ts", what: "@ 开子会话… 的设定（session_start 的 setup）" },
   { key: "claude-handoff-seen:", scope: "session", owner: "runtime/claude/transcripts.ts", what: "已读过的子会话交回" },
   { key: "claude-adopted:", scope: "outside", owner: "runtime/claude/outside.ts", what: "接续已有会话：已经接过的原会话 → 接着做的 Studio 会话" },
   { key: "mcp-identity:session:", scope: "session", owner: "mcp/identity.ts", what: "会话的 MCP token" },
@@ -170,6 +170,7 @@ export const KV_KEYS: readonly KvKey[] = [
  * Only purge them when the user removes the corresponding archived task. */
 export function kvPrefixes(scope: "session" | "task" | "workspace"): string[] {
   const prefixes = KV_KEYS.filter(k => k.scope === scope).map(k => k.key);
+  if (scope === "session") prefixes.push("subsession-setup:");
   if (scope === "task") prefixes.push("remote.review-comments:");
   return prefixes;
 }

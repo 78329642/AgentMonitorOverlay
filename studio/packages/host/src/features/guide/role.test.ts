@@ -184,6 +184,7 @@ describe("role card (2026-10-17)", () => {
     const tools = () => amoToolsFor(service, { sessionId: session.id });
     expect(tools().find((tool) => tool.name === "task_plan_propose")?.autoApprove).toBe(true);
     expect(tools().some((tool) => tool.name === "session_start")).toBe(false);
+    await expect(service.sessions.startPeer(session.id, { text: "尝试开执行会话", route: "fallback" })).rejects.toThrow(/主控的本地文件只读/);
 
     store.setKv("sessions.inbox.paused", JSON.stringify([session.id]));
     expect(isLocalLeadSession(store, session)).toBe(false);
@@ -209,9 +210,9 @@ describe("role card (2026-10-17)", () => {
     expect(store.getTask(lead.id)?.description).toBe(args.description);
   });
 
-  it("hides manual subsession model notes when a lead routing group is active and notifies running leads on runtime switch", async () => {
+  it("ignores retired sub-session notes and notifies running leads on runtime switch", async () => {
+    store.setKv("settings:subsession-notes", JSON.stringify([{ profileId: "p-ds", model: "ds-model", note: "手动选型参考" }]));
     service.config.updateSettings({
-      subsessionNotes: [{ profileId: "p-ds", model: "ds-model", note: "手动选型参考" }],
       routingConfig: {
         behaviors: [
           { id: "beh-quick", key: "quick", name: "快速取证", description: "核对目录" },
@@ -241,6 +242,6 @@ describe("role card (2026-10-17)", () => {
     service.config.updateSettings({ routingConfig: { behaviors: [], groups: [], defaultGroupId: null } });
     const disabled = splitRoleUpdate(await send(session, "停用派工组"));
     expect(disabled.update).toContain("主控派工组「组 B」已停用");
-    expect(roleCard(service, session.id)).toContain("人写的模型用法");
+    expect(roleCard(service, session.id)).not.toContain("手动选型参考");
   });
 });

@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 //   - an edge not in GRAPH below fails, and so does one in GRAPH that is gone (take it out);
 //   - a cycle (features that reach each other) not inside KNOWN_CYCLES fails: those are known and to be untangled.
 // Not counted: routes.ts and mcp.ts (the API, handed the whole Host), tests, `import type`, and imports of a file that
-// reaches no feature itself (gitreview/git.ts, sessions/setups.ts: plain helpers that happen to live in a folder).
+// reaches no feature itself (gitreview/git.ts: plain helpers that happen to live in a folder).
 
 const SRC = resolve(fileURLToPath(import.meta.url), "..", "..");
 const FEATURES = join(SRC, "features");
@@ -48,7 +48,7 @@ const GRAPH: Record<string, string[]> = {
 
 /**
  * Known cycles, to be untangled (已知、待拆): each group is features that reach each other. The pairs in it, 2026-11-06:
- * tasks ⇄ sessions (a task starts sessions; a session starts tasks' sessions and reads their setups), sessions ⇄ collab
+ * tasks ⇄ sessions (a task starts sessions; a session starts tasks' sessions), sessions ⇄ collab
  * (mail goes into the inbox; reports go out as mail), sessions ⇄ review (sent annotations; quoted ones in a message),
  */
 const KNOWN_CYCLES: string[][] = [["collab", "review", "sessions", "tasks"]];

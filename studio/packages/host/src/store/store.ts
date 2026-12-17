@@ -3,12 +3,12 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { timeSync } from "../core/stalls.js";
-import { collectSubtreeIds, ENDED_STATUSES, pruneLinks, recordedFileEdits, type CanvasDoc, type HostEvent, type Id, type Session, type SessionItem, type SessionOptions, type Task, type TaskColumn, type TaskRemote, type Topic, type Workspace } from "@amo-studio/protocol";
+import { collectSubtreeIds, sessionRoutingMention, ENDED_STATUSES, pruneLinks, recordedFileEdits, type CanvasDoc, type HostEvent, type Id, type Session, type SessionItem, type SessionOptions, type Task, type TaskColumn, type TaskRemote, type Topic, type Workspace } from "@amo-studio/protocol";
 import { enqueueItem } from "./topic-memory.js";
 import { DocumentStore } from "./documents.js";
 import { ATTACHMENT_ID, str, strOrNull, toItem, toSession, toTask, toTopic, toWorkspace, type Row } from "./rows.js";
 import { MIGRATIONS } from "./migrations.js";
-import { kvPrefixes, MCP_SESSION_PREFIX, MCP_TOKEN_PREFIX, MESSAGE_PURPOSE_PREFIX, TASK_CAPABILITIES_PREFIX, TASK_PARTICIPATION_PREFIX, TASK_COMPLETION_ARCHIVE_PREFIX, TASK_EXECUTOR_PREFIX } from "./kv-keys.js";
+import { kvPrefixes, SESSION_ROUTING_PREFIX, MCP_SESSION_PREFIX, MCP_TOKEN_PREFIX, MESSAGE_PURPOSE_PREFIX, TASK_CAPABILITIES_PREFIX, TASK_PARTICIPATION_PREFIX, TASK_COMPLETION_ARCHIVE_PREFIX, TASK_EXECUTOR_PREFIX } from "./kv-keys.js";
 import { setTaskExecutionNetworkAccess } from "./task-execution-permission.js";
 import { HOLDER_SWITCH_PREFIX } from "./holder-switch.js";
 import { ROUTE_DECLINE_KEY } from "./task-dispatch-route.js";
@@ -618,6 +618,7 @@ export class Store extends DocumentStore {
       this.db
         .prepare("INSERT INTO items (session_id, seq, id, type, created_at, body) VALUES (?, ?, ?, ?, ?, ?)")
         .run(item.sessionId, item.seq, item.id, item.type, item.createdAt, JSON.stringify(body));
+      if (item.type === "user" && !item.delivery) this.recordInputRouting(item);
       if (item.type === "user" || (item.type === "agent" && !item.streaming)) enqueueItem(this.db, item);
       return item;
     });
@@ -637,7 +638,11 @@ export class Store extends DocumentStore {
     const { seq: _seq, ...body } = next;
     const replace = () => this.db.prepare("UPDATE items SET body = ? WHERE id = ?").run(JSON.stringify(body), item.id);
     if (next.type === "user" || (next.type === "agent" && (!next.streaming || (current.type === "agent" && !current.streaming)))) {
-      this.transaction(() => { replace(); enqueueItem(this.db, next); });
+      this.transaction(() => {
+        replace();
+        if (next.type === "user" && current.type === "user" && current.delivery && !next.delivery) this.recordInputRouting(next);
+        enqueueItem(this.db, next);
+      });
     } else replace();
     return next;
   }
@@ -665,6 +670,15 @@ export class Store extends DocumentStore {
     }
     chunks.push(Buffer.from("]"));
     return Buffer.concat(chunks);
+  }
+
+  /** Queue order (seq) differs from delivery order when the person sends a later item first.
+   * Record the choice only on delivery, in the same transaction as the input, for all runtimes. */
+  private recordInputRouting(item: Extract<SessionItem, { type: "user" }>): void {
+    if (item.queueCancelled) return;
+    const id = item.raw?.method === "user/inbox" && !item.fromPerson ? undefined : sessionRoutingMention(item.text)?.id;
+    if (id) this.setKv(SESSION_ROUTING_PREFIX + item.sessionId, id);
+    else this.deleteKv(SESSION_ROUTING_PREFIX + item.sessionId);
   }
 
   hasWorkInput(sessionId: Id): boolean {

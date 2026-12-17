@@ -2,12 +2,11 @@ import { mkdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { CanvasDoc, Id, NewSessionInput, NewTaskInput, OutsideSessionList, OutsideSessionPreview, Session, SessionOptions, Task, TaskColumn, TaskNetworkAccess, TaskResult, Workspace } from "@amo-studio/protocol";
-import { inTurn, isCommon, MAIN_CANVAS_ID, removeTask, splitFileRefItems, taskManagement, TASK_COLUMNS, TASK_DESCRIPTION_MAX, TASK_FIRST_MESSAGE_MAX } from "@amo-studio/protocol";
+import { inTurn, isCommon, withoutRoutingBrief, MAIN_CANVAS_ID, removeTask, splitFileRefItems, taskManagement, TASK_COLUMNS, TASK_DESCRIPTION_MAX, TASK_FIRST_MESSAGE_MAX } from "@amo-studio/protocol";
 import { HostError, sessionOptions, sessionMoving, LEGACY_COMMON_WORKSPACE_KEY, COMMON_NAME, SCHEDULER_TASK_KEY } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
 import { managesTask } from "../../core/role.js";
 import { fillDefaults, readModelPrefs } from "../../core/model-prefs.js";
-import { checkSetups } from "../sessions/setups.js";
 import { assertBotTaskEnabled, botInstructions, botPermission, enabledExecutorBot, hasPendingBotReply, isBotTask, saveTaskExecutor, taskExecutor, type TaskExecutor } from "../bots/data.js";
 import { readBotFiles } from "../bots/files.js";
 import { holderSwitch } from "../../store/holder-switch.js";
@@ -291,9 +290,6 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       // 接续已有会话: refused before the task is made (the session is gone, already taken on, not the subscription).
       if (resumeFrom) await this.wrap(() => this.runtime.checkResume?.(input.firstSession!.profileId, resumeFrom) ?? Promise.resolve());
     }
-    // 子会话设定 named in the first message (2026-11-05: @ 开子会话… on the new-task page), checked before the task is made.
-    const setups = checkSetups(input.firstSession?.subsessions);
-    for (const s of setups) this.requireProfile(s.profileId);
     if (input.column !== undefined && !TASK_COLUMNS.includes(input.column)) throw new HostError("bad_request", `unknown column ${String(input.column)}`);
     const leadBase = leadBranch === undefined ? undefined : await resolveProjectBranch(workspace.path, leadBranch);
     let worktree: Awaited<ReturnType<typeof createForkWorktree>> | undefined;
@@ -329,8 +325,8 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       // Making the checkout awaited: a lead above may have recorded its policy meanwhile (the catch removes the checkout).
       if (worktree && input.managerTaskId) this.refuseOwnWorktree(input.managerTaskId);
       if (leadBranch !== undefined && input.leadWorktree === false) await switchProjectBranch(workspace.path, leadBranch);
-      const create = () => this.createTaskRecord({ ...input, title: input.title?.trim() || input.firstSession?.text?.trim().slice(0, 60), firstMessage: input.firstSession ? "" : input.firstMessage, column: input.firstSession ? "doing" : input.column }, record);
-      const { subsessions: _setups, ...first } = input.firstSession ?? { profileId: "" };
+      const create = () => this.createTaskRecord({ ...input, title: input.title?.trim() || withoutRoutingBrief(input.firstSession?.text ?? "").trim().slice(0, 60), firstMessage: input.firstSession ? "" : input.firstMessage, column: input.firstSession ? "doing" : input.column }, record);
+      const first = input.firstSession ?? { profileId: "" };
       let session: Session | null;
       if (this.resumeFrom(first)) {
         session = await this.startPreparedSession({
@@ -346,7 +342,6 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
         if (worktree) rememberDirectWorktree(this.store, worktree, workspace, task.id, "task");
         session = input.firstSession ? await this.startSession({ taskId: task.id, topicId: null }, workspace, first, worktree?.cwd) : null;
       }
-      if (session && setups.length) this.f.sessions.rememberSetups(session.id, setups);
       return { task: this.store.getTask(task!.id)!, session };
     } catch (err) {
       if (worktree && (!task || !this.store.listSessions({ taskId: task.id }).some((s) => s.cwd === worktree?.cwd))) {

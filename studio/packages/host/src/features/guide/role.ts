@@ -156,21 +156,12 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
       lines.push(...formatLeadRoutingGuide(service, routingGroup, !!scope && usesPlaneSharedUnity(service.store, scope), f.task?.workspaceId));
     }
   }
-  // 设置 → 子会话 (2026-10-26): what the person wrote about models as sub-sessions, where this session may start some
-  // (session_start) or split work into tasks (task_plan_propose). When a lead has an active routing group, auto-dispatch
-  // must choose a route instead of a manual model, so omit the manual model examples here (2026-12-07).
-  const notes = f.session.kind === "sub" || routingGroup ? [] : service.config.subsessionNotes();
-  if (notes.length) {
-    lines.push(f.task?.lead
-      ? "- 人写的模型用法（拆任务 task_plan_propose 时参考；主控不能在本任务里另开执行会话；model 照括号里的写）："
-      : "- 人写的模型用法（开子会话 session_start、拆任务 task_plan_propose 时参考；model 照括号里的写）：");
-    for (const n of notes) {
-      const p = service.profiles.find((x) => x.id === n.profileId)!;
-      // 2026-11-05: its defaults as a sub-session, which session_start applies when they are left out.
-      const defaults = [n.effort ? `effort ${n.effort}` : "", n.fast === true ? "Fast 开" : n.fast === false ? "Fast 关" : "", n.permission ? `permission ${n.permission}` : ""].filter(Boolean);
-      const tail = `${n.note ? oneLine(n.note, 1000) : "（没写用法）"}${defaults.length ? `（人设的默认：${defaults.join("、")}；session_start 不带这几项时自动用）` : ""}`;
-      if (n.model) lines.push(`  - ${p.label}/${n.model}（model: "${p.label}/${n.model}"）：${tail}`);
-      else lines.push(`  - ${p.label} 的所有型号（model: "${p.label}" 是它的默认型号，"${p.label}/型号" 指定型号；某个型号另有说明时以那条为准）：${tail}`);
+  if (f.task && !f.task.lead && !f.task.botId && f.session.kind !== "sub") {
+    if (f.task.holderBot) lines.push("- 本卡由 Bot 持有，session_start 只沿用持卡模型和权限，不填 route。");
+    else {
+      const config = service.config.routingConfig();
+      const group = config.groups.find((g) => g.id === config.defaultGroupId);
+      lines.push(`- AMO 子会话：开会话前用 session_routes 查询本条消息的派工组、行为和模型。@派工组 只对本条消息生效，未指定时${group ? `用默认组「${group.name}」` : "当前没有默认组"}。有组时 session_start 填 route，未匹配用 fallback，由组选择模型、强度和 Fast；交给 Bot 的行为仅供主控派发任务卡。无组时可用 task_plan_models 查型号，直接指定 model、effort、fast。`);
     }
   }
   const marks = ws && !isCommon(ws) ? service.store.listFileMarks(ws.id).length : 0;

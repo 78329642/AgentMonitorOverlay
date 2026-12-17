@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import { PLANE_WORKTREE_RETENTION_DAYS, parseRemoteProfileId, AUTO_COMPACT_MAX, AUTO_COMPACT_MIN, MAX_PROJECT_GROUPS, MAX_QUICK_MODELS, MAX_SUBSESSION_NOTES, SUBSESSION_NOTE_MAX, SUBSESSION_PERMISSIONS, type SubsessionNote, type SubsessionPermission, OPTIONAL_FEATURES, EXPERIMENTAL_FEATURES, type ExperimentalFeature, type ProjectGroup, type TopicGroup, type QuickModel, type AccountUsage, type CredentialStatus, type OptionalFeature, type ProfileChoices, type SessionPreset, type Id, type QuotaDisplay, type StudioSettings, type RoutingConfig, type RoutingGenerateInput, type RoutingGenerateResult } from "@amo-studio/protocol";
+import { PLANE_WORKTREE_RETENTION_DAYS, parseRemoteProfileId, AUTO_COMPACT_MAX, AUTO_COMPACT_MIN, MAX_PROJECT_GROUPS, MAX_QUICK_MODELS, OPTIONAL_FEATURES, EXPERIMENTAL_FEATURES, type ExperimentalFeature, type ProjectGroup, type TopicGroup, type QuickModel, type AccountUsage, type CredentialStatus, type OptionalFeature, type ProfileChoices, type SessionPreset, type Id, type QuotaDisplay, type StudioSettings, type RoutingConfig, type RoutingGenerateInput, type RoutingGenerateResult } from "@amo-studio/protocol";
 import { MAX_ROUTING_GROUPS, ROUTING_PROMPT_MAX, supportsIsolatedReply } from "@amo-studio/protocol";
 import { checkRoutingConfig, enabledRouteBots, readRoutingConfig, routeBot, ROUTING_CONFIG_KEY } from "./routing.js";
 import { generateRoutingGroup } from "./routing-ai.js";
@@ -12,7 +12,7 @@ import { DSH_CHECK_KEY, DSH_KEY_CREDENTIAL } from "../../runtime/dsh/install.js"
 import { applyModelPrefs, readModelPrefs, writeModelPrefs } from "../../core/model-prefs.js";
 import { newId } from "../../store/store.js";
 import type { CredentialStore } from "../../runtime/credentials.js";
-import { HostError, sessionOptions, boundedText, PRESETS_KEY, MAX_PRESETS, WRITABLE_CREDENTIALS, DISABLED_FEATURES_KEY, EXPERIMENTAL_FEATURES_KEY, TEAM_TASKS_ENABLED_KEY, QUOTA_DISPLAY_KEY, QUICK_MODELS_KEY, PROJECT_GROUPS_KEY, TOPIC_GROUPS_KEY, SUBSESSION_NOTES_KEY } from "../../core/shared.js";
+import { HostError, sessionOptions, boundedText, PRESETS_KEY, MAX_PRESETS, WRITABLE_CREDENTIALS, DISABLED_FEATURES_KEY, EXPERIMENTAL_FEATURES_KEY, TEAM_TASKS_ENABLED_KEY, QUOTA_DISPLAY_KEY, QUICK_MODELS_KEY, PROJECT_GROUPS_KEY, TOPIC_GROUPS_KEY } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
 import { checkNetwork, readNetwork, NETWORK_KEY } from "../../runtime/network.js";
 import { inTurn } from "@amo-studio/protocol";
@@ -68,7 +68,6 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad" | "ch
       quickModels: this.quickModels(),
       projectGroups: this.projectGroups(),
       topicGroups: this.topicGroups(),
-      subsessionNotes: this.subsessionNotes(),
       routingConfig: this.routingConfig(),
     };
   }
@@ -125,42 +124,6 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad" | "ch
     return this.devUi && existsSync(join(this.devUi, "index.html")) ? this.devUi : null;
   }
   private devUi: string | null = null;
-
-  /** 设置 → 子会话: the notes on models as sub-sessions, for accounts that still exist (the role card reads them). */
-  subsessionNotes(): SubsessionNote[] {
-    try {
-      const v = JSON.parse(this.store.getKv(SUBSESSION_NOTES_KEY)?.value ?? "[]") as unknown;
-      return Array.isArray(v) ? (v as SubsessionNote[]).filter((n) => this.profiles.some((p) => p.id === n.profileId)) : [];
-    } catch {
-      return [];
-    }
-  }
-
-  /** A new list of 子会话 notes: known accounts, one per model, those with neither a note nor a default left out. */
-  private checkSubsessionNotes(list: unknown): SubsessionNote[] {
-    if (!Array.isArray(list) || list.length > MAX_SUBSESSION_NOTES) throw new HostError("bad_request", `subsessionNotes must be a list of at most ${MAX_SUBSESSION_NOTES}`);
-    const out: SubsessionNote[] = [];
-    for (const n of list as unknown[]) {
-      const o = n && typeof n === "object" ? (n as Record<string, unknown>) : {};
-      const profileId = typeof o.profileId === "string" ? o.profileId : "";
-      if (!this.profiles.some((p) => p.id === profileId)) throw new HostError("bad_request", `unknown profile ${profileId}`);
-      const model = o.model === null || o.model === undefined || o.model === "" ? null : typeof o.model === "string" && o.model.length <= 100 ? o.model : undefined;
-      if (model === undefined) throw new HostError("bad_request", "subsessionNotes entries are { profileId, model: string | null, note }");
-      const note = typeof o.note === "string" ? o.note.trim() : "";
-      if (note.length > SUBSESSION_NOTE_MAX) throw new HostError("bad_request", `a note is limited to ${SUBSESSION_NOTE_MAX} characters`);
-      // 2026-11-05: the model's defaults as a sub-session.
-      if (o.effort !== undefined && o.effort !== null && (typeof o.effort !== "string" || o.effort.length > 40)) throw new HostError("bad_request", "effort must be text, e.g. high");
-      if (o.fast !== undefined && o.fast !== null && typeof o.fast !== "boolean") throw new HostError("bad_request", "fast must be true or false");
-      if (o.permission !== undefined && o.permission !== null && !SUBSESSION_PERMISSIONS.includes(o.permission as never)) throw new HostError("bad_request", `permission must be one of: ${SUBSESSION_PERMISSIONS.join(", ")}`);
-      const defaults = {
-        ...(typeof o.effort === "string" && o.effort ? { effort: o.effort } : {}),
-        ...(typeof o.fast === "boolean" ? { fast: o.fast } : {}),
-        ...(o.permission ? { permission: o.permission as SubsessionPermission } : {}),
-      };
-      if ((note || Object.keys(defaults).length) && !out.some((x) => x.profileId === profileId && x.model === model)) out.push({ profileId, model, note, ...defaults });
-    }
-    return out;
-  }
 
   /** 项目分组, as saved (the UI leaves out projects that are gone or archived). */
   private projectGroups(): ProjectGroup[] {
@@ -293,14 +256,13 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad" | "ch
    * Moves the common space to another folder, replaces the 常用预设 list, turns optional features on or off, sets the
    * scratchpad shortcut (便签) and/or how the Claude subscription signs in (sessions started from then on).
    */
-  updateSettings(input: { network?: unknown; commonDir?: unknown; devUiDir?: unknown; presets?: unknown; disabledFeatures?: unknown; experimentalFeatures?: unknown; teamTasksEnabled?: unknown; planeWorktreeRetentionDays?: unknown; worktrees?: unknown; botsEnabled?: unknown; confirmBotHomeReset?: unknown; shellHelp?: unknown; scratchpadShortcut?: unknown; modelPrefs?: unknown; scratchpadSafeNewlines?: unknown; quotaDisplay?: unknown; quickModels?: unknown; autoCompactTokens?: unknown; autoCompactProfiles?: unknown; projectGroups?: unknown; topicGroups?: unknown; subsessionNotes?: unknown; routingConfig?: unknown }): StudioSettings {
+  updateSettings(input: { network?: unknown; commonDir?: unknown; devUiDir?: unknown; presets?: unknown; disabledFeatures?: unknown; experimentalFeatures?: unknown; teamTasksEnabled?: unknown; planeWorktreeRetentionDays?: unknown; worktrees?: unknown; botsEnabled?: unknown; confirmBotHomeReset?: unknown; shellHelp?: unknown; scratchpadShortcut?: unknown; modelPrefs?: unknown; scratchpadSafeNewlines?: unknown; quotaDisplay?: unknown; quickModels?: unknown; autoCompactTokens?: unknown; autoCompactProfiles?: unknown; projectGroups?: unknown; topicGroups?: unknown; routingConfig?: unknown }): StudioSettings {
     for (const [field, key] of [["botsEnabled", BOTS_ENABLED_KEY], ["confirmBotHomeReset", CONFIRM_BOT_HOME_RESET_KEY]] as const) {
       const value = input[field];
       if (value === undefined) continue;
       if (typeof value !== "boolean") throw new HostError("bad_request", `${field} must be true or false`);
       this.store.setKv(key, value ? "1" : "0");
     }
-    if (input.subsessionNotes !== undefined) this.store.setKv(SUBSESSION_NOTES_KEY, JSON.stringify(this.checkSubsessionNotes(input.subsessionNotes)));
     if (input.routingConfig !== undefined) this.store.setKv(ROUTING_CONFIG_KEY, JSON.stringify(checkRoutingConfig(input.routingConfig, this.profiles, (botId) => routeBot(this.store, botId))));
     if (input.projectGroups !== undefined) this.store.setKv(PROJECT_GROUPS_KEY, JSON.stringify(this.checkProjectGroups(input.projectGroups)));
     if (input.topicGroups !== undefined) this.store.setKv(TOPIC_GROUPS_KEY, JSON.stringify(this.checkTopicGroups(input.topicGroups)));

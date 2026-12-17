@@ -11,7 +11,7 @@ export function taskPlansTools({ service, caller }: ToolContext): AmoTool[] {
     {
       name: "task_plan_models",
       title: "查询派工可用模型",
-      description: "List available execution channels and the model IDs, reasoning efforts and execution permissions of one channel. Without profile, query the current channel when available. Use the returned values with task_plan_propose.",
+      description: "List available execution channels and the model IDs, reasoning efforts and execution permissions of one channel. Without profile, query the current channel when available. Use the returned values with task_plan_propose or, when session_routes reports no group, session_start. With a group, use route instead of manual overrides.",
       inputSchema: { profile: z.string().trim().min(1).optional().describe("Channel ID or name from channels. Omit for the current channel.") },
       readOnly: true, autoApprove: true,
       run: async (args) => {
@@ -29,8 +29,8 @@ export function taskPlansTools({ service, caller }: ToolContext): AmoTool[] {
           if (!selected) return json({ channels, models: [], note: session ? "当前会话的渠道不可用于派工。先核对任务执行限制和用户指定的渠道。" : "请从 channels 选择一个可用渠道，再带 profile 查询型号。" });
           const choices = await service.config.choices(selected.id);
           const executionPermissions = TASK_PLAN_EXECUTION_PERMISSIONS.filter((scope) => supportsDispatchPermission(selected.runtime, choices.permissions, scope));
-          return json({ channels, profile: selected.id, executionPermissions, supportsNetworkAccess: selected.runtime === "codex" && executionPermissions.includes("workspace-write"), models: choices.models.map(({ id, label, efforts, defaultEffort }) =>
-            ({ model: `${selected.id}/${id}`, label, efforts, defaultEffort })) });
+          return json({ channels, profile: selected.id, executionPermissions, supportsNetworkAccess: selected.runtime === "codex" && executionPermissions.includes("workspace-write"), models: choices.models.map(({ id, label, efforts, defaultEffort, isDefault, fast }) =>
+            ({ model: `${selected.id}/${id}`, label, efforts, defaultEffort, isDefault: !!isDefault, supportsFast: !!fast, defaultFast: !!fast && !!choices.defaultFast })) });
         } catch (error) {
           if (error instanceof HostError) return fail(error.message);
           throw error;

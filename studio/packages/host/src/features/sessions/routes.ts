@@ -1,7 +1,6 @@
 import type { HostService } from "../../service.js";
 import { EncodedJsonReply, route, type Route, str, obj } from "../../http/route.js";
 import { boundedText, HostError, sessionOptions } from "../../core/shared.js";
-import { checkSetups } from "./setups.js";
 import { publicMessagePurpose } from "../../core/public-message-purpose.js";
 
 /** The HTTP routes of this feature (see protocol/src/api.ts for each route's request and response). */
@@ -43,9 +42,6 @@ export function sessionsRoutes(service: HostService): Route[] {
       if (b.now !== undefined && typeof b.now !== "boolean") throw new HostError("bad_request", "now must be true or false");
       if (b.afterTurn !== undefined && typeof b.afterTurn !== "boolean" || b.afterTurn === true && b.now === true) throw new HostError("bad_request", "请选择排队或立即发送。");
       const purpose = publicMessagePurpose(b.purpose);
-      // 子会话设定 named in the message (2026-11-05): kept for this session's session_start before it reads the message.
-      const setups = checkSetups(b.subsessions);
-      if (setups.length) service.sessions.rememberSetups(params.id!, setups);
       return service.sessions.sendMessage(params.id!, b.text === undefined && (attachments.length || annotations.length) ? "" : str(b.text, "text"), attachments as string[], annotations as string[], { fromPerson: true, now: b.now === true, afterTurn: b.afterTurn === true, ...(purpose ? { purpose } : {}), ...(b.restartClaudeRef !== undefined ? { restartClaudeRef: str(b.restartClaudeRef, "restartClaudeRef") } : {}) });
     }, { remoteCopy: "forward" }),
     // 立即发送 / 重新发送 (2026-11-02): on a copy, done on A, like a message.

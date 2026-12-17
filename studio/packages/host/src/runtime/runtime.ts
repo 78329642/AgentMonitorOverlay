@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import type { ApprovalDecision, Attachment, ChatSettings, HostEvent, Id, ModelProfile, ProfileChoices, QuestionReply, Session, SessionItem, SessionOptions, SessionRuntime, SessionStatus, SlashCommandList, SlashCommandResult, Workspace, AccountUsage, McpApply, OutsideSessionList, OutsideSessionPreview } from "@amo-studio/protocol";
-import { inTurn, parseRemoteProfileId, type MessagePurpose } from "@amo-studio/protocol";
+import { inTurn, withoutRoutingBrief, parseRemoteProfileId, type MessagePurpose } from "@amo-studio/protocol";
 import { newId, type HostEventInput, type SessionItemInput, type Store } from "../store/store.js";
 import { taskExecutionNetworkAccess, taskExecutionPermission } from "../store/task-execution-permission.js";
 import { unreadDelivery, withDelivery } from "./items.js";
@@ -1111,7 +1111,7 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
   }
 
   protected updateSession(id: Id, patch: Parameters<Store["updateSession"]>[1]): Session {
-    const s = this.store.updateSession(id, patch);
+    const s = this.store.updateSession(id, patch.title ? { ...patch, title: withoutRoutingBrief(patch.title) } : patch);
     this.publish({ type: "session.upserted", session: s });
     return s;
   }

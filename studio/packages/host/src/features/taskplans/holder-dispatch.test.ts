@@ -145,7 +145,11 @@ it("hands a card on a Bot route to that Bot, or to the Bot the lead names instea
   expect(task).toMatchObject({ holderBot: { id: ui.id }, holderSource: "route", holderReason: "派工组「界面组」· 复杂 UI" });
   expect(store.getKv(`task.dispatch-route:${task.id}`)?.value).toBe("beh-ui");
   await vi.waitFor(() => expect(store.listSessions({ taskId: task.id })).toHaveLength(1));
-  expect(store.listSessions({ taskId: task.id })[0]!.options).toMatchObject({ model: "ui-model" });
+  const worker = store.listSessions({ taskId: task.id })[0]!;
+  expect(worker.options).toMatchObject({ model: "ui-model" });
+  expect(service.sessions.peerRoutes(worker.id)).toMatchObject({ group: null, routes: [], note: expect.stringContaining("持卡模型") });
+  await expect(service.sessions.startPeer(worker.id, { text: "使用普通开发路线", route: "code" })).rejects.toThrow(/须沿用持卡模型/);
+  expect(store.listSessions({ taskId: task.id })).toHaveLength(1);
   turn("lead-turn-2");
   const switched = await dispatch({ route: "ui", holderBotId: other.id, holderReason: "备选手上没活" });
   expect(switched).toMatchObject({ holderBot: { id: other.id }, holderSource: "lead", holderReason: "备选手上没活" });

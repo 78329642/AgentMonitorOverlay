@@ -16,11 +16,20 @@ export function sessionsTools({ service, caller, model }: ToolContext): AmoTool[
       run: (args) => answer(() => model.sessionTree(String(args.taskId))),
     },
     {
+      name: "session_routes",
+      title: "查询子会话派工组",
+      description: "Read the AMO sub-session routing group for this message (@派工组, otherwise the default), with behavior keys, descriptions, channels, models, reasoning efforts, Fast and channel availability. Use an available route with session_start. This never assigns a task or a Bot.",
+      inputSchema: {},
+      readOnly: true,
+      autoApprove: true,
+      run: () => answer(() => service.sessions.peerRoutes(caller?.sessionId ?? "")),
+    },
+    {
       name: "session_start",
       title: "开会话",
       description:
-        "Start another main session in your own task, at once (no approval), to work on a part in parallel or with a fresh context. text: its first message — enough to work on its own. model: a model's name or id from amo_whoami (default yours), or '<that name>/<one of its models>' for a particular model of it — e.g. a cheaper one to carry out a detailed plan of yours. title: its name in the session list (optional). report: true when you need its result — each time one of its turns ends, its last reply comes back into your conversation as a message (or that the person stopped it, or its error); leave it out when you do not. workspace: another project to work in (its name, id or path from project_context) when the work is not in the task's own folder; it stays a session of your task. permission: read-only, write (its folder, asking beyond it) or full (no sandbox, no approvals — for long runs of commands); yours when left out (another CLI's model: its default). Never wider than your own: a wider one is refused. effort: its reasoning effort (low, medium, high, xhigh, max… — which ones depends on the model; a wrong one is refused with the list); the person's default when left out. fast: true for the model's Fast speed where it has one (Codex's Fast tier, Claude's fast mode — Claude's is billed as extra usage, so only when the person asked for it). setup: when the person's message names a sub-session they set up (「@子会话·模型·强度」, its line under 子会话的设定 gives the name), pass that name: the model, effort, Fast, permission and the person's own words for it come from there and win over yours; you still write text. Left out, what you leave out comes from the person's defaults for that model (设置 → 子会话), then the usual defaults. It shows under you in the task's session list, where the person can watch or stop it; it is archived on its own. forPerson: true when the person asks for a session they will work in themselves (\"另起一个 session，我来处理…\"): it stands beside you in the list like one they opened, Focus tells them when it waits, and nothing comes back to you (no report). To tell it more later (the next stage, a correction), session_send. For another task use task_message (主控) or mailbox_send.",
-      inputSchema: { text: z.string().max(MAX_SESSION_TEXT_CHARS), model: z.string().optional(), title: z.string().max(MAX_SESSION_TITLE_CHARS).optional(), report: z.boolean().optional(), workspace: z.string().optional(), permission: z.enum(["read-only", "write", "full"]).optional(), effort: z.string().optional(), forPerson: z.boolean().optional(), fast: z.boolean().optional(), setup: z.string().optional() },
+        "Start another AMO session in your own task, with enough text to work independently. First check session_routes. With a group (@派工组 on this message or the default), set route to an available behavior key, or fallback if none fits. The group supplies model, effort and fast. Bot card routes are task-only. Without a group omit route and optionally give model (channel name/id or channel/model from task_plan_models, default your channel), effort and fast (Claude Fast costs extra, only on request). Optional title, workspace (project name/id/path), permission (read-only, write, full, never wider than yours). With report: true each turn's result comes back to you. Use session_send for a follow-up. Use forPerson: true without report only when the person wants a separate session to work in themselves. Leads must use task_plan_propose for execution tasks.",
+      inputSchema: { text: z.string().max(MAX_SESSION_TEXT_CHARS), model: z.string().optional(), title: z.string().max(MAX_SESSION_TITLE_CHARS).optional(), report: z.boolean().optional(), workspace: z.string().optional(), permission: z.enum(["read-only", "write", "full"]).optional(), effort: z.string().optional(), forPerson: z.boolean().optional(), fast: z.boolean().optional(), route: z.string().trim().min(1).optional().describe("Behavior key from session_routes, or fallback. Required when a group is active.") },
       readOnly: false,
       autoApprove: true,
       run: (args) =>
@@ -32,7 +41,7 @@ export function sessionsTools({ service, caller, model }: ToolContext): AmoTool[
             folder && folder.state !== "ready"
               ? "这个项目还没为 DSH 的「工作区可写」沙箱设置过权限：它的命令可能一条条要人批准，项目里的 exe 也会降级运行。要跑很多命令就用 permission: full 重开；要沙箱就请人在 设置 → 项目与目录 → DSH 沙箱权限 里设置。"
               : null;
-          return { sessionId: s.id, title: s.title, model: s.options.model ? `${service.requireProfile(s.profileId).label}/${s.options.model}` : service.requireProfile(s.profileId).label, project: service.store.getWorkspace(s.workspaceId)?.name, permission: s.options.permission ?? "default", effort: s.options.effort ?? "default", ...(s.options.fast !== undefined ? { fast: s.options.fast } : {}), ...(typeof args.setup === "string" && args.setup ? { setup: args.setup } : {}),
+          return { sessionId: s.id, title: s.title, model: s.options.model ? `${service.requireProfile(s.profileId).label}/${s.options.model}` : service.requireProfile(s.profileId).label, project: service.store.getWorkspace(s.workspaceId)?.name, permission: s.options.permission ?? "default", effort: s.options.effort ?? "default", ...(s.options.fast !== undefined ? { fast: s.options.fast } : {}), ...(typeof args.route === "string" ? { route: args.route } : {}),
             report: args.report === true, note: args.forPerson === true ? "已开会话，给人自己推进：它和你平级列在任务的会话列表里，结果不回到你这里。" : args.report === true ? "已开会话；它每一轮做完后，回复会作为消息回到你这里（被人停下或出错也会告诉你）。" : "已开会话；它在任务的会话列表里。", ...(sandbox ? { sandbox } : {}) };
         }),
     },
