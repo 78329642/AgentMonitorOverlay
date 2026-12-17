@@ -35,6 +35,16 @@ test("23–26 astrolabe drag auto-save, dormant standby, 3 skin editions, fusion
     const vault = panel.getByTestId("bot-astrolabe-vault");
     const card = vault.locator(".astro-vcard").filter({ hasText: "文档检索" });
     await expect(card).toBeVisible();
+    await card.hover();
+    await expect(sky.locator(".astro-insp-info p")).toHaveText("查找项目资料。");
+    await card.getByRole("button", { name: "查看技能 文档检索" }).click();
+    const detail = panel.getByRole("region", { name: "技能详情" });
+    await expect(detail).toContainText("核对引用原文。");
+    await expect(vault.locator(".astro-fp").first()).toBeHidden();
+    await detail.getByText("技能配置").click();
+    await expect(detail.locator("pre")).toContainText("description: 查找项目资料。");
+    await page.keyboard.press("Escape");
+    await expect(card).toBeVisible();
 
     // 1. 拖入星盘自动挂载生效（无需保存按钮）
     await card.dragTo(sky);
@@ -47,13 +57,18 @@ test("23–26 astrolabe drag auto-save, dormant standby, 3 skin editions, fusion
     await screenshot(studio.app, "studio", "bot-astrolabe-eclipse-dark", page);
 
     // 2. 单击星核切换为「挂载休眠」：留在星盘但从 Host 生效列表中移除
-    await star.click({ force: true });
+    await star.locator(".astro-star-label").click();
+    await expect(detail).toContainText("核对引用原文。");
+    await expect(star).toHaveAttribute("data-state", "active");
+    await screenshot(studio.app, "studio", "bot-astrolabe-detail", page);
+    await detail.getByText("← 返回").click();
+    await star.locator(".astro-gem").click();
     await expect(star).toHaveAttribute("data-state", "dormant");
     await expect.poll(async () => (await roster()).find(bot => bot.id === first.id)?.skills ?? []).toEqual([]);
     await screenshot(studio.app, "studio", "bot-astrolabe-dormant-dark", page);
 
     // 3. 再次单击星核唤醒生效
-    await star.click({ force: true });
+    await star.locator(".astro-gem").click();
     await expect(star).toHaveAttribute("data-state", "active");
     await expect.poll(async () => (await roster()).find(bot => bot.id === first.id)?.skills?.map(item => item.name) ?? []).toEqual(["文档检索"]);
 

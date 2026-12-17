@@ -6,7 +6,10 @@ import {
   type BotSkillRef,
   type StudioBot,
 } from "@amo-studio/protocol";
-import { call, type HostLink } from "../host/client.js";
+import { call, copyText, type HostLink } from "../host/client.js";
+import { useTextFile } from "../files/FilePreview.js";
+import { viewFile } from "../files/FileLinks.js";
+import { Markdown } from "../lib/markdown.js";
 import { useActiveSkin, type SkinBotAstrolabeStyle } from "../lib/skin.js";
 import { readStoredJson, writeStoredJson } from "../lib/stored.js";
 import { BotAvatar } from "./BotAvatar.js";
@@ -23,6 +26,39 @@ export type AstrolabeProps = {
 type RightTab = "vault" | "mounted";
 type SourceFilter = "all" | "project" | "plugin" | "global";
 type DragPayload = { skill: BotSkillRef; from: "vault" | "sky" };
+
+function SkillDetail({ link, skill, path, close }: { link: HostLink; skill: BotSkillRef; path?: string; close(): void }) {
+  const file = useTextFile(link, { path: path ?? "" }, !!path, 0);
+  const text = file.state === "ok" ? file.file.text : undefined;
+  const header = text?.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  const [copyLabel, setCopyLabel] = useState("复制全文");
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [close]);
+  return (
+    <section className="astro-detail" aria-label="技能详情">
+      <div className="astro-detail-tools">
+        <button autoFocus type="button" className="btn-ghost small" onClick={close}>← 返回</button>
+        {text !== undefined && <button type="button" className="btn-ghost small" onClick={() => void copyText(text).then(() => setCopyLabel("已复制"), () => setCopyLabel("复制失败"))}>{copyLabel}</button>}
+        {path && <button type="button" className="btn-ghost small" onClick={() => viewFile({ file: { path } }, null)}>打开原文 ↗</button>}
+      </div>
+      <div className="astro-detail-body">
+        <strong>{skill.name}</strong> <span className="astro-pill">{sourceLabel(skill.source)}</span>
+        {path && <code>{path}</code>}
+        {header && <details><summary>技能配置</summary><pre>{header[1]}</pre></details>}
+        {!path ? "当前技能目录中找不到该文件。" : file.state === "loading" ? "正在读取技能说明…" : file.state === "error" ? file.message :
+          text ? <Markdown source={text.slice(header?.[0].length ?? 0)} /> : file.file.tooLarge ? "文件过大，请打开原文查看。" : "没有可显示的内容。"}
+      </div>
+    </section>
+  );
+}
 
 const dormantKey = (botId: string) => `amo.bot.astrolabe.dormant.v1.${botId}`;
 const message = (err: unknown) => err instanceof Error ? err.message : String(err);
@@ -192,6 +228,11 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
   const [retryCount, setRetryCount] = useState(0);
 
   const [rightTab, setRightTab] = useState<RightTab>("vault");
+  const [detail, setDetail] = useState<BotSkillRef | null>(null);
+  const closeDetail = useCallback(() => setDetail(null), []);
+  function skillName(skill: BotSkillRef, star = false, dormant = false) {
+    return <button type="button" className={star ? "astro-star-label" : "astro-name"} aria-label={`查看技能 ${skill.name}`} onClick={() => setDetail(skill)}>{dormant && "☾ "}{skill.name}</button>;
+  }
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [hideUnavailable, setHideUnavailable] = useState(false);
@@ -303,7 +344,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
   const currentPosRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const skyRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const starNodesRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const starNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const triggerRippleAt = useCallback((id: string, color: string) => {
     const pos = currentPosRef.current.get(id);
@@ -746,9 +787,10 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
           {mountedStars.map(({ skill, state }) => {
             const dorm = state === "dormant";
             return (
-              <button
+              <div
                 key={skill.id}
-                type="button"
+                onMouseEnter={() => setSelectedId(skill.id)}
+                onFocus={() => setSelectedId(skill.id)}
                 ref={(node) => {
                   if (node) starNodesRef.current.set(skill.id, node);
                   else starNodesRef.current.delete(skill.id);
@@ -758,8 +800,6 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
                 data-testid={`astrolabe-star-${skill.id}`}
                 data-state={state}
                 draggable
-                title={dorm ? `${skill.name}（已挂载 · 休眠不生效）单击点亮，拖回星库卸下` : `${skill.name}（生效中）单击切为休眠，拖回星库卸下`}
-                onClick={() => toggleSleep(skill.id)}
                 onDragStart={(e) => {
                   setDrag({ skill, from: "sky" });
                   e.dataTransfer.effectAllowed = "move";
@@ -770,12 +810,12 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
                   setVaultDropOver(false);
                 }}
               >
-                <span className="astro-gem">
+                <button type="button" className="astro-gem" aria-label={`${dorm ? "唤醒" : "休眠"} ${skill.name}`} onClick={() => toggleSleep(skill.id)}>
                   <SourceGlyph source={skill.source} />
                   {dorm && <i className="astro-dormant-badge" aria-hidden="true">☾</i>}
-                </span>
-                <span className="astro-star-label">{dorm ? `☾ ${skill.name}` : skill.name}</span>
-              </button>
+                </button>
+                {skillName(skill, true, dorm)}
+              </div>
             );
           })}
         </div>
@@ -789,7 +829,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
                 </div>
                 <div className="astro-insp-info">
                   <b>
-                    <span>{inspected.skill.name}</span>
+                    {skillName(inspected.skill)}
                     <span className={`astro-pill ${inspected.skill.source === "project" ? "gold" : inspected.skill.source === "plugin" ? "purple" : "cyan"}`}>{sourceLabel(inspected.skill.source)}</span>
                     {inspected.state === "active" && <span className="astro-pill cyan">● 生效中</span>}
                     {inspected.state === "dormant" && <span className="astro-pill dormant">☾ 已挂载 · 休眠不生效</span>}
@@ -902,7 +942,6 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
                     className={`astro-vcard${disabled ? " is-disabled" : ""}`}
                     style={{ ["--gem" as string]: gemColor(skill.source) }}
                     data-testid={`vault-skill-${skill.id}`}
-                    title={skill.description || skill.label}
                     draggable={!disabled}
                     onMouseEnter={() => setSelectedId(skill.id)}
                     onDragStart={(e) => {
@@ -918,7 +957,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
                   >
                     <span className="astro-vico"><SourceGlyph source={skill.source} /></span>
                     <div className="astro-vinfo">
-                      <b>{skill.name}</b>
+                      {skillName(skill)}
                       <small>{skill.unavailable || skill.description || skill.label}</small>
                     </div>
                     {disabled ? (
@@ -951,7 +990,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
               <div key={skill.id} className="astro-vcard" style={{ ["--gem" as string]: gemColor(skill.source) }} onMouseEnter={() => setSelectedId(skill.id)}>
                 <span className="astro-vico"><SourceGlyph source={skill.source} /></span>
                 <div className="astro-vinfo">
-                  <b>{skill.name}</b>
+                  {skillName(skill)}
                   <small>{choice?.description || skill.label}</small>
                 </div>
                 <div className="astro-vacts">
@@ -970,7 +1009,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
               <div key={skill.id} className="astro-vcard is-dormant" style={{ ["--gem" as string]: gemColor(skill.source) }} onMouseEnter={() => setSelectedId(skill.id)}>
                 <span className="astro-vico"><SourceGlyph source={skill.source} /></span>
                 <div className="astro-vinfo">
-                  <b>{skill.name}</b>
+                  {skillName(skill)}
                   <small>{choice?.unavailable || "仅保留在星盘槽位，暂不注入会话"}</small>
                 </div>
                 <div className="astro-vacts">
@@ -994,6 +1033,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
           </div>
         )}
 
+        {detail && <SkillDetail key={detail.id} link={link} skill={detail} path={knownMap.get(detail.id)?.path} close={closeDetail} />}
       </aside>
     </div>
   );
