@@ -11,6 +11,48 @@ test.afterEach(async () => {
   studio = undefined;
 });
 
+test("long identifiers wrap inside a Markdown table at narrow window widths", async () => {
+  const resource = "_Resources/Prefabs/UGUI/_Common/Item/CommonItemGrid_AssemblyLine.prefab/Generated/CommonItemGrid_AssemblyLine_AssemblyLine_AssemblyLine_AssemblyLine_AssemblyLine_AssemblyLine_AssemblyLine_AssemblyLine_AssemblyLine_Variant.prefab";
+  const reuse = "Common_Prefab_CommonItem_CommonItem_CommonItem_CommonItem_CommonItem_CommonItem_CommonItem_Shared.prefab";
+  const text = [
+    "| 新增 | 复用公用 |",
+    "| --- | --- |",
+    `| \`${resource}\` | \`${reuse}\` |`,
+    "| 黄色闪电、大奖底板、进度条及倒计时素材 | `TipsBtn`、通用倒计时组件 |",
+  ].join("\n");
+  studio = await launchStudio({ mockScript: () => ({ kind: "text", text }) });
+  const { app, page } = studio;
+  const workspace = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
+  await studio.api("POST", "/api/tasks", {
+    title: "窄窗口表格适配",
+    workspaceId: workspace.id,
+    firstSession: { profileId: "codex-mock", text: "展示资源清单" },
+  });
+  await page.getByTestId("task-card").first().click();
+  const reply = page.getByTestId("msg-agent").last();
+  const table = reply.locator("table.md-table");
+  await expect(table).toBeVisible({ timeout: 30_000 });
+  await expect(table.locator("th")).toHaveText(["新增", "复用公用"]);
+  await app.evaluate(({ BrowserWindow }, url) => {
+    BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === url)!.setSize(960, 740);
+  }, page.url());
+  const wrap = table.locator("xpath=..");
+  await expect.poll(() => wrap.evaluate((el) => el.clientWidth)).toBeGreaterThan(0);
+  await expect.poll(() => wrap.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(table.locator("code").first()).toBeVisible();
+  await expect(table.locator("code").last()).toBeVisible();
+  expect(await table.evaluate((el) => el.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
+  const transcript = page.locator(".thread-inner");
+  const narrowContentWidth = await transcript.evaluate((el) => el.clientWidth);
+  await screenshot(app, "studio", "markdown-table-narrow", page);
+  await app.evaluate(({ BrowserWindow }, url) => {
+    BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === url)!.setSize(1440, 900);
+  }, page.url());
+  await expect.poll(() => transcript.evaluate((el) => el.clientWidth)).toBeGreaterThan(narrowContentWidth + 100);
+  expect(await transcript.evaluate((el) => el.clientWidth)).toBeLessThanOrEqual(1120);
+  await screenshot(app, "studio", "markdown-table-wide", page);
+});
+
 test("renders tables, nested lists, code with copy, and opens links outside the app", async () => {
   studio = await launchStudio();
   const { page, app } = studio;
