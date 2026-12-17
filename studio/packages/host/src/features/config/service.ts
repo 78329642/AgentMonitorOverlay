@@ -16,7 +16,7 @@ import { HostError, sessionOptions, boundedText, PRESETS_KEY, MAX_PRESETS, WRITA
 import { Feature } from "../../core/feature.js";
 import { checkNetwork, readNetwork, NETWORK_KEY } from "../../runtime/network.js";
 import { inTurn } from "@amo-studio/protocol";
-import { PLANE_WORKTREE_RETENTION_KEY, planeWorktreeRetentionDays } from "../../store/plane-bot.js";
+import { PLANE_WORKTREE_RETENTION_KEY, planeWorktreeRetentionDays, UNITY_FRAME_RETENTION_KEY, unityFrameRetentionDays } from "../../store/plane-bot.js";
 import { readWorktreeSettings, writeWorktreeSettings } from "../worktrees/settings.js";
 import { BOTS_ENABLED_KEY, CONFIRM_BOT_HOME_RESET_KEY, botsEnabled } from "../bots/data.js";
 
@@ -47,6 +47,7 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad" | "ch
       disabledFeatures: this.disabledFeatures(),
       teamTasksEnabled: this.host.teamTasksEnabled(),
       planeWorktreeRetentionDays: planeWorktreeRetentionDays(this.store),
+      unityFrameRetentionDays: unityFrameRetentionDays(this.store),
       worktrees: readWorktreeSettings(this.store),
       botsEnabled: botsEnabled(this.store),
       confirmBotHomeReset: this.store.getKv(CONFIRM_BOT_HOME_RESET_KEY)?.value !== "0",
@@ -256,7 +257,7 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad" | "ch
    * Moves the common space to another folder, replaces the 常用预设 list, turns optional features on or off, sets the
    * scratchpad shortcut (便签) and/or how the Claude subscription signs in (sessions started from then on).
    */
-  updateSettings(input: { network?: unknown; commonDir?: unknown; devUiDir?: unknown; presets?: unknown; disabledFeatures?: unknown; experimentalFeatures?: unknown; teamTasksEnabled?: unknown; planeWorktreeRetentionDays?: unknown; worktrees?: unknown; botsEnabled?: unknown; confirmBotHomeReset?: unknown; shellHelp?: unknown; scratchpadShortcut?: unknown; modelPrefs?: unknown; scratchpadSafeNewlines?: unknown; quotaDisplay?: unknown; quickModels?: unknown; autoCompactTokens?: unknown; autoCompactProfiles?: unknown; projectGroups?: unknown; topicGroups?: unknown; routingConfig?: unknown }): StudioSettings {
+  updateSettings(input: { network?: unknown; commonDir?: unknown; devUiDir?: unknown; presets?: unknown; disabledFeatures?: unknown; experimentalFeatures?: unknown; teamTasksEnabled?: unknown; planeWorktreeRetentionDays?: unknown; unityFrameRetentionDays?: unknown; worktrees?: unknown; botsEnabled?: unknown; confirmBotHomeReset?: unknown; shellHelp?: unknown; scratchpadShortcut?: unknown; modelPrefs?: unknown; scratchpadSafeNewlines?: unknown; quotaDisplay?: unknown; quickModels?: unknown; autoCompactTokens?: unknown; autoCompactProfiles?: unknown; projectGroups?: unknown; topicGroups?: unknown; routingConfig?: unknown }): StudioSettings {
     for (const [field, key] of [["botsEnabled", BOTS_ENABLED_KEY], ["confirmBotHomeReset", CONFIRM_BOT_HOME_RESET_KEY]] as const) {
       const value = input[field];
       if (value === undefined) continue;
@@ -311,6 +312,11 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad" | "ch
       } catch (err) {
         throw new HostError("bad_request", (err as Error).message);
       }
+    }
+    if (input.unityFrameRetentionDays !== undefined) {
+      const days = input.unityFrameRetentionDays;
+      if (days !== null && !PLANE_WORKTREE_RETENTION_DAYS.some(d => d === days)) throw new HostError("bad_request", "请选择列表中的验收截图保留时间。");
+      this.store.setKv(UNITY_FRAME_RETENTION_KEY, days === null ? "" : String(days));
     }
     if (input.planeWorktreeRetentionDays !== undefined) {
       const days = input.planeWorktreeRetentionDays;

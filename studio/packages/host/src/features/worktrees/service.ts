@@ -21,6 +21,7 @@ type ForceRemoval = { head: string | null };
 type RemovalJob = { target: RemovalIntent; error?: string };
 const REMOVAL_PREFIX = "worktrees.removal:";
 const JOB_PREFIX = "worktrees.force-job:";
+const UNITY_RETAINED = "共享 Unity 验收树永久保留，空闲时供下一次验收复用。";
 const AUTO_CLEANUP_INITIAL_MS = 30_000;
 const AUTO_CLEANUP_INTERVAL_MS = 30 * 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -316,6 +317,7 @@ export class WorktreesFeature extends Feature<"bots" | "taskPlans" | "teamTasks"
     if (force && !isObjectId(force.head)) throw new HostError("bad_request", "请确认要强制删除的工作树提交。");
     if (this.removing.has(id)) throw new HostError("conflict", "工作树正在删除，请稍后刷新。");
     const [initial] = await this.inspect({ id, force: !!force });
+    if (initial?.registration.kind === "unity") throw new HostError("conflict", UNITY_RETAINED);
     if (this.removing.has(id)) throw new HostError("conflict", "工作树正在删除，请稍后刷新。");
     if (initial && force && force.head !== initial.entry.head) throw new HostError("conflict", "工作树提交已变化，请核对后重新确认。");
     return initial;
@@ -354,6 +356,7 @@ export class WorktreesFeature extends Feature<"bots" | "taskPlans" | "teamTasks"
   }
 
   private async removeSelected(initial: RegisteredCheckout, force: boolean, target?: RemovalIntent): Promise<void> {
+    if (initial.registration.kind === "unity") throw new HostError("conflict", UNITY_RETAINED);
     const id = initial.entry.id;
     const [current] = await this.inspect({ id, ignoreOwnRemoval: true, force });
     if (!current && target && await this.completeAbsentRemoval(target)) return;
@@ -363,6 +366,7 @@ export class WorktreesFeature extends Feature<"bots" | "taskPlans" | "teamTasks"
     if (target && !await isRemovalRemainder(target)) throw new HostError("conflict", "工作树目录已变化，请刷新后重新确认。");
     if (!force && current.entry.state !== "ready") throw new HostError("conflict", current.entry.reason);
     const { registration, checkout, repo } = current;
+    if (registration.kind === "unity") throw new HostError("conflict", UNITY_RETAINED);
     const managed = registration.managed;
     const plane = managed?.kind === "plane" ? this.f.teamTasks.planeBots.worktreeReclamation(managed.taskId) : undefined;
     if (!force && managed?.kind === "plane") {
@@ -403,8 +407,7 @@ export class WorktreesFeature extends Feature<"bots" | "taskPlans" | "teamTasks"
         const planeResultId = plane?.eligible() && this.f.taskPlans.worktrees.canReclaimPlaneCheckout(plane.scope, plane.result, managed.key, checkout.head)
           ? plane.result.id : undefined;
         await this.f.taskPlans.worktrees.removeManagedCheckout(managed, checkout.head, remove, force ? { planeResultId } : undefined);
-      } else if (registration.unity) await this.f.teamTasks.planeBots.unityReviews.removeWorktree(registration.unity.key, remove);
-      else await remove();
+      } else await remove();
     }
     this.store.deleteKv(REMOVAL_PREFIX + id);
   }
@@ -489,7 +492,8 @@ export class WorktreesFeature extends Feature<"bots" | "taskPlans" | "teamTasks"
     for (const entry of unity) {
       const task = this.store.getTask(entry.taskId);
       const workspace = (task && byId.get(task.workspaceId)) ?? workspaces.find((project) => worktreePathKey(project.path) === worktreePathKey(entry.source));
-      if (workspace && (!onlyWorkspaceId || workspace.id === onlyWorkspaceId)) known.push({ path: entry.checkout, cwd: entry.cwd, workspace, taskId: entry.taskId, kind: "unity", unity: entry });
+      // A stale ordinary registration must not make the shared runner eligible for cleanup.
+      if (workspace && (!onlyWorkspaceId || workspace.id === onlyWorkspaceId)) known.unshift({ path: entry.checkout, cwd: entry.cwd, workspace, taskId: entry.taskId, kind: "unity", unity: entry });
     }
 
     const resolved = new Map<string, Promise<string | null>>();
@@ -631,6 +635,7 @@ export class WorktreesFeature extends Feature<"bots" | "taskPlans" | "teamTasks"
 
   private async gitState(registration: Registration, checkout: Checkout, repo: string, projects: string[], occupied: boolean, planeEligible: boolean, force: boolean): Promise<Pick<StudioWorktreeEntry, "state" | "reason">> {
     if (occupied) return { state: "using", reason: "会话、终端或验收仍在使用这棵工作树。" };
+    if (registration.kind === "unity") return { state: "blocked", reason: UNITY_RETAINED };
     // Force removal rechecks the confirmed HEAD and directory, so it needn't scan the checkout for local changes.
     if (force) return { state: "blocked", reason: "已确认强制删除工作树。" };
     if (checkout.locked) return { state: "blocked", reason: "工作树已被 Git 锁定。" };

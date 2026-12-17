@@ -17,13 +17,15 @@ import { resolveUnityLayout } from "./plane-unity-layout.js";
 import type { UnityLaunch, UnityProcessState } from "./plane-unity-process.js";
 import { readUnityChecks } from "./plane-unity-process.js";
 import { sequenceTestName } from "./plane-unity-sequence.js";
+import { reclaimUnityStorage } from "./plane-unity-retention.js";
 
 const KEY = "plane-unity.runs";
 const EVIDENCE_FILES = { nunit: "tests.xml", "frame-index": "frame-index.tsv", observations: "observations.tsv" } satisfies Record<PlaneUnityEvidenceFile, string>;
 const conflict = (message: string) => new HostError("conflict", message);
 export type UnityCandidate = { jobId: string; taskId: string; path: string; base: string; item: string; resultId: string; commit: string; submittedAt?: string;
   executionSessionId?: string; workspaceId?: string };
-type Run = PlaneUnityRun & Omit<UnityCandidate, "base"> & { base?: string; tree?: string; unityDirectory?: string; key: string; queuedAt?: number; preparingAt?: number; started?: number; launches?: number; automated?: true; expectedChecks?: number; releasedAt?: string; recoveredFrom?: string };
+type Run = PlaneUnityRun & Omit<UnityCandidate, "base"> & { base?: string; tree?: string; unityDirectory?: string; key: string; queuedAt?: number; preparingAt?: number; started?: number; launches?: number; automated?: true; expectedChecks?: number; releasedAt?: string; recoveredFrom?: string; finishedAt?: number; expired?: true };
+export type UnityReviewRun = Run;
 const live = (run: Run) => ["preparing", "opening", "recording", "playing"].includes(run.state);
 const own = (candidate: Pick<UnityCandidate, "taskId" | "jobId">, run: Run) => run.taskId === candidate.taskId && run.jobId === candidate.jobId;
 const same = (candidate: Omit<UnityCandidate, "path" | "item" | "base">, run: Run) => own(candidate, run) && run.resultId === candidate.resultId && run.commit === candidate.commit;
@@ -107,7 +109,6 @@ function verifyTree(checkout: string, library: string, commit: string): void {
 export class PlaneUnityReviews {
   private timer?: ReturnType<typeof setTimeout>;
   private readonly running = new Set<string>();
-  private readonly removing = new Set<string>();
   constructor(private readonly getStore: () => Store, private readonly current: (run: Run) => boolean, private readonly changed: (jobId: string) => void,
     private readonly enabled: (run: UnityCandidate | Run) => boolean, private readonly startProcess = (dir: string) => {
       const child = spawn(process.execPath, [fileURLToPath(new URL("./plane-unity-process.js", import.meta.url)), dir],
@@ -127,6 +128,7 @@ export class PlaneUnityReviews {
   private save(run: Run, followup?: Run): void {
     if (!this.store.db.isOpen) return;
     const runs = this.runs(), i = runs.findIndex((row) => row.id === run.id);
+    if (run.state === "failed" || run.state === "ready") run = { ...run, finishedAt: run.finishedAt ?? Date.now() };
     if (i >= 0 && live(runs[i]!) && run.state === "ready") run = { ...run, releasedAt: new Date().toISOString() };
     if (i < 0) runs.push(run); else runs[i] = run;
     if (followup) runs.push(followup);
@@ -147,19 +149,26 @@ export class PlaneUnityReviews {
     return this.running.has(key) || this.runs().some((run) => run.key === key && (live(run) || run.state === "queued"));
   }
 
-  async removeWorktree(key: string, remove: () => Promise<void>): Promise<void> {
-    if (this.removing.has(key)) throw conflict("Unity 验收工作树正在删除，请稍后重试。");
-    if (this.worktreeBusy(key)) throw conflict("这棵工作树有 Unity 验收正在运行或排队，请等队列结束后再删除。");
-    this.removing.add(key);
-    try { await remove(); }
-    finally {
-      this.removing.delete(key);
-      this.resume();
-    }
+  async reclaimStorage(now: number, stopping: () => boolean, log: (message: string) => void): Promise<void> {
+    if (this.store.path === ":memory:" || stopping()) return;
+    const idle = () => !stopping() && this.store.db.isOpen && !this.running.size &&
+      !this.runs().some(r => live(r) || r.state === "queued");
+    if (!idle()) return;
+    await reclaimUnityStorage(this.store, this.root(), this.runs(), now, idle, run => {
+      // Keep the summary and checkout provenance, including failed attempts used for retry limits.
+      const rows = this.runs(), current = rows.find(r => r.id === run.id);
+      if (current?.state === "failed") {
+        // Housekeeping must not fire the completion callback (it can wake the Bot).
+        current.expired = true;
+        this.store.setKv(KEY, JSON.stringify(rows));
+      }
+    }, log);
   }
   private directory(run: Run) { return join(this.root(), run.key, "runs", run.id); }
   private viewRun(run: Run, includeEvidence = false): PlaneUnityRun {
     const { id, resultId, commit, item, state, seconds, method, editor, buildTarget, project, video, awaitingRecord, message, failureStage, timings } = run;
+    if (run.expired) return { id, resultId, commit, item, state, seconds, method, editor, buildTarget, failureStage, timings,
+      message: [message, "诊断文件已按保留期限清理。"].filter(Boolean).join(" ") };
     const evidenceFiles = includeEvidence && (state === "ready" || state === "failed") && method
       ? (Object.keys(EVIDENCE_FILES) as PlaneUnityEvidenceFile[]).filter((kind) => this.evidenceFile(run, EVIDENCE_FILES[kind]))
       : [];
@@ -187,7 +196,6 @@ export class PlaneUnityReviews {
     const layout = resolveUnityLayout(candidate.path, candidate.base, candidate.commit);
     if (!layout) throw conflict("找不到本任务对应的 Unity 工程。");
     const key = this.key(layout.root, layout.directory);
-    if (this.removing.has(key)) throw conflict("Unity 验收工作树正在删除，请稍后重试。");
     // The first bot run may still be creating the registered checkout. Ordinary tasks can queue behind it.
     if (this.runs().some((run) => run.key === key && !run.executionSessionId &&
         (run.state === "queued" || run.state === "preparing") && this.enabled(run))) return;
@@ -375,7 +383,7 @@ export class PlaneUnityReviews {
       if (!this.store.db.isOpen) return;
       const rows = this.runs().filter((run) => live(run) || run.state === "queued");
       for (const key of new Set(rows.map((row) => row.key))) {
-        if (this.running.has(key) || this.removing.has(key)) continue;
+        if (this.running.has(key)) continue;
         const run = rows.find((row) => row.key === key && live(row)) ?? rows.find((row) => row.key === key && this.enabled(row));
         if (!run) continue;
         this.running.add(key);

@@ -320,6 +320,8 @@ export interface StudioSettings {
   teamTasksEnabled?: boolean;
   /** Days after local topic archive. Null means retain the execution worktrees. */
   planeWorktreeRetentionDays?: PlaneWorktreeRetentionDays | null;
+  /** Only generated PNGs from successful Unity reviews. null keeps them indefinitely. */
+  unityFrameRetentionDays?: PlaneWorktreeRetentionDays | null;
   /** 工作树创建、分支命名与自动清理设置（2026-12-07，支持按项目覆盖）。 */
   worktrees?: WorktreeSettings;
   botsEnabled?: boolean;
@@ -741,7 +743,7 @@ export interface HostRoutes
   /** The file itself; also accepts `?token=` so an <img> can load it. */
   "GET /api/attachments/:id": { req: void; res: Blob };
   /** `commonDir`: moves the common space to this folder (created if missing; it must not be a registered project). */
-  "PUT /api/settings": { req: { network?: NetworkSettings; commonDir?: string; devUiDir?: string | null; presets?: SessionPreset[]; disabledFeatures?: OptionalFeature[]; experimentalFeatures?: ExperimentalFeature[]; teamTasksEnabled?: boolean; planeWorktreeRetentionDays?: PlaneWorktreeRetentionDays | null; worktrees?: WorktreeSettings; botsEnabled?: boolean; confirmBotHomeReset?: boolean; shellHelp?: boolean; scratchpadShortcut?: string; modelPrefs?: Record<string, ModelPrefs | null>; scratchpadSafeNewlines?: boolean; quotaDisplay?: Record<string, QuotaDisplay | null>; quickModels?: QuickModel[]; autoCompactTokens?: number | null; autoCompactProfiles?: Record<string, AutoCompactChoice | null>; projectGroups?: Array<Omit<ProjectGroup, "id"> & { id?: Id }>; topicGroups?: Array<Omit<TopicGroup, "id"> & { id?: Id }>; routingConfig?: RoutingConfig }; res: StudioSettings };
+  "PUT /api/settings": { req: { network?: NetworkSettings; commonDir?: string; devUiDir?: string | null; presets?: SessionPreset[]; disabledFeatures?: OptionalFeature[]; experimentalFeatures?: ExperimentalFeature[]; teamTasksEnabled?: boolean; planeWorktreeRetentionDays?: PlaneWorktreeRetentionDays | null; unityFrameRetentionDays?: PlaneWorktreeRetentionDays | null; worktrees?: WorktreeSettings; botsEnabled?: boolean; confirmBotHomeReset?: boolean; shellHelp?: boolean; scratchpadShortcut?: string; modelPrefs?: Record<string, ModelPrefs | null>; scratchpadSafeNewlines?: boolean; quotaDisplay?: Record<string, QuotaDisplay | null>; quickModels?: QuickModel[]; autoCompactTokens?: number | null; autoCompactProfiles?: Record<string, AutoCompactChoice | null>; projectGroups?: Array<Omit<ProjectGroup, "id"> & { id?: Id }>; topicGroups?: Array<Omit<TopicGroup, "id"> & { id?: Id }>; routingConfig?: RoutingConfig }; res: StudioSettings };
     /** AI-assisted generation of a lead routing group from a natural-language description (2026-12-05). */
   "POST /api/routing/generate": { req: RoutingGenerateInput; res: RoutingGenerateResult };
   /** AI-assisted generation of a custom appearance skin from a natural-language description (2026-12-15). */

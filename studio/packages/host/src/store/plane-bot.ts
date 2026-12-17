@@ -4,6 +4,12 @@ import { HostError } from "../core/shared.js";
 import type { Store } from "./store.js";
 
 export const PLANE_WORKTREE_RETENTION_KEY = "settings:plane-worktree-retention-days";
+export const UNITY_FRAME_RETENTION_KEY = "settings:unity-frame-retention-days";
+export function unityFrameRetentionDays(store: Store): PlaneWorktreeRetentionDays | null {
+  const saved = store.getKv(UNITY_FRAME_RETENTION_KEY)?.value;
+  if (saved === undefined) return 30;
+  return PLANE_WORKTREE_RETENTION_DAYS.find(days => String(days) === saved) ?? null;
+}
 export function planeWorktreeRetentionDays(store: Store): PlaneWorktreeRetentionDays | null {
   const saved = store.getKv(PLANE_WORKTREE_RETENTION_KEY)?.value;
   return PLANE_WORKTREE_RETENTION_DAYS.find((days) => String(days) === saved) ?? null;

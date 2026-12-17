@@ -1,0 +1,160 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { removeTempDir } from "@amo-studio/testkit";
+import { Store } from "../../store/store.js";
+import { UNITY_FRAME_RETENTION_KEY } from "../../store/plane-bot.js";
+import { PlaneUnityReviews, type UnityReviewRun } from "./plane-unity-review.js";
+import { reclaimUnityArchives } from "./plane-unity-retention.js";
+import { git } from "../gitreview/git.js";
+import { readyToRemove } from "../taskplans/worktrees.js";
+import { HostService } from "../../service.js";
+import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
+import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
+
+vi.mock("../gitreview/git.js", { spy: true });
+vi.mock("../taskplans/worktrees.js", { spy: true });
+
+const day = 86_400_000;
+const roots: { path: string; store: Store }[] = [];
+afterEach(() => {
+  for (const { path, store } of roots.splice(0)) { store.close(); removeTempDir(path); }
+});
+
+function fixture() {
+  const path = realpathSync(mkdtempSync(join(tmpdir(), "amo-unity-retention-")));
+  const store = new Store(join(path, "studio.db"));
+  roots.push({ path, store });
+  const workspace = store.addWorkspace({ name: "Unity", path });
+  const changed = vi.fn();
+  const queue = new PlaneUnityReviews(() => store, () => false, changed, () => true);
+  const key = "a".repeat(24), base = join(path, "plane-unity", key);
+  const checkout = join(base, "worktree");
+  mkdirSync(checkout, { recursive: true });
+  function add(state: "ready" | "failed", column: "doing" | "done" = "done") {
+    const task = store.createTask({ title: "review", workspaceId: workspace.id });
+    store.updateTask(task.id, { column });
+    const run: UnityReviewRun = { key, id: randomUUID(), taskId: task.id, jobId: randomUUID(), item: "#1", resultId: randomUUID(),
+      state, editor: "fixture", video: true, path, commit: "a".repeat(40), seconds: 3, project: checkout, finishedAt: Date.now() };
+    const dir = join(base, "runs", run.id);
+    for (const name of ["frames", "frames-after-gap"]) {
+      mkdirSync(join(dir, name), { recursive: true });
+      writeFileSync(join(dir, name, "frame-0001.png"), "frame");
+    }
+    writeFileSync(join(dir, "status.json"), JSON.stringify({ state }));
+    for (const name of ["runtime.mp4", "editor.log", "tests.xml", "frame-index.tsv", "observations.tsv"]) writeFileSync(join(dir, name), "evidence");
+    store.setKv("plane-unity.runs", JSON.stringify([...JSON.parse(store.getKv("plane-unity.runs")?.value ?? "[]"), run]));
+    return { dir, run };
+  }
+  const scan = (days: number) => queue.reclaimStorage(Date.now() + days * day, () => false, message => {
+    if (message.includes("skipped")) throw new Error(message);
+  });
+  return { store, checkout, add, scan, changed, queue };
+}
+
+it("expires failed diagnostics after seven days, keeps active work and does not wake completed jobs", async () => {
+  const { store, checkout, add, scan, changed, queue } = fixture();
+  const old = add("failed"), active = add("failed", "doing");
+  await scan(6);
+  expect(existsSync(old.dir)).toBe(true);
+  await scan(8);
+  expect(existsSync(old.dir)).toBe(false);
+  expect(existsSync(active.dir)).toBe(true);
+  expect(existsSync(checkout)).toBe(true);
+  const { jobId, taskId, resultId } = old.run;
+  expect(queue.latestRun(jobId, taskId, resultId)).toMatchObject({ state: "failed", message: expect.stringContaining("清理") });
+  expect(queue.latestRun(jobId, taskId, resultId)?.video).toBeUndefined();
+  store.updateTask(active.run.taskId, { column: "done" });
+  await scan(9);
+  expect(existsSync(active.dir)).toBe(false);
+  expect(changed).not.toHaveBeenCalled();
+});
+
+it("expires only generated PNGs with a saved video, respecting the selected retention", async () => {
+  const { store, add, scan } = fixture();
+  const { dir } = add("ready");
+  const frame = join(dir, "frames", "frame-0001.png");
+  writeFileSync(join(dir, "frames", "manual.png"), "manual");
+  const missing = add("ready");
+  writeFileSync(join(missing.dir, "runtime.mp4"), "");
+  await scan(29);
+  expect(existsSync(frame)).toBe(true);
+  store.setKv(UNITY_FRAME_RETENTION_KEY, "");
+  await scan(91);
+  expect(existsSync(frame)).toBe(true);
+  store.setKv(UNITY_FRAME_RETENTION_KEY, "14");
+  await scan(15);
+  expect(existsSync(frame)).toBe(false);
+  expect(existsSync(join(dir, "frames-after-gap", "frame-0001.png"))).toBe(false);
+  expect(existsSync(join(missing.dir, "frames", "frame-0001.png"))).toBe(true);
+  for (const file of ["runtime.mp4", "editor.log", "tests.xml", "frame-index.tsv", "observations.tsv", "frames/manual.png"]) expect(existsSync(join(dir, file))).toBe(true);
+});
+
+it("preserves recovery files, mismatched results and linked paths", async () => {
+  const { checkout, add, scan } = fixture();
+  const a = add("failed"), b = add("failed"), c = add("failed");
+  mkdirSync(join(a.dir, "editor-modified"));
+  writeFileSync(join(b.dir, "status.json"), JSON.stringify({ state: "ready" }));
+  symlinkSync(checkout, join(c.dir, "external"), "junction");
+  await scan(90);
+  for (const x of [a, b, c]) expect(existsSync(x.dir)).toBe(true);
+  expect(existsSync(checkout)).toBe(true);
+});
+
+it("runs independently of the execution tree policy, protects queued jobs and persists the frame setting", async () => {
+  const { store, add } = fixture();
+  const servers = new FakeServers([]);
+  const host = new HostService(store, new CodexRuntime({ store, servers, profiles: [] }), [], { deferWorkflows: true });
+  try {
+    const old = add("failed"), success = add("ready");
+    expect(host.config.settings()).toMatchObject({ unityFrameRetentionDays: 30, planeWorktreeRetentionDays: null });
+    expect(() => host.config.updateSettings({ unityFrameRetentionDays: -1 })).toThrow("截图保留时间");
+    host.config.updateSettings({ unityFrameRetentionDays: 7 });
+    expect(host.config.settings().unityFrameRetentionDays).toBe(7);
+    const saved = store.getKv("plane-unity.runs")!.value;
+    store.setKv("plane-unity.runs", JSON.stringify([...JSON.parse(saved), { ...old.run, id: randomUUID(), state: "queued" }]));
+    await host.teamTasks.planeBots.reclaimArchivedWorktrees(Date.now() + 8 * day);
+    expect(existsSync(old.dir)).toBe(true);
+    store.setKv("plane-unity.runs", saved);
+    await host.teamTasks.planeBots.reclaimArchivedWorktrees(Date.now() + 9 * day);
+    expect(existsSync(old.dir)).toBe(false);
+    expect(existsSync(join(success.dir, "frames", "frame-0001.png"))).toBe(false);
+    expect(existsSync(join(success.dir, "runtime.mp4"))).toBe(true);
+  } finally {
+    host.taskPlans.stop();
+    await host.teamTasks.planeBots.stopWorktreeReclamation();
+    await servers.close();
+  }
+});
+
+it("only asks Git to remove a clean, registered, detached archive whose HEAD is already retained", async () => {
+  const { store, checkout } = fixture();
+  const data = roots[0]!.path;
+  const source = join(data, "repo"), admin = join(source, ".git"), head = "a".repeat(40);
+  const old = join(data, "plane-unity-archive", "worktree-before-android-1234abcd");
+  mkdirSync(old, { recursive: true });
+  mkdirSync(admin, { recursive: true });
+  writeFileSync(join(old, ".git"), "fixture");
+  const removed: string[] = [];
+  let retained = false;
+  vi.mocked(git).mockImplementation(async (_, args) => {
+    if (args[0] === "worktree" && args[1] === "list") return `worktree ${source}\0\0worktree ${old}\0HEAD ${head}\0detached\0\0`;
+    if (args[0] === "for-each-ref") return retained ? "refs/heads/main" : "";
+    if (args[0] === "rev-parse") return args.includes("--git-common-dir") ? admin : args.includes("--show-toplevel") ? old : head;
+    expect(args).toEqual(["worktree", "remove", "--", old]);
+    removed.push(args[3]!);
+    return "";
+  });
+  const clean = vi.mocked(readyToRemove).mockReturnValue(true);
+  const scan = () => reclaimUnityArchives(store, join(data, "plane-unity"), [source], () => true);
+  expect(await scan()).toBe(0);
+  retained = true;
+  clean.mockReturnValue(false);
+  expect(await scan()).toBe(0);
+  clean.mockReturnValue(true);
+  expect(await scan()).toBe(1);
+  expect(removed).toEqual([old]);
+  expect(existsSync(checkout)).toBe(true);
+});

@@ -397,6 +397,7 @@ export function SettingsDialog({ link, state, settings, page: startPage, startBo
                     <WorktreesPage
                       link={link}
                       retentionDays={settings?.planeWorktreeRetentionDays}
+                      frameDays={settings?.unityFrameRetentionDays}
                       worktreeSettings={settings?.worktrees}
                       workspaces={state.workspaces}
                       initialProject={startWorktreeProject}

@@ -229,6 +229,7 @@ export class PlaneBotJobs {
   private reclaimStartup?: ReturnType<typeof setImmediate>;
   private stopReclaiming = false;
   private reclaimPass?: Promise<void>;
+  private nextUnityCleanup = 0;
   private readonly restoringTopics = new Map<string, Promise<void>>();
   get keepsHostAlive(): boolean {
     return !!(this.advancing.size || this.archiving.size || this.checking.size || this.queueWakeScheduled || this.archiveCheckRunning ||
@@ -337,6 +338,12 @@ export class PlaneBotJobs {
   }
 
   private async scanArchivedWorktrees(at: number): Promise<void> {
+    // Evidence has its own retention policy even if ordinary execution checkout reclamation is disabled.
+    if (!this.stopReclaiming && this.store.db.isOpen && at >= this.nextUnityCleanup) {
+      this.nextUnityCleanup = at + 3_600_000;
+      await this.unityReviews.reclaimStorage(at, () => this.stopReclaiming, message => this.host.log(message))
+        .catch(error => this.host.log(`Unity retention: ${String(error)}`));
+    }
     if (this.stopReclaiming || !this.store.db.isOpen || !this.reclaimExecution || planeWorktreeRetentionDays(this.store) === null) return;
     const candidates = this.store.db.prepare(`SELECT j.id, j.root_task_id AS rootId, j.topic_id AS topicId
       FROM plane_bot_jobs j JOIN tasks t ON t.id = j.root_task_id JOIN topics p ON p.id = j.topic_id
