@@ -449,11 +449,14 @@ test("a finished turn lists the files it changed; each opens its diff, then the 
   // The card header and R both reopen the same recorded turn window.
   await changes.getByTestId("turn-changes-review").click();
   await row.click({ button: "right" });
+  await expect(page.getByTestId("file-menu")).toBeVisible();
   await page.keyboard.press("r");
+  await expect(page.getByTestId("file-menu")).toHaveCount(0);
   await expect(review.getByTestId("review-file-head")).toContainText(DEMO_FILE);
   expect(app.windows().filter((w) => w.url().includes("#review"))).toHaveLength(1);
   // The explicit Git action continues to open the repository's current changes in its own window.
   await page.getByTestId("msg-user").getByTestId("msg-file").click({ button: "right" });
+  await expect(page.getByTestId("file-menu").getByRole("menuitem", { name: "查看未提交的改动" })).toBeEnabled();
   const gitReview = await nextWindow(app, () => page.keyboard.press("d"));
   await expect(gitReview.getByTestId("toast")).toHaveText(/这个文件没有未提交的改动/);
   await expect(gitReview.getByTestId("review-file-head")).toContainText("aaa-other.txt");
