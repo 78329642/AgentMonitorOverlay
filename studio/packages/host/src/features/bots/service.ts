@@ -9,7 +9,7 @@ import type { DutyFeature } from "../duty/service.js";
 import { createForkWorktree } from "../sessions/fork-worktree.js";
 import { rememberDirectWorktree } from "../worktrees/registry.js";
 import { resolveProjectWorktreeSettings } from "../worktrees/settings.js";
-import { planeBotWorkerSession } from "../../store/plane-bot.js";
+import { isPlaneBotWorker, planeBotWorkerSession } from "../../store/plane-bot.js";
 import { BotLeadStore, botRequestSourceKey, botWorkerOperationId, leadFingerprint } from "../../store/bot-leads.js";
 import { assertBotsEnabled, botsEnabled, botInstructions, botPermission, isBotTask, taskExecutor, withProjectNote, TASK_CAPABILITY_GUIDANCE } from "./data.js";
 import { newId } from "../../store/store.js";
@@ -565,14 +565,14 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     const workspace = session.cwd ? { ...project, path: session.cwd } : project;
     const task = this.store.getTask(session.taskId);
     const refs = task?.capabilityBots?.filter(ref => ref.id !== task.holderBot?.id);
-    if (refs && !task?.botId && !task?.remote) return this.capabilityContext(refs, session, workspace, subject);
+    if (task && refs && !task.botId && !task.remote) return this.capabilityContext(task, refs, session, workspace, subject);
     if (!subject) return undefined;
     const skills = await this.contextSkills(session.profileId, workspace, subject.skills);
     return [subject.instructions, skills.prompt];
   }
 
   // Resolve at dispatch, never in the immutable launch prompt. A removed reference must not reappear on resume.
-  private async capabilityContext(refs: NonNullable<Task["capabilityBots"]>, session: Session, workspace: Workspace, subject: ReturnType<BotsFeature["contextSubject"]>) {
+  private async capabilityContext(task: Task, refs: NonNullable<Task["capabilityBots"]>, session: Session, workspace: Workspace, subject: ReturnType<BotsFeature["contextSubject"]>) {
     const parts = [TASK_CAPABILITY_GUIDANCE];
     const warnings: string[] = [];
     const assigned: BotSkillRef[] = [];
@@ -600,7 +600,8 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     }
     parts.push(...warnings);
     if (!loaded.length) parts.push("当前没有引用任何可用的机器人能力。");
-    else parts.push("本次工作由参与机器人共同完成。正式交付用 task_submit_result 提交证据，lessons.project 共享本项目经验，lessons.general 共享通用经验，lessons.specialties 按 botId 分别提炼与各自职责匹配的专业经验。没有经验可省略。");
+    else if (task.lead || task.managerTaskId || isPlaneBotWorker(this.store, task.id)) parts.push("本次工作由参与机器人共同完成。正式交付用 task_submit_result 提交证据，lessons.project 共享本项目经验，lessons.general 共享通用经验，lessons.specialties 按 botId 分别提炼与各自职责匹配的专业经验。没有经验可省略。");
+    else parts.push("这是普通任务，直接在回复中交付成果和验证情况。");
     const skills = loaded.length ? this.configuredSkills([...subject?.skills ?? [], ...assigned]) : subject?.skills ?? [];
     if (subject) parts.unshift(subject.instructions);
     if (skills.length) {

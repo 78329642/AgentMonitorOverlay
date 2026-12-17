@@ -222,7 +222,7 @@ export function TaskBotPanel({
         })}
       </div>
       {!members.length && !activeBotId && <strong>暂无参与机器人</strong>}
-      <p className="side-note tbp-member-note">{isLeadCard ? "仅主控能派工和验收。其他成员提供专业能力。" : "共用当前会话，保留任务的模型、思考强度和权限。"}增减成员从下一轮生效，实际参与者共享交付成绩和项目经验。</p>
+      <p className="side-note tbp-member-note">{isLeadCard ? "仅主控能派工和验收。其他成员提供专业能力。" : "共用当前会话，保留任务的模型、思考强度和权限。"}增减成员从下一轮生效。{isLeadCard || task.managerTaskId ? "实际参与者共享交付成绩和项目经验。" : "机器人直接在会话中协作。"}</p>
       {editable && (choosing || !members.length && !activeBotId) && candidates.length > 0 && <>
         {candidates.length > 4 && <input aria-label="搜索参与机器人" placeholder="搜索机器人" value={query} onChange={e => setQuery(e.target.value)} />}
         <div className="tbp-quick-list">

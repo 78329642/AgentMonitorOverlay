@@ -29,6 +29,12 @@ const makeResult = (overrides: Partial<TaskResult>): TaskResult => ({
 });
 
 describe("deriveRootDelivery", () => {
+  it("ignores legacy pending deliveries on ordinary tasks with bot participation", () => {
+    const task = makeTask({ id: "root", botParticipation: [{ id: "bot", name: "协作", workspaceId: "ws-1", sessionId: "s" }] });
+    const workflow = { rootTaskId: task.id, results: [makeResult({})], decisions: [], deliveryIssues: [] };
+    expect(deriveRootDelivery(task, [task], workflow)).toMatchObject({ root: null, pendingReview: null });
+  });
+
   it("identifies pending root delivery, version count, and child latest results on root lead", () => {
     const root = makeTask({ id: "root", lead: true, leadMode: "local" });
     const worker = makeTask({ id: "worker", title: "第7-10关波次数值", managerTaskId: "root", column: "done" });

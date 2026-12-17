@@ -387,7 +387,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
   private humanReviewable(task: Task): boolean {
     return !task.managerTaskId && (task.lead
       ? managementRoot(this.store.listTasks(), task.id)?.id === task.id
-      : isPlaneBotWorker(this.store, task.id) || !!task.botParticipation?.some(member => member.workspaceId === task.workspaceId));
+      : isPlaneBotWorker(this.store, task.id));
   }
 
   private own(sessionId: Id, allowPlaneWorker = false): { session: Session; task: Task } {
@@ -570,7 +570,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
   /** Human-only REST entry; the MCP credential cannot reach REST and no AI tool exposes this operation. */
   reviewByUser(taskId: Id, resultId: Id, accept: boolean, reviewIn: unknown, contextExplanation?: string): TaskResult {
     const task = this.requireTask(taskId);
-    if (task.archivedAt || task.remote || !this.humanReviewable(task)) throw new HostError("bad_request", "用户可验收总主控、独立工单和有机器人参与的独立任务。受管任务由直属主控验收。");
+    if (task.archivedAt || task.remote || !this.humanReviewable(task)) throw new HostError("bad_request", "用户可验收总主控和独立工单。受管任务由直属主控验收。");
     if (task.topicId) this.requireLiveTopic(task.topicId);
     return this.reviewResult(task, null, resultId, accept, requiredText(reviewIn, "验收结论或退回原因"), contextExplanation);
   }

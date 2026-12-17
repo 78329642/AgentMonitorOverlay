@@ -712,7 +712,8 @@ it("counts a return once and attributes rework to the Bots who worked on that ve
   const { host, store } = start();
   const a = host.bots.save(input);
   const b = host.bots.save({ ...input, name: "复查" });
-  const { task, session } = await host.tasks.createTask({ capabilityBotIds: [a.id, b.id], firstSession: { profileId: "mock", text: "开始" } });
+  const topicId = host.topics.createTopic({ title: "复查" }).id;
+  const { task, session } = await host.tasks.createTask({ topicId, lead: true, leadMode: "local", capabilityBotIds: [a.id, b.id], firstSession: { profileId: "mock", text: "开始" } });
   const id = session!.id;
   const acceptanceChecks = [{ criterion: "完成", status: "verified" as const, detail: "已检查" }];
   await vi.waitFor(() => expect(store.getSession(id)?.status).toBe("idle"));
@@ -738,7 +739,8 @@ it("credits only actual work, freezes each delivery, and shares accepted lessons
   const a = host.bots.save(input);
   const b = host.bots.save({ ...input, name: "架构" });
   const c = host.bots.save({ ...input, name: "旁观" });
-  const { task } = await host.tasks.createTask({ title: "协作", capabilityBotIds: [a.id, b.id] });
+  const topicId = host.topics.createTopic({ title: "协作" }).id;
+  const { task } = await host.tasks.createTask({ title: "协作", topicId, lead: true, leadMode: "local", capabilityBotIds: [a.id, b.id] });
   host.tasks.changeCapability(task.id, { add: c.id });
   host.tasks.changeCapability(task.id, { remove: c.id });
   expect(store.getTask(task.id)?.botParticipation).toBeUndefined();
@@ -787,6 +789,9 @@ it("combines task capabilities per turn without adopting an identity, private me
   const last = () => JSON.stringify(servers.fakes.get("mock")!.calls.filter(c => c.method === "turn/start").at(-1)?.params);
   expect(last()).toContain(first.purpose);
   expect(last()).toContain(second.purpose);
+  expect(last()).toContain("这是普通任务");
+  expect(last()).not.toContain("task_submit_result");
+  expect(() => host.orchestration.submit(session.id, "提交", "检查")).toThrow("有效管理树");
   expect(last()).toContain("与本次请求相关的职责转化为具体步骤和验收条件");
   expect(last()).toContain("交付前逐项核对验收条件");
   expect(last()).toContain("项目经验仅供参考");

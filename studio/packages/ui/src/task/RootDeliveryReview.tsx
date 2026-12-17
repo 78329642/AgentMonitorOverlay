@@ -49,7 +49,7 @@ export interface RootDeliverySummary {
 }
 
 function deliveryRoot(task: Task, tasks: readonly Task[]) {
-  return managementRoot(tasks, task.id) ?? (!task.managerTaskId && !task.lead && !task.remote && task.botParticipation?.some(member => member.workspaceId === task.workspaceId) ? task : null);
+  return managementRoot(tasks, task.id);
 }
 
 /** Pure derivation of the root lead's final delivery state for both the root task and its managed children. */

@@ -14,7 +14,7 @@ export function CapabilityChips({ refs, bots, disabled, onRemove, onAdd }: {
 }) {
   if (!refs.length) return null;
   const remaining = bots.filter(bot => !refs.some(ref => ref.id === bot.id));
-  return <div className="capability-chips" role="group" aria-label="参与机器人" title="共用任务的模型和权限，实际参与者共享交付成绩和项目经验。">
+  return <div className="capability-chips" role="group" aria-label="参与机器人" title="参与机器人共用任务的模型和权限。">
     <span>参与机器人</span>
     {refs.map(ref => {
       const bot = bots.find(candidate => candidate.id === ref.id);
