@@ -608,6 +608,7 @@ export function App() {
           link={link}
           state={state}
           onClose={() => setDutyOpen(false)}
+          onOpenBot={botsEnabled ? (id) => { setDutyOpen(false); openStation(id); } : undefined}
           onOpenTask={(taskId, sessionId) => {
             setDutyOpen(false);
             setView({ kind: "task", taskId, ...(sessionId ? { sessionId } : {}), nav: Date.now() });

@@ -125,11 +125,23 @@ function IconBuiltinGlyph() {
   );
 }
 
-function DutyItemAvatar({ item, bots, size = 30 }: { item: DutyItem; bots: readonly StudioBot[]; size?: number }) {
+function DutyBotAvatar({ bot, fallback, size, onOpen }: { bot: StudioBot | undefined; fallback: string; size: number; onOpen?: (id: Id) => void }) {
+  const avatar = <BotAvatar name={bot?.name ?? fallback} avatar={bot?.avatar} size={size} />;
+  if (!bot || !onOpen) return avatar;
+  const label = `打开 ${bot.name} 的工位`;
+  return (
+    <button type="button" className="duty-open-station" title={label} aria-label={label}
+      onClick={(event) => { event.stopPropagation(); onOpen(bot.id); }}>
+      {avatar}
+    </button>
+  );
+}
+
+function DutyItemAvatar({ item, bots, size, onOpen }: { item: DutyItem; bots: readonly StudioBot[]; size: number; onOpen?: (id: Id) => void }) {
   if (item.action.kind === "bot") {
     const botId = item.action.botId;
     const bot = bots.find((entry) => entry.id === botId);
-    return <BotAvatar name={bot?.name ?? item.title} avatar={bot?.avatar} size={size} />;
+    return <DutyBotAvatar bot={bot} fallback={item.title} size={size} onOpen={onOpen} />;
   }
   const kind = item.action.kind;
   return (
@@ -143,12 +155,14 @@ export function DutyDialog({
   link,
   state,
   onClose,
+  onOpenBot,
   onOpenTask,
   onSettings,
 }: {
   link: HostLink;
   state: StateSnapshot;
   onClose(): void;
+  onOpenBot?: (id: Id) => void;
   onOpenTask(taskId: Id, sessionId?: Id): void;
   onSettings(): void;
 }) {
@@ -370,7 +384,7 @@ export function DutyDialog({
           />
         </label>
 
-        <DutyItemAvatar item={item} bots={bots} size={30} />
+        <DutyItemAvatar item={item} bots={bots} size={30} onOpen={onOpenBot} />
 
         <div className="duty-card-main">
           <div className="duty-card-top">
@@ -432,7 +446,7 @@ export function DutyDialog({
       <aside className="duty-inspector-pane" aria-label="值守详情">
         <div className="duty-inspector-scroll">
           <div className="duty-inspector-hero">
-            <DutyItemAvatar item={item} bots={bots} size={38} />
+            <DutyItemAvatar item={item} bots={bots} size={38} onOpen={onOpenBot} />
             <div className="duty-inspector-hero-copy">
               <h3>{item.title}</h3>
               <div className="duty-inspector-meta">
@@ -575,16 +589,13 @@ export function DutyDialog({
               <div className="duty-nav-group is-bots">
                 <div className="duty-nav-heading">按 Bot 查看</div>
                 {botGroups.map(({ id, count, bot }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`duty-nav-btn is-bot${groupedNav === `bot:${id}` ? " is-active" : ""}`}
-                    onClick={() => setGroupedNav(`bot:${id}`)}
-                  >
-                    <BotAvatar name={bot?.name ?? id} avatar={bot?.avatar} size={20} />
-                    <span className="duty-nav-label">{bot?.name ?? id}</span>
-                    <small>{count}</small>
-                  </button>
+                  <div key={id} className={`duty-nav-btn is-bot${groupedNav === `bot:${id}` ? " is-active" : ""}`}>
+                    <DutyBotAvatar bot={bot} fallback={id} size={20} onOpen={onOpenBot} />
+                    <button type="button" className="duty-bot-filter" onClick={() => setGroupedNav(`bot:${id}`)}>
+                      <span className="duty-nav-label">{bot?.name ?? id}</span>
+                      <small>{count}</small>
+                    </button>
+                  </div>
                 ))}
               </div>
             )}

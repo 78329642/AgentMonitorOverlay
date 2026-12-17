@@ -7,6 +7,24 @@ import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
 let studio: Studio | undefined;
 
+for (const target of [".duty-card", ".duty-nav-btn.is-bot"]) {
+  test(`值守: 点击 ${target} 头像打开对应工位`, async () => {
+    studio = await launchStudio();
+    const { page, app } = studio;
+    const bot = await studio.api<{ id: string }>("POST", "/api/bots", { name: "薄荷", purpose: "检查设计", memory: "", profileId: "codex-mock", avatar: "mascot:B1", workspaceId: null, enabled: true });
+    await studio.api("POST", "/api/duty/items", { title: "检查设计", enabled: false, schedule: { daily: "03:00" }, action: { kind: "bot", botId: bot.id, prompt: "检查设计" } });
+    await page.getByRole("button", { name: "更多工具" }).click();
+    await page.getByTestId("topbar-duty").click();
+    await page.locator(".duty-bot-filter").filter({ hasText: "薄荷" }).click();
+    await expect(page.locator(".duty-nav-btn.is-active")).toContainText("薄荷");
+    if (target === ".duty-card") await screenshot(app, "studio", "duty-bot-station", page);
+    const row = page.locator(target).filter({ hasText: target === ".duty-card" ? "检查设计" : "薄荷" });
+    await row.getByRole("button", { name: "打开 薄荷 的工位" }).click();
+    await expect(page.locator(".duty-dialog")).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "机器人工位 · 薄荷" })).toBeVisible();
+  });
+}
+
 test.afterEach(async () => {
   await studio?.close();
   studio = undefined;
