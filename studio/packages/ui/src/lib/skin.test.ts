@@ -137,7 +137,11 @@ describe("normalizeSkin", () => {
     expect(s.botStatus.style).toBe("split");
     expect(s.botStatus.railName).toBe("drawer");
     expect(s.botStatus.dragStyle).toBe("orbit");
-    expect(SKIN_BOT_DRAG_STYLES.map((x) => x.id)).toEqual(["marching", "orbit", "hud", "radar", "pulse", "prism", "beacon", "stripe"]);
+    expect(SKIN_BOT_DRAG_STYLES.map((x) => x.id)).toEqual([
+      "marching", "orbit", "hud", "radar", "pulse", "prism", "beacon", "stripe",
+      "spotlight", "tether", "edge-magnet", "sonar", "compass", "rim-light", "firefly", "prism-caustics", "plasma-arc", "stardust", "aurora-ribbon", "holo-scan",
+    ]);
+    expect(normalizeSkin({ brand: "#5b7cfa", base: "black", botStatus: { dragStyle: "prism-caustics" } })!.botStatus.dragStyle).toBe("prism-caustics");
     expect(normalizeSkin({ brand: "#5b7cfa", base: "black", botStatus: { dragStyle: "unknown" } })!.botStatus.dragStyle).toBe("marching");
     expect(s.botStatus.thickness).toBe(3.8);
     expect(s.botStatus.glow).toBe(0);

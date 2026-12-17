@@ -387,8 +387,8 @@ function BotsTab({
   return (
     <>
       <Row
-        title="拖动框选样式（8 版动态切换）"
-        hint="拖动机器人到输入框、新建任务加入区或右栏参与机器人时的动态框选；V6–V8 为高辨识强动效，悬停或点选卡片可试看拖入高亮与松手落地反馈。"
+        title="拖动框选样式（20 版动态切换）"
+        hint="拖动机器人时的目标框选样式：V1–V8 为全局高亮；S1–S12 为空间感应降噪版（仅在机器人附近按距离、单边、声呐、光影或粒子动态浮现，避免满屏套娃眼花）。"
       >
         <div className="skin-drag-preview-tools">
           <Seg label="框选预览状态" value={dragPreview} options={[["ready", "待投递"], ["over", "拖入悬停"]]} onChange={onDragPreview} />
