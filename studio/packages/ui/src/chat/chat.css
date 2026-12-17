@@ -3,7 +3,7 @@
    composer card. Palette values follow DSH's design-platform tokens. */
 
 :root {
-  --chat-width: 760px;
+  --chat-width: min(1120px, calc(100vw - 64px));
   --chat-bubble: #2c2c2e;
   --chat-label: #e6e8eb;
   --chat-dim: #adb2b8;
