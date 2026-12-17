@@ -17,6 +17,7 @@ import { step, type ReviewTarget } from "./logic.js";
 import { diffText, typingIn, useSelectAll } from "./selectAll.js";
 import { useRecordedTokens } from "./tokens.js";
 import { recordedDiffRows, turnDiff } from "./turnDiff.js";
+import { useReviewDrag } from "./useReviewDrag.js";
 
 type TurnComment = GitReviewComment & { rowKey: string };
 const LIST_LAYOUT_KEY = "amo.gitreview.recorded.layout";
@@ -85,6 +86,13 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
   const diff = diffs[0];
   // Repeated edits can reuse a source line number. Keep each recorded occurrence independently addressable.
   const rows = useMemo(() => recordedDiffRows(diffs), [diffs]);
+  useReviewDrag(files && !error ? {
+    workspace, scope: label, files: listed, selected: shown?.path ?? null,
+    diff(file) {
+      const patches = files.find(f => f.path === file.path)?.patches;
+      return patches?.length ? diffText(recordedDiffRows(patches)) : "没有保存差异内容。";
+    },
+  } : null);
   const tokens = useRecordedTokens(diffs);
   const placed = useMemo(() => {
     const map = new Map<string, TurnComment[]>();
@@ -131,7 +139,7 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
   }
 
   return (
-    <div className="gr-app" data-testid={planeResult ? "plane-delivery-review" : turnItemId ? "turn-review" : "session-review"}>
+    <div className="gr-app" data-bot-surface="" data-testid={planeResult ? "plane-delivery-review" : turnItemId ? "turn-review" : "session-review"}>
       <header className="gr-head titlebar">
         <TitleMark />
         <span className="gr-title">Review</span>
@@ -156,7 +164,7 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
           <FileList files={listed} layout={listLayout} selected={selected} perFile={counts} closed={closed} onToggle={toggleFolder} onSelect={setSelected} onMenu={(f) => setSelected(f.path)} />
         </nav>
         <Splitter width={width} onChange={setWidth} />
-        <section className="gr-diff" aria-label={`${label}差异`}>
+        <section className="gr-diff" aria-label={`${label}差异`} data-bot-surface={shown ? "" : undefined}>
           {shown && (
             <div className="gr-file-head" data-testid="review-file-head">
               <code title={shown.path}>{fileName(shown.path)}</code>

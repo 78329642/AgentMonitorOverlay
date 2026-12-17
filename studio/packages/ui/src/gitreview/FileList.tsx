@@ -119,6 +119,8 @@ export function FileList({ files, layout, selected, active = true, perFile, clos
       }}
       title={fileTitle(f)}
       data-testid="review-file"
+      data-review-path={f.path}
+      data-bot-surface=""
     >
       <StatusIcon file={f} />
       <FileTypeIcon path={f.path} />

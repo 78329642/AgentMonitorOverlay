@@ -42,6 +42,7 @@ import { openReview, switchReview } from "./open.js";
 import { FileHead, ReviewHead } from "./ReviewHead.js";
 import { WindowPlaceholder } from "../shell/WindowControls.js";
 import { TurnReview } from "./TurnReview.js";
+import { useReviewDrag } from "./useReviewDrag.js";
 import { RemoteReviewScope, RemoteStaleBar, remoteProjectPath, remoteWorkspace, useRemoteReview } from "../remote/reviewer.js";
 
 // The Git Review window (#review?workspace=…&session=…): a project's changed files on the left, one file's diff on
@@ -67,7 +68,10 @@ export function ReviewApp() {
         const ws = remote ? remoteWorkspace(target.workspaceId, remote.device) : host.state.workspaces.find((w) => w.id === target.workspaceId);
         if (!ws) return <WindowPlaceholder title="Git Review">项目不存在或已移除。</WindowPlaceholder>;
         if (target.planeDelivery) return <TurnReview key={`${ws.id}:plane:${target.planeDelivery.resultId}`} link={link} workspace={ws} planeDelivery={target.planeDelivery} file={null} nonce={target.nonce ?? ""} />;
-        if (target.sessionId && (target.turnItemId || target.sessionChanges)) return <TurnReview key={`${ws.id}:${target.sessionId}:${target.turnItemId ?? ""}`} link={link} workspace={ws} sessionId={target.sessionId} turnItemId={target.turnItemId} file={target.file ?? null} nonce={target.nonce ?? ""} />;
+        if (target.sessionId && (target.turnItemId || target.sessionChanges)) {
+          const cwd = !remote && host.state.sessions.find(s => s.id === target.sessionId && s.workspaceId === ws.id)?.cwd;
+          return <TurnReview key={`${ws.id}:${target.sessionId}:${target.turnItemId ?? ""}`} link={link} workspace={cwd ? { ...ws, path: cwd } : ws} sessionId={target.sessionId} turnItemId={target.turnItemId} file={target.file ?? null} nonce={target.nonce ?? ""} />;
+        }
         const worktree = target.worktreeSessionId
           ? host.state.sessions.find((s) => s.id === target.worktreeSessionId && s.workspaceId === ws.id)?.cwd
           : undefined;
@@ -632,8 +636,23 @@ export function ReviewPage({
   const findTexts = useMemo(() => rows.map((r) => (r.kind === "line" ? r.line.text : "")), [rows]);
   const findCell = layout === "rider" ? ".gr-rider-code" : ".gr-text";
 
+  const rangeName = GIT_RANGES.find(r => r.id === range)?.label;
+  useReviewDrag(listed && !loadError && (commit || changes?.range === range && status?.repo) ? {
+    workspace, files: listed.files, truncated: listed.truncated, selected: file?.path ?? null,
+    scope: [sha ? "提交 " + sha : rangeName, status?.repo && status.branch, range === "branch" && status?.repo && status.base,
+      base && "对比基准 " + base].filter(Boolean).join(" · "),
+    async diff(f) {
+      const req = request(f);
+      const patch = f.path === shown?.path ? shown : req && await cache.load(req);
+      if (!patch) return "暂时无法读取差异。";
+      if (patch.tooLarge) return "文件太大，Review 未加载文字差异。";
+      if (patch.binary) return "二进制文件，没有文字差异。";
+      return diffText(diffRows(patch, "changes"));
+    },
+  } : null, embedded);
+
   return (
-    <div className="gr-app">
+    <div className="gr-app" data-bot-surface={embedded ? undefined : ""}>
       <ReviewHead
         workspaceName={workspace.name}
         worktreePath={worktreeSessionId ? workspace.path : undefined}
@@ -701,7 +720,7 @@ export function ReviewPage({
           </nav>
           <Splitter width={prefs.listWidth} onChange={(w) => pref("listWidth", w)} />
 
-          <section className="gr-diff" aria-label="文件改动">
+          <section className="gr-diff" aria-label="文件改动" data-bot-surface={!embedded && file ? "" : undefined}>
             {file && <FileHead link={link} fileRef={fileRef(file)} file={file} vscode={vscode} openLine={openLine} lineChosen={active !== null} onOpen={(app, line) => openFile(file, app, line)} />}
             <div className="gr-scroll-wrap">
               {file && shown && (
