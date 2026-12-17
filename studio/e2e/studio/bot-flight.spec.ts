@@ -18,7 +18,7 @@ async function scene(studio: Studio) {
   return { mint, violet, first, next, row, card, hint, panel, start, stop, state, project };
 }
 
-test("01–03, 22, 32–33 shake, status, visual cancel and lost focus clean up without commands", async () => {
+test("01–03, 22, 32–33 shake, status, wheel cancellation and lost focus clean up without commands", async () => {
   const studio = await launchStudio();
   try {
     const { page } = studio;
@@ -33,14 +33,30 @@ test("01–03, 22, 32–33 shake, status, visual cancel and lost focus clean up 
     await expect(panel).toContainText("新面孔");
     await screenshot(studio.app, "studio", "bot-flight-pocket", page);
     await page.keyboard.press("Escape");
+    // Releasing the secondary button while still holding the primary sends pointermove before mouseup.
     await start();
-    await page.locator('[data-flight-pad="32"]').hover();
-    await expect(hint).toContainText("不暂停工作"); await page.mouse.up();
+    await card(first).hover();
+    await expect(page.locator(".bot-flight-frame[data-bot-over]")).toHaveCount(1);
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      const { x, y, width, height } = document.querySelector(".bot-flight-frame[data-bot-over]")!.getBoundingClientRect();
+      const point = { clientX: x + width / 2, clientY: y + height / 2, bubbles: true };
+      root.dispatchEvent(new MouseEvent("mousedown", { ...point, button: 2, buttons: 3 }));
+      const cancel = document.querySelector(".bot-wheel-root .is-danger")!;
+      const rect = cancel.getBoundingClientRect();
+      const pointerId = 1;
+      root.dispatchEvent(new PointerEvent("pointermove", { ...point, pointerId, buttons: 3, clientX: rect.x + rect.width / 2, clientY: rect.y + rect.height / 2 }));
+      if (!cancel.classList.contains("is-on")) throw new Error("Cancel was not selected");
+      root.dispatchEvent(new PointerEvent("pointermove", { ...point, pointerId, button: 2, buttons: 1 }));
+    });
+    await page.mouse.up();
+    await expect(page.locator("[data-drag-bot], .bot-wheel-root, .bot-drag-preview, .bot-flight-frame")).toHaveCount(0);
     await expect(panel).toBeHidden();
+    await screenshot(studio.app, "studio", "bot-wheel-cancel", page);
     await start(); await card(first).hover();
     await page.evaluate(() => window.dispatchEvent(new Event("blur")));
     await page.mouse.up();
-    await expect(page.locator("[data-drag-bot], .bot-flight-dock, .bot-drag-preview, .bot-flight-frame, .bot-flight-path")).toHaveCount(0);
+    await expect(page.locator("[data-drag-bot], .bot-wheel-root, .bot-drag-preview, .bot-flight-frame, .bot-flight-path")).toHaveCount(0);
     await expect(panel).toBeHidden(); expect(await studio.api("GET", "/api/bot-requests")).toEqual([]);
   } finally { await studio.close(); }
 });
@@ -140,12 +156,14 @@ test("01/94 no ghost targets behind overlays, and only one preview on window exi
     await expect(face).toBeVisible();
     await page.mouse.move(-12, 320);
     await expect(face).toBeHidden();
+    await expect(page.locator(".bot-flight-frame")).toHaveCount(0);
     await expect(path).toBeHidden();
     await expect(path.locator("path")).not.toHaveAttribute("d", /.+/);
     await page.mouse.move(640, 320);
     await expect(face).toBeVisible();
     await expect(path).toBeVisible();
-    await expect(path.locator("path")).toHaveAttribute("d", /.+/);
+    // Board drags have no canvas lasso. The available task targets should return with the avatar.
+    await expect(candidates).toHaveCount(2);
     await stop();
     await expect(panel).toBeHidden();
     await expect(page.locator(".bot-flight-frame, .bot-flight-path, .bot-flight-keys")).toHaveCount(0);

@@ -1,5 +1,4 @@
 import { readStored } from "../lib/stored.js";
-import { labEnabled } from "./labFlags.js";
 import type { BotMaterial } from "./botSurface.js";
 
 const moods: Record<string, [string, string]> = {
@@ -10,25 +9,12 @@ const moods: Record<string, [string, string]> = {
 export const toyKey = "amo.bots.playful";
 export const playful = () => readStored(toyKey) !== "0" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function dragToys(preview: HTMLElement, origin: Element, single: boolean) {
+export function dragToys(preview: HTMLElement, origin: Element, _single: boolean) {
   const toys = playful();
   const state = origin.getAttribute("data-state") ?? origin.querySelector(".bot-nav-status")?.getAttribute("data-state");
   const mood = state ? moods[state] : undefined;
   const face = preview.firstElementChild as HTMLElement;
   if (mood && toys) face.dataset.mood = mood[0];
-  const dock = document.createElement("div");
-  dock.className = "bot-flight-dock";
-  dock.setAttribute("aria-hidden", "true");
-  function pad(num: string, name: string) {
-    const node = document.createElement("div");
-    node.dataset.flightPad = num;
-    node.textContent = num + " · " + name;
-    dock.append(node);
-  }
-  if (single && window.amo?.openBotDesktop) pad("30", "桌面助手");
-  if (single && window.amo?.outsideDrop && labEnabled(94)) pad("94", "窗外取材");
-  pad("32", "黑洞");
-  document.body.append(dock);
   let neighbor: Element | null = null;
   return {
     mood: toys ? mood?.[1] : undefined,
@@ -52,7 +38,6 @@ export function dragToys(preview: HTMLElement, origin: Element, single: boolean)
     },
     end(blackHole: boolean) {
       neighbor?.removeAttribute("data-bot-neighbor");
-      dock.remove();
       if (blackHole && toys) {
         const avatar = origin.querySelector(".bot-avatar");
         avatar?.animate([{ opacity: 0, transform: "translateY(12px) scale(.25)" }, { opacity: .9, transform: "translateY(-3px) rotate(-14deg)" }, { opacity: 1, transform: "none" }], { duration: 550, delay: 400, fill: "backwards" });

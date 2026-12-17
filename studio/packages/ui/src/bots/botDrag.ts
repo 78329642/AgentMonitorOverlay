@@ -2,6 +2,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { bagFull, beginBotIntent, collect, insideLoop, materialKey, openBotAction, readSurface, shakeDetector, surfaceNumbers, type BotMaterial, type Point } from "./botSurface.js";
 import { flightEffects, targetFrame } from "./botFlight.js";
 import { dragToys } from "./botToys.js";
+import { createBotWheel, type WheelItem } from "./botWheel.js";
 import { labEnabled } from "./labFlags.js";
 import { showError } from "../lib/toast.js";
 import "./botDrag.css";
@@ -64,7 +65,8 @@ function makePreview(origin: Element, name: string, paused: boolean) {
   if (!paused) {
     const keys = document.createElement("span");
     keys.className = "bot-flight-keys";
-    keys.textContent = "Shift 停留收集 · Ctrl 圈选（画布）";
+    const inCanvas = !!document.querySelector(".canvas-page");
+    keys.textContent = inCanvas ? "Shift 停留收集 · Ctrl 圈选 · 右键轮盘" : "Shift 停留收集 · 右键轮盘";
     labels.append(keys);
   }
   preview.append(face, labels);
@@ -93,7 +95,10 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
   const shaken = shakeDetector();
   const frame = targetFrame();
   let toys: ReturnType<typeof dragToys> | undefined;
+  let wheel: ReturnType<typeof createBotWheel> | undefined;
   let blackHole = false;
+  let rightDown = false;
+  let lastPoint: Point = { x: clientX, y: clientY };
   let effects: ReturnType<typeof flightEffects> | undefined;
   let pocket = false, landed = false, timer = 0, waiting = "", idle = 0;
   let previous: HTMLElement | undefined;
@@ -104,14 +109,15 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
       && (item?.kind === "reply" || item?.kind === "text") ? selected : undefined;
   }
   let choices = "";
-  function updateChoices(shift: boolean) {
-    const next = pocket || loop.length ? "cancel" : bag.length ? (shift ? "collect" : "bag") : "all";
+  function updateChoices(shift: boolean, beyond = false) {
+    const next = beyond ? "outside" : pocket || loop.length ? "cancel" : bag.length ? (shift ? "collect" : "bag") : "all";
     if (choices === next) return;
     choices = next;
     directTargets(!team && !paused && next === "all" ? id : undefined);
     frame.refresh();
   }
   function candidate(target: HTMLElement) {
+    if (choices === "outside") return null;
     const pad = target.dataset.flightPad;
     if (pad) return pad === "32" || choices === "all" ? { kind: pad } : null;
     if (paused || choices === "cancel" || choices === "bag") return null;
@@ -161,9 +167,73 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
     landed = true;
     openBotAction({ ids, number, items, partnerIds });
   }
+  function wheelItems(): WheelItem[] {
+    if (bag.length) {
+      return [
+        { id: "bag", label: "核对背包", short: "背包", sub: `${bag.length} 份资料` },
+        { id: "cancel", label: "黑洞取消", short: "取消", sub: "取消本次拖拽", tone: "danger" },
+      ];
+    }
+    const items: WheelItem[] = [];
+    if (!team && !paused && window.amo?.openBotDesktop) {
+      items.push({ id: "desktop", label: "桌面助手", short: "桌宠", sub: "打开独立小窗" });
+    }
+    if (!team && !paused && window.amo?.outsideDrop && labEnabled(94)) {
+      items.push({ id: "outside", label: "窗外取材", short: "取材", sub: "取景其他窗口", tone: "violet" });
+    }
+    items.push({ id: "cancel", label: "黑洞取消", short: "取消", sub: "取消本次拖拽", tone: "danger" });
+    if (!team && !paused) {
+      items.push({ id: "pocket", label: "查看口袋", short: "口袋", sub: "随身资料与工坊" });
+    }
+    return items;
+  }
+  function runWheelChoice(picked: WheelItem) {
+    if (picked.id === "desktop") action("30", []);
+    else if (picked.id === "outside") takeOutside(true);
+    else if (picked.id === "pocket") action("03", []);
+    else if (picked.id === "bag") action("14", bag);
+    else if (picked.id === "cancel") { blackHole = landed = true; }
+    end(false);
+  }
+  function onRightPress() {
+    if (!preview || !wheel || rightDown || outside) return;
+    rightDown = true;
+    stopCollecting();
+    resetTarget();
+    frame.clear();
+    frame.point(null);
+    preview.classList.add("wheel-open");
+    wheel.open(lastPoint, wheelItems());
+  }
+  function onRightRelease() {
+    if (!rightDown) return;
+    rightDown = false;
+    if (!wheel?.isOpen) return;
+    preview?.classList.remove("wheel-open");
+    const picked = wheel.close(true);
+    if (picked) runWheelChoice(picked);
+  }
   function update(e: PointerEvent, drop: boolean, shift = e.shiftKey, ctrl = e.ctrlKey) {
     if (!preview) return;
     const point = { x: e.clientX, y: e.clientY };
+    lastPoint = point;
+    const rBit = (e.buttons & 2) !== 0;
+    if (!drop && rBit && !rightDown) onRightPress();
+    else if (!drop && !rBit && rightDown) {
+      onRightRelease();
+      // A wheel choice ends the drag inside this pointermove. Don't repaint the target below it.
+      if (controller.signal.aborted) return;
+    }
+    if (wheel?.isOpen) {
+      if (drop) {
+        preview.classList.remove("wheel-open");
+        const picked = wheel.close(true);
+        if (picked) { runWheelChoice(picked); return; }
+        return;
+      }
+      wheel.move(point);
+      return;
+    }
     position(preview, point.x, point.y);
     const hit = document.elementFromPoint(point.x, point.y);
     let target = hit instanceof HTMLElement ? hit : hit?.parentElement;
@@ -175,7 +245,7 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
     frame.point(beyond ? null : point);
     effects?.outside(beyond);
     if (beyond) toys?.approach(null);
-    updateChoices(shift);
+    updateChoices(shift, beyond);
     if (beyond && !team && !paused && !pocket && !bag.length && !loop.length && window.amo?.outsideDrop && labEnabled(94)) {
       stopCollecting(); frame.clear();
       if (!outside && !drop) window.amo.outsideGhost?.(icon(), name, root.dataset.botDragStyle);
@@ -206,7 +276,7 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
     }
     if (!drop && !beyond) effects?.move(point, loop);
     if (loop.length) {
-      updateChoices(shift);
+      updateChoices(shift, beyond);
       stopCollecting(); frame.clear();
       const picks = [...bag];
       let full = false;
@@ -222,7 +292,7 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
     }
     if (!paused && !team && !bag.length && !shift && !drop && shaken(point, performance.now())) pocket = true;
     if (pocket) {
-      updateChoices(shift);
+      updateChoices(shift, beyond);
       stopCollecting(); frame.clear();
       label("03", "摇到了！松手查看口袋", "join");
       preview.dataset.pocket = "";
@@ -315,9 +385,11 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
   }
 
   function end(thrown = false) {
+    if (controller.signal.aborted) return;
     controller.abort();
     if (outside) window.amo?.outsideGhost?.(null);
     stopCollecting(); clearTimeout(idle); frame.point(null); frame.clear();
+    wheel?.destroy(); wheel = undefined; rightDown = false;
     if (!preview) return;
     resetTarget();
     directTargets();
@@ -337,6 +409,7 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
       root.dataset.dragBot = "";
       preview = makePreview(origin, name, paused);
       toys = dragToys(preview, origin, !paused && !team);
+      wheel = createBotWheel(origin);
       effects = flightEffects(preview, { x: clientX, y: clientY });
       frame.watch(controller.signal, candidate);
       root.addEventListener("lostpointercapture", e => {
@@ -350,6 +423,20 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
   window.addEventListener("pointerup", e => {
     if (e.pointerId !== pointerId) return;
     try { update(e, true); } finally { end(true); }
+  }, options);
+  window.addEventListener("mousedown", e => {
+    if (e.button !== 2 || !preview) return;
+    e.preventDefault();
+    lastPoint = { x: e.clientX, y: e.clientY };
+    onRightPress();
+  }, options);
+  window.addEventListener("mouseup", e => {
+    if (e.button === 2) onRightRelease();
+  }, options);
+  window.addEventListener("contextmenu", e => {
+    if (!preview) return;
+    e.preventDefault();
+    e.stopPropagation();
   }, options);
   window.addEventListener("pointercancel", e => { if (e.pointerId === pointerId) end(); }, options);
   window.addEventListener("blur", () => end(), { signal: controller.signal });
