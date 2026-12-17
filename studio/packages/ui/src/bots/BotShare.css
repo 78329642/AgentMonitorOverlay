@@ -1,0 +1,12 @@
+.bot-share-card, .bot-share-options { display: grid; gap: 9px; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.bot-share-card { padding: 13px 15px; border: 1px solid var(--border); border-radius: var(--r-l); background: var(--panel-raised); }
+.bot-share-identity, .bot-share-options label, .bot-share-card label:not(.bot-form-field) { display: flex; align-items: center; gap: 9px; }
+.bot-share-options textarea.field { height: auto; width: 100%; padding: 8px 10px; line-height: 1.55; max-height: 40vh; resize: vertical; }
+.bot-share-notice { color: var(--primary); font-size: 13px; }
+.bot-share-identity strong { font-size: 15px; }
+.bot-share-options small { color: var(--text-dim); margin-left: auto; }
+.bot-share-card pre, .bot-share-options pre { max-height: 125px; overflow: auto; margin: 0; white-space: pre-wrap; font: inherit; user-select: text; }
+.bot-share-options pre, .bot-share-patrols pre { padding: 8px 10px; border-left: 2px solid var(--primary); background: var(--tint); }
+.bot-share-patrols summary { cursor: pointer; color: var(--primary); }
+.bot-share-card input, .bot-share-options input { accent-color: var(--primary); margin: 0; }
+.bot-share .settings-hint { line-height: 1.6; }

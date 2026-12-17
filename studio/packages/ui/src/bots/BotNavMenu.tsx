@@ -82,6 +82,7 @@ export function BotNavMenu({ anchor, sort, filters, onSort, onFilter, onCreate, 
         <hr className="menu-rule" />
         {action("浏览模板", () => onCreate("templates"))}
         {action("从链接创建…", () => onCreate("link"))}
+        {action("导入机器人分享包…", () => onCreate("importPackage"))}
         {action("从其他应用导入…", () => onCreate("import"))}
       </>}
     </div>}

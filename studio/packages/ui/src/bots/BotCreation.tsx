@@ -8,8 +8,10 @@ import { BotAvatarPicker, BotLocalFields, BotModelField, readBotMarkdown, type B
 import { randomBotMascot } from "./BotAvatar.js";
 import { BotTemplatesDialog } from "./BotTemplatesDialog.js";
 import { newBotDraft } from "./roster.js";
+import { importPatrols, sharedDraft, SharePreview, useSharedSkills } from "./BotShare.js";
+import { maxLinkLength, parseShareLink, readBotSharePackage, SHARE_PREFIX, type BotSharePackage } from "./sharePackage.js";
 
-export type BotCreationEntry = "blank" | "group" | "templates" | "link" | "import";
+export type BotCreationEntry = "blank" | "group" | "templates" | "link" | "import" | "importPackage";
 
 export function BotCreation({ entry, link, bots, profiles, workspaces, onBot, onGroup, onClose }: {
   entry: BotCreationEntry; link: HostLink; bots: readonly StudioBot[]; profiles: readonly ModelProfile[]; workspaces: readonly Workspace[];
@@ -20,6 +22,9 @@ export function BotCreation({ entry, link, bots, profiles, workspaces, onBot, on
   const [source, setSource] = useState("");
   const [share, setShare] = useState("");
   const [imported, setImported] = useState<Partial<Record<BotMarkdownField, string>>>({});
+  const [pkg, setPackage] = useState<BotSharePackage>();
+  const [patrol, setPatrol] = useState(false);
+  const matched = useSharedSkills(link, pkg, draft);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const change = <K extends keyof BotInput>(field: K, value: BotInput[K]) => setDraft((current) => ({ ...current, [field]: value }));
@@ -44,22 +49,51 @@ export function BotCreation({ entry, link, bots, profiles, workspaces, onBot, on
     finally { setBusy(false); }
   }
 
-  const canCreate = !busy && !!draft.name.trim() && !!draft.purpose.trim() && !!draft.profileId;
+  async function preview(data: BotSharePackage) {
+    setDraft(await sharedDraft(link, data, profiles, bots));
+    setPackage(data);
+    setSource("AMO 分享包");
+    open("blank");
+  }
+
+  const canCreate = !!matched && !busy && !!draft.name.trim() && !!draft.purpose.trim() && !!draft.profileId;
   const create = () => {
-    if (canCreate) void run(async () => onBot(await call(link, "POST /api/bots", {}, draft)));
+    if (canCreate) void run(async () => {
+      const bot = await call(link, "POST /api/bots", {}, pkg ? { ...draft, skills: matched.skills.matched } : draft);
+      if (pkg && patrol) await importPatrols(link, bot, pkg.patrols);
+      onBot(bot);
+    });
   };
   const closeButton = <button className="btn-ghost" type="button" disabled={busy} onClick={onClose}>取消</button>;
   const problem = error && <p className="form-error" role="alert">{error}</p>;
 
   if (page === "group") return <BotGroupDialog link={link} bots={bots} onSaved={(group) => { onGroup?.(group); onClose(); }} onClose={onClose} />;
   if (page === "templates") return <BotTemplatesDialog onUse={(template) => useContent({ name: template.name, purpose: template.purpose, memory: "" }, template.title)} onBlank={() => open("blank")} onLink={() => open("link")} onClose={onClose} />;
+  if (page === "importPackage") return <Modal portal label="导入机器人分享包" className="bot-dialog" backdropClassName="bot-backdrop" busy={busy} onClose={onClose}>
+    <BotDialogHeader title="导入机器人分享包" busy={busy} onClose={onClose} />
+    <p className="settings-hint">选择 .amo-bot.json 文件预览。确认创建前不会保存任何内容。</p>
+    <label className="bot-form-field">分享包文件
+      <input className="field bot-file-field" type="file" accept=".json,application/json" disabled={busy} onChange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        if (file) void run(async () => preview(await readBotSharePackage(file)));
+      }} />
+    </label>
+    {problem}
+    <footer className="bot-dialog-actions"><button type="button" className="link-btn left" disabled={busy} onClick={() => open("link")}>从链接创建</button>{closeButton}</footer>
+  </Modal>;
   if (page === "link") return <Modal portal label="从链接创建" className="bot-dialog bot-link-dialog" backdropClassName="bot-backdrop" busy={busy} onClose={onClose} onSubmit={(event) => {
     event.preventDefault();
-    if (share.trim()) void run(async () => useContent(await call(link, "POST /api/bots/import-link", {}, { url: share.trim() }), "Orca 分享"));
+    const url = share.trim();
+    if (url) void run(async () => {
+      if (url.startsWith(SHARE_PREFIX)) return preview(parseShareLink(url));
+      if (!/^https:\/\//i.test(url) || url.length > 2048) throw new Error("请粘贴 Orca 分享链接或 AMO 离线链接。");
+      useContent(await call(link, "POST /api/bots/import-link", {}, { url }), "Orca 分享");
+    });
   }}>
     <BotDialogHeader title="从链接创建" busy={busy} onClose={onClose} />
     <label className="bot-form-field">Bot 分享链接
-      <input className="field" autoFocus required type="text" inputMode="url" maxLength={2048} placeholder="https://app.orca.dev/bots/share/…" value={share} disabled={busy} onChange={(event) => { setShare(event.target.value); setError(""); }} />
+      <input className="field" autoFocus required type="text" inputMode="url" maxLength={maxLinkLength} placeholder="AMO 离线链接或 Orca 分享链接" value={share} disabled={busy} onChange={(event) => { setShare(event.target.value); setError(""); }} />
     </label>
     <p className="settings-hint">继续后可以查看并修改分享中的名称、职责和记忆。</p>
     {problem}
@@ -103,14 +137,15 @@ export function BotCreation({ entry, link, bots, profiles, workspaces, onBot, on
     </div>
     {source && <p className="bot-source" role="status">来源 · {source}</p>}
     <label className="bot-form-field">职责<textarea className="field" rows={4} required maxLength={8000} placeholder="它负责什么，怎样给出结果" value={draft.purpose} disabled={busy} onChange={(event) => change("purpose", event.target.value)} /></label>
-    {source && (draft.memory || source === "Orca 分享" || source === "Markdown 文件") && <label className="bot-form-field">记忆
+    {source && (pkg || draft.memory || source === "Orca 分享" || source === "Markdown 文件") && <label className="bot-form-field">记忆
       <textarea className="field" rows={3} maxLength={32_000} value={draft.memory} disabled={busy} onChange={(event) => change("memory", event.target.value)} />
     </label>}
     <BotModelField link={link} profiles={profiles} draft={draft} change={change} disabled={busy} />
     <BotLocalFields workspaces={workspaces} draft={draft} change={change} disabled={busy} />
+    {pkg && <SharePreview data={pkg} result={matched} patrol={patrol} onPatrol={setPatrol} disabled={busy} />}
     {problem}
     <footer className="bot-dialog-actions">
-      <button type="button" className="btn-ghost left" disabled={busy} onClick={() => open("templates")}>模板</button>
+      {!pkg && <button type="button" className="btn-ghost left" disabled={busy} onClick={() => open("templates")}>模板</button>}
       {closeButton}
       <button type="submit" className="btn-primary" disabled={!canCreate}>{busy ? "创建中…" : "创建"}</button>
     </footer>

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { DEFAULT_BOT_PREFERENCES, DEFAULT_PLANE_BOT_CONCURRENCY, defaultBotPermission, type BotFiles, type BotInput, type BotProjectNote, type BotPreferences, type BotSkillRef, type DutyItem, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
-import { IconAgent, IconCheck, IconChevronRight, IconClock, IconEdit, IconEnvironment, IconGlobe, IconPeople, IconPlan, IconPlus, IconRead, IconShield, IconThink, IconTrash } from "../chat/icons.js";
+import { IconAgent, IconChevronRight, IconClock, IconEdit, IconEnvironment, IconGlobe, IconPeople, IconPlan, IconPlus, IconRead, IconShield, IconThink, IconTrash } from "../chat/icons.js";
 import { setDuty, useDuty } from "../duty/duty.js";
 import { call, type HostLink } from "../host/client.js";
 import { openGorillaSettings } from "../platforms/gorilla/navigation.js";
@@ -179,7 +179,6 @@ export function BotWorkspaceSettingsOverview({ botId, link, draft, state, shared
         <WorkspaceSettingsRow label="模型" icon={<IconAgent />} value={draft.model ?? profile?.label ?? "请选择模型"} onOpen={runtime} />
         <WorkspaceSettingsRow label="权限" icon={<IconShield />} value={permissionLabels[draft.permission ?? defaultBotPermission(profile?.runtime ?? "")] ?? "自定义权限"} onOpen={runtime} />
         <WorkspaceSettingsRow label="电脑" icon={<IconEnvironment />} value="本地 Windows" onOpen={runtime} />
-        <WorkspaceSettingsRow label="接收与接单" icon={<IconCheck />} value={draft.enabled && preferences.receiveMessages !== false ? "消息开启" : "消息暂停"} onOpen={() => open("reception")} />
         {workspace && <WorkspaceSettingsRow label="默认项目" icon={<IconPlan />} value={workspace.name} onOpen={runtime} />}
       </div>
     </section>
@@ -215,7 +214,7 @@ export function BotWorkspaceSettingsOverview({ botId, link, draft, state, shared
         <WorkspaceSettingsRow label="技能" icon={<IconRead />} value={`${shared?.length ?? 0} 项共有 · ${draft.skills?.length ?? 0} 项专用`} onOpen={access} />
       </div>
     </section>
-    {onShare && <div className="bot-workspace-settings-group"><WorkspaceSettingsRow label="分享" icon={<WorkspaceShareIcon />} value="导出职责文件" onOpen={onShare} /></div>}
+    {onShare && <div className="bot-workspace-settings-group"><WorkspaceSettingsRow label="分享" icon={<WorkspaceShareIcon />} value="机器人分享包" onOpen={onShare} /></div>}
     <section>
       <h4>通知</h4>
       <div className="bot-workspace-settings-group">

@@ -263,8 +263,8 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
   return <div className={workspace ? "bot-settings-editor bot-settings-sections bot-workspace-settings" : "bot-settings-editor bot-settings-sections"}
     role={workspace ? "region" : undefined} aria-label={workspace ? "Bot 设置" : undefined}>
     {workspace ? <header className="bot-workspace-settings-breadcrumb">
-      <button ref={breadcrumbBack} className="bot-icon-button" type="button" aria-label={section === "overview" ? "返回 Bot 主页" : "返回 Bot 设置"}
-        onClick={() => section === "overview" ? workspace.onBack() : openSection("overview")}><IconChevronRight /></button>
+      <button ref={breadcrumbBack} className="bot-icon-button" type="button" aria-label={section === "overview" ? "返回工位概览" : "返回 Bot 设置"}
+        onClick={() => section === initialSection ? workspace.onBack() : openSection("overview")}><IconChevronRight /></button>
       <span>{draft.name}</span><span aria-hidden="true">/</span><strong>设置</strong>
       {section !== "overview" && <><span aria-hidden="true">/</span><strong>{botSettingsTabs.find(([key]) => key === section)?.[1]}</strong></>}
     </header> : <><header className="bot-editor-heading">
