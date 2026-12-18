@@ -3,6 +3,7 @@ import type { ModelProfile } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { PET_SKINS } from "../focus/petSkin.js";
 import { BOT_STATUS_PRESETS, BOT_STATUS_STYLES } from "../bots/botStatusVisual.js";
+import { floatPeriod, orbitPeriods } from "../bots/astrolabeMotion.js";
 import {
   activeSkin, applySkin, BUILTIN_SKINS, DEFAULT_LINK_COLORS, DEFAULT_SKIN_ID, deleteCustomSkin, isBuiltinSkin, newSkinId, normalizeSkin, saveCustomSkin, setActiveSkin,
   setCustomCssPaused, SKIN_BASES, SKIN_BOT_ASTROLABE_STYLES, SKIN_BOT_DRAG_STYLES, SKIN_BOT_WHEEL_STYLES, SKIN_BRAND_PRESETS, SKIN_CODE_FONTS, SKIN_LINK_STYLES, SKIN_UI_FONTS, useSkins,
@@ -383,7 +384,7 @@ function BotsTab({
   const maxId = useId();
   const speedId = useId();
   // 2026-12-18 用户反馈刷新后星盘缩略图从头转：按挂载时的墙钟时间换算负延迟，刷新或切页都接着当前角度转。
-  const [astroPhase] = useState(() => ({ "--astro-mini-a": `-${(Date.now() % 28000) / 1000}s`, "--astro-mini-b": `-${(Date.now() % 18000) / 1000}s` }) as CSSProperties);
+  const [astroStart] = useState(Date.now);
   const patch = (next: Partial<SkinBotStatusConfig>) => edit("botStatus", { ...bs, ...next, colors: { ...bs.colors, ...next.colors } });
   const setColor = (k: keyof SkinBotStatusColors, v: string) => patch({ colors: { ...bs.colors, [k]: v } });
   return (
@@ -470,6 +471,11 @@ function BotsTab({
         <div className="skin-drag-styles" role="radiogroup" aria-label="成长工坊星盘样式">
           {SKIN_BOT_ASTROLABE_STYLES.map((s) => {
             const active = bs.astrolabeStyle === s.id;
+            const periods = s.id === "constellation" ? { inner: floatPeriod, outer: floatPeriod } : orbitPeriods[s.id];
+            const astroPhase = {
+              "--inner-period": `${periods.inner}ms`, "--inner-delay": `-${astroStart % periods.inner}ms`,
+              "--outer-period": `${periods.outer}ms`, "--outer-delay": `-${astroStart % periods.outer}ms`,
+            } as CSSProperties;
             return (
               <button
                 key={s.id}

@@ -13,6 +13,7 @@ import { Markdown } from "../lib/markdown.js";
 import { useActiveSkin, type SkinBotAstrolabeStyle } from "../lib/skin.js";
 import { readStoredJson, writeStoredJson } from "../lib/stored.js";
 import { BotAvatar } from "./BotAvatar.js";
+import { floatPeriod, orbitPeriods, phase } from "./astrolabeMotion.js";
 import "./botAstrolabe.css";
 
 export type AstrolabeProps = {
@@ -138,6 +139,9 @@ function AstroLabelsSvg({ edition }: { edition: SkinBotAstrolabeStyle }) {
   return null;
 }
 
+// 表盘刻线与星核共用 600 × 600 设计坐标。
+const orbitRadius = { eclipse: 144, prism: 158, outer: 228 };
+
 /** Pre-render the fine inner & outer astrolabe dials onto offscreen canvases so each frame only does 2 fast GPU drawImage calls. */
 function buildDialCaches(size: number, dpr: number, edition: SkinBotAstrolabeStyle, light: boolean) {
   const px = Math.max(2, Math.round(size * dpr));
@@ -174,7 +178,7 @@ function buildDialCaches(size: number, dpr: number, edition: SkinBotAstrolabeSty
     g1.strokeStyle = grad;
     g1.globalAlpha = 0.56;
     g1.lineWidth = 1.3;
-    g1.beginPath(); g1.arc(0, 0, 144 * scale, 0, Math.PI * 2); g1.stroke();
+    g1.beginPath(); g1.arc(0, 0, orbitRadius.eclipse * scale, 0, Math.PI * 2); g1.stroke();
 
     g1.strokeStyle = lineSoft;
     g1.globalAlpha = 0.85;
@@ -199,7 +203,7 @@ function buildDialCaches(size: number, dpr: number, edition: SkinBotAstrolabeSty
     g2.globalAlpha = 0.7;
     g2.lineWidth = 1;
     g2.setLineDash([3 * scale, 8 * scale]);
-    g2.beginPath(); g2.arc(0, 0, 228 * scale, 0, Math.PI * 2); g2.stroke();
+    g2.beginPath(); g2.arc(0, 0, orbitRadius.outer * scale, 0, Math.PI * 2); g2.stroke();
     g2.setLineDash([]);
 
     g2.strokeStyle = lineSoft;
@@ -229,7 +233,7 @@ function buildDialCaches(size: number, dpr: number, edition: SkinBotAstrolabeSty
     g1.strokeStyle = grad;
     g1.globalAlpha = 0.55;
     g1.lineWidth = 1.2;
-    g1.beginPath(); g1.arc(0, 0, 158 * scale, 0, Math.PI * 2); g1.stroke();
+    g1.beginPath(); g1.arc(0, 0, orbitRadius.prism * scale, 0, Math.PI * 2); g1.stroke();
 
     g1.strokeStyle = lineSoft;
     g1.globalAlpha = 0.8;
@@ -241,7 +245,7 @@ function buildDialCaches(size: number, dpr: number, edition: SkinBotAstrolabeSty
     g2.globalAlpha = 0.9;
     g2.lineWidth = 0.95;
     g2.setLineDash([2 * scale, 10 * scale]);
-    g2.beginPath(); g2.arc(0, 0, 228 * scale, 0, Math.PI * 2); g2.stroke();
+    g2.beginPath(); g2.arc(0, 0, orbitRadius.outer * scale, 0, Math.PI * 2); g2.stroke();
     g2.setLineDash([]);
 
     for (let i = 0; i < 72; i++) {
@@ -535,11 +539,9 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
   }, [activeSkills, dormantSkills, persistActiveSkills]);
 
   // ==================== HIGH-FPS CONTINUOUS CANVAS ENGINE ====================
-  // 2026-12-18 用户定：星盘刻度环和星核虚线环按原型速度（110s / 160s / 48s）持续转，角度取墙钟时间，刷新不从 0° 开始；
-  // 挂载的技能星核保持不动（0e92a8fe），方便点名称看 SKILL.md、点星核休眠和拖回星库。
-  const stateRef = useRef({ mountedStars, edition, selectedId, dragging: drag !== null });
+  const stateRef = useRef({ mountedStars, edition, selectedId });
   const redrawRef = useRef<(() => void) | null>(null);
-  stateRef.current = { mountedStars, edition, selectedId, dragging: drag !== null };
+  stateRef.current = { mountedStars, edition, selectedId };
 
   // Mount-once animation loop: never restarts on skill updates or edition switches; uses wall-clock phase so refresh never resets to 0°.
   useEffect(() => {
@@ -549,7 +551,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
     const ctx = canvas.getContext("2d", { alpha: true });
     if (!ctx) return;
 
-    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     // Deterministic seeded starfield so even across reloads stars stay serene and consistent
     const dust = Array.from({ length: 92 }, (_, i) => {
       const h1 = Math.sin(i * 127.1 + 311.7) * 43758.5453;
@@ -573,11 +575,16 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
       if (!box) return;
       sizeRef.w = Math.max(1, Math.round(box.width));
       sizeRef.h = Math.max(1, Math.round(box.height));
+      redrawRef.current?.();
     });
     ro.observe(sky);
 
     let dialCache: { key: string; inner: HTMLCanvasElement; outer: HTMLCanvasElement; size: number } | null = null;
-    const smoothPos = new Map<string, { x: number; y: number }>();
+    const smoothPos = new Map<string, { x: number; y: number; dx: number; dy: number }>();
+    // 休眠和唤醒会改变生效列表的顺序。琉璃和自由星座按挂载顺序保留原来的槽位。
+    const slots = new Map<string, typeof mountedStars[number]>();
+    let lastStars: typeof mountedStars | undefined;
+    let lastLayout = "";
     const lastTransform = new Map<string, string>();
     const lightQuery = window.matchMedia?.("(prefers-color-scheme: light)");
     const TAU = Math.PI * 2;
@@ -588,7 +595,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
       const dt = advance ? Math.min(50, Math.max(0, now - lastNow)) : 0;
       lastNow = now;
       // 墙钟相位：同一时刻任何窗口、刷新前后算出的角度都一样。
-      const wallMs = Date.now();
+      const wallMs = advance ? performance.timeOrigin + now : 0;
 
       const { mountedStars: stars, edition: ed, selectedId: selId } = stateRef.current;
 
@@ -611,14 +618,15 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
 
       // 1. Pre-rendered Astrolabe Dials rotated with continuous wall-clock angles (zero vector redraw cost!)
       const dialSize = Math.min(w, h);
+      const periods = ed === "constellation" ? null : orbitPeriods[ed];
+      const cwAngle = periods ? phase(wallMs, periods.inner) : 0;
+      const ccwAngle = periods ? -phase(wallMs, periods.outer) : 0;
       const cacheKey = `${dialSize}|${dpr}|${ed}|${light ? "L" : "D"}`;
       if (ed !== "constellation") {
         if (!dialCache || dialCache.key !== cacheKey) {
           const built = buildDialCaches(dialSize, dpr, ed, light);
           dialCache = { key: cacheKey, ...built };
         }
-        const cwAngle = ((wallMs / 110000) % 1) * Math.PI * 2;
-        const ccwAngle = -((wallMs / 160000) % 1) * Math.PI * 2;
         const half = dialCache.size / 2;
 
         ctx.save();
@@ -659,7 +667,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
       ctx.strokeStyle = light ? "rgba(59, 91, 219, 0.34)" : "rgba(130, 164, 255, 0.36)";
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
-      ctx.beginPath(); ctx.arc(0, 0, 64, 0, TAU); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, Math.min(64, dialSize * 0.17), 0, TAU); ctx.stroke();
       ctx.restore();
 
       // 2. Twinkling starfield (fast fillRect/arc without shadowBlur)
@@ -684,25 +692,21 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
       }
       ctx.globalAlpha = 1;
 
-      // 3. Target coordinates: fixed slots, only lerp when skills mount / sleep / wake / resize.
+      // 3. 刻度、连线和星核共用同一角度。只对换轨、增减技能和缩放带来的位移做缓动。
+      const layout = `${ed}|${w}|${h}`;
+      const rearrange = lastStars !== stars || lastLayout !== layout;
+      if (lastStars !== stars) {
+        const ids = new Set(stars.map(s => s.skill.id));
+        for (const id of slots.keys()) if (!ids.has(id)) slots.delete(id);
+        for (const star of stars) slots.set(star.skill.id, star);
+        lastStars = stars;
+      }
+      lastLayout = layout;
       const targets = new Map<string, { x: number; y: number; state: "active" | "dormant"; skill: BotSkillRef }>();
-      const rInner = Math.min(w, h) * 0.245;
-      const rOuter = Math.min(w, h) * 0.375;
-
-      if (ed === "eclipse") {
-        const act = stars.filter((e) => e.state === "active");
-        const dor = stars.filter((e) => e.state === "dormant");
-        act.forEach((e, i) => {
-          const a = (i / Math.max(1, act.length)) * Math.PI * 2 - Math.PI / 2;
-          targets.set(e.skill.id, { x: cx + Math.cos(a) * rInner, y: cy + Math.sin(a) * rInner * 0.94, state: e.state, skill: e.skill });
-        });
-        dor.forEach((e, i) => {
-          const a = (i / Math.max(1, dor.length)) * Math.PI * 2 - Math.PI / 4;
-          targets.set(e.skill.id, { x: cx + Math.cos(a) * rOuter, y: cy + Math.sin(a) * rOuter * 0.93, state: e.state, skill: e.skill });
-        });
-      } else if (ed === "constellation") {
+      if (ed === "constellation") {
         const groups: Record<BotSkillRef["source"], typeof stars> = { project: [], plugin: [], global: [] };
-        for (const e of stars) groups[e.skill.source].push(e);
+        for (const e of slots.values()) groups[e.skill.source].push(e);
+        const floatAngle = phase(wallMs, floatPeriod);
         const centers = {
           project: { x: w * 0.25, y: h * 0.32 },
           plugin: { x: w * 0.75, y: h * 0.32 },
@@ -714,32 +718,38 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
           list.forEach((e, i) => {
             const ang = (i / Math.max(1, list.length)) * Math.PI * 2 - 0.6;
             const rad = list.length === 1 ? 0 : Math.min(w, h) * 0.115;
-            targets.set(e.skill.id, { x: c.x + Math.cos(ang) * rad, y: c.y + Math.sin(ang) * rad, state: e.state, skill: e.skill });
+            const bob = advance ? Math.sin(floatAngle + i * 1.7) * 3.5 : 0;
+            targets.set(e.skill.id, { x: c.x + Math.cos(ang) * rad, y: c.y + Math.sin(ang) * rad + bob, state: e.state, skill: e.skill });
           });
         });
       } else {
-        stars.forEach((e, i) => {
-          const ring = i < 8 ? 0 : 1;
-          const cnt = ring === 0 ? Math.min(stars.length, 8) : Math.max(1, stars.length - 8);
-          const idx = ring === 0 ? i : i - 8;
-          const r = ring === 0 ? rInner * 1.12 : rOuter;
-          const a = (idx / cnt) * Math.PI * 2 - Math.PI / 2;
-          targets.set(e.skill.id, { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.94, state: e.state, skill: e.skill });
-        });
+        const orbit = (list: typeof stars, radius: number, angle: number) => {
+          const r = radius * dialSize / 600;
+          list.forEach((e, i) => {
+            const a = i / list.length * TAU + angle;
+            targets.set(e.skill.id, { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, state: e.state, skill: e.skill });
+          });
+        };
+        const ordered = [...slots.values()];
+        if (ed === "eclipse") {
+          orbit(ordered.filter(e => e.state === "active"), orbitRadius.eclipse, cwAngle - Math.PI / 2);
+          orbit(ordered.filter(e => e.state === "dormant"), orbitRadius.outer, ccwAngle - Math.PI / 4);
+        } else {
+          orbit(ordered.slice(0, 8), orbitRadius.prism, cwAngle - Math.PI / 2);
+          orbit(ordered.slice(8), orbitRadius.outer, ccwAngle - Math.PI / 2);
+        }
       }
 
-      // Frame-rate independent smooth lerp
-      const lerp = advance ? 1 - Math.pow(0.0012, dt / 1000) : 1;
+      // 原型每 16ms 消去剩余位移的 14%。保留亚像素，慢速公转和小幅浮动都不会被取整截断。
+      const remaining = advance ? Math.pow(0.86, dt / 16) : 0;
       const nextPos = new Map<string, { x: number; y: number; state: "active" | "dormant"; skill: BotSkillRef; color: string }>();
       targets.forEach((t, id) => {
-        const prev = smoothPos.get(id) ?? { x: t.x, y: t.y };
-        const dx = t.x - prev.x;
-        const dy = t.y - prev.y;
-        // 阈值要大于取整误差（最多 0.5px），否则会在取整位置和真实目标之间来回抖，按钮一直「不稳定」点不到。
-        const snap = Math.abs(dx) < 0.75 && Math.abs(dy) < 0.75;
-        const nx = snap ? Math.round(t.x) : prev.x + dx * lerp;
-        const ny = snap ? Math.round(t.y) : prev.y + dy * lerp;
-        smoothPos.set(id, { x: nx, y: ny });
+        const prev = smoothPos.get(id);
+        const dx = prev ? (rearrange ? prev.x - t.x : prev.dx) * remaining : 0;
+        const dy = prev ? (rearrange ? prev.y - t.y : prev.dy) * remaining : 0;
+        const nx = t.x + dx;
+        const ny = t.y + dy;
+        smoothPos.set(id, { x: nx, y: ny, dx, dy });
         nextPos.set(id, { x: nx, y: ny, state: t.state, skill: t.skill, color: gemHex(t.skill.source, light) });
       });
       for (const k of [...smoothPos.keys()]) {
@@ -832,6 +842,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
 
       // 6. Shockwave ripples
       const rps = ripplesRef.current;
+      if (!advance) rps.length = 0;
       const step = dt / 16.67;
       for (let i = rps.length - 1; i >= 0; i--) {
         const rp = rps[i]!;
@@ -851,7 +862,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
       starNodesRef.current.forEach((node, id) => {
         const p = nextPos.get(id);
         if (!p) return;
-        const tf = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        const tf = `translate3d(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px, 0)`;
         if (lastTransform.get(id) !== tf) {
           lastTransform.set(id, tf);
           node.style.transform = tf;
@@ -859,22 +870,23 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
       });
     };
 
-    if (reducedMotion) {
-      const redraw = () => drawFrame(performance.now(), false);
-      redrawRef.current = redraw;
-      redraw();
-      const obs = new ResizeObserver(redraw);
-      obs.observe(sky);
-      return () => { ro.disconnect(); obs.disconnect(); redrawRef.current = null; };
-    }
-
     const tick = (now: number) => {
       drawFrame(now, true);
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
+    const redraw = () => drawFrame(performance.now(), false);
+    const syncMotion = () => {
+      cancelAnimationFrame(raf);
+      redrawRef.current = reducedMotion.matches ? redraw : null;
+      if (reducedMotion.matches) redraw();
+      else raf = requestAnimationFrame(tick);
+    };
+    reducedMotion.addEventListener("change", syncMotion);
+    syncMotion();
     return () => {
       cancelAnimationFrame(raf);
+      reducedMotion.removeEventListener("change", syncMotion);
+      redrawRef.current = null;
       ro.disconnect();
     };
   }, []);
@@ -897,7 +909,6 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
     <div className="astro-main">
       {/* LEFT: ANIMATED ASTROLABE */}
       <div
-        ref={skyRef}
         className={`astro-sky${skyDropOver ? " drop-ready" : ""}`}
         data-testid="bot-astrolabe-sky"
         onDragOver={(e) => {
@@ -942,7 +953,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
           <span className="astro-core-dormant">{dormantCount} 休眠</span>
         </div>
 
-        <div className="astro-star-layer">
+        <div className="astro-star-layer" ref={skyRef}>
           {mountedStars.map(({ skill, state }) => {
             const dorm = state === "dormant";
             return (
@@ -958,7 +969,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
                       const sky = skyRef.current;
                       const x = p ? p.x : (sky ? sky.clientWidth / 2 : 300);
                       const y = p ? p.y : (sky ? sky.clientHeight / 2 : 260);
-                      node.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+                      node.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
                     }
                   } else {
                     starNodesRef.current.delete(skill.id);

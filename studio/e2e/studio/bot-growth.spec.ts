@@ -1,8 +1,38 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import type { StudioBot } from "@amo-studio/protocol";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
+
+async function changeEdition(panel: Locator, edition: "eclipse" | "constellation" | "prism") {
+  // 走皮肤更新事件。只改 data-edition 会换掉配色，但 Canvas 和技能布局仍是上一套。
+  await panel.evaluate((_, astrolabeStyle) => {
+    const skin = { id: "test-orbits", base: "black", brand: "#5b7cfa", mode: astrolabeStyle === "prism" ? "light" : "dark", botStatus: { astrolabeStyle } };
+    localStorage.setItem("amo.skin.custom", JSON.stringify([skin]));
+    localStorage.setItem("amo.skin.active", skin.id);
+    window.dispatchEvent(new StorageEvent("storage", { key: "amo.skin.active" }));
+  }, edition);
+  await expect(panel).toHaveAttribute("data-edition", edition);
+}
+
+// Playwright 的 locator.click() 会一直等待公转中的按钮停止移动。按当前屏幕坐标点击，保留真实命中检测。
+async function clickMoving(button: Locator) {
+  await expect(button).toBeVisible();
+  const box = (await button.boundingBox())!;
+  await button.page().mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+function starPositions(sky: Locator) {
+  return sky.locator(".astro-star-layer").evaluate(layer => {
+    const area = layer.getBoundingClientRect();
+    return Array.from(layer.querySelectorAll(".astro-gem"), gem => {
+      const box = gem.getBoundingClientRect();
+      const x = box.x + box.width / 2 - area.x - area.width / 2;
+      const y = box.y + box.height / 2 - area.y - area.height / 2;
+      return { x, y, radius: Math.hypot(x, y) / Math.min(area.width, area.height) };
+    });
+  });
+}
 
 async function growthStudio(studio: Studio) {
   const { page } = studio;
@@ -30,6 +60,7 @@ test("23–26 astrolabe drag auto-save, dormant standby, 3 skin editions, fusion
   const studio = await launchStudio({ taskSidebar: false });
   try {
     const { page, panel, first, second, open, roster, button } = await growthStudio(studio);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await open();
     const sky = panel.getByTestId("bot-astrolabe-sky");
     const vault = panel.getByTestId("bot-astrolabe-vault");
@@ -57,34 +88,33 @@ test("23–26 astrolabe drag auto-save, dormant standby, 3 skin editions, fusion
     await screenshot(studio.app, "studio", "bot-astrolabe-eclipse-dark", page);
 
     // 2. 单击星核切换为「挂载休眠」：留在星盘但从 Host 生效列表中移除
-    await star.locator(".astro-star-label").click();
+    await clickMoving(star.locator(".astro-star-label"));
     await expect(detail).toContainText("核对引用原文。");
     await expect(star).toHaveAttribute("data-state", "active");
     await screenshot(studio.app, "studio", "bot-astrolabe-detail", page);
     await detail.getByText("← 返回").click();
-    await star.locator(".astro-gem").click();
+    const gem = star.locator(".astro-gem");
+    const radius = async () => (await starPositions(sky))[0]?.radius;
+    await clickMoving(gem);
     await expect(star).toHaveAttribute("data-state", "dormant");
     await expect.poll(async () => (await roster()).find(bot => bot.id === first.id)?.skills ?? []).toEqual([]);
+    await expect.poll(radius).toBeCloseTo(228 / 600, 2);
     await screenshot(studio.app, "studio", "bot-astrolabe-dormant-dark", page);
 
     // 3. 再次单击星核唤醒生效
-    await star.locator(".astro-gem").click();
+    await clickMoving(gem);
     await expect(star).toHaveAttribute("data-state", "active");
+    await expect.poll(radius).toBeCloseTo(144 / 600, 2);
     await expect.poll(async () => (await roster()).find(bot => bot.id === first.id)?.skills?.map(item => item.name) ?? []).toEqual(["文档检索"]);
 
     // 4. 切换三套星盘皮肤预览并截图验证（自由星座 / 琉璃天文馆深浅主题）
-    await page.evaluate(() => {
-      const el = document.querySelector("[data-testid='bot-growth']");
-      if (el) el.setAttribute("data-edition", "constellation");
-    });
+    await changeEdition(panel, "constellation");
+    await page.waitForTimeout(700);
     await screenshot(studio.app, "studio", "bot-astrolabe-constellation-dark", page);
-    await page.evaluate(() => {
-      const el = document.querySelector("[data-testid='bot-growth']");
-      if (el) el.setAttribute("data-edition", "prism");
-      document.documentElement.dataset.theme = "light";
-    });
+    await changeEdition(panel, "prism");
+    await page.waitForTimeout(700);
     await screenshot(studio.app, "studio", "bot-astrolabe-prism-light", page);
-    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+    await changeEdition(panel, "eclipse");
 
     // 5. 孵化 / 拜师 / 家谱流程保持完整可用
     await button("孵化").click();
@@ -120,31 +150,50 @@ test("23–26 astrolabe drag auto-save, dormant standby, 3 skin editions, fusion
   } finally { await studio.close(); }
 });
 
-for (const reducedMotion of ["no-preference", "reduce"] as const) test(`23 astrolabe keeps mounted skills still with reduced motion ${reducedMotion}`, async () => {
+for (const reducedMotion of ["no-preference", "reduce"] as const) test(`23 astrolabe orbits, floating and reduced motion ${reducedMotion}`, async () => {
   const studio = await launchStudio({ taskSidebar: false });
   try {
-    const { page, panel, open } = await growthStudio(studio);
+    const { page, panel, open, first } = await growthStudio(studio);
     await page.emulateMedia({ reducedMotion });
+    // 琉璃第九颗星进入外轨。三组各有多个槽位，能在同一帧观察不同相位的浮动。
+    await page.evaluate(id => {
+      const skills = Array.from({ length: 8 }, (_, i) => ({
+        id: "test-" + i, name: "技能 " + (i + 1), source: ["project", "plugin", "global"][i % 3], label: "测试",
+      }));
+      localStorage.setItem("amo.bot.astrolabe.dormant.v1." + id, JSON.stringify(skills));
+    }, first.id);
     await open();
     const sky = panel.getByTestId("bot-astrolabe-sky");
     await panel.getByTestId("bot-astrolabe-vault").getByRole("button", { name: /装备 文档检索/ }).click();
     const star = sky.locator(".astro-star").filter({ hasText: "文档检索" });
     await expect(star).toBeVisible();
-    const center = async () => {
-      const box = await star.boundingBox();
-      if (!box) throw new Error("挂载技能星核没有可测量的位置");
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    };
-    await screenshot(studio.app, "studio", `bot-astrolabe-still-${reducedMotion}`, page);
-    const before = await center();
-    const canvas = sky.locator("canvas.astro-canvas");
-    const frameBefore = await canvas.evaluate(node => (node as HTMLCanvasElement).toDataURL());
-    await page.waitForTimeout(600);
-    const after = await center();
-    expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(1);
-    // 星盘刻度环、星核虚线环和光子仍在动；减少动态效果时整张星盘静止。
-    const frameAfter = await canvas.evaluate(node => (node as HTMLCanvasElement).toDataURL());
-    expect(frameAfter !== frameBefore).toBe(reducedMotion === "no-preference");
+    const canvasFrame = () => sky.locator("canvas.astro-canvas").evaluate(node => (node as HTMLCanvasElement).toDataURL());
+    for (const edition of ["eclipse", "prism", "constellation"] as const) {
+      await changeEdition(panel, edition);
+      await page.waitForTimeout(850);
+      await screenshot(studio.app, "studio", `bot-astrolabe-${edition}-${reducedMotion}`, page);
+      const before = await starPositions(sky);
+      const frame = await canvasFrame();
+      await page.waitForTimeout(650);
+      const after = await starPositions(sky);
+      expect(before).toHaveLength(9);
+      expect(await canvasFrame() !== frame).toBe(reducedMotion === "no-preference");
+      if (reducedMotion === "reduce") {
+        expect(after).toEqual(before);
+      } else if (edition === "constellation") {
+        expect(after.every((p, i) => Math.abs(p.x - before[i]!.x) < 0.5)).toBe(true);
+        expect(after.some((p, i) => Math.abs(p.y - before[i]!.y) > 1)).toBe(true);
+      } else {
+        expect(before.filter(p => p.radius < 0.32)).toHaveLength(edition === "eclipse" ? 1 : 8);
+        before.forEach((p, i) => {
+          const q = after[i]!;
+          const inner = p.radius < 0.32;
+          expect(q.radius).toBeCloseTo(inner ? (edition === "eclipse" ? 144 : 158) / 600 : 228 / 600, 2);
+          const angle = Math.atan2(p.x * q.y - p.y * q.x, p.x * q.x + p.y * q.y);
+          expect(inner ? angle : -angle).toBeGreaterThan(0.02);
+        });
+      }
+    }
   } finally { await studio.close(); }
 });
 

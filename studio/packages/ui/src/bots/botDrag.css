@@ -1251,17 +1251,29 @@ html[data-drag-bot], html[data-drag-bot] * { cursor: none !important; user-selec
 .bot-astrolabe-mini::before, .bot-astrolabe-mini::after {
   content: ""; position: absolute; left: 50%; top: 50%;
   border-radius: 999px; border: 1px dashed rgba(164, 188, 255, 0.28);
-  transform: translate(-50%, -50%);
+  translate: -50% -50%;
 }
 .bot-astrolabe-mini::before { width: 28px; height: 28px; border-style: solid; border-color: rgba(130, 164, 255, 0.55); }
-.bot-astrolabe-mini::after { width: 44px; height: 44px; }
+.bot-astrolabe-mini::after { width: 38px; height: 38px; }
+.bot-astrolabe-mini.style-eclipse::before { border-style: dashed; }
 @media (prefers-reduced-motion: no-preference) {
-  .bot-astrolabe-mini::after { animation: bot-astro-mini-spin 28s linear var(--astro-mini-a, 0s) infinite; }
-  .bot-astrolabe-mini.style-eclipse::before { border-style: dashed; animation: bot-astro-mini-spin 18s linear var(--astro-mini-b, 0s) infinite reverse; }
+  .bot-astrolabe-mini:not(.style-constellation)::before,
+  .bot-astrolabe-mini:not(.style-constellation) i {
+    animation: bot-astro-mini-spin var(--inner-period) linear var(--inner-delay) infinite;
+  }
+  .bot-astrolabe-mini:not(.style-constellation)::after,
+  .bot-astrolabe-mini:not(.style-constellation) i:nth-child(4) {
+    animation: bot-astro-mini-spin var(--outer-period) linear var(--outer-delay) infinite reverse;
+  }
+  .bot-astrolabe-mini.style-constellation i {
+    animation: bot-astro-mini-float var(--inner-period) ease-in-out var(--inner-delay) infinite;
+  }
+  .bot-astrolabe-mini.style-constellation i:nth-child(even) { animation-delay: calc(var(--inner-delay) - var(--inner-period) / 2); }
 }
-@keyframes bot-astro-mini-spin {
-  from { transform: translate(-50%, -50%) rotate(0deg); }
-  to { transform: translate(-50%, -50%) rotate(360deg); }
+@keyframes bot-astro-mini-spin { to { transform: rotate(1turn); } }
+@keyframes bot-astro-mini-float {
+  0%, 100% { transform: translateY(-2px); }
+  50% { transform: translateY(2px); }
 }
 .bot-astrolabe-mini b {
   position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; transform: translate(-50%, -50%);
@@ -1269,11 +1281,13 @@ html[data-drag-bot], html[data-drag-bot] * { cursor: none !important; user-selec
 }
 .bot-astrolabe-mini i {
   position: absolute; width: 6px; height: 6px; border-radius: 999px;
+  left: calc(50% + var(--x) - 3px); top: calc(50% + var(--y) - 3px);
+  transform-origin: calc(3px - var(--x)) calc(3px - var(--y));
 }
-.bot-astrolabe-mini i:nth-child(1) { left: calc(50% - 16px); top: 10px; background: #f6c76e; box-shadow: 0 0 8px #f6c76e; }
-.bot-astrolabe-mini i:nth-child(2) { left: calc(50% + 11px); top: 12px; background: #c59bff; box-shadow: 0 0 8px #c59bff; }
-.bot-astrolabe-mini i:nth-child(3) { left: calc(50% - 2px); bottom: 6px; background: #67f0dc; box-shadow: 0 0 8px #67f0dc; }
-.bot-astrolabe-mini i:nth-child(4) { left: calc(50% + 22px); bottom: 10px; border: 1px dashed #95a3c9; background: transparent; }
+.bot-astrolabe-mini i:nth-child(1) { --x: -12px; --y: -7px; background: #f6c76e; box-shadow: 0 0 8px #f6c76e; }
+.bot-astrolabe-mini i:nth-child(2) { --x: 12px; --y: -7px; background: #c59bff; box-shadow: 0 0 8px #c59bff; }
+.bot-astrolabe-mini i:nth-child(3) { --x: 0px; --y: 14px; background: #67f0dc; box-shadow: 0 0 8px #67f0dc; }
+.bot-astrolabe-mini i:nth-child(4) { --x: 16px; --y: 10px; border: 1px dashed #95a3c9; background: transparent; }
 .bot-astrolabe-mini.style-constellation {
   background:
     radial-gradient(circle at 24% 35%, rgba(246, 199, 110, 0.28), transparent 45%),
@@ -1284,7 +1298,7 @@ html[data-drag-bot], html[data-drag-bot] * { cursor: none !important; user-selec
 .bot-astrolabe-mini.style-constellation::before, .bot-astrolabe-mini.style-constellation::after { opacity: 0; }
 .bot-astrolabe-mini.style-constellation i:nth-child(1) { left: 22%; top: 12px; }
 .bot-astrolabe-mini.style-constellation i:nth-child(2) { left: 75%; top: 11px; }
-.bot-astrolabe-mini.style-constellation i:nth-child(3) { left: 50%; bottom: 6px; }
+.bot-astrolabe-mini.style-constellation i:nth-child(3) { left: 50%; }
 .bot-astrolabe-mini.style-prism {
   background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--primary) 16%, var(--panel)), var(--panel-raised));
 }
