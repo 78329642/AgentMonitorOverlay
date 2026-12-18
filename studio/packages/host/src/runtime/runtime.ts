@@ -5,6 +5,7 @@ import { inTurn, withoutRoutingBrief, parseRemoteProfileId, type MessagePurpose 
 import { newId, type HostEventInput, type SessionItemInput, type Store } from "../store/store.js";
 import { taskExecutionNetworkAccess, taskExecutionPermission } from "../store/task-execution-permission.js";
 import { unreadDelivery, withDelivery } from "./items.js";
+import { observeWrites } from "./script-writes.js";
 import { profileGone } from "./profiles.js";
 import { consumeMessagePurpose, currentMessagePurpose, isBotConversationInput, joinsPurpose, keepsAcceptance, queueMessagePurpose, startTurnPurpose } from "./message-purpose.js";
 import { assertBotTaskEnabled, botSessionPrompt, botSessionPromptKey, taskExecutor, TASK_CAPABILITY_GUIDANCE } from "../features/bots/data.js";
@@ -1136,6 +1137,7 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
       createdAt: this.now().toISOString(),
       ...(raw ? { raw: { runtime: this.runtimeName, ...raw } } : {}),
     } as SessionItemInput);
+    if (!this.importEvents) observeWrites(this.store, item);
     this.publish({ type: "item.appended", item });
     return item;
   }
@@ -1145,7 +1147,8 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
     if (!current) return;
     const next = fn(current);
     if (next === current) return;
-    this.publish({ type: "item.updated", item: this.store.replaceItem(next) });
+    const observed = this.importEvents ? next : observeWrites(this.store, next);
+    this.publish({ type: "item.updated", item: this.store.replaceItem(observed) });
   }
 
   protected messagePurposeConsumed(sessionId: Id, itemId: Id, running = true): void {

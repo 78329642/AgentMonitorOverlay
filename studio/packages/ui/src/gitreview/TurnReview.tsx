@@ -52,7 +52,7 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
     const load = planeTask && planeResult
       ? call(link, "GET /api/team-board/local/:id/bot/review-files/:resultId", { id: planeTask, resultId: planeResult }, undefined, { workspace: workspace.id }).then(groupRecordedChanges)
       : call(link, "GET /api/sessions/:id/items", { id: sessionId! }).then((items) => {
-        if (!turnItemId) return sessionReviewChanges(items);
+        if (!turnItemId) return sessionReviewChanges(items.filter(item => item.sessionId === sessionId));
         const members = turnItemId ? buildTranscript(items, false).map(segmentMembers).find((items) => items.some((item) => item.id === turnItemId)) : items;
         if (!members) throw new Error("找不到这一轮的记录。");
         return recordedChanges(members);
@@ -81,13 +81,14 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
 
   const listed = useMemo<GitChangedFile[]>(() => (files ?? []).map((f) => ({ path: f.path, status: f.change === "add" ? "added" : f.change === "delete" ? "deleted" : "modified", additions: f.added, deletions: f.removed, binary: false })), [files]);
   const order = useMemo(() => fileOrder(listed, listLayout), [listed, listLayout]);
+  const scriptOnly = useMemo(() => new Set(files?.filter(f => !f.edits).map(f => f.path)), [files]);
   const shown = files?.find((f) => f.path === selected) ?? null;
   const diffs = useMemo(() => shown?.patches.map(turnDiff) ?? [], [shown]);
   const diff = diffs[0];
   // Repeated edits can reuse a source line number. Keep each recorded occurrence independently addressable.
   const rows = useMemo(() => recordedDiffRows(diffs), [diffs]);
   useReviewDrag(files && !error ? {
-    workspace, scope: label, files: listed, selected: shown?.path ?? null,
+    workspace, scope: label, files: listed.filter(f => !scriptOnly.has(f.path)), selected: shown?.path ?? null,
     diff(file) {
       const patches = files.find(f => f.path === file.path)?.patches;
       return patches?.length ? diffText(recordedDiffRows(patches)) : "没有保存差异内容。";
@@ -161,17 +162,17 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
           }} />
           {planeResult && <div className="gr-files-hint gr-dim">来源：执行会话的文件编辑记录</div>}
           <div className="gr-files-hint gr-dim">↑ / ↓ 或 J / K 切换文件，E 切换显示方式</div>
-          <FileList files={listed} layout={listLayout} selected={selected} perFile={counts} closed={closed} onToggle={toggleFolder} onSelect={setSelected} onMenu={(f) => setSelected(f.path)} />
+          {scriptOnly.size > 0 && <div className="gr-files-hint gr-dim">其中 {scriptOnly.size} 个文件只有脚本线索</div>}
+          <FileList files={listed} scriptOnly={scriptOnly} layout={listLayout} selected={selected} perFile={counts} closed={closed} onToggle={toggleFolder} onSelect={setSelected} onMenu={(f) => setSelected(f.path)} />
         </nav>
         <Splitter width={width} onChange={setWidth} />
         <section className="gr-diff" aria-label={`${label}差异`} data-bot-surface={shown ? "" : undefined}>
           {shown && (
             <div className="gr-file-head" data-testid="review-file-head">
               <code title={shown.path}>{fileName(shown.path)}</code>
-              <span className="gr-dim">{turnItemId ? label : shown.scripts.length ? `${shown.edits} 次补丁 · ${shown.scripts.length} 次相关脚本` : `记录了 ${shown.edits} 次改动`}</span>
+              <span className="gr-dim">{turnItemId ? label : !shown.edits ? `${shown.scripts.length} 条脚本线索` : shown.scripts.length ? `${shown.edits} 次补丁 · ${shown.scripts.length} 次相关脚本` : `记录了 ${shown.edits} 次改动`}</span>
               <span className="spacer" />
-              <span className="add">+{shown.added}</span>
-              <span className="del">−{shown.removed}</span>
+              {shown.edits > 0 && (shown.added > 0 || shown.removed > 0) && <><span className="add">+{shown.added}</span><span className="del">−{shown.removed}</span></>}
               {sessionId && <button type="button" className="btn-ghost small" onClick={() => openViewer({ path: shown.path, workspaceId: workspace.id, sessionId })} data-testid="review-open-viewer">
                 查看当前文件
               </button>}
@@ -179,15 +180,19 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
           )}
           <div className="gr-scroll-wrap"><div className="gr-scroll" ref={scroller}>
             {error && <div className="gr-notice" role="alert">{error}</div>}
+            {shown && !shown.edits && <div className="gr-notice" data-testid="script-evidence">
+              <code style={{ overflowWrap: "anywhere" }}>{shown.path}</code>
+              <p>当前会话的脚本包含对这个文件的写入操作。没有保存前后差异，无法确认实际改动。可展开命令核对。</p>
+            </div>}
             {shown?.scripts.map(script => (
               <details key={script.id} style={{ padding: "8px 12px" }}>
-                <summary style={{ cursor: "pointer" }}>{new Date(script.createdAt).toLocaleString("zh-CN")} 的写入脚本输出了此文件名，未保存差异。增删行数仅统计补丁。</summary>
+                <summary style={{ cursor: "pointer" }}>{new Date(script.createdAt).toLocaleString("zh-CN")} 的写入命令{script.result === "conflict" ? "（多个操作同时写入，无法区分各自的改动）" : script.result === "changed" ? "（已比对命令前后的文件）" : "（未保存差异）"}</summary>
                 <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{script.command}</pre>
               </details>
             ))}
             {!files && !error && <div className="gr-notice">正在读取{label}…</div>}
             {files && !shown && <div className="gr-notice">{planeResult ? "这份专题交付没有已记录的文件改动。" : turnItemId ? "这一轮没有这个文件的改动记录。" : "当前会话没有已记录的文件改动。"}</div>}
-            {shown && !rows.length && <div className="gr-notice">已记录文件改动，但没有保存差异内容。</div>}
+            {shown && shown.edits > 0 && !rows.length && <div className="gr-notice">已记录文件改动，但没有保存差异内容。</div>}
             {diff && rows.length > 0 && <DiffView
               diff={diff}
               rows={rows}

@@ -361,9 +361,13 @@ export interface FileDiff {
   diff?: string;
 }
 
-/** File edits reported by a tool that completed successfully. */
+/** Snapshots can capture partial writes even when a later step failed. */
 export function recordedFileEdits(item: SessionItem): readonly FileDiff[] {
-  if (item.type !== "tool" || item.status !== "completed") return [];
+  if (item.type !== "tool") return [];
+  if (item.name === "shell" && item.scriptWrites && (item.status === "completed" || item.status === "failed")) {
+    return item.files?.filter(file => item.scriptWrites!.some(write => write.path === file.path && write.result === "changed")) ?? [];
+  }
+  if (item.status !== "completed") return [];
   const kind = item.kind ?? (item.name === "edit" || item.name === "write" ? "edit" : null);
   return kind === "edit" ? item.files ?? [] : [];
 }
@@ -420,6 +424,8 @@ export interface ToolFields {
    * What the call is doing now (stage 12, S12-E): an MCP tool's progress message, input sent to a running command, a
    * retry; or, once done, the CLI's one-line summary of it.
    */
+  /** Live shell targets, relative to the session root. Only changed targets have a saved FileDiff. */
+  scriptWrites?: { path: string; result: "changed" | "unchanged" | "conflict" | "unavailable" }[];
   progress?: string;
   /** Images the call showed (an image file read, viewed or generated), by path. */
   images?: MessageImage[];

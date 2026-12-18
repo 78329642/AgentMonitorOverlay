@@ -1,4 +1,5 @@
 export * from "./entities.js";
+export * from "./script-targets.js";
 export * from "./goals.js";
 export * from "./context-usage.js";
 export * from "./task-management.js";

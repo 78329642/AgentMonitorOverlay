@@ -42,7 +42,6 @@ import { bookmarkPassage, openMarks } from "../marks/open.js";
 import { BookmarkCancelled } from "../marks/NotePrompt.js";
 import { MarkButton } from "../marks/MarkButton.js";
 import { FileLinks, type PreviewTarget } from "../files/FileLinks.js";
-import { recordedEdits } from "../files/changes.js";
 import { taskInfoSurface, taskSurface, topicSurface } from "../board/botMaterials.js";
 import { marksSurface, reviewSurface, sessionChangesSurface } from "./botTargets.js";
 import { IconFile } from "../attach/icons.js";
@@ -215,10 +214,6 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const [planeBotJob, setPlaneBotJob] = usePlaneBotJob(link, teamTasksEnabled && !copy ? task.id : null);
   const localSessionId = copy ? null : session?.id ?? null;
   const reviewItems = useReviewItems(link, earlier ? localSessionId : null, items);
-  const hasSessionChanges = useMemo(() => {
-    // The previous session's items can still be present on the first render after switching.
-    return !!localSessionId && reviewItems[0]?.sessionId === localSessionId && reviewItems.some((item) => recordedEdits(item).length > 0);
-  }, [reviewItems, localSessionId]);
   const prerequisites = usePrerequisites(link);
   const waitingOn = !copy && task.column === "todo" ? waitingTitles(prerequisites, task.id, tasks) : [];
   // 追踪 on the session bar (2026-11-03, 问题 #15): Focus's own 置顶 list, followed across windows.
@@ -237,20 +232,13 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const changesTarget = useMemo(() => sessionChangesSurface(task, session, reviewItems, session?.cwd || sessionWorkspace?.path),
     [task, session, reviewItems, sessionWorkspace?.path]);
   const gitRepo = useIsGitRepo(link, copy ? null : reviewWorkspaceId);
-  const otherSessionRepo = useIsGitRepo(link, localSessionId && sessionWorkspaceId !== reviewWorkspaceId ? sessionWorkspaceId : null);
-  const canReviewSessionGit = !!localSessionId && (!!session?.cwd || (sessionWorkspaceId === reviewWorkspaceId ? gitRepo : otherSessionRepo));
   const sessionChangesAction = {
     ...changesTarget,
-    title: hasSessionChanges
-      ? "查看当前会话所有已记录的文件改动"
-      : canReviewSessionGit
-        ? `当前会话没有已记录的文件改动。打开 Git Review 查看${session?.cwd ? "工作树" : "工作区"}改动。`
-        : "当前会话没有已记录的文件改动",
-    disabled: !hasSessionChanges && !canReviewSessionGit,
+    title: localSessionId ? "查看当前会话所有已记录的文件改动" : "当前未选择会话",
+    disabled: !localSessionId,
     onClick: () => {
       if (!session) return;
-      if (hasSessionChanges) openReview({ workspaceId: session.workspaceId, sessionId: session.id, sessionChanges: true });
-      else if (canReviewSessionGit) openReview({ workspaceId: session.workspaceId, sessionId: session.id, ...(session.cwd ? { worktreeSessionId: session.id } : {}) });
+      openReview({ workspaceId: session.workspaceId, sessionId: session.id, sessionChanges: true });
     },
     "data-testid": "task-session-changes",
   };

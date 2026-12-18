@@ -24,6 +24,51 @@ const tool = (fields: Partial<Extract<SessionItem, { type: "tool" }>>): SessionI
   ...fields,
 });
 
+describe("会话里的脚本写入线索", () => {
+  const shell = (input: string) => tool({ name: "shell", kind: "command", input });
+  it("从无输出的写入命令找目标，合并同路径的补丁，保留补丁原有统计", () => {
+    const files = sessionReviewChanges([
+      shell("$root='Game'; $src=\"$root/View\"; $path=\"$src/A.cs\"; [IO.File]::WriteAllText([IO.Path]::GetFullPath($path), $code)"),
+      shell("node -e \"require('node:fs').writeFileSync('a.txt','ok')\""),
+      shell("Set-Content -LiteralPath './A.txt' -Value test"),
+      tool({ files: [{ path: "a.txt", change: "update", added: 1, removed: 2 }] }),
+    ]);
+    expect(files.map(f => [f.path, f.scripts.length, f.edits, f.added])).toEqual([["a.txt", 2, 1, 1], ["Game/View/A.cs", 1, 0, 0]]);
+  });
+  it("识别 pathlib 写入、封装写入的函数和 Unity 项目下的保存路径", () => {
+    const files = sessionReviewChanges([
+      shell("a=Path('Game/Assets'); m=a/'UI'\np=m/'One.cs'; p.write_bytes(data)\ndef patch(file, pairs):\n p=m/file; s=p.read_text()\n p.write_text(s)\npatch('Two.cs',[])"),
+      shell("var path=\"Assets/UI/View.prefab\";\nPrefabUtility.SaveAsPrefabAsset(root,path,out bool ok);\n'@; unity command --project-path \"Game\" eval --code $src"),
+    ]);
+    expect(files.map(f => f.path)).toEqual(["Game/Assets/UI/One.cs", "Game/Assets/UI/Two.cs", "Game/Assets/UI/View.prefab"]);
+    expect(files.every(f => !f.patches.length)).toBe(true);
+  });
+  it("按条件复制时只列目标，忽略读取路径和搜索结果", () => {
+    const files = sessionReviewChanges([
+      shell("a=Path('Game');\nfor src,dst in [('generated.cs','UI/Id.cs'),('a.bin','data/b.bin')]:\n p=a/dst; data=(t/src).read_bytes()\n if data:\n  shutil.copyfile(t/src,p)"),
+      shell("rg \"writeFileSync('example.js', data)\""),
+    ]);
+    expect(files.map(f => f.path)).toEqual(["Game/UI/Id.cs", "Game/data/b.bin"]);
+  });
+  it("排除只读、临时文件、路径不明确、越界和失败的命令", () => {
+    expect(sessionReviewChanges([
+      shell("Get-Content read.cs; git diff unrelated.cs"), shell("p.write_text(data)"), shell("Path('../other.cs').write_text(data)"),
+      shell("Path('Game/.tmp/demo.json').write_bytes(b)"), shell("writeFileSync('/outside.txt', data)"),
+      shell("p=Path('old.cs'); p=lookup(); p.write_text(s)"),
+      { ...shell("writeFileSync('failed.cs', data)"), status: "failed" } as SessionItem,
+    ])).toEqual([]);
+  });
+  it("实时记录优先于历史推断，不把未变化和冲突文件计入本轮", () => {
+    const item = tool({
+      name: "shell", kind: "command", input: "Set-Content skipped.txt no; Set-Content concurrent.txt no; Set-Content a.txt yes",
+      scriptWrites: [{ path: "skipped.txt", result: "unchanged" }, { path: "concurrent.txt", result: "conflict" }, { path: "a.txt", result: "changed" }],
+      files: [{ path: "a.txt", added: 1, removed: 0, change: "add", diff: "+yes" }],
+    });
+    expect(turnChanges([item]).map(f => f.path)).toEqual(["a.txt"]);
+    expect(sessionReviewChanges([item]).map(f => [f.path, f.edits, f.scripts[0]?.result])).toEqual([["a.txt", 1, "changed"], ["concurrent.txt", 0, "conflict"]]);
+  });
+});
+
 describe("turnChanges", () => {
   it("joins a file's edits, sums the counts and keeps the first-touched order", () => {
     const items: SessionItem[] = [
