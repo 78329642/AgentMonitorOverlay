@@ -11,6 +11,8 @@ import { McpIdentities } from "../../mcp/identity.js";
 import { amoToolsFor } from "../../mcp/tools.js";
 import { isLocalLeadSession } from "../../core/bot-lead-access.js";
 import { managesTask } from "../../core/role.js";
+import { botSessionPrompt, botSessionPromptKey } from "../bots/data.js";
+import { SHARED_WORKTREE_INSTRUCTIONS } from "../worktrees/registry.js";
 import { HostService } from "../../service.js";
 import { Store } from "../../store/store.js";
 import { startLeadFixture } from "../botleads/lead.test-support.js";
@@ -82,6 +84,19 @@ describe("role card (2026-10-17)", () => {
       const instructions = (call.params as { developerInstructions: string }).developerInstructions;
       expect(instructions).toContain("你在 AMO Studio 里的角色");
       expect(instructions.includes("git sparse-checkout add")).toBe(sparse);
+      if (sparse) {
+        const key = botSessionPromptKey(session!.id);
+        const legacy = "保留角色\n\n" + SHARED_WORKTREE_INSTRUCTIONS + "\n\n独立稀疏工作树的任务目录为 E:/old\n用 git rev-parse 查根\n在该根目录用 git sparse-checkout add 追加\n\n保留技能";
+        store.setKv(key, legacy);
+        const restored = botSessionPrompt(store, session!.id)!;
+        expect(restored).toContain("team_unity_verification(action=status)");
+        expect(restored).not.toContain("E:/old");
+        expect(restored).not.toContain("项目读写、构建和验证只使用");
+        expect(restored).toContain("保留角色");
+        expect(restored).toContain("保留技能");
+        expect(restored.split("工作树约束：")).toHaveLength(2);
+        expect(store.getKv(key)?.value).toBe(legacy);
+      }
     }
   });
 

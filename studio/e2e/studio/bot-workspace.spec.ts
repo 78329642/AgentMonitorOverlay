@@ -466,7 +466,7 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await expect(page.getByTestId("options-tray")).toHaveCount(0);
     await expect(page.getByText("开始与 审核员 聊天")).toBeVisible();
     await expect(panel.getByText("还没有事项")).toBeVisible();
-    await expect(tabs.locator("[data-testid^=bot-tab-]")).toHaveText(["主页","聊天","改动"]);
+    await expect(tabs.locator("[data-testid^=bot-tab-]")).toHaveText(["工作","聊天","记忆","改动"]);
     await expect(panel.getByRole("button", { name: /自动化/ })).toContainText("巡视：未启用");
     await expect(panel.getByRole("button", { name: /自动化/ })).toContainText("记忆：每天 03:00");
     await screenshot(app, "studio", "bot-workspace-home-dark", page);
@@ -570,7 +570,7 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await page.getByRole("button", { name: "展开 Bot 侧栏" }).click();
     await expect(tabs.getByRole("button", { name: "聊天", exact: true })).toHaveAttribute("aria-current", "page");
     await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
-    await tabs.getByRole("button", { name: "主页" }).click();
+    await tabs.getByRole("button", { name: "工作", exact: true }).click();
     await screenshot(app, "studio", "bot-workspace-home-light", page);
     await page.setViewportSize({ width: 960, height: 740 });
     await panel.getByRole("button", { name: "资料与记忆" }).click();

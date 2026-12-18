@@ -157,12 +157,16 @@ export function BotsNav({ link, live, profiles, workspaces, tasks, sessions, nav
   const rows = bots.map((bot) => {
     const chats = bot.taskId ? byTask.get(bot.taskId) ?? [] : [];
     const home = chats.find((session) => session.id === bot.homeSessionId);
-    const hasNewReply = !!unreadHome(bot);
+    const reports = detail.workUpdates?.[bot.id] ?? 0;
+    const follows = detail.following?.[bot.id] ?? 0;
+    const hasNewReply = !!unreadHome(bot) || reports > 0;
     const statusDetail = statusDetails.get(bot.id) ?? EMPTY_STATUS_DETAIL;
-    const status: SidebarStatus = statusDetail.primary !== "idle" ? statusDetail.primary : (hasNewReply ? "unread" : "idle");
+    const status: SidebarStatus = statusDetail.primary !== "idle" ? statusDetail.primary : hasNewReply ? "unread" : follows ? "waiting" : "idle";
     const rawSuggestion = detail.suggestions?.[bot.id];
     const suggestion = rawSuggestion && rawSuggestion.count > 0 ? rawSuggestion : undefined;
-    return { bot, home, stamp: chats[0]?.updatedAt ?? "", status, statusDetail, hasNewReply, suggestion, active: bot.enabled && status !== "idle", preview: detail.previews[bot.id] || bot.purpose };
+    const patrol = chats.find(c => c.status === "running" && detail.patrols?.[c.id]);
+    const preview = reports ? `${reports} 条工作汇报待查看` : patrol ? `自主巡视 · ${patrol.title}` : follows && !hasNewReply ? `正在跟进 ${follows} 项工作` : detail.previews[bot.id] || bot.purpose;
+    return { bot, home, stamp: chats[0]?.updatedAt ?? "", status, statusDetail, hasNewReply, suggestion, active: bot.enabled && status !== "idle", preview };
   });
   const sorted = sort === "manual" ? navOrder(rows, order.ids, [], ({ bot }) => bot.id) : rows.sort((a, b) => {
     const names = byName.compare(a.bot.name, b.bot.name);

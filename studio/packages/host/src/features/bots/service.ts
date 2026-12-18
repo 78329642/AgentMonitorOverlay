@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { acceptsBotMessages, DEFAULT_BOT_PREFERENCES, GORILLA_SOURCE_PREFIX, TASK_DESCRIPTION_MAX, botMentionNames, defaultBotPermission, inTurn, isCommon, type BotDestination, type BotGroup, type BotGroupPost, type BotInput, type BotItem, type BotLesson, type BotPeerKind, type BotPeerReplyStage, type BotPeerRequest, type BotPreferences, type BotRequest, type BotSidebarData, type Id, type NewSessionInput, type Session, type SessionItem, type StudioBot, type Task, type TaskResult } from "@amo-studio/protocol";
+import { acceptsBotMessages, botCanSeeProject, botWorkLoads, DEFAULT_BOT_PREFERENCES, GORILLA_SOURCE_PREFIX, TASK_DESCRIPTION_MAX, botMentionNames, defaultBotPermission, inTurn, isCommon, type BotDestination, type BotGroup, type BotGroupPost, type BotInput, type BotItem, type BotLesson, type BotPeerKind, type BotPeerReplyStage, type BotPeerRequest, type BotPreferences, type BotRequest, type BotSidebarData, type Id, type NewSessionInput, type Session, type SessionItem, type StudioBot, type Task, type TaskResult } from "@amo-studio/protocol";
 import { autoIntakeRules } from "./auto-intake.js";
 import { Feature } from "../../core/feature.js";
 import { boundedText, handoffReference, HostError, isRemoteCopy, textPreview } from "../../core/shared.js";
@@ -22,6 +22,7 @@ import { BOT_MEMORY_SUMMARY, BOT_PROJECT_NOTE_MAX, ensureBotFiles, listBotNotes,
 import { clearBotMemorySources, organizeBotMemory } from "./memory.js";
 import { BotSuggestions, clue, patrolClues } from "./suggestions.js";
 import { BotItems } from "./items.js";
+import { BotWork } from "./work.js";
 import { appendLines, BotLessons, lessonKey, lessonLines, localDay, noteKeys } from "./lessons.js";
 import { BotDeliveryStats, deliveryMembers, deliveryTotals } from "./stats.js";
 import { BotTopicProposals } from "./proposals.js";
@@ -84,6 +85,9 @@ function botPreferences(value: unknown, previous?: BotPreferences): BotPreferenc
   if (value === undefined) return previous;
   const data = value as Partial<BotPreferences> | null;
   if (!data || typeof data.allowGroupAsk !== "boolean" || (data.inactiveDays !== 5 && data.inactiveDays !== 7 && data.inactiveDays !== 14)
+      || (data.directWork !== undefined && typeof data.directWork !== "boolean")
+      || (data.autonomousWork !== undefined && typeof data.autonomousWork !== "boolean")
+      || (data.workProjectIds !== undefined && data.workProjectIds !== null && (!Array.isArray(data.workProjectIds) || data.workProjectIds.length > 500 || data.workProjectIds.some(id => typeof id !== "string" || !id || id.length > 200)))
       || (data.receiveMessages !== undefined && typeof data.receiveMessages !== "boolean")
       || (data.allowPlaneIntake !== undefined && typeof data.allowPlaneIntake !== "boolean")
       || (data.allowPeerCollaboration !== undefined && typeof data.allowPeerCollaboration !== "boolean")
@@ -91,6 +95,9 @@ function botPreferences(value: unknown, previous?: BotPreferences): BotPreferenc
     throw new HostError("bad_request", "请检查 Bot 的接收、访问、自动化和通知设置。");
   }
   const receiveMessages = data.receiveMessages ?? previous?.receiveMessages;
+  const autonomousWork = data.autonomousWork ?? previous?.autonomousWork;
+  const directWork = data.directWork ?? previous?.directWork;
+  const workProjectIds = data.workProjectIds === undefined ? previous?.workProjectIds : data.workProjectIds;
   const allowPlaneIntake = data.allowPlaneIntake ?? previous?.allowPlaneIntake;
   const planeConcurrency = data.planeConcurrency === undefined ? previous?.planeConcurrency : data.planeConcurrency;
   if (planeConcurrency !== undefined && (!Number.isSafeInteger(planeConcurrency) || planeConcurrency < 1)) {
@@ -98,6 +105,9 @@ function botPreferences(value: unknown, previous?: BotPreferences): BotPreferenc
   }
   return { allowGroupAsk: data.allowGroupAsk, allowPeerCollaboration: data.allowPeerCollaboration ?? previous?.allowPeerCollaboration ?? DEFAULT_BOT_PREFERENCES.allowPeerCollaboration,
     ...(receiveMessages !== undefined ? { receiveMessages } : {}),
+    ...(autonomousWork !== undefined ? { autonomousWork } : {}),
+    ...(directWork !== undefined ? { directWork } : {}),
+    ...(workProjectIds ? { workProjectIds: [...new Set(workProjectIds)] } : {}),
     ...(allowPlaneIntake !== undefined ? { allowPlaneIntake } : {}),
     ...(planeConcurrency !== undefined ? { planeConcurrency } : {}),
     ...autoIntakeRules(data.autoIntake === undefined ? previous?.autoIntake : data.autoIntake), inactiveDays: data.inactiveDays, notifications: {
@@ -114,6 +124,16 @@ function boundedSet<V>(map: Map<string, V>, key: string, value: V): void {
 }
 
 export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
+  currentWorkAccepted: (task: Task, result: TaskResult, tasks: Task[]) => boolean = () => false;
+  readonly work = new BotWork(this, {
+    latest: id => this.f.tasks.latestDelivery(id),
+    accepted: (task, result, tasks) => this.currentWorkAccepted(task, result, tasks),
+    create: (bot, input, record) => this.f.tasks.createTask({
+      workspaceId: input.workspaceId, title: input.title, description: input.text.slice(0, TASK_DESCRIPTION_MAX), executorBotId: bot.id,
+      firstSession: { profileId: bot.profileId, text: input.text, options: { model: bot.model ?? undefined, effort: bot.effort ?? undefined, fast: bot.fast ?? undefined, permission: bot.permission ?? undefined } },
+    }, record),
+    log: message => this.log(message),
+  });
   private readonly capabilityWarnings = new Map<Id, string>();
   private readonly pendingMembers = new Map<Id, NonNullable<Task["capabilityBots"]>>();
   private readonly turnSkills = new Map<string, { expires: number; result: Promise<ReturnType<typeof botSkillPrompt>> }>();
@@ -183,7 +203,8 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
   proposeTopic(sessionId: Id, raw: Record<string, unknown>) {
     const botId = this.ownBot(sessionId, "提议开专题");
     const workspace = typeof raw.workspaceId === "string" ? this.store.getWorkspace(raw.workspaceId) : undefined;
-    if (!workspace || isCommon(workspace)) throw new HostError("bad_request", "找不到这个项目：workspaceId 请填 project_context 列出的项目 id。");
+    if (!workspace || isCommon(workspace)) throw new HostError("bad_request", "找不到这个项目。请在主聊天用 bot_work_find 查找项目，或请用户选择项目。");
+    this.work.assertProject(botId, workspace.id);
     const unavailable = leadBotUnavailable(this.store, botId);
     if (unavailable) throw new HostError("read_only", unavailable);
     const fields = this.topicProposals.fields(raw, workspace);
@@ -265,7 +286,13 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       const open = this.suggestions.list(id);
       if (open.length) suggestions[id] = { count: open.length, latestTitle: open[0]!.title };
     }
-    if (!botId) return { previews, workers, suggestions };
+    const workUpdates = Object.fromEntries(botIds.flatMap(({ id }) => {
+      const count = this.work.updates(id);
+      return count ? [[id, count]] : [];
+    }));
+    const patrols = Object.fromEntries((this.store.db.prepare(`SELECT r.session_id, r.bot_id FROM studio_bot_requests r JOIN sessions s ON s.id = r.session_id
+      WHERE s.status = 'running' AND json_extract(r.data, '$.duty') = 1`).all() as { session_id: Id; bot_id: Id }[]).map(row => [row.session_id, row.bot_id]));
+    if (!botId) return { previews, workers, suggestions, workUpdates, patrols, watchedTaskIds: this.work.watchedTaskIds(), following: this.work.followingCounts() };
     const taskId = this.botRow(botId)?.task_id;
     const chats = !taskId ? [] : this.store.db.prepare(`SELECT s.id, (
       SELECT substr(CASE WHEN i.type = 'agent' THEN json_extract(i.body, '$.markdown') ELSE json_extract(i.body, '$.text') END, 1, 180)
@@ -275,7 +302,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     ) AS preview FROM sessions s
       WHERE s.task_id = ? AND s.kind = 'main' AND s.parent_id IS NULL ORDER BY s.updated_at DESC LIMIT 100`).all(taskId) as { id: Id; preview: string | null }[];
     const chatPreviews = Object.fromEntries(chats.flatMap(({ id, preview }) => preview ? [[id, preview.replace(/\s+/gu, " ").trim()]] : []));
-    return { previews, workers, chatPreviews, suggestions };
+    return { previews, workers, chatPreviews, suggestions, workUpdates, patrols };
   }
 
   bot(id: Id): StudioBot {
@@ -441,6 +468,9 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
             this.memoryRuns.delete(bot.id);
           }
         }
+        if (bot.preferences?.autonomousWork === false) return { ok: true, skipped: true, summary: "自主工作已关闭。" };
+        const work = this.work.board(bot.id);
+        if (work.load.running > 0) return { ok: true, skipped: true, summary: "正在执行已交办的任务，本次巡视暂缓。" };
         const id = createHash("sha256").update(`${run.itemId}:${run.startedAt}`).digest("hex");
         // 主动发现待办 (2026-12-10): the 巡视 starts from what the Host already knows is open, and files findings with bot_suggest.
         // The clues are a help, never a reason for the 巡视 not to run; they take only what is left of the message limit.
@@ -448,8 +478,14 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
         // A damaged item record costs only the items' lines, not the other clues.
         let items: BotItem[] = [];
         try { items = this.items.list(bot.id); } catch (error) { this.log(`Bot patrol items for ${bot.id} skipped: ${String(error)}`); }
-        try { clues = await patrolClues(this.store, bot, { ...this.suggestions.titles(bot.id), items }, 20_000 - action.prompt.length - 2); }
+        try { clues = await patrolClues(this.store, bot, { ...this.suggestions.titles(bot.id), items, work: work.cards }, 20_000 - action.prompt.length - 2); }
         catch (error) { this.log(`Bot patrol clues for ${bot.id} skipped: ${String(error)}`); }
+        const current = this.findBot(bot.id);
+        const workspace = bot.workspaceId && this.store.getWorkspace(bot.workspaceId);
+        if (!current?.enabled || current.preferences?.autonomousWork === false || current.workspaceId !== bot.workspaceId ||
+            !isDeepStrictEqual(current.preferences?.workProjectIds, bot.preferences?.workProjectIds) ||
+            bot.workspaceId && (!workspace || !botCanSeeProject(current, workspace)))
+          return { ok: true, skipped: true, summary: "默认项目或自主工作授权已变化，本次巡视未启动。" };
         const request = await this.request(bot.id, { id, destination: "new", text: clues ? `${action.prompt}\n\n${clues}` : action.prompt }, false, undefined, undefined, false, undefined, true);
         if (request.status === "failed" || !request.sessionId) return { ok: false, summary: request.result ?? "未能启动 Bot。" };
         return { ok: true, summary: `已派给「${bot.name}」`, sessionId: request.sessionId, taskId: request.taskId };
@@ -510,6 +546,11 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     const avatar = raw.avatar === undefined ? previous?.avatar ?? null : botAvatar(raw.avatar);
     const skills = raw.skills === undefined ? previous?.skills : botSkillRefs(raw.skills);
     const preferences = botPreferences(raw.preferences, previous?.preferences);
+    // A standing grant is tied to one project, channel and permission. It must never follow a changed default silently.
+    if (preferences?.directWork && (!workspaceId || (preferences.workProjectIds && !preferences.workProjectIds.includes(workspaceId)) ||
+        previous && (previous.workspaceId !== workspaceId || previous.profileId !== profileId || previous.permission !== permission))) {
+      preferences.directWork = false;
+    }
     const purpose = partial && previous && !Object.hasOwn(fields, "purpose") ? previous.purpose : boundedText(raw.purpose, "职责", 8000);
     const memory = partial && previous && !Object.hasOwn(fields, "memory") ? previous.memory : raw.memory.trim();
     const data: BotInput = { name, avatar, profileId, model: model ?? null, effort: effort ?? null, fast: fast ?? null, permission, routingGroupId, workspaceId, enabled: raw.enabled, purpose, memory, ...(skills ? { skills } : {}), ...(preferences ? { preferences } : {}) };
@@ -600,7 +641,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     }
     parts.push(...warnings);
     if (!loaded.length) parts.push("当前没有引用任何可用的机器人能力。");
-    else if (task.lead || task.managerTaskId || isPlaneBotWorker(this.store, task.id)) parts.push("本次工作由参与机器人共同完成。正式交付用 task_submit_result 提交证据，lessons.project 共享本项目经验，lessons.general 共享通用经验，lessons.specialties 按 botId 分别提炼与各自职责匹配的专业经验。没有经验可省略。");
+    else if (task.lead || task.managerTaskId || task.commissionedWork || isPlaneBotWorker(this.store, task.id)) parts.push("本次工作由参与机器人共同完成。正式交付用 task_submit_result 提交证据，lessons.project 共享本项目经验，lessons.general 共享通用经验，lessons.specialties 按 botId 分别提炼与各自职责匹配的专业经验。没有经验可省略。");
     else parts.push("这是普通任务，直接在回复中交付成果和验证情况。");
     const skills = loaded.length ? this.configuredSkills([...subject?.skills ?? [], ...assigned]) : subject?.skills ?? [];
     if (subject) parts.unshift(subject.instructions);
@@ -705,6 +746,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       return previous?.taskId && previous.name !== data.name ? this.store.updateTask(previous.taskId, { title: data.name }) : undefined;
     }));
     this.f.duty.ensureBotMemory(botId, data.name, !!previous && previous.profileId !== data.profileId);
+    if (previous) this.work.scopeChanged({ ...previous, ...data });
     if (renamed) this.publish({ type: "task.upserted", task: renamed });
     this.publish({ type: "bots.changed" });
     return this.bot(botId);
@@ -741,6 +783,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
         clearBotMemorySources(this.store, id);
         this.suggestions.clear(id);
         this.items.clear(id);
+        this.work.clear(id);
         this.lessons.clear(id);
         this.stats.clear(id);
         this.topicProposals.clear(id);
@@ -1085,7 +1128,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     return this.request(recipient.botId, { id, text, sourceSessionId: sourceId, destination: recipient.destination }, true);
   }
 
-  private localPeerTask(taskId: Id | null): boolean {
+  localPeerTask(taskId: Id | null): boolean {
     const task = taskId && this.store.getTask(taskId);
     if (!task || task.archivedAt || task.remote) return false;
     return !this.store.db.prepare(`SELECT 1 FROM kv, json_each(CASE WHEN json_valid(kv.value) THEN kv.value ELSE '[]' END) AS grant
@@ -1146,10 +1189,13 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
   peerCandidates(sessionId: Id, forWorkItem = false) {
     const { session, bot } = this.peerActor(sessionId);
     const group = this.peerGroup(session.id);
+    const tasks = !group ? this.store.listTasks().filter(t => !t.archivedAt && !t.remote && !t.botId && (t.holderBot || t.capabilityBots?.length)) : [];
+    const loads = botWorkLoads(tasks, this.store.sessionsForTasks(tasks.map(t => t.id)));
     return this.botRows().map((row) => this.readBot(row, true)).filter((candidate) =>
       candidate.id !== bot.id && this.peerEnabled(candidate) && (!group || group.memberIds.includes(candidate.id))
       && this.profiles.some((profile) => profile.id === candidate.profileId && !profile.unavailable && (!forWorkItem || supportsReadOnlyBotRuntime(profile.runtime))))
       .map((candidate) => ({ id: candidate.id, name: candidate.name, purpose: textPreview(candidate.purpose, 240), workspaceId: candidate.workspaceId,
+        ...(!group ? { skills: candidate.skills?.map(s => s.name) ?? [], load: loads.get(candidate.id) ?? { running: 0, waiting: 0, pending: 0 } } : {}),
         chats: group || !candidate.taskId ? [] : this.chats(candidate.id).filter((chat) => this.peerChatUsable(chat, candidate)).map((chat) => ({ id: chat.id, title: chat.title })) }));
   }
 
@@ -1402,6 +1448,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
   }
 
   recover(): void {
+    this.work.recover();
     for (const row of this.botRows()) {
       try {
         const data = JSON.parse(row.data) as BotInput;
@@ -1411,6 +1458,14 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       catch (error) { this.log(`Bot data folder migration failed for ${row.id}: ${String(error)}`); }
     }
     this.host.on("event", (event) => {
+      if (event.type === "task.upserted") this.work.onTask(event.task.id, event.task.managerTaskId);
+      else if (event.type === "task.note.added") this.work.onTask(event.note.taskId);
+      else if (event.type === "checklist.upserted") this.work.onTask(event.item.taskId);
+      else if (event.type === "decision.upserted" && event.decision.taskId) this.work.onTask(event.decision.taskId);
+      else if (event.type === "session.upserted" && event.session.taskId) this.work.onTask(event.session.taskId);
+      else if (event.type === "workspace.upserted") this.work.projectChanged(event.workspace);
+      else if (event.type === "workspace.removed" || event.type === "topic.upserted" ||
+          event.type === "bots.changed" || event.type === "bot-lead.changed" || event.type === "settings.updated" || event.type === "data.purged") this.work.schedule();
       if (event.type === "item.appended" || event.type === "item.updated") this.notifyForItem(event.item);
       if (event.type !== "session.upserted") return;
       const rows = this.store.db.prepare("SELECT * FROM studio_bot_requests WHERE session_id = ? AND json_extract(data, '$.status') = 'queued'").all(event.session.id) as unknown as RequestRow[];
@@ -1539,6 +1594,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       if (request.planningWorkspace && (!supportsReadOnlyBotRuntime(session.runtime) || session.options.permission !== defaultBotPermission(session.runtime))) throw new HostError("conflict", "Bot 的权限已变更，请检查只读设置。");
       assertBotsEnabled(this.store);
       if (!currentBot.enabled) throw new HostError("conflict", "这个 Bot 已停用。");
+      if (request.duty && currentBot.preferences?.autonomousWork === false) throw new HostError("conflict", "自主工作已关闭。");
       if (!request.direct && !request.planningWorkspace && !request.duty && !acceptsBotMessages(currentBot)) throw new HostError("conflict", "这个 Bot 已关闭接收消息。");
       if (!currentBot.taskId || session.taskId !== currentBot.taskId || session.archivedAt || session.kind !== "main" || !supportsBotRuntime(session.runtime)) {
         throw new HostError("bad_request", "请选择该 Bot 的有效聊天。");

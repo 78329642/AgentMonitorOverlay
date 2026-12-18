@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
-import { BOT_ITEM_STATUS_LABEL, BOT_SUGGESTION_LINK_LIMIT, BOT_SUGGESTION_OPEN_LIMIT, GORILLA_SOURCE_PREFIX, botItemClosed, isCommon, type BotItem, type BotSuggestion, type Id, type StudioBot } from "@amo-studio/protocol";
+import { BOT_ITEM_STATUS_LABEL, BOT_SUGGESTION_LINK_LIMIT, BOT_SUGGESTION_OPEN_LIMIT, GORILLA_SOURCE_PREFIX, botItemClosed, botCanSeeProject, type BotItem, type BotSuggestion, type BotWorkCard, type Id, type StudioBot } from "@amo-studio/protocol";
 import { HostError } from "../../core/shared.js";
 import type { Store } from "../../store/store.js";
 
@@ -158,9 +158,9 @@ async function gitStatus(path: string): Promise<string> {
  * The Bot's open items come first (Bot 事项, 2026-12-10): they are what it already took on, so the 巡视 checks whether what an
  * item waits on has arrived before it looks for anything new.
  */
-export async function patrolClues(store: Store, bot: StudioBot, known: { open: string[]; handled: string[]; items?: readonly BotItem[] } = { open: [], handled: [] }, max = 20_000): Promise<string> {
+export async function patrolClues(store: Store, bot: StudioBot, known: { open: string[]; handled: string[]; items?: readonly BotItem[]; work?: readonly BotWorkCard[] } = { open: [], handled: [] }, max = 20_000): Promise<string> {
   const workspace = bot.workspaceId ? store.getWorkspace(bot.workspaceId) : undefined;
-  const project = workspace && !workspace.archivedAt && !isCommon(workspace) ? workspace : undefined;
+  const project = workspace && botCanSeeProject(bot, workspace) ? workspace : undefined;
   const sections: string[] = [];
   const items = (known.items ?? []).filter((item) => !botItemClosed(item.status));
   if (items.length) sections.push(`你还没结束的事项（共 ${items.length} 个）：\n${items.slice(0, PATROL_ITEMS).map((item) => `- #${item.number} [${BOT_ITEM_STATUS_LABEL[item.status]}] ${clue(item.title)}${
@@ -169,12 +169,15 @@ export async function patrolClues(store: Store, bot: StudioBot, known: { open: s
     WHERE j.bot_id = ? AND j.source GLOB ? AND j.archived_at IS NULL AND j.declined_at IS NULL AND (j.error IS NOT NULL OR t.column_name = 'review')
     ORDER BY j.rowid DESC LIMIT 10`).all(bot.id, `${GORILLA_SOURCE_PREFIX}*`) as { item_data: string; error: string | null; task_id: string | null; column_name: string | null }[];
   if (project) {
+    const inactive = known.work?.filter(c => c.workspaceId === project.id && c.inactiveDays && c.roles.some(r => r !== "follow"));
+    if (inactive?.length) sections.push(`长期没有更新的任务，请核对等待条件，已有同类建议时不要重复提交。\n${inactive.slice(0, 8).map(c => `- ${clue(c.title)} · ${c.status} · ${c.inactiveDays} 天没有更新`).join("\n")}`);
     sections.push(`默认项目「${clue(project.name)}」（${clue(project.path, 300)}）未提交的改动：\n${await gitStatus(project.path)}`);
     // Only the Bot's own project: tasks of other projects are not for it to read unless the person names them. A ticket's task is listed with the ticket below.
     const ticketTasks = new Set(jobs.map((job) => job.task_id).filter(Boolean));
-    const review = store.listTasks().filter((task) => task.column === "review" && !task.archivedAt && !task.remote && task.id !== bot.taskId && task.workspaceId === project.id && !ticketTasks.has(task.id))
+    const review = store.listTasks().filter((task) => task.column === "review" && !task.archivedAt && !task.remote && !task.botId && task.id !== bot.taskId &&
+      task.workspaceId === project.id && !ticketTasks.has(task.id) && (!task.topicId || !store.getTopic(task.topicId)?.archivedAt))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    if (review.length) sections.push(`待验收的任务（共 ${review.length} 个）：\n${review.slice(0, 10).map((task) => `- ${task.id} ${clue(task.title)}`).join("\n")}`);
+    if (review.length) sections.push(`待审阅的任务（共 ${review.length} 个，是否已正式交付以原卡为准）：\n${review.slice(0, 10).map((task) => `- ${task.id} ${clue(task.title)}`).join("\n")}`);
   }
   if (jobs.length) sections.push(`待处理的猩球工单：\n${jobs.map((job) => {
     let item: { number?: unknown; title?: unknown } = {};

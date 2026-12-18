@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { managementRoot, retainsDelivery, taskManagement, TASK_LESSON_MAX, UNITY_PLAYMODE_TEST_NAME, type BotLeadTaskState, type BotLeadTerm, type BotLeadTermRef, type DecisionRequest, type Id, type Session, type SessionItem, type Task, type TaskResult, type TaskResultHeader, type TaskResultPage, type TaskWorkflow, type TaskWorkflowSummaryPage, type TaskWorkflowSummaryQuery, type TaskWorktreeEvidence, type WorktreeIntegrationRequirement } from "@amo-studio/protocol";
+import { independentBotWork, managementRoot, retainsDelivery, taskManagement, TASK_LESSON_MAX, UNITY_PLAYMODE_TEST_NAME, type BotLeadTaskState, type BotLeadTerm, type BotLeadTermRef, type DecisionRequest, type Id, type Session, type SessionItem, type Task, type TaskResult, type TaskResultHeader, type TaskResultPage, type TaskWorkflow, type TaskWorkflowSummaryPage, type TaskWorkflowSummaryQuery, type TaskWorktreeEvidence, type WorktreeIntegrationRequirement } from "@amo-studio/protocol";
 import { Feature } from "../../core/feature.js";
 import { isLocalLeadSession } from "../../core/bot-lead-access.js";
 import { HostError, sessionMoving, textPage, textPreview } from "../../core/shared.js";
@@ -243,7 +243,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
     return (task.column === "done" || filedForReview) && result.state === "accepted" && latestId === result.id && result.managerTaskId === (task.managerTaskId ?? null) && this.f.sharedContext.isResultCurrent(task.id, result);
   }
 
-  private acceptedInTree(task: Task, result: TaskResult, latestId: Id | undefined, tasks: Task[]): boolean {
+  acceptedInTree(task: Task, result: TaskResult, latestId: Id | undefined, tasks: Task[]): boolean {
     if (!this.acceptedCurrent(task, result, latestId) || !managementRoot(tasks, task.id, DELIVERY_TREE) && !this.humanReviewable(task)) return false;
     return !task.lead || this.deliveryTree(task.id, tasks).descendants.every((descendant) => {
       const latest = this.results(descendant.id).at(-1);
@@ -392,7 +392,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
   private humanReviewable(task: Task): boolean {
     return !task.managerTaskId && (task.lead
       ? managementRoot(this.store.listTasks(), task.id)?.id === task.id
-      : isPlaneBotWorker(this.store, task.id));
+      : isPlaneBotWorker(this.store, task.id) || independentBotWork(task));
   }
 
   private own(sessionId: Id, allowPlaneWorker = false): { session: Session; task: Task } {
@@ -477,6 +477,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
 
   submit(sessionId: Id, summaryIn: unknown, verificationIn: unknown, input?: SubmissionInput): TaskResult {
     const { session, task } = this.own(sessionId, true);
+    if (session.holderRetired || task.holderSwitch) throw new HostError("conflict", "当前会话已经交接或正在更换负责人，请由现任执行者交付。");
     const term = this.managementSession(session, task);
     const summary = requiredText(summaryIn, "交付摘要"), verification = requiredText(verificationIn, "验证证据");
     const acceptanceChecks = parseAcceptanceChecks(input?.acceptanceChecks);
@@ -575,7 +576,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
   /** Human-only REST entry; the MCP credential cannot reach REST and no AI tool exposes this operation. */
   reviewByUser(taskId: Id, resultId: Id, accept: boolean, reviewIn: unknown, contextExplanation?: string): TaskResult {
     const task = this.requireTask(taskId);
-    if (task.archivedAt || task.remote || !this.humanReviewable(task)) throw new HostError("bad_request", "用户可验收总主控和独立工单。受管任务由直属主控验收。");
+    if (task.archivedAt || task.remote || !this.humanReviewable(task)) throw new HostError("bad_request", "用户可验收总主控、机器人独立任务和独立工单。受管任务由直属主控验收。");
     if (task.topicId) this.requireLiveTopic(task.topicId);
     return this.reviewResult(task, null, resultId, accept, requiredText(reviewIn, "验收结论或退回原因"), contextExplanation);
   }

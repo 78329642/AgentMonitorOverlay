@@ -38,7 +38,7 @@ export function BotHeldCards({ link, bot, tasks, workspaces, onOpen }: { link: H
   const rows = stats.find((entry) => entry.botId === bot.id)?.rows ?? [];
   const groups = new Map<string, Task[]>();
   for (const task of held) groups.set(task.workspaceId, [...(groups.get(task.workspaceId) ?? []), task]);
-  return <details className="bot-workspace-section" open>
+  return <details className="bot-workspace-section">
     <summary><IconChevronDown />持有的卡<span>{held.length}</span></summary>
     {participated > 0 && <p className="side-note">参与任务 {participated} · 验收 {rows.reduce((n, row) => n + row.accepted, 0)} · 退回 {rows.reduce((n, row) => n + row.returned, 0)}</p>}
     {[...groups].map(([workspaceId, cards]) => {

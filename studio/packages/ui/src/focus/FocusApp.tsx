@@ -357,7 +357,9 @@ export function FocusApp() {
     goTo(sessionId, taskId);
   };
   const goToBot = (job: (typeof planeNeeds)[number]) => void window.amo?.openInWorkbench?.({ taskId: job.botTaskId, ...(job.botSessionId ? { sessionId: job.botSessionId } : {}) });
-  const goToLead = (item: (typeof leadReviews)[number]) => void window.amo?.openInWorkbench?.(focusCanvasTarget(item.task.topicId!, item.task.id, { resultId: item.resultId }));
+  const goToLead = (item: (typeof leadReviews)[number]) => item.task.commissionedReview || !item.task.topicId
+    ? goTo(item.sessionId, item.task.id)
+    : void window.amo?.openInWorkbench?.(focusCanvasTarget(item.task.topicId, item.task.id, { resultId: item.resultId }));
   const goToDecision = (decision: (typeof asks)[number]) => {
     const task = state.tasks.find((item) => item.id === decision.taskId);
     if (task?.botLead?.kind === "appointed" && task.topicId) void window.amo?.openInWorkbench?.(focusCanvasTarget(task.topicId, task.id, { decisionId: decision.id }));
@@ -452,11 +454,12 @@ export function FocusApp() {
   const regularWorking = workingTasks.items.map((item) => renderWorking(item));
   for (const item of leadReviews) {
     const term = leadTerm(item.task);
-    const bot = term && botsById.get(term.botId);
-    addBotRow(term?.botId ?? item.task.id, <div key={item.resultId} className="focus-entry" data-tone="att" data-testid="focus-lead-review">
+    const ownerId = term?.botId ?? item.task.holderBot?.id;
+    const bot = ownerId ? botsById.get(ownerId) : undefined;
+    addBotRow(ownerId ?? item.task.id, <div key={item.resultId} className="focus-entry" data-tone="att" data-testid="focus-lead-review">
       <button type="button" className="focus-row" onClick={() => goToLead(item)}>
-        <BotAvatar name={term?.name ?? "Bot"} avatar={bot?.avatar ?? term?.avatar} size={32} />
-        <span className="focus-row-text"><span className="focus-title">{item.task.title || "未命名目标"}</span><span className="focus-sub">在专题画布查看交付证据</span></span>
+        <BotAvatar name={term?.name ?? item.task.holderBot?.name ?? "Bot"} avatar={bot?.avatar ?? term?.avatar ?? item.task.holderBot?.avatar} size={32} />
+        <span className="focus-row-text"><span className="focus-title">{item.task.title || "未命名目标"}</span><span className="focus-sub">{item.task.commissionedReview ? "在原任务查看交付证据" : "在专题画布查看交付证据"}</span></span>
         <StatusWord tone="att" word="待验收" />
       </button>
     </div>);

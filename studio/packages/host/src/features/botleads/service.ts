@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { promisify } from "node:util";
-import { inTurn, isCommon, readOnlyBotPermission, supportsLeadRuntime, topicWorkspaceIds, type BotInput, type BotLeadConfigSnapshot, type BotLeadHandoffBlocker, type BotLeadOperationReceipt, type BotLeadOperationView, type BotLeadSource, type BotLeadTaskState, type BotLeadTaskView, type BotLeadTerm, type BotLeadTermRef, type BotTopicProposal, type Id, type Session, type SessionOptions, type Task, type TaskHolderView, TASK_PLAN_EXECUTION_PERMISSIONS } from "@amo-studio/protocol";
+import { botWorkLoads, independentBotWork, inTurn, isCommon, readOnlyBotPermission, supportsLeadRuntime, topicWorkspaceIds, type BotInput, type BotLeadConfigSnapshot, type BotLeadHandoffBlocker, type BotLeadOperationReceipt, type BotLeadOperationView, type BotLeadSource, type BotLeadTaskState, type BotLeadTaskView, type BotLeadTerm, type BotLeadTermRef, type BotTopicProposal, type Id, type Session, type SessionOptions, type Task, type TaskHolderView, TASK_PLAN_EXECUTION_PERMISSIONS } from "@amo-studio/protocol";
 import { appointmentRequired, assertManagementSession, assertDistinctLeadChain, hasLeadAppointment, isLocalLeadSession, leadBotUnavailable, leadScopeIssue } from "../../core/bot-lead-access.js";
 import { forEachDispatch } from "../../core/dispatch-queue.js";
 import { Feature } from "../../core/feature.js";
@@ -152,6 +152,10 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
   }
 
   projectTask(task: Task, term = this.currentTerm(task.id), upgrade = this.records.pendingUpgrade(task.id), promotion = this.f.tasks.leadPromotion.status(task.id)): Task {
+    if (independentBotWork(task) && task.column === "review" && !task.archivedAt) {
+      const result = this.f.tasks.latestDelivery(task.id);
+      if (result?.state === "submitted" && !result.managerTaskId) return { ...task, commissionedReview: { resultId: result.id, sessionId: result.sessionId } };
+    }
     const state = this.state(task, term, upgrade, promotion);
     return state ? { ...task, botLead: state } : task;
   }
@@ -230,7 +234,10 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     const proposal = proposals.get(botId, proposalId);
     if (proposal.status === "accepted") return proposal;
     const operationId = `bot-proposal-${proposal.id}`;
-    if (!this.records.operation(operationId)?.receipt) proposals.assertOpen(proposal);
+    if (!this.records.operation(operationId)?.receipt) {
+      proposals.assertOpen(proposal);
+      this.f.bots.work.assertProject(botId, proposal.workspaceId);
+    }
     const receipt = this.appoint({ operationId, source: { kind: "bot-proposal", proposalId: proposal.id }, intent: "create", botId, workspaceId: proposal.workspaceId,
       title: proposal.topicTitle, description: proposal.goal, topic: { topicTitle: proposal.topicTitle }, ...(proposal.useWorktree ? {} : { useWorktree: false }) });
     if (!receipt.topicId) throw new HostError("conflict", "专题还没建好，请稍后再试。");
@@ -521,7 +528,8 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     if (JSON.stringify(options.mcp) !== JSON.stringify(session.options.mcp)) throw new HostError("read_only", "主控的 MCP 配置在启动后固定。");
     if (options.permission !== session.options.permission) {
       if (session.runtime !== "codex" || !["read-only", "workspace-write", "full-auto"].includes(options.permission ?? "")) {
-        throw new HostError("read_only", "主控只支持在 Codex 会话中切换只读、工作区可写或完全访问。");
+        if (currentBot && session.runtime !== "codex") throw new HostError("read_only", "该操作不能用于任命主控。当前渠道的主控会话只支持只读权限。");
+        throw new HostError("read_only", "主控默认使用只读权限。只有 Codex 主控可切换为工作区可写或完全访问。");
       }
       if (session.status !== "idle" || session.goal?.status === "active" || this.store.findItems(session.id, "background", { state: "running" }).length) {
         throw new HostError("conflict", "请先等主控空闲、暂停 Goal 并结束后台命令，再切换权限。");
@@ -1117,7 +1125,9 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     // Step 5: a planned card is checked against the 可接卡 list of the project it will land in.
     const planned = !card && typeof input.project === "string" && input.project.trim() ? this.f.sessions.workspaceByRef(input.project).id : undefined;
     const topicId = card?.topicId ?? own.topicId, workspaceId = card?.workspaceId ?? planned ?? own.workspaceId;
-    const open = this.store.listTasks().filter((task) => !task.archivedAt && !task.lead && !task.remote && task.column !== "done" && task.holderBot && task.id !== card?.id
+    const tasks = this.store.listTasks().filter(t => !t.archivedAt && !t.remote && !t.botId && t.id !== card?.id);
+    const loads = botWorkLoads(tasks, this.store.sessionsForTasks(tasks.filter(t => t.holderBot || t.capabilityBots?.length).map(t => t.id)));
+    const open = tasks.filter((task) => !task.lead && task.column !== "done" && task.holderBot
       && (topicId ? task.topicId === topicId : task.workspaceId === workspaceId));
     const bots = [];
     for (const bot of this.f.bots.list()) {
@@ -1128,7 +1138,7 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
         why = error.message;
       });
       const profile = this.profiles.find((item) => item.id === bot.profileId);
-      const held = open.filter((task) => task.holderBot!.id === bot.id).slice(0, 10).map((task) => {
+      const held = open.filter((task) => task.holderBot!.id === bot.id).map((task) => {
         const overlap = paths.length ? findOverlappingPaths(paths, taskOwnership(this.store, task.id)?.ownedPaths ?? []) : [];
         return { taskId: task.id, title: task.title, column: task.column, ...(overlap.length ? { overlap } : {}) };
       });
@@ -1137,10 +1147,12 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
       const deliveries = this.f.bots.deliveryRecord(bot.id, workspaceId);
       bots.push({
         botId: bot.id, name: bot.name, purpose: (bot.purpose.split("\n")[0] ?? "").slice(0, 200), skills: (bot.skills ?? []).map((skill) => skill.name),
-        model: [profile?.label ?? bot.profileId, bot.model].filter(Boolean).join(" / "), canHold: !why, ...(why ? { reason: why } : {}), heldCards: held,
+        model: [profile?.label ?? bot.profileId, bot.model].filter(Boolean).join(" / "), canHold: !why, ...(why ? { reason: why } : {}),
+        load: loads.get(bot.id) ?? { running: 0, waiting: 0, pending: 0 },
+        heldCards: [...busy, ...held.filter(task => !task.overlap)].slice(0, 10),
         ...(deliveries ? { deliveries } : {}),
 
-        ...(busy.length ? { alreadyWorking: `这件事已经有人在做：它持有的「${busy.map((task) => task.title).join("」「")}」写同样的路径。` } : {}),
+        ...(busy.length ? { alreadyWorking: `「${busy.slice(0, 3).map(t => t.title).join("」「")}」等 ${busy.length} 张卡涉及相同路径，请先核对目标和写入范围，必要时安排先后顺序。` } : {}),
       });
     }
     return { ...(card ? { card: { taskId: card.id, title: card.title, holderBotId: card.holderBot?.id ?? null } } : {}), bots,

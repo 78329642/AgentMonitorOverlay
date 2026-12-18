@@ -3,6 +3,8 @@ import { DEFAULT_BOT_PREFERENCES, supportsBotMemory, supportsLeadRuntime, type B
 import { call, type HostLink } from "../host/client.js";
 import { IconCheck, IconChevronDown, IconChevronRight, IconEnvironment, IconPlus } from "../chat/icons.js";
 import { ConfirmDialog } from "../lib/ConfirmDialog.js";
+import { botCanSeeProject } from "@amo-studio/protocol";
+import "./botWork.css";
 import { BotCreation, type BotCreationEntry } from "./BotCreation.js";
 import { BotAvatar } from "./BotAvatar.js";
 import { BotAvatarPicker, BotLocalFields, BotModelField, readBotMarkdown, type BotMarkdownField } from "./BotProfileFields.js";
@@ -107,6 +109,7 @@ export function BotsPage({ link, state, settings, startBotId, onOpenChat }: { li
         onDelete={() => edit(undefined)} onManage={() => { sharedFromBot.current = editing.id; focusShared.current = true; edit(undefined); }} />
     </div> : <section className="bot-preferences" aria-labelledby="bot-preferences-title">
       <h3 id="bot-preferences-title">通用设置</h3>
+      <p className="settings-hint">这里的设置对所有机器人生效。选左侧成员可编辑个人档案、工作范围和权限。交办任务和查看进展，请打开该成员的主聊天。</p>
       <BotPreference label="启用 Bots" hint="在本机显示 Bots，接收新消息并运行值守。" checked={enabled} disabled={!!saving || !settings} onChange={(value) => void savePreference({ botsEnabled: value })} />
       <BotPreference label="开始新的主聊天前询问" hint="新建主聊天会切换默认对话，旧聊天仍可在历史中打开。" checked={confirmReset} disabled={!!saving || !settings} onChange={(value) => void savePreference({ confirmBotHomeReset: value })} />
       {settingError && <p className="form-error" role="alert">{settingError}</p>}
@@ -265,10 +268,10 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
     {workspace ? <header className="bot-workspace-settings-breadcrumb">
       <button ref={breadcrumbBack} className="bot-icon-button" type="button" aria-label={section === "overview" ? "返回工位概览" : "返回 Bot 设置"}
         onClick={() => section === initialSection ? workspace.onBack() : openSection("overview")}><IconChevronRight /></button>
-      <span>{draft.name}</span><span aria-hidden="true">/</span><strong>设置</strong>
+      <span>{draft.name}</span><span aria-hidden="true">/</span><strong>个人档案</strong>
       {section !== "overview" && <><span aria-hidden="true">/</span><strong>{botSettingsTabs.find(([key]) => key === section)?.[1]}</strong></>}
     </header> : <><header className="bot-editor-heading">
-      <h3 title={bot.name}>{bot.name}</h3>
+      <h3 title={bot.name} aria-label={bot.name}>{bot.name}<small className="employee-profile">个人档案</small></h3>
       <button type="button" className="bot-editor-reception" aria-label="接收设置" aria-describedby={receptionStatusId} onClick={() => openSection("reception")}>
         <span id={receptionStatusId} className="bot-reception-status">
           <span data-active={acceptsMessages}>{acceptsMessages ? "消息开启" : "消息暂停"}</span>
@@ -303,6 +306,31 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
         {!workspace && <button className="link-btn bot-settings-delete" type="button" disabled={busy || saving} onClick={deleteBot}>删除 Bot…</button>}
         </div>
         <div className="bot-settings-details" hidden={section !== "access"}>
+          <section className="bot-settings-card">
+            <h4>工作范围</h4>
+            <p className="settings-hint">本人在本机主聊天可以按名称查找、跟进和交办。项目的可接卡名单始终生效，文件读写沿用运行配置。</p>
+            <div className="employee-projects">
+              <label><input type="checkbox" checked={preferences.workProjectIds != null} disabled={busy}
+                onChange={event => change("preferences", { ...preferences, workProjectIds: event.target.checked ? (draft.workspaceId ? [draft.workspaceId] : []) : null })}/>
+                只允许选中的项目</label>
+              {preferences.workProjectIds != null && <div className="pick-list">
+                {state.workspaces.filter(w => !w.archivedAt && w.builtin !== "common").map(w => {
+                  const selected = preferences.workProjectIds ?? [];
+                  const eligible = botCanSeeProject({ id }, w);
+                  return <label key={w.id} title={w.name}><input type="checkbox" checked={selected.includes(w.id)} disabled={busy || !eligible && !selected.includes(w.id)}
+                    onChange={event => change("preferences", { ...preferences, workProjectIds: event.target.checked ? [...selected, w.id] : selected.filter(key => key !== w.id) })} />
+                    {w.name}{!eligible && " · 项目未授权"}</label>;
+                })}
+                {!preferences.workProjectIds.length && <p className="settings-hint">未选择任何项目，无法查找或交办。</p>}
+              </div>}
+            </div>
+            <BotPreference label="允许自主工作" hint="按已设置的巡视计划工作，也可在前置任务验收后执行你授权的工作。关闭后保留提醒、私聊、记忆整理和已开始的工作。"
+              checked={preferences.autonomousWork !== false} disabled={busy} onChange={autonomousWork => change("preferences", { ...preferences, autonomousWork })} />
+            <BotPreference label="默认项目直接开工" hint="允许机器人把你在本机主聊天交代的文字工作，在默认项目原目录直接建卡执行。关闭时仍可在工作清单手动交办。"
+              checked={!!preferences.directWork} disabled={busy || !preferences.directWork && !state.workspaces.some(w => w.id === draft.workspaceId && botCanSeeProject({ id, preferences }, w))}
+              onChange={directWork => change("preferences", { ...preferences, directWork })} />
+            {!draft.workspaceId && <small className="settings-hint">要直接开工，请先在运行配置中选择默认项目。</small>}
+          </section>
           <section className="bot-settings-card"><h4>访问权限</h4>
             <BotPreference label="允许同群 Bot 提问" hint="接收你指示群成员转发的问题。主动联系同伴由“允许 Bot 主动协作”单独控制。" checked={preferences.allowGroupAsk} disabled={busy}
               onChange={(allowGroupAsk) => change("preferences", { ...preferences, allowGroupAsk })} />

@@ -2,7 +2,7 @@ import { mkdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { CanvasDoc, Id, NewSessionInput, NewTaskInput, OutsideSessionList, OutsideSessionPreview, Session, SessionOptions, Task, TaskColumn, TaskNetworkAccess, TaskResult, Workspace } from "@amo-studio/protocol";
-import { inTurn, isCommon, withoutRoutingBrief, MAIN_CANVAS_ID, removeTask, splitFileRefItems, taskManagement, TASK_COLUMNS, TASK_DESCRIPTION_MAX, TASK_FIRST_MESSAGE_MAX } from "@amo-studio/protocol";
+import { independentBotWork, inTurn, isCommon, withoutRoutingBrief, MAIN_CANVAS_ID, removeTask, splitFileRefItems, taskManagement, TASK_COLUMNS, TASK_DESCRIPTION_MAX, TASK_FIRST_MESSAGE_MAX } from "@amo-studio/protocol";
 import { HostError, sessionOptions, sessionMoving, LEGACY_COMMON_WORKSPACE_KEY, COMMON_NAME, SCHEDULER_TASK_KEY } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
 import { managesTask } from "../../core/role.js";
@@ -158,6 +158,8 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       this.settling.delete(taskId);
       try {
         if (!this.followsSessions(taskId, "doing")) return;
+        const current = this.store.getTask(taskId);
+        if (current && independentBotWork(current) && this.latestDelivery(taskId)?.state !== "submitted") return;
         if (this.hasStartingSession(taskId) || this.store.listSessions({ taskId }).some(sessionMoving) || hasPendingBotReply(this.store, taskId) || this.hasPendingManagedWork(taskId) || this.planeRootNeedsDelivery(taskId)) return;
         this.updateTask(taskId, { column: "review" });
       } catch {
@@ -484,7 +486,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
   patchTask(id: Id, patch: Parameters<TasksFeature["updateTask"]>[1]): Task | Promise<Task> {
     const current = this.requireTask(id);
     // Moving the card is a management action, not a recorded human acceptance of the final delivery.
-    const final = current.lead && !current.managerTaskId ? this.latestDelivery(id) : undefined;
+    const final = (current.lead && !current.managerTaskId || independentBotWork(current)) ? this.latestDelivery(id) : undefined;
     if (patch.column === "done" && final && (final.state !== "accepted" || final.reviewedBy !== "user")) throw new HostError("conflict", "最终交付尚未通过用户验收，请在「交付与验收」中明确验收或退回。");
     const onlyTitle = patch.title !== undefined && Object.entries(patch).every(([k, v]) => k === "title" || v === undefined);
     if (current.remote && onlyTitle) {
@@ -516,6 +518,10 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     }
     if (!plane && typeof patch.managerTaskId === "string" && planeManagedScope(this.store, patch.managerTaskId)) throw new HostError("conflict", "猩球工单的执行任务须由主控按批准计划派工。");
     const assignments = new BotLeadStore(this.store);
+    if (patch.column === "done" && independentBotWork(current)) {
+      const result = this.latestDelivery(id);
+      if (result?.state !== "accepted" || result.reviewedBy !== "user") throw new HostError("conflict", "请先验收这份机器人交付，不能通过移动卡片代替验收。");
+    }
     if (patch.column === "done" && current.lead && !current.managerTaskId && (current.leadMode === "local" || assignments.currentTerm(id))) {
       const result = this.latestDelivery(id);
       if (result?.state !== "accepted" || result.reviewedBy !== "user") throw new HostError("conflict", "请在「交付与验收」中验收当前最终交付后再完成任务。");

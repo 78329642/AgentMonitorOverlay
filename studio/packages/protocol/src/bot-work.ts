@@ -1,0 +1,163 @@
+import type { DecisionRequest, Id, Session, Task, TaskColumn, Timestamp, Workspace } from "./entities.js";
+import type { BotInput } from "./bots.js";
+
+export const BOT_WORK_ROLES = { lead: "带队", execute: "执行", member: "参与", follow: "跟进" } as const;
+export type BotWorkRole = keyof typeof BOT_WORK_ROLES;
+
+/** A local execution with a Bot can submit to the person without creating a management tree. */
+export function independentBotWork(task: Task): boolean {
+  return !!task.commissionedWork && !task.managerTaskId && !task.lead && !task.remote && !task.botId;
+}
+export function hasFormalReview(task: Task): boolean {
+  return !!task.lead || !!task.managerTaskId || independentBotWork(task);
+}
+
+export function activeWorkSession(session: Session) {
+  return !session.archivedAt && session.runtime !== "remote" && session.writer !== "archived" && session.writer !== "terminal-handoff" && !session.holderRetired;
+}
+
+export type BotWorkLoad = { running: number; waiting: number; pending: number };
+export const TEAM_WORK_LABELS = { needs: "需要你", running: "执行中", waiting: "等待中", pending: "待开始", stopped: "待继续", done: "近期交付" } as const;
+export type TeamWorkState = keyof typeof TEAM_WORK_LABELS;
+export type TeamWorkRow = { taskId: Id; title: string; owner?: string; state: TeamWorkState; updatedAt: Timestamp };
+
+/** One row per task, even with joint participants, multiple sessions or several employees tracking it. */
+export function teamWork(tasks: readonly Task[], sessions: readonly Session[], decisions: readonly DecisionRequest[], reviewIds: ReadonlySet<Id>, followed: ReadonlySet<Id>) {
+  const live = new Set<Id>();
+  const running = new Set<Id>();
+  const help = new Set<Id>();
+  const latest = new Map<Id, Timestamp>();
+  for (const s of sessions) {
+    if (!s.taskId || !activeWorkSession(s)) continue;
+    live.add(s.id);
+    if (s.status === "running") running.add(s.taskId);
+    if (s.status === "awaiting-approval" || s.status === "awaiting-answer" || s.status === "awaiting-review") help.add(s.taskId);
+    if (s.updatedAt > (latest.get(s.taskId) ?? "")) latest.set(s.taskId, s.updatedAt);
+  }
+  for (const d of decisions) {
+    if (d.taskId && d.state === "open" && !d.routedToTaskId && live.has(d.sessionId) && d.audience !== "plane-requester") help.add(d.taskId);
+  }
+  const groups: Record<TeamWorkState, TeamWorkRow[]> = { needs: [], running: [], waiting: [], pending: [], stopped: [], done: [] };
+  for (const t of tasks) {
+    if (t.archivedAt || t.remote || t.botId || !t.holderBot && !t.capabilityBots?.length && !followed.has(t.id)) continue;
+    const state: TeamWorkState = (help.has(t.id) || reviewIds.has(t.id)) ? "needs" : running.has(t.id) ? "running" :
+      t.column === "done" ? "done" : t.column === "todo" ? "pending" : t.lead || t.column === "review" ? "waiting" : "stopped";
+    const update = latest.get(t.id);
+    groups[state].push({ taskId: t.id, title: t.title, owner: t.holderBot?.name, state, updatedAt: update && update > t.updatedAt ? update : t.updatedAt });
+  }
+  for (const group of Object.values(groups)) group.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return groups;
+}
+
+/** Counts only. Never expose a peer's card titles, other projects or chat history in a dispatch preview. */
+export function botWorkLoads(tasks: readonly Task[], sessions: readonly Session[]) {
+  const loads = new Map<Id, BotWorkLoad>();
+  const states = new Map<Id, keyof BotWorkLoad>();
+  for (const s of sessions) {
+    if (!s.taskId || !activeWorkSession(s)) continue;
+    if (s.status === "awaiting-approval" || s.status === "awaiting-answer" || s.status === "awaiting-review") states.set(s.taskId, "waiting");
+    else if (s.status === "running" && !states.has(s.taskId)) states.set(s.taskId, "running");
+  }
+  for (const t of tasks) {
+    if (t.archivedAt || t.remote || t.botId) continue;
+    const state = states.get(t.id) ?? (t.column === "todo" ? "pending" : t.column === "review" ? "waiting" : undefined);
+    if (!state) continue;
+    const members = new Set((t.capabilityBots ?? []).map(m => m.id));
+    if (t.holderBot) members.add(t.holderBot.id);
+    for (const id of members) {
+      const load = loads.get(id) ?? { running: 0, waiting: 0, pending: 0 };
+      load[state]++;
+      loads.set(id, load);
+    }
+  }
+  return loads;
+}
+export const BOT_FOLLOW_WHEN = { review: "提交待审阅时", accepted: "验收通过时", done: "移到完成时", change: "工作状态变化时" } as const;
+export type BotFollowWhen = keyof typeof BOT_FOLLOW_WHEN;
+
+export interface BotWorkProject { id: Id; name: string; description?: string }
+export interface BotWorkTopic { id: Id; title: string; workspaceIds: Id[] }
+export interface BotWorkCard {
+  taskId: Id;
+  title: string;
+  workspaceId: Id;
+  project: string;
+  topic?: string;
+  topicId?: Id;
+  managerTaskId?: Id;
+  owner?: string;
+  ownerId?: Id;
+  manager?: string;
+  column: TaskColumn;
+  formalReview: boolean;
+  /** A visible top-level lead can receive an explicit follow-up from the person. */
+  leadTaskId?: Id;
+  roles: BotWorkRole[];
+  activity: "running" | "waiting" | "pending" | "review" | "accepted" | "returned" | "done" | "idle" | "paused" | "error";
+  status: string;
+  updatedAt: Timestamp;
+  inactiveDays?: number;
+  progress?: { accepted: number; total: number };
+  checklist?: { completed: number; total: number; next?: string };
+  latestNote?: { text: string; createdAt: Timestamp };
+  decision?: { id: Id; question: string; recipient: "person" | "lead" | "requester" };
+  evidence?: { id: Id; state: "submitted" | "accepted" | "returned"; summary: string; verification: string };
+  origin?: "assigned" | "autonomous" | "lead" | "intake";
+  prerequisite?: { taskId: Id; title: string; resultId: Id; current: boolean };
+  sourceSessionId?: Id;
+  sourceItemId?: Id;
+  follow?: BotFollow;
+}
+
+export interface BotFollow {
+  id: Id;
+  taskId: Id;
+  workspaceId: Id;
+  when: BotFollowWhen;
+  state: "watching" | "notified" | "stopped";
+  createdAt: Timestamp;
+  sessionId?: Id;
+  sourceItemId?: Id;
+  itemId?: Id;
+  /** Only the person can authorise starting a new execution after acceptance. */
+  afterAcceptance?: string;
+  continuedTaskId?: Id;
+  note?: string;
+  reportedAt?: Timestamp;
+  report?: string;
+  seen?: boolean;
+}
+
+export interface BotWorkBoard {
+  nextOffset?: number;
+  projects: BotWorkProject[];
+  topics: BotWorkTopic[];
+  cards: BotWorkCard[];
+  /** Only aggregate availability is shared across projects. */
+  load: BotWorkLoad;
+  /** Work can be stopped after access is lost without disclosing its previous title. */
+  unavailable: { id: Id; reason: string }[];
+}
+
+export interface BotWorkStart {
+  workspaceId: Id;
+  title: string;
+  text: string;
+  operationId: Id;
+  sessionId?: Id;
+  sourceItemId?: Id;
+}
+
+export interface BotWorkRoutes {
+  "GET /api/bots/:id/work": { req: void; res: BotWorkBoard };
+  "POST /api/bots/:id/work/follow": { req: { taskId: Id; when: BotFollowWhen; sessionId?: Id; itemId?: Id; afterAcceptance?: string }; res: BotFollow };
+  "POST /api/bots/:id/work/:followId/action": { req: { action: "stop" | "seen" }; res: BotFollow };
+  "POST /api/bots/:id/work/start": { req: BotWorkStart; res: { taskId: Id; repeated: boolean; startupFailed?: boolean } };
+}
+
+/** The project roster and the Bot's own scope both apply. An explicit empty scope allows no directory access. */
+export function botCanSeeProject(bot: Pick<BotInput, "preferences"> & { id: Id }, project: Workspace): boolean {
+  return !project.archivedAt && project.builtin !== "common" &&
+    (!project.allowedBotIds?.length || project.allowedBotIds.includes(bot.id)) &&
+    (!bot.preferences?.workProjectIds || bot.preferences.workProjectIds.includes(project.id));
+}

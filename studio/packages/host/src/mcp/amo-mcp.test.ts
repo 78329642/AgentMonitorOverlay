@@ -238,17 +238,65 @@ describe("AMO MCP", () => {
     const client = await connect(MCP_TOKEN, token);
     const args = { requestId: "a".repeat(64), botId: "peer", text: "你在吗？" };
     try {
-      expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose"]);
+      expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose", "bot_work_find", "bot_work_follow", "bot_work_start"]);
       expect(await call(client, "bot_group_ask", args)).toMatchObject({ isError: true });
       const bot = service.bots.save({ name: "群组工具测试", purpose: "检查工具作用域", profileId: "p-ds", memory: "", enabled: true, workspaceId: null });
       const chat = await service.bots.home(bot.id);
       try {
         identities.bind(token, chat.id);
-        expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose"]);
+        expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose", "bot_work_find", "bot_work_follow", "bot_work_start"]);
+        expect((await call(client, "bot_peers", {})).data).toEqual(expect.any(Array));
+        service.bots.save({ ...bot, preferences: { allowPeerCollaboration: false, allowGroupAsk: true, inactiveDays: 7, notifications: { approval: false, completed: false, failed: false } } }, bot.id);
         expect((await call(client, "bot_peers", {})).content[0]?.text).toContain("开启主动协作");
         expect((await call(client, "bot_group_ask", args)).content[0]?.text).toContain("找不到本会话的群组请求");
       } finally { await service.tasks.archiveTask(chat.taskId!); }
     } finally { await client.close(); }
+  });
+
+  it("finds an eligible local project and follows a milestone from the current person's home chat only", async () => {
+    const preferences = { workProjectIds: [importTask.workspaceId], allowGroupAsk: true, inactiveDays: 7, notifications: { approval: false, completed: false, failed: false } };
+    const bot = service.bots.save({ name: "跟进助理", purpose: "关注交付", profileId: "p-ds", workspaceId: importTask.workspaceId, memory: "", enabled: true, preferences });
+    const chat = await service.bots.home(bot.id);
+    const client = await connect(MCP_TOKEN, identities.tokenFor(chat.id, true));
+    const home = { sessionId: chat.id, type: "user" as const, createdAt: chat.createdAt, text: "请帮我跟进导入任务" };
+    const follow = { taskId: importTask.id, when: "change" };
+    const change = { workspaceId: importTask.workspaceId, title: "独立跟进", request: home.text };
+    try {
+      expect((await call(client, "bot_work_find")).isError).toBe(true);
+      store.appendItem({ ...home, id: "remote-work", fromPerson: true, queuedFromDevice: { account: "someone", device: "other" } });
+      expect((await call(client, "bot_work_find")).isError).toBe(true);
+      store.appendItem({ ...home, id: "forward-work", fromPerson: true, botLetter: { kind: "request", heading: "询问", text: "查任务" } });
+      expect((await call(client, "bot_work_follow", follow)).isError).toBe(true);
+      store.appendItem({ ...home, id: "local-work", fromPerson: true });
+      const lookup = (await call(client, "bot_work_find", { search: "导入" })).data;
+      expect(lookup.cards).toContainEqual(expect.objectContaining({ taskId: importTask.id }));
+      expect((await call(client, "bot_work_find")).data.projects.map((p: { id: string }) => p.id)).toEqual([importTask.workspaceId]);
+      expect((await call(client, "bot_work_find", { taskId: configTask.id })).data.cards).toEqual([]);
+      expect((await call(client, "bot_work_follow", { ...follow, taskId: configTask.id })).isError).toBe(true);
+      const tracked = (await call(client, "bot_work_follow", follow)).data;
+      expect(tracked).toMatchObject({ when: "change", state: "watching" });
+      expect((await call(client, "bot_work_follow", follow)).data.id).toBe(tracked.id);
+      expect((await call(client, "bot_work_start", change)).isError).toBe(true);
+      service.bots.save({ ...bot, preferences: { ...preferences, directWork: true } }, bot.id);
+      expect((await call(client, "bot_work_start", change)).isError).toBe(true);
+      change.request = "导入任务进度怎么样了？";
+      store.appendItem({ ...home, id: "ask-work", text: change.request, fromPerson: true });
+      expect((await call(client, "bot_work_start", change)).isError).toBe(true);
+      change.request = "请独立制作一份导入说明";
+      change.title = "制作导入说明";
+      store.appendItem({ ...home, id: "assign-work", text: change.request, fromPerson: true });
+      expect((await call(client, "bot_work_start", { ...change, request: "另一条要求" })).isError).toBe(true);
+      const created = await call(client, "bot_work_start", change);
+      expect(created.data).toMatchObject({ repeated: false });
+      expect((await call(client, "bot_work_start", change)).data).toEqual({ taskId: created.data.taskId, repeated: true });
+      expect(store.getTask(created.data.taskId)?.holderBot?.id).toBe(bot.id);
+      store.appendItem({ ...home, id: "later-request" });
+      expect((await call(client, "bot_work_find")).isError).toBe(true);
+      expect((await call(client, "bot_work_start", change)).isError).toBe(true);
+    } finally {
+      await client.close();
+      for (const task of store.listTasks().filter(task => task.holderBot?.id === bot.id || task.id === chat.taskId)) await service.tasks.archiveTask(task.id);
+    }
   });
 
   it("routes the person's exact Plane feedback only from the owner Bot's home chat", async () => {
@@ -260,7 +308,7 @@ describe("AMO MCP", () => {
     const submit = vi.spyOn(service.teamTasks.planeFeedback, "submit").mockResolvedValue("root");
     const args = { jobId: "job", resultId: "result", request: "再看王工的反馈" };
     try {
-      expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose", "team_bot_feedback", "team_bot_orders"]);
+      expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose", "bot_work_find", "bot_work_follow", "bot_work_start", "team_bot_feedback", "team_bot_orders"]);
       expect((await call(client, "team_bot_orders")).data).toEqual([]);
       const item = { sessionId: chat.id, type: "user" as const, createdAt: new Date().toISOString(), text: args.request };
       store.appendItem({ ...item, id: "relay-feedback", raw: { runtime: "codex", method: "user/inbox" } });

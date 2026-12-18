@@ -43,6 +43,7 @@ export function replyNeedsPerson(session: Session, tasks: readonly Task[], sessi
   if (session.status !== "idle" && session.status !== "completed") return true;
   if (isBotConversation(session, tasks, bots)) return false;
   if (!session.taskId) return true;
+  if (tasks.some(t => t.id === session.taskId && t.commissionedReview?.sessionId === session.id)) return false;
   const root = managementRoot(tasks, session.taskId);
   if (!root) return true;
   if (root.id === session.taskId && root.botLead?.kind === "appointed") return false;

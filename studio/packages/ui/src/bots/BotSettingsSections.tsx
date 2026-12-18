@@ -108,6 +108,7 @@ export function BotSettingsOverview({ bot, draft, state, shared, chats, open }: 
       <OverviewRow label="长期未活动" value={inactive ? `已超过 ${preferences.inactiveDays} 天` : `${preferences.inactiveDays} 天`} open={() => open("automation")} />
     </section>
     <section className="bot-settings-card"><h4>访问与技能</h4>
+      <OverviewRow label="工作范围" value={preferences.workProjectIds ? `自选 ${preferences.workProjectIds.length} 个项目` : "按项目可接卡名单"} open={() => open("access")} />
       <OverviewRow label="谁可以提问" value={preferences.allowPeerCollaboration !== false ? "允许协作的本机 Bot" : preferences.allowGroupAsk ? "你及同群 Bot" : "自己"} open={() => open("access")} />
       <OverviewRow label="技能" value={`${shared?.length ?? 0} 项共有 · ${draft.skills?.length ?? 0} 项专用`} open={() => open("access")} />
       <OverviewRow label="连接器" value="猩球办公" open={() => open("reception")} />
@@ -209,6 +210,7 @@ export function BotWorkspaceSettingsOverview({ botId, link, draft, state, shared
     <section>
       <h4>访问权限</h4>
       <div className="bot-workspace-settings-group">
+        <WorkspaceSettingsRow label="工作范围与自主工作" icon={<IconShield />} value={preferences.autonomousWork === false ? "自主工作已关闭" : "自主工作已开启"} onOpen={access} />
         <WorkspaceSettingsRow label="连接器" icon={<IconGlobe />} value="猩球办公" onOpen={onConnectors ?? (() => open("reception"))} />
         <WorkspaceSettingsRow label="谁可以提问" icon={<IconPeople />} value={preferences.allowPeerCollaboration !== false ? "允许协作的本机 Bot" : preferences.allowGroupAsk ? "你及同群 Bot" : "自己"} onOpen={access} />
         <WorkspaceSettingsRow label="技能" icon={<IconRead />} value={`${shared?.length ?? 0} 项共有 · ${draft.skills?.length ?? 0} 项专用`} onOpen={access} />

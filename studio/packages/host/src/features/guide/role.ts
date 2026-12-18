@@ -1,4 +1,4 @@
-import { isCommon, managementRoot, taskManagement, type BotLeadTerm, type Id, type Task } from "@amo-studio/protocol";
+import { independentBotWork, isCommon, managementRoot, taskManagement, type BotLeadTerm, type Id, type Task } from "@amo-studio/protocol";
 import { textPreview } from "../../core/shared.js";
 import type { FeatureHost } from "../../core/feature.js";
 import { memoryLines, ROLE_DUTY, ROLE_NAME, roleFacts, roleReceipt, subjectFacts, type RoleFacts, type RoleSubject } from "../../core/role.js";
@@ -75,6 +75,7 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
     if (holder) lines.push(`- 持卡人：${holder.name}（Bot）。提交交付时可在 task_submit_result 的 lessons 里附上这次学到的：project 写只适用于这个工程的（路径、命令、约定、坑），验收后记进你在这个工程的笔记；general 写跨工程都成立的，等人确认后才进记忆。没有就不填，交付里已写的不必重复。`);
     const root = managementRoot(service.store.listTasks(), f.task.id);
     if (!root && isPlaneBotWorker(service.store, f.task.id)) lines.push("- 工单执行任务：完成后调用 task_submit_result 提交摘要和验证证据，等待用户在 Studio 验收。验收通过后由 Studio 提交原单验收。");
+    else if (!root && independentBotWork(f.task)) lines.push("- 这是机器人独立执行的任务。完成后用 task_submit_result 提交结果、验证证据和逐项检查，等用户验收。不要自己通过或改成已完成。");
     if (root) {
       lines.push(`- 统一沟通入口：${taskName(root)}（${root.id}）。业务问题用 decision_request 交直属主控，只有总主控向人提问；命令授权和工具原生问答照常。`);
       const plane = planeManagedScope(service.store, root.id);

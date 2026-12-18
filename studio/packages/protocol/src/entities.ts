@@ -58,6 +58,10 @@ export interface TaskHolderSwitch { operationId: Id; to: TaskHolderBot | null; s
  * A task belongs to one workspace (the common space when no project was picked) and sits in at most one topic.
  */
 export interface Task {
+  /** Explicitly commissioned from a Bot's work list. Ordinary cards with participants keep delivering in chat. */
+  commissionedWork?: true;
+  /** Snapshot-only. Points to the actual submitted version in the existing review flow. */
+  commissionedReview?: { resultId: Id; sessionId: Id };
   id: Id;
   /** Ordered references only. An empty list explicitly revokes previously supplied context. */
   capabilityBots?: { id: Id; name: string }[];
@@ -420,12 +424,12 @@ export interface ToolFields {
   durationMs?: number;
   cwd?: string;
   files?: FileDiff[];
+  /** Live shell targets, relative to the session root. Only changed targets have a saved FileDiff. */
+  scriptWrites?: { path: string; result: "changed" | "unchanged" | "conflict" | "unavailable" }[];
   /**
    * What the call is doing now (stage 12, S12-E): an MCP tool's progress message, input sent to a running command, a
    * retry; or, once done, the CLI's one-line summary of it.
    */
-  /** Live shell targets, relative to the session root. Only changed targets have a saved FileDiff. */
-  scriptWrites?: { path: string; result: "changed" | "unchanged" | "conflict" | "unavailable" }[];
   progress?: string;
   /** Images the call showed (an image file read, viewed or generated), by path. */
   images?: MessageImage[];

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { BOT_SUGGESTION_OPEN_LIMIT, gorillaBoardSource, type BotItem, type StudioBot } from "@amo-studio/protocol";
+import { BOT_SUGGESTION_OPEN_LIMIT, DEFAULT_BOT_PREFERENCES, gorillaBoardSource, type BotItem, type StudioBot } from "@amo-studio/protocol";
 import { removeTempDir } from "@amo-studio/testkit";
 import { Store } from "../../store/store.js";
 import { BOT_SUGGESTION_MEMORY_MS, BotSuggestions, patrolClues } from "./suggestions.js";
@@ -103,6 +103,9 @@ it("attaches uncommitted changes, tasks awaiting review and failed or reviewed t
     expect(clues).toContain("draft.txt");
     expect(clues).toContain("草稿.md");
     expect(clues).toContain(`${review.id} 等验收的改动`);
+    const restricted = await patrolClues(store, { ...bot, preferences: { ...DEFAULT_BOT_PREFERENCES, workProjectIds: [] } });
+    expect(restricted).not.toContain("PatrolRepo");
+    expect(restricted).not.toContain(review.id);
     expect(clues).not.toContain("别的项目的验收");
     expect(clues).not.toContain("还在做");
     // A ticket's own task is listed once, with the ticket.

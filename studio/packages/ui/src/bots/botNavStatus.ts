@@ -4,7 +4,7 @@ import type { useLeadWorkStatus } from "../focus/leadAttention.js";
 import { needsPerson } from "../lib/status.js";
 import { planeBotArchiveReason, planeBotNeedsReplan, planeBotTaskIds } from "../teamtasks/planeBotAttention.js";
 
-export const BOT_NAV_STATUS_LABELS = { idle: "空闲", working: "工作中", help: "需要你", review: "待验收", archivable: "待归档", waiting: "等发起人", queued: "排队中", paused: "已暂停" } as const;
+export const BOT_NAV_STATUS_LABELS = { idle: "空闲", unread: "有新回复", working: "工作中", help: "需要你", review: "待验收", archivable: "待归档", waiting: "等待中", queued: "排队中", paused: "已暂停" } as const;
 export type BotNavStatus = keyof typeof BOT_NAV_STATUS_LABELS;
 export type ActiveBotStatus = Exclude<BotNavStatus, "idle" | "paused">;
 export type BotNavStatusEntry = { status: ActiveBotStatus; count: number };
@@ -14,10 +14,10 @@ export type BotNavStatusDetail = {
   segments: readonly ActiveBotStatus[];
   total: number;
 };
-const priority: Record<BotNavStatus, number> = { idle: 0, paused: 1, waiting: 2, queued: 3, working: 4, archivable: 5, review: 6, help: 7 };
+const priority: Record<BotNavStatus, number> = { idle: 0, paused: 1, waiting: 2, queued: 3, unread: 4, working: 5, archivable: 6, review: 7, help: 8 };
 const MAX_RING_SEGMENTS = 6;
 
-type TicketStatus = Exclude<BotNavStatus, "idle">;
+type TicketStatus = Exclude<BotNavStatus, "idle" | "unread">;
 const jobLabels: Partial<Record<PlaneBotAttention["state"], [TicketStatus, string]>> = {
   planning: ["working", "分析中"], starting: ["working", "启动中"], executing: ["working", "执行中"], sending: ["working", "回写中"],
   "awaiting-approval": ["help", "等你确认计划"], "awaiting-user": ["help", "等你答复"], failed: ["help", "需要处理"],
@@ -114,9 +114,14 @@ export function botNavStatusDetails(tasks: readonly Task[], sessions: readonly S
     const task = local.get(worker.taskId);
     if (!task) continue;
     owners.set(task.id, worker.botId);
-    if (!planeTasks.has(task.id) && task.column === "doing") record(worker.botId, `task:${task.id}`, "working");
+    if (!planeTasks.has(task.id) && task.column === "todo") record(worker.botId, `task:${task.id}`, "queued");
   }
   for (const task of local.values()) {
+    if (task.holderBot && !task.lead) {
+      owners.set(task.id, task.holderBot.id);
+      if (!planeTasks.has(task.id) && task.commissionedReview) record(task.holderBot.id, `task:${task.id}`, "review");
+      if (!planeTasks.has(task.id) && task.column === "todo") record(task.holderBot.id, `task:${task.id}`, "queued");
+    }
     if (task.botId) {
       owners.set(task.id, task.botId);
       homeTaskBot.set(task.id, task.botId);
@@ -128,7 +133,10 @@ export function botNavStatusDetails(tasks: readonly Task[], sessions: readonly S
     if (planeTasks.has(task.id)) continue;
     if (leadReviewIds.has(task.id)) record(botId, `task:${task.id}`, "review");
     else if (runState === "failed" || runState === "needs-reconciliation") record(botId, `task:${task.id}`, "help");
-    else if (runState !== "paused" && (task.column === "doing" || runState === "pending" || runState === "starting" || runState === "running" || leadWork.unfinished.has(task.id))) record(botId, `task:${task.id}`, "working");
+    else if (runState === "pending" || runState === "starting") record(botId, `task:${task.id}`, "queued");
+    else if (runState === "running") record(botId, `task:${task.id}`, "working");
+    else if (runState === "paused") record(botId, `task:${task.id}`, "paused");
+    else if (task.column === "doing" || leadWork.unfinished.has(task.id)) record(botId, `task:${task.id}`, "waiting");
   }
 
   const roots = workflowRoots(tasks);
@@ -143,11 +151,11 @@ export function botNavStatusDetails(tasks: readonly Task[], sessions: readonly S
 
   const liveSessions = new Set<Id>();
   for (const session of sessions) {
-    if (!session.taskId || session.archivedAt || !local.has(session.taskId) || session.writer === "terminal-handoff" || session.writer === "archived") continue;
+    if (!session.taskId || session.archivedAt || session.holderRetired || !local.has(session.taskId) || session.writer === "terminal-handoff" || session.writer === "archived") continue;
     liveSessions.add(session.id);
     if (needsPerson(session.status)) record(owner(session.taskId), slotFor(session.taskId, session.id), "help");
     else if (session.status === "running") record(owners.get(session.taskId), slotFor(session.taskId, session.id), "working");
-    else if (reviewSessionIds?.has(session.id)) record(owners.get(session.taskId), slotFor(session.taskId, session.id), session.status === "error" || session.status === "interrupted" ? "help" : "review");
+    else if (reviewSessionIds?.has(session.id)) record(owners.get(session.taskId), slotFor(session.taskId, session.id), session.status === "error" || session.status === "interrupted" ? "help" : "unread");
   }
   for (const decision of decisions) {
     if (decision.audience === "plane-requester" && decision.planeDelivery?.state === "posted") continue;

@@ -13,6 +13,7 @@ import { setTaskExecutionNetworkAccess } from "./task-execution-permission.js";
 import { HOLDER_SWITCH_PREFIX } from "./holder-switch.js";
 import { ROUTE_DECLINE_KEY } from "./task-dispatch-route.js";
 import { WORKSPACE_ALLOWED_BOTS_KEY } from "./workspace-bots.js";
+import { BOT_COMMISSION_PREFIX } from "./kv-keys.js";
 
 // Bot 持卡 step 1 (2026-12-11): the holder comes from the executor record (non-lead cards) or the lead's current term.
 // A term is current while ended_at IS NULL; studio_bot_lead_current_task keeps that to one row per task, so the join
@@ -29,11 +30,13 @@ const TASK_SELECT = `SELECT t.*, b.id AS bot_id, CASE WHEN json_valid(executor.v
   CASE WHEN json_valid(lead_term.source) THEN json_extract(lead_term.source, '$.kind') END AS lead_term_source,
   CASE WHEN json_valid(holder_switch.value) THEN json_extract(holder_switch.value, '$.pending') END AS holder_switch_pending,
   participation.value AS bot_participation,
+  commission.value AS commissioned_work,
   capabilities.value AS capability_bots,
   route_decline.value AS route_decline_reason,
   completion_archive.value = t.archived_at AS completion_archived
   FROM tasks t LEFT JOIN studio_bots b ON b.task_id = t.id
   LEFT JOIN kv participation ON participation.key = '${TASK_PARTICIPATION_PREFIX}' || t.id
+  LEFT JOIN kv commission ON commission.key = '${BOT_COMMISSION_PREFIX}' || t.id
   LEFT JOIN kv capabilities ON capabilities.key = '${TASK_CAPABILITIES_PREFIX}' || t.id
   LEFT JOIN kv executor ON executor.key = '${TASK_EXECUTOR_PREFIX}' || t.id
   LEFT JOIN studio_bot_lead_terms lead_term ON lead_term.task_id = t.id AND lead_term.ended_at IS NULL
@@ -343,6 +346,13 @@ export class Store extends DocumentStore {
   findSessionByRuntimeRef(runtime: Session["runtime"], runtimeRef: string): Session | undefined {
     const r = this.db.prepare(`${SESSION_SELECT} WHERE sessions.runtime = ? AND sessions.runtime_ref = ?`).get(runtime, runtimeRef) as Row | undefined;
     return r && toSession(r);
+  }
+
+  /** Read the sessions of a page of work cards without a database round trip for each card. */
+  sessionsForTasks(ids: readonly Id[]): Session[] {
+    if (!ids.length) return [];
+    const rows = this.db.prepare(`${SESSION_SELECT} WHERE sessions.task_id IN (SELECT value FROM json_each(?)) AND sessions.archived_at IS NULL ORDER BY sessions.updated_at DESC, sessions.id`).all(JSON.stringify(ids)) as Row[];
+    return rows.map(toSession);
   }
 
   /** All sessions, or one owner's (a task's or a topic's). */

@@ -25,6 +25,7 @@ import type { StationPage, StationTarget } from "./botSurface.js";
 import { useBotGroups } from "./roster.js";
 import { useStationRequests } from "./stationData.js";
 import { StationOverview, TeamStationHeader } from "./StationOverview.js";
+import { BotWorkList, useBotWork } from "./BotWork.js";
 import { readStored, writeStored } from "../lib/stored.js";
 import { toyKey } from "./botToys.js";
 import "./labPanel.css";
@@ -89,8 +90,11 @@ function Requests({ link, bot, context, bots, onCanvas, open }: Props & { open(i
 function Tasks(props: Props) {
   const { bot, link, onChat, sessions, tasks, workspaces, onTask } = props;
   const [items,reload] = useBotItems(link,bot.id);
+  const work = useBotWork(link, bot.id);
   return <>
-    <BotItemList link={link} bot={bot} items={items ?? []} reload={reload} onOpenChat={id => {
+    <BotWorkList work={work} link={link} bot={bot} items={items ?? []} online={props.context.online} onOpen={onTask}
+      directory={{ link, bots: props.bots, tasks, topics: props.context.state.topics, profiles: props.context.state.profiles, workspaces, onCanvas: props.onCanvas, onTask }} />
+    <BotItemList link={link} bot={bot} items={items ?? []} reload={reload} work={work.board?.cards} onOpenTask={onTask} onOpenChat={id => {
       const chat = sessions.find(s => s.id === id && s.taskId === bot.taskId);
       if (chat) onChat(bot,chat); else showError("这个聊天已经不在了。");
     }}/>

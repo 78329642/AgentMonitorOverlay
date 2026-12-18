@@ -4,6 +4,13 @@ import { importOrcaBot } from "./import-link.js";
 
 export function botsRoutes(host: HostService): Route[] {
   return [
+    route("GET /api/bots/:id/work", ({ params, query }) => host.bots.work.board(params.id!, {
+      search: query.get("search")?.slice(0, 200), workspaceId: query.get("workspaceId") ?? undefined,
+      offset: Math.max(0, Math.floor(Number(query.get("offset")) || 0)),
+    })),
+    route("POST /api/bots/:id/work/follow", ({ params, body }) => host.bots.work.follow(params.id!, obj(body))),
+    route("POST /api/bots/:id/work/:followId/action", ({ params, body }) => host.bots.work.action(params.id!, params.followId!, obj(body).action)),
+    route("POST /api/bots/:id/work/start", ({ params, body }) => host.bots.work.start(params.id!, obj(body))),
     route("GET /api/bot-skills/shared", () => host.bots.sharedSkills()),
     route("PUT /api/bot-skills/shared", ({ body }) => host.bots.saveSharedSkills(obj(body).skills)),
     route("POST /api/bot-skills/catalog", ({ body }) => host.bots.skillCatalog(obj(body))),

@@ -11,7 +11,7 @@ import { unreadBotHomes, useBots } from "./roster.js";
 import { BOT_NAV_STATUS_LABELS, botNavStatusDetails, botNavTickets } from "./botNavStatus.js";
 
 const EMPTY_SIDEBAR: BotSidebarData = { previews: {}, workers: [] };
-export const statusLabels = { ...BOT_NAV_STATUS_LABELS, unread: "有新回复" };
+export const statusLabels = BOT_NAV_STATUS_LABELS;
 
 type Inputs = {
   enabled: boolean;
@@ -27,7 +27,8 @@ function useActivityData({ enabled, link, live, tasks, sessions, decisions, lead
   const [detail] = useLiveResource({
     initial: EMPTY_SIDEBAR,
     load: enabled && live ? () => call(link, "GET /api/bots/sidebar") : null,
-    reloadOn: (event) => event.type === "bots.changed" || event.type === "data.purged" ||
+    reloadOn: (event) => event.type === "bots.changed" || event.type === "data.purged" || event.type === "workspace.upserted" ||
+      event.type === "workspace.removed" || event.type === "topic.upserted" ||
       (event.type === "task.upserted" && !event.task.botId) ||
       (event.type === "session.upserted" && bots.some((bot) => bot.taskId && bot.taskId === event.session.taskId)) ||
       (event.type === "item.appended" && event.item.type === "agent" && event.item.streaming === false && sessions.some((session) =>
@@ -45,7 +46,7 @@ function useActivityData({ enabled, link, live, tasks, sessions, decisions, lead
   const ticketsByTask = useMemo(() => botNavTickets(planeJobs), [planeJobs]);
   if (!enabled) return null;
   const statusDetails = botNavStatusDetails(tasks, sessions, detail.workers, decisions, leadWork, planeJobs, ticketsByTask, maxSegments, reviewSessionIds);
-  return { detail, tasksById, unseenReplies, ticketsByTask, statusDetails };
+  return { detail, tasksById, unseenReplies, ticketsByTask, statusDetails, reviews: leadWork.reviews };
 }
 
 const ActivityContext = createContext<ReturnType<typeof useActivityData> | null>(null);

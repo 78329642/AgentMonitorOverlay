@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { BotGroup, Session, StateSnapshot, StudioBot } from "@amo-studio/protocol";
+import { TEAM_WORK_LABELS, teamWork, type TeamWorkState, type BotGroup, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
 import { ArrowLeft, ListFilter, Plus, Search, Settings2, Users, UsersRound, X } from "lucide-react";
 import type { ViewDef, ViewContext } from "../shell/views.js";
 import { call, type HostLink } from "../host/client.js";
@@ -102,6 +102,27 @@ function category(status: Status): Category {
 
 const normalize = (value: string) => value.normalize("NFKC").trim().toLocaleLowerCase();
 
+function TeamBrief({ context }: { context: ViewContext }) {
+  const { detail, reviews } = useBotActivity();
+  const { state, data, setView } = context;
+  const topics = new Set(state.topics.filter(t => !t.archivedAt).map(t => t.id));
+  const groups = teamWork(state.tasks.filter(t => !t.topicId || topics.has(t.topicId)), state.sessions, data.openDecisions,
+    new Set(reviews.map(r => r.task.id)), new Set(detail.watchedTaskIds));
+  const keys = (Object.keys(groups) as TeamWorkState[]).filter(key => groups[key].length);
+  if (!keys.length) return null;
+  return <details className="employee-team">
+    <summary>团队工作<span>需要你 {groups.needs.length} · 执行中 {groups.running.length}</span></summary>
+    {keys.map(key => <section key={key}>
+      <h3>{TEAM_WORK_LABELS[key]}<span>{groups[key].length}</span></h3>
+      {groups[key].slice(0, 5).map(row => <button key={row.taskId} type="button" title={row.title}
+        onClick={() => setView({ kind: "task", taskId: row.taskId, back: { kind: "bots" }, nav: Date.now() })}>
+        <span>{row.title}</span><small>{row.owner}</small>
+      </button>)}
+      {groups[key].length > 5 && <small>仅显示最近更新的 5 项</small>}
+    </section>)}
+  </details>;
+}
+
 function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: string }) {
   const { link, state, online, setView } = context;
   const onGroup = (groupId: string) => setView({ kind: "bots", groupId });
@@ -110,7 +131,7 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
   const [page, setPage] = useState<StationPage>("概览");
   const bots = useBots(link);
   const groups = useBotGroups(link);
-  const { statusDetails, ticketsByTask, unseenReplies } = useBotActivity();
+  const { detail, statusDetails, ticketsByTask, unseenReplies } = useBotActivity();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Category>("全部");
   const [editing, setEditing] = useState<BotGroup | "new">();
@@ -122,8 +143,8 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
   const groupHits = new Set(teams.filter(({ group }) => normalize(group.name).includes(term)).flatMap(({ group }) => group.memberIds));
   const all = bots.map(bot => {
     const primary = statusDetails.get(bot.id)?.primary ?? "idle";
-    const unread = bot.homeSessionId && unseenReplies.has(bot.homeSessionId);
-    const status: Status = !bot.enabled ? "paused" : primary === "idle" && unread ? "unread" : primary;
+    const unread = detail.workUpdates?.[bot.id] || bot.homeSessionId && unseenReplies.has(bot.homeSessionId);
+    const status: Status = !bot.enabled ? "paused" : primary !== "idle" ? primary : unread ? "unread" : detail.following?.[bot.id] ? "waiting" : "idle";
     const tickets = bot.taskId ? ticketsByTask.get(bot.taskId) ?? [] : [];
     const model = bot.model || models.get(bot.profileId) || "默认模型";
     return { bot, status, model, tickets, category: category(status) };
@@ -158,6 +179,7 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
         </label>
       </div>
       <div className="bot-team-scroll" ref={rail}>
+        {!term && <TeamBrief context={context} />}
         <section className="bot-team-directory" aria-label="机器人列表">
           <header><h3>成员 <span>{shown.length}</span></h3>
             <label className="bot-team-filter" data-active={filter !== "全部"}>
@@ -176,7 +198,7 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
               <BotAvatar name={bot.name} avatar={bot.avatar} size={44} />
               <span className="bot-team-copy"><strong>{bot.name}</strong>
                 <span className="bot-team-state" id={`team-status-${bot.id}`} data-category={category}>
-                  <i />{statusLabels[status]}{!!tickets.length && <small>· {tickets.length} 张工单</small>}
+                  <i />{statusLabels[status]}{!!detail.workUpdates?.[bot.id] && <small>· {detail.workUpdates[bot.id]} 条汇报</small>}{!!tickets.length && <small>· {tickets.length} 张工单</small>}
                 </span>
               </span>
             </button>)}

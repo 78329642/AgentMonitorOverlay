@@ -212,6 +212,7 @@ it("lets an opted-in incumbent Bot transfer the same work item through its MCP t
   const preferences = { ...DEFAULT_BOT_PREFERENCES, allowPeerCollaboration: true };
   host.bots.save({ changes: { preferences } }, bot.id);
   const next = makeBot("接任搭档");
+  host.bots.save({ changes: { preferences: { ...preferences, allowPeerCollaboration: false } } }, next.id);
   const root = host.botLeads.appoint(newRoot("bot-transfer"));
   await settled("bot-transfer");
   const term = host.botLeads.currentTerm(root.taskId)!;
@@ -1009,6 +1010,10 @@ it("builds a topic once from a Bot's own topic proposal and appoints that Bot as
   expect(() => host.bots.proposeTopic(chat.id, { operationId: "x", workspaceId: "missing", topicTitle: "t", goal: "g", split: "s" })).toThrow(/找不到这个项目/);
   expect(() => host.botLeads.settleTopicProposal(other.id, filed.proposal.id, "accept")).toThrow(/不存在/);
 
+  host.bots.save({ changes: { preferences: { ...DEFAULT_BOT_PREFERENCES, workProjectIds: [] } } }, bot.id);
+  expect(() => host.bots.proposeTopic(chat.id, { operationId: "y", workspaceId: workspace.id, topicTitle: "t", goal: "g", split: "s" })).toThrow("工作范围");
+  expect(() => host.botLeads.settleTopicProposal(bot.id, filed.proposal.id, "accept")).toThrow("工作范围");
+  host.bots.save({ changes: { preferences: { ...DEFAULT_BOT_PREFERENCES, workProjectIds: null } } }, bot.id);
   host.projects.updateWorkspace(workspace.id, { allowedBotIds: [other.id] });
   expect(() => host.botLeads.settleTopicProposal(bot.id, filed.proposal.id, "accept")).toThrow("可接卡 Bot");
   expect(host.bots.sessionTopicProposals(chat.id)[0]?.status).toBe("open");

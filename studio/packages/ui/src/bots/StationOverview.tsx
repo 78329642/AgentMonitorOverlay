@@ -5,7 +5,8 @@ import { isLongPurpose, summarizePurpose } from "./purpose.js";
 import { call } from "../host/client.js";
 import { Orbit, ArrowUpRight, Users, BookOpen, MessageSquare, CalendarClock, ListChecks, History, MessagesSquare } from "lucide-react";
 import { useDuty } from "../duty/duty.js";
-import { COLUMN_NAMES, SESSION_LOOK } from "../lib/status.js";
+import { SESSION_LOOK } from "../lib/status.js";
+import { useBotWork, workGroup, workStatus } from "./BotWork.js";
 import { scheduleText } from "../settings/DutyPage.js";
 import { BotJobSummary, usePlaneJobs } from "../teamtasks/PlaneBotJobs.js";
 import type { BotActionProps } from "./BotActions.js";
@@ -60,9 +61,9 @@ export function StationOverview(props: StationProps & { embedded: boolean; go(pa
   const [expanded, expand] = useState(false);
   const purpose = summarizePurpose(bot.purpose, bot.name);
   const pending = items?.filter(item => !botItemClosed(item.status));
-  const recent = tasks.filter(t => !t.archivedAt && !t.remote && !t.botId && !jobs.visible.some(j => j.taskId === t.id || j.rootTaskId === t.id) &&
-    (t.holderBot?.id === bot.id || t.capabilityBots?.some(b => b.id === bot.id) || t.botParticipation?.some(b => b.id === bot.id)))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const work = useBotWork(link, bot.id, context.online !== false);
+  const recent = (work.board?.cards ?? []).filter(t => !jobs.visible.some(j => j.taskId === t.taskId || j.rootTaskId === t.taskId))
+    .sort((a, b) => Number(workGroup(b) === "需要你") - Number(workGroup(a) === "需要你") || b.updatedAt.localeCompare(a.updatedAt));
   const chats = sessions.filter(s => bot.taskId && s.taskId === bot.taskId && !s.archivedAt && s.kind === "main" && !s.parentId &&
     s.id !== bot.homeSessionId && !jobs.visible.some(j => j.botSessionId === s.id)).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt));
   return <div className="station-overview">
@@ -80,8 +81,9 @@ export function StationOverview(props: StationProps & { embedded: boolean; go(pa
         <section className="station-card">
           <button className="station-link" type="button" onClick={() => go("待办与任务")}>{embedded && <ListChecks />}待办与任务 <ArrowUpRight /></button>
           {pending?.slice(0,3).map(item => <button className="station-row" key={item.id} type="button" onClick={() => go("待办与任务")}><span>{item.title}</span><small>{BOT_ITEM_STATUS_LABEL[item.status]}</small></button>)}
-          {recent.slice(0,3).map(task => <button className="station-row" key={task.id} type="button" onClick={() => onTask(task.id)}><span>{task.title}</span><small>{COLUMN_NAMES[task.column]}</small></button>)}
-          {!recent.length && !pending?.length && <p className="settings-hint">{pending ? "暂无待办或关联任务" : "正在读取待办…"}</p>}
+          {workStatus(work.board) && <p className="settings-hint">{workStatus(work.board)}</p>}
+          {recent.slice(0,3).map(task => <button className="station-row" key={task.taskId} type="button" onClick={() => onTask(task.taskId)}><span>{task.title}</span><small>{task.status}</small></button>)}
+          {!recent.length && !pending?.length && <p className="settings-hint">{work.error || (pending && work.board ? "暂无待办或关联任务" : "正在读取待办…")}</p>}
         </section>
         <section className="station-card">
           <div className="station-chat-head"><strong>{embedded && <MessagesSquare />}最近聊天</strong>

@@ -293,6 +293,7 @@ test("a Bot's home lists the cards it holds, and 换持卡人 shows each Bot's r
   await page.getByTestId("bots-nav").getByRole("button", { name: first.name, exact: true }).click();
   const home = page.getByTestId("bot-workspace");
   const section = home.locator("details").filter({ has: page.locator("summary", { hasText: "持有的卡" }) });
+  await section.locator("summary").click();
   await expect(section.locator("summary")).toContainText("1");
   const group = section.getByRole("region", { name: `持有的卡：${ws.name}` });
   await expect(group).toContainText("验收 2 · 退回 1");
@@ -304,6 +305,7 @@ test("a Bot's home lists the cards it holds, and 换持卡人 shows each Bot's r
   await expect(home.locator("summary", { hasText: "持有的卡" })).toHaveCount(0);
 
   await page.getByTestId("bots-nav").getByRole("button", { name: first.name, exact: true }).click();
+  await section.locator("summary").click();
   await group.getByTestId("bot-held-card").click();
   const tag = page.getByTestId("holder-tag");
   await expect(tag).toContainText(first.name);

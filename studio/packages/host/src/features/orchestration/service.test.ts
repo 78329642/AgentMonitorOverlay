@@ -574,7 +574,9 @@ describe("managed delivery workflow", () => {
     expect(() => service.orchestration.submit(topSession.id, "全部完成", "检查过", { acceptanceChecks: [{ criterion: "完成任务要求", status: "verified", detail: "测试验证通过" }] })).toThrow(/先验收/);
     const first = service.orchestration.submit(coinSession.id, "生成投币音效", "试听：爆音", { acceptanceChecks: [{ criterion: "完成任务要求", status: "verified", detail: "测试验证通过" }] });
     expect(store.getTask(coin.id)?.column).toBe("review");
-    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(audioSession.id, expect.stringContaining(first.id), undefined, `i-${first.id}-submit`, { purpose: "notification" }));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(audioSession.id, expect.stringContaining(first.id), undefined, `i-${first.id}-submit`, {
+      purpose: "notification", reportSources: [{ taskId: coin.id, sessionId: coinSession.id, title: coin.title }],
+    }));
     const returned = service.orchestration.review(audioSession.id, first.id, false, "去掉爆音");
     expect(returned.state).toBe("returned");
     await vi.waitFor(() => expect(send).toHaveBeenCalledWith(coinSession.id, expect.stringContaining("去掉爆音"), undefined, `i-${first.id}-return`, { purpose: "work" }));
@@ -676,7 +678,9 @@ describe("managed delivery workflow", () => {
     const st = session(top), sm = session(middle), sc = session(child);
     const question = service.collab.requestDecisionFromSession(sc.id, "需要什么音色？", ["卡通", "写实"], "参考：Audio/coin_old.wav");
     expect(question.routedToTaskId).toBe(middle.id);
-    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(sm.id, expect.stringContaining(question.id), undefined, expect.any(String), { purpose: "notification" }));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(sm.id, expect.stringContaining(question.id), undefined, expect.any(String), {
+      purpose: "notification", reportSources: [{ taskId: child.id, sessionId: sc.id, title: child.title }],
+    }));
     expect(send.mock.calls[0]?.[1]).not.toContain("Audio/coin_old.wav");
     const workflow = amoToolsFor(service, { sessionId: sm.id }).find((t) => t.name === "task_workflow")!;
     expect((await workflow.run({})).content[0]!.text).not.toContain("Audio/coin_old.wav");

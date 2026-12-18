@@ -1,5 +1,6 @@
 import type { Id, Session, Task, Timestamp } from "./entities.js";
 import type { BotLeadOperationReceipt } from "./bot-leads.js";
+import type { BotWorkRoutes } from "./bot-work.js";
 
 export interface BotInput {
   name: string;
@@ -27,6 +28,12 @@ export function acceptsBotMessages(bot?: BotInput): boolean {
 }
 
 export interface BotPreferences {
+  /** A narrower personal scope for local project lookup. Omission follows each project's eligible roster. */
+  workProjectIds?: Id[] | null;
+  /** Pause self-initiated patrols and deferred work independently of chat and external messages. */
+  autonomousWork?: boolean;
+  /** An explicit standing grant to start independent tasks in the Bot's default project from direct chat. */
+  directWork?: boolean;
   /** Incoming mentions, group messages and Bot questions. Defaults to true. */
   receiveMessages?: boolean;
   allowGroupAsk: boolean;
@@ -128,6 +135,10 @@ export interface BotSuggestionSummary {
 }
 
 export interface BotSidebarData {
+  workUpdates?: Record<Id, number>;
+  watchedTaskIds?: Id[];
+  following?: Record<Id, number>;
+  patrols?: Record<Id, Id>;
   previews: Record<Id, string>;
   workers: { botId: Id; taskId: Id }[];
   /** Recent session snippets, when a single Bot is selected. */
@@ -379,7 +390,7 @@ export interface BotTopicProposal {
   updatedAt: Timestamp;
 }
 
-export interface BotRoutes {
+export interface BotRoutes extends BotWorkRoutes {
   /** Proposals filed in one Bot chat, newest first; open ones past their time read as expired. */
   "GET /api/sessions/:id/bot-topic-proposals": { req: void; res: BotTopicProposal[] };
   /** accept builds the topic and appoints the Bot as its root lead (same proposal: the same topic); decline sets it aside. */

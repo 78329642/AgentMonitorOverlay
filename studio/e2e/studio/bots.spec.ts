@@ -120,7 +120,7 @@ test("Bot sidebar distinguishes active orders, human requests and submitted resu
   const result = await resultIn(own, reviewed.taskId, "submitted", 25_000);
   await expectStatus(turtle, "需要你");
   await expectStatus(octopus, "待验收");
-  await expectStatus(penguin, "工作中");
+  await expectStatus(penguin, "等待中");
   await expectStatus(crab, "空闲");
 
   const resize = page.getByRole("separator", { name: "调整左栏宽度" });
@@ -152,12 +152,12 @@ test("Bot sidebar distinguishes active orders, human requests and submitted resu
   const decisions = await own.api<DecisionRequest[]>("GET", "/api/decisions");
   const decision = decisions.find((item) => item.taskId === waiting.taskId)!;
   await own.api("POST", `/api/decisions/${decision.id}/answer`, { answer: "只改侧栏。" });
-  await expectStatus(turtle, "工作中");
+  await expectStatus(turtle, "等待中");
   const alsoDecision = decisions.find((item) => item.taskId === alsoWaiting.taskId)!;
   await own.api("POST", `/api/decisions/${alsoDecision.id}/answer`, { answer: "请继续。" });
   await expectStatus(octopus, "待验收");
   await own.api("POST", `/api/tasks/${reviewed.taskId}/workflow/user-review`, { resultId: result.id, accept: true, review: "四种状态均可辨认。" });
-  await expectStatus(octopus, "工作中");
+  await expectStatus(octopus, "等待中");
   await own.api("PATCH", `/api/bots/${crab.id}`, { enabled: false });
   await expectStatus(crab, "已暂停");
 });
@@ -816,7 +816,8 @@ test("the project agent sends context through MCP, receives the Bot reply and an
   await expect(page.getByTestId("msg-user").locator(".bot-mention-chip").filter({ hasText: "审核员" })).toBeVisible();
   await screenshot(app, "studio", "bot-agent-reply", page);
   await page.getByTestId("msg-user").locator(".bot-mention-chip").filter({ hasText: "审核员" }).click();
-  await expect(page.getByRole("heading", { name: "审核员", exact: true })).toBeVisible();
+  await expect(page.getByTestId("bot-action")).toContainText("审核员");
+  await expect(page.getByTestId("bot-action").getByRole("button", { name: "打开主聊天" })).toBeVisible();
 });
 
 test("two similarly named mentions share one source message and receive distinct replies", async () => {
@@ -1162,6 +1163,7 @@ test("the group and Bot context menus apply their actions in the sidebar and set
   await groupActions.getByRole("menuitem", { name: /删除群组/ }).click();
   await page.getByRole("alertdialog", { name: "删除群组" }).getByRole("button", { name: "删除" }).click();
   await expect(renamedGroup).toHaveCount(0);
+  await page.getByRole("button", { name: "返回看板", exact: true }).click();
   await expect(row(build.name)).toBeVisible();
 });
 
@@ -1270,6 +1272,8 @@ test("the sidebar creates a blank Bot and previews templates, links and imported
   await pickMockModel(blank);
   await screenshot(app, "studio", "bots-sidebar-create-blank", page);
   await blank.getByLabel("名称").press("Control+Enter");
+  await expect(page.getByTestId("team-station").getByRole("heading", { name: "文档复核", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "返回看板", exact: true }).click();
   await expect(page.getByTestId("bots-nav").getByRole("button", { name: "文档复核", exact: true })).toBeVisible();
 
   menu = await creationMenu(page);
@@ -1312,6 +1316,8 @@ test("the sidebar creates a blank Bot and previews templates, links and imported
   await blank.getByLabel("名称").fill("发布复核");
   await pickMockModel(blank);
   await blank.getByRole("button", { name: "创建", exact: true }).click();
+  await expect(page.getByTestId("team-station").getByRole("heading", { name: "发布复核", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "返回看板", exact: true }).click();
   await expect(page.getByTestId("bots-nav").getByRole("button", { name: "发布复核", exact: true })).toBeVisible();
 });
 
@@ -1527,7 +1533,7 @@ test("编辑项目 saves which Bots may hold the project's cards and drops delet
   expect(await allowed()).toBeUndefined();
 });
 
-test("a Bot's 工程笔记 are written in 角色与记忆, read in 文件, and its 待确认经验 wait on its home page", async () => {
+test("a Bot's 工程笔记 are written in 角色与记忆, read in 文件, and its 待确认经验 wait on the memory tab", async () => {
   const own = studio = await launchStudio();
   const { page, app } = own;
   const alpha = await project(own, "lesson-alpha");
@@ -1582,6 +1588,7 @@ test("a Bot's 工程笔记 are written in 角色与记忆, read in 文件, and i
   });
   await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
   const home = page.getByTestId("bot-workspace");
+  await home.getByTestId("bot-tab-memory").click();
   const section = home.locator("details").filter({ has: page.locator("summary", { hasText: "待确认经验" }) });
   await expect(section.locator("summary")).toContainText("3");
   const general = section.getByRole("article", { name: "待确认经验：通用" });
@@ -1601,6 +1608,7 @@ test("a Bot's 工程笔记 are written in 角色与记忆, read in 文件, and i
   await page.unroute(`**/api/bots/${bot.id}/lessons**`);
 
   // 文件 lists the notes under projects/, by project name, searchable by content.
+  await home.getByTestId("bot-tab-home").click();
   await home.getByRole("button", { name: "资料与记忆", exact: true }).click();
   const files = page.getByTestId("bot-action").getByRole("region", { name: "Bot 文件" });
   await files.getByRole("button", { name: "projects", exact: true }).click();

@@ -99,7 +99,7 @@ it("aggregates multiple concurrent chat and ticket states per Bot and caps ring 
   expect(new Set(capped.segments)).toEqual(new Set(["help", "review", "working", "queued"]));
 });
 
-it("marks unseen finished non-home Bot chats as review and failed ones as help", () => {
+it("distinguishes unread replies from formal reviews and failed chats", () => {
   const now = "2026-12-16T00:00:00.000Z";
   const tasks: Task[] = [
     { id: "home", title: "Bot", description: "", workspaceId: "ws", topicId: null, column: "doing", createdAt: now, updatedAt: now, archivedAt: null, botId: "b-1" },
@@ -111,13 +111,13 @@ it("marks unseen finished non-home Bot chats as review and failed ones as help",
   ];
   const leadWork = { reviews: [], unfinished: new Set<string>() };
   const reviewOnly = botNavStatusDetails(tasks, sessions, [], [], leadWork, [], new Map(), 6, new Set(["s-extra"])).get("b-1")!;
-  expect(reviewOnly.primary).toBe("review");
-  expect(reviewOnly.entries).toEqual([{ status: "review", count: 1 }]);
-  expect(reviewOnly.segments).toEqual(["review"]);
+  expect(reviewOnly.primary).toBe("unread");
+  expect(reviewOnly.entries).toEqual([{ status: "unread", count: 1 }]);
+  expect(reviewOnly.segments).toEqual(["unread"]);
 
   const mixed = botNavStatusDetails(tasks, sessions, [], [], leadWork, [], new Map(), 6, new Set(["s-extra", "s-err"])).get("b-1")!;
   expect(mixed.primary).toBe("help");
-  expect(mixed.entries).toEqual([{ status: "help", count: 1 }, { status: "review", count: 1 }]);
+  expect(mixed.entries).toEqual([{ status: "help", count: 1 }, { status: "unread", count: 1 }]);
 
   expect(botNavStatusDetails(tasks, sessions, [], [], leadWork, [], new Map(), 6, new Set()).get("b-1")).toBeUndefined();
 });

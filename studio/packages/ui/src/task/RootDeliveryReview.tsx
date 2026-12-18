@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { managementRoot, taskManagement, type Id, type SharedContextView, type Task, type TaskResult, type TaskWorkflow } from "@amo-studio/protocol";
+import { independentBotWork, managementRoot, taskManagement, type Id, type SharedContextView, type Task, type TaskResult, type TaskWorkflow } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
 import { Modal } from "../lib/Modal.js";
@@ -49,6 +49,7 @@ export interface RootDeliverySummary {
 }
 
 function deliveryRoot(task: Task, tasks: readonly Task[]) {
+  if (!task.archivedAt && independentBotWork(task)) return task;
   return managementRoot(tasks, task.id);
 }
 

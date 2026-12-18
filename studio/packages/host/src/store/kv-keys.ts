@@ -61,6 +61,7 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "settings:experimental-features", scope: "global", owner: "core/shared.ts", what: "设置 → 功能：打开的实验功能" },
   { key: "settings:team-tasks-enabled", scope: "global", owner: "core/shared.ts", what: "设置 → 功能：团队任务的本机开关，首次使用按已有连接判断" },
   { key: "settings:plane-worktree-retention-days", scope: "global", owner: "store/plane-bot.ts", what: "已接入的 猩球工单专题归档后，保留执行工作树的天数" },
+  { key: "settings:unity-frame-retention-days", scope: "global", owner: "store/plane-bot.ts", what: "Unity 工单验收画面保留天数" },
   { key: "settings:worktrees", scope: "global", owner: "features/worktrees/settings.ts", what: "工作树创建、分支命名与自动清理设置（含按项目覆盖）" },
   { key: "settings:archived-task-retention-days", scope: "global", owner: "features/datamgmt/service.ts", what: "已归档任务的自动清理期限" },
   { key: "data:pending-attachments", scope: "global", owner: "features/datamgmt/service.ts", what: "已删除归档中待核对引用的附件" },
@@ -114,6 +115,8 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "bots.lessons:", scope: "bot", owner: "features/bots/lessons.ts", what: "Bot 的待确认经验：验收通过的交付里的通用经验、没能写进工程笔记的本工程经验、建议提到通用经验的重复条目，处理过的留两周，随 Bot 删除" },
   { key: "bots.stats:", scope: "bot", owner: "features/bots/stats.ts", what: "Bot 的交付统计：它提交的交付按工程、通道、模型、派工路线、是否主控卡分行，记主控或人接受、退回的次数，随 Bot 删除" },
   { key: "bots.items:", scope: "bot", owner: "features/bots/items.ts", what: "Bot 用 bot_item_add / bot_item_set 记的事项（交付或要用户决定的事），结束的留两周，随 Bot 删除" },
+  { key: "bots.work:", scope: "bot", owner: "features/bots/work.ts", what: "按机器人记录跟进条件、通知和独立工作来源，任务进度读取原卡" },
+  { key: "bots.commission:", scope: "task", owner: "features/bots/work.ts", what: "从工作清单或主聊天独立交办，需要人工验收的任务" },
   { key: "bots.topicProposals:", scope: "bot", owner: "features/bots/proposals.ts", what: "Bot 用 bot_topic_propose 提的开专题方案：等用户同意或拒绝，处理过的留 30 天，最多留 50 条，随 Bot 删除" },
   { key: "bots.sessionPrompt:", scope: "session", owner: "features/bots/data.ts", what: "Bot 聊天启动时解析的技能引用" },
   { key: "bots.deliveredContext:", scope: "session", owner: "runtime/runtime.ts", what: "Bot 当前资料的送达指纹，供后续回合判断是否刷新" },
@@ -146,6 +149,7 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "role-stamp:", scope: "session", owner: "core/role.ts", what: "会话上次看到的角色卡" },
   { key: "message-purpose:", scope: "session", owner: "runtime/message-purpose.ts", what: "结构化消息用途、实际回合用途和 Bot 对话标记" },
   { key: "codex-lead-readonly:", scope: "session", owner: "runtime/codex/codex-runtime.ts", what: "Codex 主控只读会话的运行时标识" },
+  { key: "codex-lead-grant:", scope: "session", owner: "runtime/codex/codex-runtime.ts", what: "主控会话明确获准使用的 Codex 线程及权限" },
   { key: CODEX_PROMOTED_THREAD_PREFIX, scope: "session", owner: "runtime/codex/codex-runtime.ts", what: "Codex 原地升级的线程，重连时复验权限和工具" },
   { key: "dsh-lead-readonly:", scope: "session", owner: "runtime/dsh/dsh-runtime.ts", what: "DSH 主控只读会话的运行时标识" },
   { key: "dsh-launch-delivered:", scope: "session", owner: "runtime/dsh/dsh-runtime.ts", what: "DSH 上次随消息送出的启动说明（指纹和当时的上下文用量），没变就不再重发" },
@@ -182,6 +186,7 @@ export const MESSAGE_PURPOSE_PREFIX = "message-purpose:";
 export const TASK_PARTICIPATION_PREFIX = "task.botParticipation:";
 export const TASK_CAPABILITIES_PREFIX = "task.capabilities:";
 export const TASK_EXECUTOR_PREFIX = "bots.taskExecutor:";
+export const BOT_COMMISSION_PREFIX = "bots.commission:";
 export const TASK_COMPLETION_ARCHIVE_PREFIX = "task.completion-archive:";
 export const CONTEXT_BINDING_PREFIX = "context-binding:";
 export const CONTEXT_PREREQUISITES_PREFIX = "context-prerequisites:";

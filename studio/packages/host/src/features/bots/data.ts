@@ -4,6 +4,7 @@ import { TASK_EXECUTOR_PREFIX } from "../../store/kv-keys.js";
 import { taskExecutionPermission } from "../../store/task-execution-permission.js";
 import { HostError } from "../../core/shared.js";
 import { ANTIGRAVITY_PERMISSIONS, claudePermissions, codexPermissions, DEEPSEEK_PERMISSIONS, dispatchPermissionId, DSH_PERMISSIONS, PI_PERMISSIONS } from "../../runtime/choices.js";
+import { replaceWorktreeInstructions, sessionWorktreeInstructions, SPARSE_RULE } from "../worktrees/registry.js";
 import { projectNoteText, readBotFiles } from "./files.js";
 
 export const BOTS_ENABLED_KEY = "bots.enabled";
@@ -210,7 +211,11 @@ export function botTaskInstructions(store: Store, taskId: Id | null): string | u
 export const botSessionPromptKey = (id: Id): string => `bots.sessionPrompt:${id}`;
 
 export function botSessionPrompt(store: Store, id: Id): string | undefined {
-  return store.getKv(botSessionPromptKey(id))?.value;
+  const saved = store.getKv(botSessionPromptKey(id))?.value;
+  const session = store.getSession(id);
+  if (!session?.taskId || !session.cwd || session.runtime === "remote") return saved;
+  const current = sessionWorktreeInstructions(store, session.taskId, session.cwd);
+  return current.startsWith(SPARSE_RULE) ? replaceWorktreeInstructions(saved, current) : saved;
 }
 
 /** Prepend Bot instructions and session skill prompt for runtimes that carry Bot context in prompt text. */
