@@ -179,7 +179,11 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const [showReviewRelations, setShowReviewRelations] = useState(() => readKey("amo.canvasReviewRelations") !== "0");
   const [expandedDiscussion, setExpandedDiscussion] = useState<{ topicId: string; itemId: string } | null>(null);
   const [allLevels, setAllLevels] = useState(true);
-  const [foldedBranches, setFoldedBranches] = useState<ReadonlySet<Id>>(new Set());
+  const foldKey = `${viewKey}.foldedBranches.${topic.id}`;
+  const [foldedBranches, setFoldedBranches] = useState<ReadonlySet<Id>>(() => {
+    const saved = readStoredJson(foldKey);
+    return new Set(Array.isArray(saved) ? saved.filter((id): id is Id => typeof id === "string") : []);
+  });
   const [leadSeed, setLeadSeed] = useState<LeadSeed>();
   const [legacyIssues, setLegacyIssues] = useState(false);
   const [awaitingCard, setAwaitingCard] = useState<Id>();
@@ -656,11 +660,14 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
     locateTask(awaitingCard);
     setAwaitingCard(undefined);
   }, [doc, area.w, awaitingCard]);
-  const toggleFold = (id: Id) => setFoldedBranches((previous) => {
-    const next = new Set(previous);
+  const toggleFold = (id: Id) => {
+    const next = new Set(foldedBranches);
     if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
+    setFoldedBranches(next);
+    // 定位子任务时临时展开祖先，只有手动切换分支才保存。
+    if (next.size) writeStoredJson(foldKey, [...next]);
+    else writeStored(foldKey, null);
+  };
   const fitTree = () => {
     if (!shown || !selectedScope) return;
     const bounds = contentBounds({ ...shown, groups: [], nodes: shown.nodes.filter((node) => node.kind === "task" && selectedScope.has(node.taskId) && visibleNode(node)) }, nodeSize);
