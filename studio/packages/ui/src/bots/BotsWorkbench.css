@@ -106,7 +106,7 @@
 .bot-team-empty { display: grid; place-content: center; justify-items: center; padding: 24px 8px; gap: 14px; font-size: 13px; color: var(--text-dim); }
 .bot-team-empty > strong { font-size: 17px; color: var(--text); }
 
-.bot-team-station { background: var(--bg); }
+.bot-team-station { background: var(--bg); container: team-station / size; }
 .bot-team-station .lab-panel { --inset: clamp(18px, 3cqw, 48px); }
 .team-station-header { flex: none; gap: 16px; padding: 24px var(--inset) 14px; }
 .team-station-header > div:first-of-type { flex: 1; min-width: 0; }
@@ -174,6 +174,29 @@
   .bot-team-station .station-tabs button { padding-inline: 6px; }
   .team-station-header .btn-primary { height: auto; min-height: 36px; padding: 6px 10px; white-space: normal; }
 }
+
+@container team-station (height < 870px) {
+  .team-station-header { padding-block: 14px 6px; }
+  .bot-team-station .station-tabs button { padding-block: 11px; }
+  .bot-team-station [data-page="概览"] > .lab-content { padding-block: 16px; }
+  .bot-team-station .station-overview { gap: 16px; }
+  .bot-team-station .station-columns > div:first-child > :is(.station-jobs,.station-card) { padding-block: 14px; }
+  .bot-team-station .station-columns > div + div { gap: 12px; }
+  .bot-team-station .station-card { padding-block: 12px; }
+  .bot-team-station .station-orbit { height: clamp(90px,16cqh,140px); }
+  .bot-team-station section.station-card > .station-row { padding-block: 5px; }
+}
+@container team-station (height < 680px) and (width > 620px) {
+  .team-station-header { padding-block: 9px 3px; }
+  .bot-team-station .station-tabs button { padding-block: 9px; }
+  .bot-team-station [data-page="概览"] > .lab-content { padding-block: 10px; }
+  .bot-team-station .station-overview, .bot-team-station .station-columns > div + div { gap: 10px; }
+  .bot-team-station .station-columns > div:first-child > :is(.station-jobs,.station-card) { padding-block: 10px; }
+  .bot-team-station button.station-sky { display: grid; grid-template-columns: minmax(0,1fr) min(32%,160px); align-items: center; column-gap: 12px; }
+  .bot-team-station .station-orbit { grid-area: 1 / 2 / 3; height: 64px; margin: 0; }
+  .bot-team-station .station-sky .station-link svg:last-child { margin-left: 0; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .bot-team-member, .bot-team-profile, .bot-team-station .station-tabs button, .bot-team-station button.station-sky {
     transition: background-color .16s, border-color .16s, color .16s;

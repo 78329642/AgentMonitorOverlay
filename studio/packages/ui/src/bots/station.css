@@ -44,22 +44,24 @@
 .station-job { width: 100%; padding: 8px; background: var(--panel); border-radius: 8px; font-size: var(--fs-sm); }
 .station-job > b { max-width: 25%; font: 600 12px var(--font-code); overflow: hidden; text-overflow: ellipsis; color: var(--primary); }
 .station-job > span { flex: 1; display: grid; min-width: 0; gap: 3px; }
-.station-job > span > *, .station-row > span, .station-identity p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.station-job > span > *, .station-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .station-job small, .station-row small { color: var(--text-dim); font-size: 11.5px; }
 .station-job > small { max-width: 38%; padding: 3px 6px; background: var(--selected); color: var(--primary); text-align: center; border-radius: 6px; overflow-wrap: anywhere; }
 .station-job[data-state="archived"] > small { background: var(--chip); color: var(--text-dim); }
 .station-job[data-attention="true"] > small { color: var(--attention); background: var(--attention-bg); }
 .station-job[data-state="failed"] > small { color: var(--error-text); background: var(--error-bg); }
 .station-job > svg { color: var(--text-dim); }
-.station-overview { display: grid; gap: 16px; }
+.station-overview { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
 .station-identity { gap: 14px; }
 .station-identity .link-btn { font-size: var(--fs-cap); }
 .station-chat-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-.station-card:has(.markdown) { overflow-wrap: anywhere; overflow-x: auto; }
+.station-card > .md { overflow-wrap: anywhere; }
 .station-dialog [aria-label="筛选请求记录"] { margin-bottom: 12px; }
 .station-identity > div { flex: 1; min-width: 0; }
 .station-identity strong { font-size: 16px; overflow-wrap: anywhere; }
-.station-identity p { color: var(--text-dim); margin: 4px 0 0; }
+.station-identity p { color: var(--text-dim); margin: 4px 0 0; overflow-wrap: anywhere; }
+/* Only shorten a summary when the full text is available from the adjacent button. */
+.station-identity .link-btn + p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .station-identity > span:not(.bot-avatar) { font-size: var(--fs-cap); color: var(--text-dim); display: grid; text-align: center; gap: 3px; }
 .station-identity b { color: var(--text); font-size: 18px; }
 .station-columns { display: grid; grid-template-columns: minmax(0,1.45fr) minmax(0,1fr); align-items: start; gap: 14px; }

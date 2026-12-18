@@ -69,8 +69,11 @@ export function StationOverview(props: StationProps & { embedded: boolean; go(pa
   return <div className="station-overview">
     <div className="station-identity">
       {!embedded && <BotAvatar name={bot.name} avatar={bot.avatar} size={48} />}
-      <div><strong>{embedded ? "职责" : bot.name}</strong> <span className="ui-pill">{badge}</span><p title={purpose}>{purpose || "暂无职责说明"}</p>
-        {isLongPurpose(bot.purpose) && <button className="link-btn" type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>{expanded ? "收起职责" : "查看完整职责"}</button>}</div>
+      <div>
+        <strong>{embedded ? "职责" : bot.name}</strong> <span className="ui-pill">{badge}</span>
+        {isLongPurpose(bot.purpose) && <button className="link-btn" type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>{expanded ? "收起职责" : "查看完整职责"}</button>}
+        <p title={purpose}>{purpose || "暂无职责说明"}</p>
+      </div>
       <span><b>{stats?.accepted ?? "—"}</b>验收通过</span><span><b>{stats?.returned ?? "—"}</b>退回修改</span>
       <span><b>{bot.skills?.length ?? 0}</b>生效技能</span>
     </div>
