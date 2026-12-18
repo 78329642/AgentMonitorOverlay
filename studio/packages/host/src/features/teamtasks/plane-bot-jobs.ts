@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { DEFAULT_PLANE_BOT_CONCURRENCY, GORILLA_ITEM_ID_PATTERN, GORILLA_PROJECT_ID_PATTERN, GORILLA_SOURCE_PREFIX, gorillaBoardSource, gorillaProjectFromSource, inTurn, isCommon, planeBotTopicTaskCount, recordedFileEdits, supportsLeadRuntime, taskManagement, topicWorkspaceIds, type BotRequest, type BotLeadTopicTarget, type FileDiff, type GorillaCardIntakeCheck, type PlaneBotApproval, type PlaneBotAttention, type PlaneBotCheck, type PlaneBotDecision, type PlaneBotDelivery, type PlaneBotExecutionChoice, type PlaneBotIntake, type PlaneBotJob, type PlaneBotOriginalArchiveReason, type PlaneBotPlanChoice, type PlaneBotReplan, type PlaneBotWriteback, type PlaneWorkItemDetail, type Session, type SessionItem, type TaskResult } from "@amo-studio/protocol";
+import { DEFAULT_PLANE_BOT_CONCURRENCY, GORILLA_ITEM_ID_PATTERN, GORILLA_PROJECT_ID_PATTERN, GORILLA_SOURCE_PREFIX, gorillaBoardSource, gorillaProjectFromSource, inTurn, isCommon, planeBotTopicTaskCount, recordedFileEdits, supportsLeadRuntime, taskManagement, topicWorkspaceIds, type BotRequest, type BotLeadTopicTarget, type FileDiff, type GorillaCardIntakeCheck, type PlaneBotApproval, type PlaneBotAttention, type PlaneBotCheck, type PlaneBotDecision, type PlaneBotDelivery, type PlaneBotExecutionChoice, type PlaneBotIntake, type PlaneBotJob, type PlaneBotOriginalArchiveReason, type PlaneBotPlanChoice, type PlaneBotReplan, type PlaneBotWriteback, type PlaneWorkItemDetail, type Session, type SessionItem, type TaskResult, type TaskUnityMode } from "@amo-studio/protocol";
 import { activeManagementTerm, leadBotUnavailable } from "../../core/bot-lead-access.js";
 import type { FeatureHost } from "../../core/feature.js";
 import { HostError, textPreview } from "../../core/shared.js";
@@ -442,21 +442,27 @@ export class PlaneBotJobs {
     return process.platform === "win32" && canVerifyTaskUnity(this.store, sessionId);
   }
 
-  async verifyUnityForTask(sessionId: string, input: Extract<BotUnityVerification, { action: "status" | "log" | "start" }> & { commit?: string }) {
+  async verifyUnityForTask(sessionId: string, input: Extract<BotUnityVerification, { action: "status" | "log" | "start" }> & { commit?: string; mode?: TaskUnityMode }) {
     const { candidate, changes, mayStart } = taskUnityCandidate(this.store, sessionId);
     if (input.action === "log") return this.unityReviews.readRunLog(candidate, input);
     if (input.action === "start") {
       if (!mayStart || currentMessagePurpose(this.store, sessionId) === "inquiry") throw new HostError("read_only", "只读会话或只读询问不能启动 Unity 验收。");
       if (input.commit !== candidate.commit) throw new HostError("conflict", "候选提交与本会话的当前 Git 提交不一致。请先用 status 核对完整提交号。");
-      try {
-        if (!sequenceTestName(input.method)) throw new Error();
-      } catch {
-        throw new HostError("bad_request", "普通任务请填写 UnityTests.PlayMode.命名空间.类.方法，用真实 PlayMode 测试输出验收证据。");
+      const mode = input.mode ?? "visual";
+      if (mode === "compile") {
+        if (input.method || input.seconds) throw new HostError("bad_request", "仅编译不接受测试方法和录制时长。");
+      } else {
+        if (mode === "test" && input.seconds) throw new HostError("bad_request", "自动化测试不接受录制时长。");
+        try {
+          if (!sequenceTestName(input.method)) throw new Error();
+        } catch {
+          throw new HostError("bad_request", "测试和画面验收请填写 UnityTests.PlayMode.命名空间.类.方法。只检查编译请改用 mode=compile 并省略 method。缺少测试不影响继续开发。");
+        }
       }
       if (changes.length) throw new HostError("conflict", "任务执行目录有未提交改动，请保留现场并请用户确认候选版本。");
       const editor = this.unityReviews.botEditor(candidate);
-      const runId = this.unityReviews.enqueue(candidate, { ...candidate, editor, method: input.method, buildTarget: input.buildTarget, seconds: input.seconds }, true);
-      return { runId, resultId: candidate.resultId, commit: candidate.commit };
+      const runId = this.unityReviews.enqueue(candidate, { ...candidate, editor, method: input.method || undefined, buildTarget: input.buildTarget, seconds: input.seconds }, true, undefined, mode);
+      return { runId, mode, resultId: candidate.resultId, commit: candidate.commit };
     }
     const review = this.unityReviews.view(candidate), outcome = await this.unityReviews.botOutcome(candidate);
     let blocked: string | undefined, videoPath: string | undefined;
@@ -465,7 +471,8 @@ export class PlaneBotJobs {
     if (outcome?.video) {
       try { videoPath = this.unityReviews.media(candidate.taskId, outcome.id, "video").path; } catch { /* The run may have no saved recording to open. */ }
     }
-    return { resultId: candidate.resultId, commit: candidate.commit, outcome, videoPath, blocked, position: review?.position,
+    return { resultId: candidate.resultId, commit: candidate.commit, modes: ["compile", "test", "visual"], outcome, videoPath,
+      screenshotPaths: videoPath && outcome ? this.unityReviews.screenshots(candidate.taskId, outcome.id) : undefined, blocked, position: review?.position,
       history: review?.history.slice(0, 20), dirtyPaths: changes.slice(0, 12).map((row) => row.slice(3)),
       ...(changes.length ? { message: "任务执行目录有未提交改动，当前提交不包含这些改动。请保留现场并请用户确认候选版本。" } : {}) };
   }

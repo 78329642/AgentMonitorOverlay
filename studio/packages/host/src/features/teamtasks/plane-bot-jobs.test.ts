@@ -207,6 +207,9 @@ it.skipIf(process.platform !== "win32")("cleans only the registered shared Unity
     runDirectory = dir;
   });
   Object.assign(jobs.unityReviews, { startProcess: launched });
+  expect(await call({ action: "start", method: "UnityEditor.EditorApplication.QueuePlayerLoopUpdate", commit })).toMatchObject({ isError: true });
+  expect(await call({ action: "start", mode: "compile", method, commit })).toMatchObject({ isError: true });
+  expect(await call({ action: "start", mode: "test", commit })).toMatchObject({ isError: true });
   const started = value(await call({ action: "start", method, commit }));
   expect(started).toMatchObject({ commit, runId: expect.any(String) });
   // Preparing the checkout runs real Git commands. Avoid competing with them by querying status on every poll.
@@ -219,14 +222,30 @@ it.skipIf(process.platform !== "win32")("cleans only the registered shared Unity
   expect(value(await otherTool.run({ action: "status" }))).toMatchObject({ position: 1, outcome: { id: queued.runId, state: "queued" } });
   writeFileSync(join(repo, "Game", "Assets", "advanced.txt"), "new version");
   const advanced = commitHere(repo);
+  mkdirSync(join(runDirectory, "frames"));
+  for (const n of ["0000", "0001", "0002"]) writeFileSync(join(runDirectory, "frames", "frame-" + n + ".png"), "fixture");
   writeFileSync(join(runDirectory, "runtime.mp4"), "fixture recording bytes");
   writeFileSync(join(runDirectory, "status.json"), JSON.stringify({ state: "ready", video: true }));
-  await vi.waitFor(async () => expect(value(await call({ action: "status" }))).toMatchObject({ videoPath: join(runDirectory, "runtime.mp4"),
+  await vi.waitFor(async () => expect(value(await call({ action: "status" }))).toMatchObject({ videoPath: join(runDirectory, "runtime.mp4"), screenshotPaths: ["0000", "0001", "0002"].map((n) => join(runDirectory, "frames", "frame-" + n + ".png")),
     outcome: { id: started.runId, commit, state: "ready", complete: true, checks: [{ index: 1, passed: true, observed: "Matched fixture" }] } }), waitOptions);
   await vi.waitFor(async () => expect(value(await otherTool.run({ action: "status" }))).toMatchObject({ commit: advanced,
     history: [expect.objectContaining({ id: queued.runId, commit: base, state: "failed" })] }), waitOptions);
   expect(launched).toHaveBeenCalledTimes(1);
   expect(value(await call({ action: "log", runId: started.runId }))).toMatchObject({ commit, runId: started.runId, content: expect.stringContaining("Fixture log") });
+  for (const mode of ["compile", "test"] as const) {
+    const args = { action: "start", mode, commit, ...(mode === "test" ? { method } : {}) };
+    const check = value(await call(args));
+    expect(check).toMatchObject({ mode, commit, runId: expect.any(String) });
+    expect(check.runId).not.toBe(started.runId);
+    await vi.waitFor(() => expect(launched).toHaveBeenCalledTimes(mode === "compile" ? 2 : 3), { timeout: 25000 });
+    const launch = JSON.parse(readFileSync(join(runDirectory, "launch.json"), "utf8"));
+    expect(launch.mode).toBe(mode);
+    expect(launch.method).toBe(args.method);
+    expect(await call({ action: "start", mode: "visual", method, commit })).toMatchObject({ isError: true });
+    writeFileSync(join(runDirectory, "status.json"), JSON.stringify({ state: "ready" }));
+    await vi.waitFor(async () => expect(value(await call({ action: "status" })).outcome).toMatchObject({ mode, id: check.runId, complete: true, checks: [], state: "ready" }), waitOptions);
+    expect(value(await call(args)).runId).toBe(check.runId);
+  }
   const mismatched = session(task.id, root);
   expect(await verification(mismatched.id).run({ action: "start", method, commit })).toMatchObject({ isError: true });
   expect(boardCall).not.toHaveBeenCalled();
@@ -277,7 +296,7 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
       expect(store.findItems(session!.id, "turn")).toContainEqual(expect.objectContaining({ state: "completed" }));
       return session!;
     }, later);
-    const task = { key: "first", title: name, firstMessage: name, permission: "workspace-write" as const, execution: { kind: "worktree" as const, baseCommit: intake.baseCommit!, sparsePaths: ["JellybeanUnity/Assets"] } };
+    const task = { key: "first", title: name, firstMessage: name, permission: "workspace-write" as const, execution: { kind: "worktree" as const, baseCommit: intake.baseCommit!, sparsePaths: ["JellybeanUnity/Assets/seed.txt"] } };
     // 总主控的共享执行树 (2026-12-02): the lead reads in the job's sparse tree from approval; the first card adds its paths.
     expect(lead.cwd).toMatch(/[\\/]worktree$/);
     expect(existsSync(join(lead.cwd!, "JellybeanUnity", "Assets", "seed.txt"))).toBe(false);

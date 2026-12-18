@@ -42,7 +42,9 @@ export const PLANE_UNITY_BUILD_TARGETS = { android: "Android", ios: "iOS", win64
 export type PlaneUnityBuildTarget = keyof typeof PLANE_UNITY_BUILD_TARGETS;
 export type PlaneUnityEvidenceFile = "nunit" | "frame-index" | "observations";
 export type PlaneUnityTimings = { freezeMs?: number; queueMs?: number; checkoutMs?: number; editorMs?: number; importMs?: number; testMs?: number };
+export type TaskUnityMode = "compile" | "test" | "visual";
 export type PlaneUnityRun = {
+  mode?: TaskUnityMode;
   id: string; resultId: string; commit: string; item: string; state: "queued" | "preparing" | "opening" | "recording" | "playing" | "ready" | "failed";
   seconds: number; method?: string; editor: string; buildTarget?: PlaneUnityBuildTarget; project?: string; video?: true; awaitingRecord?: true; message?: string;
   failureStage?: "environment" | "candidate";
