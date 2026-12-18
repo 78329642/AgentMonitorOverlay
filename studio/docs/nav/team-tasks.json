@@ -66,6 +66,8 @@
       { "label": "隔离验收提交的 Bot 自测", "path": "studio/packages/host/src/features/teamtasks/plane-original-self-test.ts", "anchor": "export class PlaneOriginalSelfTest" },
       { "label": "Bot 对话中的计划、提问和验收", "path": "studio/packages/ui/src/teamtasks/PlaneBotConversation.tsx", "anchor": "export function PlaneBotConversation" },
       { "label": "机器人工位的猩球工单", "path": "studio/packages/ui/src/teamtasks/PlaneBotJobs.tsx", "anchor": "export function PlaneBotJobs" },
+      { "label": "工单详情的验收版本、实测范围与接入操作", "path": "studio/packages/ui/src/teamtasks/PlaneOriginalReview.tsx", "anchor": "export function PlaneOriginalReview" },
+      { "label": "Unity 验收录像预览、运行详情与历史记录", "path": "studio/packages/ui/src/teamtasks/PlaneUnityReview.tsx", "anchor": "export function PlaneUnityReview" },
       { "label": "Studio 团队任务入口", "path": "studio/packages/ui/src/teamtasks/StudioTeamBoard.tsx", "anchor": "export const teamBoardView" }
     ],
     "related": ["studio.tasks"],

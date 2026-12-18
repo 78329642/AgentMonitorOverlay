@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { GitBranch, GitCommitHorizontal } from "lucide-react";
 import type { PlaneBotJob, PlaneOriginalReviewAction, PlaneReviewEvidence } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { Markdown } from "../lib/markdown.js";
@@ -9,18 +10,21 @@ const fields = { environment: "验证环境", tested: "已测操作、预期和�
 const noEvidence = { environment: "", tested: "", untested: "", artifacts: "" };
 const labels = { pending: "待准备", blocked: "准备受阻", ready: "待验收", testing: "正在验证", stale: "需要复测", integrating: "接入待核对", integrated: "已接入" };
 
-function Evidence({ evidence }: { evidence: PlaneReviewEvidence }) {
+function Evidence({ evidence, separateEnvironment = false, method }: { evidence: PlaneReviewEvidence; separateEnvironment?: boolean; method?: string }) {
+  // Unity includes the fully qualified test name in its sentence. Keep the full path in 运行详情.
+  const name = method?.split(".").at(-1);
+  const tested = method && name && method.length > 40 ? evidence.tested.replace(method, () => name) : evidence.tested;
   return <dl className="plane-original-review-evidence">
-    <div><dt>验证环境</dt><dd>{evidence.environment}</dd></div>
-    <div><dt>已测</dt><dd>{evidence.tested}</dd></div>
+    {!separateEnvironment && <div><dt>验证环境</dt><dd>{evidence.environment}</dd></div>}
+    <div><dt>已测</dt><dd>{tested}</dd></div>
     <div><dt>未测</dt><dd>{evidence.untested || "无记录"}</dd></div>
     {evidence.artifacts && <div><dt>截图、视频和测试记录</dt><dd><Markdown source={evidence.artifacts} /></dd></div>}
     {evidence.commandLog && <div><dt>实测输出</dt><dd><details><summary>查看命令和退出码</summary><pre className="plane-bot-evidence">{evidence.commandLog}</pre></details></dd></div>}
   </dl>;
 }
 
-export function PlaneOriginalReview({ link, job, onJobChange, onReload, onOpen, hidePrimaryDecision = false }: {
-  link: HostLink; job: PlaneBotJob; onJobChange(job: PlaneBotJob): void; onReload?(): void; onOpen?(taskId: string, sessionId?: string): void; hidePrimaryDecision?: boolean;
+export function PlaneOriginalReview({ link, job, onJobChange, onReload, onOpen, hidePrimaryDecision = false, showReplay = false }: {
+  link: HostLink; job: PlaneBotJob; onJobChange(job: PlaneBotJob): void; onReload?(): void; onOpen?(taskId: string, sessionId?: string): void; hidePrimaryDecision?: boolean; showReplay?: boolean;
 }) {
   const review = job.originalReview;
   const [busy, setBusy] = useState(false);
@@ -35,7 +39,7 @@ export function PlaneOriginalReview({ link, job, onJobChange, onReload, onOpen, 
   const botVerifies = !!review.unity?.botVerification;
   const botPassed = !!review.unity?.botReport?.passed;
   const waitingForBot = botVerifies && !botPassed;
-  const failedUnity = job.unityFailure?.runId === review.unity?.current?.id && !!job.unityFailure;
+  const failedUnity = review.unity?.botReport?.passed === false || (job.unityFailure?.runId === review.unity?.current?.id && !!job.unityFailure);
   const submitted = job.delivery?.state === "submitted" && job.delivery.resultId === resultId;
   const canPrepare = submitted && !review.canReturn && ["pending", "blocked", "stale"].includes(review.state);
   const canTest = submitted && (review.state === "ready" || review.state === "testing") && !!commit;
@@ -62,16 +66,24 @@ export function PlaneOriginalReview({ link, job, onJobChange, onReload, onOpen, 
   };
   const reviewStatus = failedUnity ? "Unity 验收未通过" : waitingForBot && review.state === "ready" ? "机器人验收中" : labels[review.state];
   const reviewTone = failedUnity || review.state === "blocked" ? "error" : review.state === "integrated" ? "ok" : "pending";
-  return <section className="plane-original-review" aria-label="原工程验收">
+  // Only the job detail owns a preview. The review dialog already has its own player in the runtime tab.
+  const replay = showReplay && !!review.unity?.current?.video;
+  const record = review.evidence ?? selfTest?.evidence;
+  const findings = record ? <Evidence evidence={record} separateEnvironment={replay} method={replay && review.evidenceSource === "unity" ? review.unity?.current?.method : undefined} />
+    : commit && !selfTest && <p className="side-note">这版还没有实测记录。执行工作树的验证见交付记录。</p>;
+  const version = <div className="plane-original-version">
     <div className="plane-original-review-title">
       <strong>原工程验收</strong>
       <span className="plane-original-review-badge" data-tone={reviewTone}>{reviewStatus}</span>
     </div>
     {(review.branch || commit) && <div className="plane-original-review-meta">
-      {review.branch && <p className="side-note">目标开发分支 <code>{review.branch}</code>{review.target && <> · <code title={review.target}>{review.target.slice(0, 10)}</code></>}</p>}
-      {commit && <p className="side-note">验收提交 <code title={commit}>{commit.slice(0, 10)}</code></p>}
+      {review.branch && <p><GitBranch size={14} aria-hidden="true" />目标开发分支 <code>{review.branch}</code>{review.target && <code title={review.target}>{review.target.slice(0, 10)}</code>}</p>}
+      {commit && <p><GitCommitHorizontal size={14} aria-hidden="true" />验收提交 <code title={commit}>{commit.slice(0, 10)}</code></p>}
     </div>}
     {review.message && <p className="side-note">{review.message}</p>}
+  </div>;
+  return <section className="plane-original-review" aria-label="原工程验收">
+    {!replay && version}
     {review.canReturn && <p className="side-note">正在验证 {job.item.number}。退出 Unity 的运行模式并保存场景后切回开发。</p>}
     {!!review.localEdits?.length && <details><summary>原工程携带的本地改动 · {review.localEdits.length} 项</summary><ul>{review.localEdits.map((path) => <li key={path}>{path}</li>)}</ul></details>}
     {selfTest?.state === "running" && <p className="side-note" aria-live="polite">Bot 正在隔离目录验证这版提交…</p>}
@@ -80,9 +92,11 @@ export function PlaneOriginalReview({ link, job, onJobChange, onReload, onOpen, 
     {selfTest?.state === "unverified" && <strong>功能未验证</strong>}
     {selfTestBlocked && <p className="form-error">{selfTest.message}</p>}
     {review.evidenceSource === "manual" && <strong>人工实测</strong>}
-    {review.evidenceSource === "unity" && <strong>Unity 运行录像</strong>}
-    {review.unity && <PlaneUnityReview key={commit ?? resultId} link={link} review={review.unity} taskId={taskId} topicId={job.topicId} resultId={resultId} commit={commit} available={canTest} onUpdate={onJobChange} />}
-    {(review.evidence ?? selfTest?.evidence) ? <Evidence evidence={(review.evidence ?? selfTest?.evidence)!} /> : commit && !selfTest && <p className="side-note">这版还没有实测记录。执行工作树的验证见交付记录。</p>}
+    {review.evidenceSource === "unity" && !review.unity && <strong>Unity 运行录像</strong>}
+    {review.unity && <PlaneUnityReview key={commit ?? resultId} link={link} review={review.unity} taskId={taskId} topicId={job.topicId} resultId={resultId} commit={commit} available={canTest} onUpdate={onJobChange}
+      pendingDecision={submitted && job.state === "review" && review.state !== "integrated"}
+      preview={replay ? { summary: <>{findings}{version}</>, environment: record?.environment } : undefined} />}
+    {!replay && findings}
     {review.evidenceSource === "manual" && selfTest?.evidence && <details><summary>查看自动自测记录</summary><Evidence evidence={selfTest.evidence} /></details>}
     {!!review.previousSelfTests?.length && <details><summary>同版重跑前的记录 · {review.previousSelfTests.length} 项</summary>
       {review.previousSelfTests.map((run, index) => <section key={run.sessionId ?? index}>

@@ -258,7 +258,7 @@ export function PlaneBotDeliveryCard({ link, job, onJobChange, onReload, onOpen,
       {canCheck && <button className="btn-ghost small" type="button" disabled={busy} onClick={() => void start()}>{busy ? "正在发送…" : check ? "再让 Bot 检查" : "让 Bot 对照检查"}</button>}
       {check?.taskId && check.sessionId && <button className="btn-ghost small" type="button" onClick={() => onOpen(check.taskId!, check.sessionId!)}>打开 Bot 聊天</button>}
     </div>;
-  const originalReview = job.originalReview && <PlaneOriginalReview key={job.originalReview.commit ?? job.originalReview.resultId} link={link} job={job} onJobChange={onJobChange} onReload={onReload} onOpen={onOpen} hidePrimaryDecision={splitDelivery} />;
+  const originalReview = job.originalReview && <PlaneOriginalReview key={job.originalReview.commit ?? job.originalReview.resultId} link={link} job={job} onJobChange={onJobChange} onReload={onReload} onOpen={onOpen} hidePrimaryDecision={splitDelivery} showReplay={!!pageActions} />;
   const review = job.originalReview;
   const runtimeNotice = splitDelivery && review && (
     job.unityEnvironment ? { tone: "error" as const, text: job.unityEnvironment.message, action: "查看诊断与日志" }

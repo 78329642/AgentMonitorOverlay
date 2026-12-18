@@ -144,10 +144,13 @@ export function PlaneBotJobs({ link, botId, onOpen, showEmpty = false, initialJo
       </>}
     </div>
     {job && <article className="plane-bot-job-page">
-      <button type="button" className="btn-ghost small plane-bot-job-back" onClick={() => setSelected(null)}><IconChevronRight />返回工单列表</button>
       <header className="plane-bot-job-heading" data-state={job.state}>
+        <div className="plane-bot-job-trail">
+          <button type="button" className="plane-bot-job-back" onClick={() => setSelected(null)}><IconChevronRight />返回工单列表</button>
+          <span>猩球 · {job.item.number}</span>
+        </div>
         <h2 ref={detailHeading} tabIndex={-1}>{job.item.title}</h2>
-        <div><span className="plane-bot-job-status">猩球 · {job.item.number}</span><span className="plane-bot-job-status" role="status">{planeBotStatus(job)}</span></div>
+        <span className="plane-bot-job-progress" role="status">{planeBotStatus(job)}</span>
       </header>
       <div className="plane-bot-job-content">
         {error && <p className="form-error">工单更新失败。<button type="button" className="btn-ghost small" onClick={reload}>重试</button></p>}
