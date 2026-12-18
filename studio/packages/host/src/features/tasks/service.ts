@@ -2,7 +2,7 @@ import { mkdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { CanvasDoc, Id, NewSessionInput, NewTaskInput, OutsideSessionList, OutsideSessionPreview, Session, SessionOptions, Task, TaskColumn, TaskNetworkAccess, TaskResult, Workspace } from "@amo-studio/protocol";
-import { independentBotWork, inTurn, isCommon, withoutRoutingBrief, MAIN_CANVAS_ID, removeTask, splitFileRefItems, taskManagement, TASK_COLUMNS, TASK_DESCRIPTION_MAX, TASK_FIRST_MESSAGE_MAX } from "@amo-studio/protocol";
+import { independentBotWork, inTurn, isCommon, isManagedBy, withoutRoutingBrief, MAIN_CANVAS_ID, removeTask, splitFileRefItems, taskManagement, TASK_COLUMNS, TASK_DESCRIPTION_MAX, TASK_FIRST_MESSAGE_MAX } from "@amo-studio/protocol";
 import { HostError, sessionOptions, sessionMoving, LEGACY_COMMON_WORKSPACE_KEY, COMMON_NAME, SCHEDULER_TASK_KEY } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
 import { managesTask } from "../../core/role.js";
@@ -622,8 +622,26 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     return reassigning || clean.topicId !== undefined || startingTopicTask || movingProject ? this.host.transaction(update) : update();
   }
 
-  /** Archives the task with all its sessions (forks and subagents included). */
+  /** Archive live descendants before their managers. Session shutdown can yield to a transfer. */
   async archiveTask(id: Id, { preserveDelivery = false } = {}): Promise<Task> {
+    if (this.requireTask(id).lead) {
+      const children = new Map<Id, Id[]>();
+      for (const task of this.management(id).descendants) {
+        const parent = task.managerTaskId!;
+        const group = children.get(parent) ?? [];
+        group.push(task.id);
+        children.set(parent, group);
+      }
+      const order = [id];
+      for (const parent of order) order.push(...(children.get(parent) ?? []));
+      for (const child of order.reverse()) {
+        if (child !== id && isManagedBy(this.store.listTasks(), child, id)) await this.archiveSingleTask(child, false);
+      }
+    }
+    return this.archiveSingleTask(id, preserveDelivery);
+  }
+
+  private async archiveSingleTask(id: Id, preserveDelivery: boolean): Promise<Task> {
     const task = this.requireTask(id);
     const pending = this.taskArchives.get(id);
     if (pending) {
