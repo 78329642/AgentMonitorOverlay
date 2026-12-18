@@ -13,6 +13,7 @@ import { git } from "../gitreview/git.js";
 import { prepareWorktreeDirectory, refsWorktreeStorage, type RefsWorktree } from "../sessions/refs-worktree.js";
 import { finishUnityClone, tryUnityClone, unityCacheRoot, unityProjects } from "../sessions/unity-worktree.js";
 import { rememberDirectWorktree, sessionUsesWorktree } from "../worktrees/registry.js";
+import { guardSparsePaths } from "../worktrees/sparse-unity.js";
 import { setSparsePaths } from "../worktrees/sparse.js";
 
 const KEY = "taskplans.worktree:";
@@ -597,6 +598,7 @@ export class TaskPlanWorktrees {
   }
 
   checkSharedDispatch(managerId: Id, scope: PlaneManagedScope, paths: string[]): void {
+    if (usesPlaneSharedUnity(this.store, scope)) guardSparsePaths(scope.project_path, "", paths, scope.base_commit);
     if (usesPlaneLeadTree(this.store, scope)) {
       this.sparseToAdd(scope, paths);
       return;
@@ -723,6 +725,7 @@ export class TaskPlanWorktrees {
           (!sparsePaths ? !previous.sparsePaths : sparsePaths.every((path) => previous.sparsePaths?.includes(path)))) return;
       throw new HostError("conflict", "任务已有冻结的工作树基准及接入范围。");
     }
+    if (sparsePaths) guardSparsePaths(this.store.getWorkspace(task.workspaceId)!.path, "", sparsePaths, baseCommit);
     this.save(task.id, { id: newId("checkout"), workspaceId: task.workspaceId, baseCommit, ...(branch ? { branch } : {}), ...(sparsePaths ? { sparsePaths } : {}), prerequisites, receipts: [] });
   }
 
@@ -802,7 +805,7 @@ export class TaskPlanWorktrees {
     if (this.owner(taskId) !== key || !fresh || fresh.id !== spec.id || !this.sameTaskScope(task, current)) throw new HostError("conflict", "分配工作树期间任务归属已变化。");
     this.assertCheckout(current, fresh);
     this.save(key, { ...fresh, ready: true, manualRemovalHead: undefined });
-    rememberDirectWorktree(this.store, { cwd: target.cwd, checkout, directory: dir, storage }, workspace,
+    rememberDirectWorktree(this.store, { cwd: target.cwd, checkout, directory: dir, storage, sparse: !!spec.sparsePaths }, workspace,
       key.replace(/^lead:/, "").split(":")[0]!, plane ? "plane" : key.startsWith("lead:") ? "lead" : "task");
     this.changed(taskId);
     return target;
@@ -831,6 +834,7 @@ export class TaskPlanWorktrees {
       if (this.owner(taskId) !== key || !spec?.ready || !spec.sparsePaths) throw new HostError("conflict", "这张执行卡没有可追加路径的稀疏工作树。");
       const target = this.assertCheckout(task, spec);
       const root = localGit(target.cwd, "rev-parse", "--show-toplevel")!;
+      guardSparsePaths(root, relative(root, target.cwd), added);
       const sparsePaths = normalizeSparsePaths([...new Set([...spec.sparsePaths, ...added])]);
       // Wanted before git runs (2026-12-02): a dispatch meanwhile checks the 100-path limit against these paths too, and if
       // git fails the next start applies them.

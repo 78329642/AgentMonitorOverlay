@@ -36,6 +36,7 @@ import { readChatSettings } from "../chat-settings.js";
 import { cleanPromptSuggestion, CODEX_PROMPT_SUGGESTION_PROMPT, shouldSuggestForSession } from "../prompt-suggestion.js";
 import { CodexTurnCharges } from "./turn-charges.js";
 import { assertDeliveryTools, confirmsDeliverySession, DeliveryToolsError, requiredDeliveryTools } from "../delivery-tools.js";
+import { codexSparseShell } from "../../features/worktrees/sparse-shell.js";
 import { replaceWorktreeInstructions, sessionWorktreeInstructions } from "../../features/worktrees/registry.js";
 
 export { codexRetry, codexUsage, fastTier, reviewTarget } from "./account.js";
@@ -235,8 +236,8 @@ export class CodexRuntime extends RuntimeBase {
     const unityWorker = planeSharedUnityWorker(this.store, input.taskId);
     const unityInstructions = unityWorker && !persona?.includes(SHARED_UNITY_WORKER_INSTRUCTION) ? SHARED_UNITY_WORKER_INSTRUCTION : "";
     const developerInstructions = [persona, input.supplementalInstructions, unityInstructions].filter(Boolean).join("\n\n");
-    const params = this.threadParams(profile, token);
     const cwd = input.cwd ?? input.workspace.path;
+    const params = this.threadParams(profile, token, cwd);
     const lead = await this.leadConfig(handle, input.taskId, cwd, input.workspace.id);
     const permissions = this.permissions(options, input.taskId);
     input.beforeStart?.();
@@ -478,8 +479,8 @@ export class CodexRuntime extends RuntimeBase {
       const bot = isBotTask(this.store, session.taskId);
       const token = planeSelfTestOwner(this.store, session.taskId) ? undefined : this.options.identities?.issue(bot);
       const role = token && !bot ? this.options.roleInstructions?.({ taskId: session.taskId, topicId: session.topicId, workspaceId: workspace.id }) : undefined;
-      const params = this.threadParams(profile, token);
       const cwd = session.cwd ?? workspace.path;
+      const params = this.threadParams(profile, token, cwd);
       const lead = await this.leadConfig(handle, session.taskId, cwd, session.workspaceId);
       const permissions = this.permissions(session.options, session.taskId);
       options.beforeDispatch?.();
@@ -490,7 +491,7 @@ export class CodexRuntime extends RuntimeBase {
         ...params,
         ...(lead.config ? { config: { ...params.config, ...lead.config } } : {}),
         ...(session.options.model ? { model: session.options.model } : {}),
-        ...(role ? { developerInstructions: role } : {}),
+        ...(role ? { developerInstructions: replaceWorktreeInstructions(role, sessionWorktreeInstructions(this.store, session.taskId, cwd)) } : {}),
       });
       if (lead.config && permissions.sandbox === "read-only" && permissions.approvalPolicy === "never") {
         if (!isDeepStrictEqual(started.sandbox, { type: "readOnly", networkAccess: false }) || started.approvalPolicy !== "never") {
@@ -733,7 +734,7 @@ export class CodexRuntime extends RuntimeBase {
     const lead = await this.leadConfig(handle, source.taskId, cwd, source.workspaceId);
     const permissions = this.permissions(options, source.taskId);
     const token = planeSelfTestOwner(this.store, source.taskId) ? undefined : this.options.identities?.tokenFor(source.id);
-    const params = this.threadParams(target, token);
+    const params = this.threadParams(target, token, cwd);
     const developerInstructions = botSessionPrompt(this.store, source.id) ?? this.startInstructions(source);
     check();
     const started = await handle.client.request("thread/start", {
@@ -1363,10 +1364,12 @@ export class CodexRuntime extends RuntimeBase {
     const lead = await this.leadConfig(handle, parent.taskId, cwd ?? this.store.getWorkspace(parent.workspaceId)?.path, parent.workspaceId);
     const options = target ? updatedChatOptions(this.store, parent, target.options ?? parent.options) : parent.options;
     const permissions = this.permissions(options, parent.taskId);
-    const params = this.threadParams(profile, token);
+    const params = this.threadParams(profile, token, cwd);
     const forkConfig = target && options.effort ? { model_reasoning_effort: options.effort } : undefined;
     const storedPrompt = botSessionPrompt(this.store, parent.id);
-    const forkPrompt = storedPrompt && (profile.id !== parent.profileId || cwd !== parent.cwd) ? botTaskInstructions(this.store, parent.taskId) : storedPrompt;
+    const forkBase = storedPrompt && profile.id !== parent.profileId ? botTaskInstructions(this.store, parent.taskId) : storedPrompt;
+    const forkPrompt = cwd !== parent.cwd || profile.id !== parent.profileId && storedPrompt && cwd
+      ? replaceWorktreeInstructions(forkBase ?? this.startInstructions(parent), sessionWorktreeInstructions(this.store, parent.taskId, cwd)) : forkBase;
     const release = this.events.holdForks(parent.runtimeRef);
     let created: string | undefined;
     try {
@@ -1912,9 +1915,9 @@ export class CodexRuntime extends RuntimeBase {
    * thread/start and thread/fork parameters: explicit provider and model, the AMO MCP identity header, and the
    * 自动压缩点 (设置 → 模型).
    */
-  private threadParams(profile: ModelProfile, token: string | undefined) {
+  private threadParams(profile: ModelProfile, token: string | undefined, cwd?: string) {
     const base = codexThreadParams(profile);
-    return { ...base, config: { ...(base.config ?? {}), ...codexAutoCompactConfig(this.store, profile.id), ...(token ? McpIdentities.threadConfig(token) : {}) } };
+    return { ...base, config: { ...(base.config ?? {}), ...codexSparseShell(this.store, cwd), ...codexAutoCompactConfig(this.store, profile.id), ...(token ? McpIdentities.threadConfig(token) : {}) } };
   }
 
   private leadTask(taskId: Id | null): boolean {
@@ -2021,7 +2024,7 @@ export class CodexRuntime extends RuntimeBase {
     const savedPrompt = botSessionPrompt(this.store, session.id);
     const hasBot = session.botLeadTerm || isBotTask(this.store, session.taskId) || (!!taskExecutor(this.store, session.taskId) && !this.leadTask(session.taskId));
     const prompt = hasBot ? withBotContextGuidance(savedPrompt ?? this.startInstructions(session)) : savedPrompt;
-    return { config: { ...this.identityConfig(session.id).config, ...lead.config }, policyKey: lead.policyKey, ...(cwd ? { cwd } : {}), ...(prompt ? { developerInstructions: prompt } : {}) };
+    return { config: { ...this.identityConfig(session.id).config, ...codexSparseShell(this.store, cwd), ...lead.config }, policyKey: lead.policyKey, ...(cwd ? { cwd } : {}), ...(prompt ? { developerInstructions: prompt } : {}) };
   }
 
   /** For thread/resume: the session's identity header (takes effect when the server loads the thread again). */

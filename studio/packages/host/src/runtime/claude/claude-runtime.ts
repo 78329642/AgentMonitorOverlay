@@ -16,6 +16,8 @@ import { claudeAutoCompactEnv } from "../compact.js";
 import { spawnClaudeProcess } from "../priority.js";
 import { localClaudeHome, readClaudeLogin, rememberSessionLogin, sessionClaudeLogin } from "./claude-login.js";
 import { keepsProcess } from "./wake.js";
+import { sparseCommandProblem } from "../../features/worktrees/sparse-unity.js";
+import { guardShellEnv } from "../../features/worktrees/sparse-shell.js";
 import { shellHelpEnv } from "../agent-env.js";
 import { agentNetworkEnv } from "../network.js";
 import { agentsMdInstructions, botProjectInstructions } from "./project-instructions.js";
@@ -1009,6 +1011,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
 
     const plan = this.mcpPlan(session.id, home);
     const env = agentNetworkEnv(this.store, { ...shellHelpEnv(this.store), ...claudeEnv(profile, this.options.providers, this.options.credentials, home, this.options.baseEnv), ...(isolated && home.login === "local" && this.isSubscription(profile) ? claudeSettingsEnv(home.dir) : {}), ...claudeAutoCompactEnv(this.store, profile.id) });
+    guardShellEnv(this.store, cwd, env);
     const settingsEnv = !isolated && home.login === "local" ? claudeSettingsEnv(home.dir) : {};
     const secrets = [env, settingsEnv].flatMap((source) => [source.ANTHROPIC_API_KEY, source.ANTHROPIC_AUTH_TOKEN, source.CLAUDE_CODE_OAUTH_TOKEN]).filter((key): key is string => !!key);
     const live = newLive(
@@ -1064,7 +1067,13 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
             ? Promise.resolve({ behavior: "deny" as const, message: LEAD_READ_ONLY_REASON })
             : this.asks.askPerson(session.id, live, toolName, toolInput, ctx);
         },
-        hooks: { PreToolUse: [...(leadReadOnlyHooks(() => this.readOnlyTask(session.id) || currentMessagePurpose(this.store, session.id) === "inquiry").PreToolUse ?? []), ...(STRIP_SUBAGENT_MODE.PreToolUse ?? [])] },
+        hooks: { PreToolUse: [...(leadReadOnlyHooks(() => this.readOnlyTask(session.id) || currentMessagePurpose(this.store, session.id) === "inquiry").PreToolUse ?? []), ...(STRIP_SUBAGENT_MODE.PreToolUse ?? []),
+          { matcher: "^(Bash|PowerShell)$", hooks: [async (input) => {
+            if (input.hook_event_name !== "PreToolUse") return {};
+            const command = (input.tool_input as { command?: unknown } | null)?.command;
+            const reason = typeof command === "string" && sparseCommandProblem(this.store, cwd, command);
+            return reason ? { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } } : {};
+          }] }] },
         ...this.mcpOptions(session.id, plan, live),
         ...(isolated ? { ...(this.readOnlyTask(session.id) ? { tools: ["Read", "Glob", "Grep"] } : {}), plugins: [] } : {}),
         // MCP 设置 (2026-11-04): in the person's own config dir the CLI loads their servers itself (OAuth, plugins and

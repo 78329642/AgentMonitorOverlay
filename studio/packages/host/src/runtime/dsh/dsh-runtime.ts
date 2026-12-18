@@ -45,6 +45,8 @@ const NO_KEY = "还没有 DeepSeek 的 API Key：在 设置 → 模型 → DeepS
 import { blockText, DshTranscript, toolOutput, type AcpUpdate } from "./transcript.js";
 import { DshSubagents } from "./subagents.js";
 import { grantFailurePath, windowsFolderAccess, type FolderAccess, type FolderAccessState } from "./folder-access.js";
+import { sparseCommandProblem } from "../../features/worktrees/sparse-unity.js";
+import { guardShellEnv } from "../../features/worktrees/sparse-shell.js";
 import { shellHelpEnv, withoutHostEnv } from "../agent-env.js";
 import { agentNetworkEnv } from "../network.js";
 import { acpServer, type McpLaunch, type McpSource } from "../mcp-launch.js";
@@ -879,6 +881,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       args = [...launch.args, ...DSH_ACP_ARGS];
       Object.assign(env, launch.env);
     }
+    guardShellEnv(this.store, cwd, env);
     const goalBridge = new DshGoalBridge(this.options.dir, patch);
     env[DSH_GOAL_BRIDGE_ENV] = goalBridge.environment();
     if (!this.options.agent) args.push("--patch", goalBridge.patch);
@@ -1541,6 +1544,11 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       return { outcome: reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" } };
     }
     const shown = live.transcript.approvalText(p.toolCall?.toolCallId, p.toolCall);
+    const problem = shown.kind === "command" && sparseCommandProblem(this.store, session.cwd, shown.summary);
+    if (problem) {
+      this.appendItem(sessionId, { type: "notice", level: "warning", message: problem }, { method });
+      return { outcome: { outcome: "cancelled" } };
+    }
     const approvalId = newId("ap");
     // Switched to 完全访问 while this process still runs under its old sandbox: what it asks is granted at once.
     const allow = (p.options ?? []).find((o) => o.kind === DSH_ALLOW);

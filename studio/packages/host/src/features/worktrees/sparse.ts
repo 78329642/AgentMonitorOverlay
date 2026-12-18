@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
+import { guardSparsePaths } from "./sparse-unity.js";
 import { sep } from "node:path";
 import { HostError } from "../../core/shared.js";
 
 export async function setSparsePaths(checkout: string, within: string, paths: string[], includeGitmodules = false): Promise<void> {
+  guardSparsePaths(checkout, within, paths);
   const prefix = within.split(sep).filter(Boolean);
   const patterns = new Set<string>();
   if (includeGitmodules) patterns.add(".gitmodules");
