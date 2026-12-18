@@ -593,7 +593,8 @@ const FRAME_SCRIPT = `<script>(${frameMain.toString()})(${passageKit.toString()}
 export function frameDoc(source: string, base: string | null = null): string {
   const html = lineTags(source);
   const first = (base ? `<base href="${base.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}">` : "") + FRAME_SCRIPT;
-  const head = /<head[^>]*>/i.exec(html);
+  // Only lineTags-marked heads count. A script may contain a literal <head> or <header> template.
+  const head = /<head data-amo-line="\d+"[^>]*>/i.exec(html);
   if (head) return html.slice(0, head.index + head[0].length) + first + html.slice(head.index + head[0].length);
   const top = /^\s*(<!doctype[^>]*>)?\s*(<html[^>]*>)?/i.exec(html)!;
   return html.slice(0, top[0].length) + first + html.slice(top[0].length);

@@ -57,6 +57,13 @@ describe("passages of a rendered file", () => {
     expect(frameDoc("<p>bare</p>")).toMatch(/^<script>[\s\S]*<\/script><p data-amo-line="1">bare<\/p>$/);
   });
 
+  it("keeps the viewer script out of header templates when head is omitted", () => {
+    const script = "const template = '<header>我的团队</header><head></head>'";
+    const page = frameDoc(`<html><script>${script}</script></html>`);
+    expect(page.startsWith('<html data-amo-line="1"><script>(')).toBe(true);
+    expect(page).toContain(script);
+  });
+
   it("marks each start tag with its source line, leaving comments, scripts and attribute values alone", () => {
     const src = [
       "<!doctype html>",
