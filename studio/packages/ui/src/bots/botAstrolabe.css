@@ -252,21 +252,17 @@
     0 0 42px color-mix(in srgb, var(--primary) 32%, transparent);
   pointer-events: none;
 }
-.astro-core::before {
-  content: "";
-  position: absolute;
-  inset: -13px;
-  border-radius: 999px;
-  border: 1px dashed color-mix(in srgb, var(--primary) 32%, transparent);
-}
+/* 星核外圈虚线环画在 canvas 上（随墙钟时间旋转），这里不再用 ::before。 */
 .astro-core-active { font: 700 10.5px/1 var(--font-code); color: var(--primary); margin-top: 2px; font-variant-numeric: tabular-nums; }
 .astro-core-dormant { font: 600 9.5px/1 var(--font-code); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 
-/* Star Nodes */
-.astro-star-layer { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
+/* Star Nodes — pure GPU transform positioning (0 layout/paint per frame) */
+.astro-star-layer { position: absolute; inset: 0; z-index: 10; pointer-events: none; contain: layout style; }
 .astro-star {
   position: absolute;
-  transform: translate(-50%, -50%);
+  left: 0;
+  top: 0;
+  will-change: transform;
   pointer-events: auto;
   display: flex;
   flex-direction: column;
@@ -386,9 +382,8 @@
   padding: 2.5px 9px;
   border-radius: 999px;
   background: var(--astro-glass-strong);
-  backdrop-filter: blur(10px);
   border: 1px solid var(--astro-line-strong);
-  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 var(--astro-specular);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28), inset 0 1px 0 var(--astro-specular);
   max-width: 148px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -424,8 +419,7 @@
   gap: 10px;
   padding: 5px 12px;
   border-radius: 999px;
-  background: var(--astro-glass);
-  backdrop-filter: blur(12px);
+  background: var(--astro-glass-strong);
   border: 1px solid var(--astro-line);
   font-size: 11px;
   color: var(--text-dim);
@@ -459,7 +453,7 @@
 }
 .astro-sky.drop-ready .astro-drop-callout { opacity: 1; }
 
-/* Bottom Floating Inspector */
+/* Bottom Floating Inspector — avoid backdrop-filter over live 60fps canvas to keep frame times < 2ms */
 .astro-inspector {
   position: absolute;
   left: 14px;
@@ -473,9 +467,8 @@
   padding: 10px 14px;
   border-radius: 13px;
   background: var(--astro-glass-strong);
-  backdrop-filter: blur(16px);
   border: 1px solid var(--astro-line-strong);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.30), inset 0 1px 0 var(--astro-specular);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.30), inset 0 1px 0 var(--astro-specular);
 }
 .astro-insp-left { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1; }
 .astro-insp-gem {

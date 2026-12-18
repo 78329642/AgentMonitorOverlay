@@ -117,87 +117,149 @@ function SourceGlyph({ source }: { source: BotSkillRef["source"] }) {
   );
 }
 
-function AstroRingsSvg({ edition }: { edition: SkinBotAstrolabeStyle }) {
-  const ticks = useMemo(() => {
-    const count = edition === "prism" ? 72 : 60;
-    const majorEvery = edition === "prism" ? 6 : 5;
-    const r1 = edition === "prism" ? 240 : 250;
-    const r2 = edition === "prism" ? 248 : 260;
-    return Array.from({ length: count }, (_, i) => {
-      const a = (i / count) * Math.PI * 2;
-      const major = i % majorEvery === 0;
-      const len = major ? r2 : r1 + (r2 - r1) * 0.48;
-      return {
-        x1: +(300 + Math.cos(a) * r1).toFixed(1),
-        y1: +(300 + Math.sin(a) * r1).toFixed(1),
-        x2: +(300 + Math.cos(a) * len).toFixed(1),
-        y2: +(300 + Math.sin(a) * len).toFixed(1),
-        major,
-      };
-    });
-  }, [edition]);
-
+function AstroLabelsSvg({ edition }: { edition: SkinBotAstrolabeStyle }) {
   if (edition === "constellation") {
     return (
       <svg className="astro-svg" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-        <circle cx="145" cy="190" r="96" fill="none" stroke="var(--astro-gold)" strokeWidth="0.6" strokeDasharray="2 8" opacity="0.22" />
-        <circle cx="455" cy="190" r="96" fill="none" stroke="var(--astro-purple)" strokeWidth="0.6" strokeDasharray="2 8" opacity="0.22" />
-        <circle cx="300" cy="450" r="102" fill="none" stroke="var(--astro-cyan)" strokeWidth="0.6" strokeDasharray="2 8" opacity="0.22" />
         <text x="145" y="76" textAnchor="middle" fill="var(--astro-gold)" fontSize="10.5" letterSpacing="2" opacity="0.78">✦ 项目星群</text>
         <text x="455" y="76" textAnchor="middle" fill="var(--astro-purple)" fontSize="10.5" letterSpacing="2" opacity="0.78">✦ 插件星群</text>
         <text x="300" y="566" textAnchor="middle" fill="var(--astro-cyan)" fontSize="10.5" letterSpacing="2" opacity="0.78">✦ 全局星群</text>
       </svg>
     );
   }
-  if (edition === "prism") {
+  if (edition === "eclipse") {
     return (
       <svg className="astro-svg" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-        <defs>
-          <linearGradient id="amoPrismRing" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.46" />
-            <stop offset="50%" stopColor="var(--astro-line-strong)" stopOpacity="0.2" />
-            <stop offset="100%" stopColor="var(--astro-purple)" stopOpacity="0.4" />
-          </linearGradient>
-        </defs>
-        <g>
-          <circle cx="300" cy="300" r="158" fill="none" stroke="url(#amoPrismRing)" strokeWidth="1.15" />
-          <circle cx="300" cy="300" r="152" fill="none" stroke="var(--astro-line)" strokeWidth="0.55" opacity="0.7" />
-        </g>
-        <g>
-          <circle cx="300" cy="300" r="228" fill="none" stroke="var(--astro-line)" strokeWidth="0.9" strokeDasharray="2 10" />
-          {ticks.map((t, i) => (
-            <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="var(--astro-line-strong)" strokeWidth={t.major ? 1.05 : 0.6} opacity={t.major ? 0.52 : 0.25} />
-          ))}
-        </g>
+        <text x="300" y="468" textAnchor="middle" fill="var(--primary)" fontSize="10" letterSpacing="1.5" opacity="0.72">内环 · 生效阳轨</text>
+        <text x="300" y="576" textAnchor="middle" fill="var(--text-dim)" fontSize="10" letterSpacing="1.5" opacity="0.62">外环 · 休眠暗轨</text>
       </svg>
     );
   }
-  return (
-    <svg className="astro-svg" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-      <defs>
-        <linearGradient id="amoSunRing" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="var(--astro-gold)" stopOpacity="0.58" />
-          <stop offset="50%" stopColor="var(--primary)" stopOpacity="0.34" />
-          <stop offset="100%" stopColor="var(--astro-cyan)" stopOpacity="0.52" />
-        </linearGradient>
-      </defs>
-      <g>
-        <circle cx="300" cy="300" r="144" fill="none" stroke="url(#amoSunRing)" strokeWidth="1.25" />
-        <circle cx="300" cy="300" r="136" fill="none" stroke="var(--astro-line)" strokeWidth="0.6" strokeDasharray="3 7" />
-        <polygon points="300,149 303.5,157 296.5,157" fill="var(--astro-gold)" opacity="0.82" />
-        <polygon points="300,451 303.5,443 296.5,443" fill="var(--astro-cyan)" opacity="0.72" />
-      </g>
-      <g>
-        <circle cx="300" cy="300" r="228" fill="none" stroke="var(--astro-line-strong)" strokeWidth="1" strokeDasharray="3 8" />
-        <circle cx="300" cy="300" r="250" fill="none" stroke="var(--astro-line)" strokeWidth="0.7" />
-        {ticks.map((t, i) => (
-          <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="var(--astro-line-strong)" strokeWidth={t.major ? 1.05 : 0.6} opacity={t.major ? 0.52 : 0.25} />
-        ))}
-      </g>
-      <text x="300" y="468" textAnchor="middle" fill="var(--primary)" fontSize="10" letterSpacing="1.5" opacity="0.72">内环 · 生效阳轨</text>
-      <text x="300" y="576" textAnchor="middle" fill="var(--text-dim)" fontSize="10" letterSpacing="1.5" opacity="0.62">外环 · 休眠暗轨</text>
-    </svg>
-  );
+  return null;
+}
+
+/** Pre-render the fine inner & outer astrolabe dials onto offscreen canvases so each frame only does 2 fast GPU drawImage calls. */
+function buildDialCaches(size: number, dpr: number, edition: SkinBotAstrolabeStyle, light: boolean) {
+  const px = Math.max(2, Math.round(size * dpr));
+  const half = size / 2;
+  const scale = size / 600;
+
+  const make = () => {
+    const c = document.createElement("canvas");
+    c.width = px;
+    c.height = px;
+    const g = c.getContext("2d")!;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.translate(half, half);
+    return { c, g };
+  };
+
+  const inner = make();
+  const outer = make();
+
+  const lineSoft = light ? "rgba(42, 62, 120, 0.14)" : "rgba(164, 188, 255, 0.15)";
+  const lineStrong = light ? "rgba(42, 62, 120, 0.28)" : "rgba(164, 188, 255, 0.30)";
+  const primary = light ? "#3b5bdb" : "#82a4ff";
+  const gold = light ? "#c67a0c" : "#f6c76e";
+  const cyan = light ? "#0d9488" : "#67f0dc";
+  const purple = light ? "#7c3aed" : "#c59bff";
+
+  if (edition === "eclipse") {
+    // Inner sun ring + directional markers
+    const g1 = inner.g;
+    const grad = g1.createLinearGradient(-150 * scale, -150 * scale, 150 * scale, 150 * scale);
+    grad.addColorStop(0, gold);
+    grad.addColorStop(0.5, primary);
+    grad.addColorStop(1, cyan);
+    g1.strokeStyle = grad;
+    g1.globalAlpha = 0.56;
+    g1.lineWidth = 1.3;
+    g1.beginPath(); g1.arc(0, 0, 144 * scale, 0, Math.PI * 2); g1.stroke();
+
+    g1.strokeStyle = lineSoft;
+    g1.globalAlpha = 0.85;
+    g1.lineWidth = 0.7;
+    g1.setLineDash([3 * scale, 7 * scale]);
+    g1.beginPath(); g1.arc(0, 0, 136 * scale, 0, Math.PI * 2); g1.stroke();
+    g1.setLineDash([]);
+
+    // Top gold & bottom cyan pointer triangles
+    g1.fillStyle = gold; g1.globalAlpha = 0.85;
+    g1.beginPath();
+    g1.moveTo(0, -151 * scale); g1.lineTo(3.6 * scale, -143 * scale); g1.lineTo(-3.6 * scale, -143 * scale);
+    g1.closePath(); g1.fill();
+    g1.fillStyle = cyan; g1.globalAlpha = 0.75;
+    g1.beginPath();
+    g1.moveTo(0, 151 * scale); g1.lineTo(3.6 * scale, 143 * scale); g1.lineTo(-3.6 * scale, 143 * scale);
+    g1.closePath(); g1.fill();
+
+    // Outer moon eclipse ring + 60 fine ticks
+    const g2 = outer.g;
+    g2.strokeStyle = lineStrong;
+    g2.globalAlpha = 0.7;
+    g2.lineWidth = 1;
+    g2.setLineDash([3 * scale, 8 * scale]);
+    g2.beginPath(); g2.arc(0, 0, 228 * scale, 0, Math.PI * 2); g2.stroke();
+    g2.setLineDash([]);
+
+    g2.strokeStyle = lineSoft;
+    g2.globalAlpha = 0.9;
+    g2.lineWidth = 0.75;
+    g2.beginPath(); g2.arc(0, 0, 250 * scale, 0, Math.PI * 2); g2.stroke();
+
+    for (let i = 0; i < 60; i++) {
+      const a = (i / 60) * Math.PI * 2;
+      const maj = i % 5 === 0;
+      const r1 = 250 * scale;
+      const r2 = (maj ? 260 : 255) * scale;
+      g2.strokeStyle = lineStrong;
+      g2.globalAlpha = maj ? 0.56 : 0.28;
+      g2.lineWidth = maj ? 1.1 : 0.65;
+      g2.beginPath();
+      g2.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      g2.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
+      g2.stroke();
+    }
+  } else if (edition === "prism") {
+    const g1 = inner.g;
+    const grad = g1.createLinearGradient(-160 * scale, -160 * scale, 160 * scale, 160 * scale);
+    grad.addColorStop(0, primary);
+    grad.addColorStop(0.5, lineStrong);
+    grad.addColorStop(1, purple);
+    g1.strokeStyle = grad;
+    g1.globalAlpha = 0.55;
+    g1.lineWidth = 1.2;
+    g1.beginPath(); g1.arc(0, 0, 158 * scale, 0, Math.PI * 2); g1.stroke();
+
+    g1.strokeStyle = lineSoft;
+    g1.globalAlpha = 0.8;
+    g1.lineWidth = 0.65;
+    g1.beginPath(); g1.arc(0, 0, 151 * scale, 0, Math.PI * 2); g1.stroke();
+
+    const g2 = outer.g;
+    g2.strokeStyle = lineSoft;
+    g2.globalAlpha = 0.9;
+    g2.lineWidth = 0.95;
+    g2.setLineDash([2 * scale, 10 * scale]);
+    g2.beginPath(); g2.arc(0, 0, 228 * scale, 0, Math.PI * 2); g2.stroke();
+    g2.setLineDash([]);
+
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * Math.PI * 2;
+      const maj = i % 6 === 0;
+      const r1 = 240 * scale;
+      const r2 = (maj ? 249 : 244.5) * scale;
+      g2.strokeStyle = lineStrong;
+      g2.globalAlpha = maj ? 0.55 : 0.26;
+      g2.lineWidth = maj ? 1.1 : 0.6;
+      g2.beginPath();
+      g2.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      g2.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
+      g2.stroke();
+    }
+  }
+
+  return { inner: inner.c, outer: outer.c, size };
 }
 
 const DUST_TINTS = ["#dbeafe", "#fef3c7", "#e9d5ff", "#ccfbf1", "#ffffff"];
@@ -472,53 +534,137 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
     persistActiveSkills([], "已全部休眠");
   }, [activeSkills, dormantSkills, persistActiveSkills]);
 
-  // ==================== CANVAS ANIMATION LOOP ====================
-  const stateRef = useRef({ mountedStars, edition, selectedId });
-  stateRef.current = { mountedStars, edition, selectedId };
+  // ==================== HIGH-FPS CONTINUOUS CANVAS ENGINE ====================
+  // 2026-12-18 用户定：星盘刻度环和星核虚线环按原型速度（110s / 160s / 48s）持续转，角度取墙钟时间，刷新不从 0° 开始；
+  // 挂载的技能星核保持不动（0e92a8fe），方便点名称看 SKILL.md、点星核休眠和拖回星库。
+  const stateRef = useRef({ mountedStars, edition, selectedId, dragging: drag !== null });
+  const redrawRef = useRef<(() => void) | null>(null);
+  stateRef.current = { mountedStars, edition, selectedId, dragging: drag !== null };
 
+  // Mount-once animation loop: never restarts on skill updates or edition switches; uses wall-clock phase so refresh never resets to 0°.
   useEffect(() => {
     const sky = skyRef.current;
     const canvas = canvasRef.current;
     if (!sky || !canvas) return;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: true });
     if (!ctx) return;
 
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    const dust = Array.from({ length: 105 }, (_, i) => ({
-      x: Math.random(),
-      y: Math.random(),
-      r: i < 14 ? 1.45 + Math.random() * 0.85 : 0.45 + Math.random() * 0.95,
-      sparkle: i < 8,
-      tint: DUST_TINTS[i % DUST_TINTS.length]!,
-      a: 0.14 + Math.random() * 0.60,
-      sp: 0.003 + Math.random() * 0.01,
-      ph: Math.random() * Math.PI * 2,
-    }));
+    // Deterministic seeded starfield so even across reloads stars stay serene and consistent
+    const dust = Array.from({ length: 92 }, (_, i) => {
+      const h1 = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+      const h2 = Math.sin(i * 269.5 + 183.3) * 43758.5453;
+      const h3 = Math.sin(i * 419.2 + 74.7) * 43758.5453;
+      return {
+        x: h1 - Math.floor(h1),
+        y: h2 - Math.floor(h2),
+        r: i < 12 ? 1.45 + (h3 - Math.floor(h3)) * 0.75 : 0.5 + (h3 - Math.floor(h3)) * 0.9,
+        sparkle: i < 6,
+        tint: DUST_TINTS[i % DUST_TINTS.length]!,
+        a: 0.16 + ((i * 37) % 100) / 180,
+        sp: 0.0014 + ((i * 19) % 100) * 0.000045,
+        ph: (i * 1.61803) % (Math.PI * 2),
+      };
+    });
+
+    const sizeRef = { w: Math.max(1, Math.round(sky.clientWidth)), h: Math.max(1, Math.round(sky.clientHeight)) };
+    const ro = new ResizeObserver((entries) => {
+      const box = entries[0]?.contentRect;
+      if (!box) return;
+      sizeRef.w = Math.max(1, Math.round(box.width));
+      sizeRef.h = Math.max(1, Math.round(box.height));
+    });
+    ro.observe(sky);
+
+    let dialCache: { key: string; inner: HTMLCanvasElement; outer: HTMLCanvasElement; size: number } | null = null;
     const smoothPos = new Map<string, { x: number; y: number }>();
-    let time = 0;
+    const lastTransform = new Map<string, string>();
+    const lightQuery = window.matchMedia?.("(prefers-color-scheme: light)");
+    const TAU = Math.PI * 2;
+    let lastNow = performance.now();
     let raf = 0;
 
-    const drawFrame = (advance: boolean) => {
-      const rect = sky.getBoundingClientRect();
-      const w = Math.max(1, Math.round(rect.width));
-      const h = Math.max(1, Math.round(rect.height));
+    const drawFrame = (now: number, advance: boolean) => {
+      const dt = advance ? Math.min(50, Math.max(0, now - lastNow)) : 0;
+      lastNow = now;
+      // 墙钟相位：同一时刻任何窗口、刷新前后算出的角度都一样。
+      const wallMs = Date.now();
+
+      const { mountedStars: stars, edition: ed, selectedId: selId } = stateRef.current;
+
+      const w = sizeRef.w;
+      const h = sizeRef.h;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
+      const cw = Math.round(w * dpr);
+      const ch = Math.round(h * dpr);
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      if (advance) time += 16;
       const cx = w / 2;
       const cy = h / 2;
-      const light = isLightMode();
-      const { mountedStars: stars, edition: ed, selectedId: selId } = stateRef.current;
+      const theme = document.documentElement.dataset.theme;
+      const light = theme === "light" || (!theme && !!lightQuery?.matches);
 
-      // 1. Starfield
+      // 1. Pre-rendered Astrolabe Dials rotated with continuous wall-clock angles (zero vector redraw cost!)
+      const dialSize = Math.min(w, h);
+      const cacheKey = `${dialSize}|${dpr}|${ed}|${light ? "L" : "D"}`;
+      if (ed !== "constellation") {
+        if (!dialCache || dialCache.key !== cacheKey) {
+          const built = buildDialCaches(dialSize, dpr, ed, light);
+          dialCache = { key: cacheKey, ...built };
+        }
+        const cwAngle = ((wallMs / 110000) % 1) * Math.PI * 2;
+        const ccwAngle = -((wallMs / 160000) % 1) * Math.PI * 2;
+        const half = dialCache.size / 2;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(ccwAngle);
+        ctx.drawImage(dialCache.outer, -half, -half, dialCache.size, dialCache.size);
+        ctx.restore();
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(cwAngle);
+        ctx.drawImage(dialCache.inner, -half, -half, dialCache.size, dialCache.size);
+        ctx.restore();
+      } else {
+        // 自由星座：三个星群外圈虚线环交替顺逆时针转。
+        const rr = Math.min(w, h) * 0.165;
+        const rings: Array<[number, number, string, number]> = [
+          [w * 0.25, h * 0.32, light ? "#c67a0c" : "#f6c76e", 1],
+          [w * 0.75, h * 0.32, light ? "#7c3aed" : "#c59bff", -1],
+          [w * 0.50, h * 0.74, light ? "#0d9488" : "#67f0dc", 1],
+        ];
+        ctx.save();
+        ctx.lineWidth = 0.8;
+        ctx.setLineDash([2, 8]);
+        for (const [x, y, color, dir] of rings) {
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = 0.3;
+          ctx.lineDashOffset = -dir * ((wallMs / 90000) % 1) * TAU * rr;
+          ctx.beginPath(); ctx.arc(x, y, rr, 0, TAU); ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 星核外圈虚线环（48s 一圈），原来是 CSS 动画，刷新会从 0° 重来。
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(((wallMs / 48000) % 1) * TAU);
+      ctx.strokeStyle = light ? "rgba(59, 91, 219, 0.34)" : "rgba(130, 164, 255, 0.36)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.arc(0, 0, 64, 0, TAU); ctx.stroke();
+      ctx.restore();
+
+      // 2. Twinkling starfield (fast fillRect/arc without shadowBlur)
       for (const p of dust) {
-        const tw = advance ? 0.35 + 0.65 * Math.sin(time * p.sp + p.ph) : 0.68;
+        const tw = advance ? 0.35 + 0.65 * Math.sin(wallMs * p.sp + p.ph) : 0.68;
         const px = p.x * w;
         const py = p.y * h;
         ctx.globalAlpha = light ? p.a * tw * 0.35 : p.a * tw;
@@ -527,7 +673,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
         ctx.arc(px, py, p.r, 0, Math.PI * 2);
         ctx.fill();
         if (p.sparkle && tw > 0.72) {
-          const s = p.r * 3.3;
+          const s = p.r * 3.2;
           ctx.strokeStyle = light ? "rgba(59,91,219,0.42)" : p.tint;
           ctx.lineWidth = 0.7;
           ctx.beginPath();
@@ -538,7 +684,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
       }
       ctx.globalAlpha = 1;
 
-      // 2. Compute crisp geometric target coordinates per edition (smoothly interpolates on state/count/edition changes, then settles steady for effortless clicking & dragging)
+      // 3. Target coordinates: fixed slots, only lerp when skills mount / sleep / wake / resize.
       const targets = new Map<string, { x: number; y: number; state: "active" | "dormant"; skill: BotSkillRef }>();
       const rInner = Math.min(w, h) * 0.245;
       const rOuter = Math.min(w, h) * 0.375;
@@ -582,24 +728,29 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
         });
       }
 
+      // Frame-rate independent smooth lerp
+      const lerp = advance ? 1 - Math.pow(0.0012, dt / 1000) : 1;
       const nextPos = new Map<string, { x: number; y: number; state: "active" | "dormant"; skill: BotSkillRef; color: string }>();
       targets.forEach((t, id) => {
         const prev = smoothPos.get(id) ?? { x: t.x, y: t.y };
-        const lerp = advance ? 0.18 : 1;
         const dx = t.x - prev.x;
         const dy = t.y - prev.y;
-        const nx = Math.abs(dx) < 0.35 ? Math.round(t.x) : prev.x + dx * lerp;
-        const ny = Math.abs(dy) < 0.35 ? Math.round(t.y) : prev.y + dy * lerp;
+        // 阈值要大于取整误差（最多 0.5px），否则会在取整位置和真实目标之间来回抖，按钮一直「不稳定」点不到。
+        const snap = Math.abs(dx) < 0.75 && Math.abs(dy) < 0.75;
+        const nx = snap ? Math.round(t.x) : prev.x + dx * lerp;
+        const ny = snap ? Math.round(t.y) : prev.y + dy * lerp;
         smoothPos.set(id, { x: nx, y: ny });
         nextPos.set(id, { x: nx, y: ny, state: t.state, skill: t.skill, color: gemHex(t.skill.source, light) });
       });
-      for (const k of [...smoothPos.keys()]) if (!targets.has(k)) smoothPos.delete(k);
-      currentPosRef.current = new Map([...nextPos.entries()].map(([k, v]) => [k, { x: v.x, y: v.y }]));
+      for (const k of [...smoothPos.keys()]) {
+        if (!targets.has(k)) { smoothPos.delete(k); lastTransform.delete(k); }
+      }
+      currentPosRef.current = smoothPos;
 
       const pts = [...nextPos.values()];
       const activePts = pts.filter((p) => p.state === "active");
 
-      // Constellation threads between active stars
+      // 4. Constellation silk threads between active stars
       if (activePts.length >= 2) {
         for (let i = 0; i < activePts.length; i++) {
           const a = activePts[i]!;
@@ -616,7 +767,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
         ctx.globalAlpha = 1;
       }
 
-      // Beams from core -> stars + comet-tail photons
+      // 5. Luminous beams + comet-tail photons (zero shadowBlur, zero per-frame gradient allocation!)
       pts.forEach((p, idx) => {
         if (p.state === "dormant") {
           ctx.save();
@@ -631,59 +782,61 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
           return;
         }
         const sel = selId === p.skill.id;
-        const glowGrad = ctx.createLinearGradient(cx, cy, p.x, p.y);
-        glowGrad.addColorStop(0, light ? "rgba(59, 91, 219, 0.14)" : "rgba(130, 164, 255, 0.20)");
-        glowGrad.addColorStop(1, p.color);
-        ctx.strokeStyle = glowGrad;
-        ctx.globalAlpha = sel ? 0.34 : 0.16;
-        ctx.lineWidth = sel ? 7 : 5;
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = sel ? 0.22 : 0.11;
+        ctx.lineWidth = sel ? 6 : 4;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.lineTo(p.x, p.y);
         ctx.stroke();
 
-        ctx.globalAlpha = sel ? 0.95 : 0.68;
-        ctx.lineWidth = sel ? 1.8 : 1.15;
+        ctx.globalAlpha = sel ? 0.88 : 0.56;
+        ctx.lineWidth = sel ? 1.6 : 1.05;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.lineTo(p.x, p.y);
         ctx.stroke();
-        ctx.globalAlpha = 1;
 
         if (advance) {
-          const t = (time * 0.00056 + idx * 0.19) % 1;
-          const tTail = Math.max(0, t - 0.14);
+          const t = ((wallMs * 0.00048 + idx * 0.19) % 1);
+          const tTail = Math.max(0, t - 0.13);
           const px = cx + (p.x - cx) * t;
           const py = cy + (p.y - cy) * t;
           const tx = cx + (p.x - cx) * tTail;
           const ty = cy + (p.y - cy) * tTail;
-          const tailGrad = ctx.createLinearGradient(tx, ty, px, py);
-          tailGrad.addColorStop(0, "transparent");
-          tailGrad.addColorStop(1, p.color);
-          ctx.strokeStyle = tailGrad;
-          ctx.lineWidth = 2.6;
+
+          ctx.strokeStyle = p.color;
+          ctx.globalAlpha = 0.55;
+          ctx.lineWidth = 2.2;
           ctx.lineCap = "round";
           ctx.beginPath();
           ctx.moveTo(tx, ty);
           ctx.lineTo(px, py);
           ctx.stroke();
 
-          ctx.fillStyle = light ? p.color : "#ffffff";
-          ctx.shadowColor = p.color;
-          ctx.shadowBlur = 10;
+          // Soft halo disc + crisp bright core (20x faster than shadowBlur)
+          ctx.fillStyle = p.color;
+          ctx.globalAlpha = 0.28;
           ctx.beginPath();
-          ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+          ctx.arc(px, py, 6, 0, Math.PI * 2);
           ctx.fill();
-          ctx.shadowBlur = 0;
+
+          ctx.fillStyle = light ? p.color : "#ffffff";
+          ctx.globalAlpha = 0.96;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+          ctx.fill();
         }
+        ctx.globalAlpha = 1;
       });
 
-      // Ripples
+      // 6. Shockwave ripples
       const rps = ripplesRef.current;
+      const step = dt / 16.67;
       for (let i = rps.length - 1; i >= 0; i--) {
         const rp = rps[i]!;
-        rp.r += 2.7;
-        rp.alpha *= 0.91;
+        rp.r += 2.6 * step;
+        rp.alpha *= Math.pow(0.91, step);
         ctx.strokeStyle = rp.color;
         ctx.globalAlpha = rp.alpha;
         ctx.lineWidth = 1.8;
@@ -694,34 +847,40 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
         if (rp.alpha < 0.03) rps.splice(i, 1);
       }
 
-      // Position DOM stars smoothly (only mutate DOM when coordinates actually change)
+      // 7. Pure GPU transform positioning for star nodes (0 layout / 0 paint!)
       starNodesRef.current.forEach((node, id) => {
         const p = nextPos.get(id);
-        if (p) {
-          const lx = `${p.x}px`;
-          const ly = `${p.y}px`;
-          if (node.style.left !== lx) node.style.left = lx;
-          if (node.style.top !== ly) node.style.top = ly;
+        if (!p) return;
+        const tf = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        if (lastTransform.get(id) !== tf) {
+          lastTransform.set(id, tf);
+          node.style.transform = tf;
         }
       });
     };
 
     if (reducedMotion) {
-      drawFrame(false);
-      const ro = new ResizeObserver(() => drawFrame(false));
-      ro.observe(sky);
-      return () => ro.disconnect();
+      const redraw = () => drawFrame(performance.now(), false);
+      redrawRef.current = redraw;
+      redraw();
+      const obs = new ResizeObserver(redraw);
+      obs.observe(sky);
+      return () => { ro.disconnect(); obs.disconnect(); redrawRef.current = null; };
     }
 
-    const tick = () => {
-      drawFrame(true);
+    const tick = (now: number) => {
+      drawFrame(now, true);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [mountedStars, edition]);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, []);
 
-  // Selected skill for bottom floating inspector
+  // 减少动态效果时不跑循环，技能或皮肤变化时手动重画一帧。
+  useEffect(() => { redrawRef.current?.(); }, [mountedStars, edition, selectedId]);
   const inspected = useMemo(() => {
     if (!selectedId) return null;
     const hit = mountedStars.find((x) => x.skill.id === selectedId);
@@ -759,7 +918,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
         }}
       >
         <canvas ref={canvasRef} className="astro-canvas" />
-        <AstroRingsSvg edition={edition} />
+        <AstroLabelsSvg edition={edition} />
 
         <div className="astro-sky-top">
           <div className="astro-legend">
@@ -792,8 +951,18 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
                 onMouseEnter={() => setSelectedId(skill.id)}
                 onFocus={() => setSelectedId(skill.id)}
                 ref={(node) => {
-                  if (node) starNodesRef.current.set(skill.id, node);
-                  else starNodesRef.current.delete(skill.id);
+                  if (node) {
+                    starNodesRef.current.set(skill.id, node);
+                    if (!node.style.transform) {
+                      const p = currentPosRef.current.get(skill.id);
+                      const sky = skyRef.current;
+                      const x = p ? p.x : (sky ? sky.clientWidth / 2 : 300);
+                      const y = p ? p.y : (sky ? sky.clientHeight / 2 : 260);
+                      node.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+                    }
+                  } else {
+                    starNodesRef.current.delete(skill.id);
+                  }
                 }}
                 className={`astro-star${dorm ? " is-dormant" : ""}${selectedId === skill.id ? " is-selected" : ""}${justPoppedId === skill.id ? " is-pop" : ""}`}
                 style={{ ["--gem" as string]: gemColor(skill.source) }}

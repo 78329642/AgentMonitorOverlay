@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { ModelProfile } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { PET_SKINS } from "../focus/petSkin.js";
@@ -382,6 +382,8 @@ function BotsTab({
   const glowId = useId();
   const maxId = useId();
   const speedId = useId();
+  // 2026-12-18 用户反馈刷新后星盘缩略图从头转：按挂载时的墙钟时间换算负延迟，刷新或切页都接着当前角度转。
+  const [astroPhase] = useState(() => ({ "--astro-mini-a": `-${(Date.now() % 28000) / 1000}s`, "--astro-mini-b": `-${(Date.now() % 18000) / 1000}s` }) as CSSProperties);
   const patch = (next: Partial<SkinBotStatusConfig>) => edit("botStatus", { ...bs, ...next, colors: { ...bs.colors, ...next.colors } });
   const setColor = (k: keyof SkinBotStatusColors, v: string) => patch({ colors: { ...bs.colors, [k]: v } });
   return (
@@ -483,7 +485,7 @@ function BotsTab({
                   <strong>{s.name}</strong>
                 </span>
                 <span className="skin-link-style-desc skin-drag-desc" title={s.desc}>{s.desc}</span>
-                <span className={`bot-astrolabe-mini style-${s.id}`} aria-hidden="true">
+                <span className={`bot-astrolabe-mini style-${s.id}`} style={astroPhase} aria-hidden="true">
                   <i /><i /><i /><i />
                   <b />
                 </span>

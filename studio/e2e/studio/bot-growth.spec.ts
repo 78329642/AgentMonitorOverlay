@@ -137,9 +137,14 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) test(`23 astro
     };
     await screenshot(studio.app, "studio", `bot-astrolabe-still-${reducedMotion}`, page);
     const before = await center();
+    const canvas = sky.locator("canvas.astro-canvas");
+    const frameBefore = await canvas.evaluate(node => (node as HTMLCanvasElement).toDataURL());
     await page.waitForTimeout(600);
     const after = await center();
     expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(1);
+    // 星盘刻度环、星核虚线环和光子仍在动；减少动态效果时整张星盘静止。
+    const frameAfter = await canvas.evaluate(node => (node as HTMLCanvasElement).toDataURL());
+    expect(frameAfter !== frameBefore).toBe(reducedMotion === "no-preference");
   } finally { await studio.close(); }
 });
 

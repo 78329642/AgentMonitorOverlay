@@ -1249,11 +1249,20 @@ html[data-drag-bot], html[data-drag-bot] * { cursor: none !important; user-selec
   display: block; margin-top: 4px;
 }
 .bot-astrolabe-mini::before, .bot-astrolabe-mini::after {
-  content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  content: ""; position: absolute; left: 50%; top: 50%;
   border-radius: 999px; border: 1px dashed rgba(164, 188, 255, 0.28);
+  transform: translate(-50%, -50%);
 }
 .bot-astrolabe-mini::before { width: 28px; height: 28px; border-style: solid; border-color: rgba(130, 164, 255, 0.55); }
 .bot-astrolabe-mini::after { width: 44px; height: 44px; }
+@media (prefers-reduced-motion: no-preference) {
+  .bot-astrolabe-mini::after { animation: bot-astro-mini-spin 28s linear var(--astro-mini-a, 0s) infinite; }
+  .bot-astrolabe-mini.style-eclipse::before { border-style: dashed; animation: bot-astro-mini-spin 18s linear var(--astro-mini-b, 0s) infinite reverse; }
+}
+@keyframes bot-astro-mini-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
 .bot-astrolabe-mini b {
   position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; transform: translate(-50%, -50%);
   border-radius: 999px; background: var(--primary); box-shadow: 0 0 10px var(--primary);
