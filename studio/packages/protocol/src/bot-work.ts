@@ -96,9 +96,16 @@ export interface BotWorkCard {
   activity: "running" | "waiting" | "pending" | "review" | "accepted" | "returned" | "done" | "idle" | "paused" | "error";
   status: string;
   updatedAt: Timestamp;
+  /** Only a live turn has a start time. A task's last edit is not its elapsed time. */
+  runningSince?: Timestamp;
+  acceptedAt?: Timestamp;
+  /** A single current independent execution, never a managed card or a follower. */
+  executionSessionId?: Id;
   inactiveDays?: number;
   progress?: { accepted: number; total: number };
   checklist?: { completed: number; total: number; next?: string };
+  /** Session-local steps, never a delivery or acceptance count. */
+  plan?: { completed: number; total: number; current?: string };
   latestNote?: { text: string; createdAt: Timestamp };
   decision?: { id: Id; question: string; recipient: "person" | "lead" | "requester" };
   evidence?: { id: Id; state: "submitted" | "accepted" | "returned"; summary: string; verification: string };
@@ -108,6 +115,10 @@ export interface BotWorkCard {
   sourceItemId?: Id;
   follow?: BotFollow;
 }
+
+/** The directory only needs the current task and progress, never the text of a private follow-up or submission. */
+export type BotWorkBrief = Pick<BotWorkCard, "taskId" | "title" | "project" | "roles" | "activity" | "status" | "updatedAt" |
+  "runningSince" | "acceptedAt" | "checklist" | "plan" | "progress" | "origin" | "inactiveDays"> & { unread?: boolean; issue?: string };
 
 export interface BotFollow {
   id: Id;

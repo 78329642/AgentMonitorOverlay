@@ -119,7 +119,7 @@ export function botsTools({ service, caller, model }: ToolContext): AmoTool[] {
         defaultProject: projects.find(p => p.id === bot.workspaceId)?.id, canStartIndependently: !!bot.preferences?.directWork && projects.some(p => p.id === bot.workspaceId),
         ...(projects.length === 0 ? { notice: "没有可见的本机项目，请检查档案中的工作范围和项目可接卡名单。" } : {}),
         ...(args.workspaceId || args.search !== undefined || args.taskId ? {} : { load }), nextOffset,
-        cards: cards.map(({ follow, sourceSessionId, sourceItemId, ...card }) => ({ ...card, ...(follow ? { follow: { id: follow.id, when: follow.when, state: follow.state, report: follow.report } } : {}) })) };
+        cards: cards.map(({ follow, sourceSessionId, sourceItemId, executionSessionId, ...card }) => ({ ...card, ...(follow ? { follow: { id: follow.id, when: follow.when, state: follow.state, report: follow.report } } : {}) })) };
     }),
   } satisfies AmoTool, {
     name: "bot_work_follow", title: "跟进原任务", readOnly: false, autoApprove: true,

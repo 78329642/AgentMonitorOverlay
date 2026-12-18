@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { BOT_FOLLOW_WHEN, DEFAULT_BOT_PREFERENCES, activeWorkSession, botCanSeeProject, botItemClosed, hasFormalReview, splitAnnotationRefs, splitRoleUpdate, teamWork,
-  type BotFollow, type BotInput, type BotWorkBoard, type BotWorkCard, type BotWorkRole, type BotWorkStart,
+  independentBotWork, readExecutionPlan, type SessionItem, type BotFollow, type BotInput, type BotWorkBoard, type BotWorkBrief, type BotWorkCard, type BotWorkRole, type BotWorkStart,
   type Id, type Session, type StudioBot, type Task, type TaskResult, type Workspace } from "@amo-studio/protocol";
 import { boundedText, HostError } from "../../core/shared.js";
 import { BotLeadStore } from "../../store/bot-leads.js";
@@ -207,6 +207,33 @@ export class BotWork {
     if (!cards.length) return;
     const byId = new Map(cards.map(c => [c.taskId, c]));
     const ids = JSON.stringify([...byId.keys()]);
+    // Codex moves a stopped main session back to idle. Only the last turn distinguishes an interrupt from a reply.
+    const sessions = cards.flatMap(c => {
+      const active = groups.get(c.taskId) ?? [];
+      return c.activity === "idle" ? active.slice(0, 1) : active.filter(s => s.status === "running");
+    });
+    if (sessions.length) {
+      const turns = this.store.db.prepare(`SELECT s.task_id AS id, json_extract(i.body, '$.startedAt') AS at, json_extract(i.body, '$.state') AS state,
+        (SELECT p.body FROM items p WHERE p.session_id = s.id AND p.seq > i.seq AND json_valid(p.body)
+          AND ((p.type = 'tool' AND json_extract(p.body, '$.name') = 'update_plan') OR
+            (p.type = 'agent' AND substr(ltrim(json_extract(p.body, '$.markdown')), 1, 11) = '\`\`\`amo-plan'))
+          ORDER BY p.seq DESC LIMIT 1) AS plan
+        FROM json_each(?) t JOIN sessions s ON s.id = t.value JOIN items i ON i.rowid =
+        (SELECT rowid FROM items WHERE session_id = t.value AND type = 'turn' ORDER BY seq DESC LIMIT 1)
+        WHERE json_valid(i.body)`).all(JSON.stringify(sessions.map(s => s.id))) as { id: Id; at: string; state: string; plan: string | null }[];
+      for (const t of turns) {
+        const c = byId.get(t.id)!;
+        if (c.activity === "running" && t.state === "running" && t.at && (!c.runningSince || t.at < c.runningSince)) c.runningSince = t.at;
+        if (c.activity === "idle" && t.state === "interrupted") { c.activity = "error"; c.status = "已中断"; }
+        if (t.plan && (groups.get(t.id) ?? []).filter(s => s.status === "running").length <= 1) {
+          const plan = readExecutionPlan(JSON.parse(t.plan) as SessionItem);
+          if (plan?.steps.length) {
+            const current = t.state === "running" && plan.steps.find(step => step.status === "in-progress");
+            c.plan = { completed: plan.completed, total: plan.steps.length, ...(current ? { current: text(current.title, 140) } : {}) };
+          }
+        }
+      }
+    }
     const notes = this.store.db.prepare(`SELECT n.task_id AS id, n.created_at AS at, substr(json_extract(n.body, '$.text'), 1, 220) AS note
       FROM json_each(?) t JOIN task_notes n ON n.rowid = (SELECT rowid FROM task_notes WHERE task_id = t.value ORDER BY created_at DESC, rowid DESC LIMIT 1)
       WHERE json_valid(n.body)`).all(ids) as { id: Id; at: string; note: string }[];
@@ -237,6 +264,7 @@ export class BotWork {
       card.decision = { id: d.id, question: text(d.question, 160), recipient };
       if (card.activity !== "paused") {
         card.activity = "waiting";
+        delete card.runningSince;
         card.status = recipient === "person" ? "等你决定" : recipient === "lead" ? "等主控决定" : "等发起人";
       }
       if (d.createdAt > card.updatedAt) card.updatedAt = d.createdAt;
@@ -271,7 +299,11 @@ export class BotWork {
       taskId: source.id, title: source.title, resultId: origin.resultId,
       current: !!basis && basis.id === origin.resultId && basis.state === "accepted" && this.cb.accepted(source, basis, tasks),
     } : undefined;
+    const executions = independentBotWork(task) && task.holderBot?.id === bot.id && !task.holderSwitch
+      ? sessions.filter(s => s.kind === "main" && !s.parentId && s.writer === "workbench") : [];
     return { taskId: task.id, title: task.title, workspaceId: task.workspaceId, project, roles, column: task.column,
+      ...(executions.length === 1 ? { executionSessionId: executions[0]!.id } : {}),
+      ...(state.activity === "accepted" && result ? { acceptedAt: result.userReview?.reviewedAt ?? result.updatedAt } : {}),
       formalReview: hasFormalReview(task), leadTaskId: rootFor(task, visible),
       ...(prerequisite ? { prerequisite } : {}),
       updatedAt: [task.updatedAt, sessions[0]?.updatedAt ?? "", result?.updatedAt ?? ""].sort().at(-1)!, ...state,
@@ -285,6 +317,76 @@ export class BotWork {
         : task.holderSource === "intake" || task.holderSource === "lead" ? { origin: task.holderSource } : {}),
       ...(watch ? { follow: { ...publicFollow(watch),
         ...(watch.continuedTaskId && visible.get(watch.continuedTaskId)?.workspaceId !== task.workspaceId ? { continuedTaskId: undefined } : {}) } } : {}) };
+  }
+
+  private sessionGroups(ids: Id[]) {
+    const groups = new Map<Id, Session[]>();
+    for (const session of this.store.sessionsForTasks(ids)) {
+      if (!session.taskId || !activeWorkSession(session)) continue;
+      const group = groups.get(session.taskId) ?? [];
+      group.push(session);
+      groups.set(session.taskId, group);
+    }
+    return groups;
+  }
+
+  // Read the directory in one batch. Only the holder/participant or an explicit follow can surface a task.
+  directory(ids: Id[]): Record<Id, BotWorkBrief[]> {
+    if (!ids.length) return {};
+    const tasks = this.store.listTasks();
+    const projects = this.store.listWorkspaces();
+    const topics = new Set(this.store.listTopics().filter(t => !t.archivedAt).map(t => t.id));
+    const local = tasks.filter(t => !t.archivedAt && !t.botId && !t.remote && (!t.topicId || topics.has(t.topicId)));
+    const participants = new Map<Id, Id[]>();
+    for (const t of local) {
+      const members = new Set(t.capabilityBots?.map(b => b.id));
+      if (t.holderBot) members.add(t.holderBot.id);
+      for (const id of members) {
+        const list = participants.get(id) ?? [];
+        list.push(t.id);
+        participants.set(id, list);
+      }
+    }
+    const indices = ids.flatMap(id => {
+      try {
+        const bot = this.principal(id);
+        const saved = this.read(id);
+        const names = new Map(projects.filter(w => botCanSeeProject(bot, w)).map(w => [w.id, w.name]));
+        const related = new Set(participants.get(id));
+        for (const f of saved.follows) if (f.state === "watching" || f.state === "notified" && !f.seen) related.add(f.taskId);
+        return related.size ? [{ bot, saved, names, related }] : [];
+      } catch (err) { this.cb.log(`Cannot read Bot directory entry ${id}: ${String(err)}`); return []; }
+    });
+    const relevant = new Set(indices.flatMap(i => [...i.related]));
+    const groups = this.sessionGroups([...relevant]);
+    const unique = new Map<Id, BotWorkCard>();
+    const rows = indices.map(({ bot, names, saved, related }) => {
+      const visible = new Map(local.filter(t => names.has(t.workspaceId)).map(t => [t.id, t]));
+      const cards: BotWorkCard[] = [];
+      for (const id of related) {
+        const t = visible.get(id);
+        if (!t) continue;
+        const card = this.card(bot, t, names.get(t.workspaceId)!, saved, tasks, visible, groups.get(id) ?? []);
+        if (!card.roles.length) continue;
+        unique.set(id, card);
+        cards.push(card);
+      }
+      return { bot, cards };
+    });
+    this.addProgress([...unique.values()], groups);
+    const now = Date.now();
+    return Object.fromEntries(rows.map(({ bot, cards }) => {
+      const list = cards.map(c => {
+        // Child visibility depends on this particular employee's scope. Only share facts of the same task.
+        const { taskId, title, project, activity, status, updatedAt, runningSince, acceptedAt, checklist, decision, latestNote } = unique.get(c.taskId)!;
+        const days = Math.floor((now - Date.parse(updatedAt)) / 86_400_000);
+        const stale = (activity === "idle" || activity === "waiting" || activity === "pending") && days >= (bot.preferences?.inactiveDays ?? DEFAULT_BOT_PREFERENCES.inactiveDays);
+        return { taskId, title, project, activity, status, updatedAt, runningSince, acceptedAt, progress: c.progress, checklist, roles: c.roles, origin: c.origin,
+          plan: unique.get(c.taskId)!.plan, unread: c.follow?.state === "notified" && !c.follow.seen, inactiveDays: stale ? days : undefined,
+          issue: decision?.question ?? latestNote?.text.slice(0, 90) };
+      });
+      return [bot.id, list];
+    }));
   }
 
   board(id: Id, options: { search?: string; workspaceId?: string; taskId?: string; offset?: number; onlyWatches?: boolean } = {}): BotWorkBoard {
@@ -323,13 +425,7 @@ export class BotWork {
     }).sort((a,b) => Number(!!query && normal(b.title) === query) - Number(!!query && normal(a.title) === query) || b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
     const searching = options.search !== undefined || !!options.workspaceId;
     const page = searching ? matches.slice(offset, offset + 40) : matches;
-    const groups = new Map<Id, Session[]>();
-    for (const session of this.store.sessionsForTasks(page.map(t => t.id))) {
-      if (!session.taskId || !activeWorkSession(session)) continue;
-      const group = groups.get(session.taskId) ?? [];
-      group.push(session);
-      groups.set(session.taskId, group);
-    }
+    const groups = this.sessionGroups(page.map(t => t.id));
     const cards = page.map(t => this.card(bot, t, names.get(t.workspaceId)!, saved, tasks, visible, groups.get(t.id) ?? [], t.topicId ? titles.get(t.topicId) : undefined));
     this.addProgress(cards, groups);
     const now = Date.now();

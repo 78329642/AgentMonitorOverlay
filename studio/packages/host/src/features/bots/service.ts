@@ -292,7 +292,8 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     }));
     const patrols = Object.fromEntries((this.store.db.prepare(`SELECT r.session_id, r.bot_id FROM studio_bot_requests r JOIN sessions s ON s.id = r.session_id
       WHERE s.status = 'running' AND json_extract(r.data, '$.duty') = 1`).all() as { session_id: Id; bot_id: Id }[]).map(row => [row.session_id, row.bot_id]));
-    if (!botId) return { previews, workers, suggestions, workUpdates, patrols, watchedTaskIds: this.work.watchedTaskIds(), following: this.work.followingCounts() };
+    if (!botId) return { previews, workers, suggestions, workUpdates, patrols, watchedTaskIds: this.work.watchedTaskIds(), following: this.work.followingCounts(),
+      work: this.work.directory(botIds.map(b => b.id)) };
     const taskId = this.botRow(botId)?.task_id;
     const chats = !taskId ? [] : this.store.db.prepare(`SELECT s.id, (
       SELECT substr(CASE WHEN i.type = 'agent' THEN json_extract(i.body, '$.markdown') ELSE json_extract(i.body, '$.text') END, 1, 180)

@@ -140,6 +140,23 @@ it("reuses the operation and protects the original execution against duplicate r
   await expect(work.start(bot.id, { ...req, workspaceId: "foreign" })).rejects.toThrow("工作范围");
   expect(store.listSessions({ taskId: one.taskId })[0]?.options.permission).toBe("read-only");
   expect(work.board(bot.id).cards.map(c => c.roles)).toEqual([["execute"]]);
+  expect(work.board(bot.id).cards[0]?.executionSessionId).toBe(store.listSessions({ taskId: one.taskId })[0]?.id);
+});
+
+it("projects the current Codex plan on the active execution without treating it as delivery progress", async () => {
+  const { bot, store, host, project, work } = fixture();
+  const { taskId } = await work.start(bot.id, { workspaceId: project.id, operationId: "plan-ui", title: "方案工作", text: "执行" });
+  const session = store.listSessions({ taskId })[0]!;
+  store.appendItem({ id: "turn-plan", sessionId: session.id, type: "turn", state: "running", turnId: "turn-plan", startedAt: session.createdAt, createdAt: session.createdAt });
+  store.updateSession(session.id, { status: "running" });
+  store.appendItem({ id: "plan-progress", sessionId: session.id, type: "tool", kind: "plan", name: "update_plan", status: "completed",
+    summary: "1/3 已完成", input: "✓ 检查工作范围\n→ 执行兼容修改\n○ 复核结果", detail: "执行", createdAt: session.createdAt });
+  const board = work.board(bot.id);
+  expect(board.cards[0]).toMatchObject({ activity: "running", plan: { completed: 1, total: 3, current: "执行兼容修改" } });
+  expect(host.bots.sidebar().work?.[bot.id]?.[0]?.plan).toEqual(board.cards[0]!.plan);
+  expect(board.cards[0]?.progress).toBeUndefined();
+  store.appendItem({ id: "turn-next", sessionId: session.id, type: "turn", state: "running", turnId: "turn-next", startedAt: session.createdAt, createdAt: session.createdAt });
+  expect(work.board(bot.id).cards[0]?.plan).toBeUndefined();
 });
 
 it("lets the person review a standalone assignment without giving it management authority", async () => {
@@ -174,6 +191,10 @@ it("lets the person review a standalone assignment without giving it management 
   await Promise.resolve();
   expect(work.updates(bot.id)).toBe(0);
   expect(work.board(bot.id).cards[0]).toMatchObject({ activity: "accepted", evidence: { id: next.id, verification: "4/4" } });
+  const shown = host.bots.sidebar().work?.[bot.id]?.[0];
+  expect(shown).toMatchObject({ taskId, status: "验收通过", acceptedAt: expect.any(String) });
+  expect(shown).not.toHaveProperty("evidence");
+  expect(shown).not.toHaveProperty("executionSessionId");
   expect(host.orchestration.results(taskId).map(r => r.state)).toEqual(["returned", "accepted"]);
 });
 
@@ -195,7 +216,14 @@ it("explains verified progress and never double counts a shared task or reports 
   expect(work.brief(bot.id).stopped?.count).toBe(1);
   expect(work.brief(bot.id, "foreign").stopped?.count).toBe(0);
   expect(work.updates(other.id)).toBe(1);
+  const directory = host.bots.sidebar().work!;
+  for (const id of [bot.id, other.id]) {
+    expect(directory[id]).toMatchObject([{ taskId: task.id, roles: ["member", "follow"], checklist: { total: 2, completed: 1 }, unread: true }]);
+    expect(directory[id]![0]).not.toHaveProperty("follow");
+  }
   setWorkspaceAllowedBots(store, project.id, [other.id]);
+  expect(host.bots.sidebar().work?.[bot.id] ?? []).toEqual([]);
+  expect(host.bots.sidebar().work?.[other.id]).toHaveLength(1);
   expect(work.brief(bot.id).stopped?.count).toBe(0);
   expect(work.updates(bot.id)).toBe(0);
 });

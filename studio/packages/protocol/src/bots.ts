@@ -135,6 +135,7 @@ export interface BotSuggestionSummary {
 }
 
 export interface BotSidebarData {
+  work?: Record<Id, import("./bot-work.js").BotWorkBrief[]>;
   workUpdates?: Record<Id, number>;
   watchedTaskIds?: Id[];
   following?: Record<Id, number>;
