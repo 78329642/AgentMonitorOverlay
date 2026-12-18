@@ -297,7 +297,7 @@ test("automatically saves Bot settings across tabs, Bot switches and window size
   await settings.getByRole("button", { name: "保存文件", exact: true }).click();
   await expect(settings.getByRole("button", { name: "审查笔记.md", exact: true })).toBeVisible();
   await tabs.getByRole("button", { name: "通知", exact: true }).click();
-  await settings.getByRole("switch", { name: "任务完成", exact: true }).check();
+  await settings.getByRole("switch", { name: "收到回复", exact: true }).check();
   await expect.poll(async () => (await studio!.api<StudioBot[]>("GET", "/api/bots")).find(({ id }) => id === bot.id)?.preferences?.notifications.completed).toBe(true);
   await tabs.getByRole("button", { name: "自动化", exact: true }).click();
   await expect(settings.getByRole("switch", { name: "启用审核员 · 整理记忆", exact: true })).toBeChecked();
@@ -1608,7 +1608,7 @@ test("a Bot's 工程笔记 are written in 角色与记忆, read in 文件, and i
   await page.unroute(`**/api/bots/${bot.id}/lessons**`);
 
   // 文件 lists the notes under projects/, by project name, searchable by content.
-  await home.getByTestId("bot-tab-home").click();
+  await home.getByTestId("bot-tab-memory").click();
   await home.getByRole("button", { name: "资料与记忆", exact: true }).click();
   const files = page.getByTestId("bot-action").getByRole("region", { name: "Bot 文件" });
   await files.getByRole("button", { name: "projects", exact: true }).click();

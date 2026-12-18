@@ -45,7 +45,8 @@ test("personal work links the original card, reports once in chat and keeps the 
     await report.getByRole("button", { name: "标记汇报已读" }).click();
     await expect(report).toHaveCount(0);
     await page.getByTestId("bot-tab-chats").click();
-    await expect(page.locator(".bot-workspace-chat-row").first()).toContainText("待审阅");
+    await expect(page.locator(".bot-workspace-chat-row").first()).toContainText("1 项关联工作");
+    await expect(page.locator(".bot-workspace-chat-row").first()).not.toContainText("待审阅");
     await page.getByTestId("bot-tab-memory").click();
     await expect(page.getByText("编辑职责与记忆")).toBeVisible();
     await page.getByTestId("bot-tab-home").click();
@@ -110,6 +111,10 @@ test("a commissioned bot submits one real mock delivery and follows the accepted
     await member(monitor.name).click();
     await expect(report).toContainText("验收通过");
     await expect(report).toContainText("客户端联调完成");
+    await page.getByRole("button", { name: "查看团队总览" }).click();
+    const dashboard = page.getByTestId("team-dashboard");
+    await expect(dashboard.locator(".team-totals div").last()).toHaveText("今日验收通过1");
+    await expect(dashboard.locator(".employee-team button")).toHaveCount(1);
   } finally { await studio.close(); }
 });
 
@@ -122,6 +127,17 @@ test("the station's work scope switches preserve other bot settings and limit th
     const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "小林", purpose: "检查提交结果", memory: "", profileId: "codex-mock", workspaceId: first.id, enabled: true });
     const load = () => studio.api<BotWorkBoard>("GET", `/api/bots/${bot.id}/work`);
     await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
+    const welcome = page.getByRole("region", { name: "主聊天工作入口" });
+    await expect(welcome).toBeVisible();
+    await screenshot(app, "studio", "bot-employee-welcome", page);
+    await page.getByRole("button", { name: "收起 Bot 侧栏" }).click();
+    await welcome.getByText("查找并跟进").click();
+    await expect(page.getByRole("searchbox", { name: "搜索项目和任务" })).toBeVisible();
+    await welcome.getByRole("button", { name: "交办新工作" }).click();
+    await expect(page.getByLabel("工作标题")).toBeVisible();
+    await welcome.getByText("设置工作范围与直接开工").click();
+    await expect(page.getByRole("switch", { name: "默认项目直接开工" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Bot 设置", exact: true }).click();
     const scope = page.getByRole("button", { name: "工作范围与自主工作" });
     await scope.click();
@@ -229,7 +245,7 @@ test("a real local home turn can discover and follow by name, then assign while 
     if (req.lastUserText.includes("这张卡变动时告诉我")) return tool("bot_work_follow", { taskId: original, when: "change" });
     if (req.lastUserText.includes(request) && req.tools.some(name => name.endsWith("bot_work_start")))
       return tool("bot_work_start", { workspaceId: projectId, title: "整理发布步骤", request });
-    return { kind: "text", text: "正在整理独立任务" };
+    return { kind: "text", text: "```amo-plan\n✓ 核对发布分支\n→ 整理发布步骤\n○ 确认回退方案\n```" };
   } });
   const { page } = studio;
   try {
@@ -257,7 +273,94 @@ test("a real local home turn can discover and follow by name, then assign while 
     expect(assigned[0]?.sourceItemId).toBeTruthy();
     await studio.api("POST", `/api/tasks/${original}/notes`, { text: "已完成接口核对，下一步验证旧存档。" });
     await expect(page.getByRole("region", { name: "工作汇报" })).toContainText("下一步验证旧存档");
+    const assignment = page.getByRole("article", { name: "工作卡 · 整理发布步骤" });
+    await expect(assignment).toBeVisible();
+    await expect(assignment).toContainText("本轮步骤 1/3");
+    await expect(page.locator(".turn-work-card")).toHaveCount(2);
+    await expect(page.getByRole("article", { name: "工作卡 · 背包联调" })).toContainText("下一步验证旧存档");
+    await expect(page.getByTestId("turn-fold").filter({ hasText: "已完成" })).toHaveCount(0);
+    await expect(page.getByTestId("bots-nav").locator(".bot-nav-work")).toContainText("背包联调");
     await expect(input).toBeEditable();
+    await assignment.scrollIntoViewIfNeeded();
     await screenshot(studio.app, "studio", "bot-employee-chat", page);
+    await input.fill("不要覆盖这条草稿");
+    await assignment.getByRole("button", { name: "追加要求" }).click();
+    await assignment.getByRole("textbox").fill("补充检查发布版本");
+    await assignment.getByText("发送到原任务").click();
+    await expect(assignment.getByRole("textbox")).toHaveCount(0);
+    await expect(input).toHaveText("不要覆盖这条草稿");
+    await page.getByTestId("bots-nav").locator(".bot-nav-work").click();
+    await expect(page.getByTestId("task-title")).toContainText("背包联调");
+  } finally { await studio.close(); }
+});
+
+test("running independent work shows a real clock and stops without interrupting the home chat", async () => {
+  const studio = await launchStudio({ mockScript: req => req.lastUserText.includes("验证存档") ?
+    { kind: "text", text: "核对旧存档数据，验证回退流程。".repeat(12), chunks: 90, delayMs: 210 } : defaultScript(req) });
+  const { page, app } = studio;
+  try {
+    const project = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Jellybean") });
+    const create = (name: string, purpose: string) => studio.api<StudioBot>("POST", "/api/bots", {
+      name, purpose, memory: "", profileId: "codex-mock", workspaceId: project.id, enabled: true,
+    });
+    const bot = await create("小白", "客户端开发 · 存档与背包系统");
+    const other = await create("小青", "验收跟进");
+    const nav = page.getByTestId("bots-nav");
+    await nav.getByRole("button", { name: bot.name, exact: true }).click();
+    const draft = page.getByRole("textbox", { name: "输入消息", exact: true });
+    await draft.fill("下一件事先讨论登录流程");
+    const { taskId } = await studio.api<{ taskId: string }>("POST", `/api/bots/${bot.id}/work/start`, {
+      workspaceId: project.id, title: "背包系统 · 旧存档兼容", text: "验证存档", operationId: "active-work",
+    });
+    await studio.api("POST", `/api/bots/${other.id}/work/follow`, { taskId, when: "accepted" });
+    await studio.api("POST", `/api/tasks/${taskId}/notes`, { text: "已核对背包字段，接下来验证旧版存档。" });
+    const row = nav.locator(".bot-nav-item").filter({ has: page.getByRole("button", { name: bot.name, exact: true }) });
+    await expect(row.locator(".bot-nav-work")).toContainText("刚开始", { timeout: 12000 });
+    const list = page.getByRole("region", { name: "机器人工作清单" });
+    await expect(list.getByText("已核对背包字段，接下来验证旧版存档。")).toBeVisible();
+    await list.getByText("背包系统 · 旧存档兼容").click();
+    await screenshot(app, "studio", "bot-employee-running", page);
+    await list.getByText("停止本轮").click();
+    await list.getByRole("button", { name: "确认", exact: true }).click();
+    await expect(list.locator(".employee-row")).toContainText("已中断");
+    await expect(draft).toHaveText("下一件事先讨论登录流程");
+    await nav.getByRole("button", { name: "查看团队总览" }).click();
+    const dashboard = page.getByTestId("team-dashboard");
+    await expect(dashboard.locator(".team-attention button")).toHaveCount(1);
+    await dashboard.getByRole("article", { name: "小白的工作" }).getByText("查看工作", { exact: false }).click();
+    await expect(list).toContainText("背包系统 · 旧存档兼容");
+    await page.getByRole("button", { name: "团队总览", exact: true }).click();
+    await dashboard.getByRole("article", { name: "小青的工作" }).getByText("聊天").click();
+    await expect(page.getByTestId("thread-head").locator(".bot-chat-identity")).toHaveText("小青");
+  } finally { await studio.close(); }
+});
+
+test("two employees following one task surface a single background report and one team entry", async () => {
+  const studio = await launchStudio();
+  const { page, app } = studio;
+  try {
+    const p = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Jellybean") });
+    const { task } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title: "旧版兼容核对", workspaceId: p.id, column: "doing" });
+    for (const name of ["小林", "小青"]) {
+      const bot = await studio.api<StudioBot>("POST", "/api/bots", {
+        name, purpose: "跟进客户端联调", memory: "", profileId: "codex-mock", workspaceId: p.id, enabled: true,
+      });
+      await studio.api("POST", `/api/bots/${bot.id}/work/follow`, { taskId: task.id, when: "review" });
+    }
+    await expect(page.locator(".bot-nav-work")).toHaveCount(2);
+    await studio.api("PATCH", `/api/tasks/${task.id}`, { column: "review" });
+    const toasts = page.locator(".toast").filter({ hasText: task.title });
+    await expect(toasts).toHaveCount(1);
+    await expect(toasts).toContainText("跟进有新汇报");
+    await page.getByRole("button", { name: "查看团队总览" }).click();
+    const dashboard = page.getByTestId("team-dashboard");
+    await expect(dashboard.locator(".team-attention button")).toHaveCount(1);
+    await expect(dashboard.locator(".employee-team button")).toHaveCount(1);
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    await app.evaluate(({ BrowserWindow }, url) => { BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === url)!.setSize(960, 720); }, page.url());
+    await expect.poll(() => dashboard.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await screenshot(app, "studio", "bot-team-reports-narrow", page);
+    await dashboard.getByText("查看汇报", { exact: true }).click();
+    await expect(page.getByRole("region", { name: "机器人工作清单" })).toContainText(task.title);
   } finally { await studio.close(); }
 });

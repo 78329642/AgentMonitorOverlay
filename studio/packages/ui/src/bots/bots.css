@@ -52,6 +52,20 @@
 .bot-icon-button:disabled { opacity: .5; cursor: default; }
 .bot-nav-list { display: flex; flex-direction: column; gap: 2px; max-height: min(39vh, 355px); min-height: 0; overflow: auto; scrollbar-width: thin; }
 .bot-nav-item { position: relative; }
+.bot-nav-item[data-work]:not([data-tickets]) .bot-nav-profile { height: 32px; }
+.bot-nav-work {
+  display: grid; grid-column: 1 / -1; gap: 2px; min-width: 0; text-align: left; cursor: pointer;
+  margin: -2px 0 4px 43px; padding: 3px 5px; width: calc(100% - 47px); color: var(--text);
+  background: transparent; border: 0; border-radius: 5px; font: inherit; font-size: 12px;
+}
+.bot-nav-work:hover { background: var(--chip); color: var(--link, var(--primary)); }
+.bot-nav-item[data-tickets][data-work] { grid-template-rows: 21px 21px auto auto; }
+.bot-nav-item[data-tickets][data-work] .bot-nav-work { grid-area: 3 / 1 / 4 / -1; }
+.bot-nav-work > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-nav-work small { color: var(--text-dim); font-size: 11px; }
+.bot-nav-work time:not(:empty)::before, .employee-row time:not(:empty)::before { content: " · "; }
+.bot-nav-work[data-activity="running"] small { color: var(--green, #28a47c); }
+.bot-nav-work:is([data-activity="error"],[data-activity="waiting"],[data-activity="review"]) small { color: var(--amber, #ca8b30); }
 .bot-nav-item[data-drop]::after { content: ""; position: absolute; inset: 0 2px auto; height: 2px; border-radius: 2px; background: var(--primary); pointer-events: none; }
 .bot-nav-item[data-drop="after"]::after { inset: auto 2px 0; }
 .nav-row:is(.bot-nav-profile, .bot-nav-group) { height: 42px; flex-shrink: 0; }
@@ -146,6 +160,7 @@
   .bot-nav-copy:has(.bot-nav-status[data-state="archivable"]) .bot-nav-secondary { display: none; }
 }
 .bot-nav-item[data-tickets] .bot-nav-chats { grid-area: 3 / 1 / 4 / -1; min-width: 0; }
+.bot-nav-item[data-tickets][data-work] .bot-nav-chats { grid-area: 4 / 1 / 5 / -1; }
 .bot-nav-chats { margin: 0 0 2px 23px; padding-left: 4px; border-left: 1px solid var(--border); }
 .nav-row.bot-nav-chat { height: 28px; padding-left: 4px; gap: 5px; font-size: var(--fs-cap); }
 .bot-nav-chat:not([aria-current="true"]) { color: var(--text-dim); }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Bell, BriefcaseBusiness, Check, ChevronDown, CirclePlus, CornerDownRight, Search, X } from "lucide-react";
 import { BOT_FOLLOW_WHEN, BOT_WORK_ROLES, botItemClosed, type BotFollow, type BotFollowWhen, type BotItem,
   type BotLeadOperationReceipt, type BotWorkBoard, type BotWorkCard, type StudioBot } from "@amo-studio/protocol";
@@ -9,6 +9,9 @@ import { showToast } from "../lib/toast.js";
 import { LeadAppointment, type LeadDirectory } from "./LeadAppointment.js";
 import { CurrentAcceptance } from "./LeadConversation.js";
 import "./botWork.css";
+import { WorkThread, RunClock, WorkControls, WorkProgress } from "./WorkThread.js";
+import { finished as closed, personal, problem, roleText, stepText, unreadReport as unread, watching, workGroup, workSections } from "./workDisplay.js";
+export { workGroup } from "./workDisplay.js";
 
 type Resource = { board?: BotWorkBoard; error?: string };
 const errorText = (err: unknown) => err instanceof Error ? err.message : String(err);
@@ -25,6 +28,8 @@ export function useBotWork(link: HostLink, id: string, enabled = true, search?: 
     } : null,
     reloadOn: (e): boolean => e.type === "bots.changed" || e.type === "bot-lead.changed" || e.type === "workspace.upserted" ||
       e.type === "decision.upserted" || e.type === "checklist.upserted" || e.type === "task.note.added" ||
+      ((e.type === "item.appended" || e.type === "item.updated") && (e.item.type === "tool" && e.item.name === "update_plan" ||
+        e.item.type === "agent" && !e.item.streaming && e.item.markdown.trimStart().startsWith("```amo-plan"))) ||
       e.type === "workspace.removed" || e.type === "task.upserted" || e.type === "topic.upserted" || e.type === "data.purged" ||
       (e.type === "session.upserted" && !!e.session.taskId && resource.board?.cards.some(c => c.taskId === e.session.taskId) === true),
   }, [link.url, link.token, id, enabled, search, workspaceId, offset]);
@@ -32,27 +37,18 @@ export function useBotWork(link: HostLink, id: string, enabled = true, search?: 
 }
 type Work = ReturnType<typeof useBotWork>;
 type Props = { link: HostLink; bot: StudioBot; work: Work; online?: boolean; sessionId?: string; items?: readonly BotItem[]; onOpen(id: string): void };
-const unread = (c: BotWorkCard) => c.follow?.state === "notified" && !c.follow.seen;
-const closed = (c: BotWorkCard) => c.activity === "accepted" || c.activity === "done";
-const needs = (c: BotWorkCard) => c.decision?.recipient === "person" || c.status === "等你处理" || c.status === "等你验收" || c.activity === "error" || c.activity === "returned";
-const order = ["需要你", "带队", "执行", "参与", "跟进", "最近结束"] as const;
-export function workGroup(card: BotWorkCard) {
-  if (unread(card) || (needs(card) || !!card.inactiveDays || card.prerequisite?.current === false) && card.roles.some(r => r !== "follow")) return "需要你";
-  if (card.follow?.state === "watching" && card.roles.every(role => role === "follow")) return "跟进";
-  if (closed(card) || !card.roles.length || card.roles.every(role => role === "follow") && card.follow?.state === "notified") return "最近结束";
-  return BOT_WORK_ROLES[card.roles[0]!];
-}
 
 export function workStatus(board?: BotWorkBoard) {
   if (!board) return "";
   const { running, pending } = board.load;
   const assigned = board.cards.filter(c => c.roles.some(r => r !== "follow"));
   const reviews = assigned.filter(c => c.status === "等你验收").length;
-  const waiting = assigned.filter(c => c.activity === "waiting" || c.activity === "review" && c.status !== "等你验收").length;
+  const help = assigned.filter(c => personal(c) && c.status !== "等你验收").length;
+  const waiting = assigned.filter(c => (c.activity === "waiting" || c.activity === "review") && !personal(c)).length;
   const stopped = assigned.filter(c => c.activity === "idle" || c.activity === "returned" || c.activity === "error").length;
   const following = board.cards.filter(c => c.roles.includes("follow") && c.follow?.state === "watching").length;
   const updates = board.cards.filter(unread).length;
-  return [running && `${running} 项执行中`, reviews && `${reviews} 项待验收`, updates && !reviews && `${updates} 条新汇报`,
+  return [help && `${help} 项等你处理`, running && `${running} 项执行中`, reviews && `${reviews} 项待验收`, updates && !reviews && `${updates} 条新汇报`,
     waiting && `${waiting} 项等待`, pending && `${pending} 项待开始`, stopped && `${stopped} 项待继续`, following && `跟进 ${following} 项`].filter(Boolean).join(" · ");
 }
 
@@ -64,12 +60,13 @@ export function BotWorkReport({ bot, link, work, sessionId, onOpen, onList }: Pr
   if (!card?.follow) {
     const active = (work.board?.cards ?? []).filter(c => !closed(c) && (sessionId === bot.homeSessionId ||
       c.sourceSessionId === sessionId || c.follow?.sessionId === sessionId) && (c.roles.some(r => r !== "follow") || c.follow?.state === "watching"))
-      .sort((a,b) => Number(needs(b)) - Number(needs(a)) || Number(b.activity === "running") - Number(a.activity === "running"));
+      .sort((a,b) => Number(personal(b)) - Number(personal(a)) || Number(problem(b)) - Number(problem(a)) || Number(b.activity === "running") - Number(a.activity === "running"));
     const first = active[0];
     if (!first) return null;
-    const status = first.roles.every(r => r === "follow") ? "跟进中" : first.status;
+    const status = watching(first) && !personal(first) ? "跟进中" : first.status;
+    const prompt = first.decision?.question ?? (first.inactiveDays ? `${first.inactiveDays} 天没有更新` : first.plan?.current);
     return <button className="employee-summary" type="button" onClick={() => onList(first.taskId)} title={workStatus(work.board)}>
-      <BriefcaseBusiness size={14} /><strong>{status}</strong><span>{first.title}</span>
+      <BriefcaseBusiness size={14} /><strong>{status}</strong><span>{first.title}{prompt && ` · ${prompt}`}</span><RunClock card={first}/>
       <small>{active.length > 1 ? `共 ${active.length} 项` : first.checklist ? `已核对 ${first.checklist.completed}/${first.checklist.total}` : "查看进展"}</small><ArrowUpRight size={13} />
     </button>;
   }
@@ -87,7 +84,8 @@ export function BotWorkReport({ bot, link, work, sessionId, onOpen, onList }: Pr
   </section>;
 }
 
-export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: { taskId: string } }) {
+export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: { taskId: string } | { mode: "find" | "new" } }) {
+  const details = useContext(WorkThread);
   const { work, bot, link, sessionId, onOpen, items = [], directory, focus } = props;
   const [lead, setLead] = useState<BotWorkCard>();
   const [receipt, setReceipt] = useState<{ cardId: string; receipt: BotLeadOperationReceipt }>();
@@ -109,7 +107,9 @@ export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: {
   const found = useBotWork(link, bot.id, mode === "find", search, projectId, offset);
   const results = mode === "find" ? found : work;
   useEffect(() => {
-    if (focus) { navigate("list"); setPicked(focus.taskId); }
+    if (!focus) return;
+    if ("mode" in focus) navigate(focus.mode);
+    else { navigate("list"); setPicked(focus.taskId); }
   }, [focus]);
   useEffect(() => {
     if (picked) current.current?.scrollIntoView({ block: "nearest" });
@@ -162,17 +162,23 @@ export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: {
     const f = card.follow;
     const item = f?.itemId && items.find(i => i.id === f.itemId);
     const leadTask = card.leadTaskId && directory.tasks.find(t => t.id === card.leadTaskId && t.botLead?.kind === "appointed" && t.botLead.term.state === "active");
-    const origin = card.origin && { autonomous: "自主", lead: "主控派工", assigned: "你交办的", intake: "接单" }[card.origin];
+    const next = stepText({ ...card, issue: card.decision?.question ?? card.latestNote?.text });
     return <div className="employee-card" key={card.taskId} ref={expanded ? current : undefined} data-open={expanded || undefined} data-activity={card.activity}>
       <button type="button" className="employee-row" aria-expanded={expanded} title={card.title}
         onClick={() => { setPicked(expanded ? "" : card.taskId); setError(""); }}>
         <div><b>{unread(card) && <i aria-label="新汇报" />}{card.title}</b>
-          <small>{[card.inactiveDays && `${card.inactiveDays} 天没有更新`, card.project, card.topic, card.owner && `${card.owner}负责`, origin, card.progress && `已验收 ${card.progress.accepted}/${card.progress.total}`].filter(Boolean).join(" · ")}</small>
+          <small>{[card.project, card.topic, card.roles.length && roleText(card), card.owner && bot.id !== card.ownerId && `${card.owner}负责`].filter(Boolean).join(" · ")} <RunClock card={card}/></small>
+          {!expanded && mode === "list" && !closed(card) && <>
+            <WorkProgress card={card}/>
+            {next !== card.status && <small title={next}>{next}</small>}
+          </>}
         </div>
         <span>{card.status}</span><ChevronDown size={13} />
       </button>
       {expanded && <div className="employee-detail">
         <p>{[card.roles.map(r => BOT_WORK_ROLES[r]).join("、"), card.manager && `主控 ${card.manager}`, relativeTime(card.updatedAt) + "更新"].filter(Boolean).join(" · ")}</p>
+        {(card.progress || card.plan && !card.checklist) && <WorkProgress card={card}/>}
+        {card.plan?.current && <p>当前步骤 · {card.plan.current}</p>}
         {card.checklist && <div className="employee-checklist">
           <progress aria-label="检查项进度" max={card.checklist.total} value={card.checklist.completed} />
           <span>已核对 {card.checklist.completed}/{card.checklist.total} 项</span>
@@ -192,6 +198,7 @@ export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: {
         <div className="employee-actions">
           <button type="button" className="link-btn" onClick={() => onOpen(card.taskId)}>{card.decision?.recipient === "person" ? "去回答" : card.evidence ? "查看交付" : "打开原任务"}<ArrowUpRight size={13}/></button>
           {leadTask && <button type="button" className="link-btn" disabled={busy || !allow} onClick={() => setLead(card)}>给主控追加要求</button>}
+          {details && mode === "list" && <WorkControls card={card} details={details}/>}
         </div>
         {receipt?.cardId === card.taskId && <CurrentAcceptance directory={directory} receipt={receipt.receipt} />}
         {f?.state !== "watching" && !closed(card) && <details className="employee-refollow" open={mode === "find"}>
@@ -234,9 +241,9 @@ export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: {
           <button type="button" className="link-btn" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 40))}>上一页</button>
           <button type="button" className="link-btn" disabled={!found.board?.nextOffset} onClick={() => setOffset(found.board?.nextOffset ?? 0)}>下一页</button>
         </div>}
-      </> : order.map(label => {
+      </> : workSections.map(label => {
         const list = rows.filter(c => workGroup(c) === label);
-        return list.length > 0 && <details key={label} className="employee-group" open={label !== "最近结束" || list.some(c => c.taskId === picked)}>
+        return list.length > 0 && <details key={label} className="employee-group" data-section={label} open={label !== "最近结束" || list.some(c => c.taskId === picked)}>
           <summary>{label}<span>{list.length}</span></summary>
           {list.map(renderCard)}
         </details>;

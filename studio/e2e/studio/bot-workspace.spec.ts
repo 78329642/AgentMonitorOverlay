@@ -108,6 +108,10 @@ test("team overview searches groups and members, edits membership and keeps the 
     const rows = members.locator(".bot-team-member");
     await expect(rows).toHaveCount(6);
     await expect(members.getByRole("combobox").locator("option")).toHaveText(["全部 (6)", "待处理 (2)", "进行中 (1)", "空闲 (2)", "已暂停 (1)"]);
+    const dashboard = page.getByTestId("team-dashboard");
+    await expect(dashboard.locator(".team-person")).toHaveCount(6);
+    await expect(dashboard.locator(".team-attention button")).toHaveCount(2);
+    await screenshot(app, "studio", "bot-team-dashboard", page);
     const station = page.getByTestId("team-station");
     await members.getByRole("button", { name: "薄荷", exact: true }).click();
     await expect(station.getByRole("heading", { name: "薄荷" })).toBeVisible();
@@ -188,7 +192,8 @@ test("opens the team overview and a station without a Bots view tab", async () =
     const reviewer = roster.getByRole("button", { name: "审核员", exact: true });
     await expect(alpha).toBeVisible();
     const station = page.getByTestId("team-station");
-    await expect(station).toBeVisible();
+    await expect(page.getByTestId("team-dashboard")).toBeVisible();
+    await expect(station).toHaveCount(0);
     await expect(workbench.getByText("聊天记录")).toHaveCount(0);
     const search = workbench.getByRole("searchbox");
     await search.fill("审核");
@@ -411,6 +416,7 @@ test("opens a homepage ticket in the station and preserves the conversation and 
     await station.locator(".station-job").first().click();
     await expect(tickets.getByRole("heading", { name: review.item.title })).toBeVisible();
     await page.keyboard.press("Escape");
+    await panel.getByTestId("bot-tab-memory").click();
     await panel.getByRole("button", { name: /星盘/ }).click();
     await expect(station.getByTestId("bot-growth")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -465,11 +471,14 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await page.keyboard.press("Alt+p");
     await expect(page.getByTestId("options-tray")).toHaveCount(0);
     await expect(page.getByText("开始与 审核员 聊天")).toBeVisible();
-    await expect(panel.getByText("还没有事项")).toBeVisible();
-    await expect(tabs.locator("[data-testid^=bot-tab-]")).toHaveText(["工作","聊天","记忆","改动"]);
+    await expect(panel.getByText("工作清单", { exact: true })).toBeVisible();
+    await expect(tabs.locator("[data-testid^=bot-tab-]")).toHaveText(["工作","聊天","档案","改动"]);
+    await expect(panel.getByRole("button", { name: /自动化/ })).toHaveCount(0);
+    await screenshot(app, "studio", "bot-workspace-home-dark", page);
+    await panel.getByTestId("bot-tab-memory").click();
     await expect(panel.getByRole("button", { name: /自动化/ })).toContainText("巡视：未启用");
     await expect(panel.getByRole("button", { name: /自动化/ })).toContainText("记忆：每天 03:00");
-    await screenshot(app, "studio", "bot-workspace-home-dark", page);
+    await panel.getByTestId("bot-tab-home").click();
 
     await expect(page.getByRole("button", { name: "让审核员带队" })).toHaveCount(0);
     await row.click({ button: "right" });
@@ -573,6 +582,7 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await tabs.getByRole("button", { name: "工作", exact: true }).click();
     await screenshot(app, "studio", "bot-workspace-home-light", page);
     await page.setViewportSize({ width: 960, height: 740 });
+    await panel.getByTestId("bot-tab-memory").click();
     await panel.getByRole("button", { name: "资料与记忆" }).click();
     await expect(files.getByRole("button", { name: "SOUL.md", exact: true })).toBeVisible();
     await screenshot(app, "studio", "bot-workspace-files-narrow", page);

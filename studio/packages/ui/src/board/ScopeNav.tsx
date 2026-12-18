@@ -9,7 +9,7 @@ import { topicSurface } from "./botMaterials.js";
 import { UsageFooter } from "./UsageFooter.js";
 import { KindIcon } from "./KindIcon.js";
 import { BoardGlyph } from "../shell/WorkbenchShortcuts.js";
-import { IconAgent, IconChevronDown, IconChevronRight, IconPlus } from "../chat/icons.js";
+import { IconChevronDown, IconChevronRight, IconPeople, IconPlus } from "../chat/icons.js";
 import { AgentInboxNav } from "./AgentInboxNav.js";
 import { BotsNav, type BotsNavActions } from "../bots/BotsNav.js";
 import { GroupItems, ProjectReviewMenu, type MenuGroups, type ProjectMenuAt } from "../gitreview/ProjectReviewMenu.js";
@@ -487,7 +487,6 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
             rail
           />
         )}
-        {bots && <button type="button" className="nav-rail-btn" aria-label="机器人团队总览" aria-current={bots.current} title="机器人团队总览" onClick={() => bots.open()}><IconAgent /></button>}
         <div className="nav-rail-sep" aria-hidden="true" />
         <button
           type="button"
@@ -530,7 +529,14 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
             </span>
           )}
         </button>
-        {bots && <BotsNav rail link={link} live={live} profiles={profiles} workspaces={workspaces} tasks={tasks} sessions={sessions} nav={bots} />}
+        {bots && <>
+          <div className="nav-rail-sep" aria-hidden="true" />
+          <button type="button" className="nav-rail-btn" aria-label="机器人团队总览" title="机器人团队总览"
+            aria-current={bots.current && !bots.botId && !bots.taskId && !bots.groupId} onClick={() => bots.open()}>
+            <IconPeople />
+          </button>
+          <BotsNav rail link={link} live={live} profiles={profiles} workspaces={workspaces} tasks={tasks} sessions={sessions} nav={bots} />
+        </>}
         <span className="spacer" />
         <div className="nav-rail-foot">
           <UsageFooter link={link} live={live} sessions={sessions} rail />

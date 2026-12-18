@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { BriefcaseBusiness, Search, SlidersHorizontal } from "lucide-react";
+import { openWorkAccess } from "./botSurface.js";
+import { WorkThread } from "./WorkThread.js";
 import { isCommon, projectWorkspaces, type BotRecipient, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
 import { AttachmentInput } from "../attach/AttachmentInput.js";
 import { ComposerAddMenu } from "../attach/ComposerAddMenu.js";
@@ -38,6 +41,8 @@ function readPicks(key: string): ReadonlyMap<string, MentionPick> {
 }
 
 export function BotChatEmpty({ bot }: { bot: StudioBot }) {
+  const work = useContext(WorkThread);
+  const project = bot.preferences?.directWork && work?.projects?.find(p => p.id === bot.workspaceId);
   const [expanded, setExpanded] = useState(false);
   const purpose = bot.purpose.trim();
   const long = isLongPurpose(purpose);
@@ -50,6 +55,17 @@ export function BotChatEmpty({ bot }: { bot: StudioBot }) {
       {expanded ? "收起职责" : "查看完整职责"}<IconChevronDown />
     </button>}
     {showFull && <section className="bot-chat-purpose" aria-label="完整职责说明"><Markdown source={purpose} /></section>}
+    {work?.enabled && work.projects && work.sessionId === bot.homeSessionId && <section className="bot-welcome-work" aria-label="主聊天工作入口">
+      {work.projects.length ? <>
+        <p>{project ? `可以直接交代「${project.name}」的工作，我会单独执行，把进度留在这里。` :
+          "可以直接问我项目进度，或让我盯着一项任务。要独立开工，请选择交办新工作。"}</p>
+        <div>
+          <button type="button" onClick={() => work.start("find")}><Search/>查找并跟进</button>
+          <button type="button" onClick={() => work.start("new")}><BriefcaseBusiness/>交办新工作</button>
+        </div>
+      </> : <p>还没有可见项目。可以先聊天，或设置我能参与的项目。</p>}
+      <button type="button" className="welcome-scope" onClick={() => openWorkAccess(bot.id)}><SlidersHorizontal/>{project ? "调整工作范围" : "设置工作范围与直接开工"}</button>
+    </section>}
   </div>;
 }
 

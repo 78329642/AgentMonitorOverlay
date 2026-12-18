@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { TEAM_WORK_LABELS, teamWork, type TeamWorkState, type BotGroup, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
-import { ArrowLeft, ListFilter, Plus, Search, Settings2, Users, UsersRound, X } from "lucide-react";
+import { type BotGroup, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
+import { ArrowLeft, ListFilter, Plus, Search, Settings2, Users, LayoutGrid, X } from "lucide-react";
 import type { ViewDef, ViewContext } from "../shell/views.js";
 import { call, type HostLink } from "../host/client.js";
 import { OPEN_SETTINGS_EVENT } from "../mcp/shared.js";
@@ -18,6 +18,8 @@ import { botSource } from "./botDrag.js";
 import { botSurface, type StationPage } from "./botSurface.js";
 import { leadCanvasView } from "./lead-navigation.js";
 import { summarizePurpose } from "./purpose.js";
+import { TeamDashboard } from "./TeamDashboard.js";
+import { currentWork, directoryStatus } from "./workDisplay.js";
 import "./BotsWorkbench.css";
 
 const RESTORE_HOME = "恢复任务并打开主聊天";
@@ -102,27 +104,6 @@ function category(status: Status): Category {
 
 const normalize = (value: string) => value.normalize("NFKC").trim().toLocaleLowerCase();
 
-function TeamBrief({ context }: { context: ViewContext }) {
-  const { detail, reviews } = useBotActivity();
-  const { state, data, setView } = context;
-  const topics = new Set(state.topics.filter(t => !t.archivedAt).map(t => t.id));
-  const groups = teamWork(state.tasks.filter(t => !t.topicId || topics.has(t.topicId)), state.sessions, data.openDecisions,
-    new Set(reviews.map(r => r.task.id)), new Set(detail.watchedTaskIds));
-  const keys = (Object.keys(groups) as TeamWorkState[]).filter(key => groups[key].length);
-  if (!keys.length) return null;
-  return <details className="employee-team">
-    <summary>团队工作<span>需要你 {groups.needs.length} · 执行中 {groups.running.length}</span></summary>
-    {keys.map(key => <section key={key}>
-      <h3>{TEAM_WORK_LABELS[key]}<span>{groups[key].length}</span></h3>
-      {groups[key].slice(0, 5).map(row => <button key={row.taskId} type="button" title={row.title}
-        onClick={() => setView({ kind: "task", taskId: row.taskId, back: { kind: "bots" }, nav: Date.now() })}>
-        <span>{row.title}</span><small>{row.owner}</small>
-      </button>)}
-      {groups[key].length > 5 && <small>仅显示最近更新的 5 项</small>}
-    </section>)}
-  </details>;
-}
-
 function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: string }) {
   const { link, state, online, setView } = context;
   const onGroup = (groupId: string) => setView({ kind: "bots", groupId });
@@ -144,19 +125,18 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
   const all = bots.map(bot => {
     const primary = statusDetails.get(bot.id)?.primary ?? "idle";
     const unread = detail.workUpdates?.[bot.id] || bot.homeSessionId && unseenReplies.has(bot.homeSessionId);
-    const status: Status = !bot.enabled ? "paused" : primary !== "idle" ? primary : unread ? "unread" : detail.following?.[bot.id] ? "waiting" : "idle";
+    const status: Status = !bot.enabled ? "paused" : directoryStatus(primary !== "idle" ? primary : unread ? "unread" : "idle",
+      online === false ? undefined : currentWork(detail.work?.[bot.id]));
     const tickets = bot.taskId ? ticketsByTask.get(bot.taskId) ?? [] : [];
     const model = bot.model || models.get(bot.profileId) || "默认模型";
     return { bot, status, model, tickets, category: category(status) };
   });
   // Filtering the directory must not replace a station while someone is editing it.
-  const [initialId, setInitialId] = useState(botId);
-  const active = all.find(row => row.bot.id === (botId ?? initialId)) ?? all[0];
+  const active = all.find(row => row.bot.id === botId);
   const rail = useRef<HTMLDivElement>(null);
   const activeId = active?.bot.id;
   useEffect(() => {
     if (!activeId) return;
-    setInitialId(activeId);
     rail.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
   }, [activeId]);
   const roster = all.filter(({bot, model}) => !term || groupHits.has(bot.id) || normalize([bot.name, bot.purpose, model].join(" ")).includes(term));
@@ -179,7 +159,8 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
         </label>
       </div>
       <div className="bot-team-scroll" ref={rail}>
-        {!term && <TeamBrief context={context} />}
+        <button type="button" className="team-home" aria-current={!active ? "page" : undefined} disabled={busy}
+          onClick={() => { setPage("概览"); setView({ kind: "bots" }); }}><LayoutGrid/>团队总览</button>
         <section className="bot-team-directory" aria-label="机器人列表">
           <header><h3>成员 <span>{shown.length}</span></h3>
             <label className="bot-team-filter" data-active={filter !== "全部"}>
@@ -233,8 +214,8 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
         onChat={(bot,session) => setView(botConversationView(bot,session))} onGroup={onGroup}
         onTask={(taskId, sessionId) => setView({ kind: "task", taskId, sessionId, nav: Date.now() })}
         onCanvas={(topicId, taskId, attention) => setView(leadCanvasView(topicId, taskId, attention, { kind:"bots", botId: active.bot.id }))} />
-    </section> : <div className="bot-team-empty"><UsersRound /><strong>创建第一位机器人</strong>
-      <button type="button" className="btn-primary" onClick={manage}>管理机器人</button></div>}
+    </section> : <TeamDashboard all={all} shown={shown} context={context}
+      onMember={(id, work) => { setPage(work ? "待办与任务" : "概览"); setView({ kind: "bots", botId: id }); }} />}
     {tour && <Tour {...tour} close={() => setTour(undefined)} />}
     {editing && <BotGroupDialog link={link} bots={bots} group={editing === "new" ? undefined : editing}
       onClose={() => setEditing(undefined)} onSaved={saved => { setEditing(undefined); if (editing === "new") onGroup(saved.id); }} />}

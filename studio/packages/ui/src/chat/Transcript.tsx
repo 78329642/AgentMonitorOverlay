@@ -9,6 +9,7 @@ import { IconBranch, IconCheck, IconChevronDown, IconChevronRight, IconCopy, Ico
 import { ProcessGroup, Shimmer, MemberRow } from "./ProcessRows.js";
 import { ExecutionPlanCard } from "./ExecutionPlanCard.js";
 import { DelegationRow } from "./DelegatedSessions.js";
+import { TurnWork, WorkThread } from "../bots/WorkThread.js";
 import { createTranscriptBuilder, foldable, formatDuration, formatTokens, outputSpeed, segmentMembers, turnLabel, windowStart, type AgentItem, type ApprovalItem, type Row, type Segment, type TurnItem } from "./turns.js";
 import type { TranscriptView } from "./prefs.js";
 import { AttachLink, MessageFiles, MessageImages } from "../attach/MessageAttachments.js";
@@ -263,6 +264,7 @@ const TurnView = memo(function TurnView({
 }) {
   // Bot 开专题提案 (2026-12-11): a Bot chat shows the cards filed in this turn under its reply.
   const { turnAction } = useContext(BotConversation);
+  const work = useContext(WorkThread);
   const canFold = foldable(seg) && view !== "verbose";
   const folded = canFold && !unfolded;
   const finished = !seg.running;
@@ -272,7 +274,7 @@ const TurnView = memo(function TurnView({
   return (
     <section className="turn" data-testid="turn" data-key={seg.key} data-recent={recent || undefined} data-running={seg.running || undefined} data-folded={folded || undefined}>
       {seg.inputs.map((item) => (item.type === "user" ? <UserBubble key={item.id} item={item} /> : null))}
-      {finished && seg.rows.length > 0 && (
+      {finished && seg.rows.length > 0 && (!work || canFold || seg.turn?.state !== "completed") && (
         <button
           type="button"
           className={`turn-fold${canFold ? "" : " static"}${seg.turn?.state === "failed" ? " failed" : seg.turn?.state === "interrupted" ? " stopped" : ""}`}
@@ -281,7 +283,7 @@ const TurnView = memo(function TurnView({
           onClick={() => canFold && onToggle(seg.key)}
           tabIndex={canFold ? 0 : -1}
         >
-          <span className="turn-fold-label">{turnLabel(seg.turn)}</span>
+          <span className="turn-fold-label">{work && seg.turn?.state === "completed" ? "回复过程" : turnLabel(seg.turn)}</span>
           {canFold && <span className="turn-fold-chev" aria-hidden="true">{folded ? <IconChevronRight /> : <IconChevronDown />}</span>}
         </button>
       )}
@@ -329,6 +331,7 @@ const TurnView = memo(function TurnView({
         />
       )}
       {turnAction?.(seg.turn?.id, latest)}
+      {work && <TurnWork inputs={seg.interleaved ? [...seg.inputs, ...segmentMembers(seg)] : seg.inputs} />}
       {seg.tail.filter((item) => item.type === "handoff").map((item) => (
         <RowBoundary key={item.id}>
           <HandoffRow item={item} />

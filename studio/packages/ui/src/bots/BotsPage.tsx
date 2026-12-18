@@ -82,7 +82,7 @@ export function BotsPage({ link, state, settings, startBotId, onOpenChat }: { li
       </div>
       <div className="bot-settings-directory">
         <button ref={deviceToggle} className="bot-device-toggle" type="button" aria-expanded={deviceOpen} aria-controls="bot-settings-list" onClick={() => setDeviceOpen(!deviceOpen)}>
-          <IconEnvironment /><strong>本地 Windows</strong><small>{bots.length}</small>{deviceOpen ? <IconChevronDown /> : <IconChevronRight />}
+          <IconEnvironment /><strong>个人档案</strong><small>{bots.length}</small>{deviceOpen ? <IconChevronDown /> : <IconChevronRight />}
         </button>
         <div ref={roster} id="bot-settings-list" className="bot-settings-roster" hidden={!deviceOpen}>
           {bots.map((bot) => {
@@ -259,6 +259,8 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
   const supportsPlane = !selectedProfile || supportsLeadRuntime(selectedProfile.runtime);
   const activeBot = enabled && draft.enabled;
   const acceptsMessages = activeBot && preferences.receiveMessages !== false;
+  const visibleProjects = state.workspaces.filter(w => botCanSeeProject({ id, preferences }, w));
+  const directProject = visibleProjects.find(w => w.id === draft.workspaceId);
   const acceptsPlane = activeBot && supportsPlane && preferences.allowPlaneIntake !== false;
   const hasFeedback = Boolean(actionError || error || saving || saved || Object.keys(changes).length);
   const memorySupported = supportsBotMemory(selectedProfile?.runtime);
@@ -308,7 +310,9 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
         <div className="bot-settings-details" hidden={section !== "access"}>
           <section className="bot-settings-card">
             <h4>工作范围</h4>
-            <p className="settings-hint">本人在本机主聊天可以按名称查找、跟进和交办。项目的可接卡名单始终生效，文件读写沿用运行配置。</p>
+            <p className="settings-hint">可查找、跟进和交办的项目共 {visibleProjects.length} 个。项目的可接卡名单始终生效，文件读写沿用运行配置。</p>
+            {!!visibleProjects.length && !preferences.workProjectIds && <details className="employee-visible"><summary>查看可见项目</summary>
+              {visibleProjects.map(w => <span key={w.id}>{w.name}{w.id === draft.workspaceId && " · 默认"}</span>)}</details>}
             <div className="employee-projects">
               <label><input type="checkbox" checked={preferences.workProjectIds != null} disabled={busy}
                 onChange={event => change("preferences", { ...preferences, workProjectIds: event.target.checked ? (draft.workspaceId ? [draft.workspaceId] : []) : null })}/>
@@ -327,9 +331,10 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
             <BotPreference label="允许自主工作" hint="按已设置的巡视计划工作，也可在前置任务验收后执行你授权的工作。关闭后保留提醒、私聊、记忆整理和已开始的工作。"
               checked={preferences.autonomousWork !== false} disabled={busy} onChange={autonomousWork => change("preferences", { ...preferences, autonomousWork })} />
             <BotPreference label="默认项目直接开工" hint="允许机器人把你在本机主聊天交代的文字工作，在默认项目原目录直接建卡执行。关闭时仍可在工作清单手动交办。"
-              checked={!!preferences.directWork} disabled={busy || !preferences.directWork && !state.workspaces.some(w => w.id === draft.workspaceId && botCanSeeProject({ id, preferences }, w))}
+              checked={!!preferences.directWork} disabled={busy || !preferences.directWork && !directProject}
               onChange={directWork => change("preferences", { ...preferences, directWork })} />
-            {!draft.workspaceId && <small className="settings-hint">要直接开工，请先在运行配置中选择默认项目。</small>}
+            <small className="settings-hint">{!draft.workspaceId ? "要直接开工，请先选择默认项目。" : !directProject ? "默认项目不在可见范围内，无法直接开工。" :
+              `默认项目为「${directProject.name}」。`} <button type="button" className="link-btn" onClick={() => openSection("runtime")}>运行配置</button></small>
           </section>
           <section className="bot-settings-card"><h4>访问权限</h4>
             <BotPreference label="允许同群 Bot 提问" hint="接收你指示群成员转发的问题。主动联系同伴由“允许 Bot 主动协作”单独控制。" checked={preferences.allowGroupAsk} disabled={busy}

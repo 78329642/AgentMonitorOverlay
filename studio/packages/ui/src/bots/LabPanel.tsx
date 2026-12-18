@@ -108,14 +108,14 @@ function StationTeam(props: Props) {
   return <BotDuo {...props} groups={groups} initialIds={props.members ?? [props.bot.id]} />;
 }
 
-function StationSettings({ props, page, go }: { props: Props; page: StationPage; go(page: StationPage): void }) {
+function StationSettings({ props, page, go, access }: { props: Props; page: StationPage; go(page: StationPage): void; access?: boolean }) {
   const { bot, link, context, onChat, onClose } = props;
   const [sharing,share] = useState(false);
   const duty = useDuty();
-  const initialSection = page === "自动化" ? "automation" : page === "职责与记忆" ? "memory" : page === "接收与接单" ? "reception" : "overview";
+  const initialSection = access ? "access" : page === "自动化" ? "automation" : page === "职责与记忆" ? "memory" : page === "接收与接单" ? "reception" : "overview";
   return <>
     <BotWorkspaceSettings bot={bot} link={link} state={context.state} initialSection={initialSection}
-      onBack={() => go(page === "设置" ? "概览" : "设置")} onDeleted={() => { onClose(); context.setView({kind:"bots"}); }} onOpenChat={s=>onChat(bot,s)}
+      onBack={() => go(page === "设置" && !access ? "概览" : "设置")} onDeleted={() => { onClose(); context.setView({kind:"bots"}); }} onOpenChat={s=>onChat(bot,s)}
       onOpenConnectors={() => { onClose(); openGorillaSettings({ section: "chat", botId: bot.id }); }} onShare={() => share(true)} />
     {sharing && <BotShare bot={bot} runtime={props.profiles.find(p=>p.id===bot.profileId)?.runtime}
       jobs={duty?.items.filter(d=>d.action.kind==="bot" && d.action.botId===bot.id) ?? []} onClose={()=>share(false)} />}
@@ -163,7 +163,7 @@ export function LabPanel(props: Props) {
       case "组队": return <StationTeam {...props} />;
       case "带我看": return <LabGuide {...props}/>;
       case "玩法开关": return <Switches/>;
-      default: return <StationSettings props={props} page={page} go={go}/>;
+      default: return <StationSettings key={choice.access ? "access" : page} props={props} page={page} go={go} access={choice.access}/>;
     }
   }
   return <div className="lab-panel" data-page={page}>

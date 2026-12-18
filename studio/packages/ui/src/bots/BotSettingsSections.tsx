@@ -9,13 +9,14 @@ import { revealInExplorer } from "../lib/openin.js";
 import { showToast } from "../lib/toast.js";
 import { scheduleText } from "../settings/DutyPage.js";
 import { BotAvatar } from "./BotAvatar.js";
+import { botCanSeeProject } from "@amo-studio/protocol";
 import type { ChangeBotDraft } from "./BotProfileFields.js";
 
 export const botSettingsTabs = [["overview", "概览"], ["runtime", "运行配置"], ["memory", "角色与记忆"], ["automation", "自动化"], ["access", "访问与技能"], ["notifications", "通知"], ["reception", "接收与接单"]] as const;
 export type BotSettingsTab = typeof botSettingsTabs[number][0];
 export type BotMemoryPage = "purpose" | "memory" | "notes" | "projects";
 
-const notificationLabels = { approval: "需要授权", completed: "任务完成", failed: "无法完成" };
+const notificationLabels = { approval: "需要授权", completed: "收到回复", failed: "回复失败" };
 const permissionLabels: Record<string, string> = {
   "read-only": "只读", plan: "只读", "workspace-write": "工作区可写", acceptEdits: "允许编辑",
   "full-access": "完全访问", "full-auto": "完全访问", bypassPermissions: "完全访问",
@@ -77,6 +78,13 @@ function OverviewRow({ label, value, open }: { label: string; value: ReactNode; 
   return <button className="bot-settings-summary-row" type="button" onClick={open}><span>{label}</span><span>{value}<IconChevronRight /></span></button>;
 }
 
+function workAccess(id: string, draft: BotInput, state: StateSnapshot) {
+  const projects = state.workspaces.filter(w => botCanSeeProject({ id, preferences: draft.preferences }, w));
+  const direct = draft.preferences?.directWork && projects.some(w => w.id === draft.workspaceId);
+  return [`可见 ${projects.length} 个项目`, draft.preferences?.autonomousWork === false ? "自主工作关闭" : "自主工作开启",
+    direct ? "直接开工" : "手动交办"].join(" · ");
+}
+
 export function BotSettingsOverview({ bot, draft, state, shared, chats, open }: {
   bot: StudioBot; draft: BotInput; state: StateSnapshot; shared?: BotSkillRef[]; chats: Session[]; open(tab: BotSettingsTab, file?: BotMemoryPage): void;
 }) {
@@ -108,7 +116,7 @@ export function BotSettingsOverview({ bot, draft, state, shared, chats, open }: 
       <OverviewRow label="长期未活动" value={inactive ? `已超过 ${preferences.inactiveDays} 天` : `${preferences.inactiveDays} 天`} open={() => open("automation")} />
     </section>
     <section className="bot-settings-card"><h4>访问与技能</h4>
-      <OverviewRow label="工作范围" value={preferences.workProjectIds ? `自选 ${preferences.workProjectIds.length} 个项目` : "按项目可接卡名单"} open={() => open("access")} />
+      <OverviewRow label="工作范围与自主工作" value={workAccess(bot.id, draft, state)} open={() => open("access")} />
       <OverviewRow label="谁可以提问" value={preferences.allowPeerCollaboration !== false ? "允许协作的本机 Bot" : preferences.allowGroupAsk ? "你及同群 Bot" : "自己"} open={() => open("access")} />
       <OverviewRow label="技能" value={`${shared?.length ?? 0} 项共有 · ${draft.skills?.length ?? 0} 项专用`} open={() => open("access")} />
       <OverviewRow label="连接器" value="猩球办公" open={() => open("reception")} />
@@ -210,7 +218,7 @@ export function BotWorkspaceSettingsOverview({ botId, link, draft, state, shared
     <section>
       <h4>访问权限</h4>
       <div className="bot-workspace-settings-group">
-        <WorkspaceSettingsRow label="工作范围与自主工作" icon={<IconShield />} value={preferences.autonomousWork === false ? "自主工作已关闭" : "自主工作已开启"} onOpen={access} />
+        <WorkspaceSettingsRow label="工作范围与自主工作" icon={<IconShield />} value={workAccess(botId, draft, state)} onOpen={access} />
         <WorkspaceSettingsRow label="连接器" icon={<IconGlobe />} value="猩球办公" onOpen={onConnectors ?? (() => open("reception"))} />
         <WorkspaceSettingsRow label="谁可以提问" icon={<IconPeople />} value={preferences.allowPeerCollaboration !== false ? "允许协作的本机 Bot" : preferences.allowGroupAsk ? "你及同群 Bot" : "自己"} onOpen={access} />
         <WorkspaceSettingsRow label="技能" icon={<IconRead />} value={`${shared?.length ?? 0} 项共有 · ${draft.skills?.length ?? 0} 项专用`} onOpen={access} />

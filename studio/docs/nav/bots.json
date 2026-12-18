@@ -9,7 +9,7 @@
       "purpose": "本机 Bot 可选全部可用的本机模型渠道、型号和推理强度，职责、记忆和主聊天独立保存。所有本机渠道均可担任只读主控和从 Plane 接单带队。侧栏独立 Bots 区可折叠、搜索、排序、创建和管理 Bot 与群组。群聊可指定默认回复成员、提及成员或 @everyone，并逐条查看、停止每位成员的回复。机器人团队总览铺满工作区，左侧头像列表和侧栏共用状态，支持按名称、职责、模型或群组搜索。点击成员直接切换右侧工位，保留所在分区。新建任务和会话可以 @ 添加多个机器人共同持卡，右侧「机器人」管理成员，按实际参与共享交付成绩与经验。在 @ 列表点机器人发消息，点右侧「加入」添加参与成员。新任务开始时直接发送机器人消息。",
       "steps": [
         "机器人工作清单从原任务投影，主聊天的 bot_work_find、bot_work_follow、bot_work_start 在本机本人消息中按工作范围校验。修改时核对同名任务、条件去重、停止跟进、撤权与恢复、验收后独立执行、退回重提和主控换任。普通任务参与仍在原对话交付，独立交办才增加人工验收。见 plans/bot-employee.md 和 e2e/studio/bot-employee.spec.ts。",
-        "单个机器人主聊天右侧是工作、聊天、记忆、改动。开启团队任务后，工作页显示优先处理的三张工单。总览内嵌的 LabPanel 和主页、右键菜单、拖回头像、摇动及轮盘打开的工位弹窗共用内容。总览切换头像时按机器人重置工单详情与编辑状态。验证详情返回、聊天草稿、设置、缩放和标题拖动，见 e2e/studio/bot-workspace.spec.ts、bot-panels-resize.spec.ts 和 bot-lab.spec.ts。调整导航和设置时，验证侧栏「Bot 选项 → 机器人团队总览」、Bot 名称直达主聊天、右栏标签、折叠、筛选、普通新聊天、归档与恢复、主聊天重置。头像拖动、资料背包和画布圈选共用 botDrag.ts、botSurface.ts 和 botFlight.ts。按 plans/done/bot-flight.md 核对落点、编号、八套皮肤和原有排序，见 e2e/studio/bot-flight.spec.ts。",
+        "左栏点名字进主聊天，点工作回原任务，双人图标进团队总览。主聊天右侧是工作、聊天、档案、改动。左栏与团队总览共用按项目授权过滤的工作摘要。开启团队任务后，工作页显示优先处理的三张工单。总览内嵌的 LabPanel 和主页、右键菜单、拖回头像、摇动及轮盘打开的工位弹窗共用内容。总览切换头像时按机器人重置工单详情与编辑状态。验证详情返回、聊天草稿、设置、缩放和标题拖动，见 e2e/studio/bot-workspace.spec.ts、bot-panels-resize.spec.ts 和 bot-lab.spec.ts。调整导航和设置时，验证侧栏「Bot 选项 → 机器人团队总览」、Bot 名称直达主聊天、右栏标签、折叠、筛选、普通新聊天、归档与恢复、主聊天重置。头像拖动、资料背包和画布圈选共用 botDrag.ts、botSurface.ts 和 botFlight.ts。按 plans/done/bot-flight.md 核对落点、编号、八套皮肤和原有排序，见 e2e/studio/bot-flight.spec.ts。",
         "引用能力时核对任务自己的模型、思考强度和权限，按会话的项目和渠道合并技能，移除最后一个也要告知模型。核对参与名单、交付时冻结成员、退回重提、独立任务验收和自动接单、@ 发消息，见 e2e/studio/newtask-bot.spec.ts。",
         "调整群聊路由时，验证普通消息、单人和 @everyone、同群历史以及 Bot 转问，核对排队消息与运行回合的停止范围。请求 ID、收件箱消息和模型回合保持一一对应，重试不重复运行。",
         "调整主动协作时，验证双方授权、群内主动提及去重、单聊提问（交接会被拒绝）和回报恢复、同一工单换任，并测试撤销授权后的排队消息。协作流程已于 2026-12-11 删除，几个 Bot 一起干活走主控和卡（plans/bot-card-holder.md）。",
@@ -22,6 +22,9 @@
         "调整自动化和通知时，核对值守记录、记忆整理输出、同群转问开关和 Bot 自己的提醒开关。调整巡视建议时，核对巡视消息里的线索、bot_suggest 的同标题去重和处理后两周不再出现，以及首页仅列标题、点击弹出左侧锚定可缩放浮层看详情、采纳直接发进新聊天、忽略后消失。调整 Bot 事项时，核对状态规则（等外部要写在等什么、只有等你决定能带问题、结束要先重开、用户取消的 Bot 不能重开）、版本号冲突、首页回答先送进事项的聊天再记下，以及巡视线索里列出没结束的事项。"
       ],
       "anchors": [
+        { "label": "团队总览、待处理和成员动态", "path": "studio/packages/ui/src/bots/TeamDashboard.tsx", "anchor": "export function TeamDashboard" },
+        { "label": "主聊天按来源消息展示工作卡", "path": "studio/packages/ui/src/bots/WorkThread.tsx", "anchor": "export function TurnWork" },
+        { "label": "同一任务合并展示与提醒", "path": "studio/packages/ui/src/bots/workDisplay.ts", "anchor": "export function workAlerts" },
         { "label": "工作清单、独立交办与跟进回报", "path": "studio/packages/host/src/features/bots/work.ts", "anchor": "export class BotWork" },
         { "label": "工作角色、授权项目与团队统计", "path": "studio/packages/protocol/src/bot-work.ts", "anchor": "export function botCanSeeProject" },
         { "label": "工作页与聊天汇报", "path": "studio/packages/ui/src/bots/BotWork.tsx", "anchor": "export function BotWorkList" },

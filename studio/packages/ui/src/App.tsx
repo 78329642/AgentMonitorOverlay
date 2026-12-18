@@ -90,7 +90,7 @@ export function App() {
   useTaskbarBadge(host, planeJobs, leadWork.reviews);
   useEffect(() => onHostEvent((event) => {
     if (event.type !== "bot.notification") return;
-    const label = { approval: "需要授权", completed: "已完成任务", failed: "未能完成任务" }[event.notice];
+    const label = { approval: "需要授权", completed: "已回复", failed: "回复失败" }[event.notice];
     showToast({ text: (paired ? computers.localName + " · " : "") + `${event.botName} · ${label}`, error: event.notice === "failed" });
   }), [paired, computers.localName]);
   // Where the workbench was left, again after a restart or reload (2026-10-15; shell/lastPlace).
@@ -486,7 +486,9 @@ export function App() {
         duty={{ on: duty?.items.filter((i) => i.enabled).length ?? 0, total: duty?.items.length ?? 0, running: (duty?.running.length ?? 0) > 0, open: () => setDutyOpen(true) }}
       />
       <DevUiBar link={link} dir={settings?.devUiDir ?? null} />
-      <BotActivityProvider enabled={botsEnabled} link={link} live={live} tasks={state.tasks} sessions={state.sessions} planeJobs={planeJobs} leadWork={leadWork} decisions={openDecisions}>
+      <BotActivityProvider enabled={botsEnabled} link={link} live={live} tasks={state.tasks} sessions={state.sessions} planeJobs={planeJobs} leadWork={leadWork} decisions={openDecisions}
+        activeBot={workspaceBot?.id} activeTask={shown.kind === "task" ? shown.taskId : undefined}
+        openWork={taskId => setView({ kind: "task", taskId, nav: Date.now() })}>
       <div className="body">
         <Activity mode={shown.kind === "bots" && !shown.chat && !shown.groupId && !computers.inbox ? "hidden" : "visible"}>
         <ScopeNav

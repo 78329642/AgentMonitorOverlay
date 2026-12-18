@@ -158,7 +158,7 @@ export function botNavStatusDetails(tasks: readonly Task[], sessions: readonly S
     else if (reviewSessionIds?.has(session.id)) record(owners.get(session.taskId), slotFor(session.taskId, session.id), session.status === "error" || session.status === "interrupted" ? "help" : "unread");
   }
   for (const decision of decisions) {
-    if (decision.audience === "plane-requester" && decision.planeDelivery?.state === "posted") continue;
+    if (decision.routedToTaskId || decision.audience === "plane-requester" && decision.planeDelivery?.state === "posted") continue;
     if (decision.taskId && liveSessions.has(decision.sessionId)) record(owner(decision.taskId), slotFor(decision.taskId, decision.sessionId), "help");
   }
 
