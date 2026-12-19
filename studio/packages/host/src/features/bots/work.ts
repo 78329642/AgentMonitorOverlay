@@ -3,6 +3,7 @@ import { BOT_FOLLOW_WHEN, DEFAULT_BOT_PREFERENCES, activeWorkSession, botCanSeeP
   independentBotWork, readExecutionPlan, type SessionItem, type BotFollow, type BotInput, type BotWorkBoard, type BotWorkBrief, type BotWorkCard, type BotWorkRole, type BotWorkStart,
   type Id, type Session, type StudioBot, type Task, type TaskResult, type Workspace } from "@amo-studio/protocol";
 import { boundedText, HostError } from "../../core/shared.js";
+import { mentionedWorkspaces } from "../../core/workspace-mentions.js";
 import { BotLeadStore } from "../../store/bot-leads.js";
 import { BOT_COMMISSION_PREFIX } from "../../store/kv-keys.js";
 import type { Store } from "../../store/store.js";
@@ -175,6 +176,28 @@ export class BotWork {
 
   assertProject(botId: Id, id: Id) {
     this.project(this.principal(botId), id);
+  }
+
+  /** Resolve before filtering by access so a restricted name cannot redirect work to the default. */
+  directTarget(bot: Principal, request: string) {
+    if (!bot.preferences?.directWork) return;
+    const projects = this.store.listWorkspaces().filter(w => !w.builtin);
+    const named = mentionedWorkspaces(projects, request, true);
+    if (named.length > 1) return;
+    // An unknown project name or stale ID is not permission to use the default.
+    if (!named.length && /\bws-[\w-]+|(?:项目|工程)\s*[:：]|(?:在|给|为)\s*(?!默认|当前|这个)[^\s，。！？]{1,80}?\s*(?:项目|工程)/iu.test(request)) return;
+    const target = named[0] ?? projects.find(w => w.id === bot.workspaceId);
+    return target && botCanSeeProject(bot, target) ? target.id : undefined;
+  }
+
+  private assertDirectWork(bot: Principal, data: BotWorkStart) {
+    if (!data.sourceItemId) return;
+    if (!bot.preferences?.directWork) throw new HostError("read_only", "请在档案中开启「主聊天直接开工」，或在工作页手动交办任务。");
+    const message = data.sessionId && data.sessionId === bot.homeSessionId && directWorkMessage(this.store, data.sessionId);
+    if (!message || message.id !== data.sourceItemId || message.text !== data.text || message.images)
+      throw new HostError("read_only", "主聊天委托已变化，请核对本人最新一条文字消息。");
+    if (this.directTarget(bot, message.text) !== data.workspaceId)
+      throw new HostError("read_only", "无法确认目标项目。请在同一条委托中写明一个可见项目的全名或编号，同名时请使用编号。未指定时只能用可见的默认项目。");
   }
 
   watchedTaskIds() {
@@ -503,6 +526,7 @@ export class BotWork {
     const data: BotWorkStart = { workspaceId: workspace.id, operationId: boundedText(raw.operationId, "操作编号", 220),
       title: boundedText(raw.title, "标题", 100), text: boundedText(raw.text, "工作要求", 20_000), sessionId,
       ...(raw.sourceItemId ? { sourceItemId: boundedText(raw.sourceItemId, "来源消息", 200) } : {}) };
+    this.assertDirectWork(bot, data);
     const fingerprint = createHash("sha256").update(JSON.stringify([data.workspaceId, data.title, data.text, requestedSession, data.sourceItemId])).digest("hex");
     const already = this.read(id).starts.find(s => s.operationId === data.operationId);
     if (already) {
@@ -527,8 +551,7 @@ export class BotWork {
       this.assertActive(current);
       const activeProject = this.project(current, workspace.id);
       if (grant(current, activeProject.path) !== grant(bot, workspace.path)) throw new HostError("conflict", "工作权限已变化，请重新交办。");
-      if (data.sourceItemId && (!current.preferences?.directWork || current.workspaceId !== workspace.id || !sessionId ||
-          directWorkMessage(this.store, sessionId)?.id !== data.sourceItemId)) throw new HostError("read_only", "主聊天委托或权限已变化。");
+      this.assertDirectWork(current, data);
       if (saved.starts.some(s => s.operationId === data.operationId)) throw new HostError("conflict", "这项工作已经登记，请从工作台打开。");
       saved.starts.unshift({ taskId: task.id, workspaceId: workspace.id, sessionId, sourceItemId: data.sourceItemId, operationId: data.operationId, autonomous: !!continuation, fingerprint,
         ...(basis?.evidence ? { sourceTaskId: basis.taskId, resultId: basis.evidence.id } : {}) });

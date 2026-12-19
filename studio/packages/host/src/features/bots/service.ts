@@ -547,8 +547,8 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     const avatar = raw.avatar === undefined ? previous?.avatar ?? null : botAvatar(raw.avatar);
     const skills = raw.skills === undefined ? previous?.skills : botSkillRefs(raw.skills);
     const preferences = botPreferences(raw.preferences, previous?.preferences);
-    // A standing grant is tied to one project, channel and permission. It must never follow a changed default silently.
-    if (preferences?.directWork && (!workspaceId || (preferences.workProjectIds && !preferences.workProjectIds.includes(workspaceId)) ||
+    // A named assignment needs no default. Changing the fallback, channel or permission still requires a fresh grant.
+    if (preferences?.directWork && (preferences.workProjectIds?.length === 0 ||
         previous && (previous.workspaceId !== workspaceId || previous.profileId !== profileId || previous.permission !== permission))) {
       preferences.directWork = false;
     }

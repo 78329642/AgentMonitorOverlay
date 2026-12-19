@@ -130,6 +130,26 @@ it("does not expose a moved or revoked task or run deferred work after an access
   expect(work.board(bot.id).cards[0]?.follow?.report).toContain("未启动");
 });
 
+it("requires an explicit eligible target without a default and accepts a project ID to disambiguate names", async () => {
+  const { bot, host, store, project, work } = fixture();
+  host.bots.save({ changes: { workspaceId: null } }, bot.id);
+  host.bots.save({ changes: { preferences: { ...DEFAULT_BOT_PREFERENCES, directWork: true } } }, bot.id);
+  const chat = await host.bots.home(bot.id);
+  const start = (sourceItemId: string, text: string) => {
+    store.appendItem({ id: sourceItemId, sessionId: chat.id, type: "user", createdAt: chat.createdAt, text, fromPerson: true });
+    return work.start(bot.id, { sessionId: chat.id, sourceItemId, operationId: sourceItemId, workspaceId: project.id, title: "整理接口", text });
+  };
+  await expect(start("unnamed", "请独立整理接口")).rejects.toThrow("目标");
+  setWorkspaceAllowedBots(store, project.id, ["another-bot"]);
+  await expect(start("blocked", "请在 Jellybean 项目整理接口")).rejects.toThrow("工作范围");
+  setWorkspaceAllowedBots(store, project.id, []);
+  store.addWorkspace({ name: "Jellybean", path: join(project.path, "another") });
+  await expect(start("ambiguous", "请在 jellybean 项目整理接口")).rejects.toThrow("同名");
+  const result = await start("explicit", "请在项目 " + project.id + " 整理接口");
+  expect(store.listSessions({ taskId: result.taskId })[0]?.workspaceId).toBe(project.id);
+  expect(host.bots.bot(bot.id).workspaceId).toBeNull();
+});
+
 it("reuses the operation and protects the original execution against duplicate requests and malformed inputs", async () => {
   const { bot, store, project, work } = fixture();
   const req = { operationId: "first", title: "物品预览", text: "调查物品预览", workspaceId: project.id };

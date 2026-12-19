@@ -136,7 +136,7 @@ test("the station's work scope switches preserve other bot settings and limit th
     await welcome.getByRole("button", { name: "交办新工作" }).click();
     await expect(page.getByLabel("工作标题")).toBeVisible();
     await welcome.getByText("设置工作范围与直接开工").click();
-    await expect(page.getByRole("switch", { name: "默认项目直接开工" })).toBeVisible();
+    await expect(page.getByRole("switch", { name: "主聊天直接开工" })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Bot 设置", exact: true }).click();
     const scope = page.getByRole("button", { name: "工作范围与自主工作" });
@@ -145,7 +145,7 @@ test("the station's work scope switches preserve other bot settings and limit th
     await page.getByLabel("只允许选中的项目").check();
     await expect.poll(async () => (await load()).projects.map(p => p.name)).toEqual(["Jellybean"]);
     await page.getByRole("switch", { name: "允许自主工作" }).uncheck();
-    await page.getByRole("switch", { name: "默认项目直接开工" }).check();
+    await page.getByRole("switch", { name: "主聊天直接开工" }).check();
     await expect.poll(async () => (await studio.api<StudioBot[]>("GET", "/api/bots")).find(b => b.id === bot.id)?.preferences)
       .toMatchObject({ workProjectIds: [first.id], directWork: true, autonomousWork: false });
     await screenshot(app, "studio", "bot-employee-access", page);
@@ -233,7 +233,7 @@ test("a preauthorised follow-up starts only once after a formal acceptance and r
 test("a real local home turn can discover and follow by name, then assign while the original chat stays open", async () => {
   let projectId = "";
   let original = "";
-  const request = "请独立整理客户端发布步骤";
+  const request = "请在 Jellybean 项目独立整理客户端发布步骤";
   const outputs: string[] = [];
   const studio = await launchStudio({ mockScript: req => {
     if (req.afterToolOutput) {
@@ -250,7 +250,8 @@ test("a real local home turn can discover and follow by name, then assign while 
   const { page } = studio;
   try {
     projectId = (await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Jellybean") })).id;
-    const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "助理小青", purpose: "跟进项目", memory: "", profileId: "codex-mock", workspaceId: projectId, enabled: true,
+    const homeProject = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("HomeProject") });
+    const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "助理小青", purpose: "跟进项目", memory: "", profileId: "codex-mock", workspaceId: homeProject.id, enabled: true,
       preferences: { directWork: true, inactiveDays: 7, allowGroupAsk: true, notifications: { approval: false, completed: false, failed: false } } });
     original = (await studio.api<{ task: Task }>("POST", "/api/tasks", { title: "背包联调", workspaceId: projectId, column: "doing" })).task.id;
     await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
@@ -261,6 +262,8 @@ test("a real local home turn can discover and follow by name, then assign while 
       await expect(page.getByText("本轮工具结果已收到", { exact: true })).toHaveCount(n, { timeout: 15000 });
     };
     const cards = async () => (await studio.api<BotWorkBoard>("GET", `/api/bots/${bot.id}/work`)).cards;
+    await expect(page.getByRole("region", { name: "主聊天工作入口" })).toContainText("未指定项目时使用「HomeProject」");
+    await screenshot(studio.app, "studio", "bot-employee-direct-work", page);
     await send("帮我看看背包联调", 1);
     expect(outputs[0]).toContain(original);
     expect(await cards()).toHaveLength(0);
@@ -271,6 +274,9 @@ test("a real local home turn can discover and follow by name, then assign while 
     const assigned = (await cards()).filter(c => c.origin === "assigned");
     expect(assigned).toHaveLength(1);
     expect(assigned[0]?.sourceItemId).toBeTruthy();
+    expect(assigned[0]?.workspaceId).toBe(projectId);
+    expect((await firstSession(studio, assigned[0]!.taskId)).workspaceId).toBe(projectId);
+    expect((await studio.api<StudioBot[]>("GET", "/api/bots")).find(b => b.id === bot.id)?.workspaceId).toBe(homeProject.id);
     await studio.api("POST", `/api/tasks/${original}/notes`, { text: "已完成接口核对，下一步验证旧存档。" });
     await expect(page.getByRole("region", { name: "工作汇报" })).toContainText("下一步验证旧存档");
     const assignment = page.getByRole("article", { name: "工作卡 · 整理发布步骤" });

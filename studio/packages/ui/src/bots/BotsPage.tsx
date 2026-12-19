@@ -330,11 +330,11 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
             </div>
             <BotPreference label="允许自主工作" hint="按已设置的巡视计划工作，也可在前置任务验收后执行你授权的工作。关闭后保留提醒、私聊、记忆整理和已开始的工作。"
               checked={preferences.autonomousWork !== false} disabled={busy} onChange={autonomousWork => change("preferences", { ...preferences, autonomousWork })} />
-            <BotPreference label="默认项目直接开工" hint="允许机器人把你在本机主聊天交代的文字工作，在默认项目原目录直接建卡执行。关闭时仍可在工作清单手动交办。"
-              checked={!!preferences.directWork} disabled={busy || !preferences.directWork && !directProject}
+            <BotPreference label="主聊天直接开工" hint="在本机主聊天用文字交办新任务。写明可见项目的全名或编号，机器人就会在该项目原目录建卡执行。关闭后仍可手动交办。"
+              checked={!!preferences.directWork} disabled={busy || !preferences.directWork && !visibleProjects.length}
               onChange={directWork => change("preferences", { ...preferences, directWork })} />
-            <small className="settings-hint">{!draft.workspaceId ? "要直接开工，请先选择默认项目。" : !directProject ? "默认项目不在可见范围内，无法直接开工。" :
-              `默认项目为「${directProject.name}」。`} <button type="button" className="link-btn" onClick={() => openSection("runtime")}>运行配置</button></small>
+            <small className="settings-hint">{!visibleProjects.length ? "请先选择可见项目。" : directProject ? `未指定项目时使用「${directProject.name}」。` :
+              "没有可用的默认项目，每次交办都要写明项目。"} <button type="button" className="link-btn" onClick={() => openSection("runtime")}>运行配置</button></small>
           </section>
           <section className="bot-settings-card"><h4>访问权限</h4>
             <BotPreference label="允许同群 Bot 提问" hint="接收你指示群成员转发的问题。主动联系同伴由“允许 Bot 主动协作”单独控制。" checked={preferences.allowGroupAsk} disabled={busy}

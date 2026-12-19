@@ -32,7 +32,7 @@ export interface BotPreferences {
   workProjectIds?: Id[] | null;
   /** Pause self-initiated patrols and deferred work independently of chat and external messages. */
   autonomousWork?: boolean;
-  /** An explicit standing grant to start independent tasks in the Bot's default project from direct chat. */
+  /** Local home chat may start work in an explicitly named eligible project, or the eligible default if unnamed. */
   directWork?: boolean;
   /** Incoming mentions, group messages and Bot questions. Defaults to true. */
   receiveMessages?: boolean;

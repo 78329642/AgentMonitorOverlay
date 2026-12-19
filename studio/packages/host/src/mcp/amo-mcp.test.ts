@@ -253,6 +253,46 @@ describe("AMO MCP", () => {
     } finally { await client.close(); }
   });
 
+  it("starts work in the explicitly named authorized project without switching the home project", async () => {
+    const preferences = { workProjectIds: [importTask.workspaceId, configTask.workspaceId], directWork: true, allowGroupAsk: true, inactiveDays: 7, notifications: { approval: false, completed: false, failed: false } };
+    const bot = service.bots.save({ name: "项目助理", purpose: "整理发布说明", profileId: "p-ds", workspaceId: importTask.workspaceId, memory: "", enabled: true, preferences });
+    const chat = await service.bots.home(bot.id);
+    const client = await connect(MCP_TOKEN, identities.tokenFor(chat.id, true));
+    const start = (request: string, workspaceId = configTask.workspaceId) => call(client, "bot_work_start", { workspaceId, title: "制作发布说明", request });
+    const assign = (id: string, text: string) => store.appendItem({ sessionId: chat.id, type: "user", createdAt: chat.createdAt, id, text, fromPerson: true });
+    try {
+      for (const [index, text] of ["请制作发布说明", "请在 betamax 项目制作发布说明", "请为 alpha 和 beta 制作发布说明", "请在 beta 先讨论发布说明", "不要在 beta 制作发布说明"].entries()) {
+        assign("reject-beta-" + index, text);
+        expect((await start(text)).isError).toBe(true);
+      }
+      assign("unknown-target", "请在 gamma 项目制作发布说明");
+      expect((await start("请在 gamma 项目制作发布说明", importTask.workspaceId)).isError).toBe(true);
+      const request = "请在 beta 项目独立制作一份发布说明";
+      assign("assign-beta", request);
+      expect((await call(client, "bot_work_find", { search: "beta" })).data).toMatchObject({ defaultProject: importTask.workspaceId, startProjectId: configTask.workspaceId, canStartIndependently: true });
+      expect((await start(request, importTask.workspaceId)).isError).toBe(true);
+      expect((await start("请在 beta 项目制作其他内容")).isError).toBe(true);
+      service.bots.save({ changes: { preferences: { ...preferences, workProjectIds: [importTask.workspaceId] } } }, bot.id);
+      expect((await call(client, "bot_work_find")).data.canStartIndependently).toBe(false);
+      expect((await start(request)).isError).toBe(true);
+      expect((await start(request, importTask.workspaceId)).isError).toBe(true);
+      service.bots.save({ changes: { preferences } }, bot.id);
+      expect(store.listTasks().some(t => t.holderBot?.id === bot.id)).toBe(false);
+      const created = await start(request);
+      expect(created.isError, created.content[0]!.text).not.toBe(true);
+      expect(created.data).toMatchObject({ repeated: false });
+      expect(store.getTask(created.data.taskId)).toMatchObject({ workspaceId: configTask.workspaceId, holderBot: { id: bot.id }, description: request });
+      expect(store.listSessions({ taskId: created.data.taskId })).toMatchObject([{ workspaceId: configTask.workspaceId, profileId: bot.profileId, options: { permission: bot.permission } }]);
+      expect(servers.fakes.get(bot.profileId)!.calls.filter(c => c.method === "thread/start").at(-1)?.params).toMatchObject({ cwd: join(root, "beta") });
+      expect((await start(request)).data).toEqual({ taskId: created.data.taskId, repeated: true });
+      expect(service.bots.bot(bot.id).workspaceId).toBe(importTask.workspaceId);
+      expect(store.getSession(chat.id)?.workspaceId).toBe(importTask.workspaceId);
+    } finally {
+      await client.close();
+      for (const task of store.listTasks().filter(task => task.holderBot?.id === bot.id || task.id === chat.taskId)) await service.tasks.archiveTask(task.id);
+    }
+  });
+
   it("finds an eligible local project and follows a milestone from the current person's home chat only", async () => {
     const preferences = { workProjectIds: [importTask.workspaceId], allowGroupAsk: true, inactiveDays: 7, notifications: { approval: false, completed: false, failed: false } };
     const bot = service.bots.save({ name: "跟进助理", purpose: "关注交付", profileId: "p-ds", workspaceId: importTask.workspaceId, memory: "", enabled: true, preferences });

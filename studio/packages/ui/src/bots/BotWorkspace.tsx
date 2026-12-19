@@ -206,7 +206,7 @@ export function BotWorkspace({ bot, context, selectedSession, children }: {
               <BotWorkspaceIdentity bot={bot} online={online} activity={activity || (chats.some(c => !c.archivedAt && c.status === "running") ? "正在回复" : "")} memoryOn={memorySupported && !!memory?.enabled} onSettings={() => openStation(bot.id, "设置")} onShare={() => setSharing(true)} link={link} />
               <button type="button" className="employee-scope" title="工作范围与自主工作" onClick={() => openWorkAccess(bot.id)}>
                 <span>{work.board ? `可见 ${work.board.projects.length} 个项目` : "工作范围"}</span>
-                <span>{!work.board?.projects.length ? "检查工作范围" : bot.preferences?.directWork && work.board.projects.some(p => p.id === bot.workspaceId) ? `可直接开工 · ${workspace?.name}` : "查找和跟进 · 手动交办"}</span>
+                <span>{!work.board?.projects.length ? "检查工作范围" : bot.preferences?.directWork ? "主聊天可直接开工" : "查找和跟进 · 手动交办"}</span>
                 <ArrowUpRight size={12} />
               </button>
             </div>
