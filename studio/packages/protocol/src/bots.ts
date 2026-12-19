@@ -407,6 +407,7 @@ export interface BotRoutes extends BotWorkRoutes {
   "GET /api/bots/:id/suggestions": { req: void; res: BotSuggestion[] };
   "POST /api/bots/:id/suggestions/:suggestionId/:action": { req: void; res: BotSuggestion };
   "GET /api/bots/:id/items": { req: void; res: BotItem[] };
+  "POST /api/bots/:id/items": { req: { title: string }; res: BotItem };
   /** The person answers an item waiting on them: recorded on the item and sent to its chat, which resumes the work. */
   "POST /api/bots/:id/items/:itemId/answer": { req: { text: string; expectedVersion?: number }; res: BotItem };
   "POST /api/bots/:id/items/:itemId/comment": { req: { text: string; expectedVersion?: number }; res: BotItem };

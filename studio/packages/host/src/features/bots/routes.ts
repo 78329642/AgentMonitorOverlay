@@ -24,6 +24,10 @@ export function botsRoutes(host: HostService): Route[] {
     route("GET /api/bots/:id/project-notes/:workspaceId", ({ params }) => host.bots.projectNote(params.id!, params.workspaceId!)),
     route("PUT /api/bots/:id/project-notes/:workspaceId", ({ params, body }) => host.bots.saveProjectNote(params.id!, params.workspaceId!, obj(body))),
     route("GET /api/bots/:id/items",({ params }) => { host.bots.bot(params.id!); return host.bots.items.list(params.id!); }),
+    route("POST /api/bots/:id/items", ({ params, body }) => {
+      const bot = host.bots.bot(params.id!);
+      return host.bots.items.add(bot.id, null, { title: obj(body).title });
+    }),
     route("POST /api/bots/:id/items/:itemId/answer", ({ params, body }) => host.bots.answerItem(params.id!, params.itemId!, obj(body))),
     route("POST /api/bots/:id/items/:itemId/comment", ({ params, body }) => { host.bots.bot(params.id!); return host.bots.items.note(params.id!, params.itemId!, obj(body)); }),
     route("POST /api/bots/:id/items/:itemId/status", ({ params, body }) => { host.bots.bot(params.id!); return host.bots.items.setStatus(params.id!, params.itemId!, obj(body)); }),
