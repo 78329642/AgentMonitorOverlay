@@ -22,7 +22,6 @@ function BotFileBrowser({ link, botId }: { link: HostLink; botId: string }) {
   const [refreshing, setRefreshing] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [revision, setRevision] = useState(0);
-  const [mode, setMode] = useState<"name" | "content">("name");
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
   const [projectsExpanded, setProjectsExpanded] = useState(false);
@@ -31,7 +30,6 @@ function BotFileBrowser({ link, botId }: { link: HostLink; botId: string }) {
   const [preview, setPreview] = useState<NotePreview>();
   const [menu, setMenu] = useState<{ x: number; y: number; trigger: HTMLButtonElement }>();
   const term = query.trim().toLocaleLowerCase();
-  const contentTerm = mode === "content" ? term : "";
   const filePath = selected && (selected.startsWith("memory/") || selected.startsWith("projects/")) ? selected : undefined;
   const refresh = () => setRevision((n) => n + 1);
   // memory/<name> are the Bot's notes, projects/<工程 id>.md its 工程笔记 (Bot 持卡 step 5c, 2026-12-11); both read one at a time.
@@ -69,7 +67,7 @@ function BotFileBrowser({ link, botId }: { link: HostLink; botId: string }) {
 
   useEffect(() => {
     const paths = snapshot ? filePaths(snapshot) : [];
-    if (!snapshot || !contentTerm || !paths.length) return;
+    if (!snapshot || !term || !paths.length) return;
     let current = true;
     const timer = window.setTimeout(async () => {
       const matches = new Set<string>();
@@ -80,13 +78,13 @@ function BotFileBrowser({ link, botId }: { link: HostLink; botId: string }) {
         const outcomes = await Promise.allSettled(batch.map(readFile));
         outcomes.forEach((outcome, index) => {
           if (outcome.status === "rejected") unreadable++;
-          else if (outcome.value.text.toLocaleLowerCase().includes(contentTerm)) matches.add(batch[index]!);
+          else if (outcome.value.text.toLocaleLowerCase().includes(term)) matches.add(batch[index]!);
         });
       }
-      if (current) setNoteSearch({ snapshot, query: contentTerm, matches, unreadable });
+      if (current) setNoteSearch({ snapshot, query: term, matches, unreadable });
     }, 180);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [link, botId, snapshot, contentTerm]);
+  }, [link, botId, snapshot, term]);
 
   useEffect(() => {
     const path = filePath;
@@ -99,17 +97,17 @@ function BotFileBrowser({ link, botId }: { link: HostLink; botId: string }) {
     return () => { current = false; };
   }, [link, botId, snapshot, filePath]);
 
-  const matchingNotes = noteSearch?.snapshot === snapshot && noteSearch?.query === contentTerm ? noteSearch : undefined;
-  const pathMatches = (path: string, label = path) => contentTerm ? !!matchingNotes?.matches.has(path) : label.toLocaleLowerCase().includes(term);
+  const matchingNotes = noteSearch?.snapshot === snapshot && noteSearch?.query === term ? noteSearch : undefined;
+  const pathMatches = (path: string, label = path) => label.toLocaleLowerCase().includes(term) || !!matchingNotes?.matches.has(path);
   const notes = snapshot?.files.notes.filter((name) => pathMatches(`memory/${name}`)) ?? [];
   // A project note is found by its project's name as well as by its path.
   const projects = snapshot?.projects.filter((note) => pathMatches(`projects/${note.workspaceId}.md`, `projects/${note.workspaceId}.md ${note.name ?? ""}`)) ?? [];
-  const documents = snapshot?.documents.filter((file) => (mode === "content" ? file.text : file.name).toLocaleLowerCase().includes(term)) ?? [];
-  const showMemory = !!snapshot && (!term || notes.length > 0 || (mode === "name" && "memory/".includes(term)));
+  const documents = snapshot?.documents.filter((file) => !term || file.name.toLocaleLowerCase().includes(term) || file.text.toLocaleLowerCase().includes(term)) ?? [];
+  const showMemory = !!snapshot && (!term || notes.length > 0 || ("memory/".includes(term)));
   const showNotes = term ? notes.length > 0 : expanded;
-  const showProjectFolder = !!snapshot?.projects.length && (!term || projects.length > 0 || (mode === "name" && "projects/".includes(term)));
+  const showProjectFolder = !!snapshot?.projects.length && (!term || projects.length > 0 || ("projects/".includes(term)));
   const showProjects = term ? projects.length > 0 : projectsExpanded;
-  const searching = !!(contentTerm && snapshot && filePaths(snapshot).length && !matchingNotes);
+  const searching = !!(term && snapshot && filePaths(snapshot).length && !matchingNotes);
   const selectedPreview = preview?.snapshot === snapshot && preview?.path === selected ? preview : undefined;
   const text = filePath ? selectedPreview?.text : snapshot?.documents.find((file) => file.name === selected)?.text;
   // A project note's path is the project id; its title shows the project's name instead (the path stays in the tooltip).
@@ -139,13 +137,7 @@ function BotFileBrowser({ link, botId }: { link: HostLink; botId: string }) {
         setMenu(menu ? undefined : { x: rect.right - 150, y: rect.bottom + 4, trigger: event.currentTarget });
       }}><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1" /><circle cx="8" cy="8" r="1" /><circle cx="12.5" cy="8" r="1" /></svg></button>
     </div></header>
-    <div className="bot-files-filter">
-      <div className="bot-files-segments" role="group" aria-label="查找方式">
-        <button type="button" aria-pressed={mode === "name"} onClick={() => setMode("name")}>名称</button>
-        <button type="button" aria-pressed={mode === "content"} onClick={() => setMode("content")}>内容</button>
-      </div>
-      <div className="bot-search-box"><IconSearch /><input type="search" aria-label={mode === "name" ? "查找文件" : "搜索文件内容"} placeholder={mode === "name" ? "查找文件" : "搜索文件内容"} value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-    </div>
+    <div className="bot-search-box"><IconSearch /><input type="search" aria-label="搜索文件名或内容" placeholder="搜索文件名或内容" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
     {loadError && <p className="bot-files-hint form-error" role="alert">{loadError}</p>}
     <div className="bot-files-body" data-preview={!!selected || undefined}>
       <div className="bot-files-list" role="group" aria-label="资料文件" aria-busy={refreshing || searching}>

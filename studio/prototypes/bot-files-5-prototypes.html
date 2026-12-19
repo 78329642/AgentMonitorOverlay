@@ -1,0 +1,65 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bot 资料目录 · 5 版原型</title>
+<style>
+:root{color-scheme:dark;--bg:#1d1f24;--panel:#272a30;--panel2:#15171b;--chip:#34373e;--line:#3a3d45;--text:#f1f2f4;--muted:#9aa0ac;--accent:#8ea7ff}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#15171b;color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;place-items:center;padding:28px}.shell{width:min(920px,100%)}.intro{display:flex;justify-content:space-between;align-items:end;margin-bottom:14px}.intro h1{margin:0;font-size:20px}.intro p{margin:4px 0 0;color:var(--muted);font-size:12px}.stage{background:var(--bg);border:1px solid #30333a;border-radius:18px;padding:18px;box-shadow:0 22px 70px #0008}.switcher{display:flex;gap:6px;overflow:auto;margin-bottom:12px}.switcher button{border:1px solid transparent;background:transparent;color:var(--muted);padding:7px 10px;border-radius:9px;cursor:pointer;white-space:nowrap}.switcher button:hover{background:var(--chip);color:var(--text)}.switcher button.active{background:#303b64;border-color:#5269ad;color:#fff}.switcher b{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:6px;background:#414650;margin-right:5px;font-size:11px}.switcher .active b{background:var(--accent);color:#10131a}.top{display:flex;justify-content:space-between;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 13px}.top strong{font-size:14px}.caption{color:var(--muted);font-size:11px;margin-left:8px}.actions{display:flex;gap:8px;color:var(--muted)}.icon{width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:inherit;cursor:pointer;font-size:16px}.icon:hover{background:var(--chip);color:var(--text)}.filter{margin-top:9px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px}.scope{margin-left:auto;padding:3px 7px;border-radius:6px;background:var(--chip);color:var(--muted);font-size:11px;white-space:nowrap}.search{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:9px;padding:7px 9px;color:var(--muted)}.search input{border:0;outline:0;background:transparent;color:var(--text);width:100%;font:inherit}.body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);margin-top:9px;min-height:300px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}.list{padding:8px;overflow:auto}.row{display:flex;align-items:center;gap:8px;min-height:34px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text);padding:7px 9px;cursor:pointer;text-align:left;width:100%}.row:hover,.row.selected{background:var(--chip);border-color:var(--line)}.row.child{padding-left:29px}.folder{color:#d4d8e1}.file{color:#abb3c3}.preview{border-left:1px solid var(--line);background:#111317;display:flex;flex-direction:column;min-width:0}.preview header{display:flex;justify-content:space-between;padding:9px 12px;border-bottom:1px solid var(--line);color:var(--muted);font-size:12px}.preview pre{margin:0;padding:14px;white-space:pre-wrap;color:#dfe3eb;font:12px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace}.proto-2 .body{grid-template-columns:180px 1fr}.proto-2 .list{background:#202228;padding:12px 8px}.proto-2 .row{border-radius:6px}.proto-3 .body{display:flex;flex-direction:column}.proto-3 .preview{order:-1;border:0;border-bottom:1px solid var(--line);min-height:190px}.proto-3 .list{min-height:115px}.proto-4 .body{display:block;overflow:auto;padding:8px}.proto-4 .list{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:0}.proto-4 .row{background:#202228;border-color:var(--line);min-height:48px}.proto-4 .row.folder{grid-column:1/-1;background:transparent;border-color:transparent;min-height:32px}.proto-4 .preview{margin-top:8px;border:1px solid var(--line);border-radius:10px;min-height:150px}.proto-5 .body{grid-template-columns:.9fr 1.1fr}.note{margin-top:10px;color:var(--muted);font-size:11px}@media(max-width:650px){body{padding:12px}.stage{padding:12px}.body,.proto-2 .body,.proto-5 .body{grid-template-columns:1fr}.preview{border-left:0;border-top:1px solid var(--line);min-height:170px}.proto-3 .preview{min-height:180px}.proto-4 .list{grid-template-columns:1fr}.proto-5 .filter{display:block}.proto-5 .segments{margin-bottom:8px}}
+.body:has(.preview[style*="none"]){grid-template-columns:1fr}.row.selected{background:#343c56;border-color:#5269ad}.search:focus-within{border-color:var(--accent)}.row{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main class="shell"><div class="intro"><div><h1>Bot 资料目录</h1><p>同一套数据，5 种信息架构方向</p></div><span class="note">可点击切换</span></div><section class="stage" id="stage"><nav class="switcher" aria-label="原型版本"></nav><header class="top"><div><strong>Bot 资料目录</strong><span class="caption" id="caption">经典分栏</span></div><div class="actions"><button class="icon" title="刷新">↻</button><button class="icon" title="更多">•••</button></div></header><section class="filter"><label class="search">⌕<input placeholder="搜索文件名或内容" /></label></section><section class="body"><div class="list"><button class="row folder">⌄　▰ memory</button><button class="row child">▤　MEMORY.md</button><button class="row child selected">▤　SOUL.md</button><button class="row folder">›　▰ projects</button><button class="row">▤　自动整理.md</button></div><article class="preview"><header><strong>SOUL.md</strong><button class="icon">×</button></header><pre>负责设计界面、美化界面功能
+
+- 保持信息层级清晰
+- 优先展示当前 Bot 的资料
+- 支持外部编辑后刷新</pre></article></section></section></main>
+<script>
+const $=s=>document.querySelector(s);
+const names=['经典分栏','文件树','专注阅读','卡片总览','双栏检索'];
+names.forEach((name,i)=>{
+  const b=document.createElement('button');
+  b.innerHTML='<b>'+(i+1)+'</b>'+name;
+  b.onclick=()=>{
+    $('#stage').className='stage proto-'+(i+1);
+    $('#caption').textContent=name;
+    for(const x of $('.switcher').children)x.classList.toggle('active',x===b);
+  };
+  $('.switcher').append(b);
+});
+$('.switcher').children[1].click();
+const files={'MEMORY.md':'优先展示当前 Bot 的资料。','SOUL.md':$('.preview pre').textContent,'memory/自动整理.md':'外部编辑后刷新目录。','projects/AmoStudio.md':'改界面要截图。'};
+let selected='SOUL.md';
+const open=new Set();
+function render(){
+  const q=$('input').value.trim().toLowerCase();
+  const paths=Object.keys(files).filter(p=>(p+' '+files[p]).toLowerCase().includes(q));
+  if(q&&!paths.includes(selected)) selected=paths[0];
+  $('.list').replaceChildren();
+  function row(label,cls,handler){
+    const b=document.createElement('button');
+    b.className='row '+cls;b.textContent=label;b.onclick=handler;$('.list').append(b);
+  }
+  function file(p){
+    row('▤　'+p.split('/').pop(),(p.includes('/')?'child ':'')+(selected===p?'selected':''),()=>{selected=p;render()});
+  }
+  for(const dir of ['memory','projects']){
+    const children=paths.filter(p=>p.startsWith(dir+'/'));
+    if(!children.length)continue;
+    const expanded=q||open.has(dir);
+    row((expanded?'⌄':'›')+'　▰ '+dir,'folder',()=>{if(!q){open.has(dir)?open.delete(dir):open.add(dir);render()}});
+    if(expanded)children.forEach(file);
+  }
+  paths.filter(p=>!p.includes('/')).forEach(file);
+  if(!paths.length)$('.list').textContent='没有匹配的文件。';
+  $('.preview').style.display=selected?'':'none';
+  $('.preview strong').textContent=selected||'';
+  $('.preview pre').textContent=files[selected]||'';
+}
+$('input').oninput=render;
+$('.preview button').onclick=()=>{$('.preview').style.display='none'};
+$('.actions button').onclick=()=>{$('input').value='';selected='SOUL.md';open.clear();render()};
+render();
+</script>
+</body></html>
