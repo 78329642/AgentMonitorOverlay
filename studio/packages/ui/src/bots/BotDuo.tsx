@@ -1,3 +1,4 @@
+import { UserPlus, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { acceptsBotMessages, type BotGroup, type StudioBot } from "@amo-studio/protocol";
 import { IconX } from "../chat/icons.js";
@@ -7,14 +8,14 @@ import "./botDuo.css";
 
 type DuoProps = {
   link: HostLink; bots: readonly StudioBot[]; groups: readonly BotGroup[]; initialIds: string[];
-  onBusy(value: boolean): void; onGroup(id: string): void;
+  onInvite?(ids: string[]): void; onBusy(value: boolean): void; onGroup(id: string): void;
 };
 const failure = (error: unknown) => error instanceof Error ? error.message : String(error);
 function unavailable(bot?: StudioBot) {
   return !bot ? "已移除" : !bot.enabled ? "已暂停" : !acceptsBotMessages(bot) ? "已关闭消息" : "";
 }
 
-export function BotDuo({ link, bots, groups, initialIds, onGroup, onBusy }: DuoProps) {
+export function BotDuo({ link, bots, groups, initialIds, onGroup, onBusy, onInvite }: DuoProps) {
   const [ids, setIds] = useState(() => [...new Set(initialIds)]);
   const [name, setName] = useState<string>();
   const [busy, updateBusy] = useState(false);
@@ -36,11 +37,8 @@ export function BotDuo({ link, bots, groups, initialIds, onGroup, onBusy }: DuoP
     finally { setBusy(false); }
   }
   const existing = groups.filter(group => group.memberIds.includes(initialIds[0]!));
-  return <div className="bot-duo">
-    {existing.map(group => <button type="button" key={group.id} className="station-row" aria-label={`打开 ${group.name}`} disabled={busy} onClick={() => onGroup(group.id)}>
-      <span>{group.name}</span><small>{group.memberIds.length} 人 · 打开</small>
-    </button>)}
-    <strong>新建群组</strong>
+  return <div className="station-groups">
+    <section className="bot-duo orbit-pane"><h3><UserPlus/>创建群组</h3>
     <div className="duo-roster" aria-label="小队成员" role="group">
       {ids.map(id => {
         const bot = byId.get(id);
@@ -56,7 +54,7 @@ export function BotDuo({ link, bots, groups, initialIds, onGroup, onBusy }: DuoP
       <option value="" disabled>＋ 添加成员</option>
       {bots.filter(bot => !ids.includes(bot.id)).map(bot => <option key={bot.id} value={bot.id} disabled={!acceptsBotMessages(bot)}>{bot.name}{unavailable(bot) && ` · ${unavailable(bot)}`}</option>)}
     </select>}
-    {!ready && <p className="form-error">请选择 2 至 30 位可以接收消息的机器人。</p>}
+    {!ready && <p className={ids.length < 2 ? "settings-hint" : "form-error"}>请选择 2 至 30 位可以接收消息的机器人。</p>}
     <label>群组名称<input disabled={busy} className="field" value={groupName} maxLength={40} onChange={event => setName(event.target.value)} /></label>
       {nameTaken && <p>已有同名群组，创建新小队请换个名称。</p>}
     {error && <div role="alert" className="form-error">{error}</div>}
@@ -64,5 +62,16 @@ export function BotDuo({ link, bots, groups, initialIds, onGroup, onBusy }: DuoP
       <button className="btn-primary" type="button" disabled={busy || !ready || !groupName.trim() || nameTaken}
         onClick={() => void createGroup()}>创建并打开群聊</button>
     </div>
+    </section>
+    <section className="orbit-pane"><h3><Users/>群组 <small>{existing.length} 个</small></h3>
+      {existing.map(group => <div key={group.id} className="station-group">
+        <button type="button" className="station-row" aria-label={`打开 ${group.name}`} disabled={busy} onClick={() => onGroup(group.id)}>
+          <span>{group.name}</span><small>{group.memberIds.length} 人 · 打开</small>
+        </button>
+        <p>{group.memberIds.map(id => byId.get(id)?.name ?? "已移除").join("、")}</p>
+        {onInvite && <button type="button" className="btn-ghost small" disabled={busy} onClick={() => onInvite(group.memberIds)}>起草邀请</button>}
+      </div>)}
+      {!existing.length && <p className="settings-hint">还没有群组。创建后，可以在这里打开群聊或起草邀请。</p>}
+    </section>
   </div>;
 }

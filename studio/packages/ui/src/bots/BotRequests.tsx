@@ -128,7 +128,7 @@ function BotFollowUp({ row, send, onClose }: { row: BotRequest; send: FollowUp; 
   </form>;
 }
 
-export function BotRequestList({ rows, bots, onOpen, leadDirectory, onChanged }: { rows: readonly BotRequest[]; bots: readonly StudioBot[]; onOpen?: (taskId: string, sessionId: string) => void; leadDirectory?: LeadDirectory; onChanged?(): void }) {
+export function BotRequestList({ rows, bots, onOpen, leadDirectory, onChanged, timeline }: { timeline?: boolean; rows: readonly BotRequest[]; bots: readonly StudioBot[]; onOpen?: (taskId: string, sessionId: string) => void; leadDirectory?: LeadDirectory; onChanged?(): void }) {
   if (!rows.length) return null;
   const avatars = new Map(bots.map((bot) => [bot.id, bot.avatar]));
   return <section className="bot-requests" aria-label="Bot 请求">
@@ -136,6 +136,8 @@ export function BotRequestList({ rows, bots, onOpen, leadDirectory, onChanged }:
       const firstLine = row.text.split(/\r\n?|\n/, 1)[0] ?? "";
       return <article key={row.id} className="bot-request" data-testid="bot-request" data-status={row.status}>
         <div className="bot-request-heading"><strong className="bot-identity"><BotAvatar name={row.botName} avatar={avatars.get(row.botId)} />@{row.botName}</strong><span className="bot-request-status" role="status">{BOT_REQUEST_STATUS[row.status]}</span></div>
+        {timeline && <small className="settings-hint">{row.sourceSessionId ? "关联任务请求" : "直接请求"}　{new Date(row.createdAt).toLocaleString("zh-CN", { hour12: false })}
+          {row.settledAt && "　·　用时 " + (Math.max(0, Date.parse(row.settledAt) - Date.parse(row.createdAt)) / 1000).toFixed(1) + " 秒"}</small>}
         {firstLine !== row.text || firstLine.length > 120
           ? <details className="bot-request-details"><summary>{firstLine.length > 120 ? `${firstLine.slice(0, 119)}…` : firstLine}</summary><div className="bot-request-result">{row.text}</div></details>
           : <div className="bot-request-text">{row.text}</div>}

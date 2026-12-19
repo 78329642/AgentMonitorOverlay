@@ -2,6 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 import { DEFAULT_BOT_PREFERENCES, supportsBotMemory, supportsLeadRuntime, type BotInput, type BotSkillRef, type Session, type StateSnapshot, type StudioBot, type StudioSettings } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { IconCheck, IconChevronDown, IconChevronRight, IconEnvironment, IconPlus } from "../chat/icons.js";
+import { X } from "lucide-react";
+import { Modal } from "../lib/Modal.js";
 import { ConfirmDialog } from "../lib/ConfirmDialog.js";
 import { botCanSeeProject } from "@amo-studio/protocol";
 import "./botWork.css";
@@ -13,7 +15,7 @@ import { botChatName, useBots } from "./roster.js";
 import { OPEN_SETTINGS_EVENT } from "../mcp/shared.js";
 import { BotEntityDialog } from "./BotEntityDialog.js";
 import { botSettingsSave } from "./BotSettingsSave.js";
-import { BotAutomation, BotMemoryFiles, BotNotificationSettings, BotPreference, BotReceptionSettings, BotSettingsOverview, BotWorkspaceSettingsOverview, botSettingsTabs, type BotMemoryPage, type BotSettingsTab } from "./BotSettingsSections.js";
+import { BotAutomation, BotMemoryFiles, BotNotificationSettings, BotPreference, BotReceptionSettings, BotSettingsOverview, BotWorkspaceSettingsOverview, botSettingsTabs, stationDetails, type StationSurface, type StationDetail, type BotMemoryPage, type BotSettingsTab } from "./BotSettingsSections.js";
 import { useSettings } from "../settings/useSettings.js";
 import { useLiveResource } from "../host/live.js";
 import "./BotWorkspaceSettings.css";
@@ -120,10 +122,10 @@ export function BotsPage({ link, state, settings, startBotId, onOpenChat }: { li
   </div>;
 }
 
-export function BotWorkspaceSettings({ link, state, bot, initialSection = "overview", onBack, onDeleted, onOpenChat, onOpenConnectors, onShare }: {
+export function BotWorkspaceSettings({ surface, link, state, bot, initialSection = "overview", onBack, onDeleted, onOpenChat, onOpenConnectors, onShare, onGrowth }: {
   link: HostLink; state: StateSnapshot; bot: StudioBot; onBack(): void; onDeleted(): void;
-  initialSection?: BotSettingsTab;
-  onOpenChat?(session: Session): void; onOpenConnectors?(): void; onShare?(): void;
+  initialSection?: BotSettingsTab; surface: StationSurface;
+  onOpenChat?(session: Session): void; onOpenConnectors?(): void; onShare?(): void; onGrowth?(): void;
 }) {
   const settings = useSettings(link);
   const [shared] = useLiveResource<BotSkillRef[] | undefined>({
@@ -133,14 +135,14 @@ export function BotWorkspaceSettings({ link, state, bot, initialSection = "overv
   }, [link]);
   return <BotSettingsEditor key={`${bot.id}:${initialSection}`} bot={bot} initialSection={initialSection} link={link} state={state}
     enabled={settings?.botsEnabled !== false} confirmReset={settings?.confirmBotHomeReset !== false} shared={shared}
-    workspace={{ onBack, onOpenConnectors, onShare }} onDelete={onDeleted} onOpenChat={onOpenChat}
+    workspace={{ surface, onBack, onOpenConnectors, onShare, onGrowth }} onDelete={onDeleted} onOpenChat={onOpenChat}
     onManage={() => window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: "bots" }))} />;
 }
 
 function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled, confirmReset, shared, onOpenChat, onDelete, onManage, workspace }: {
   bot: StudioBot; initialSection: BotSettingsTab; link: HostLink; state: StateSnapshot; enabled: boolean; confirmReset: boolean; shared?: BotSkillRef[];
   onOpenChat?(session: Session): void; onDelete(): void; onManage(): void;
-  workspace?: { onBack(): void; onOpenConnectors?(): void; onShare?(): void };
+  workspace?: { surface: StationSurface; onBack(): void; onOpenConnectors?(): void; onShare?(): void; onGrowth?(): void };
 }) {
   const { id } = selected;
   const save = botSettingsSave(link, selected);
@@ -150,13 +152,23 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
   const { change } = save;
   const [textEdit, editText] = useState<{ field: "name" | BotMarkdownField; value: string }>();
   const [section, setSection] = useState(initialSection);
-  const [memoryPage, setMemoryPage] = useState<BotMemoryPage>("memory");
+  const file = workspace?.surface.file;
+  const [memoryPage, setMemoryPage] = useState<BotMemoryPage>(file === "SOUL.md" ? "purpose" : file?.startsWith("memory/") ? "notes" : file?.startsWith("projects/") ? "projects" : "memory");
   const [askDelete, setAskDelete] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const tabs = useRef<HTMLElement>(null);
-  const breadcrumbBack = useRef<HTMLButtonElement>(null);
-  const workspaceReturnFocus = useRef<string | null>(null);
-  const previousSection = useRef(section);
+  const [detail, setDetail] = useState<StationDetail>();
+  const origin = useRef<HTMLElement | null>(null);
+  const detailBox = useRef<HTMLElement>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  useLayoutEffect(() => {
+    if (detail || !origin.current) return;
+    if (origin.current.isConnected) origin.current.focus({ preventScroll: true });
+    else scroll.current?.querySelector<HTMLInputElement>("input[type=search]")?.focus({ preventScroll: true });
+    origin.current = null;
+  }, [detail]);
+  const dialog = detail && stationDetails[detail];
+  const DialogIcon = dialog?.[1];
   const [chats, setChats] = useState<Session[]>([]);
   const [busy, setBusy] = useState(false);
   const [askReset, setAskReset] = useState(false);
@@ -192,7 +204,7 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
   }
 
   function openSection(tab: BotSettingsTab, file?: BotMemoryPage) {
-    if (workspace && section === "overview" && tab !== "overview") workspaceReturnFocus.current = document.activeElement?.getAttribute("aria-label") ?? null;
+    setDetail(undefined);
     if (file) setMemoryPage(file);
     setSection(tab);
     scroll.current?.scrollTo({ top: 0 });
@@ -202,17 +214,29 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
     tabs.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [section]);
 
-  useLayoutEffect(() => {
-    if (!workspace || previousSection.current === section) return;
-    previousSection.current = section;
-    if (section === "overview") {
-      const label = workspaceReturnFocus.current;
-      const button = label && Array.from(scroll.current?.querySelectorAll<HTMLButtonElement>("button[aria-label]") ?? [])
-        .find((candidate) => candidate.getAttribute("aria-label") === label);
-      (button || breadcrumbBack.current)?.focus();
-      workspaceReturnFocus.current = null;
-    } else breadcrumbBack.current?.focus();
-  }, [section, workspace]);
+  function openDetail(key: StationDetail) {
+    if (!detail && document.activeElement instanceof HTMLElement) origin.current = document.activeElement;
+    if (key === "purpose" || key === "memory" || key === "notes") setMemoryPage(key);
+    setDetail(key);
+    setSection(stationDetails[key][2]);
+  }
+
+  function closeDetail() {
+    if (busy) return;
+    if (!confirmDiscard && detailBox.current?.querySelector("[data-unsaved]")) {
+      setConfirmDiscard(true);
+      return;
+    }
+    setConfirmDiscard(false);
+    // 焦点可能还在文本框里。关闭前沿用失焦的文档版本和保存队列。
+    if (textEdit) {
+      editText(undefined);
+      if (textEdit.field !== "name") save.endDocumentEdit();
+    }
+    if (!save.read().error) void save.flush();
+    setDetail(undefined);
+    setSection(initialSection);
+  }
 
   useEffect(() => {
     if (workspace) return;
@@ -262,17 +286,103 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
   const visibleProjects = state.workspaces.filter(w => botCanSeeProject({ id, preferences }, w));
   const directProject = visibleProjects.find(w => w.id === draft.workspaceId);
   const acceptsPlane = activeBot && supportsPlane && preferences.allowPlaneIntake !== false;
-  const hasFeedback = Boolean(actionError || error || saving || saved || Object.keys(changes).length);
+  const hasFeedback = Boolean(actionError || error || saving || (saved && (!workspace || detail)) || Object.keys(changes).length);
   const memorySupported = supportsBotMemory(selectedProfile?.runtime);
   const deleteBot = () => setAskDelete(true);
+  const manual = section === "automation" || (section === "memory" && (memoryPage === "notes" || memoryPage === "projects"));
+  const hint = detail === "computer" ? "运行位置由本机决定" : section === "automation" ? "更改计划后请保存" : manual ? "编辑文件后请保存" : "更改自动保存";
+  const renderEditor = (section: BotSettingsTab, detail?: StationDetail) => <div className={workspace && !detail ? "station-inline" : "bot-editor-scroll"} ref={workspace ? undefined : scroll} key={detail}>
+    <form className="bot-editor-form" aria-label={`配置 ${bot.name}`} onSubmit={(event) => {
+      event.preventDefault();
+      void save.flush();
+    }}>
+      {section === "overview" && !workspace && <BotSettingsOverview bot={selected} draft={draft} state={state} shared={shared} chats={chats} open={openSection} />}
+      {section === "reception" && <BotReceptionSettings only={detail} draft={draft} enabled={enabled} disabled={busy} supportsPlane={supportsPlane} change={change} />}
+      {(!workspace || section === "runtime") && <div className="bot-settings-details" hidden={section !== "runtime"}>
+        {(!detail || detail === "identity") && <div className="bot-editor-identity">
+          <BotAvatarPicker draft={draft} busy={busy} change={change} run={perform} />
+          <label className="bot-form-field">名称<input className="field" required maxLength={40} disabled={busy} {...textField("name")} /></label>
+        </div>}
+        {detail !== "identity" && <section className="bot-editor-section" aria-labelledby="bot-editor-runtime-title">
+          <h4 id="bot-editor-runtime-title">运行配置</h4>
+          <div className="bot-editor-runtime">
+            {(!detail || detail === "model" || detail === "permission") && <BotModelField link={link} profiles={state.profiles} draft={draft} change={change} disabled={busy} only={detail} />}
+            {(!detail || detail === "model") && selected.homeSessionId && <small className="settings-hint">主聊天从下一轮起使用新模型。跨渠道切换时，下次发送会自动交接上下文。同渠道的 Codex 主聊天也会同步默认项目和权限。</small>}
+            {(!detail || detail === "computer" || detail === "project") && <BotLocalFields only={detail} workspaces={state.workspaces} draft={draft} change={change} disabled={busy} routingConfig={liveSettings?.routingConfig} />}
+          </div>
+        </section>}
+        {!workspace && <button className="link-btn bot-settings-delete" type="button" disabled={busy || saving} onClick={deleteBot}>删除 Bot…</button>}
+      </div>}
+      {(!workspace || section === "access") && <div className="bot-settings-details" hidden={section !== "access"}>
+        {(!detail || detail === "scope") && <section className="bot-settings-card">
+          <h4>工作范围</h4>
+          <p className="settings-hint">可查找、跟进和交办的项目共 {visibleProjects.length} 个。项目的可接卡名单始终生效，文件读写沿用运行配置。</p>
+          {!!visibleProjects.length && !preferences.workProjectIds && <details className="employee-visible"><summary>查看可见项目</summary>
+            {visibleProjects.map(w => <span key={w.id}>{w.name}{w.id === draft.workspaceId && " · 默认"}</span>)}</details>}
+          <div className="employee-projects">
+            <label><input type="checkbox" checked={preferences.workProjectIds != null} disabled={busy}
+              onChange={event => change("preferences", { ...preferences, workProjectIds: event.target.checked ? (draft.workspaceId ? [draft.workspaceId] : []) : null })}/>
+              只允许选中的项目</label>
+            {preferences.workProjectIds != null && <div className="pick-list">
+              {state.workspaces.filter(w => !w.archivedAt && w.builtin !== "common").map(w => {
+                const selected = preferences.workProjectIds ?? [];
+                const eligible = botCanSeeProject({ id }, w);
+                return <label key={w.id} title={w.name}><input type="checkbox" checked={selected.includes(w.id)} disabled={busy || !eligible && !selected.includes(w.id)}
+                  onChange={event => change("preferences", { ...preferences, workProjectIds: event.target.checked ? [...selected, w.id] : selected.filter(key => key !== w.id) })} />
+                  {w.name}{!eligible && " · 项目未授权"}</label>;
+              })}
+              {!preferences.workProjectIds.length && <p className="settings-hint">未选择任何项目，无法查找或交办。</p>}
+            </div>}
+          </div>
+          <BotPreference label="允许自主工作" hint="按已设置的巡视计划工作，也可在前置任务验收后执行你授权的工作。关闭后保留提醒、私聊、记忆整理和已开始的工作。"
+            checked={preferences.autonomousWork !== false} disabled={busy} onChange={autonomousWork => change("preferences", { ...preferences, autonomousWork })} />
+          <BotPreference label="主聊天直接开工" hint="在本机主聊天用文字交办新任务。写明可见项目的全名或编号，机器人就会在该项目原目录建卡执行。关闭后仍可手动交办。"
+            checked={!!preferences.directWork} disabled={busy || !preferences.directWork && !visibleProjects.length}
+            onChange={directWork => change("preferences", { ...preferences, directWork })} />
+          <small className="settings-hint">{!visibleProjects.length ? "请先选择可见项目。" : directProject ? `未指定项目时使用「${directProject.name}」。` :
+            "没有可用的默认项目，每次交办都要写明项目。"} <button type="button" className="link-btn" onClick={() => workspace ? openDetail("project") : openSection("runtime")}>运行配置</button></small>
+        </section>}
+        {(!detail || detail === "ask") && <section className="bot-settings-card"><h4>访问权限</h4>
+          <BotPreference label="允许同群 Bot 提问" hint="接收你指示群成员转发的问题。主动联系同伴由“允许 Bot 主动协作”单独控制。" checked={preferences.allowGroupAsk} disabled={busy}
+            onChange={(allowGroupAsk) => change("preferences", { ...preferences, allowGroupAsk })} />
+          <BotPreference label="允许 Bot 主动协作" hint="默认开启，可与同样允许协作的本机 Bot 互相提问和回答。关闭后，这个 Bot 不会主动联系同伴。要别的 Bot 交付工作，由主控派卡给它。" checked={preferences.allowPeerCollaboration !== false} disabled={busy}
+            onChange={(allowPeerCollaboration) => change("preferences", { ...preferences, allowPeerCollaboration })} />
+        </section>}
+        {(!detail || detail === "skills") && <BotSkillsSection link={link} name={draft.name} profileId={draft.profileId} workspaceId={draft.workspaceId} shared={shared} skills={draft.skills}
+          busy={busy} onChange={(skills) => change("skills", skills)} onManage={onManage} />}
+      </div>}
+      {(!workspace || section === "memory") && <div hidden={section !== "memory"}><BotMemoryFiles
+        collection={workspace && !detail && <button type="button" onClick={() => workspace.surface.go("资料收集")}>资料收集 · {workspace.surface.collected} 项暂存资料</button>}
+        link={link} botId={id} active={section === "memory"} initialPath={file} file={memoryPage} select={setMemoryPage} workspaces={state.workspaces}
+        purpose={<div className="bot-form-field">
+          <div className="bot-settings-file-title"><label htmlFor={purposeId}><code>SOUL.md</code></label>{importButton("purpose", "导入 SOUL.md")}</div>
+          <textarea aria-label="职责" id={purposeId} className="field" rows={3} required maxLength={8000} disabled={busy} {...textField("purpose")} />
+        </div>}
+        memory={<div className="bot-form-field">
+          <div className="bot-settings-file-title"><label htmlFor={memoryId}><code>MEMORY.md</code></label>{importButton("memory", "导入 MEMORY.md")}</div>
+          <textarea aria-label="记忆" id={memoryId} className="field" rows={3} maxLength={32_000} disabled={busy} aria-describedby={memoryHintId} {...textField("memory")} />
+          <small className="settings-hint" id={memoryHintId}>支持 Markdown。新聊天会读取长期记忆。</small>
+        </div>} /></div>}
+    </form>
+    {(!workspace || section === "automation") && <div hidden={section !== "automation"}><BotAutomation bot={bot} link={link} preferences={preferences} disabled={busy}
+      memorySupported={memorySupported} only={detail === "patrol" ? "patrol" : detail === "tidy" ? "memory" : undefined}
+      onChange={(value) => change("preferences", value)} onManage={() => window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: "duty" }))} /></div>}
+    {workspace && !detail && section === "automation" && <BotNotificationSettings preferences={preferences} disabled={busy} onChange={(value) => change("preferences", value)} />}
+    {section === "notifications" && <BotNotificationSettings preferences={preferences} disabled={busy} onChange={(value) => change("preferences", value)} />}
+    {!workspace && section === "runtime" && !!chats.length && <section className="settings-section"><h4 className="settings-heading">聊天记录</h4>
+      {chats.map((chat) => <div className="settings-row" key={chat.id}>
+        <button type="button" className="btn-ghost small bot-history-row" onClick={() => onOpenChat?.(chat)}>{botChatName(chat, selected.homeSessionId)}{chat.archivedAt ? "（已归档）" : ""} ↗</button>
+        {chat.id !== selected.homeSessionId && <button type="button" className="btn-ghost small" disabled={busy} onClick={() => void perform(async () => {
+          const route = chat.archivedAt ? "POST /api/sessions/:id/unarchive" : "POST /api/sessions/:id/archive";
+          await call(link, route, { id: chat.id });
+          setChats(await call(link, "GET /api/bots/:id/chats", { id }));
+        })}>{chat.archivedAt ? "恢复" : "归档"}</button>}
+      </div>)}
+    </section>}
+  </div>;
   return <div className={workspace ? "bot-settings-editor bot-settings-sections bot-workspace-settings" : "bot-settings-editor bot-settings-sections"}
     role={workspace ? "region" : undefined} aria-label={workspace ? "Bot 设置" : undefined}>
-    {workspace ? <header className="bot-workspace-settings-breadcrumb">
-      <button ref={breadcrumbBack} className="bot-icon-button" type="button" aria-label={section === "overview" ? "返回工位概览" : "返回 Bot 设置"}
-        onClick={() => section === initialSection ? workspace.onBack() : openSection("overview")}><IconChevronRight /></button>
-      <span>{draft.name}</span><span aria-hidden="true">/</span><strong>个人档案</strong>
-      {section !== "overview" && <><span aria-hidden="true">/</span><strong>{botSettingsTabs.find(([key]) => key === section)?.[1]}</strong></>}
-    </header> : <><header className="bot-editor-heading">
+    {!workspace && <><header className="bot-editor-heading">
       <h3 title={bot.name} aria-label={bot.name}>{bot.name}<small className="employee-profile">个人档案</small></h3>
       <button type="button" className="bot-editor-reception" aria-label="接收设置" aria-describedby={receptionStatusId} onClick={() => openSection("reception")}>
         <span id={receptionStatusId} className="bot-reception-status">
@@ -284,94 +394,46 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
     <nav ref={tabs} className="bot-settings-tabs" aria-label="Bot 设置分区">
       {botSettingsTabs.map(([key, label]) => <button key={key} type="button" aria-current={section === key ? "page" : undefined} onClick={() => openSection(key)}>{label}</button>)}
     </nav></>}
-    <div className="bot-editor-scroll" ref={scroll}>
-      <form className="bot-editor-form" aria-label={`配置 ${bot.name}`} onSubmit={(event) => {
-        event.preventDefault();
-        void save.flush();
-      }}>
-        {section === "overview" && (workspace ? <BotWorkspaceSettingsOverview botId={id} link={link} draft={draft} state={state} shared={shared} disabled={busy}
-          canDelete={!busy && !saving} memorySupported={memorySupported} open={openSection} onConnectors={workspace.onOpenConnectors} onShare={workspace.onShare} onDelete={deleteBot} change={change} />
-          : <BotSettingsOverview bot={selected} draft={draft} state={state} shared={shared} chats={chats} open={openSection} />)}
-        {section === "reception" && <BotReceptionSettings draft={draft} enabled={enabled} disabled={busy} supportsPlane={supportsPlane} change={change} />}
-        <div className="bot-settings-details" hidden={section !== "runtime"}><div className="bot-editor-identity">
-          <BotAvatarPicker draft={draft} busy={busy} change={change} run={perform} />
-          <label className="bot-form-field">名称<input className="field" required maxLength={40} disabled={busy} {...textField("name")} /></label>
-        </div>
-        <section className="bot-editor-section" aria-labelledby="bot-editor-runtime-title">
-          <h4 id="bot-editor-runtime-title">运行配置</h4>
-          <div className="bot-editor-runtime">
-            <BotModelField link={link} profiles={state.profiles} draft={draft} change={change} disabled={busy} />
-            {selected.homeSessionId && <small className="settings-hint">主聊天从下一轮起使用新模型。跨渠道切换时，下次发送会自动交接上下文。同渠道的 Codex 主聊天也会同步默认项目和权限。</small>}
-            <BotLocalFields workspaces={state.workspaces} draft={draft} change={change} disabled={busy} routingConfig={liveSettings?.routingConfig} />
-          </div>
-        </section>
-        {!workspace && <button className="link-btn bot-settings-delete" type="button" disabled={busy || saving} onClick={deleteBot}>删除 Bot…</button>}
-        </div>
-        <div className="bot-settings-details" hidden={section !== "access"}>
-          <section className="bot-settings-card">
-            <h4>工作范围</h4>
-            <p className="settings-hint">可查找、跟进和交办的项目共 {visibleProjects.length} 个。项目的可接卡名单始终生效，文件读写沿用运行配置。</p>
-            {!!visibleProjects.length && !preferences.workProjectIds && <details className="employee-visible"><summary>查看可见项目</summary>
-              {visibleProjects.map(w => <span key={w.id}>{w.name}{w.id === draft.workspaceId && " · 默认"}</span>)}</details>}
-            <div className="employee-projects">
-              <label><input type="checkbox" checked={preferences.workProjectIds != null} disabled={busy}
-                onChange={event => change("preferences", { ...preferences, workProjectIds: event.target.checked ? (draft.workspaceId ? [draft.workspaceId] : []) : null })}/>
-                只允许选中的项目</label>
-              {preferences.workProjectIds != null && <div className="pick-list">
-                {state.workspaces.filter(w => !w.archivedAt && w.builtin !== "common").map(w => {
-                  const selected = preferences.workProjectIds ?? [];
-                  const eligible = botCanSeeProject({ id }, w);
-                  return <label key={w.id} title={w.name}><input type="checkbox" checked={selected.includes(w.id)} disabled={busy || !eligible && !selected.includes(w.id)}
-                    onChange={event => change("preferences", { ...preferences, workProjectIds: event.target.checked ? [...selected, w.id] : selected.filter(key => key !== w.id) })} />
-                    {w.name}{!eligible && " · 项目未授权"}</label>;
-                })}
-                {!preferences.workProjectIds.length && <p className="settings-hint">未选择任何项目，无法查找或交办。</p>}
-              </div>}
-            </div>
-            <BotPreference label="允许自主工作" hint="按已设置的巡视计划工作，也可在前置任务验收后执行你授权的工作。关闭后保留提醒、私聊、记忆整理和已开始的工作。"
-              checked={preferences.autonomousWork !== false} disabled={busy} onChange={autonomousWork => change("preferences", { ...preferences, autonomousWork })} />
-            <BotPreference label="主聊天直接开工" hint="在本机主聊天用文字交办新任务。写明可见项目的全名或编号，机器人就会在该项目原目录建卡执行。关闭后仍可手动交办。"
-              checked={!!preferences.directWork} disabled={busy || !preferences.directWork && !visibleProjects.length}
-              onChange={directWork => change("preferences", { ...preferences, directWork })} />
-            <small className="settings-hint">{!visibleProjects.length ? "请先选择可见项目。" : directProject ? `未指定项目时使用「${directProject.name}」。` :
-              "没有可用的默认项目，每次交办都要写明项目。"} <button type="button" className="link-btn" onClick={() => openSection("runtime")}>运行配置</button></small>
-          </section>
-          <section className="bot-settings-card"><h4>访问权限</h4>
-            <BotPreference label="允许同群 Bot 提问" hint="接收你指示群成员转发的问题。主动联系同伴由“允许 Bot 主动协作”单独控制。" checked={preferences.allowGroupAsk} disabled={busy}
-              onChange={(allowGroupAsk) => change("preferences", { ...preferences, allowGroupAsk })} />
-            <BotPreference label="允许 Bot 主动协作" hint="默认开启，可与同样允许协作的本机 Bot 互相提问和回答。关闭后，这个 Bot 不会主动联系同伴。要别的 Bot 交付工作，由主控派卡给它。" checked={preferences.allowPeerCollaboration !== false} disabled={busy}
-              onChange={(allowPeerCollaboration) => change("preferences", { ...preferences, allowPeerCollaboration })} />
-          </section>
-          <BotSkillsSection link={link} name={draft.name} profileId={draft.profileId} workspaceId={draft.workspaceId} shared={shared} skills={draft.skills}
-            busy={busy} onChange={(skills) => change("skills", skills)} onManage={onManage} />
-        </div>
-        <div hidden={section !== "memory"}><BotMemoryFiles link={link} botId={id} active={section === "memory"} file={memoryPage} select={setMemoryPage} workspaces={state.workspaces}
-          purpose={<div className="bot-form-field">
-            <div className="bot-settings-file-title"><label htmlFor={purposeId}><code>SOUL.md</code></label>{importButton("purpose", "导入 SOUL.md")}</div>
-            <textarea aria-label="职责" id={purposeId} className="field" rows={3} required maxLength={8000} disabled={busy} {...textField("purpose")} />
-          </div>}
-          memory={<div className="bot-form-field">
-            <div className="bot-settings-file-title"><label htmlFor={memoryId}><code>MEMORY.md</code></label>{importButton("memory", "导入 MEMORY.md")}</div>
-            <textarea aria-label="记忆" id={memoryId} className="field" rows={3} maxLength={32_000} disabled={busy} aria-describedby={memoryHintId} {...textField("memory")} />
-            <small className="settings-hint" id={memoryHintId}>支持 Markdown。新聊天会读取长期记忆。</small>
-          </div>} /></div>
-      </form>
-      <div hidden={section !== "automation"}><BotAutomation bot={bot} link={link} preferences={preferences} disabled={busy}
-        memorySupported={memorySupported}
-        onChange={(value) => change("preferences", value)} onManage={() => window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: "duty" }))} /></div>
-      {!workspace && section === "notifications" && <BotNotificationSettings preferences={preferences} disabled={busy} onChange={(value) => change("preferences", value)} />}
-      {!workspace && section === "runtime" && !!chats.length && <section className="settings-section"><h4 className="settings-heading">聊天记录</h4>
-        {chats.map((chat) => <div className="settings-row" key={chat.id}>
-          <button type="button" className="btn-ghost small bot-history-row" onClick={() => onOpenChat?.(chat)}>{botChatName(chat, selected.homeSessionId)}{chat.archivedAt ? "（已归档）" : ""} ↗</button>
-          {chat.id !== selected.homeSessionId && <button type="button" className="btn-ghost small" disabled={busy} onClick={() => void perform(async () => {
-            const route = chat.archivedAt ? "POST /api/sessions/:id/unarchive" : "POST /api/sessions/:id/archive";
-            await call(link, route, { id: chat.id });
-            setChats(await call(link, "GET /api/bots/:id/chats", { id }));
-          })}>{chat.archivedAt ? "恢复" : "归档"}</button>}
-        </div>)}
-      </section>}
-    </div>
-    {((activeBot && !workspace) || hasFeedback) && <footer className="bot-editor-actions">
+    {workspace ? <>
+      <div className="station-body" ref={scroll} inert={!!detail}>
+        <BotWorkspaceSettingsOverview surface={workspace.surface} supportsPlane={supportsPlane} botId={id} link={link} draft={draft} state={state} enabled={enabled} shared={shared} disabled={busy}
+          canDelete={!busy && !saving} memorySupported={memorySupported} open={openDetail} onConnectors={workspace.onOpenConnectors} onShare={workspace.onShare} onDelete={deleteBot} change={change} />
+        {initialSection !== "overview" && <>
+          <div className="station-inline-title"><strong>{botSettingsTabs.find(([key]) => key === initialSection)?.[1]}</strong><button type="button" aria-label="返回 Bot 设置" className="link-btn" onClick={workspace.onBack}>返回 Bot 设置 <IconChevronRight /></button></div>
+          {renderEditor(initialSection)}
+        </>}
+      </div>
+      {dialog && DialogIcon && <Modal portal label={dialog[0]} className={`station-detail bot-settings-sections station-detail-${section}`}
+        backdropClassName="station-detail-layer" boxRef={detailBox} onClose={closeDetail} busy={busy} onKeyDown={event => {
+          const box = detailBox.current;
+          if (event.key !== "Tab" || event.defaultPrevented || !box?.contains(event.target as Node)) return;
+          const first = box.querySelector<HTMLButtonElement>(".station-detail-header button");
+          const last = box.querySelector<HTMLButtonElement>(".station-detail-footer .btn-primary");
+          if (event.shiftKey ? event.target === first || event.target === box : event.target === last) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus();
+          }
+        }}>
+        <header className="station-detail-header">
+          <DialogIcon aria-hidden="true" />
+          <div><h3>{dialog[0]}</h3><span>{draft.name}　/　{botSettingsTabs.find(([key]) => key === section)?.[1]}</span></div>
+          <button type="button" className="bot-icon-button" aria-label="返回 Bot 设置" onClick={closeDetail} disabled={busy}><X size={18} /></button>
+        </header>
+        {renderEditor(section, detail)}
+        <footer className="station-detail-footer">
+          <div>{hasFeedback && (!manual || error || actionError || saving) ? feedback : <span className="settings-hint">{hint}</span>}</div>
+          {detail === "computer" && <button type="button" className="link-btn" onClick={() => openDetail("project")}>设置默认项目</button>}
+          {detail === "skills" && workspace.onGrowth && <button type="button" className="link-btn" disabled={busy || saving} onClick={() => void perform(async () => {
+            if (await save.flush()) workspace.onGrowth?.();
+          })}>打开技能星盘</button>}
+          <button className="btn-primary small" type="button" disabled={busy} onClick={closeDetail}>完成</button>
+        </footer>
+      </Modal>}
+      {confirmDiscard && <ConfirmDialog title="放弃未保存的更改？" action="放弃更改" danger onCancel={() => setConfirmDiscard(false)} onConfirm={closeDetail}>
+        <p>{section === "automation" ? "计划还没有保存。" : "笔记还没有保存。"}关闭后会丢失这次编辑的内容。</p>
+      </ConfirmDialog>}
+    </> : renderEditor(section)}
+    {!detail && ((activeBot && !workspace) || hasFeedback) && <footer className="bot-editor-actions">
       {!askReset && feedback}
       {activeBot && !workspace && <div className="settings-row">
         <button type="button" className="btn-ghost small" disabled={busy} onClick={() => void openHome(false)}>打开主聊天</button>

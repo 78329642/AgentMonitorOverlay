@@ -13,11 +13,12 @@ type FileSnapshot = { files: BotFiles; projects: BotProjectNote[]; documents: { 
 type NoteSearch = { snapshot: FileSnapshot; query: string; matches: Set<string>; unreadable: number };
 type NotePreview = { snapshot: FileSnapshot; path: string; text?: string; error?: string };
 
-export function BotWorkspaceFiles({ link, bot }: { link: HostLink; bot: StudioBot }) {
-  return <BotFileBrowser key={bot.id} link={link} botId={bot.id} />;
+type StationFileTools = { collected?: number; onCollect?(): void; onEdit?(path: string): void };
+export function BotWorkspaceFiles({ link, bot, ...tools }: { link: HostLink; bot: StudioBot } & StationFileTools) {
+  return <BotFileBrowser {...tools} key={bot.id} link={link} botId={bot.id} />;
 }
 
-function BotFileBrowser({ link, botId }: { link: HostLink; botId: string }) {
+function BotFileBrowser({ link, botId, collected, onCollect, onEdit }: { link: HostLink; botId: string } & StationFileTools) {
   const [snapshot, setSnapshot] = useState<FileSnapshot>();
   const [refreshing, setRefreshing] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -25,7 +26,7 @@ function BotFileBrowser({ link, botId }: { link: HostLink; botId: string }) {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
   const [projectsExpanded, setProjectsExpanded] = useState(false);
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState<string | undefined>(onEdit ? "SOUL.md" : undefined);
   const [noteSearch, setNoteSearch] = useState<NoteSearch>();
   const [preview, setPreview] = useState<NotePreview>();
   const [menu, setMenu] = useState<{ x: number; y: number; trigger: HTMLButtonElement }>();
@@ -156,13 +157,14 @@ function BotFileBrowser({ link, botId }: { link: HostLink; botId: string }) {
           {showProjects && projects.map((note) => fileRow(`projects/${note.workspaceId}.md`, note.name ?? "已移除的工程", true))}
         </>}
         {documents.map(({ name }) => fileRow(name, name))}
+        {onCollect && <button className="station-row" type="button" onClick={onCollect}>资料收集 <small>{collected} 项暂存资料</small></button>}
         {searching && <p className="bot-files-hint" role="status">正在查找文件内容…</p>}
         {matchingNotes && matchingNotes.unreadable > 0 && <p className="bot-files-hint" role="status">有 {matchingNotes.unreadable} 个文件无法读取。</p>}
         {!searching && term && snapshot && !showMemory && !showProjectFolder && !documents.length && <p className="bot-files-hint">没有匹配的文件。</p>}
         {refreshing && !snapshot && <p className="bot-files-hint" role="status">正在读取文件…</p>}
       </div>
       {selected && <section className="bot-files-preview" aria-label="文件预览">
-        <header><strong title={selected}>{previewTitle}</strong><button type="button" className="bot-icon-button" aria-label="关闭预览" onClick={() => setSelected(undefined)}><IconX /></button></header>
+        <header><strong title={selected}>{previewTitle}</strong>{onEdit && <button className="link-btn" type="button" onClick={() => onEdit(selected)}>编辑文件</button>}<button type="button" className="bot-icon-button" aria-label="关闭预览" onClick={() => setSelected(undefined)}><IconX /></button></header>
         {text !== undefined ? text ? <pre>{text}</pre> : <p className="bot-files-hint">文件为空。</p>
           : selectedPreview?.error ? <p className="bot-files-hint form-error" role="alert">{selectedPreview.error}</p> : <p className="bot-files-hint" role="status">正在读取文件…</p>}
       </section>}

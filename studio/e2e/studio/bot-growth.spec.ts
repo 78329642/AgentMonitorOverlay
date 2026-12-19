@@ -167,6 +167,22 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) test(`23 astro
     await panel.getByTestId("bot-astrolabe-vault").getByRole("button", { name: /装备 文档检索/ }).click();
     const star = sky.locator(".astro-star").filter({ hasText: "文档检索" });
     await expect(star).toBeVisible();
+    const mountedSearch = panel.getByRole("searchbox", { name: "筛选已挂载技能" });
+    await mountedSearch.fill("文档");
+    await expect(panel.locator(".astro-vcard")).toHaveCount(1);
+    await mountedSearch.fill("");
+    await expect(panel.locator(".astro-vcard")).toHaveCount(9);
+    if (reducedMotion === "no-preference") {
+      await panel.getByRole("button", { name: "暂停旋转" }).click();
+      await expect(panel.getByRole("button", { name: "继续旋转" })).toBeVisible();
+      // 刚装备的星核有独立的缩放动画，直接核对每颗星所在轨道的平移量。
+      const transforms = () => sky.locator(".astro-star").evaluateAll(stars => stars.map(el => (el as HTMLElement).style.transform));
+      const frozen = await transforms();
+      expect(frozen).toHaveLength(9);
+      await page.waitForTimeout(300);
+      expect(await transforms()).toEqual(frozen);
+      await panel.getByRole("button", { name: "继续旋转" }).click();
+    } else await expect(panel.getByRole("button", { name: "暂停旋转" })).toBeHidden();
     const canvasFrame = () => sky.locator("canvas.astro-canvas").evaluate(node => (node as HTMLCanvasElement).toDataURL());
     for (const edition of ["eclipse", "prism", "constellation"] as const) {
       await changeEdition(panel, edition);

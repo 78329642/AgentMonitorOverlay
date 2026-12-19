@@ -5,6 +5,19 @@
   gap: 11px;
   min-width: 0;
 }
+
+.growth-choices { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; align-items: start; }
+.growth-inputs, .growth-choices .growth-skills { min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 16px; border-radius: 13px; border: 1px solid var(--border); background: var(--panel-raised); }
+.growth-inputs .growth-row, .bot-growth > .growth-row { flex-wrap: wrap; }
+.growth-inputs .growth-row .field { flex-basis: 145px; }
+.bot-growth > .growth-row { padding: 15px; background: linear-gradient(110deg,var(--panel-raised),var(--selected)); justify-content: center; }
+.bot-growth > .growth-row .field { flex: 0 1 240px; }
+.bot-growth .growth-inputs textarea.field { min-height: 132px; }
+.bot-growth .growth-line { border-radius: 11px; padding: 16px; background: var(--panel-raised); border: 1px solid var(--border); }
+@container bot-growth (max-width: 680px) {
+  .growth-choices { grid-template-columns: 1fr; }
+  .bot-growth > .growth-row { justify-content: flex-start; }
+}
 .bot-growth {
   container-type: inline-size;
   container-name: bot-growth;

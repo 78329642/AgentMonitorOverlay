@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { BOT_SKILL_LIMIT, supportsReadOnlyBotRuntime, type BotSkillCatalog, type BotSkillRef, type ModelProfile, type StudioBot } from "@amo-studio/protocol";
 import { IconBranch, IconPeople, IconRead, IconSparkle } from "../chat/icons.js";
 import { call, type HostLink } from "../host/client.js";
-import { useActiveSkin } from "../lib/skin.js";
+import { SKIN_BOT_ASTROLABE_STYLES, useActiveSkin, type SkinBotAstrolabeStyle } from "../lib/skin.js";
 import { readStoredJson, writeStoredJson } from "../lib/stored.js";
 import { useDeliverySummary } from "./stationData.js";
 import { BotAstrolabe } from "./BotAstrolabe.js";
@@ -31,7 +31,8 @@ function remember(relation: Lineage) {
 export function BotGrowth(props: GrowthProps) {
   const { bot, bots, partner, link, profiles } = props;
   const skin = useActiveSkin();
-  const edition = skin.botStatus.astrolabeStyle ?? "eclipse";
+  const [preview, setPreview] = useState<SkinBotAstrolabeStyle>();
+  const edition = preview ?? skin.botStatus.astrolabeStyle ?? "eclipse";
   const [page, setPage] = useState<number>(23);
   const others = bots.filter(candidate => candidate.id !== bot.id);
   const [other, setOther] = useState(partner?.id ?? others[0]?.id);
@@ -43,7 +44,6 @@ export function BotGrowth(props: GrowthProps) {
   const { stats, badge } = useDeliverySummary(link, bot.id);
   const [savePill, setSavePill] = useState<{ state: "idle" | "saving" | "saved" | "error"; text: string }>({ state: "idle", text: "改动自动保存" });
   const pillTimer = useRef<number>(0);
-
 
   useEffect(() => () => window.clearTimeout(pillTimer.current), []);
 
@@ -58,13 +58,22 @@ export function BotGrowth(props: GrowthProps) {
   const profileLabel = profiles.find(p => p.id === currentBot.profileId)?.label ?? "默认渠道";
   const pair = page === 24 || page === 25;
 
+  const picker = <>
+      <BotAvatar name={currentBot.name} avatar={currentBot.avatar} size={32} /><strong>{currentBot.name}</strong>
+      {pair && <><span>{page === 25 ? "向谁学习" : "＋"}</span>
+        {peer && <BotAvatar name={peer.name} avatar={peer.avatar} size={28} />}
+        <select className="field" aria-label="选择搭档" value={peer?.id ?? ""} disabled={!others.length || busy} onChange={event => setOther(event.target.value)}>
+          {!peer && <option value="">选择机器人</option>}
+          {others.map(candidate => <option value={candidate.id} key={candidate.id}>{candidate.name}</option>)}
+        </select></>}
+  </>;
   return <section className="bot-astro" data-edition={edition} data-testid="bot-growth" aria-label="机器人成长工坊">
     <div className="astro-subbar">
       <div className="astro-hero">
         <span className="astro-hero-orb"><BotAvatar name={currentBot.name} avatar={currentBot.avatar} size={28} /></span>
         <div className="astro-hero-title">
-          <strong>{currentBot.name} <span className="astro-pill gold">{badge}</span></strong>
-          <small>{profileLabel} · 验收 {stats?.accepted ?? "—"} 次</small>
+          <strong title={profileLabel + " · 验收 " + (stats?.accepted ?? 0) + " 次"}>成长工坊 <span className="astro-pill gold">{badge}</span></strong>
+          <small>{currentBot.name} · {currentBot.skills?.length ?? 0} 项生效</small>
         </div>
       </div>
 
@@ -78,6 +87,10 @@ export function BotGrowth(props: GrowthProps) {
 
       {page === 23 && (
         <div className="astro-subbar-right">
+          <select className="field astro-edition" aria-label="星盘外观" title="仅切换当前工位的外观" value={preview ?? ""} onChange={e => setPreview(SKIN_BOT_ASTROLABE_STYLES.find(item => item.id === e.currentTarget.value)?.id)}>
+            <option value="">跟随主题</option>
+            {SKIN_BOT_ASTROLABE_STYLES.map(style => <option key={style.id} value={style.id}>{style.name}</option>)}
+          </select>
           <span className={`astro-autosave${savePill.state === "idle" ? " idle" : savePill.state === "saving" ? " saving" : ""}`} role="status">
             {savePill.state === "saved" ? `✓ ${savePill.text}` : savePill.text}
           </span>
@@ -88,6 +101,7 @@ export function BotGrowth(props: GrowthProps) {
     {page === 23 ? (
       <BotAstrolabe
         key={bot.id}
+        edition={edition}
         link={link}
         bot={currentBot}
         onBusy={value => { setBusy(value); props.onBusy?.(value); }}
@@ -97,17 +111,9 @@ export function BotGrowth(props: GrowthProps) {
     ) : (
       <div className="astro-subpage">
         <div className="bot-growth">
-          <div className="growth-row">
-            <BotAvatar name={currentBot.name} avatar={currentBot.avatar} size={32} /><strong>{currentBot.name}</strong>
-            {pair && <><span>{page === 25 ? "向谁学习" : "与谁组合"}</span>
-              {peer && <BotAvatar name={peer.name} avatar={peer.avatar} size={28} />}
-              <select className="field" aria-label="选择搭档" value={peer?.id ?? ""} disabled={!others.length || busy} onChange={event => setOther(event.target.value)}>
-                {!peer && <option value="">选择机器人</option>}
-                {others.map(candidate => <option value={candidate.id} key={candidate.id}>{candidate.name}</option>)}
-              </select></>}
-          </div>
-          {page === 26 ? <Family {...props} bot={currentBot} /> : pair && !peer ? <p>{others.length ? "请选择一位搭档。" : "请先创建另一位机器人。"}</p> :
-            <GrowthEditor key={[page, bot.id, peer?.id].join("/")} {...props} bot={currentBot} partner={peer} page={page} busy={busy}
+          {pair && (page === 25 || !peer) && <div className="growth-row">{picker}</div>}
+          {page === 26 ? <Family {...props} bot={currentBot} choose={setPage} /> : pair && !peer ? <p>{others.length ? "请选择一位搭档。" : "请先创建另一位机器人。"}</p> :
+            <GrowthEditor picker={picker} equip={() => setPage(23)} key={[page, bot.id, peer?.id].join("/")} {...props} bot={currentBot} partner={peer} page={page} busy={busy}
               setBusy={value => { setBusy(value); props.onBusy?.(value); }} onSaved={saved => setLastSave({ before: bot, saved })} />}
         </div>
       </div>
@@ -115,7 +121,7 @@ export function BotGrowth(props: GrowthProps) {
   </section>;
 }
 
-function GrowthEditor({ link, bot: current, bots, partner, profiles, page, busy, setBusy, onClose, onSaved }: GrowthProps & { page: number; busy: boolean; setBusy(value: boolean): void; onSaved(saved: StudioBot): void }) {
+function GrowthEditor({ picker, equip, link, bot: current, bots, partner, profiles, page, busy, setBusy, onClose, onSaved }: GrowthProps & { picker: ReactNode; equip(): void; page: number; busy: boolean; setBusy(value: boolean): void; onSaved(saved: StudioBot): void }) {
   // Freeze the edit base. The live roster may refresh while this draft is open.
   const [bot] = useState(current);
   const [teacher] = useState(partner);
@@ -159,31 +165,41 @@ function GrowthEditor({ link, bot: current, bots, partner, profiles, page, busy,
   }
   if (done) return <div className="growth-result"><strong role="status">{done}</strong><button type="button" className="btn-primary" onClick={onClose}>完成</button></div>;
   return <fieldset disabled={busy} className="growth-editor">
-    {fusion && <>
-      <div className="growth-row">
-        <BotAvatar name={name} avatar={avatar} size={40} />
-        <button className="btn-ghost small" type="button" onClick={() => setAvatar(randomBotMascot(avatar))}>换头像</button>
-        <input className="field" aria-label="新机器人名称" maxLength={40} placeholder="新机器人名称" value={name} onChange={event => setName(event.target.value)} />
+    {fusion && teacher && <div className="growth-line growth-origin">
+      {picker}
+      <small>→ 孵化 →</small><BotAvatar name={name} avatar={avatar} size={30}/><strong>{name || "新机器人"}</strong><small>独立配置 · 只读</small>
+    </div>}
+    <div className={learn ? "growth-choices learning" : "growth-choices"}>
+      <div className="growth-inputs">
+        <strong>{fusion ? "新机器人" : "学习内容"}</strong>
+        {fusion && <>
+          <div className="growth-row">
+            <BotAvatar name={name} avatar={avatar} size={40} />
+            <button className="btn-ghost small" type="button" onClick={() => setAvatar(randomBotMascot(avatar))}>换头像</button>
+            <input className="field" aria-label="新机器人名称" maxLength={40} placeholder="新机器人名称" value={name} onChange={event => setName(event.target.value)} />
+          </div>
+          <label className="growth-field">新机器人的渠道
+            <select className="field" aria-label="新机器人的渠道" value={profileId} onChange={event => { setProfileId(event.target.value); setPicked([]); }}>
+              {choices.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+          </label>
+          <p>{profile ? "独立创建，只读权限，无绑定项目，长期记忆为空。使用本机共有技能，关闭接单与同群转问。切换渠道会清空所选技能。" : "缺少支持只读权限的可用渠道。"}</p>
+          <label className="growth-field">合并后的职责 · 可编辑<textarea className="field" rows={3} value={purpose} onChange={event => setPurpose(event.target.value)} /></label>
+        </>}
+        {learn && teacher && <>
+          <p>只把你选中的内容追加给「{bot.name}」。原职责、记忆和技能都会保留。长期记忆会用于后续聊天，请检查隐私和项目范围。</p>
+          <label className="growth-check"><input type="checkbox" checked={teachPurpose} onChange={event => { setTeachPurpose(event.target.checked); setPurpose(event.target.checked ? teacher.purpose : ""); }} />学习「{teacher.name}」的职责</label>
+          {teachPurpose && <textarea className="field" rows={3} aria-label="追加职责" value={purpose} onChange={event => setPurpose(event.target.value)} />}
+          <details><summary>挑选经验片段</summary>
+            {teacher.memory.trim() ? <div className="growth-lessons">{teacher.memory.split(/\n\s*\n/).map((part, index) => part.trim() && <button key={index} type="button"
+              onClick={() => setMemory(previous => [previous, part.trim()].filter(Boolean).join("\n\n"))}>{part.trim()}</button>)}</div> : <p>对方还没有长期记忆。</p>}
+          </details>
+          <details><summary>查看已有记忆</summary><div className="growth-preview">{bot.memory || "暂无长期记忆"}</div></details>
+          <textarea aria-label="追加经验" className="field" rows={2} placeholder="点选上面的片段，或写下要追加的经验" value={memory} onChange={event => setMemory(event.target.value)} />
+        </>}
       </div>
-      <label className="growth-field">新机器人的渠道
-        <select className="field" aria-label="新机器人的渠道" value={profileId} onChange={event => { setProfileId(event.target.value); setPicked([]); }}>
-          {choices.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </label>
-      <p>{profile ? "独立创建，只读权限，无绑定项目，长期记忆为空。使用本机共有技能，关闭接单与同群转问。切换渠道会清空所选技能。" : "缺少支持只读权限的可用渠道。"}</p>
-      <label className="growth-field">合并后的职责 · 可编辑<textarea className="field" rows={3} value={purpose} onChange={event => setPurpose(event.target.value)} /></label>
-    </>}
-    {learn && teacher && <>
-      <p>只把你选中的内容追加给「{bot.name}」。原职责、记忆和技能都会保留。长期记忆会用于后续聊天，请检查隐私和项目范围。</p>
-      <label className="growth-check"><input type="checkbox" checked={teachPurpose} onChange={event => { setTeachPurpose(event.target.checked); setPurpose(event.target.checked ? teacher.purpose : ""); }} />学习「{teacher.name}」的职责</label>
-      {teachPurpose && <textarea className="field" rows={3} aria-label="追加职责" value={purpose} onChange={event => setPurpose(event.target.value)} />}
-      <details><summary>挑选经验片段</summary>
-        {teacher.memory.trim() ? <div className="growth-lessons">{teacher.memory.split(/\n\s*\n/).map((part, index) => part.trim() && <button key={index} type="button"
-          onClick={() => setMemory(previous => [previous, part.trim()].filter(Boolean).join("\n\n"))}>{part.trim()}</button>)}</div> : <p>对方还没有长期记忆。</p>}
-      </details>
-      <textarea aria-label="追加经验" className="field" rows={2} placeholder="点选上面的片段，或写下要追加的经验" value={memory} onChange={event => setMemory(event.target.value)} />
-    </>}
-    <GrowthSkills key={profileId} link={link} profileId={profileId} workspaceId={fusion ? null : bot.workspaceId} name={name} avatar={fusion ? avatar : bot.avatar} skills={picked} inherited={inherited} locked={learn ? bot.skills : undefined} onChange={setPicked} />
+      <GrowthSkills equip={equip} key={profileId} link={link} profileId={profileId} workspaceId={fusion ? null : bot.workspaceId} name={name} avatar={fusion ? avatar : bot.avatar} skills={picked} inherited={inherited} locked={learn ? bot.skills : undefined} onChange={setPicked} />
+    </div>
     {(added.length > 0 || removed.length > 0) && <p>{added.length > 0 && "装备「" + added.map(row => row.name).join("、") + "」 "}{removed.length > 0 && "卸下「" + removed.map(row => row.name).join("、") + "」"}</p>}
     {learn && (purpose || memory) && <details><summary>预览保存后的文字</summary><div className="growth-preview">{update.changes.purpose && "职责\n" + update.changes.purpose}{update.changes.memory && "\n\n长期记忆\n" + update.changes.memory}</div></details>}
     {duplicate && <p role="alert" className="form-error">已有同名机器人，请更换名称。</p>}
@@ -195,10 +211,11 @@ function GrowthEditor({ link, bot: current, bots, partner, profiles, page, busy,
   </fieldset>;
 }
 type SkillProps = {
+  equip(): void;
   link: HostLink; profileId: string; workspaceId: string | null; name: string; avatar?: string | null;
   skills: BotSkillRef[]; inherited?: BotSkillRef[]; locked?: BotSkillRef[]; onChange(rows: BotSkillRef[]): void;
 };
-function GrowthSkills({ link, profileId, workspaceId, name, avatar, inherited, locked, skills, onChange }: SkillProps) {
+function GrowthSkills({ equip, link, profileId, workspaceId, name, avatar, inherited, locked, skills, onChange }: SkillProps) {
   const [catalog, setCatalog] = useState<BotSkillCatalog>();
   const [shared, setShared] = useState<BotSkillRef[]>([]);
   const [error, setError] = useState("");
@@ -231,7 +248,19 @@ function GrowthSkills({ link, profileId, workspaceId, name, avatar, inherited, l
     onChange(add ? [...skills, { id, name, source, label }] : skills.filter(row => row.id !== id));
   }
   function end() { setDrag(undefined); setOver(false); }
+  const selectable = visible.filter(row => {
+    const choice = known.get(row.id);
+    return choice && !choice.unavailable && !shared.some(s => s.id === row.id) && !locked?.some(s => s.id === row.id);
+  });
+  const allSelected = selectable.length > 0 && selectable.every(row => skills.some(s => s.id === row.id));
+  function toggleVisible() {
+    if (allSelected) onChange(skills.filter(s => !selectable.some(row => row.id === s.id)));
+    else onChange([...skills, ...selectable.filter(row => !skills.some(s => s.id === row.id)).map(({ id, name, source, label }) => ({ id, name, source, label }))].slice(0, BOT_SKILL_LIMIT));
+  }
   return <div className="growth-skills">
+    <div className="growth-row"><strong>{locked ? "可学习的技能" : "选择继承的技能"}</strong>
+      <button type="button" className="link-btn" disabled={!selectable.length} onClick={toggleVisible}>{allSelected ? "清空所选" : "全选可用技能"}</button>
+    </div>
     <div className={"growth-slot" + (drag || dropped ? " bot-drag-zone" : "")} data-drag-style={document.documentElement.dataset.botDragStyle || "marching"}
       data-bot-over={over ? "join" : undefined} data-bot-dropped={dropped ? "join" : undefined}
       onDragOver={event => { if (drag) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; setOver(true); } }}
@@ -243,7 +272,7 @@ function GrowthSkills({ link, profileId, workspaceId, name, avatar, inherited, l
         end();
       }}>
       <BotAvatar name={name} avatar={avatar} size={26} />
-      <strong>{over && drag ? "松手装备「" + drag.name + "」" : drag ? "拖到这里装备" : inherited ? "选择可继承的技能" : "勾选技能，或拖到这里装备"}</strong>
+      <strong>{over && drag ? "松手装备「" + drag.name + "」" : drag ? "拖到这里装备" : name}</strong>
       <small>{skills.length} / {BOT_SKILL_LIMIT}</small>
     </div>
     {error ? <p role="alert" className="form-error">{error} <button className="link-btn" type="button" onClick={() => { setError(""); setRetry(n => n + 1); }}>重试</button></p> :
@@ -270,15 +299,20 @@ function GrowthSkills({ link, profileId, workspaceId, name, avatar, inherited, l
           </label>;
         })}</div> : <p>{query.trim() ? "没有匹配的技能。" : inherited ? "暂时没有可继承的专用技能。" : "没有找到可用的技能。"}</p>}
       </>}
+    {!locked && <button type="button" className="link-btn" onClick={equip}>调整星盘</button>}
   </div>;
 }
 
-function Family({ bots, bot }: GrowthProps) {
+function Family({ bots, bot, choose }: GrowthProps & { choose(page: number): void }) {
   const family = lineage(readStoredJson(familyKey)).filter(row => row.to === bot.id || row.from.includes(bot.id));
   const roster = new Map(bots.map(b => [b.id, b]));
   const face = (id: string) => <span key={id} className="growth-face"><BotAvatar name={roster.get(id)?.name ?? "旧成员"} avatar={roster.get(id)?.avatar} size={22} />{roster.get(id)?.name ?? "已移除"}</span>;
   return <>
-    <strong>本机家谱</strong>
+    <strong>本机家谱 · {family.length} 条记录</strong>
     {family.length ? <div className="growth-list">{family.map((row, i) => <div className="growth-line" key={i}>{row.from.map(face)}<small>{row.kind === "mentor" ? "传授给" : "孵化出"} →</small>{face(row.to)}</div>)}</div> : <p>孵化或拜师后，这里会记下彼此的关系。</p>}
+    <div className="growth-row"><button className="btn-ghost small" type="button" onClick={() => choose(24)}>孵化机器人</button>
+      <button className="btn-ghost small" type="button" onClick={() => choose(25)}>拜师学习</button></div>
+    <strong>机器人</strong>
+    {bots.map(b => <div key={b.id} className="growth-roster">{face(b.id)}<small>{b.id === bot.id ? "当前工位" : "本机搭档"} · {b.skills?.length ?? 0} 项专用技能</small></div>)}
   </>;
 }

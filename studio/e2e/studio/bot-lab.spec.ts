@@ -1,5 +1,7 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { BotRequest, StudioBot, Task, Workspace } from "@amo-studio/protocol";
+import type { BotSkillRef, BotRequest, StudioBot, Task, Workspace } from "@amo-studio/protocol";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
 async function prepare(studio: Studio) {
@@ -27,6 +29,267 @@ async function prepare(studio: Studio) {
   const requests = () => studio.api<BotRequest[]>("GET","/api/bot-requests");
   return { page, mint, panel, source, open, close, btn, shot, requests, card, first, second };
 }
+
+test("orbit station uses the same live settings on all pages and draws the current Bot's stars", async () => {
+  test.setTimeout(120000);
+  const studio = await launchStudio({ taskSidebar: false, mockScript: () => ({ kind: "text", text: "界面核对完毕。" }) });
+  try {
+    const { app, page } = studio;
+    const project = async (folder: string) => studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace(folder) });
+    const base = await project("Garden");
+    await project("Orchard");
+    await project("Studio");
+    const common = { profileId: "codex-mock", purpose: "整理项目界面，检查布局和交互。", memory: "检查深浅主题和窄窗口。", enabled: true, workspaceId: base.id };
+    const names = ["impeccable", "ui-ux-pro-max"];
+    for (const name of names) {
+      const dir = join(studio.dataDir, "test-skill-home", ".agents", "skills", name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: 检查界面布局。\n---\n核对窗口尺寸。\n`, "utf8");
+    }
+    const catalog = await studio.api<{ skills: BotSkillRef[] }>("POST", "/api/bot-skills/catalog", { profileId: common.profileId, workspaceId: base.id });
+    const skills = catalog.skills.filter(skill => names.includes(skill.name));
+    expect(skills).toHaveLength(2);
+    const bot = await studio.api<StudioBot>("POST", "/api/bots", { ...common, name: "美化界面", avatar: "mascot:J1", model: "gpt-6.3-astra",
+      skills });
+    const other = await studio.api<StudioBot>("POST", "/api/bots", { ...common, name: "搭档", avatar: "mascot:B1" });
+    for (const [i, text] of ["核对工位导航", "检查资料目录", "查看技能星图"].entries()) {
+      await studio.api("POST", `/api/bots/${bot.id}/requests`, { id: "orbit-check-" + i, text, destination: "new" });
+      await expect.poll(async () => (await studio.api<BotRequest[]>("GET", "/api/bot-requests")).filter(r => r.status === "completed").length, { timeout: 15000 }).toBe(i + 1);
+    }
+    const panel = page.getByTestId("bot-action");
+    const btn = (name: string) => panel.getByRole("button", { name, exact: true });
+    const shot = async (name: string) => {
+      await expect.poll(() => panel.locator(".lab-content").evaluate(el => el.scrollWidth - el.clientWidth), { message: name }).toBeLessThanOrEqual(1);
+      await screenshot(app, "studio", "station-orbit-" + name, page);
+    };
+    const saved = async () => (await studio.api<StudioBot[]>("GET", "/api/bots")).find(row => row.id === bot.id);
+    await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click({ button: "right" });
+    await page.getByText("机器人工位…", { exact: true }).click();
+    await btn("最大化").click();
+    await expect(panel.locator(".orbit-map [data-orbit=active]")).toHaveCount(2);
+    await expect(panel.locator(".meters")).toContainText("3已完成请求");
+    await expect(panel.locator(".orbit-mini")).toContainText("2 项生效");
+    await shot("00");
+    await btn("技能星盘 · 进入成长工坊").click();
+    await expect(panel.locator(".astro-star")).toHaveCount(2);
+    await shot("20");
+    await btn("全休眠").click();
+    await expect.poll(async () => (await saved())?.skills?.length ?? 0).toBe(0);
+    await btn("概览").click();
+    await expect(panel.locator(".orbit-mini")).toContainText("0 项生效 · 2 项休眠");
+    await expect(panel.locator(".orbit-map [data-orbit=dormant]")).toHaveCount(2);
+    await btn("成长").click();
+    await btn("全激活").click();
+    await expect.poll(async () => (await saved())?.skills?.length).toBe(2);
+    await btn("概览").click();
+    await expect(panel.locator(".orbit-mini")).toContainText("2 项生效 · 0 项休眠");
+    await btn("成长").click();
+    for (const [i, label] of ["孵化","拜师","家谱"].entries()) {
+      await btn(label).click();
+      await expect(panel.locator(".bot-growth")).toBeVisible();
+      await shot("2" + (i+1));
+    }
+    await btn("协作").click();
+    await expect(panel.locator(".station-stats")).toContainText("并发上限 2 单");
+    await expect(panel.getByText("3 个可见项目")).toBeVisible();
+    await shot("40");
+    const receive = panel.getByRole("switch", { name: "接收消息" });
+    await receive.uncheck();
+    await expect.poll(async () => (await saved())?.preferences?.receiveMessages).toBe(false);
+    await expect(panel.locator(".station-stats")).toContainText("接收消息已关闭");
+    await btn("全部设置").click();
+    const search = panel.getByRole("searchbox", { name: "搜索机器人配置" });
+    await search.fill("接收消息");
+    await expect(receive).not.toBeChecked();
+    await receive.check();
+    await expect.poll(async () => (await saved())?.preferences?.receiveMessages).toBe(true);
+    await search.fill("");
+    await shot("50");
+    await btn("接收与接单").click();
+    await shot("51");
+    await btn("工作").click();
+    await panel.getByLabel("新待办").fill("核对新版导航");
+    await panel.getByLabel("新待办").press("Enter");
+    await expect(btn("标完成 #1")).toBeVisible();
+    await shot("10");
+    await btn("标完成 #1").click();
+    await btn("已完成").click();
+    await expect(btn("重开 #1")).toBeVisible();
+    expect(await studio.api("GET", `/api/bots/${other.id}/items`)).toEqual([]);
+    for (const [i, label] of ["执行记录","团队工单","请求记录","自动化"].entries()) {
+      await btn(label).click();
+      if (label === "请求记录") await expect(panel.getByTestId("bot-request")).toHaveCount(3);
+      await shot("1" + (i+1));
+    }
+    await btn("资料与记忆").click();
+    await expect(panel.getByRole("region", { name: "文件预览" })).toContainText(common.purpose);
+    await shot("30");
+    await btn("编辑文件").click();
+    await expect(panel.getByRole("textbox", { name: "职责", exact: true })).toHaveValue(common.purpose);
+    await shot("31");
+    await btn("新建记忆文件").click();
+    const note = panel.getByLabel("记忆文件内容");
+    await note.fill("请保留这份草稿");
+    await btn("名称和头像").click();
+    await page.getByRole("dialog", { name: "名称和头像", exact: true }).getByRole("button", { name: "完成" }).click();
+    await expect(note).toHaveValue("请保留这份草稿");
+    await page.keyboard.press("Escape");
+    await page.getByRole("alertdialog").getByRole("button", { name: "取消" }).click();
+    await expect(note).toHaveValue("请保留这份草稿");
+    await btn("资料收集").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "放弃更改" }).click();
+    await expect(panel.getByLabel("资料内容")).toBeVisible();
+    await shot("32");
+    await btn("协作").click();
+    await btn("邀请协作").click();
+    await panel.getByLabel("邀请对象").selectOption(other.id);
+    await panel.getByLabel("协作内容").fill("核对页面布局");
+    await btn("保存草稿").click();
+    await shot("41");
+    await btn("群组").click();
+    await shot("42");
+    await btn("邀请协作").click();
+    await panel.getByRole("button", { name: /载入草稿/ }).click();
+    await expect(panel.getByLabel("协作内容")).toHaveValue("核对页面布局");
+    expect(await studio.api<BotRequest[]>("GET", "/api/bot-requests")).toHaveLength(3);
+    await btn("还原").click();
+    await panel.evaluate(el => { el.style.width = "580px"; });
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    await btn("协作").click();
+    await shot("40-narrow");
+    await btn("概览").click();
+    await shot("00-narrow");
+  } finally { await studio.close(); }
+});
+
+test("station settings keep search and keyboard focus, save notifications and open the live skill sky", async () => {
+  const studio = await launchStudio({ taskSidebar: false });
+  try {
+    const { page, mint, panel, open, btn, shot } = await prepare(studio);
+    const dialog = (name: string) => page.getByRole("dialog", { name, exact: true });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await open();
+    await btn("设置").click();
+    const search = panel.getByRole("searchbox", { name: "搜索机器人配置" });
+    const grid = panel.locator(".station-config-grid");
+    await expect(grid.locator("section")).toHaveCount(4);
+    await expect.poll(() => grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(2);
+    await shot("station-settings");
+    await search.fill("权限");
+    await expect(btn("巡视")).toBeHidden();
+    await btn("权限").click();
+    const permission = dialog("权限");
+    await expect(permission.locator(".ptile").first()).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => permission.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return Math.max(Math.abs(rect.left + rect.width / 2 - innerWidth / 2), Math.abs(rect.top + rect.height / 2 - innerHeight / 2));
+    })).toBeLessThan(2);
+    await shot("station-permission");
+    const done = permission.getByRole("button", { name: "完成" });
+    await done.focus();
+    await page.keyboard.press("Tab");
+    await expect(permission.getByRole("button", { name: "返回 Bot 设置" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(done).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(permission).toBeHidden();
+    await expect(btn("权限")).toBeFocused();
+    await expect(search).toHaveValue("权限");
+    await search.fill("");
+    await btn("工位通知").click();
+    const notify = dialog("工位通知");
+    const completed = notify.getByRole("switch", { name: "收到回复" });
+    const next = !await completed.isChecked();
+    await completed.click();
+    await notify.getByRole("button", { name: "完成" }).click();
+    await expect.poll(async () => (await studio.api<StudioBot[]>("GET", "/api/bots")).find(b => b.id === mint.id)?.preferences?.notifications.completed).toBe(next);
+    await btn("记忆文件夹").click();
+    const notes = dialog("记忆文件夹");
+    await notes.getByRole("button", { name: "新建记忆文件" }).click();
+    await notes.getByLabel("记忆文件内容").fill("保留草稿");
+    await page.keyboard.press("Escape");
+    const discard = page.getByRole("alertdialog", { name: "放弃未保存的更改？" });
+    await discard.getByRole("button", { name: "取消" }).click();
+    await expect(notes.getByLabel("记忆文件内容")).toHaveValue("保留草稿");
+    await page.keyboard.press("Escape");
+    await discard.getByRole("button", { name: "放弃更改" }).click();
+    await expect(notes).toBeHidden();
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    await panel.evaluate(el => { el.style.width = "580px"; });
+    await expect.poll(() => grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(1);
+    await expect.poll(() => grid.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await search.scrollIntoViewIfNeeded();
+    await shot("station-settings-narrow-light");
+    await search.fill("星图");
+    await btn("技能").click();
+    await dialog("技能").getByRole("button", { name: "打开技能星盘" }).click();
+    await expect(dialog("技能")).toBeHidden();
+    const growth = panel.getByTestId("bot-growth");
+    await expect(growth.getByTestId("bot-astrolabe-sky")).toBeVisible();
+    const edition = growth.getByLabel("星盘外观");
+    await edition.selectOption("constellation");
+    await expect(growth).toHaveAttribute("data-edition", "constellation");
+    await btn("暂停旋转").click();
+    await expect(btn("继续旋转")).toHaveAttribute("aria-pressed", "true");
+    await shot("station-sky-narrow-light");
+    await btn("继续旋转").click();
+    await edition.selectOption("");
+    await expect(edition).toHaveValue("");
+  } finally { await studio.close(); }
+});
+
+test("station profile opens every editor and keeps unsaved patrol instructions", async () => {
+  const studio = await launchStudio({ taskSidebar: false });
+  try {
+    const { page, panel, open, btn, shot } = await prepare(studio);
+    await open();
+    await btn("设置").click();
+    for (const label of ["名称和头像", "模型", "电脑", "默认项目", "记忆整理", "角色职责", "记忆", "工作范围与自主工作", "谁可以提问", "技能", "巡视"]) {
+      await btn(label).click();
+      const detail = page.getByRole("dialog", { name: label, exact: true });
+      await expect(detail).toBeVisible();
+      if (label === "模型") {
+        const trigger = detail.getByRole("button", { name: /^选择模型/ });
+        await trigger.click();
+        await expect(detail.getByRole("group", { name: "全部型号" })).toBeVisible();
+        await shot("station-model");
+        await trigger.press("Escape");
+        await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      } else if (label === "角色职责") {
+        await expect(detail.getByLabel("职责", { exact: true })).toHaveValue("交互设计");
+        await shot("station-documents");
+      } else if (label === "技能") {
+        await detail.getByRole("button", { name: "添加技能" }).click();
+        await expect(page.getByRole("searchbox", { name: "搜索技能" })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(detail).toBeVisible();
+      } else if (label === "巡视") {
+        await detail.getByRole("button", { name: "新建巡视" }).click();
+        await detail.getByLabel("巡视指令").fill("查看待办");
+        await detail.getByRole("button", { name: "完成" }).click();
+        await page.getByRole("alertdialog").getByRole("button", { name: "取消" }).click();
+        await expect(detail.getByLabel("巡视指令")).toHaveValue("查看待办");
+        await detail.getByRole("button", { name: "保存计划" }).click();
+        await expect(detail.getByRole("button", { name: "新建巡视" })).toBeVisible();
+      }
+      const body = detail.locator(".bot-editor-scroll");
+      await expect.poll(() => body.evaluate(el => el.scrollWidth - el.clientWidth), { message: label }).toBeLessThanOrEqual(1);
+      await detail.getByRole("button", { name: "完成" }).click();
+      await expect(detail).toBeHidden();
+      await expect(btn(label)).toBeFocused();
+    }
+    const patrol = panel.getByRole("switch", { name: "启用巡视", exact: true });
+    await expect(patrol).toBeChecked();
+    await patrol.click();
+    await expect(patrol).not.toBeChecked();
+    await btn("资料与记忆").click();
+    await btn("资料收集").click();
+    await panel.getByLabel("资料内容").fill("需要核对的内容");
+    await btn("加入资料收集").click();
+    await expect(panel.getByText("已收集 · 1")).toBeVisible();
+    await shot("station-collection");
+  } finally { await studio.close(); }
+});
 
 test("merged station entries keep work, history, memory and growth features reachable", async () => {
   const studio = await launchStudio({ taskSidebar: false });

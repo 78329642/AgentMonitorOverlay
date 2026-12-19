@@ -1,6 +1,7 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_BOT_PREFERENCES, DEFAULT_PLANE_BOT_CONCURRENCY, defaultBotPermission, type BotFiles, type BotInput, type BotProjectNote, type BotPreferences, type BotSkillRef, type DutyItem, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
-import { IconAgent, IconChevronRight, IconClock, IconEdit, IconEnvironment, IconGlobe, IconPeople, IconPlan, IconPlus, IconRead, IconShield, IconThink, IconTrash } from "../chat/icons.js";
+import { IconChevronRight, IconPlus, IconTrash } from "../chat/icons.js";
+import { Activity, Bell, Bot, Brain, CalendarClock, Clock, Cpu, FileText, Folder, FolderOpen, Globe, History, KeyRound, Monitor, NotebookText, Pencil, Puzzle, Search, Share2, Radio, Power, MessageCircle, Inbox, Layers, ChevronRight, Settings2, ShieldCheck, Timer, Users } from "lucide-react";
 import { setDuty, useDuty } from "../duty/duty.js";
 import { call, type HostLink } from "../host/client.js";
 import { openGorillaSettings } from "../platforms/gorilla/navigation.js";
@@ -11,6 +12,7 @@ import { scheduleText } from "../settings/DutyPage.js";
 import { materialOptions, setLab, useLab } from "./labFlags.js";
 import { readStored, writeStored } from "../lib/stored.js";
 import { toyKey } from "./botToys.js";
+import type { StationPage } from "./botSurface.js";
 import { BotAvatar } from "./BotAvatar.js";
 import { botCanSeeProject } from "@amo-studio/protocol";
 import type { ChangeBotDraft } from "./BotProfileFields.js";
@@ -35,7 +37,7 @@ export function BotPreference({ label, hint, checked, disabled, onChange }: { la
   </label>;
 }
 
-export function BotReceptionSettings({ draft, enabled, disabled, supportsPlane = true, change }: { draft: BotInput; enabled: boolean; disabled: boolean; supportsPlane?: boolean; change: ChangeBotDraft }) {
+export function BotReceptionSettings({ only, draft, enabled, disabled, supportsPlane = true, change }: { draft: BotInput; enabled: boolean; disabled: boolean; supportsPlane?: boolean; only?: StationDetail; change: ChangeBotDraft }) {
   const preferences = draft.preferences ?? DEFAULT_BOT_PREFERENCES;
   const acceptsPlane = preferences.allowPlaneIntake !== false;
   const limit = preferences.planeConcurrency ?? DEFAULT_PLANE_BOT_CONCURRENCY;
@@ -50,30 +52,30 @@ export function BotReceptionSettings({ draft, enabled, disabled, supportsPlane =
   }
   return <div className="bot-settings-details bot-reception-settings">
     {!enabled && <p className="settings-hint">本机的 Bots 已停用，开启后才会应用这里的设置。</p>}
-    <section className="bot-settings-card" aria-label="消息">
+    {(!only || only === "messages" || only === "run") && <section className="bot-settings-card" aria-label="消息">
       <h4>消息与运行</h4>
-      <BotPreference label="接收消息" hint="只控制 @、群聊和 Bot 提问。主聊天和值守不受影响。" checked={preferences.receiveMessages !== false} disabled={disabled}
-        onChange={(receiveMessages) => change("preferences", { ...preferences, receiveMessages })} />
-      <BotPreference label="运行机器人" hint="开启后可聊天、值守、担任主控和接收新工单。关闭会暂停机器人，原设置会保留。" checked={draft.enabled} disabled={disabled}
-        onChange={(enabled) => change("enabled", enabled)} />
-    </section>
-    <section className="bot-settings-card" aria-label="猩球工单">
+      {(!only || only === "messages") && <BotPreference label="接收消息" hint="只控制 @、群聊和 Bot 提问。主聊天和值守不受影响。" checked={preferences.receiveMessages !== false} disabled={disabled}
+        onChange={(receiveMessages) => change("preferences", { ...preferences, receiveMessages })} />}
+      {(!only || only === "run") && <BotPreference label="运行机器人" hint="开启后可聊天、值守、担任主控和接收新工单。关闭会暂停机器人，原设置会保留。" checked={draft.enabled} disabled={disabled}
+        onChange={(enabled) => change("enabled", enabled)} />}
+    </section>}
+    {(!only || only === "orders" || only === "count") && <section className="bot-settings-card" aria-label="猩球工单">
       <h4>猩球工单</h4>
-      <BotPreference label="接收 猩球工单" hint={!supportsPlane ? "当前模型渠道不能接收 猩球工单，请选择可用的本机模型。" : draft.enabled ? "允许团队看板分配新工单。关闭不影响已接工单。" : "恢复机器人后，这项设置才会生效。"}
-        checked={supportsPlane && acceptsPlane} disabled={disabled || !supportsPlane} onChange={(allowPlaneIntake) => change("preferences", { ...preferences, allowPlaneIntake })} />
-      <label className="bot-preference">
+      {(!only || only === "orders") && <BotPreference label="接收 猩球工单" hint={!supportsPlane ? "当前模型渠道不能接收 猩球工单，请选择可用的本机模型。" : draft.enabled ? "允许团队看板分配新工单。关闭不影响已接工单。" : "恢复机器人后，这项设置才会生效。"}
+        checked={supportsPlane && acceptsPlane} disabled={disabled || !supportsPlane} onChange={(allowPlaneIntake) => change("preferences", { ...preferences, allowPlaneIntake })} />}
+      {(!only || only === "count") && <label className="bot-preference">
         <span><strong>同时执行工单数</strong><small className={valid ? "settings-hint" : "form-error"} id={limitHint}>
           {valid ? "超过这个数量的新工单会排队，有空位时自动开始。" : "请输入大于 0 的整数。"}
         </small></span>
         <input className="field bot-plane-concurrency" type="number" min={1} step={1} aria-label="同时执行工单数" aria-describedby={limitHint}
           aria-invalid={!valid} disabled={disabled} value={editedLimit ?? limit} onChange={(event) => setEditedLimit(event.currentTarget.value)}
           onBlur={saveLimit} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); saveLimit(); } }} />
-      </label>
-      <div className="bot-preference">
+      </label>}
+      {!only && <div className="bot-preference">
         <span><strong>自动接单</strong><small className="settings-hint">由 Studio 统一分配工单。</small></span>
         <button className="btn-ghost small" type="button" disabled={disabled} onClick={() => openGorillaSettings({ section: "board", boardPage: "rules" })}>配置自动接单</button>
-      </div>
-    </section>
+      </div>}
+    </section>}
   </div>;
 }
 
@@ -130,17 +132,27 @@ export function BotSettingsOverview({ bot, draft, state, shared, chats, open }: 
   </div>;
 }
 
-function WorkspaceSettingsRow({ label, icon, value, onOpen }: { label: string; icon: ReactNode; value?: string; onOpen(): void }) {
-  return <button className="bot-workspace-settings-row" type="button" aria-label={label} aria-description={value} onClick={onOpen}>
-    {icon}<span>{label}</span><small>{value}</small><IconChevronRight />
-  </button>;
-}
-
-function WorkspaceShareIcon() {
-  return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
-    <path d="m5.6 7.1 4.7-2.4M5.6 8.9l4.7 2.4" /><circle cx="4" cy="8" r="1.7" /><circle cx="12" cy="4" r="1.7" /><circle cx="12" cy="12" r="1.7" />
-  </svg>;
-}
+export const stationDetails = {
+  identity: ["名称和头像", Pencil, "runtime"],
+  model: ["模型", Bot, "runtime"],
+  permission: ["权限", ShieldCheck, "runtime"],
+  computer: ["电脑", Monitor, "runtime"],
+  project: ["默认项目", Folder, "runtime"],
+  patrol: ["巡视", CalendarClock, "automation"],
+  tidy: ["记忆整理", History, "automation"],
+  notify: ["工位通知", Bell, "notifications"],
+  purpose: ["角色职责", FileText, "memory"],
+  memory: ["记忆", NotebookText, "memory"],
+  notes: ["记忆文件夹", FolderOpen, "memory"],
+  skills: ["技能", Puzzle, "access"],
+  scope: ["工作范围与自主工作", ShieldCheck, "access"],
+  run: ["运行机器人", Power, "reception"],
+  messages: ["接收消息", MessageCircle, "reception"],
+  orders: ["接收猩球工单", Inbox, "reception"],
+  count: ["同时执行工单数", Layers, "reception"],
+  ask: ["谁可以提问", Users, "access"],
+} as const;
+export type StationDetail = keyof typeof stationDetails;
 
 function MaterialOptions() {
   const enabled = useLab();
@@ -156,9 +168,54 @@ function MaterialOptions() {
   </details>;
 }
 
-export function BotWorkspaceSettingsOverview({ botId, link, draft, state, shared, disabled, canDelete, memorySupported, open, onConnectors, onShare, onDelete, change }: {
+export type StationSurface = {
+  page: StationPage;
+  tabs: ReactNode;
+  go(page: StationPage): void;
+  content?(open: (key: StationDetail) => void, side: ReactNode, shared: readonly BotSkillRef[]): ReactNode;
+  file?: string;
+  online: boolean;
+  access?: boolean;
+  collected: number;
+  team?: { status: string; chat: ReactNode };
+};
+
+function StationProfile({ team, draft, model, active, open, online, count }: {
+  draft: BotInput; model: string; active: boolean; open(detail: StationDetail): void; team?: StationSurface["team"]; online: boolean; count: number;
+}) {
+  const dots = useId();
+  function exportSummary() {
+    const json = JSON.stringify({ 名称: draft.name, 模型: model, 专用技能数量: count }, null, 2);
+    const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = draft.name + "-工位摘要.json";
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+  }
+  return <div className="station-profile">
+    <svg className="station-wave" viewBox="0 0 680 130" preserveAspectRatio="none" aria-hidden="true">
+      <defs><pattern id={dots} width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".9" fill="currentColor" opacity=".22" /></pattern></defs>
+      <rect width="100%" height="100%" fill={`url(#${dots})`} />
+      {Array.from({ length: 26 }, (_, i) => <path key={i} d={`M0 ${42+i*4} C210 ${246-i*6} 240 ${-135+i*6} 442 ${42+i*4} S620 ${120-i*6} 720 ${10+i*4}`} fill="none" stroke="#769cff" strokeWidth=".85" opacity=".32" />)}
+    </svg>
+    <BotAvatar name={draft.name} avatar={draft.avatar} size={66} />
+    <div><div className="station-name"><strong role="heading" aria-level={2}>{draft.name}</strong><span data-enabled={active}>{active ? "已启用" : "已暂停"}</span></div>
+      <p>{model}　·　本地 Windows</p>
+      <p className="station-source">{online ? team?.status ?? "本机数据" : "正在重新连接"}　·　{count} 项专用技能</p>
+    </div>
+    <div className="station-profile-actions">
+      {team?.chat}
+      <button type="button" className="btn-ghost small" aria-label="名称和头像" onClick={() => open("identity")}><Pencil/>编辑名称</button>
+      <button type="button" className="btn-ghost small" onClick={exportSummary}><Share2/>导出摘要</button>
+    </div>
+  </div>;
+}
+
+export function BotWorkspaceSettingsOverview({ surface, supportsPlane, botId, link, draft, state, shared, disabled, canDelete, enabled, memorySupported, open, onConnectors, onShare, onDelete, change }: {
+  surface: StationSurface; supportsPlane: boolean;
   botId: string; link: HostLink; draft: BotInput; state: StateSnapshot; shared?: readonly BotSkillRef[]; disabled: boolean; canDelete: boolean; memorySupported: boolean;
-  open(tab: BotSettingsTab, file?: BotMemoryPage): void; onConnectors?(): void; onShare?(): void; onDelete(): void; change: ChangeBotDraft;
+  enabled: boolean; open(detail: StationDetail): void; onConnectors?(): void; onShare?(): void; onDelete(): void; change: ChangeBotDraft;
 }) {
   const duty = useDuty();
   const [savingSchedule, setSavingSchedule] = useState(false);
@@ -167,9 +224,41 @@ export function BotWorkspaceSettingsOverview({ botId, link, draft, state, shared
   const workspace = state.workspaces.find((value) => value.id === draft.workspaceId);
   const preferences = draft.preferences ?? DEFAULT_BOT_PREFERENCES;
   const jobs = duty?.items.filter((item) => item.action.kind === "bot" && item.action.botId === botId) ?? [];
-  const runtime = () => open("runtime");
-  const automation = () => open("automation");
-  const access = () => open("access");
+  const [query, setQuery] = useState("");
+  const { page, tabs, go } = surface;
+  const searchBox = useRef<HTMLInputElement>(null);
+  const settings = !surface.access && (page === "设置" || page === "接收与接单");
+  const collaboration = page === "协作概览";
+  const search = settings ? query.trim().toLowerCase() : "";
+  useEffect(() => {
+    if (!settings) return;
+    const focusSearch = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented || event.isComposing) return;
+      if ((event.target as Element)?.closest?.("input,textarea,select,[contenteditable=true]") || searchBox.current?.closest("[inert]")) return;
+      event.preventDefault();
+      searchBox.current?.focus();
+    };
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, [settings]);
+  const model = draft.model ?? profile?.label ?? "请选择模型";
+  const active = enabled && draft.enabled;
+  const visible = state.workspaces.filter(w => botCanSeeProject({ id: botId, preferences }, w));
+  const direct = preferences.directWork && visible.length > 0;
+  const skills = draft.skills?.filter(skill => !shared?.some(item => item.id === skill.id)) ?? [];
+  const notificationCount = Object.values(preferences.notifications).filter(Boolean).length;
+  const match = (...terms: string[]) => terms.join(" ").toLowerCase().includes(search);
+
+  function row(key: StationDetail, value: string, aliases = "", toggle?: ReactNode) {
+    const [label, Icon] = stationDetails[key];
+    if (!match(label, value, aliases)) return null;
+    return <div className="bot-workspace-settings-schedule" key={key}>
+      <button className="bot-workspace-settings-row" type="button" aria-label={label} aria-description={value} aria-haspopup="dialog" onClick={() => open(key)}>
+        <Icon aria-hidden="true"/><span>{key === "scope" ? "工作范围" : key === "permission" ? "执行权限" : key === "memory" ? "长期记忆" : label}</span><small title={value}>{value}</small><IconChevronRight />
+      </button>
+      {toggle}
+    </div>;
+  }
 
   async function toggleSchedule(id: string, enabled: boolean) {
     setSavingSchedule(true);
@@ -179,80 +268,118 @@ export function BotWorkspaceSettingsOverview({ botId, link, draft, state, shared
     finally { setSavingSchedule(false); }
   }
 
-  function scheduleRow(kind: "patrol" | "memory", label: string, icon: ReactNode) {
+  function scheduleRow(kind: "patrol" | "memory") {
     const items = jobs.filter((item) => item.action.kind === "bot" && (item.action.job === "memory") === (kind === "memory"));
     const supported = kind === "patrol" || memorySupported;
     const single = supported && items.length === 1 ? items[0] : undefined;
-    const value = !supported ? "此渠道不支持" : !duty ? undefined : single ? scheduleText(single.schedule)
+    const value = !supported ? "此渠道不支持" : !duty ? "读取中…" : single ? scheduleText(single.schedule)
       : items.length ? `${items.filter((item) => item.enabled).length} 项已启用` : "未设置";
-    return <div className="bot-workspace-settings-schedule">
-      <WorkspaceSettingsRow label={label} icon={icon} value={value} onOpen={automation} />
-      {single && <input type="checkbox" className="bot-setting-switch" role="switch" aria-label={`启用${label}`} checked={single.enabled}
-        disabled={disabled || savingSchedule} onChange={(event) => void toggleSchedule(single.id, event.currentTarget.checked)} />}
-    </div>;
+    const key = kind === "patrol" ? "patrol" : "tidy";
+    return row(key, value, "自动化 计划与提醒", single && <input type="checkbox" className="bot-setting-switch" role="switch"
+      aria-label={`启用${stationDetails[key][0]}`} checked={single.enabled} disabled={disabled || savingSchedule}
+      onChange={(event) => void toggleSchedule(single.id, event.currentTarget.checked)} />);
   }
 
+  const ask = preferences.allowPeerCollaboration !== false ? "允许协作的本机 Bot" : preferences.allowGroupAsk ? "你及同群 Bot" : "仅自己";
+  const receive = preferences.receiveMessages !== false;
+  const intake = preferences.allowPlaneIntake !== false;
+  const limit = preferences.planeConcurrency ?? DEFAULT_PLANE_BOT_CONCURRENCY;
+  const toggle = (key: "run" | "messages" | "orders", checked: boolean, set: (next: boolean) => void) => row(key,
+    key === "orders" && !supportsPlane ? "此渠道不支持" : checked ? "已开启" : "已关闭", key === "orders" ? "猩球工单 接单" : "消息与运行",
+    <input type="checkbox" className="bot-setting-switch" role="switch" aria-label={key === "orders" ? "接收 猩球工单" : stationDetails[key][0]}
+      disabled={disabled || (key === "orders" && !supportsPlane)} checked={key === "orders" ? supportsPlane && checked : checked} onChange={e => set(e.target.checked)} />);
+  const inactivity = match("多久算长期未活动 事项 计划与提醒", preferences.inactiveDays + " 天") && <label key="inactive" className="bot-workspace-settings-row">
+    <Timer aria-hidden="true"/><span>多久算长期未活动</span><select className="field" value={preferences.inactiveDays} disabled={disabled}
+      onChange={(event) => change("preferences", { ...preferences, inactiveDays: Number(event.currentTarget.value) as BotPreferences["inactiveDays"] })}>
+      <option value={5}>5 天</option><option value={7}>7 天</option><option value={14}>14 天</option>
+    </select></label>;
+  const autoWork = match("访问与协作 自主工作 跟进 直接开工 手动交办") && <div key="auto" className="bot-workspace-settings-schedule">
+    <button type="button" className="bot-workspace-settings-row" aria-label="自主工作" aria-haspopup="dialog" onClick={() => open("scope")}>
+      <Activity aria-hidden="true" /><span>自主工作</span><small>{direct ? "直接开工" : "手动交办"}</small><IconChevronRight />
+    </button>
+    <input type="checkbox" className="bot-setting-switch" role="switch" aria-label="启用自主工作" checked={preferences.autonomousWork !== false}
+      disabled={disabled} onChange={e => change("preferences", { ...preferences, autonomousWork: e.currentTarget.checked })} />
+  </div>;
+  const connectors = onConnectors && match("访问与协作 连接器 猩球办公") && <button key="connect" className="bot-workspace-settings-row" type="button" aria-label="连接器" onClick={onConnectors}>
+    <Globe aria-hidden="true"/><span>连接器</span><small>猩球办公</small><IconChevronRight />
+  </button>;
+  const run = toggle("run", draft.enabled, next => change("enabled", next));
+  const orders = toggle("orders", intake, next => change("preferences", { ...preferences, allowPlaneIntake: next }));
+  const count = row("count", limit + " 单", "猩球工单 并发上限 接单");
+  const patrol = scheduleRow("patrol");
+  const cards = [
+    { title: "运行环境", Icon: Cpu, rows: [
+      row("model", model, "运行环境 运行配置 渠道 推理强度 Fast"),
+      row("permission", permissionLabels[draft.permission ?? defaultBotPermission(profile?.runtime ?? "")] ?? "自定义权限", "运行环境 执行权限"),
+      row("computer", "本地 Windows", "运行环境 运行位置"),
+      row("project", workspace?.name ?? "公共目录", "运行环境 主控派工组"),
+    ] },
+    { title: "计划与提醒", Icon: Clock, rows: [
+      patrol, scheduleRow("memory"),
+      inactivity,
+      row("notify", `${notificationCount} / ${Object.keys(notificationLabels).length} 项开启`, "计划与提醒 " + Object.values(notificationLabels).join(" ")),
+    ] },
+    { title: "角色与记忆", Icon: Brain, rows: [
+      row("purpose", "SOUL.md", "角色与记忆"),
+      row("memory", "MEMORY.md", "角色与记忆 长期记忆"),
+      row("notes", "memory/", "角色与记忆 每日记录 工程笔记"),
+      row("skills", `${shared?.length ?? "—"} 项共有 · ${skills.length} 项专用`, ["角色与记忆 星盘 星图", ...skills.map(s => s.name), ...(shared?.map(s => s.name) ?? [])].join(" ")),
+    ] },
+    { title: "访问与协作", Icon: KeyRound, rows: [
+      row("scope", `${visible.length} 个可见项目`, "访问与协作 授权 " + visible.map(w => w.name).join(" ")),
+      autoWork,
+      connectors,
+      row("ask", ask, "访问与协作 同群"),
+    ] },
+    { title: "消息与运行", Icon: Radio, rows: [
+      run,
+      toggle("messages", receive, next => change("preferences", { ...preferences, receiveMessages: next })),
+    ] },
+    { title: "猩球工单", Icon: Inbox, rows: [
+      orders,
+      count,
+      match("猩球工单 自动接单") && <button key="rules" className="bot-workspace-settings-row" type="button"
+        onClick={() => openGorillaSettings({ section: "board", boardPage: "rules" })}><Settings2/><span>自动接单</span><small>配置规则</small><IconChevronRight/></button>,
+    ] },
+  ];
+  function card(index: number, title?: string, entries?: ReactNode[]) {
+    const { title: name, Icon, rows } = cards[index]!;
+    const body = entries ?? rows;
+    if (!body.some(Boolean)) return null;
+    return <section key={name} className="bot-workspace-settings-group" aria-label={title ?? name}>
+      <h4><Icon aria-hidden="true"/>{title ?? name}</h4>{body}
+    </section>;
+  }
+  const groups = (search ? [0,1,2,3,4,5] : collaboration ? [3,4] : page === "接收与接单" ? [4,5] : [0,1,2,3]).map(i => card(i));
+  const showMaterials = (page === "设置" || search) && match("拖拽与取材 拖动动画与气泡", ...materialOptions.map(([, name]) => name));
+  const side = page === "待办与任务" ? <>
+    {card(3, "工作范围", [
+      ...visible.map(w => <div key={w.id} className="bot-workspace-settings-row"><Folder/><span>{w.name}</span>{w.id === draft.workspaceId && <small>默认项目</small>}</div>),
+      !visible.length && <p key="empty" className="settings-hint">还没有可见项目。</p>,
+      <button key="scope" type="button" className="link-btn" onClick={() => open("scope")}>调整范围</button>,
+    ])}
+    {card(1, "工作方式", [autoWork, inactivity, patrol])}
+  </> : page === "团队工单" ? card(5, "接单配置", [run, orders, count, connectors]) : null;
   return <div className="bot-workspace-settings-list">
-    <div className="bot-workspace-settings-identity">
-      <button type="button" aria-label="名称和头像" onClick={runtime}>
-        <BotAvatar name={draft.name} avatar={draft.avatar} size={34} /><strong>{draft.name}</strong><IconEdit />
-      </button>
-      {onShare && <button type="button" className="bot-icon-button" aria-label="分享 Bot" title="分享 Bot" onClick={onShare}><WorkspaceShareIcon /></button>}
-    </div>
-    <section>
-      <h4>智能体</h4>
-      <div className="bot-workspace-settings-group">
-        <WorkspaceSettingsRow label="模型" icon={<IconAgent />} value={draft.model ?? profile?.label ?? "请选择模型"} onOpen={runtime} />
-        <WorkspaceSettingsRow label="权限" icon={<IconShield />} value={permissionLabels[draft.permission ?? defaultBotPermission(profile?.runtime ?? "")] ?? "自定义权限"} onOpen={runtime} />
-        <WorkspaceSettingsRow label="电脑" icon={<IconEnvironment />} value="本地 Windows" onOpen={runtime} />
-        {workspace && <WorkspaceSettingsRow label="默认项目" icon={<IconPlan />} value={workspace.name} onOpen={runtime} />}
-      </div>
-    </section>
-    <section>
-      <h4>计划</h4>
-      <div className="bot-workspace-settings-group">
-        {scheduleRow("patrol", "巡视", <IconPlan />)}
-        {scheduleRow("memory", "记忆整理", <IconClock />)}
-      </div>
-      {scheduleError && <p className="form-error" role="alert">{scheduleError}</p>}
-    </section>
-    <section>
-      <h4>事项</h4>
-      <div className="bot-workspace-settings-group">
-        <label className="bot-workspace-settings-row"><IconClock /><span>多久算长期未活动</span><select className="field" value={preferences.inactiveDays} disabled={disabled}
-          onChange={(event) => change("preferences", { ...preferences, inactiveDays: Number(event.currentTarget.value) as BotPreferences["inactiveDays"] })}>
-          <option value={5}>5 天</option><option value={7}>7 天</option><option value={14}>14 天</option>
-        </select></label>
-      </div>
-    </section>
-    <section>
-      <h4>角色与记忆</h4>
-      <div className="bot-workspace-settings-group">
-        <WorkspaceSettingsRow label="角色职责" icon={<IconThink />} value="SOUL.md" onOpen={() => open("memory", "purpose")} />
-        <WorkspaceSettingsRow label="记忆" icon={<IconRead />} value="MEMORY.md" onOpen={() => open("memory", "memory")} />
-      </div>
-    </section>
-    <section>
-      <h4>访问权限</h4>
-      <div className="bot-workspace-settings-group">
-        <WorkspaceSettingsRow label="工作范围与自主工作" icon={<IconShield />} value={workAccess(botId, draft, state)} onOpen={access} />
-        <WorkspaceSettingsRow label="连接器" icon={<IconGlobe />} value="猩球办公" onOpen={onConnectors ?? (() => open("reception"))} />
-        <WorkspaceSettingsRow label="谁可以提问" icon={<IconPeople />} value={preferences.allowPeerCollaboration !== false ? "允许协作的本机 Bot" : preferences.allowGroupAsk ? "你及同群 Bot" : "自己"} onOpen={access} />
-        <WorkspaceSettingsRow label="技能" icon={<IconRead />} value={`${shared?.length ?? 0} 项共有 · ${draft.skills?.length ?? 0} 项专用`} onOpen={access} />
-      </div>
-    </section>
-    <MaterialOptions />
-    {onShare && <div className="bot-workspace-settings-group"><WorkspaceSettingsRow label="分享" icon={<WorkspaceShareIcon />} value="机器人分享包" onOpen={onShare} /></div>}
-    <section>
-      <h4>通知</h4>
-      <div className="bot-workspace-settings-group">
-        {(Object.keys(notificationLabels) as Array<keyof BotPreferences["notifications"]>).map((kind) => <label key={kind} className="bot-workspace-settings-row">
-          <span>{notificationLabels[kind]}</span><input className="bot-setting-switch" type="checkbox" role="switch" checked={preferences.notifications[kind]} disabled={disabled}
-            onChange={(event) => change("preferences", { ...preferences, notifications: { ...preferences.notifications, [kind]: event.currentTarget.checked } })} />
-        </label>)}
-      </div>
-    </section>
-    <button className="link-btn bot-settings-delete bot-workspace-settings-delete" type="button" disabled={!canDelete} onClick={onDelete}><IconTrash />删除 Bot…</button>
+    <StationProfile team={surface.team} draft={draft} model={model} open={open} active={active} online={surface.online} count={skills.length}/>
+    {page !== "概览" && <div className="station-subnav">
+      {tabs}
+      {settings && <label className="orbit-search"><Search size={16}/><input ref={searchBox} type="search" aria-label="搜索机器人配置" placeholder="搜索全部设置" value={query} onChange={e => setQuery(e.currentTarget.value)} /><kbd>/</kbd></label>}
+      {collaboration && <button className="link-btn" type="button" onClick={() => go("设置")}>全部设置 <ChevronRight size={16}/></button>}
+    </div>}
+    {scheduleError && <p className="form-error" role="alert">{scheduleError}</p>}
+    {collaboration && <div className="station-stats">
+      <button type="button" onClick={() => open("ask")}>提问范围<b>{ask}</b>{!active ? "机器人已暂停" : receive ? "接收消息已开启" : "接收消息已关闭"}</button>
+      <button type="button" onClick={() => go("接收与接单")}>猩球工单<b>{!supportsPlane ? "渠道不支持" : !active ? "机器人已暂停" : intake ? "允许接单" : "不接单"}</b>并发上限 {limit} 单</button>
+    </div>}
+    {(settings || collaboration) && <div className="station-config-grid">{groups}</div>}
+    {settings && !groups.some(Boolean) && !showMaterials && <p className="settings-hint">未找到匹配的配置。<button type="button" className="link-btn" onClick={() => setQuery("")}>清空搜索</button></p>}
+    {settings && showMaterials && <MaterialOptions />}
+    {settings && page === "设置" && !search && <div className="station-extra">
+      {onShare && <button className="link-btn" type="button" aria-label="分享 Bot" onClick={onShare}><Share2 size={15}/>分享机器人</button>}
+      <button className="link-btn bot-settings-delete bot-workspace-settings-delete" type="button" disabled={!canDelete} onClick={onDelete}><IconTrash/>删除 Bot…</button>
+    </div>}
+    {surface.content?.(open, side, shared ?? [])}
   </div>;
 }
 
@@ -268,7 +395,8 @@ export function BotNotificationSettings({ preferences, disabled, onChange }: {
   </section>;
 }
 
-export function BotAutomation({ bot, link, preferences, disabled, memorySupported, onChange, onManage }: {
+export function BotAutomation({ bot, link, preferences, disabled, memorySupported, onChange, onManage, only }: {
+  only?: "patrol" | "memory";
   bot: StudioBot; link: HostLink; preferences: BotPreferences; disabled: boolean; memorySupported: boolean; onChange(value: BotPreferences): void; onManage(): void;
 }) {
   const duty = useDuty();
@@ -319,7 +447,7 @@ export function BotAutomation({ bot, link, preferences, disabled, memorySupporte
           editTime(undefined);
         });
       }}>
-        <label className="bot-form-field">每天运行时间<input className="field" type="time" value={editingTime.value} onChange={(event) => editTime({ jobId: item.id, value: event.target.value })} /></label>
+        <label className="bot-form-field">每天运行时间<input className="field" type="time" data-unsaved={editingTime.value !== daily || undefined} value={editingTime.value} onChange={(event) => editTime({ jobId: item.id, value: event.target.value })} /></label>
         <div className="settings-row">
           <button type="button" className="btn-ghost small" disabled={busy} onClick={() => editTime(undefined)}>取消</button>
           <button type="submit" className="btn-primary small" disabled={busy || disabled || !editingTime.value}>保存时间</button>
@@ -330,7 +458,7 @@ export function BotAutomation({ bot, link, preferences, disabled, memorySupporte
 
   return <div className="bot-settings-details">
     <div className="settings-row"><button className="btn-ghost small" type="button" onClick={onManage}>管理值守</button></div>
-    {(["patrol", "memory"] as const).map((kind) => <section key={kind} className="bot-settings-card">
+    {(["patrol", "memory"] as const).filter(kind => !only || only === kind).map((kind) => <section key={kind} className="bot-settings-card">
       <h4>{kind === "patrol" ? "巡视" : "记忆整理"}</h4>
       <p className="settings-hint">{kind === "patrol" ? "按计划在独立聊天里发送巡视指令。"
         : memorySupported ? "由 Bot 的 Codex 或 Claude 模型回顾近期直接聊天，将长期偏好、决定和纠正里体现的约定写入 MEMORY.md。"
@@ -338,7 +466,7 @@ export function BotAutomation({ bot, link, preferences, disabled, memorySupporte
       {(kind === "patrol" || memorySupported) && jobs.filter((item) => item.action.kind === "bot" && (item.action.job === "memory") === (kind === "memory")).map(renderJob)}
       {kind === "patrol" && (editingPatrol ? <div className="bot-settings-schedule-form">
         <label className="bot-form-field">巡视频率<select className="field" value={period} onChange={(event) => setPeriod(event.target.value)}><option value="4">每 4 小时</option><option value="8">每 8 小时</option><option value="24">每 24 小时</option></select></label>
-        <label className="bot-form-field">巡视指令<textarea className="field" value={prompt} rows={3} maxLength={20_000} onChange={(event) => setPrompt(event.target.value)} /></label>
+        <label className="bot-form-field">巡视指令<textarea className="field" data-unsaved={!!prompt || period !== "4" || undefined} value={prompt} rows={3} maxLength={20_000} onChange={(event) => setPrompt(event.target.value)} /></label>
         <div className="settings-row">
           <button type="button" className="btn-ghost small" disabled={busy} onClick={() => editPatrol(false)}>取消</button>
           <button type="button" className="btn-primary small" disabled={busy || disabled || !prompt.trim()} onClick={() => void change(async () => {
@@ -352,21 +480,23 @@ export function BotAutomation({ bot, link, preferences, disabled, memorySupporte
         </div>
       </div> : <button className="link-btn bot-settings-add" type="button" disabled={disabled || busy || !duty} onClick={() => editPatrol(true)}><IconPlus />新建巡视</button>)}
     </section>)}
-    <section className="bot-settings-card"><label className="bot-settings-summary-row"><span>多久算长期未活动</span><select className="field" value={preferences.inactiveDays} disabled={disabled}
+    {!only && <section className="bot-settings-card"><label className="bot-settings-summary-row"><span>多久算长期未活动</span><select className="field" value={preferences.inactiveDays} disabled={disabled}
       onChange={(event) => onChange({ ...preferences, inactiveDays: Number(event.target.value) as BotPreferences["inactiveDays"] })}>
-      <option value={5}>5 天</option><option value={7}>7 天</option><option value={14}>14 天</option></select></label></section>
+      <option value={5}>5 天</option><option value={7}>7 天</option><option value={14}>14 天</option></select></label></section>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </div>;
 }
 
-export function BotMemoryFiles({ link, botId, active, file, select, purpose, memory, workspaces }: {
-  link: HostLink; botId: string; active: boolean; file: BotMemoryPage; select(page: BotMemoryPage): void; purpose: ReactNode; memory: ReactNode;
+export function BotMemoryFiles({ collection, initialPath, link, botId, active, file, select, purpose, memory, workspaces }: {
+  collection?: ReactNode; initialPath?: string; link: HostLink; botId: string; active: boolean; file: BotMemoryPage; select(page: BotMemoryPage): void; purpose: ReactNode; memory: ReactNode;
   workspaces: StateSnapshot["workspaces"];
 }) {
   const noteId = useId();
+  const [filter, setFilter] = useState("");
+  const matches = (name: string) => name.toLowerCase().includes(filter.trim().toLowerCase());
   const [files, setFiles] = useState<BotFiles>();
   const [projectNotes, setProjectNotes] = useState<BotProjectNote[]>();
-  const [project, setProject] = useState<string>();
+  const [project, setProject] = useState<string | undefined>(initialPath?.startsWith("projects/") ? initialPath.slice(9,-3) : undefined);
   const [note, setNote] = useState<string>();
   const [original, setOriginal] = useState<string | null>();
   const [content, setContent] = useState("");
@@ -411,6 +541,10 @@ export function BotMemoryFiles({ link, botId, active, file, select, purpose, mem
     });
   }
 
+  useEffect(() => {
+    if (active && initialPath?.startsWith("memory/")) selectNote(initialPath.slice(7));
+  }, [initialPath, active]);
+
   function saveNote() {
     const fileName = creating ? name.trim() : note;
     if (!fileName || original === undefined) return;
@@ -429,19 +563,21 @@ export function BotMemoryFiles({ link, botId, active, file, select, purpose, mem
         onClick={() => void perform(async () => { if (files) await revealInExplorer(link, { path: files.folder }); })}>打开资料目录</button></div>
       <p className="settings-hint">每个 Bot 保存自己的职责和长期记忆。任务仍在原项目或工作树运行。</p>
     </div>
-    <div className="bot-settings-file-browser">
+    <div className="bot-settings-file-browser" data-unsaved={(creating ? !!(name || content) : original != null && original !== content) || undefined}>
       <nav aria-label="Bot 资料文件">
-        <button type="button" aria-pressed={file === "purpose"} onClick={() => select("purpose")}>SOUL.md</button>
-        <button type="button" aria-pressed={file === "memory"} onClick={() => select("memory")}>MEMORY.md</button>
+        <input type="search" className="field" placeholder="搜索记忆文件" aria-label="搜索记忆文件" value={filter} onChange={e => setFilter(e.target.value)} />
+        <button type="button" hidden={!matches("角色职责 SOUL.md")} aria-pressed={file === "purpose"} onClick={() => select("purpose")}>SOUL.md</button>
+        <button type="button" hidden={!matches("长期记忆 MEMORY.md")} aria-pressed={file === "memory"} onClick={() => select("memory")}>MEMORY.md</button>
         <details open><summary>memory/</summary>
-          {files?.notes.map((value) => <button key={value} type="button" disabled={busy} aria-pressed={file === "notes" && !creating && note === value} onClick={() => selectNote(value)}>{value}</button>)}
+          {files?.notes.filter(matches).map((value) => <button key={value} type="button" disabled={busy} aria-pressed={file === "notes" && !creating && note === value} onClick={() => selectNote(value)}>{value}</button>)}
           <button type="button" disabled={!files || busy} aria-pressed={file === "notes" && creating} onClick={() => { select("notes"); setNote(undefined); setCreating(true); setName(""); setContent(""); setOriginal(null); }}>新建记忆文件</button>
         </details>
         <details open><summary>projects/ 工程笔记</summary>
-          {projectNotes?.map((value) => <button key={value.workspaceId} type="button" disabled={busy} title={value.name ? `${value.name} · ${value.length} 字` : "这个工程已移除"}
+          {projectNotes?.filter(note => matches(note.name ?? note.workspaceId)).map((value) => <button key={value.workspaceId} type="button" disabled={busy} title={value.name ? `${value.name} · ${value.length} 字` : "这个工程已移除"}
             aria-pressed={file === "projects" && project === value.workspaceId} onClick={() => { select("projects"); setProject(value.workspaceId); }}>{value.name ?? "已移除的工程"}</button>)}
           <button type="button" disabled={!projectNotes || busy} aria-pressed={file === "projects" && !project} onClick={() => { select("projects"); setProject(undefined); }}>新建工程笔记</button>
         </details>
+        {collection}
       </nav>
       <div className="bot-settings-file-body">
         <div hidden={file !== "purpose"}>{purpose}</div>
@@ -510,7 +646,7 @@ function ProjectNoteEditor({ link, botId, workspaceId, notes, workspaces, revisi
         <option value="">选择工程</option>
         {choices.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
       </select></label>}
-    <textarea aria-label="工程笔记内容" id={textId} className="field" value={content} disabled={busy || original === undefined} maxLength={PROJECT_NOTE_MAX}
+    <textarea aria-label="工程笔记内容" data-unsaved={dirty || undefined} id={textId} className="field" value={content} disabled={busy || original === undefined} maxLength={PROJECT_NOTE_MAX}
       placeholder={workspaceId ? undefined : "这个 Bot 在这个工程里要记住的事。持卡开工时只带卡所属工程的这一份。"} onChange={(event) => setContent(event.target.value)} />
     <p className="settings-hint">{content.length} / {PROJECT_NOTE_MAX} 字。交付验收后，「本工程」经验会追加到这里；满了的经验先放进 Bot 首页的「待确认经验」。</p>
     {error && <p className="form-error" role="alert">{error}</p>}

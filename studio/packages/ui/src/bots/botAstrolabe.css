@@ -30,6 +30,38 @@
   container-type: inline-size;
   container-name: bot-astro;
 }
+@container bot-astro (min-width: 1020px) {
+  .astro-subbar .astro-hero { max-width: 100%; }
+  .astro-subbar .astro-seg { grid-column: 2; }
+  .bot-astro .astro-subbar { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); }
+  .astro-subbar-right { justify-self: end; }
+}
+
+.bot-astro .astro-main { margin: 12px; gap: 12px; }
+.bot-astro :is(.astro-sky,.astro-vault) { border-radius: 13px; border: 1px solid var(--astro-line-strong); }
+.astro-hero { max-width: 30%; }
+.astro-hero-title :is(strong,small) { text-overflow: ellipsis; overflow: hidden; }
+.astro-seg button { height: 32px; font-size: 13px; }
+.astro-seg button small { display: none; }
+.astro-subbar .astro-edition { height: 30px; min-height: 30px; width: auto; max-width: 145px; padding-block: 0; font-size: 12px; }
+.astro-sky-top .astro-power-btns { flex-wrap: wrap; }
+.astro-sky-top .astro-legend { flex-wrap: wrap; }
+.astro-subbar-right { flex-wrap: wrap; }
+@container bot-astro (min-width: 821px) {
+  .bot-astro .astro-main { grid-template-columns: minmax(0,1fr) clamp(285px,30cqw,390px); }
+}
+@container bot-astro (max-width: 760px) {
+  .astro-subbar .astro-seg { order: 3; flex: 1 1 100%; }
+  .astro-subbar .astro-seg button { flex: 1; justify-content: center; padding-inline: 5px; }
+  .astro-subbar .astro-hero { max-width: 48%; }
+  .astro-autosave.idle { display: none; }
+}
+@container astro-sky (max-width: 515px) {
+  .astro-sky-top .astro-legend { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .astro-motion { display: none; }
+}
 
 /* Edition: constellation (A04) */
 .bot-astro[data-edition="constellation"] {

@@ -1,95 +1,66 @@
 .station-dialog-overview {
-  --team-accent: color-mix(in srgb, var(--primary) 72%, var(--text));
-  --station-line: color-mix(in srgb, var(--border) 80%, transparent);
-  max-width: 1350px;
-  margin: auto;
-
-  & button:where(:not(.btn-ghost,.link-btn,.station-job,.robot-desktop-draft *)) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-  & :where(.pair>button,.entry,.station-tools,.nil) svg:where(:not(.robot-desktop-draft *)) { width: 16px; height: 16px; flex: none; }
-  .pair { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-  .brief > div, .columns > div { min-width: 0; }
-  .brief p { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .brief p.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-  .brief .purpose-toggle { color: var(--team-accent); margin-top: 6px; font-size: 12px; font-weight: 500; }
-  .brief .purpose-toggle:hover { text-decoration: underline; }
-  .work-preview .entry small::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 6px 2px 0; border-radius: 50%; background: var(--running); }
-  .entries > .station-jobs { background: none; border: 0; border-radius: 0; }
-  .entry small { color: var(--text-dim); }
-  .plan span, .starfoot strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .station-tools .robot-desktop-entry { display: contents; }
-  .station-tools details { grid-column: 1 / -1; }
-  .station-tools summary { list-style: none; text-align: center; font-size: 12px; }
-  .station-tools summary svg { vertical-align: middle; margin-right: 5px; }
-  .station-tools .form-error { grid-column: 1 / -1; overflow-wrap: anywhere; }
-  .station-tools .robot-desktop-entry > button { background: transparent; height: auto; color: var(--text); font-weight: 400; }
-  .station-tools .robot-desktop-entry > details { min-width: 0; }
-
-  .brief,.entries,.utility { border: 1px solid var(--border); background: var(--panel); border-radius: 16px; box-shadow: 0 3px 10px #25294604; }
-  .brief { display: flex; align-items: center; padding: 18px 23px; gap: 22px; margin-bottom: 19px; }
-  .brief>div:first-child { flex: 1; }
-  h3 { font-size: 16px; margin: 0; display: flex; align-items: center; gap: 9px; }
-  .brief h3 .ui-pill { font-weight: 400; margin: 0; }
-  .brief p { margin: 6px 0 0; color: var(--text-dim); font-size: 13px; line-height: 1.8; }
-  .digits { display: flex; flex: none; }
-  .digits button { padding: 0 clamp(15px,2.3cqw,38px); border-left: 1px solid var(--border); color: var(--text-dim); font-size: 12px; }
-  .digits b { font-size: 25px; font-weight: 600; line-height: 1.4; display: block; color: var(--text); }
-  .digits button:last-child b,.digits button:hover b { color: var(--team-accent); }
-  .columns { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(330px,1fr); gap: 20px; align-items: start; }
-  .entries { padding: 0 22px; }
-  .entries>section { padding: 19px 0 12px; }
-  .entries>section+section { border-top: 1px solid var(--station-line); }
-  .entries>section:first-child { padding-bottom: 18px; }
-  h3 svg { color: var(--team-accent); width: 18px; height: 18px; }
-  .pair>button { display: flex; align-items: center; gap: 5px; color: var(--text-dim); font-size: 12px; }
-  .pair>button:hover { color: var(--team-accent); }
-  .nil { background: var(--bg); color: var(--text-dim); border-radius: 9px; padding: 13px 15px; display: flex; align-items: center; gap: 10px; font-size: 13px; margin-top: 12px; }
-  .num { font-size: 12px; color: var(--team-accent); padding: 1px 7px; border-radius: 6px; background: var(--tint); font-weight: 500; }
-  .entry { display: flex; text-align: left; align-items: center; gap: 12px; width: 100%; padding: 12px 6px; border-radius: 9px; }
-  .entry:hover,:is(.station-tools>button,.station-tools .robot-desktop-entry>button):hover { background: var(--bg); }
-  .entry:first-of-type { margin-top: 6px; }
-  .entry>span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; }
-  .entry strong { display: block; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .entry small { font-size: 12px; display: block; margin-top: 3px; }
-  .entry>svg { color: var(--text-faint); width: 14px; }
-  .disc { display: grid; place-items: center; background: var(--tint); color: var(--team-accent); width: 36px; height: 36px; border-radius: 11px; flex: none; }
-  .disc.done { background: color-mix(in srgb,var(--running) 10%,var(--panel)); color: var(--running-text); }
-  .disc svg { width: 18px; height: 18px; }
-
-  .universe { background: radial-gradient(ellipse at 50% 49%,#414bab 0%,#283266 42%,#161e42 85%); border-radius: 17px; padding: 18px 20px 13px; color: #fff; position: relative; isolation: isolate; overflow: hidden; }
-  .universe .pair h3 svg { color: #abbfff; }
-  .universe .pair>button,.universe .pair>button:hover { color: #e0e6ff; }
-  .universe .pair>button:hover { text-decoration: underline; }
-  .dust { position: absolute; inset: 0; z-index: -1; }
-  .cosmos { position: relative; margin: 3px auto; width: min(100%,348px); aspect-ratio: 1.88; }
-  .cosmos>svg { width: 100%; height: 100%; }
-  .cosmos button,.cosmos .bot-avatar { position: absolute; transform: translate(-50%,-50%); border-radius: 100%; left: 50%; top: 50%; }
-  .cosmos .bot-avatar { box-shadow: 0 0 0 5px #ffffff1f,0 0 0 6px #c6ccff66,0 0 30px #96aaffaa; }
-  .cosmos button { height: 29px; width: 29px; display: grid; place-items: center; }
-  .cosmos button:before { content: ""; border-radius: 50%; width: 7px; height: 7px; background: #ecf4ff; box-shadow: 0 0 0 4px #ffffff18,0 0 11px #829fff; }
-  .cosmos button.lit:before,.cosmos button:hover:before { width: 10px; height: 10px; background: #ffdc95; box-shadow: 0 0 0 5px #ffd98d38,0 0 16px #ffc37e; }
-  .starfoot { border-top: 1px solid #ffffff26; padding-top: 12px; display: flex; justify-content: space-between; font-size: 13px; color: #e3e9ff; align-items: center; gap: 10px; }
-  .starfoot button { color: #fff; white-space: nowrap; font-size: 12px; background: #ffffff16; padding: 3px 9px; border-radius: 7px; }
-
-  .utility { margin-top: 16px; padding: 17px 18px; }
-  .plan { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 13px; text-align: left; }
-  .plan small { margin-left: auto; color: var(--team-accent); white-space: nowrap; }
-  .station-tools { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; border-top: 1px solid var(--station-line); margin-top: 16px; padding-top: 15px; }
-  :is(.station-tools>button,.station-tools .robot-desktop-entry>button) { font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--border); padding: 9px 3px; border-radius: 9px; }
-  :is(.station-tools>button,.station-tools .robot-desktop-entry>button) svg { color: var(--team-accent); }
-
-  @container lab-panel (width < 880px) {
-    .columns { gap: 12px; grid-template-columns: minmax(0,1.3fr) minmax(288px,1fr); }
-    .entries { padding-inline: 14px; }
-    .brief { flex-wrap: wrap; gap: 10px; padding: 15px; }
-    .brief > div:first-child { flex-basis: 100%; }
-    .digits { width: 100%; justify-content: space-around; }
-    .digits button { flex: 1; }
-    .digits button:first-child { border: none; }
-    .digits b { font-size: 20px; }
-    .universe, .utility { padding: 14px; }
+  --team-accent: light-dark(#3659b2,#8cadff);
+  .orbit-summary, .pair, h3, .entry, .station-tools, .meters, .orbit-mini, .orbit-summary button, .pair button { display: flex; align-items: center; gap: 9px; }
+  .orbit-summary { min-height: 62px; border-bottom: 1px solid var(--border); margin-bottom: 18px; flex-wrap: wrap; gap: 16px; }
+  .orbit-summary b, h3 { font-size: 16px; margin: 0; }
+  .orbit-summary > span, .entry small, .nil, .station-tools small { color: var(--text-dim); font-size: 13px; }
+  .orbit-summary button, .pair > button, .purpose-toggle, .entry, .meters button {
+    cursor: pointer; border: none; background: transparent; padding: 0; color: var(--team-accent); font: inherit; font-size: 13px;
   }
-  @container lab-panel (width < 680px) {
-    .columns { grid-template-columns: minmax(0,1fr); }
-    .digits button { padding: 0 4px; }
+  .orbit-summary button, .pair > button:last-child { margin-left: auto; }
+  .orbit-summary button:hover, .pair > button:hover, .purpose-toggle:hover { text-decoration: underline; }
+  .pair .station-chat-action { margin-left: auto; }
+  .pair .station-chat-action + button { margin-left: 0; }
+  .orbit-summary svg, .pair > button svg, .entry svg { flex: none; width: 16px; height: 16px; }
+  .columns { display: grid; grid-template-columns: minmax(0,1.16fr) minmax(0,1fr); align-items: start; gap: 18px; }
+  .entries { display: grid; min-width: 0; grid-template-columns: minmax(0,1fr); gap: 18px; }
+  .entries > section { min-width: 0; background: var(--panel-raised); padding: 0 18px 8px; border: 1px solid var(--border); border-radius: 14px; }
+  .entries > section.station-jobs { padding: 16px 18px; }
+  .pair { min-height: 58px; padding-block: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+  .pair h3 svg { padding: 6px; width: 30px; height: 30px; color: var(--team-accent); background: color-mix(in srgb,currentColor 13%,transparent); border-radius: 9px; }
+  .work-preview .pair svg:first-child { color: light-dark(#177767,#70d6c5); }
+  .entries:last-child h3 svg, .entries:first-child > section:last-child h3 svg { color: light-dark(#7b44c6,#b79bff); }
+  .entries:last-child > section:last-child h3 svg { color: light-dark(#a35422,#f0b57e); }
+  .meters { display: grid; grid-template-columns: repeat(3,1fr); padding: 18px 0; }
+  .meters button { display: grid; text-align: center; border-right: 1px solid var(--border); color: var(--text-dim); gap: 5px; }
+  .meters button:last-child { border: 0; }
+  .meters b { font-weight: 600; font-size: 24px; color: var(--text); line-height: 1.25; }
+  .meters button:hover b { color: var(--team-accent); }
+  .entry { width: 100%; min-width: 0; padding: 11px 0; gap: 12px; text-align: left; color: var(--text); }
+  .entry + .entry, .meters + .entry { border-top: 1px solid var(--border); }
+  .entry > span:nth-child(2) { min-width: 0; flex: 1; display: grid; gap: 4px; }
+  .entry strong, .entry small { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+  .entry strong { font-weight: 500; font-size: 14px; }
+  .entry svg, .nil { color: var(--text-dim); }
+  .disc { display: inline-flex; }
+  .disc.done svg { color: var(--running-text); }
+  .entry:hover strong, .entry:hover svg { color: var(--team-accent); }
+  .nil { padding: 20px 0; text-align: center; }
+  .station-tools { border-top: 1px solid var(--border); padding-block: 10px; flex-wrap: wrap; }
+  .station-tools .robot-desktop-entry { display: contents; }
+  .station-tools button.btn-ghost { display: flex; gap: 6px; align-items: center; }
+  .station-tools svg { width: 16px; height: 16px; }
+  .station-tools details { flex-basis: 100%; min-width: 0; order: 2; }
+  .station-tools summary { cursor: pointer; font-size: 13px; color: var(--text-dim); }
+  .orbit-mini {
+    cursor: pointer; width: 100%; justify-content: space-around; text-align: left; padding: 10px 18px;
+    border: 1px solid #33405a; border-radius: 14px; color: white; font: inherit;
+    background: radial-gradient(ellipse 52% 90% at 26% 50%,#273d7273,transparent),linear-gradient(120deg,#182138,#151d30);
+  }
+  .orbit-mini:hover { border-color: #7c9adc; }
+  .orbit-map { position: relative; width: 48%; max-width: 222px; display: grid; place-items: center; }
+  .orbit-map > svg { width: 100%; height: auto; }
+  .orbit-map .bot-avatar { position: absolute; width: 17.27% !important; height: auto !important; aspect-ratio: 1; }
+  .orbit-mini b { font-size: 18px; }
+  .orbit-mini small { display: block; font-size: 13px; color: #b4c4e7; margin: 6px 0 16px; }
+  .orbit-mini > span:last-child > span { color: #aac5ff; display: flex; align-items: center; gap: 6px; }
+  @container lab-panel (width < 800px) {
+    .columns { grid-template-columns: 1fr; }
+    .entries { display: contents; }
+    .work-preview { order: -2; }
+    .orbit-mini { order: -1; }
+    .orbit-map { max-width: 168px; }
+    .orbit-summary { gap: 10px; padding: 10px 0; }
   }
 }
+.station-dialog-overview .entries > .station-jobs { grid-column: 1 / -1; }

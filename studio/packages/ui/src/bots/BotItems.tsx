@@ -38,7 +38,8 @@ type Patch = (next: Partial<CardState>) => void;
  * Bot 事项 (2026-12-10): what the Bot keeps track of for the person, by what it needs from them. Items waiting on the person
  * come first with their question; done and canceled ones stay folded for two weeks.
  */
-export function BotItemList({ link, bot, items, reload, onOpenChat, work, onOpenTask }: {
+export function BotItemList({ link, bot, items, reload, onOpenChat, work, onOpenTask, showClosed }: {
+  showClosed?: boolean;
   work?: readonly BotWorkCard[]; onOpenTask?(id: string): void;
   link: HostLink; bot: StudioBot; items: readonly BotItem[]; reload(): void; onOpenChat(sessionId: string): void;
 }) {
@@ -57,7 +58,7 @@ export function BotItemList({ link, bot, items, reload, onOpenChat, work, onOpen
         {rows.map(card)}
       </div> : null;
     })}
-    {!!closed.length && <details className="bot-item-group bot-item-closed">
+    {!!closed.length && <details className="bot-item-group bot-item-closed" open={showClosed}>
       <summary>最近结束<span>{closed.length}</span></summary>
       {closed.map(card)}
     </details>}

@@ -1,3 +1,4 @@
+import { History, MessagesSquare } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { botItemClosed, BOT_ITEM_STATUS_LABEL, type BotItem, type Session, type StudioBot, type Task } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
@@ -12,6 +13,7 @@ import { playful } from "./botToys.js";
 import "./labStatus.css";
 
 type Props = {
+  newChat(): void; requests(): void;
   bot: StudioBot; tasks: readonly Task[]; sessions: readonly Session[]; bots: readonly StudioBot[];
   link: HostLink; onTask(id: string): void;
 };
@@ -34,7 +36,7 @@ function useHistory(link: HostLink, id: string, epoch: number) {
 }
 const toolStatus = { running: "执行中", completed: "完成", failed: "失败", declined: "已拒绝" };
 
-export function LabStatus({ bot, tasks, sessions, link, onTask }: Props) {
+export function LabStatus({ bot, tasks, sessions, link, onTask, newChat, requests }: Props) {
   const enabled = useLab();
   const [picked, setPicked] = useState("");
   const [peer, setPeer] = useState("");
@@ -77,6 +79,23 @@ export function LabStatus({ bot, tasks, sessions, link, onTask }: Props) {
     } catch { showError("无法复制文件清单，请检查剪贴板权限。"); }
   }
   return <div className="bot-desk" data-testid="bot-desk" data-toys={playful() || undefined}>
+    <div className="orbit-history">
+      <section className="orbit-pane"><h3><MessagesSquare/>会话记录 <small>{related.length} 个</small></h3>
+        {related.map(s => <button type="button" key={s.id} aria-pressed={s.id === current?.id} className="orbit-session" onClick={() => { setPicked(s.id); setPeer(""); }}>
+          <b>{title(s)}</b><small>{SESSION_LOOK[s.status].label} · {new Date(s.updatedAt).toLocaleString("zh-CN", { hour12: false })}</small>
+        </button>)}
+        {!related.length && <p className="settings-hint">暂无关联会话</p>}
+      </section>
+      <section className="orbit-pane"><h3><History/>执行记录</h3>
+        {current && <><strong>{title(current)}</strong><p>{SESSION_LOOK[current.status].label} · 更新于 {new Date(current.updatedAt).toLocaleString("zh-CN", { hour12: false })}</p></>}
+        <p>机器人　{bot.name}</p><p>执行环境　本地 Windows {current?.runtime}</p>
+        <div className="settings-row"><button type="button" className="btn-ghost small" disabled={!bot.enabled} onClick={newChat}>起草新聊天</button>
+          <button type="button" className="link-btn" onClick={requests}>查看请求记录</button></div>
+      </section>
+    </div>
+    <details className="orbit-more" open={!!raised.length || undefined}>
+      <summary>更多执行详情 · 待办、工具调用与文件改动</summary>
+      <div className="bot-desk">
     <div className="bot-desk-top"><span className="bot-desk-face"><BotAvatar name={bot.name} avatar={bot.avatar} size={40} />
       {sign && <i key={sign} aria-hidden="true">{sign}</i>}</span>
       <div><strong>{bot.name} 的工位</strong><p>{related.length ? "关联任务和聊天共 " + related.length + " 个会话，包含其他成员的操作。点刷新更新记录。" : "暂无关联会话。开始聊天或加入任务后，再来查看工作记录。"}</p></div>
@@ -121,5 +140,7 @@ export function LabStatus({ bot, tasks, sessions, link, onTask }: Props) {
         {enabled(86) && <Tile n={86} name="打包"><button type="button" className="btn-ghost small" disabled={!data.edits.length} onClick={() => void pack()}>复制变更清单 · {data.edits.length} 个文件</button></Tile>}
       </div>}
     </>}
+      </div>
+    </details>
   </div>;
 }

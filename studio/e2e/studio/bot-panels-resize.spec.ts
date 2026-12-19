@@ -46,7 +46,8 @@ test("bot station moves and shares its size across tabs and entry points in both
     const panel = page.getByTestId("bot-action");
     const grip = page.getByTestId("bot-action-resize-grip");
 
-    // 原有 03 手势直达工位。
+    // 接口创建成功时，首屏可能还没挂载机器人入口。等头像可见再模拟 03 手势。
+    await expect(page.getByTestId("bots-nav").getByRole("button", { name: mint.name, exact: true })).toBeVisible();
     await page.evaluate((id) => {
       window.dispatchEvent(new CustomEvent("amo:bot-action", { detail: { serial: 1, number: "03", ids: [id], items: [] } }));
     }, mint.id);

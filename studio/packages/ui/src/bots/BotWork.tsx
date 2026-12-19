@@ -84,7 +84,7 @@ export function BotWorkReport({ bot, link, work, sessionId, onOpen, onList }: Pr
   </section>;
 }
 
-export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: { taskId: string } | { mode: "find" } }) {
+export function BotWorkList(props: Props & { station?: boolean; directory: LeadDirectory; focus?: { taskId: string } | { mode: "find" } }) {
   const details = useContext(WorkThread);
   const { work, bot, link, sessionId, onOpen, items = [], directory, focus } = props;
   const [lead, setLead] = useState<BotWorkCard>();
@@ -196,9 +196,9 @@ export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: {
   const loading = !results.board && !results.error;
   return <section className="employee-work" aria-label="机器人工作清单">
     <div className="employee-head">
-      <h3><BriefcaseBusiness size={15}/>{mode === "list" ? "工作清单" : "查找原任务"}</h3>
+      <h3><BriefcaseBusiness size={15}/>{mode === "list" ? (props.station ? "跟进任务" : "工作清单") : "查找原任务"}</h3>
       {mode === "list" ?
-        <button className="employee-op" type="button" onClick={() => navigate("find")}><Search size={13}/>找任务</button>
+        <button className="employee-op" type="button" onClick={() => navigate("find")}><Search size={13}/>{props.station ? "查找任务" : "找任务"}</button>
       : <button type="button" className="employee-op" aria-label="返回工作清单" disabled={busy} onClick={() => navigate("list")}><X size={15}/>返回</button>}
     </div>
     {(mode !== "list" || new Set(work.board?.cards.map(c => c.workspaceId)).size > 1) && <select className="field" aria-label="工作项目" value={projectId}

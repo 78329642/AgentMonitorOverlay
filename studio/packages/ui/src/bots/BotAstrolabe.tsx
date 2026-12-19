@@ -10,13 +10,14 @@ import { call, copyText, type HostLink } from "../host/client.js";
 import { useTextFile } from "../files/FilePreview.js";
 import { viewFile } from "../files/FileLinks.js";
 import { Markdown } from "../lib/markdown.js";
-import { useActiveSkin, type SkinBotAstrolabeStyle } from "../lib/skin.js";
+import type { SkinBotAstrolabeStyle } from "../lib/skin.js";
 import { readStoredJson, writeStoredJson } from "../lib/stored.js";
 import { BotAvatar } from "./BotAvatar.js";
 import { floatPeriod, orbitPeriods, phase } from "./astrolabeMotion.js";
 import "./botAstrolabe.css";
 
 export type AstrolabeProps = {
+  edition: SkinBotAstrolabeStyle;
   link: HostLink;
   bot: StudioBot;
   onSaved(saved: StudioBot): void;
@@ -64,7 +65,7 @@ function SkillDetail({ link, skill, path, close }: { link: HostLink; skill: BotS
 const dormantKey = (botId: string) => `amo.bot.astrolabe.dormant.v1.${botId}`;
 const message = (err: unknown) => err instanceof Error ? err.message : String(err);
 
-function readDormant(botId: string): BotSkillRef[] {
+export function readDormant(botId: string): BotSkillRef[] {
   const raw = readStoredJson(dormantKey(botId));
   if (!Array.isArray(raw)) return [];
   return raw.filter((row): row is BotSkillRef =>
@@ -268,9 +269,8 @@ function buildDialCaches(size: number, dpr: number, edition: SkinBotAstrolabeSty
 
 const DUST_TINTS = ["#dbeafe", "#fef3c7", "#e9d5ff", "#ccfbf1", "#ffffff"];
 
-export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: AstrolabeProps) {
-  const skin = useActiveSkin();
-  const edition: SkinBotAstrolabeStyle = skin.botStatus.astrolabeStyle ?? "eclipse";
+export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus, edition }: AstrolabeProps) {
+  const [paused, setPaused] = useState(false);
 
   // Keep latest confirmed server baseline for optimistic locking (expectedSkills).
   const [serverBot, setServerBot] = useState<StudioBot>(bot);
@@ -293,7 +293,8 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
   const [saveError, setSaveError] = useState("");
   const [retryCount, setRetryCount] = useState(0);
 
-  const [rightTab, setRightTab] = useState<RightTab>("vault");
+  const [chosenTab, setRightTab] = useState<RightTab | undefined>(() => activeSkills.length ? "mounted" : undefined);
+  const [mountedQuery, setMountedQuery] = useState("");
   const [detail, setDetail] = useState<BotSkillRef | null>(null);
   const closeDetail = useCallback(() => setDetail(null), []);
   function skillName(skill: BotSkillRef, star = false, dormant = false) {
@@ -404,6 +405,12 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
     () => (catalog?.skills ?? []).filter((s) => !sharedIds.has(s.id) && !mountedIds.has(s.id)).length,
     [catalog, sharedIds, mountedIds],
   );
+
+  // 首次挂载最后一项后，避免继续展示一个空星库。手动切换过的页签始终保留。
+  const rightTab = chosenTab ?? (catalog && !unmountedTotal && mountedStars.length ? "mounted" : "vault");
+  const mountedSearch = mountedQuery.trim().toLowerCase();
+  const visibleStars = mountedSearch ? mountedStars.filter(({ skill, choice }) =>
+    [skill.name, skill.label, choice?.description, sourceLabel(skill.source)].join(" ").toLowerCase().includes(mountedSearch)) : mountedStars;
 
   // Ripples ref shared with Canvas animation loop
   const ripplesRef = useRef<Array<{ x: number; y: number; r: number; alpha: number; color: string }>>([]);
@@ -541,9 +548,10 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
   // ==================== HIGH-FPS CONTINUOUS CANVAS ENGINE ====================
   const stateRef = useRef({ mountedStars, edition, selectedId });
   const redrawRef = useRef<(() => void) | null>(null);
+  const syncMotionRef = useRef<((paused: boolean) => void) | null>(null);
   stateRef.current = { mountedStars, edition, selectedId };
 
-  // Mount-once animation loop: never restarts on skill updates or edition switches; uses wall-clock phase so refresh never resets to 0°.
+  // 暂停时冻结当前相位。换皮肤或更新技能只重绘当前帧，不重置角度。
   useEffect(() => {
     const sky = skyRef.current;
     const canvas = canvasRef.current;
@@ -595,7 +603,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
       const dt = advance ? Math.min(50, Math.max(0, now - lastNow)) : 0;
       lastNow = now;
       // 墙钟相位：同一时刻任何窗口、刷新前后算出的角度都一样。
-      const wallMs = advance ? performance.timeOrigin + now : 0;
+      const wallMs = reducedMotion.matches ? 0 : performance.timeOrigin + now;
 
       const { mountedStars: stars, edition: ed, selectedId: selId } = stateRef.current;
 
@@ -672,7 +680,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
 
       // 2. Twinkling starfield (fast fillRect/arc without shadowBlur)
       for (const p of dust) {
-        const tw = advance ? 0.35 + 0.65 * Math.sin(wallMs * p.sp + p.ph) : 0.68;
+        const tw = !reducedMotion.matches ? 0.35 + 0.65 * Math.sin(wallMs * p.sp + p.ph) : 0.68;
         const px = p.x * w;
         const py = p.y * h;
         ctx.globalAlpha = light ? p.a * tw * 0.35 : p.a * tw;
@@ -718,7 +726,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
           list.forEach((e, i) => {
             const ang = (i / Math.max(1, list.length)) * Math.PI * 2 - 0.6;
             const rad = list.length === 1 ? 0 : Math.min(w, h) * 0.115;
-            const bob = advance ? Math.sin(floatAngle + i * 1.7) * 3.5 : 0;
+            const bob = !reducedMotion.matches ? Math.sin(floatAngle + i * 1.7) * 3.5 : 0;
             targets.set(e.skill.id, { x: c.x + Math.cos(ang) * rad, y: c.y + Math.sin(ang) * rad + bob, state: e.state, skill: e.skill });
           });
         });
@@ -736,7 +744,8 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
           orbit(ordered.filter(e => e.state === "dormant"), orbitRadius.outer, ccwAngle - Math.PI / 4);
         } else {
           orbit(ordered.slice(0, 8), orbitRadius.prism, cwAngle - Math.PI / 2);
-          orbit(ordered.slice(8), orbitRadius.outer, ccwAngle - Math.PI / 2);
+          // 外轨起点错开半格，减少动态效果时第九颗星的标签不会压住第一颗星。
+          orbit(ordered.slice(8), orbitRadius.outer, ccwAngle - Math.PI / 2 + Math.PI / 8);
         }
       }
 
@@ -874,22 +883,28 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
       drawFrame(now, true);
       raf = requestAnimationFrame(tick);
     };
-    const redraw = () => drawFrame(performance.now(), false);
+    let frozen: number | undefined;
+    const redraw = () => drawFrame(frozen ?? lastNow, false);
     const syncMotion = () => {
       cancelAnimationFrame(raf);
-      redrawRef.current = reducedMotion.matches ? redraw : null;
-      if (reducedMotion.matches) redraw();
+      redrawRef.current = reducedMotion.matches || frozen !== undefined ? redraw : null;
+      if (redrawRef.current) redraw();
       else raf = requestAnimationFrame(tick);
     };
+    syncMotionRef.current = stop => {
+      frozen = stop ? lastNow : undefined;
+      syncMotion();
+    };
     reducedMotion.addEventListener("change", syncMotion);
-    syncMotion();
     return () => {
       cancelAnimationFrame(raf);
       reducedMotion.removeEventListener("change", syncMotion);
       redrawRef.current = null;
+      syncMotionRef.current = null;
       ro.disconnect();
     };
   }, []);
+  useEffect(() => { syncMotionRef.current?.(paused); }, [paused]);
 
   // 减少动态效果时不跑循环，技能或皮肤变化时手动重画一帧。
   useEffect(() => { redrawRef.current?.(); }, [mountedStars, edition, selectedId]);
@@ -939,6 +954,7 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
             <span>· 发光=生效 · 蚀月=休眠</span>
           </div>
           <div className="astro-power-btns">
+            <button className="btn-ghost small astro-motion" type="button" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "继续旋转" : "暂停旋转"}</button>
             {shared.length > 0 && <span className="astro-pill" title={shared.map((s) => s.name).join("、")}>共有光环 {shared.length}</span>}
             {dormantCount > 0 && <button type="button" className="btn-ghost small" onClick={wakeAll}>全激活</button>}
             {activeCount > 0 && <button type="button" className="btn-ghost small" onClick={sleepAll}>全休眠</button>}
@@ -1161,56 +1177,62 @@ export function BotAstrolabe({ link, bot, onSaved, onBusy, onAutoSaveStatus }: A
         )}
 
         {rightTab === "mounted" && (
-          <div className="astro-panel-pad">
-            <div className="astro-vault-title">
-              <span>✦ 生效中（{activeCount} / {BOT_SKILL_LIMIT}）</span>
-              <span className="astro-pill cyan">新聊天生效</span>
+          <>
+            <div className="astro-vault-head">
+              <input type="search" className="field" aria-label="筛选已挂载技能" placeholder="搜索已挂载技能或来源" value={mountedQuery} onChange={event => setMountedQuery(event.target.value)} />
             </div>
-            {mountedStars.filter((x) => x.state === "active").map(({ skill, choice }) => (
-              <div key={skill.id} className="astro-vcard" style={{ ["--gem" as string]: gemColor(skill.source) }} onMouseEnter={() => setSelectedId(skill.id)}>
-                <span className="astro-vico"><SourceGlyph source={skill.source} /></span>
-                <div className="astro-vinfo">
-                  {skillName(skill)}
-                  <small>{choice?.description || skill.label}</small>
-                </div>
-                <div className="astro-vacts">
-                  <button type="button" className="astro-vmini" onClick={() => toggleSleep(skill.id)}>☾ 休眠</button>
-                  <button type="button" className="astro-vmini" onClick={() => unmountSkill(skill.id)}>卸下</button>
-                </div>
+            <div className="astro-panel-pad">
+              {mountedSearch && !visibleStars.length && <p className="settings-hint">没有匹配的已挂载技能。</p>}
+              <div className="astro-vault-title">
+                <span>✦ 生效中（{activeCount} / {BOT_SKILL_LIMIT}）</span>
+                <span className="astro-pill cyan">新聊天生效</span>
               </div>
-            ))}
-            {activeCount === 0 && <p style={{ fontSize: "var(--fs-cap)", color: "var(--text-dim)", margin: 0 }}>当前没有生效中的专属技能。</p>}
+              {visibleStars.filter((x) => x.state === "active").map(({ skill, choice }) => (
+                <div key={skill.id} className="astro-vcard" style={{ ["--gem" as string]: gemColor(skill.source) }} onMouseEnter={() => setSelectedId(skill.id)}>
+                  <span className="astro-vico"><SourceGlyph source={skill.source} /></span>
+                  <div className="astro-vinfo">
+                    {skillName(skill)}
+                    <small>{choice?.description || skill.label}</small>
+                  </div>
+                  <div className="astro-vacts">
+                    <button type="button" className="astro-vmini" onClick={() => toggleSleep(skill.id)}>☾ 休眠</button>
+                    <button type="button" className="astro-vmini" onClick={() => unmountSkill(skill.id)}>卸下</button>
+                  </div>
+                </div>
+              ))}
+              {!mountedSearch && activeCount === 0 && <p style={{ fontSize: "var(--fs-cap)", color: "var(--text-dim)", margin: 0 }}>当前没有生效中的专属技能。</p>}
 
-            <div className="astro-vault-title" style={{ marginTop: 6 }}>
-              <span>☾ 挂载休眠（{dormantCount}）</span>
-              <span className="astro-pill dormant">暂不生效</span>
+              <div className="astro-vault-title" style={{ marginTop: 6 }}>
+                <span>☾ 挂载休眠（{dormantCount}）</span>
+                <span className="astro-pill dormant">暂不生效</span>
+              </div>
+              {visibleStars.filter((x) => x.state === "dormant").map(({ skill, choice }) => (
+                <div key={skill.id} className="astro-vcard is-dormant" style={{ ["--gem" as string]: gemColor(skill.source) }} onMouseEnter={() => setSelectedId(skill.id)}>
+                  <span className="astro-vico"><SourceGlyph source={skill.source} /></span>
+                  <div className="astro-vinfo">
+                    {skillName(skill)}
+                    <small>{choice?.unavailable || "仅保留在星盘槽位，暂不注入会话"}</small>
+                  </div>
+                  <div className="astro-vacts">
+                    <button type="button" className="astro-vmini" disabled={!choice || !!choice.unavailable} onClick={() => toggleSleep(skill.id)}>✦ 唤醒</button>
+                    <button type="button" className="astro-vmini" onClick={() => unmountSkill(skill.id)}>卸下</button>
+                  </div>
+                </div>
+              ))}
+              {!mountedSearch && dormantCount === 0 && <p style={{ fontSize: "var(--fs-cap)", color: "var(--text-dim)", margin: 0 }}>点击星核或「☾ 休眠」可把暂时不用的技能留在星盘上。</p>}
+
+              {!mountedSearch && shared.length > 0 && (
+                <>
+                  <div className="astro-vault-title" style={{ marginTop: 6 }}>
+                    <span>被动光环 · 共有技能（{shared.length}）</span>
+                  </div>
+                  <p style={{ fontSize: "var(--fs-cap)", color: "var(--text-dim)", margin: 0, lineHeight: 1.6 }}>
+                    {shared.map((s) => s.name).join("、")}
+                  </p>
+                </>
+              )}
             </div>
-            {mountedStars.filter((x) => x.state === "dormant").map(({ skill, choice }) => (
-              <div key={skill.id} className="astro-vcard is-dormant" style={{ ["--gem" as string]: gemColor(skill.source) }} onMouseEnter={() => setSelectedId(skill.id)}>
-                <span className="astro-vico"><SourceGlyph source={skill.source} /></span>
-                <div className="astro-vinfo">
-                  {skillName(skill)}
-                  <small>{choice?.unavailable || "仅保留在星盘槽位，暂不注入会话"}</small>
-                </div>
-                <div className="astro-vacts">
-                  <button type="button" className="astro-vmini" disabled={!choice || !!choice.unavailable} onClick={() => toggleSleep(skill.id)}>✦ 唤醒</button>
-                  <button type="button" className="astro-vmini" onClick={() => unmountSkill(skill.id)}>卸下</button>
-                </div>
-              </div>
-            ))}
-            {dormantCount === 0 && <p style={{ fontSize: "var(--fs-cap)", color: "var(--text-dim)", margin: 0 }}>点击星核或「☾ 休眠」可把暂时不用的技能留在星盘上。</p>}
-
-            {shared.length > 0 && (
-              <>
-                <div className="astro-vault-title" style={{ marginTop: 6 }}>
-                  <span>被动光环 · 共有技能（{shared.length}）</span>
-                </div>
-                <p style={{ fontSize: "var(--fs-cap)", color: "var(--text-dim)", margin: 0, lineHeight: 1.6 }}>
-                  {shared.map((s) => s.name).join("、")}
-                </p>
-              </>
-            )}
-          </div>
+          </>
         )}
 
         {detail && <SkillDetail key={detail.id} link={link} skill={detail} path={knownMap.get(detail.id)?.path} close={closeDetail} />}

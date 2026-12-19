@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Bot, Maximize2, Minimize2 } from "lucide-react";
 import { type ModelProfile, type Session, type StudioBot, type Task, type Workspace } from "@amo-studio/protocol";
 import { IconX } from "../chat/icons.js";
 import type { HostLink } from "../host/client.js";
@@ -8,7 +9,7 @@ import type { ViewContext } from "../shell/views.js";
 import type { LeadCanvasOpen } from "./LeadAppointment.js";
 import { useStationMove } from "./useStationMove.js";
 import { BotBrief } from "./BotBrief.js";
-import { LabPanel } from "./LabPanel.js";
+import { LabPanel, useStationLeave } from "./LabPanel.js";
 import { BotDesktopDrop, openBotDesktop } from "./BotDesktop.js";
 import { showError } from "../lib/toast.js";
 import type { ActiveBotAction, BotAction } from "./botSurface.js";
@@ -50,6 +51,8 @@ export function BotActions(props: Props) {
     <BotDesktopDrop link={props.link} bots={props.bots} live={props.live} />;
 }
 function ActionDialog({ action, onClose, ...props }: Props & { action: BotAction; onClose(): void }) {
+  const { body, leave, confirmation } = useStationLeave();
+  const close = () => leave(onClose);
   const [seed,setSeed] = useState<string>();
   const { bots, onChat, onGroup, onTask } = props;
   const [busy, setBusy] = useState(false);
@@ -59,22 +62,31 @@ function ActionDialog({ action, onClose, ...props }: Props & { action: BotAction
   const station = !action.items.length || seed !== undefined;
   const mode = station ? "station" : "brief";
   const move = useStationMove();
+  const [full, setFull] = useState(false);
   const size = useDialogSize(`amo.botAction.size.${mode}.v2`, station ? 560 : 380, station ? 410 : 300, true);
   const title = station ? "机器人工位 · " + (bot?.name ?? "") : titles[action.number] || "机器人操作";
-  const dialogClass = ["bot-action", `bot-action--${mode}`, station ? "station-dialog" : "", size.customized ? "is-resized" : "", size.resizing ? "is-resizing" : ""].filter(Boolean).join(" ");
-  function reset() { size.reset(); move.reset(); }
-  return <Modal portal testId="bot-action" className={dialogClass} style={station ? { ...size.style, ...move.style } : size.style} backdropClassName={station ? "bot-action-layer station-layer" : "bot-action-layer"} label={title} onClose={onClose} busy={busy}>
-    <header className="bot-action-head" {...(station ? move.handle : {})} onDoubleClick={event => { if (station && !(event.target as Element).closest("button")) reset(); }}>
-      {!station && <b className="bot-action-code">{action.number}</b>}
-      <h2>{title}</h2>
+  const dialogClass = ["bot-action", `bot-action--${mode}`, station ? "station-dialog" : "", full ? "is-full" : "", size.customized ? "is-resized" : "", size.resizing ? "is-resizing" : ""].filter(Boolean).join(" ");
+  function reset() { setFull(false); size.reset(); move.reset(); }
+  function header(navigation?: ReactNode) {
+    return <header className="bot-action-head" {...(station && !full ? move.handle : {})} onDoubleClick={event => { if (station && !(event.target as Element).closest("button")) reset(); }}>
+      {station ? <Bot className="station-icon" aria-hidden="true" /> : <b className="bot-action-code">{action.number}</b>}
+      <h2 title={title} aria-label={title}>{station ? "机器人工位" : title}</h2>
+      {navigation}
       <div className="bot-action-head-tools">
+        {station && <button className="bot-icon-button" type="button" aria-label={full ? "还原" : "最大化"} title={full ? "还原" : "最大化"} onClick={() => setFull(!full)}>
+          {full ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
+        </button>}
         {(size.customized || move.moved) && <button className="bot-icon-button" type="button" aria-label="恢复默认大小" title="恢复默认大小" onClick={reset}><IconResetSize /></button>}
-        <button className="bot-icon-button" type="button" aria-label="关闭" disabled={busy} onClick={onClose}><IconX /></button>
+        <button className="bot-icon-button" type="button" aria-label="关闭" disabled={busy} onClick={close}><IconX /></button>
       </div>
-    </header>
-    <div className="bot-action-body">
+    </header>;
+  }
+  return <Modal portal testId="bot-action" className={dialogClass} style={station ? { ...size.style, ...move.style } : size.style} backdropClassName={station ? "bot-action-layer station-layer" : "bot-action-layer"} label={title} onClose={close} busy={busy}>
+    {(!station || !bot) && header()}
+    {confirmation}
+    <div ref={body} className="bot-action-body">
       {!station ? <BotBrief {...props} action={action} busy={busy} setBusy={setBusy} onRemember={setSeed} onClose={onClose} onChat={(b, s) => { onClose(); onChat(b, s); }} /> :
-        !bot ? <p role="alert" className="form-error">这位机器人已被移除。</p> : <LabPanel {...props} bot={bot} busy={busy} onBusy={setBusy} onClose={onClose}
+        !bot ? <p role="alert" className="form-error">这位机器人已被移除。</p> : <LabPanel {...props} stationHeader={header} bot={bot} busy={busy} onBusy={setBusy} onClose={onClose}
         seed={seed} members={members} target={invite ? {page:"协作交接"} : action.station}
         onCanvas={(...args) => { onClose(); props.onCanvas(...args); }} onTask={(id,sessionId)=>{onClose();onTask(id,sessionId)}}
         onChat={(b,s)=>{onClose();onChat(b,s)}} onGroup={id=>{onClose();onGroup(id)}}/>}

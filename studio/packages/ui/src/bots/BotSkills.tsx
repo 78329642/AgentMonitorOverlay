@@ -34,11 +34,12 @@ function useSkillPicker(link: HostLink, needed: boolean, profileId?: string, wor
   };
 }
 
-function SkillList({ skills, state, inherited, onRemove }: {
+function SkillList({ skills, state, inherited, onRemove, filtered }: {
+  filtered?: boolean;
   skills: readonly BotSkillRef[]; state: CatalogState; inherited?: boolean; onRemove?(id: string): void;
 }) {
   const available = new Map(state.catalog?.skills.map((skill) => [skill.id, skill]));
-  if (!skills.length) return <p className="bot-skill-empty settings-hint">{inherited ? "还没有设置共有技能。" : "还没有添加技能。"}</p>;
+  if (!skills.length) return <p className="bot-skill-empty settings-hint">{filtered ? "没有匹配的技能。" : inherited ? "还没有设置共有技能。" : "还没有添加技能。"}</p>;
   return <ul className={`bot-skill-list${inherited ? " inherited" : ""}`}>
     {skills.map((ref) => {
       const skill = available.get(ref.id);
@@ -156,21 +157,24 @@ export function BotSkillsSection({ link, name, profileId, workspaceId, shared, s
   link: HostLink; name: string; profileId: string; workspaceId: string | null; shared?: BotSkillRef[]; skills?: BotSkillRef[]; busy: boolean; onChange(skills: BotSkillRef[]): void; onManage(): void;
 }) {
   const picker = useSkillPicker(link, !!skills.length || !!shared?.length, profileId, workspaceId);
+  const [filter, setFilter] = useState("");
+  const matches = (skill: BotSkillRef) => [skill.name, skill.label].join(" ").toLowerCase().includes(filter.trim().toLowerCase());
   const unique = new Set(shared?.map((skill) => skill.id));
   const custom = skills.filter((skill) => !unique.has(skill.id));
   return <section className="bot-editor-section bot-skill-section" aria-labelledby="bot-skills-title">
     <h4 id="bot-skills-title">技能</h4>
+    {(filter || skills.length + (shared?.length ?? 0) > 4) && <input className="field" type="search" placeholder="搜索已配置技能" aria-label="搜索已配置技能" value={filter} onChange={e => setFilter(e.target.value)} />}
     <div className="bot-skill-group">
       <header className="bot-skill-head"><h5>继承的共有技能 {shared && <span className="bot-skill-count">{shared.length}</span>}</h5>
         <button type="button" className="link-btn" disabled={busy} onClick={onManage}>管理共有技能 <IconOpenWindow /></button>
       </header>
-      {shared ? <SkillList skills={shared} state={picker.state} inherited /> : <p className="settings-hint">共有技能可在通用设置中查看。</p>}
+      {shared ? <SkillList skills={shared.filter(matches)} state={picker.state} inherited filtered={!!filter.trim()} /> : <p className="settings-hint">共有技能可在通用设置中查看。</p>}
     </div>
     <div className="bot-skill-group">
       <header className="bot-skill-head"><h5>此 Bot 专用技能 <span className="bot-skill-count">{custom.length}</span></h5>
         <button type="button" className="btn-ghost small bot-skill-add" disabled={busy || !profileId} onClick={picker.show}><IconPlus /> 添加技能</button>
       </header>
-      <SkillList skills={custom} state={picker.state} onRemove={busy ? undefined : (id) => onChange(skills.filter((skill) => skill.id !== id))} />
+      <SkillList skills={custom.filter(matches)} filtered={!!filter.trim()} state={picker.state} onRemove={busy ? undefined : (id) => onChange(skills.filter((skill) => skill.id !== id))} />
       <p className="settings-hint">新建聊天使用更新后的技能。</p>
     </div>
     {picker.open && <SkillPicker scope={`添加到「${name}」的专用技能`} state={picker.state} existing={[...skills, ...(shared ?? EMPTY)]} limit={BOT_SKILL_LIMIT - skills.length}
