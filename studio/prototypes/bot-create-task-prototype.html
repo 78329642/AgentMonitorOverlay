@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>创建任务 · AMO 交互原型</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#050506;color:#e6e6eb;font:14px/1.6 "Microsoft YaHei UI",sans-serif;color-scheme:dark;--blue:#8497ff;--line:#25252b}button,textarea,select,input{font:inherit;color:inherit;background:none;border:0}button{cursor:pointer;padding:7px 12px;border-radius:9px;white-space:nowrap}button:hover,button.on{background:#242531}button:disabled{opacity:.4;cursor:default}header,footer,.row,.tools,.profile,nav{display:flex;align-items:center;gap:9px}header{height:54px;padding:0 22px;border-bottom:1px solid var(--line);background:#101014}header b{font-size:17px}small,.dim{color:#9798a5}small{font-size:13px}.grow{flex:1}.mark,.primary{background:#5368ef!important;color:white}.mark{padding:0 7px;border-radius:7px;font-weight:800}main{display:grid;grid-template-columns:1fr min(32%,390px);height:calc(100dvh - 122px)}article{display:flex;flex-direction:column;min-width:0;padding:0 4% 23px}.profile{justify-content:center;padding:16px}.avatar{background:#ffc390;border-radius:50%;width:36px;height:36px;display:grid;place-items:center;font-size:21px}.profile span,.tabs{background:#111116;border:1px solid var(--line);padding:4px 12px;border-radius:20px}#chat{flex:1;min-height:0;overflow:auto;padding:18px 0;display:flex;flex-direction:column;gap:18px}#chat>:first-child{margin-top:auto}.user{background:#202026;border-radius:16px 16px 3px 16px;padding:10px 16px;align-self:flex-end;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}.answer{padding:8px 0 15px;font-size:15px}.ok{color:#52cfaa}aside{background:#0c0c10;padding:13px;border-left:1px solid var(--line);overflow:auto}aside section{background:#131317;border:1px solid var(--line);padding:17px;border-radius:14px;margin-top:12px}nav{padding:6px;color:#a6a6b0;gap:20px}nav b{color:white}.task{padding-top:14px;margin-top:14px;border-top:1px solid var(--line);overflow-wrap:anywhere}.task small{display:block}.task i{display:inline-block;width:7px;height:7px;background:#5acba6;border-radius:50%;margin-right:8px}.composer{position:relative;background:#0f0f13;border:1px solid #383943;border-radius:16px;padding:12px}.composer:focus-within{border-color:#6277e2}textarea{width:100%;resize:none;outline:none;font-size:15px;padding:4px;height:85px}.tools{gap:4px}.icon{font-size:21px;width:36px;height:36px;padding:0;color:#b6b6c2}#send{border-radius:50%}#chip{background:#191e33;color:var(--blue);display:flex;border-radius:9px;min-width:0}#edit{overflow:hidden;text-overflow:ellipsis}#menu{position:absolute;bottom:58px;left:12px;background:#1a1a20;border:1px solid #35353e;box-shadow:0 8px 40px #0009;padding:6px;border-radius:13px}#menu button{display:flex;align-items:center;gap:18px;width:100%;text-align:left}#menu small{margin-left:auto}[hidden]{display:none!important}footer{height:68px;justify-content:center;border-top:1px solid var(--line);background:#101014;padding:8px;position:relative;z-index:4}footer button.on{color:var(--blue)}#overlay{position:fixed;inset:0 0 68px;background:#0009;display:grid;place-items:center;z-index:3}.dialog{background:#151519;border:1px solid #313137;border-radius:16px;padding:23px;width:min(430px,94vw);max-height:90%;overflow:auto;box-shadow:0 20px 80px #0009}.dialog h2{font-size:18px;margin:0}.dialog label{display:block;margin:12px 0 4px}select,input{width:100%;padding:8px;background:#0b0b0e;border:1px solid #34343b;border-radius:8px}.dialog .row{margin-top:22px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:15px}.pair button,#matches button{display:block;width:100%;text-align:left;margin:4px 0}.pair button.on,#matches button.on{background:#242b48;color:#9baaff}#matches{max-height:235px;overflow:auto}#step{color:#adb8ff}#demo{border:1px solid #484f76;color:#acb8ff}.flash{animation:pop .38s ease-out}@keyframes pop{from{transform:translateY(6px);opacity:.45}}@media(max-width:800px){aside,header small,.extra{display:none}main{grid-template-columns:100%}footer{gap:1px;font-size:12px}footer button{padding:6px}header{padding:0 10px;font-size:12px}header b{font-size:14px}}
+#chip{align-items:center;border-radius:8px;color:#a1b2ff;background:#1c2239;padding:0 3px;font-size:13px;height:30px}
+#chip.invalid{color:#ff888e;background:#301b22}
+#chip button{display:flex;align-items:center;gap:7px;padding:0 7px;height:26px;border-radius:6px}
+#chip button:hover{background:#ffffff0c}
+#chip #edit{min-width:0}
+#target{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chip svg{flex:none}
+#chip #remove{color:inherit;opacity:.74;padding:0 5px}
+#chip #remove:hover{opacity:1}
+#edit[aria-expanded=true] .arrow{transform:rotate(180deg)}
+#overlay{inset:auto;position:fixed;display:block;background:none;width:min(326px,calc(100vw - 24px));z-index:6}
+#overlay .dialog{width:100%;padding:12px;max-height:inherit;display:flex;flex-direction:column;background:#19191f;border:1px solid #373740;border-radius:14px;box-shadow:0 12px 36px #0008,0 2px 6px #0007}
+#overlay h2{font-size:14px;font-weight:600;padding:0 5px 9px}
+#overlay h2 small{float:right;font-weight:400;font-size:12px}
+#overlay .row{margin-top:8px;padding-top:10px;border-top:1px solid #303038;gap:4px}
+#overlay .row button{font-size:13px;padding:4px 13px;border-radius:7px}
+#overlay #preview{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#overlay #fields label{font-size:13px;padding:7px 6px;border-radius:7px}
+#overlay #fields label.on{background:#272d44;color:#b4c3ff}
+#overlay #fields label.on:after{content:'✓';margin-left:auto}
+#overlay input[type=radio]{position:absolute;opacity:0}
+#overlay label:focus-within{outline:1px solid #808cdd;outline-offset:-2px}
+#overlay #fields small{font-size:11px;padding:1px 6px;border-radius:4px;color:#b6b2fa;background:#2c2943}
+#overlay #fields small.project{color:#8ed3c4;background:#203533}
+#overlay .pair{grid-template-columns:1fr 1.45fr}
+#overlay .pair button{white-space:normal;overflow-wrap:anywhere;font-size:12px}
+@media(max-width:510px){.tools{gap:0}.tools .icon{width:29px;flex:none}#chip{font-size:12px}#chip button{gap:4px;padding:0 4px}footer button{font-size:11px;padding:4px}}
+#send:disabled{background:#33333b!important;color:#93939e;opacity:.75}
+#fields{max-height:46vh;overflow:auto}
+#fields button{display:flex;align-items:center;gap:9px}
+#fields button small{font-size:11px;color:#abafff;background:#242441;border-radius:5px;padding:2px 6px}
+#fields button small.project{color:#71d9bc;background:#183631}
+#fields button.on{background:#252b47;color:#b5c2ff}
+#fields button.on:after{content:'✓';margin-left:auto}
+#fields label{display:flex;align-items:center;gap:9px;padding:9px;cursor:pointer;margin:0;border-radius:7px}
+#fields label:hover{background:#222229}
+#fields input[type=radio]{width:auto;accent-color:#788aff}
+.pair{grid-template-columns:1fr 1fr;gap:6px}
+.pair button{padding:8px 4px;font-size:13px}
+#preview{max-width:60%;overflow-wrap:anywhere}
+@media(max-width:520px){.pair{grid-template-columns:1fr}}
+</style>
+<header><span class="mark">A</span><b>AMO Studio</b><small>交互原型 · 仅模拟</small><div class="grow"></div><span id="step" role="status"></span><button id="demo">▶ 自动演示</button><button id="reset">重置</button></header>
+<main><article><div class="profile"><div class="avatar">🦀</div><b>美化界面</b><span class="dim">GPT-6.3-Astra　·　中</span></div>
+<div id="chat"><div class="user">工作清单里只留「找任务」，把创建任务放到聊天里。</div><div class="answer">可以。从输入框下方的 <b>＋</b> 或输入 <b>/</b> 选择「创建任务」。<br>点红色标签，选一个专题或项目。标签变蓝后，发送即可建卡。</div></div>
+<div class="composer"><textarea id="text" aria-label="输入消息" placeholder="输入消息，输入 / 查看命令"></textarea>
+<div class="tools"><button id="plus" class="icon" aria-label="添加">＋</button><span class="icon">@</span><div id="chip" aria-live="polite" hidden><button id="edit" aria-haspopup="dialog" aria-controls="overlay"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 12h8m-4-4v8"/></svg><span id="target"></span><svg class="arrow" width="12" height="12" viewBox="0 0 12 12"><path d="m2 4 4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></button><button id="remove" aria-label="取消创建任务"><svg width="12" height="12" viewBox="0 0 12 12"><path d="m3 3 6 6m0-6-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div><div class="grow"></div><button class="icon primary" id="send" title="发送">↑</button></div>
+<div id="menu" hidden><button id="create" class="on">▣　创建任务 <small>选择项目或专题</small></button><button disabled>▤　开工单 <small>创建本地工单</small></button></div></div></article>
+<aside><nav><b>▣ 工作</b> 聊天　 档案　 改动</nav><section><div class="row"><div class="avatar">🦀</div><div><b>美化界面</b><br><small>负责界面设计和交互原型</small></div></div><div class="task"><small>可见 3 个项目　·　手动交办</small></div></section>
+<section><div class="row"><b>工作清单</b><div class="grow"></div><small>⌕ 找任务</small></div><div id="cards"></div><div class="task"><i></i>整理工位界面设计稿<small>AgentMonitorOverlay · 执行中</small></div></section></aside></main>
+<div id="overlay" hidden><div class="dialog" role="dialog" aria-label="创建任务"><h2>创建任务<small>专题或项目 · 单选</small></h2><div id="fields"></div><div class="row"><small id="preview"></small><div class="grow"></div><button id="cancel">取消</button><button id="confirm" class="primary">确认</button></div></div></div>
+<footer><small class="extra">选择器方案　</small><button data-v="0">01　单选列表</button><button data-v="1">02　双栏选择</button><button data-v="2">03　搜索直达</button><small id="count" class="extra"></small></footer>
+<script>
+const $=id=>document.getElementById(id),original=$('chat').innerHTML
+const choices=['工位改版','邮件联调','本地化','AgentMonitorOverlay','LanguageWork','Jellybean'].map((name,i)=>({name,kind:i<3?'专题':'项目'}))
+const label=item=>item.kind+' · '+item.name
+let variant=Number(new URLSearchParams(location.search).get('variant'))||0,creating=false,chosen=null,pick=null,run=0,playing=false
+function refresh(){
+ const missing=creating&&!chosen
+ $('chip').hidden=!creating
+ $('chip').classList.toggle('invalid',missing)
+ $('target').textContent=missing?'选择专题或项目':chosen?label(chosen):''
+ $('edit').setAttribute('aria-expanded',String(!$('overlay').hidden))
+ $('edit').title='点击选择专题或项目'
+ $('text').placeholder=creating?'输入任务要求，发送后创建任务':'输入消息，输入 / 查看命令'
+ $('send').disabled=missing||!$('text').value.trim()
+ $('send').title=missing?'请先选择专题或项目':creating?'发送并创建任务':'发送消息'
+ $('send').setAttribute('aria-label',$('send').title)
+ $('count').textContent='本次创建 '+$('cards').childElementCount+' 张卡'
+ document.querySelectorAll('[data-v]').forEach(b=>b.classList.toggle('on',Number(b.dataset.v)===variant))
+}
+function select(item){
+ pick=item
+ $('preview').textContent=item?label(item):'尚未选择'
+ $('confirm').disabled=!item
+ document.querySelectorAll('[data-item]').forEach(el=>{
+  const on=el.dataset.item===item?.name
+  el.classList.toggle('on',on)
+  if(el.tagName==='BUTTON')el.setAttribute('aria-pressed',on)
+  else el.firstChild.checked=on
+ })
+}
+function option(parent,item){
+ const el=document.createElement(variant===0?'label':'button')
+ el.dataset.item=item.name
+ if(variant===0){
+  const radio=document.createElement('input')
+  radio.type='radio';radio.name='target';radio.onchange=()=>select(item);el.append(radio)
+ }else el.onclick=()=>select(item)
+ if(variant!==1){
+  const kind=document.createElement('small');kind.textContent=item.kind
+  if(item.kind==='项目')kind.className='project'
+  el.append(kind)
+ }
+ el.append(item.name);parent.append(el)
+}
+function render(){
+ const f=$('fields');f.replaceChildren()
+ if(variant===1){
+  f.innerHTML='<div class="pair"><div id="left">专题</div><div id="right">项目</div></div>'
+  choices.forEach(item=>option($(item.kind==='专题'?'left':'right'),item))
+ }else if(variant===2){
+  f.innerHTML='<input id="query" placeholder="搜索专题或项目"><div id="matches"></div>'
+  $('query').oninput=()=>{
+   const box=$('matches');box.replaceChildren()
+   choices.filter(item=>label(item).toLowerCase().includes($('query').value.toLowerCase())).forEach(item=>option(box,item))
+   if(!box.childElementCount)box.textContent='没有匹配的专题或项目'
+   select(pick)
+  }
+  $('query').oninput();$('query').focus()
+ }else choices.forEach(item=>option(f,item))
+ select(pick)
+}
+function begin(){
+ $('menu').hidden=true
+ $('text').value=$('text').value.replace(/(^|\s)\/[创建任务]*$/,'$1')
+ if(creating)return openPicker()
+ creating=true;closePicker()
+}
+function positionPicker(){
+ const panel=$('overlay')
+ if(panel.hidden)return
+ const r=$('chip').getBoundingClientRect()
+ panel.style.bottom=(innerHeight-r.top+9)+'px'
+ panel.style.left=Math.max(12,Math.min(r.left,innerWidth-panel.offsetWidth-12))+'px'
+ panel.style.maxHeight=Math.max(85,r.top-20)+'px'
+}
+window.addEventListener('resize',positionPicker)
+new ResizeObserver(positionPicker).observe($('chip'))
+function openPicker(){
+ creating=true;pick=chosen;$('menu').hidden=true;$('overlay').hidden=false
+ render();refresh();positionPicker();$('step').textContent='专题或项目 · 单选'
+}
+function closePicker(){
+ $('overlay').hidden=true;$('text').focus();refresh()
+ $('step').textContent=chosen?'待发送 · 尚未建卡':creating?'点击红色标签选择归属':'普通聊天'
+}
+$('cancel').onclick=closePicker
+$('confirm').onclick=()=>{if(pick){chosen=pick;closePicker()}}
+$('edit').onclick=()=>$('overlay').hidden?openPicker():closePicker();$('create').onclick=begin
+$('remove').onclick=()=>{creating=false;chosen=null;closePicker()}
+$('plus').onclick=()=>{$('menu').hidden=!$('menu').hidden;$('step').textContent='选择「创建任务」'}
+$('text').oninput=()=>{$('menu').hidden=!/(^|\s)\/[创建任务]*$/.test($('text').value);refresh()}
+$('text').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!$('menu').hidden)begin();else send()}}
+document.onkeydown=e=>{if(e.key==='Escape'){$('menu').hidden=true;closePicker()}}
+$('overlay').onclick=e=>{if(e.target===$('overlay'))closePicker()}
+function send(){
+ if(!$('overlay').hidden)return
+ const text=$('text').value.trim();if(!text||creating&&!chosen)return
+ let bubble=document.createElement('div');bubble.className='user flash';bubble.textContent=text;$('chat').append(bubble)
+ if(chosen){
+ let card=document.createElement('div'),info=document.createElement('small');card.className='task flash';card.append(document.createElement('i'),Array.from(text.split('\n')[0]).slice(0,60).join(''));info.textContent=label(chosen)+' · 执行中';card.append(info);$('cards').prepend(card)
+ let receipt=document.createElement('div');receipt.className='ok flash';receipt.textContent='✓ 已模拟创建任务 · '+label(chosen);$('chat').append(receipt);$('step').textContent='已建卡 · 模拟执行中'
+ }else $('step').textContent='普通消息已发送'
+ $('chat').scrollTop=$('chat').scrollHeight;creating=false;chosen=null;$('menu').hidden=true;$('text').value='';refresh()
+}
+$('send').onclick=send
+function stop(){run++;playing=false;$('demo').textContent='▶ 自动演示'}
+function reset(){stop();document.querySelector("main").inert=false;creating=false;chosen=null;$('overlay').hidden=$('menu').hidden=true;$('chat').innerHTML=original;$('cards').replaceChildren();$('text').value='';$('step').textContent='点击 ＋ 或输入 /';refresh()}
+$('reset').onclick=reset
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{variant=+b.dataset.v;history.replaceState(null,'','?variant='+variant);openPicker()})
+document.addEventListener('pointerdown',e=>{if(e.target!==$('demo'))stop();if(!$('overlay').hidden&&!e.target.closest('#overlay,#edit,[data-v]'))closePicker();if(!e.target.closest('#plus,#menu'))$('menu').hidden=true},true)
+document.addEventListener('keydown',stop,true)
+async function demo(){
+ if(playing){stop();return}
+ reset();let id=run;playing=true;$('demo').textContent='停止演示'
+ for(const [ms,fn] of [[700,()=>$('plus').click()],[1200,begin],[1000,()=>{$('text').value='优化机器人工作清单';refresh();$('step').textContent='未选归属 · 发送已禁用'}],[2800,openPicker],[1200,()=>select(choices[3])],[1400,()=>select(choices[0])],[1600,()=>$('confirm').click()],[2300,send],[1000,stop]]){
+ await new Promise(r=>setTimeout(r,ms));if(id!==run)return;fn()
+ }}
+$('demo').onclick=demo;reset();if(location.hash==='#demo')demo()
+</script></html>

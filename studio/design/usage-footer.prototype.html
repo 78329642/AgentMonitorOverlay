@@ -1,0 +1,268 @@
+<!doctype html>
+<!-- 讨论原型：左下角要常显多少信息？?variant=A/B/C 单看方案，默认并排比较。只读两张截图，无网络请求。 -->
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AMO Studio · 侧栏额度设计</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#eff0f4;--dim:#a7aab6;--hair:#2a2b32;--hot:#ff8085;--link:#9abaff;--live:#43d5a5;--width:320px}
+body{margin:0;background:#e8ebf0;color:#242b3a;font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif}
+button,select{font:inherit;color:inherit;cursor:pointer;background:none;padding:0;border:0}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #6b9fff;outline-offset:-2px;border-radius:4px}
+button:disabled{cursor:wait}
+svg{width:15px;height:15px;flex:none;vertical-align:middle}
+h1,h2,h3,p{margin:0}
+main{width:fit-content;max-width:100%;margin:auto;padding:32px 18px 98px}
+header,.layout,.line,.host,.link,.right,.controls,nav,.tabset{display:flex;align-items:center}
+header{justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:22px}
+h1{font-size:21px;font-weight:650;letter-spacing:-.4px}
+header p,.intro{font-size:13px;color:#586277;margin-top:5px}
+.controls{gap:10px;font-size:13px;flex-wrap:wrap}
+select,.controls button{padding:7px 10px;background:#fff;border:1px solid #ccd1da;border-radius:7px}
+.layout{justify-content:center;align-items:start;gap:26px;flex-wrap:wrap}
+article{width:var(--width);max-width:100%;container-type:inline-size}
+h2{font-size:16px;font-weight:650}
+h2 span{color:#516ca2;margin-right:8px;font-family:Consolas,monospace}
+.intro{min-height:40px;margin-bottom:6px}
+.sample{display:grid;align-content:end}
+.sample:first-of-type{min-height:157px;margin-bottom:24px}
+.caption{color:#556075;font-size:12px;margin-bottom:7px;display:flex;align-items:center;gap:10px}
+.caption:after{content:"";height:1px;background:#cbd0da;flex:1}
+.sidebar{color:var(--ink);background:#0b0b0e;border-radius:10px;box-shadow:0 6px 14px #16203d12,0 1px 2px #16203d1f;overflow:hidden;font:13px/1.45 "Segoe UI","Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums}
+.project{padding:11px 16px;display:flex;gap:9px;align-items:center;color:#e5e5ea;font-weight:550}
+.project svg{color:var(--dim);width:16px;height:16px}
+.toggle,.openend{width:100%;display:block;padding:10px 13px;text-align:left;border-top:1px solid #222328}
+.toggle:hover,.openend:hover,.tabset button:hover{background:#16171c}
+.line,.host,.link,.right{gap:6px}
+.right{margin-left:auto}
+.host{font-size:12px;color:#c0c2cd}
+.host:before{content:"";width:7px;height:7px;background:var(--live);border-radius:50%;margin-right:1px}
+.muted,.right{color:var(--dim);font-size:12px}
+.hot{color:var(--hot);font-weight:600}
+.panel{padding:0 13px;margin:0 7px 7px;background:#141519;border:1px solid #27282e;border-radius:9px;max-height:min(57vh,520px);overflow:auto;scrollbar-width:thin;scrollbar-color:#43454f transparent}
+.heading{min-height:46px;justify-content:space-between;flex-wrap:wrap;gap:2px}
+h3{font-size:14px;font-weight:600}
+.link{color:var(--link);font-size:12px;min-height:28px;justify-content:center;border-radius:5px;padding:0 4px}
+.link:hover,.query:hover{background:#243049;color:#c6daff}
+.link svg,.query svg{width:14px;height:14px}
+.timing{font-size:12px;color:var(--dim);margin-top:7px;flex-wrap:wrap;gap:4px}
+.timing svg{width:13px;height:13px}
+.bar{display:block;height:5px;background:#33343d;border-radius:8px;overflow:hidden;margin-top:10px}
+.bar:before{content:"";display:block;width:7%;height:100%;background:#ff676f;border-radius:inherit}
+.quota{padding:11px 0 14px;border-top:1px solid var(--hair)}
+.quota .hot{margin-left:auto;font-size:15px}
+details{border-top:1px solid var(--hair)}
+summary{list-style:none;cursor:pointer;min-height:41px}
+summary:hover .right{color:var(--ink)}
+details[open] summary svg{transform:rotate(180deg)}
+details p{font-size:12px;color:#c0c3ce;padding:0 0 11px;line-height:1.75}
+code{font:13px Consolas,monospace;color:#e8e9f1}
+.group{color:var(--dim);font-size:12px;border-top:1px solid var(--hair);padding-top:12px;margin-bottom:4px}
+.ledger{padding-bottom:7px}
+.money{display:grid;grid-template-columns:1fr auto 28px;align-items:center;gap:10px;min-height:37px}
+.money strong{font-weight:550;font-size:14px}
+.query{display:grid;place-items:center;min-height:28px;color:var(--dim);border-radius:6px;font-size:12px}
+.query[data-busy],.link[data-busy]{color:var(--link)}
+@media(prefers-reduced-motion:no-preference){[data-busy] svg{animation:spin 1s linear infinite}}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* A：订阅一排，金额按渠道固定列，展开后从上到下对账。 */
+.pair{display:flex;align-items:center;gap:14px;margin:9px 0;font-size:12px}
+.pair>span{display:flex;gap:5px;align-items:center}
+.pair>span+span{border-left:1px solid #393941;padding-left:14px;color:#d8d9e1}
+.columns{display:grid;grid-template-columns:repeat(3,1fr);padding-top:8px;border-top:1px solid #24252b}
+.columns>span{display:grid;gap:2px;text-align:center}
+.columns>span+span{border-left:1px solid #292a31}
+.columns b{font-size:13px;font-weight:550}
+.columns small{color:var(--dim);font-size:11.5px}
+.A .money+.money{border-top:1px solid #222329}
+.A .quota .line b,.A summary b{font-size:14px}
+/* B：低额度直接放在状态行，打开后突出每周剩余。 */
+.B .alert{margin-left:auto;display:flex;gap:5px;align-items:center;font-size:12px}
+.B .panel{background:#101014}
+.gauge{display:flex;align-items:center;gap:15px;flex-wrap:wrap;padding:12px 0 16px}
+.ring{display:grid;place-items:center;position:relative;width:72px;height:72px}
+.ring svg{width:100%;height:100%;position:absolute;inset:0;transform:rotate(-90deg)}
+.ring strong{font-size:21px;letter-spacing:-.5px}
+.gauge>div{flex:1;min-width:110px}
+.gauge .timing{margin-top:4px}
+.gauge h3{margin-bottom:3px}
+.B .money{grid-template-columns:1fr auto 40px;min-height:42px}
+.B .query{background:#212228;color:#ccd5e5}
+.B .query:hover{color:white;background:#323645}
+.B .group{padding-top:14px}
+/* C：两个入口分别打开订阅和余额。 */
+.C .tabset{margin-top:9px;gap:6px}
+.C .tabset button{flex:1;background:#18191e;border-radius:6px;padding:7px 9px;min-height:34px;text-align:left;font-size:12px}
+.C .tabset button:hover{background:#23252d}
+.C .tabset .line{justify-content:space-between;flex-wrap:wrap}
+.C .tabs{gap:15px;display:flex;border-bottom:1px solid var(--hair)}
+.tabs button{font-size:13px;color:var(--dim);padding:11px 0;border-bottom:2px solid transparent}
+.tabs button[aria-pressed=true]{color:var(--ink);border-color:#96b6ff}
+.C .quota{padding-top:3px;border:0}
+.C .money{min-height:46px}
+.C .money+.money{border-top:1px solid var(--hair)}
+.C .ledger{padding:4px 0}
+.C .tabfoot{display:flex;justify-content:flex-end;padding:6px 0;border-top:1px solid var(--hair)}
+nav{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#fff;box-shadow:0 4px 25px #18284528;border:1px solid #cdd2db;border-radius:24px;padding:4px;gap:4px;font-size:13px;white-space:nowrap}
+nav button{display:grid;place-items:center;width:34px;height:34px;border-radius:50%}
+nav button:hover,.controls button:hover{background:#e1e9fa}
+nav output{min-width:104px;text-align:center;font-weight:600}
+[hidden]{display:none!important}
+@container(max-width:269px){
+ .panel{padding:0 10px;margin:0 5px 5px}.toggle,.openend{padding:9px 10px}.pair{justify-content:space-between;gap:4px}
+ .pair>span+span{padding-left:8px}.columns small{font-size:11px}.columns b{font-size:12px}
+ .money,.B .money{gap:5px}.money strong{font-size:13px}.gauge{gap:8px}.ring{width:58px;height:58px}
+ .ring strong{font-size:18px}.C .tabset button{padding:6px}.C .tabset .line{gap:3px}
+ .intro{min-height:44px}
+}
+@container(max-width:211px){
+ .toggle,.openend{padding:8px}.columns{display:flex;flex-direction:column;gap:2px}
+ .columns>span{display:flex;align-items:center;justify-content:space-between}.columns>span+span{border:0}
+ .pair{flex-wrap:wrap;gap:2px}.pair>span+span{border:0;padding:0}
+ .heading{padding:6px 0}.heading .link{padding:0}.heading .link svg,.B .alert .word{display:none}
+ .gauge{justify-content:center}.gauge>div{text-align:center}.gauge .timing{justify-content:center}
+ .money,.B .money{grid-template-columns:1fr auto 24px;gap:3px;font-size:12px}
+ .money strong{font-size:12px}.B .money{grid-template-columns:1fr auto 30px}
+ .C .tabset .line{display:grid}.timing{font-size:11px}.timing svg{display:none}
+ .quota .hot{font-size:13px}.quota .line{gap:4px}.C .tabs{gap:10px}
+}
+@media(max-width:740px){main{width:100%;padding:20px 10px 96px}header{justify-content:center;text-align:center}.controls{justify-content:center}.layout{flex-direction:column;align-items:center;gap:40px}.intro{min-height:0}.sample:first-of-type{min-height:0;margin:16px 0}}
+body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+main{width:100%;overflow:auto;min-height:0;padding-bottom:24px;margin:0 auto}
+header{width:min(100%,max(660px,calc(3 * var(--width) + 52px)));margin-inline:auto}
+nav{position:static;transform:none;align-self:center;flex:none;margin:8px 0 16px}
+#all:disabled{cursor:default;background:#dce1ea;color:#49566d}
+/* 10 版原型的结构差异 */
+.meter10{display:flex;gap:3px;margin:10px 0}.meter10 i{display:block;flex:1;height:10px;background:#343640;border-radius:2px}.meter10 i.on{background:var(--hot)}
+.dual{display:grid;grid-template-columns:1fr 1fr;gap:12px}.dual>span+span{border-left:1px solid var(--line);padding-left:12px}.dual small{display:block;color:var(--dim);font-size:11px;margin-bottom:3px}.dual b{display:block}
+.big-time{display:block;font-size:17px;margin:7px 0 1px}.railbox{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:35px;margin-right:10px;padding-right:10px;border-right:1px solid var(--line)}.railbox span{font-size:11px;color:var(--dim)}
+.ticket-mini{display:flex;gap:10px;color:var(--dim);font-size:12px;margin-top:8px}.ticket{padding:4px 0}.ticket>div{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px dashed #393b44}.ticket b{font-weight:600}.ticket .total{display:block;padding-top:12px;color:var(--blue)}
+.huge{font-size:29px;line-height:1}.huge small{font-size:12px;margin-left:3px}.minimal{padding-top:13px;padding-bottom:13px}.minimal .line{align-items:center}.timeflow{display:grid;grid-template-columns:10px 1fr;gap:4px 10px;padding:14px 0}.timeflow:before{content:"";grid-row:1/7;width:2px;background:#3d404a;margin:5px 0}.timeflow b,.timeflow span{position:relative}.timeflow b:before{content:"";position:absolute;left:-14px;top:4px;width:8px;height:8px;border-radius:50%;background:var(--hot)}.timeflow span{font-size:12px;color:var(--dim);padding-bottom:8px}
+.drawer{display:grid;grid-template-columns:48px 1fr;min-height:220px}.drawer aside{display:flex;flex-direction:column;align-items:center;gap:17px;padding-top:14px;border-right:1px solid var(--line);color:var(--dim);font-size:12px}.drawer aside b{font-size:12px}.drawer>div{padding-left:12px}.split2{display:grid;grid-template-columns:1fr 1fr;gap:0}.split2>div{padding:0 11px 12px}.split2>div+div{border-left:1px solid var(--line)}.split2 .money{grid-template-columns:1fr auto;gap:3px}.split2 .query{grid-column:1/-1;text-align:left;padding:0 5px}.J .panel{padding-inline:2px}.J .project{padding-inline:13px}
+@container(max-width:211px){.ticket-mini{display:grid;gap:3px}.drawer{grid-template-columns:32px 1fr}.drawer aside{gap:10px}.split2{display:block}.split2>div+div{border-left:0;border-top:1px solid var(--line);padding-top:8px}.timeflow{font-size:12px}}
+@container(max-width:211px){
+ .B .alert{gap:3px}.B .alert .word{display:inline}
+ .gauge{gap:6px;flex-wrap:nowrap}.gauge>div{min-width:0;text-align:left}
+ .gauge .timing{justify-content:start;text-wrap:balance}.ring{width:50px;height:50px;flex:none}
+ .gauge .muted{font-size:11px}
+}
+</style>
+<main>
+<header>
+ <div><h1>侧栏里的额度与余额</h1><p>两张截图分别取值。可点击展开、收起，刷新和查询只演示状态。</p></div>
+ <div class="controls">
+  <label>侧栏宽度 <select id="width"><option value="180">180 px</option><option value="224">224 px</option><option value="320" selected>320 px</option><option value="420">420 px</option></select></label>
+  <button id="all">并排比较</button>
+ </div>
+</header>
+<div id="board" class="layout"></div>
+</main>
+<nav aria-label="切换方案"><button id="prev" aria-label="上一个方案"></button><output id="current"></output><button id="next" aria-label="下一个方案"></button></nav>
+<script>
+const $=s=>document.querySelector(s)
+const paths={folder:'M3 5h7l2 3h9v11H3Z',up:'m5 15 7-7 7 7',down:'m5 9 7 7 7-7',left:'m15 5-7 7 7 7',right:'m9 5 7 7-7 7',clock:'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',refresh:'M20 5v5h-5M4 19v-5h5M4 9a8.4 8.4 0 0 1 16 1M20 15a8.4 8.4 0 0 1-16-1'}
+function icon(i){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[i]}"/></svg>`}
+const variants={
+ A:['状态胶囊','把最危险的 7% 放在第一眼，余额藏在同一颗胶囊里。'],
+ B:['红线预警','用一条红色边线表达“需要处理”，内容顺序不变。'],
+ C:['三格账本','收起就是三个对齐的数字格，展开沿用账本行。'],
+ D:['仪表环','用一个极小环形指标替代长进度条。'],
+ E:['重置时间线','把额度看成时间窗口，先说什么时候恢复。'],
+ F:['侧抽屉','像工具抽屉，竖向标签让额度入口独立存在。'],
+ G:['收据票据','余额是交易记录，查询动作保持在金额右侧。'],
+ H:['分段刻度','用 10 格刻度表示剩余 7%，语义比百分比更快。'],
+ I:['极简数字','收起只留下一个巨大数字，其他信息在展开后出现。'],
+ J:['双层面板','订阅与渠道是两个并行区域，互不抢层级。']
+}
+const host='<span class="host">Host 运行中</span>'
+const refresh=`<button class="link" data-load>${icon('refresh')}刷新额度</button>`
+const timing=`<div class="timing">${icon('clock')}2 天 20 小时 27 分后重置</div>`
+const claude=`<details><summary class="line"><b>Claude</b><span class="right">未登录 ${icon('down')}</span></summary><p>未找到本机的 Claude Code 登录信息。请在终端运行 <code>claude</code> 登录一次。</p></details>`
+const quota=`<div class="quota"><div class="line"><b>GPT</b><span class="muted">每周</span><span class="hot">剩 7%</span></div><span class="bar"></span>${timing}</div>`
+const ring=`<div class="gauge"><span class="ring"><svg viewBox="0 0 80 80" fill="none" stroke-width="6" aria-hidden="true"><circle cx="40" cy="40" r="36" stroke="#31323a"/><circle cx="40" cy="40" r="36" pathLength="100" stroke-dasharray="7 93" stroke-linecap="round" stroke="#ff737b"/></svg><strong class="hot">7%</strong></span><div><h3>GPT</h3><span class="muted">本周剩余额度</span>${timing}</div></div>`
+function balances(shot){
+ const usd=shot===1?'$594.01':'$555.48'
+ return [['DeepSeek','¥47.45'],['DxxGpt',usd],['DxxClaude',usd]]
+}
+function ledger(shot,label='查询'){
+ return '<div class="ledger">'+balances(shot).map(([name,value])=>`<div class="money"><span>${name}</span><strong>${value}</strong><button class="query" data-load title="查询 ${name} 余额">${label}</button></div>`).join('')+'</div>'
+}
+const resetLine='<div class="timing">'+icon('clock')+'2 天 20 小时 27 分后重置</div>'
+const login='<div class="note">未找到本机 Claude Code 的登录信息。请在终端运行 <code>claude</code> 登录一次。</div>'
+function meter(){return '<span class="meter10">'+Array.from({length:10},(_,i)=>'<i class="'+(i===0?'on':'')+'"></i>').join('')+'</span>'}
+function folded(key,shot){
+ const m=balances(shot), cells=m.map(([n,v])=>`<span><small>${n}</small><b>${v}</b></span>`).join('')
+ if(key==='A')return `<button class="toggle" data-show="expand"><span class="line">${host}<span class="right">额度 ${icon('up')}</span></span><span class="pair"><span>GPT <b class="hot">剩 7%</b></span><span>Claude <span class="muted">未登录</span></span></span><span class="columns">${cells}</span></button>`
+ if(key==='B')return `<button class="toggle" data-show="expand"><span class="line">${host}<span class="hot right">需要关注 · GPT 剩 7% ${icon('up')}</span></span></button>`
+ if(key==='C')return `<button class="toggle" data-show="expand"><span class="line">${host}<span class="right">3 个余额 ${icon('up')}</span></span><span class="columns">${cells}</span></button>`
+ if(key==='D')return `<button class="toggle" data-show="expand"><span class="line"><span class="ring"><strong class="hot">7%</strong></span><span><b>GPT</b><br><span class="muted">每周额度</span></span><span class="right">${icon('up')}</span></span></button>`
+ if(key==='E')return `<button class="toggle" data-show="expand"><span class="line">${host}<span class="right muted">下次重置</span></span><span class="big-time">2 天 20 小时 <b class="hot">27 分</b></span><span class="muted">GPT 当前剩余 7%</span></button>`
+ if(key==='F')return `<button class="toggle" data-show="expand"><span class="railbox"><b class="hot">7%</b><span>余额</span></span><span><span class="line">${host}</span><small>DeepSeek ${m[0][1]} · DxxGpt ${m[1][1]}</small></span></button>`
+ if(key==='G')return `<button class="toggle" data-show="expand"><span class="line"><b>本周额度</b><span class="hot right">7% 可用</span></span><span class="ticket-mini"><span>重置 2d 20h 27m</span><span>余额 3 个渠道</span></span></button>`
+ if(key==='H')return `<button class="toggle" data-show="expand"><span class="line"><b>GPT</b><span class="hot right">剩 7%</span></span>${meter()}<span class="line muted"><span>Claude 未登录</span><span class="right">余额 ${m[0][1]} 起</span></span></button>`
+ if(key==='I')return `<button class="toggle minimal" data-show="expand"><span class="line"><strong class="huge hot">7<small>%</small></strong><span><b>GPT</b><br><span class="muted">本周剩余</span></span><span class="right">${icon('up')}</span></span></button>`
+ return `<button class="toggle" data-show="expand"><span class="dual"><span><small>订阅</small><b class="hot">GPT 剩 7%</b></span><span><small>余额</small><b>${m[0][1]}</b></span></span></button>`
+}
+function expanded(key,shot){
+ const m=balances(shot)
+ let content=''
+ if(key==='A')content=quota+claude+'<div class="group">渠道余额</div>'+ledger(shot)
+ if(key==='B')content=quota+login+'<div class="group">渠道余额</div>'+ledger(shot)
+ if(key==='C')content='<div class="group">订阅额度</div>'+quota+claude+'<div class="group">渠道余额</div>'+ledger(shot,'查看')
+ if(key==='D')content=ring+claude+'<div class="group">渠道余额</div>'+ledger(shot)
+ if(key==='E')content='<div class="timeflow"><b>现在 · GPT 剩 7%</b><span>额度窗口正在使用</span><b>2 天 20 小时 27 分后</b><span>每周窗口重置</span><b>同时可查</b><span>DeepSeek '+m[0][1]+' · DxxGpt '+m[1][1]+'</span></div>'+login
+ if(key==='F')content='<div class="drawer"><aside><b class="hot">GPT</b><span>Claude</span><span>余额</span></aside><div>'+quota+login+'<div class="group">渠道余额</div>'+ledger(shot)+'</div></div>'
+ if(key==='G')content='<div class="ticket"><div>GPT 周期额度 <b class="hot">剩 7%</b></div><div>重置时间 <b>2d 20h 27m</b></div><div>Claude <b>未登录</b></div>'+m.map(([n,v])=>'<div>'+n+' <b>'+v+'</b></div>').join('')+'<strong class="total">3 个渠道可查询</strong></div>'
+ if(key==='H')content='<div class="row"><b>GPT 每周</b><b class="hot right">剩 7%</b></div>'+meter()+resetLine+'<div class="hr"></div>'+claude+'<div class="group">渠道余额</div>'+ledger(shot)
+ if(key==='I')content='<div class="minimal"><span class="huge hot">7<small>%</small></span><span class="muted">GPT 本周剩余 · 2 天 20 小时 27 分后重置</span></div>'+claude+'<div class="group">渠道余额</div>'+ledger(shot)
+ if(key==='J')content='<div class="split2"><div><div class="group">订阅额度</div>'+quota+claude+'</div><div><div class="group">渠道余额</div>'+ledger(shot)+'</div></div>'
+ return `<div class="project">${icon('folder')}AmoExample</div><section class="panel" aria-label="额度与余额">${content}</section><button class="openend" data-show="close" aria-expanded="true"><span class="line">${host}<span class="right">收起 ${icon('down')}</span></span></button>`
+}
+function sample(key,shot){return `<div class="sample"><div class="caption">图 ${shot} · ${shot===1?'收起':'展开'}</div><div class="sidebar ${key}" data-shot="${shot}">${shot===1?folded(key,shot):expanded(key,shot)}</div></div>`}
+$('#board').innerHTML=Object.entries(variants).map(([key,[title,desc]])=>`<article class="${key}"><h2><span>${key}</span>${title}</h2><p class="intro">${desc}</p>${sample(key,1)}${sample(key,2)}</article>`).join('')
+$('#board').onclick=e=>{
+ const b=e.target.closest('button')
+ if(!b)return
+ if(b.hasAttribute('data-load')){
+  const old=b.innerHTML
+  b.disabled=true
+  b.dataset.busy=''
+  b.innerHTML=icon('refresh')+(b.matches('.link')?'刷新中…':'')
+  setTimeout(()=>{b.innerHTML=old;b.disabled=false;delete b.dataset.busy},1150)
+  return
+ }
+  const box=b.closest('.sidebar'), key=box.closest('article').className, shot=Number(box.dataset.shot), tab=b.dataset.show
+  const close=tab==='close'
+  box.innerHTML=close?folded(key,shot):expanded(key,shot)
+ box.previousElementSibling.textContent='图 '+shot+' · '+(close?'收起':'展开')
+  box.querySelector(close?'[data-show]':'[data-show="close"]')?.focus({preventScroll:true})
+}
+const params=new URLSearchParams(location.search)
+let mode=''
+function switchTo(k){
+ mode=Object.hasOwn(variants,k)?k:''
+ document.querySelectorAll('article').forEach(el=>el.hidden=!!mode&&!el.classList.contains(mode))
+ $('#current').textContent=mode?mode+' · '+variants[mode][0]:'全部方案'
+ $('#all').disabled=!mode
+ if(mode)params.set('variant',mode)
+ else params.delete('variant')
+ const url=new URL(location.href)
+ url.search=params.toString()
+ if(location.href!==url.href)history.replaceState(null,'',url)
+}
+ function step(n){const keys='ABCDEFGHIJ';switchTo(keys[(mode?keys.indexOf(mode)+10+n:n===1?0:9)%10])}
+$('#prev').innerHTML=icon('left')
+$('#next').innerHTML=icon('right')
+$('#prev').onclick=()=>step(-1)
+$('#next').onclick=()=>step(1)
+$('#all').onclick=()=>switchTo('')
+$('#width').onchange=e=>document.documentElement.style.setProperty('--width',e.target.value+'px')
+document.addEventListener('keydown',e=>{
+ if(e.target.closest('input,textarea,select,[contenteditable]')||e.ctrlKey||e.altKey||e.metaKey)return
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step(e.key==='ArrowLeft'?-1:1)}
+ if(e.key==='Escape')e.target.closest('.sidebar')?.querySelector('.openend')?.click()
+})
+switchTo(params.get('variant'))
+</script>
+</html>
