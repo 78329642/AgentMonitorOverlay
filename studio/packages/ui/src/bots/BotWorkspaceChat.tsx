@@ -223,7 +223,7 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
         }}>
         <div className="chat-input">
           {targets.menu}
-          <AttachmentInput ref={field} attach={attach} aria-label="聊天消息" placeholder={blocked || `给 ${bot.name} 发消息`} rows={2}
+          <AttachmentInput ref={field} attach={attach} aria-label="聊天消息" placeholder={blocked || (assignment.active ? "输入任务要求，发送后创建任务" : `给 ${bot.name} 发消息`)} rows={2}
             disabled={disabled} value={text} onChange={writeDraft} onSelect={(selection) => { mentions.track(selection); slash.track(selection); }}
             mentions={mentions.names} mentionKinds={mentions.kinds} {...targets.input} skills={slash.skills} onOpenSkill={slash.openSkill} onKeyDown={(event) => {
               if (slash.onKeyDown(event) || mentions.onKeyDown(event)) return;

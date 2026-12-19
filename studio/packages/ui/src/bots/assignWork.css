@@ -5,7 +5,7 @@
 }
 .assign-popup header, .assign-popup footer, .assign-options label { display: flex; align-items: center; gap: 8px; }
 .assign-popup header { justify-content: space-between; padding: 0 5px 9px; font-size: 14px; }
-.assign-popup small { color: var(--muted); font-size: 12px; }
+.assign-popup small { color: var(--text-dim); font-size: 12px; }
 .assign-options { overflow-y: auto; overscroll-behavior: contain; }
 .assign-options label { position: relative; padding: 7px 6px; border-radius: 7px; cursor: pointer; }
 .assign-options label:hover { background: var(--chip); }

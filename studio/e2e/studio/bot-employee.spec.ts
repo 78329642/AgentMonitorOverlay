@@ -96,6 +96,35 @@ test("personal work links the original card and creates a topic task only on sen
   } finally { await studio.close(); }
 });
 
+test("a new chat blocks unassigned messages and can create a project task without a topic", async () => {
+  const studio = await launchStudio();
+  const { page } = studio;
+  try {
+    const project = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Solo") });
+    const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "小蓝", purpose: "检查项目", memory: "", profileId: "codex-mock", workspaceId: project.id, enabled: true });
+    await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
+    await page.getByTestId("bot-tab-chats").click();
+    await page.getByRole("button", { name: "新建聊天", exact: true }).click();
+    const chat = page.getByRole("textbox", { name: "聊天消息", exact: true });
+    await chat.fill("/");
+    await page.getByText("/创建任务", { exact: true }).click();
+    await chat.fill("核对文件清单");
+    await chat.press("Enter");
+    await expect(chat).toHaveText("核对文件清单");
+    const chip = page.getByRole("button", { name: "创建任务 · 选择专题或项目" });
+    await chip.click();
+    const picker = page.getByRole("dialog", { name: "创建任务" });
+    await picker.getByRole("radio", { name: /Solo/ }).check();
+    await page.keyboard.press("Escape");
+    await expect(chip).toHaveAttribute("aria-invalid", "true");
+    await chip.click();
+    await picker.getByRole("radio", { name: /Solo/ }).check();
+    await picker.getByRole("button", { name: "确认" }).click();
+    await page.getByRole("button", { name: "发送并创建任务" }).click();
+    await expect.poll(async () => (await studio.api<BotWorkBoard>("GET", `/api/bots/${bot.id}/work`)).cards.map(c => [c.title, c.workspaceId, c.topic ?? null])).toEqual([["核对文件清单", project.id, null]]);
+  } finally { await studio.close(); }
+});
+
 test("a commissioned bot submits one real mock delivery and follows the accepted version", async () => {
   const studio = await launchStudio();
   const { page, app } = studio;

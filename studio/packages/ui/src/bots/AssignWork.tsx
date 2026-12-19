@@ -24,7 +24,7 @@ function destinations(work: Work) {
   ];
 }
 
-function Destination({ work, anchor, initial, close }: { work: Work; anchor: RefObject<HTMLSpanElement | null>; initial?: Target; close(target?: Target): void }) {
+function Destination({ work, anchor, initial, close }: { work: Work; anchor: RefObject<HTMLSpanElement | null>; initial?: Target; close(target?: Target, restoreFocus?: boolean): void }) {
   const panel = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState(initial);
   const choices = destinations(work);
@@ -39,7 +39,7 @@ function Destination({ work, anchor, initial, close }: { work: Work; anchor: Ref
       node.style.maxHeight = Math.max(80, rect.top - 17) + "px";
     }
     function outside(e: PointerEvent) {
-      if (!node.contains(e.target as Node) && !chip.contains(e.target as Node)) close();
+      if (!node.contains(e.target as Node) && !chip.contains(e.target as Node)) close(undefined, false);
     }
     place();
     const observer = new ResizeObserver(place);
@@ -99,10 +99,10 @@ export function useAssignWork(focus: () => void) {
     if (active) setPicker(scope);
     else { setSelection({ scope }); requestAnimationFrame(focus); }
   }
-  function close(next?: Target) {
+  function close(next?: Target, restoreFocus = true) {
     if (next) setSelection({ scope, target: next });
     setPicker(undefined);
-    requestAnimationFrame(focus);
+    if (restoreFocus) requestAnimationFrame(focus);
   }
   async function send(text: string, attachments: string[]) {
     if (pending.current) return false;
