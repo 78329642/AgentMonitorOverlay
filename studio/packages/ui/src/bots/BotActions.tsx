@@ -9,8 +9,6 @@ import type { LeadCanvasOpen } from "./LeadAppointment.js";
 import { useStationMove } from "./useStationMove.js";
 import { BotBrief } from "./BotBrief.js";
 import { LabPanel } from "./LabPanel.js";
-import { Tour } from "./LabGuide.js";
-import type { Stop } from "./guideStops.js";
 import { BotDesktopDrop, openBotDesktop } from "./BotDesktop.js";
 import { showError } from "../lib/toast.js";
 import type { ActiveBotAction, BotAction } from "./botSurface.js";
@@ -38,11 +36,9 @@ function IconResetSize() {
 
 export function BotActions(props: Props) {
   const [action, setAction] = useState<ActiveBotAction>();
-  const [tour, setTour] = useState<{ bot: StudioBot; stops: Stop[] }>();
   useEffect(() => {
     const receive = (event: Event) => {
       const next = (event as CustomEvent<ActiveBotAction>).detail;
-      setTour(undefined);
       if (next.number === "30" && next.ids[0]) {
         void openBotDesktop(next.ids[0]).catch(error => showError(error instanceof Error ? error.message : "桌面助手打开失败"));
       } else setAction(current => current ?? next);
@@ -50,16 +46,16 @@ export function BotActions(props: Props) {
     window.addEventListener("amo:bot-action", receive);
     return () => window.removeEventListener("amo:bot-action", receive);
   }, []);
-  return action ? <ActionDialog key={action.serial} {...props} action={action} start={(bot,stops) => { setAction(undefined); setTour({bot,stops}); }} onClose={() => setAction(undefined)} /> :
-    <><BotDesktopDrop link={props.link} bots={props.bots} live={props.live} />{tour && <Tour {...tour} close={()=>setTour(undefined)}/>}</>;
+  return action ? <ActionDialog key={action.serial} {...props} action={action} onClose={() => setAction(undefined)} /> :
+    <BotDesktopDrop link={props.link} bots={props.bots} live={props.live} />;
 }
-function ActionDialog({ action, onClose, start, ...props }: Props & { action: BotAction; onClose(): void; start(bot:StudioBot, stops:Stop[]):void }) {
+function ActionDialog({ action, onClose, ...props }: Props & { action: BotAction; onClose(): void }) {
   const [seed,setSeed] = useState<string>();
   const { bots, onChat, onGroup, onTask } = props;
   const [busy, setBusy] = useState(false);
   const bot = bots.find(b => b.id === action.ids[0]);
-  const team = action.number === "17" || action.number === "21";
-  const members = team ? [...new Set([...action.ids, ...(action.partnerIds ?? [])])] : undefined;
+  const invite = action.number === "17" || action.number === "21";
+  const members = invite ? [...new Set([...action.ids, ...(action.partnerIds ?? [])])] : undefined;
   const station = !action.items.length || seed !== undefined;
   const mode = station ? "station" : "brief";
   const move = useStationMove();
@@ -79,7 +75,7 @@ function ActionDialog({ action, onClose, start, ...props }: Props & { action: Bo
     <div className="bot-action-body">
       {!station ? <BotBrief {...props} action={action} busy={busy} setBusy={setBusy} onRemember={setSeed} onClose={onClose} onChat={(b, s) => { onClose(); onChat(b, s); }} /> :
         !bot ? <p role="alert" className="form-error">这位机器人已被移除。</p> : <LabPanel {...props} bot={bot} busy={busy} onBusy={setBusy} onClose={onClose}
-        seed={seed} members={members} target={team ? {page:"组队"} : action.station} start={stops=>start(bot,stops)}
+        seed={seed} members={members} target={invite ? {page:"协作交接"} : action.station}
         onCanvas={(...args) => { onClose(); props.onCanvas(...args); }} onTask={(id,sessionId)=>{onClose();onTask(id,sessionId)}}
         onChat={(b,s)=>{onClose();onChat(b,s)}} onGroup={id=>{onClose();onGroup(id)}}/>}
     </div>

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { BotSkillRef, ModelProfile, StudioBot } from "@amo-studio/protocol";
-import { learnedChanges, lineage, newColleague, partnerships } from "./growthModel.js";
+import { learnedChanges, lineage, newColleague } from "./growthModel.js";
 
 const skill: BotSkillRef = { id: "test", name: "测试", label: "本机", source: "global" };
 const bot: StudioBot = { name: "甲", id: "a", purpose: "原职责", memory: "原记忆", workspaceId: "w", taskId: null, homeSessionId: null, enabled: true, profileId: "claude-mock" };
@@ -38,13 +38,6 @@ it("sends the frozen skill scope for removals and leaves memory-only edits indep
   expect(learnedChanges(equipped, "", "记录", [reselected])).toEqual({
     changes: { memory: "原记忆\n\n记录" }, expectedFiles: { memory: bot.memory },
   });
-});
-
-it("only counts recorded participation in the same project and deduplicates within a card", () => {
-  const row = (id: string, workspaceId = "w") => ({ id, workspaceId, name: id, sessionId: "s" });
-  const card = { title: "第一张", workspaceId: "w", botParticipation: [row("a"), row("b"), row("b"), row("c", "other")] };
-  expect(partnerships([card, { ...card, title: "第二张", botParticipation: [row("a"), row("c"), row("b")] }, { ...card, botParticipation: [row("b")] }], "a"))
-    .toEqual([["b", ["第一张", "第二张"]], ["c", ["第二张"]]]);
 });
 
 it("ignores invalid local family records", () => {

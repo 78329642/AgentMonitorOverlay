@@ -1614,10 +1614,12 @@ test("a Bot's 工程笔记 are written in 角色与记忆, read in 文件, and i
   await files.getByRole("button", { name: "projects", exact: true }).click();
   await files.getByRole("button", { name: alpha.name, exact: true }).click();
   await expect(files.getByRole("region", { name: "文件预览" })).toContainText("改界面要截图");
-  await files.getByRole("button", { name: "内容", exact: true }).click();
-  await files.getByRole("searchbox", { name: "搜索文件内容" }).fill("值守目录");
+  const fileSearch = files.getByRole("searchbox", { name: "搜索文件名或内容" });
+  await fileSearch.fill("值守目录");
   await expect(files.getByText("没有匹配的文件。")).toBeVisible();
-  await files.getByRole("searchbox", { name: "搜索文件内容" }).fill("npm run verify");
+  await fileSearch.fill(alpha.name);
+  await expect(files.getByRole("button", { name: alpha.name, exact: true })).toBeVisible();
+  await fileSearch.fill("npm run verify");
   await expect(files.getByRole("button", { name: alpha.name, exact: true })).toBeVisible();
   await screenshot(app, "studio", "bots-files-projects", page);
 });

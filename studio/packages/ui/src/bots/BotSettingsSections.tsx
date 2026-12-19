@@ -6,8 +6,11 @@ import { call, type HostLink } from "../host/client.js";
 import { openGorillaSettings } from "../platforms/gorilla/navigation.js";
 import { onHostEvent } from "../host/events.js";
 import { revealInExplorer } from "../lib/openin.js";
-import { showToast } from "../lib/toast.js";
+import { showError, showToast } from "../lib/toast.js";
 import { scheduleText } from "../settings/DutyPage.js";
+import { materialOptions, setLab, useLab } from "./labFlags.js";
+import { readStored, writeStored } from "../lib/stored.js";
+import { toyKey } from "./botToys.js";
 import { BotAvatar } from "./BotAvatar.js";
 import { botCanSeeProject } from "@amo-studio/protocol";
 import type { ChangeBotDraft } from "./BotProfileFields.js";
@@ -80,7 +83,7 @@ function OverviewRow({ label, value, open }: { label: string; value: ReactNode; 
 
 function workAccess(id: string, draft: BotInput, state: StateSnapshot) {
   const projects = state.workspaces.filter(w => botCanSeeProject({ id, preferences: draft.preferences }, w));
-  const direct = draft.preferences?.directWork && projects.some(w => w.id === draft.workspaceId);
+  const direct = draft.preferences?.directWork && projects.length > 0;
   return [`可见 ${projects.length} 个项目`, draft.preferences?.autonomousWork === false ? "自主工作关闭" : "自主工作开启",
     direct ? "直接开工" : "手动交办"].join(" · ");
 }
@@ -137,6 +140,20 @@ function WorkspaceShareIcon() {
   return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
     <path d="m5.6 7.1 4.7-2.4M5.6 8.9l4.7 2.4" /><circle cx="4" cy="8" r="1.7" /><circle cx="12" cy="4" r="1.7" /><circle cx="12" cy="12" r="1.7" />
   </svg>;
+}
+
+function MaterialOptions() {
+  const enabled = useLab();
+  return <details className="station-options">
+    <summary>拖拽与取材</summary>
+    <p className="settings-hint">本机所有机器人共用。窗外取材会读取落点信息，贴图取景会截取附近画面。两项都开启后可用右键轮盘框选截图。</p>
+    <div className="lab-switches">
+      {materialOptions.map(([id, name]) => <label key={id}>
+        <input type="checkbox" checked={enabled(id)} onChange={e => { if (!setLab(id, e.target.checked)) showError("本机无法保存取材设置。"); }} />{name}
+      </label>)}
+      <label><input type="checkbox" defaultChecked={readStored(toyKey) !== "0"} onChange={e => writeStored(toyKey, e.target.checked ? "1" : "0")} />拖动动画与气泡</label>
+    </div>
+  </details>;
 }
 
 export function BotWorkspaceSettingsOverview({ botId, link, draft, state, shared, disabled, canDelete, memorySupported, open, onConnectors, onShare, onDelete, change }: {
@@ -224,6 +241,7 @@ export function BotWorkspaceSettingsOverview({ botId, link, draft, state, shared
         <WorkspaceSettingsRow label="技能" icon={<IconRead />} value={`${shared?.length ?? 0} 项共有 · ${draft.skills?.length ?? 0} 项专用`} onOpen={access} />
       </div>
     </section>
+    <MaterialOptions />
     {onShare && <div className="bot-workspace-settings-group"><WorkspaceSettingsRow label="分享" icon={<WorkspaceShareIcon />} value="机器人分享包" onOpen={onShare} /></div>}
     <section>
       <h4>通知</h4>

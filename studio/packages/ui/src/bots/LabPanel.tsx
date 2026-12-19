@@ -2,12 +2,11 @@ import { useEffect, useState } from "react";
 import type { StudioBot } from "@amo-studio/protocol";
 import { showError } from "../lib/toast.js";
 import type { BotActionProps } from "./BotActions.js";
-import { useLab, labNames, setLab } from "./labFlags.js";
-import { LabGuide } from "./LabGuide.js";
+import { useLab } from "./labFlags.js";
 import { LabRelay } from "./LabRelay.js";
-import { LabTools } from "./LabTools.js";
+import { MemoryAppend } from "./LabTools.js";
 import { LabStatus } from "./LabStatus.js";
-import type { Stop } from "./guideStops.js";
+import { StationMaterials } from "./StationMaterials.js";
 import { Activity, LayoutGrid, Orbit, Users, Settings2, BookOpen } from "lucide-react";
 import { OPEN_SETTINGS_EVENT } from "../mcp/shared.js";
 import { useDuty } from "../duty/duty.js";
@@ -26,46 +25,31 @@ import { useBotGroups } from "./roster.js";
 import { useStationRequests } from "./stationData.js";
 import { StationOverview, TeamStationHeader } from "./StationOverview.js";
 import { BotWorkList, useBotWork } from "./BotWork.js";
-import { readStored, writeStored } from "../lib/stored.js";
-import { toyKey } from "./botToys.js";
 import "./labPanel.css";
 import "./station.css";
 
-const sections = [
-  ["工作状态", [66,75,77,78,79,80,81,82,83,84,86,89,91,92]],
-  ["协作交接", [67,71,72,73,87]],
-  ["记忆与工具", [68,70,88,90]],
-  ["带我看", [65,93]],
-  ["玩法开关", []],
-] as const;
-function Switches() {
-  const enabled = useLab();
-  const all = labNames.map((_,i)=>62+i);
-  function change(ids:number[], yes:boolean) { if (!setLab(ids,yes)) showError("本机无法保存玩法设置。"); }
-  return <div className="bot-brief">
-    <div className="bot-pocket-footer">
-      <label className="bot-toys"><input type="checkbox" defaultChecked={readStored(toyKey) !== "0"} onChange={event => writeStored(toyKey, event.target.checked ? "1" : "0")} /> 趣味动作 · 牵引线、状态气泡和碰头动画</label>
-      <details className="bot-pocket-tips"><summary>拖动小抄</summary><p>拖到回复上获取第二意见，拖到另一位机器人中间组队。按住 Shift 在不同资料上停留收集。进入画布后按住 Ctrl 圈住卡片中心。拖动头像时按住右键移到「框选截图」，看到紫色遮罩就松开鼠标，再按住左键框选，松手加入草稿。按 Esc 或右键取消。</p></details>
-    </div>
-    <p>开关保存在本机。关闭会隐藏相应入口，不删除已保存的记忆，也不会停止已经发出的请求。原有 01–33 保留。</p>
-    <div className="bot-brief-picks"><button className="btn-ghost small" onClick={()=>change(all,false)}>关闭全部新增玩法</button>
-      <button className="btn-ghost small" onClick={()=>change(all,true)}>全部开启</button></div>
-    <div className="lab-switches">{labNames.map((name,i)=><label key={i}><input type="checkbox" checked={enabled(i+62)} onChange={e=>change([62+i],e.target.checked)}/><b>{62+i}</b>{name}</label>)}</div>
-    <p>94 允许把单个头像拖出窗口，松手后读取落点信息。96 同时截取落点附近的可见画面供本机预览。两项都开启时，拖动头像并按住右键移到「框选截图」，紫色遮罩随即淡入。松开鼠标后，按住左键框选，松手加入草稿。移入「框选截图」时按住 Shift 可隐藏工作台。发送前请检查隐私内容。</p>
-  </div>;
-}
-type Props = BotActionProps & {bot:StudioBot; onClose():void; onBusy(b:boolean):void; busy:boolean; start(stops:Stop[]):void; seed?:string; members?:string[]; target?:StationTarget;
+type Props = BotActionProps & {bot:StudioBot; onClose():void; onBusy(b:boolean):void; busy:boolean; seed?:string; members?:string[]; target?:StationTarget;
   embedded?: { model: string; status: string; page: StationPage; setPage(page: StationPage): void };
 };
 
 const tabs = [
   { name: "概览", icon: LayoutGrid, pages: ["概览"] },
-  { name: "工作", icon: Activity, pages: ["工作状态","待办与任务","团队工单","请求记录","自动化"] },
+  { name: "工作", icon: Activity, pages: ["待办与任务","工作状态","团队工单","请求记录","自动化"] },
   { name: "成长", icon: Orbit, pages: ["成长"] },
-  { name: "资料与记忆", icon: BookOpen, pages: ["资料目录","职责与记忆","记忆与工具"] },
-  { name: "协作", icon: Users, pages: ["协作交接","组队","带我看"] },
-  { name: "设置", icon: Settings2, pages: ["设置","接收与接单","玩法开关"] },
+  { name: "资料与记忆", icon: BookOpen, pages: ["资料目录","职责与记忆","资料收集"] },
+  { name: "协作", icon: Users, pages: ["协作交接","组队"] },
+  { name: "设置", icon: Settings2, pages: ["设置","接收与接单"] },
 ] as const;
+
+// 保留既有路由兼容旧入口，记忆追加和编辑共用一个导航项。
+const pageLabels: Partial<Record<StationPage, string>> = {
+  "工作状态": "执行记录",
+  "待办与任务": "工作清单",
+  "职责与记忆": "记忆管理",
+  "协作交接": "邀请协作",
+  "组队": "群组",
+  "设置": "机器人配置",
+};
 
 function Requests({ link, bot, context, bots, onCanvas, open }: Props & { open(id:string, session?:string):void }) {
   const [rows,,reload] = useStationRequests(link,bot);
@@ -131,17 +115,14 @@ export function LabPanel(props: Props) {
   }, [onClose, embedded]);
   const enabled = useLab();
   const [choice,choose] = useState<StationTarget>(target ?? {page:props.seed ? "记忆与工具" : "概览"});
-  const groups = tabs.map(tab => ({ ...tab, pages: tab.pages.filter((page: StationPage) => {
-    if (page === "团队工单") return context.teamTasksEnabled;
-    const section = sections.find(([title]) => page === title);
-    return !section || !section[1].length || section[1].some(enabled);
-  }) }));
-  const selected = embedded?.page ?? choice.page;
+  const groups = tabs.map(tab => ({ ...tab, pages: tab.pages.filter(page => page !== "团队工单" || context.teamTasksEnabled) }));
+  const route = embedded?.page ?? choice.page;
+  const selected = route === "记忆与工具" ? "职责与记忆" : route;
   const active = groups[tabs.findIndex(group => group.pages.some(p => p === selected))] ?? groups[0]!;
   const page: StationPage = active.pages.some(p=>p===selected) ? selected : active.pages[0]!;
   const [seed, setSeed] = useState(props.seed);
   function go(page: StationPage, jobKey?: string) {
-    if (page !== "记忆与工具") setSeed(undefined);
+    setSeed(undefined);
     embedded?.setPage(page);
     choose({page,jobKey});
   }
@@ -158,12 +139,12 @@ export function LabPanel(props: Props) {
       case "待办与任务": return <Tasks {...props} />;
       case "成长": return <BotGrowth {...props} partner={props.bots.find(b => b.id === props.members?.[1])}/>;
       case "资料目录": return <BotWorkspaceFiles link={props.link} bot={bot} />;
-      case "记忆与工具": return <LabTools {...props} seed={seed}/>;
+      case "资料收集": return <StationMaterials {...props} onRemember={enabled(70) ? text => { go("职责与记忆"); setSeed(text); } : undefined} />;
       case "协作交接": return <LabRelay {...props}/>;
       case "组队": return <StationTeam {...props} />;
-      case "带我看": return <LabGuide {...props}/>;
-      case "玩法开关": return <Switches/>;
-      default: return <StationSettings key={choice.access ? "access" : page} props={props} page={page} go={go} access={choice.access}/>;
+      default:
+        if (page === "职责与记忆" && seed !== undefined) return <MemoryAppend {...props} seed={seed} />;
+        return <StationSettings key={choice.access ? "access" : page} props={props} page={page} go={go} access={choice.access}/>;
     }
   }
   return <div className="lab-panel" data-page={page}>
@@ -172,7 +153,7 @@ export function LabPanel(props: Props) {
       <button type="button" key={name} disabled={busy} aria-current={active.name===name?"page":undefined} onClick={()=>go(pages[0]!)}><Icon/>{name}</button>
     )}</nav>
     {active.pages.length > 1 && <div className="bot-brief-picks lab-tabs">{active.pages.map(name=>
-      <button className="btn-ghost small" type="button" key={name} disabled={busy} aria-pressed={name===page} onClick={()=>go(name)}>{name==="设置"?"机器人配置":name}</button>
+      <button className="btn-ghost small" type="button" key={name} disabled={busy} aria-pressed={name===page} onClick={()=>go(name)}>{pageLabels[name] ?? name}</button>
     )}</div>}
     <div key={page} className="lab-content">{body()}</div>
   </div>;

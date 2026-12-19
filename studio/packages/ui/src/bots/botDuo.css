@@ -1,4 +1,4 @@
-/* BotDuo (组队/辩论/接力/盲选) & LabRelay — Carbon & Indigo resizable layout */
+/* 群组与邀请协作 */
 .bot-duo {
   display: flex;
   flex-direction: column;
@@ -9,43 +9,6 @@
   container-name: bot-duo;
   min-width: 0;
 }
-.bot-duo .duo-modes {
-  display: grid;
-  grid-template-columns: 1.15fr 1.15fr 1fr 1fr;
-  gap: 3px;
-  padding: 3px;
-  border-radius: 9px;
-  border: 1px solid var(--border);
-  background: var(--chip);
-}
-.bot-duo .duo-modes button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 30px;
-  height: 30px;
-  padding: 0 6px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-dim);
-  font-size: var(--fs-cap);
-  font-weight: 500;
-}
-.bot-duo .duo-modes button:hover:not(:disabled) {
-  color: var(--text);
-  background: color-mix(in srgb, var(--panel) 55%, transparent);
-}
-.bot-duo .duo-modes button[aria-pressed=true] {
-  color: var(--primary);
-  background: var(--panel);
-  border-color: var(--border);
-  font-weight: 600;
-  box-shadow: 0 1px 2px var(--shadow-soft);
-}
-.bot-duo i { color: var(--text-dim); font: 600 11px/1 var(--font-code); font-variant-numeric: tabular-nums; margin-right: 4px; }
-.bot-duo .duo-modes i { margin: 0; }
 .bot-duo p { margin: 0; line-height: 1.6; font-size: var(--fs-cap); overflow-wrap: anywhere; }
 .bot-duo p:not(.form-error), .duo-turn small { color: var(--text-dim); }
 .bot-duo label { display: grid; gap: 6px; font-weight: 600; font-size: var(--fs-cap); }
@@ -58,13 +21,12 @@
   border: 1px solid var(--border);
   background: var(--panel-raised);
 }
-.bot-duo details > b { display: block; margin-top: 8px; }
 .duo-row { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
 .duo-row:empty { display: none; }
 .duo-row > button { max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .duo-row b { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .duo-row small { margin-left: auto; font-size: var(--fs-cap); }
-.duo-row strong, .duo-question strong { color: var(--primary); font-size: var(--fs-cap); white-space: nowrap; }
+.duo-row strong { color: var(--primary); font-size: var(--fs-cap); white-space: nowrap; }
 
 .duo-roster {
   border: 1px solid var(--border);
@@ -91,16 +53,6 @@
   border-top: 1px solid var(--border);
 }
 .duo-footer > p { margin-right: auto; }
-.duo-question {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-  padding: 10px 12px;
-  border-radius: var(--r-l);
-  border: 1px solid var(--border);
-  background: var(--panel-raised);
-}
-.duo-question > span { overflow: auto; max-height: 84px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .duo-turn {
   padding: 12px 14px;
   border: 1px solid var(--border);
@@ -110,12 +62,7 @@
   gap: 9px;
   grid-template-columns: minmax(0, 1fr);
 }
-.duo-turn[data-winner] {
-  background: var(--selected);
-  border-color: color-mix(in srgb, var(--primary) 52%, var(--border));
-}
 .duo-turn[data-status=failed] small { color: var(--error-text); }
-.duo-award { display: inline-flex; align-items: center; gap: 3px; color: var(--primary); font-weight: 600; font-size: var(--fs-cap); }
 .duo-result {
   max-height: 36vh;
   overflow: auto;
@@ -126,10 +73,3 @@
 }
 .modal.bot-action.is-resized .duo-result { max-height: 55vh; }
 .bot-duo details .duo-result { margin-top: 6px; color: var(--text-dim); }
-@container bot-duo (max-width: 448px) {
-  .bot-duo .duo-modes { grid-template-columns: 1fr 1fr; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .duo-turn[data-winner] .duo-award { animation: duo-reveal 340ms ease-out; }
-}
-@keyframes duo-reveal { from { opacity: .15; transform: scale(.8); } 70% { transform: scale(1.09); } }

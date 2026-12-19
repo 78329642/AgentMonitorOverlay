@@ -50,7 +50,7 @@ test("team station keeps memory edits with the selected Bot when filtering and s
     const station = page.getByTestId("team-station");
     const roster = page.getByRole("region", { name: "机器人列表" });
     await roster.getByRole("button", { name: a.name, exact: true }).click();
-    await station.getByRole("button", { name: "职责与记忆", exact: true }).click();
+    await station.getByRole("button", { name: "记忆管理", exact: true }).click();
     const memory = station.getByRole("textbox", { name: "记忆", exact: true });
     await expect(memory).toHaveValue(a.memory);
     await memory.fill("青柠负责回归验收");
@@ -132,7 +132,10 @@ test("team overview searches groups and members, edits membership and keeps the 
     await members.getByRole("button", {name:"小紫", exact:true}).hover();
     await page.mouse.up();
     const duo = page.getByTestId("bot-action");
-    await expect(duo.locator(".duo-bio")).toHaveCount(2);
+    await expect(duo.getByTestId("lab-relay")).toBeVisible();
+    await expect(duo.getByLabel("小紫", { exact: true })).toBeChecked();
+    await expect(duo.getByLabel("薄荷", { exact: true })).toHaveCount(0);
+    await expect(duo.getByRole("button", { name: "确认邀请", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(duo).toHaveCount(0);
     await expect(station.getByText("QA-1")).toBeVisible();
@@ -515,8 +518,10 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await expect(files.getByRole("region", { name: "文件预览" })).toContainText(bot.purpose);
     await files.getByRole("button", { name: "关闭预览" }).click();
     await screenshot(app, "studio", "bot-workspace-files-dark", page);
-    await files.getByRole("button", { name: "内容", exact: true }).click();
-    await files.getByRole("searchbox", { name: "搜索文件内容" }).fill("先核对回归结果");
+    const fileSearch = files.getByRole("searchbox", { name: "搜索文件名或内容" });
+    await fileSearch.fill("soul.md");
+    await expect(files.getByRole("button", { name: "MEMORY.md", exact: true })).toHaveCount(0);
+    await fileSearch.fill("先核对回归结果");
     await expect(files.getByRole("button", { name: "MEMORY.md", exact: true })).toBeVisible();
     await expect(files.getByRole("button", { name: "SOUL.md", exact: true })).toHaveCount(0);
 

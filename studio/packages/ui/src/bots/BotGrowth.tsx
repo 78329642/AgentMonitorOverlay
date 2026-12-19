@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BOT_SKILL_LIMIT, supportsReadOnlyBotRuntime, type BotSkillCatalog, type BotSkillRef, type ModelProfile, type StudioBot, type Task } from "@amo-studio/protocol";
+import { BOT_SKILL_LIMIT, supportsReadOnlyBotRuntime, type BotSkillCatalog, type BotSkillRef, type ModelProfile, type StudioBot } from "@amo-studio/protocol";
 import { IconBranch, IconPeople, IconRead, IconSparkle } from "../chat/icons.js";
 import { call, type HostLink } from "../host/client.js";
 import { useActiveSkin } from "../lib/skin.js";
@@ -7,12 +7,12 @@ import { readStoredJson, writeStoredJson } from "../lib/stored.js";
 import { useDeliverySummary } from "./stationData.js";
 import { BotAstrolabe } from "./BotAstrolabe.js";
 import { BotAvatar, randomBotMascot } from "./BotAvatar.js";
-import { learnedChanges, lineage, newColleague, partnerships, type Lineage } from "./growthModel.js";
+import { learnedChanges, lineage, newColleague, type Lineage } from "./growthModel.js";
 import "./botGrowth.css";
 
 type GrowthProps = {
   link: HostLink; bot: StudioBot; bots: readonly StudioBot[]; partner?: StudioBot; profiles: readonly ModelProfile[];
-  tasks: readonly Task[]; onClose(): void; onBusy?(busy: boolean): void;
+  onClose(): void; onBusy?(busy: boolean): void;
 };
 const pages = [
   { id: 23, label: "装备", Icon: IconRead }, { id: 24, label: "孵化", Icon: IconSparkle },
@@ -273,17 +273,12 @@ function GrowthSkills({ link, profileId, workspaceId, name, avatar, inherited, l
   </div>;
 }
 
-function Family({ bots, bot, tasks }: GrowthProps) {
+function Family({ bots, bot }: GrowthProps) {
   const family = lineage(readStoredJson(familyKey)).filter(row => row.to === bot.id || row.from.includes(bot.id));
   const roster = new Map(bots.map(b => [b.id, b]));
-  const partners = partnerships(tasks, bot.id).filter(([id]) => roster.has(id));
   const face = (id: string) => <span key={id} className="growth-face"><BotAvatar name={roster.get(id)?.name ?? "旧成员"} avatar={roster.get(id)?.avatar} size={22} />{roster.get(id)?.name ?? "已移除"}</span>;
   return <>
     <strong>本机家谱</strong>
     {family.length ? <div className="growth-list">{family.map((row, i) => <div className="growth-line" key={i}>{row.from.map(face)}<small>{row.kind === "mentor" ? "传授给" : "孵化出"} →</small>{face(row.to)}</div>)}</div> : <p>孵化或拜师后，这里会记下彼此的关系。</p>}
-    <strong>合作伙伴</strong>
-    <p>按本机任务在当前项目的实际参与记录统计。同一位搭档每张卡只计一次。</p>
-    {partners.length ? <div className="growth-list">{partners.map(([id, rows]) => <details key={id}><summary>{roster.get(id)?.name} · 共同参与 {rows.length} 个任务</summary>
-      {rows.map((title, index) => <p key={index}>{title}</p>)}</details>)}</div> : <p>还没有共同参与的任务。</p>}
   </>;
 }

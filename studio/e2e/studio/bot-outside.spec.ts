@@ -311,7 +311,7 @@ test("94 and 96 are independent switches, no capture when disabled and no draft 
     const toggle=async(name:string)=>{
       await source.click({button:"right"}); await page.getByText("机器人工位…",{exact:true}).click();
       await page.getByTestId("bot-action").getByRole("button",{name:"设置",exact:true}).click();
-      await page.getByRole("button",{name:"玩法开关",exact:true}).click();
+      await page.getByTestId("bot-action").getByText("拖拽与取材",{exact:true}).click();
       await page.locator(".lab-switches label").filter({hasText:name}).click();
       await page.keyboard.press("Escape");
     };

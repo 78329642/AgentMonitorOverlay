@@ -1,4 +1,4 @@
-/* LabStatus (工作状态) — Bento tiles responsive to dialog width */
+/* 机器人执行记录随工位宽度换行 */
 .bot-desk {
   display: flex;
   flex-direction: column;

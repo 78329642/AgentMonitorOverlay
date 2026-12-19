@@ -52,7 +52,8 @@
   scrollbar-color: var(--border-strong) transparent;
 }
 
-/* Feature switches grid */
+.station-options summary { cursor: pointer; font-weight: 500; }
+.station-options p { margin-block: 8px 12px; }
 .lab-switches {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
@@ -84,27 +85,16 @@
   flex-shrink: 0;
 }
 
-/* Guided tour overlay */
-.lab-tour { position: fixed; inset: 0; pointer-events: none; z-index: 2995; overflow: hidden; }
-.lab-spot, .lab-balloon { position: absolute; border: 2px solid var(--primary); border-radius: 12px; }
-.lab-spot { box-shadow: 0 0 0 200vw #080d1e55, 0 0 15px var(--primary); }
-.lab-balloon {
-  padding: 12px 14px;
-  color: var(--text);
-  background: var(--panel);
-  font-size: var(--fs-sm);
-  box-shadow: 0 12px 36px var(--shadow);
-  pointer-events: auto;
-  max-height: min(220px, 96vh);
-  overflow: auto;
-}
-.lab-balloon > div { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.lab-balloon strong { display: block; margin: 8px 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lab-balloon p { color: var(--text-dim); margin: 0 0 10px; overflow-wrap: anywhere; }
 .lab-meal { display: flex; flex-wrap: wrap; gap: 6px; }
 .lab-meal button { max-width: 155px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .lab-spot, .lab-balloon { transition: left .28s, top .28s, width .28s, height .28s; }
   .lab-meal button { animation: bot-lift .2s ease-out; }
 }
+
+.station-materials { display: grid; gap: 12px; }
+.station-materials .field { width: 100%; min-width: 0; }
+.station-material { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding-block: 8px; border-top: 1px solid var(--border); }
+.station-material details { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.station-material summary { cursor: pointer; }
+.station-material p { white-space: pre-wrap; color: var(--text-dim); }

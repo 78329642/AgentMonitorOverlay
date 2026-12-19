@@ -12,8 +12,6 @@ import { botConversationView } from "./BotWorkspace.js";
 import { groupMembers, useBotGroups, useBots } from "./roster.js";
 import { statusLabels, useBotActivity } from "./BotActivity.js";
 import { LabPanel } from "./LabPanel.js";
-import { Tour } from "./LabGuide.js";
-import type { Stop } from "./guideStops.js";
 import { botSource } from "./botDrag.js";
 import { botSurface, type StationPage } from "./botSurface.js";
 import { leadCanvasView } from "./lead-navigation.js";
@@ -108,7 +106,6 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
   const { link, state, online, setView } = context;
   const onGroup = (groupId: string) => setView({ kind: "bots", groupId });
   const [busy, setBusy] = useState(false);
-  const [tour, setTour] = useState<{ bot: StudioBot; stops: Stop[] }>();
   const [page, setPage] = useState<StationPage>("概览");
   const bots = useBots(link);
   const groups = useBotGroups(link);
@@ -210,13 +207,11 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
       <LabPanel key={active.bot.id} bot={active.bot} bots={bots} context={context} link={link} live={online !== false}
         tasks={state.tasks} sessions={state.sessions} workspaces={state.workspaces} profiles={state.profiles}
         embedded={{ model: active.model, status: statusLabels[active.status], page, setPage }} busy={busy} onBusy={setBusy} onClose={() => setPage("概览")}
-        start={stops => setTour({ bot: active.bot, stops })}
         onChat={(bot,session) => setView(botConversationView(bot,session))} onGroup={onGroup}
         onTask={(taskId, sessionId) => setView({ kind: "task", taskId, sessionId, nav: Date.now() })}
         onCanvas={(topicId, taskId, attention) => setView(leadCanvasView(topicId, taskId, attention, { kind:"bots", botId: active.bot.id }))} />
     </section> : <TeamDashboard all={all} shown={shown} context={context}
       onMember={(id, work) => { setPage(work ? "待办与任务" : "概览"); setView({ kind: "bots", botId: id }); }} />}
-    {tour && <Tour {...tour} close={() => setTour(undefined)} />}
     {editing && <BotGroupDialog link={link} bots={bots} group={editing === "new" ? undefined : editing}
       onClose={() => setEditing(undefined)} onSaved={saved => { setEditing(undefined); if (editing === "new") onGroup(saved.id); }} />}
   </section>;

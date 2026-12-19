@@ -28,6 +28,41 @@ async function prepare(studio: Studio) {
   return { page, mint, panel, source, open, close, btn, shot, requests, card, first, second };
 }
 
+test("merged station entries keep work, history, memory and growth features reachable", async () => {
+  const studio = await launchStudio({ taskSidebar: false });
+  try {
+    const { page, open, btn, panel, shot } = await prepare(studio);
+    await open();
+
+    await btn("工作").click();
+    for (const label of ["工作清单", "执行记录", "请求记录", "自动化"]) await expect(btn(label)).toBeVisible();
+    await btn("工作清单").click();
+    await expect(panel.getByRole("region", { name: "机器人工作清单" })).toBeVisible();
+    await shot("merged-work-entries");
+    await btn("执行记录").click();
+    await expect(panel.getByTestId("bot-desk")).toBeVisible();
+    await btn("请求记录").click();
+    await expect(panel.getByText("暂无请求记录")).toBeVisible();
+    await btn("概览").click();
+    await expect(btn("记忆管理")).toBeVisible();
+    await expect(btn("邀请协作")).toBeVisible();
+    await btn("资料与记忆").click();
+    for (const label of ["资料目录", "记忆管理", "资料收集"]) await expect(btn(label)).toBeVisible();
+    await btn("协作").click();
+    for (const label of ["邀请协作", "群组"]) await expect(btn(label)).toBeVisible();
+    await expect(btn("带我看")).toHaveCount(0);
+    await shot("merged-collaboration-entries");
+    await btn("设置").click();
+    for (const label of ["机器人配置", "接收与接单"]) await expect(btn(label)).toBeVisible();
+    await expect(btn("玩法开关")).toHaveCount(0);
+    await btn("成长").click();
+    const growth = panel.getByTestId("bot-growth");
+    for (const label of ["装备", "孵化", "拜师", "家谱"]) await expect(growth.getByRole("button", { name: new RegExp(label) })).toBeVisible();
+    await expect(panel).not.toContainText(/许愿池|体检|探索地图|合作伙伴/);
+    await shot("merged-growth-entries");
+  } finally { await studio.close(); }
+});
+
 test("62–64, 69–70, 74, 76, 85 classify and preview a meal, confirm text memory, switch off and restore", async () => {
   const s = await launchStudio();
   try {
@@ -63,56 +98,56 @@ test("62–64, 69–70, 74, 76, 85 classify and preview a meal, confirm text mem
     await expect(panel.getByLabel("新增记忆")).toHaveValue("界面验收需要检查明暗主题与键盘焦点。");
     await btn("预览记忆").click(); await shot("vault"); await btn("确认追加记忆").click();
     await expect(panel).toContainText("已追加到长期记忆"); await close();
-    await open(); await btn("设置").click(); await btn("玩法开关").click();
+    await open(); await btn("设置").click(); await panel.getByText("拖拽与取材", { exact: true }).click();
     await panel.getByText("拖文字喂给机器人",{exact:false}).click(); await shot("switches"); await close();
     await feed("dragover"); await expect(page.locator(".robot-desktop-hint")).toHaveCount(0);
-    await open(); await btn("设置").click(); await btn("玩法开关").click(); await btn("关闭全部新增玩法").click();
-    await btn("工作").click(); await expect(btn("工作状态")).toHaveCount(0); await close();
-    await open(); await btn("协作").click(); await expect(btn("协作交接")).toHaveCount(0);
-    await btn("设置").click(); await btn("玩法开关").click(); await btn("全部开启").click(); await btn("协作").click();
-    await expect(btn("协作交接")).toBeVisible();
+    await open(); await btn("设置").click(); await panel.getByText("拖拽与取材", { exact: true }).click();
+    await expect(panel.getByRole("checkbox", { name: /拖文字喂给机器人/ })).toBeVisible();
     expect(await requests()).toHaveLength(0);
   } finally { await s.close(); }
 });
 
-test("65/93 bound route and spotlight, work history, wishes, health and map",async()=>{
-  const s = await launchStudio({mockScript:()=>({kind:"text",text:"2 | 核对深色下的文字对比度\n1 | 检查按钮边距\n99 | 忽略这一行"})});
+test("retired wish, health, map and tour tools stay out of the station",async()=>{
+  const s = await launchStudio();
   try {
     const { page, open, btn, panel, source, shot, requests } = await prepare(s);
-    await source.click({button:"right"}); await shot("menu"); await page.keyboard.press("Escape");
-    await open(); await btn("协作").click(); await btn("带我看").click(); await shot("guide");
-    await btn(/定位/).first().click(); const tour = page.getByTestId("lab-tour");
-    await expect(tour).toBeVisible(); await page.keyboard.press("Escape");
+    await open();
+    await expect(panel).not.toContainText(/许愿池|保存愿望|开始体检|探索地图|带我看|记忆保险箱/);
+    await btn("资料与记忆").click(); await btn("资料收集").click();
+    await expect(panel.getByLabel("资料内容")).toBeVisible();
+    await panel.getByLabel("资料名称").fill("本地验收笔记");
+    await panel.getByLabel("资料内容").fill("先核对暗色主题，再检查键盘焦点。");
+    await btn("加入资料收集").click();
+    await expect(panel.getByText("本地验收笔记")).toBeVisible();
+    await shot("materials");
+    await btn("存入记忆").click();
+    await expect(panel.getByLabel("新增记忆")).toHaveValue("先核对暗色主题，再检查键盘焦点。");
+    await btn("预览记忆").click();
+    await expect(panel.getByText(/保存后的全文/)).toBeVisible();
+    await btn("确认追加记忆").click();
+    await expect(panel).toContainText("已追加到长期记忆");
+    await btn("资料与记忆").click(); await btn("资料收集").click();
+    await btn("带入聊天").click();
+    await expect(page.getByRole("textbox", { name: "聊天消息" })).toContainText("先核对暗色主题");
     expect(await requests()).toHaveLength(0);
-    await open(); await btn("协作").click(); await btn("带我看").click(); await btn(/发送标题/).click();
-    await btn("按 AI 路线带看").click({timeout:30000});
-    await expect(tour).toContainText("1 / 2"); await expect(tour).toContainText("核对深色");
-    await shot("spot"); await tour.getByText("下一步").click(); await expect(tour).toContainText("检查按钮");
-    await shot("next"); await tour.getByText("结束").click(); await expect(tour).toHaveCount(0);
-    await open(); await btn("工作").click(); await expect(panel.getByLabel("工位会话")).toBeVisible();
-    await shot("status"); await panel.getByText(/复制变更清单/).scrollIntoViewIfNeeded(); await shot("trace");
-    await btn("资料与记忆").click(); await btn("记忆与工具").click(); await panel.getByLabel("新愿望").fill("希望能自动对比两种主题");
-    await btn("保存愿望").click(); await expect(panel).toContainText("希望能自动对比"); await shot("wish");
-    await btn(/88.*体检/).click(); await btn("开始体检").click(); await expect(panel).toContainText("Host 已响应"); await shot("health");
-    await btn(/90.*探索地图/).click(); await expect(panel.getByLabel("探索会话")).toBeVisible(); await shot("map");
-    expect(await requests()).toHaveLength(1);
   } finally { await s.close(); }
 });
 
-test("67, 71–73, 87 relay sends once per independent chat and only returns an edited reply on confirmation",async()=>{
+test("collaboration invites selected members once and keeps the group view separate",async()=>{
   const s = await launchStudio({mockScript:()=>({kind:"text",text:"建议加测键盘焦点。"})});
   try {
     const { open, btn, panel, shot, requests } = await prepare(s);
-    await open(); await btn("协作").click(); await btn("协作交接").click();
-    await panel.getByLabel("协作内容").fill("请做一次可用性检查，重点核对登录按钮。"); await shot("recommend");
-    await btn(/71.*交接/).click(); await panel.getByLabel("青柠",{exact:true}).check(); await shot("handoff");
-    await btn(/72.*平行/).click(); await panel.getByLabel("青柠",{exact:true}).check(); await panel.getByLabel("小紫",{exact:true}).check();
-    await shot("parallel"); expect(await requests()).toHaveLength(0); await btn("确认发送给 2 位").click();
-    await expect(panel.locator(".duo-result")).toHaveCount(2,{timeout:35000}); await shot("pigeon"); await btn("返回草稿").click();
-    await btn(/73.*对讲/).click(); await panel.getByLabel("小紫",{exact:true}).check(); await btn("确认发送给 1 位").click();
-    await btn("准备回传").click({timeout:30000}); await panel.getByRole("textbox").fill("请补充键盘验收步骤。"); await shot("radio");
-    expect(await requests()).toHaveLength(3); await btn("确认回传给薄荷").click();
-    await expect.poll(async()=>(await requests()).find(r=>r.text==="请补充键盘验收步骤。")?.status,{timeout:30000}).toBe("completed");
-    expect(await requests()).toHaveLength(4);
+    await open(); await btn("协作").click(); await btn("邀请协作").click();
+    await panel.getByLabel("协作内容").fill("请核对登录按钮的键盘焦点。");
+    await panel.getByLabel("青柠", { exact: true }).check();
+    await shot("invite"); expect(await requests()).toHaveLength(0);
+    await btn("确认邀请").click();
+    await expect(panel).toContainText("已邀请 1 位机器人");
+    await expect.poll(async () => (await requests()).length).toBe(1);
+    await shot("invite-sent");
+    await btn("返回草稿").click();
+    await btn("群组").click();
+    await expect(panel.getByLabel("群组名称")).toBeVisible();
+    expect(await requests()).toHaveLength(1);
   } finally { await s.close(); }
 });

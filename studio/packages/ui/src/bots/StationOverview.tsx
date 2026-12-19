@@ -82,7 +82,7 @@ export function StationOverview(props: StationProps & { embedded: boolean; go(pa
       <div>
         {context.teamTasksEnabled && <BotJobSummary source={jobs} workspaces={workspaces} onOpen={key => go("团队工单",key)} onSetup={() => go("接收与接单")} />}
         <section className="station-card">
-          <button className="station-link" type="button" onClick={() => go("待办与任务")}>{embedded && <ListChecks />}待办与任务 <ArrowUpRight /></button>
+          <button className="station-link" type="button" onClick={() => go("待办与任务")}>{embedded && <ListChecks />}工作清单 <ArrowUpRight /></button>
           {pending?.slice(0,3).map(item => <button className="station-row" key={item.id} type="button" onClick={() => go("待办与任务")}><span>{item.title}</span><small>{BOT_ITEM_STATUS_LABEL[item.status]}</small></button>)}
           {workStatus(work.board) && <p className="settings-hint">{workStatus(work.board)}</p>}
           {recent.slice(0,3).map(task => <button className="station-row" key={task.taskId} type="button" onClick={() => onTask(task.taskId)}><span>{task.title}</span><small>{task.status}</small></button>)}
@@ -117,14 +117,14 @@ export function StationOverview(props: StationProps & { embedded: boolean; go(pa
           <span className="station-row"><span>{bot.skills?.[0]?.name ?? "去星库选择技能"}</span><small>{bot.skills?.length ?? 0} 项生效</small></span>
         </button>
         <div className="station-actions">
-          <button type="button" className="btn-ghost small" onClick={() => go("职责与记忆")}><BookOpen />职责与记忆</button>
-          <button type="button" className="btn-ghost small" onClick={() => go("组队")}><Users />找搭档</button>
+          <button type="button" className="btn-ghost small" onClick={() => go("职责与记忆")}><BookOpen />记忆管理</button>
+          <button type="button" className="btn-ghost small" onClick={() => go("协作交接")}><Users />邀请协作</button>
         </div>
         <section className="station-card"><button className="station-link" type="button" onClick={() => go("自动化")}>{embedded && <CalendarClock />}自动化 <ArrowUpRight /></button>
           {duties?.slice(0,3).map(d => <div className="station-row" key={d.id}><span title={d.title}>{d.title}</span><small>{d.enabled ? scheduleText(d.schedule) : "未启用"}</small></div>)}
           {!duties?.length && <p className="settings-hint">暂无自动化计划</p>}
         </section>
-        <BotDesktop link={link} bot={bot} onClose={onClose} />
+        <BotDesktop link={link} bot={bot} onClose={onClose} onCollect={() => go("资料收集")} />
       </div>
     </div>
   </div>;

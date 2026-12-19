@@ -2,15 +2,4 @@
 .lab-relay.bot-duo .duo-roster label.duo-row:hover { background: var(--panel); }
 .lab-relay .duo-row input { accent-color: var(--primary); margin: 0; flex-shrink: 0; }
 .lab-relay .duo-row:has(input:checked) { background: var(--selected); color: var(--text); }
-.lab-relay button[aria-pressed=true] {
-  color: var(--primary);
-  background: var(--selected);
-  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
-  font-weight: 600;
-}
 .lab-relay .duo-bio { overflow-wrap: anywhere; }
-.lab-relay .relay-pigeon::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 999px; background: var(--primary); margin-right: 6px; vertical-align: middle; }
-@media (prefers-reduced-motion: no-preference) {
-  .lab-relay .relay-pigeon[data-flight=true]::before { animation: relay-pulse 1.2s ease-in-out infinite alternate; }
-}
-@keyframes relay-pulse { to { opacity: 0.35; transform: scale(1.3); } }

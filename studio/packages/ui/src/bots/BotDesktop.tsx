@@ -94,10 +94,11 @@ export function BotDesktopDrop({ link, bots, live }: { link: HostLink; bots: rea
 }
 
 // Enter through a robot's pocket, or drop a file straight onto its question area.
-export function BotDesktop({ link, bot, onClose }: { link: HostLink; bot: StudioBot; onClose: () => void }) {
+export function BotDesktop({ link, bot, onClose, onCollect }: { link: HostLink; bot: StudioBot; onClose: () => void; onCollect(): void }) {
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
   return <section className="robot-desktop-entry">
+    <button type="button" className="btn-ghost" onClick={onCollect}>资料收集</button>
     <button type="button" className="btn-ghost" disabled={opening || !bot.enabled} onClick={() => {
       setOpening(true);
       void openBotDesktop(bot.id).then(onClose, reason => { setOpening(false); setError(String(reason)); });
@@ -176,7 +177,7 @@ function DesktopDraft({ bot, link, live, desktop, sessions, files }: { bot: Stud
     const movies = list.filter(videoFile);
     if (movies.length) {
       if (enabled(98)) queueVideos(movies);
-      else setError("视频选帧已关闭，未加入视频。可在机器人工位开启 98。");
+      else setError("视频选帧已关闭，未加入视频。可在机器人配置的「拖拽与取材」中开启。");
     }
     const rest = list.filter(f => !videoFile(f));
     if (rest.length) attach.addDropped(rest);
