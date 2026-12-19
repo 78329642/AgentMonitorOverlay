@@ -1,0 +1,1438 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>机器人工位 · 美化界面</title>
+<!-- ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ -->
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080a10;color:#eef1f9;font:14px/1.55 'Segoe UI','Microsoft YaHei',sans-serif;color-scheme:dark;--line:#282d39;--dim:#969fb3;--blue:#8cadff}button,input,select,textarea{font:inherit;color:inherit;background:none;border:0}button{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;padding:0;color:var(--dim);white-space:nowrap}button:hover{color:white;background:#ffffff09}svg{flex:none}#app{max-width:1480px;margin:2vh auto;background:#101218;min-height:96vh;border:1px solid #303440;border-radius:16px;overflow:hidden}#app.full{max-width:none;margin:0;min-height:100vh;border:0;border-radius:0}header,nav,.flex,.hero,.bar,.row,h3,.actions{display:flex;align-items:center}header{background:#14171f;padding:0 24px;height:65px;gap:clamp(20px,5vw,90px);border-bottom:1px solid var(--line)}strong{font-size:16px;gap:10px;white-space:nowrap}strong svg{background:#587eff;border-radius:9px;width:30px;height:30px;padding:5px}nav{gap:10px;height:100%;overflow:auto;scrollbar-width:none}nav button,.bar>button{height:100%;position:relative;padding:0 14px;font-weight:500}button.active{color:var(--blue)}.active:after{position:absolute;content:'';bottom:0;height:3px;background:#739aff;border-radius:4px;left:9px;right:9px}.actions{gap:10px;margin-left:auto}.icon{width:30px;height:32px;border-radius:7px}main{max-width:1192px;margin:auto;padding:28px 32px 38px}h1{overflow-wrap:anywhere}.hero{position:relative;isolation:isolate;background:linear-gradient(105deg,#1c2437,#1a2236 50%,#202c49);border:1px solid #33405a;border-radius:15px;overflow:hidden;padding:24px 28px;gap:19px}.art{position:absolute;inset:0 0 0 auto;width:65%;height:100%;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 45%)}img{border-radius:50%;width:66px;box-shadow:0 0 0 4px #ffffff13}h1,h3,p{margin:0}h1{font-size:23px;line-height:1.45;gap:13px}small{font-weight:400;font-size:12px;padding:2px 9px;background:#21403f;color:#79e7c2;border-radius:16px;white-space:nowrap}small:before{content:'';display:inline-block;width:6px;height:6px;border-radius:100%;background:currentColor;margin:0 6px 2px 0}small.off{color:#ccc;background:#444}p{color:#aab5cd;margin-top:6px;font-size:13px}.btn,.primary{padding:8px 14px;border:1px solid #414d66;background:#222c41;color:#e4eafe;border-radius:8px;font-size:13px}.primary{background:#547df4;border-color:#7399ff;color:white}.primary:hover{background:#668cff}.bar{height:70px;border-bottom:1px solid var(--line);gap:28px;margin-bottom:22px}.bar>button{padding:0 2px;font-size:15px;font-weight:600}.bar .active:after{left:0;right:0}.search{margin-left:auto;gap:8px;padding:6px 10px;background:#171a22;border:1px solid #303542;border-radius:8px;color:var(--dim)}.search:focus-within{border-color:var(--blue)}.search input{outline:0;width:160px;font-size:13px;color:white}kbd{border:1px solid #393e4d;border-radius:4px;padding:0 5px;font-size:11px}#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}article{background:#181b23;border:1px solid #2b303c;border-radius:13px;padding:0 19px 6px}h3{font-size:16px;gap:11px;height:64px;border-bottom:1px solid var(--line)}h3 svg{width:31px;height:31px;padding:6px;border-radius:9px;background:color-mix(in srgb,currentColor 12%,transparent);color:var(--accent)}.row{gap:12px;min-height:50px}.row+.row{border-top:1px solid #252934}.item{flex:1;min-width:0;justify-content:start;height:49px;gap:11px;color:#d9deea;text-align:left;padding:0 4px;border-radius:6px}.item svg{color:#929db5}.item:hover svg,.item:hover span{color:var(--blue)}.item span{margin-left:auto;color:#aeb8cc;overflow:hidden;text-overflow:ellipsis;font-size:13px}.item svg:last-child{width:15px;color:#757f95}.switch{background:#444c60;border-radius:99px;width:34px;padding:3px;justify-content:start}.switch:before{content:'';width:14px;height:14px;border-radius:50%;background:white}.switch[aria-checked=true]{background:#628cff;justify-content:end}.switch:hover{filter:brightness(1.2)}#toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);padding:10px 18px;border-radius:9px;background:#354668;box-shadow:0 8px 36px #0006}#resume{position:fixed;inset:45% auto auto 50%;transform:translateX(-50%)}[hidden]{display:none!important}
+@media(min-width:1100px){#app:not(.full){width:97%}}@media(max-width:1099px){#app{margin:0;border:none;border-radius:0;min-height:100vh}}@media(max-width:970px){header{gap:14px;padding:0 15px}nav{gap:0}nav button{padding:0 9px}main{padding:20px}.hero{padding:20px}article{padding:0 12px 4px}.item{gap:7px}}
+@media(max-width:800px){header{flex-wrap:wrap;height:auto;padding-top:10px;gap:4px}nav{order:3;width:100%;height:48px;justify-content:space-between}#cards{grid-template-columns:1fr;gap:13px}.hero{flex-wrap:wrap;gap:14px}.hero .actions{margin:0}.bar{gap:16px}.search input{width:100px}kbd{display:none}main{padding:15px}.art{width:100%}img{width:50px}h1{font-size:20px}.item span{max-width:49%}.bar{margin-bottom:14px}}@media(max-width:520px){nav button{flex-direction:column;font-size:11px;gap:2px;padding:0 4px}nav .active:after{left:0;right:0;height:2px}.hero{padding:16px}.hero .actions{width:100%}.hero .actions button{flex:1}.bar>button{font-size:13px}.search{min-width:0}.search input{min-width:0;width:100%}.item{font-size:13px}.item span{font-size:12px}.row{gap:5px}.bar{height:60px}}
+:focus-visible,.search:focus-within{outline:2px solid #a5c5ff;outline-offset:2px}.icon{width:44px;height:44px}button{transition:color .16s,background-color .16s}button:active{filter:brightness(1.24)}button:disabled{opacity:.55;cursor:not-allowed}.switch{position:relative}.switch:after{content:'';position:absolute;inset:-12px -5px}.hero{flex-wrap:wrap;gap:12px 18px;padding:18px 24px}.hero>div:not(.actions){min-width:0}#source{width:100%;font-size:12px;color:#bdcbe7;padding-left:84px;margin-top:-8px}.primary{background:#385ec5}.primary:hover{background:#4266cd}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-bottom:20px}.stats section{background:#192238;padding:16px 20px;border-radius:12px;color:#bac9e4;font-size:13px}.stats b{display:block;font-size:19px;color:white;margin:6px 0;overflow-wrap:anywhere}.search input::placeholder{color:#aab5cd}img{aspect-ratio:1}nav button{padding:0 10px}
+@media(max-width:970px){nav button{padding:0 7px}}@media(max-width:800px){#source{padding:0;margin:0}.hero{padding:16px}.btn,.primary{min-height:44px}nav button{font-size:12px;padding:0 3px}.stats{grid-template-columns:1fr}.item span{white-space:normal;overflow-wrap:anywhere}.item{height:auto;min-height:49px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* 二级设置随内容收缩，长列表只滚动中间区域。 */
+html:has(dialog[open]){overflow:hidden}
+dialog{
+ --panel:#191d27;--edge:#323948;--sub:#abb6cc;--shade:#12161f;--pad:26px;--tint:#91afff;
+ color:inherit;background:var(--panel);width:min(500px,calc(100% - 32px));height:fit-content;
+ max-width:none;max-height:none;inset:0;margin:auto;border:1px solid #40495c;
+ border-radius:18px;padding:0;overflow:hidden;box-shadow:0 28px 88px #0009,0 4px 16px #0003;
+}
+dialog::backdrop{background:rgba(4,7,14,.66);backdrop-filter:blur(3px)}
+dialog[open]{animation:openDialog .17s cubic-bezier(.2,.75,.3,1)}
+@keyframes openDialog{from{transform:translateY(6px) scale(.985);opacity:0}}
+dialog[data-key="skills"]{width:min(712px,calc(100% - 32px))}
+dialog[data-key="name"],dialog[data-key="count"],dialog[data-key="idle"],dialog[data-key="clean"]{width:min(440px,calc(100% - 32px))}
+dialog form{display:flex;flex-direction:column;max-height:calc(100dvh - 42px);min-height:0}
+.dialogTop,.dialogEnd{display:flex;align-items:center;gap:12px;padding:22px var(--pad);flex:none}
+.dialogTop{background:radial-gradient(ellipse 70% 130% at 0 0,color-mix(in srgb,var(--tint) 10%,transparent),transparent)}
+.dialogTop .icon{margin:-6px -10px auto auto;color:#b1bbcf;flex:none}
+#symbol{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:13px;color:var(--tint);background:color-mix(in srgb,var(--tint) 12%,#181c27);border:1px solid color-mix(in srgb,var(--tint) 20%,transparent)}
+#symbol svg{width:23px;height:23px}
+h2{margin:0;font-size:19px;font-weight:600;line-height:1.4}
+#location{color:var(--sub);font-size:12px;margin-top:3px;overflow-wrap:anywhere}
+#location span{margin:0 8px;color:#717f96}
+#bodyArea{padding:3px var(--pad) 26px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#566278 transparent}
+.dialogEnd{background:#161a23;border-top:1px solid #2c3341;gap:10px;padding-block:15px}
+#save,#cancel{min-width:78px;height:38px;padding-inline:16px;font-size:14px;font-weight:500}
+#cancel{background:transparent;color:#d3daea;border-color:#414958}
+#cancel:hover{background:#262c3a}
+#save{background:#4268d7;border-color:#5c82ee}
+#save:hover{background:#4569d4;border-color:#90a9fa}
+#context{display:flex;align-items:center;gap:6px;margin-right:auto;font-size:12px;color:var(--sub)}
+#context svg{width:15px;height:15px}
+#fields{min-width:0}
+#hint{line-height:1.65;font-size:13px;color:var(--sub);margin:0 0 16px}
+#hint:empty{display:none}
+.choice,.check{display:flex;align-items:center;position:relative;gap:14px;padding:14px 16px;min-height:66px;cursor:pointer;transition:background-color .15s,border-color .15s}
+.choice{border:1px solid #373f50;border-radius:11px;background:#1d222d}
+.choice+.choice{margin-top:10px}
+.choice:hover,.check:hover{background:#242b39}
+.choice:has(:checked){border-color:#759aff;background:#222f4e;box-shadow:inset 0 0 0 .5px #759aff}
+.choice>svg,.check>svg{width:20px;height:20px;color:#a1aec6}
+.choice:has(:checked)>svg,.check:has(:checked)>svg,.choice:has(:checked) b{color:#a9c3ff}
+.choice b,.check b,.settingLabel{display:block;font-size:14px;font-weight:600;color:#edf1fa}
+.explain{display:block;color:var(--sub);font-size:13px;line-height:1.5;margin-top:3px}
+.choice input,.check input{appearance:none;flex:none;margin:0 0 0 auto;cursor:pointer;background:#121720}
+.choice input{width:18px;height:18px;border-radius:50%;border:1.5px solid #8290a9}
+.choice input:checked{border:5px solid #78a0ff;background:#fff}
+.choice:has(:focus-visible),.check:has(:focus-visible),.segment label:has(:focus-visible){outline:2px solid #b0caff;outline-offset:2px}
+.choice input:focus-visible,.check input:focus-visible{outline:none}
+.check{padding:14px 8px;border-radius:7px}
+.check+.check{border-top:1px solid var(--edge)}
+.check input{border-radius:30px;width:38px;height:22px;background:#59667c;padding:3px;transition:background-color .15s}
+.check input:before{content:'';display:block;width:16px;height:16px;border-radius:100%;background:white;transition:transform .16s ease-out}
+.check input:checked{background:#517df2}
+.check input:checked:before{transform:translateX(16px)}
+.segment{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px;padding:5px;background:var(--shade);border:1px solid var(--edge);border-radius:12px}
+.segment label{position:relative;display:grid;place-items:center;text-align:center;color:#c0cce1;border-radius:8px;min-height:44px;padding:4px;cursor:pointer;font-size:14px}
+.segment label:hover{background:#242b39}
+.segment label:has(:checked){color:#e4edff;background:#2c4067;box-shadow:inset 0 0 0 1px #5e84d5}
+.segment input{position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.settingLabel{margin:0 0 9px}
+#val,.lookup,.stepper{padding:0 14px;border:1px solid #46516a;border-radius:10px;width:100%;min-height:46px;background:var(--shade);font-size:16px}
+#val[type=time]{font-size:24px;min-height:60px;letter-spacing:1px;font-variant-numeric:tabular-nums}
+.stepper{display:flex;align-items:center;gap:8px;padding:5px}
+.stepper button{height:44px;width:44px;color:#dbe6ff;background:#252d3e;border-radius:7px;font-size:20px}
+.stepper button:hover{background:#334366}
+#val[type=number]{text-align:center;font-size:20px;background:none;border:none;padding:0;min-width:0;flex:1}
+#val::-webkit-inner-spin-button{appearance:none}
+.value{background:var(--shade);border:1px solid var(--edge);border-radius:11px;padding:16px 18px;font-size:19px;overflow-wrap:anywhere;line-height:1.4;font-weight:600}
+.value .explain{font-weight:400;margin-top:7px}
+.facts{margin:16px 0 0}
+.facts div{display:flex;align-items:baseline;gap:16px;padding:9px 2px}
+.facts div+div{border-top:1px solid #303747}
+.facts dt{color:var(--sub);flex:none}
+.facts dd{margin:0 0 0 auto;text-align:right;overflow-wrap:anywhere}
+.lookup{display:flex;align-items:center;gap:10px;color:#adb9d2;margin-bottom:16px}
+.lookup input{flex:1;min-width:0;outline:0;font-size:14px;color:white}
+.lookup input::placeholder{color:#a3b0cb}
+.lookup:focus-within{border-color:#94afff;box-shadow:0 0 0 2px #729aff28}
+#matchCount{font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#skills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px;margin:0;padding:0;list-style:none;align-content:start;min-height:min(417px,45dvh)}
+#skills li{display:flex;gap:12px;align-items:center;border:1px solid var(--edge);border-radius:10px;padding:10px 13px;background:#1e232f;overflow-wrap:anywhere}
+#skills svg{width:33px;height:33px;padding:7px;color:var(--tone);background:color-mix(in srgb,var(--tone) 11%,transparent);border-radius:9px}
+#skills b{font-size:14px;font-weight:500}
+#skills .explain{font-size:12px;margin-top:1px}
+#noMatch{color:var(--sub);text-align:center;padding:22px 0;margin:0}
+#noMatch button{padding:9px 12px;color:var(--blue)}
+@media(max-width:560px){
+ dialog{--pad:17px}
+ .dialogTop{padding-block:17px}
+ .dialogEnd{padding-block:12px;gap:8px}
+ #save,#cancel{min-width:62px;min-height:44px;padding-inline:12px}
+ #bodyArea{padding-bottom:19px}
+ #skills{grid-template-columns:1fr;min-height:0}
+ .choice,.check{gap:10px;padding:13px 11px}
+ #context svg{display:none}
+ .segment[style="--n:4"]{grid-template-columns:1fr 1fr}
+ .lookup input{font-size:16px}
+}
+@media(max-height:500px){
+ dialog form{max-height:calc(100dvh - 20px)}
+ .dialogTop,.dialogEnd{padding-block:10px}
+ #symbol{width:36px;height:36px}
+ #location{display:none}
+ .dialogTop .icon{margin-block:-4px}
+}
+@media(prefers-reduced-motion:reduce){dialog[open]{animation:none}}
+/* 成长工坊 */
+main.growing{max-width:1390px;padding:18px 26px 24px}
+.growing .hero,.growing #cards{display:none}
+.growing .bar{border:0;height:auto;gap:16px;margin:0 0 16px;flex-wrap:wrap}
+.growTitle{display:flex;align-items:center;gap:13px;min-width:0}
+.growTitle img{width:40px;box-shadow:0 0 0 2px #7688a744}
+.growTitle b{font-size:18px}
+.growTitle p{margin:1px 0 0;font-size:12px;color:#aab6ce;overflow-wrap:anywhere}
+.growTitle i{font-style:normal;font-weight:400;color:#8290ab;margin:0 9px}
+#epoch{display:flex;align-items:center;color:#abbad4;gap:10px;margin-left:auto;font-size:13px}
+#epoch select{padding:8px 12px;border:1px solid #343d50;border-radius:8px;background:#1a1f2a;color:#dae3f6;cursor:pointer}
+#observatory{display:grid;grid-template-columns:minmax(0,1fr) 316px;min-height:580px;height:clamp(590px,calc(100dvh - 240px),904px);gap:16px;--aqua:#78e5da;--skyline:#30394e}
+#map,#rack{min-width:0;min-height:0;border:1px solid var(--skyline);border-radius:16px;overflow:hidden}
+#map{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;position:relative;isolation:isolate;background:radial-gradient(ellipse 48% 56% at 50% 46%,#263a71a8,#1a274861 61%,transparent),radial-gradient(ellipse 55% 54% at 9% 17%,#52408635,transparent),radial-gradient(ellipse 60% 50% at 95% 80%,#1164733d,transparent),#090f20}
+#map[data-skin=prism]{background:radial-gradient(ellipse at center,#302958,#171a34 44%,#0b1021 82%)}
+#map[data-skin=constellation]{background:radial-gradient(ellipse 42% 51% at 21% 32%,#73512456,transparent),radial-gradient(ellipse 40% 48% at 81% 26%,#663ab655,transparent),radial-gradient(ellipse 65% 50% at 52% 77%,#1569776b,transparent),#0b1022}
+#observatory .drop{outline:2px dashed #8cdeed;outline-offset:-6px}
+.mapTop,.skyTools,.legend,.skyTabs,.rackTools,.inspect,.skyActions,.entry,.findStar,.skillIntro,.rackHead,.tray{display:flex;align-items:center}
+.mapTop{justify-content:space-between;padding:15px 18px 0;gap:8px;flex-wrap:wrap}
+.skyTools,.skyActions,.legend,.tray{gap:8px}
+.skyTabs{gap:3px;padding:3px;background:#090f20a8;border:1px solid #354365;border-radius:10px}
+.skyTabs button,.atlasBtn{padding:0 13px;min-height:33px;font-size:13px;border-radius:7px;color:#acbddb}
+.skyTabs button[aria-pressed=true]{color:#e0ecff;background:#263d69;box-shadow:inset 0 0 0 1px #4767a2}
+.atlasBtn{border:1px solid #364562;background:#18243a;color:#d4e2fc;gap:6px}
+.atlasBtn:hover{background:#293954}
+.legend{font-size:12px;gap:15px;color:#b7c5de}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.legend span:before{content:'';width:7px;height:7px;border-radius:100%;background:var(--aqua);box-shadow:0 0 9px #7ef8e9}
+.legend span:last-child:before{background:transparent;box-shadow:inset 3px -1px 0 1px #94a4c3;width:10px;height:10px}
+#firmament{position:relative;isolation:isolate;min-height:0;user-select:none;overflow:clip}
+#dust,#orbitCanvas,#dotsLayer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#dust{z-index:-1}
+#nucleus{position:absolute;left:50%;top:50%;display:grid;justify-items:center;align-content:center;width:103px;height:103px;transform:translate(-50%,-50%);border-radius:50%;border:1px solid #95b5fb;background:radial-gradient(circle at 44% 12%,#43599b,#172752 54%,#0d1832 82%);box-shadow:0 0 20px #698af355,inset 0 0 15px #97b1ff33,0 0 0 6px #5c87ff24,0 0 0 7px #769fff55,0 0 65px #6d9ffd55;pointer-events:none}
+#nucleus img{width:39px;margin-bottom:3px;box-shadow:0 0 0 2px #86c4ff55}
+#nucleus b{font-size:14px;color:#f5fbff}
+#nucleus span{font-size:11px;color:#bccffb}
+#dotsLayer{z-index:2}
+.planet{position:absolute;width:44px;height:44px;top:-22px;left:-22px;border-radius:50%;pointer-events:auto;--gem:var(--aqua);color:#d0fff9;touch-action:manipulation}
+.planet:before,.planet:after{content:'';position:absolute;inset:4px;border-radius:50%}
+.planet:before{border:1px solid var(--gem);background:radial-gradient(ellipse at 40% 0%,#acfff685,transparent 55%),linear-gradient(#206176,#143049 80%);box-shadow:0 0 18px #60fff642,0 0 36px #4cf7ff20,inset 0 -3px 7px #48ecd533}
+.planet:after{inset:0;border:1px solid color-mix(in srgb,var(--gem) 34%,transparent)}
+.planet>svg{width:18px;height:18px;position:relative;filter:drop-shadow(0 1px 1px #0b1637)}
+.planet.asleep{--gem:#8497b9;color:#becbe3}
+.planet.asleep:before{inset:7px;background:#1b2642;box-shadow:inset 5px -2px 0 #6b7ca4}
+.planet.asleep:after{inset:3px;border-style:dashed}
+.planet[aria-current=true]:after,.planet:hover:after,.planet:focus-visible:after{inset:-3px;border-color:#e1f5fe;box-shadow:0 0 0 4px #91e7ff29}
+.planet:hover,.planet:focus-visible{z-index:3;color:white;background:none}
+.starLabel{display:none;position:absolute;top:calc(100% + 6px);background:#101c33ee;color:#e0f9ff;border-radius:12px;padding:2px 9px;border:1px solid #596f93;font-size:12px;pointer-events:none;box-shadow:0 2px 10px #050d22}
+.planet[aria-current=true] .starLabel,.planet:hover .starLabel,.planet:focus-visible .starLabel{display:block}
+.planet.above .starLabel{top:auto;bottom:calc(100% + 6px)}
+#map[data-skin=prism] .planet:not(.asleep):before{background:linear-gradient(145deg,#a9c7fb8f,#32326b 40%,#535992 41%,#262456 68%,#6b8fce);border-color:#b1cfff;box-shadow:0 0 20px #b6a4ff5c}
+.inspect{gap:14px;margin:0 16px 16px;background:#121c31e0;border:1px solid #32425e;border-radius:12px;padding:13px 16px;flex-wrap:wrap}
+.skillIntro{gap:12px}
+.skillIntro>svg{color:var(--aqua);background:#1c3949;border:1px solid #295263;width:40px;height:40px;border-radius:10px;padding:9px}
+.skillIntro b{font-weight:600;display:block;overflow-wrap:anywhere}
+.skillIntro p{margin:2px 0 0;font-size:12px}
+.skyActions{margin-left:auto}
+.skyActions button{min-height:35px}
+.skyActions .soft{background:none;border-color:#44516c}
+#rack{display:flex;flex-direction:column;background:#181c26}
+.rackHead{gap:17px;border-bottom:1px solid var(--line);padding:0 16px;flex:none}
+.rackHead button{height:53px;position:relative;color:#aab5cb;font-size:14px;font-weight:500}
+.rackHead button.active{color:var(--blue)}
+.rackHead button.active:after{left:0;right:0;height:2px}
+.rackHead span{padding:0 6px;font-size:12px;border-radius:6px;background:#ffffff0e;font-variant-numeric:tabular-nums}
+.findStar{margin:14px;gap:8px;padding:8px 10px;border-radius:8px;border:1px solid #353d51;background:#10141e;color:#99a8c5}
+.findStar:focus-within{outline:2px solid #91b6ff}
+.findStar input{min-width:0;flex:1;outline:none;font-size:13px}
+.findStar input::placeholder{color:#98a5be}
+#stock{padding:0 10px 8px;flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:#41506c transparent;overscroll-behavior:contain}
+.entry{gap:5px;padding:0 5px 0 11px;border-radius:9px;border:1px solid transparent;min-height:44px}
+.entry:has([aria-pressed=true]){background:#21304a;border-color:#395381}
+.entry:hover{background:#253046}
+.entry.selected{background:#21304a}
+.entry>button:first-child{flex:1;justify-content:flex-start;gap:10px;min-width:0;font-size:13px;color:#e1e8f9;min-height:42px;white-space:normal;text-align:left;overflow-wrap:anywhere}
+.entry svg{color:#adc2e6}
+.entry>button:first-child:hover{background:transparent}
+.entry>button:last-child{height:32px;padding:0 9px;font-size:12px;border-radius:7px;color:var(--aqua)}
+.entry>button[data-state=sleep]{color:#bec7dc}
+.entry>button[data-state=off]{color:#a8c2fe}
+.rackTools{padding:12px 16px;border-top:1px solid var(--line);justify-content:space-between;gap:8px;flex-wrap:wrap}
+.rackTools button{font-size:13px;padding:5px;color:#c3d2f2}
+.rackTools button:hover{color:white}
+#stock p{margin:12px;line-height:1.8}
+#skyNote{font-size:12px;line-height:1.75;margin:12px 2px 0;color:#a2afc9}
+@media(max-width:1080px){
+ #observatory{grid-template-columns:minmax(0,1fr) 276px;gap:12px}
+ main.growing{padding:15px}
+ .legend{display:none}
+ .inspect{gap:8px;padding:12px}
+ .skyActions .atlasBtn{padding:0 9px}
+}
+@media(max-width:900px){
+ #observatory{display:flex;flex-direction:column;height:auto;min-height:0}
+ #map{display:grid;grid-template-rows:auto clamp(350px,77vw,520px) auto}
+ #rack{height:420px}
+ #epoch{margin:0 0 0 auto}
+ .legend{display:flex}
+ .skyActions button,.atlasBtn,.rackTools button,.entry>button:last-child{min-height:44px}
+}
+@media(max-width:630px){
+ .growing .bar{gap:12px}
+ #epoch{margin:0;width:100%;justify-content:space-between}
+ #epoch select{padding:8px}
+ .mapTop{padding:12px 10px 0;flex-wrap:nowrap}
+ .skyTools{gap:3px}.skyTools button{padding:0 7px}
+ .skyTabs{flex:1;gap:0;padding:2px}
+ .skyTabs button{font-size:12px;flex:1;padding:0 5px;min-height:39px}
+ .legend,.skyTools span{display:none}
+ .atlasBtn{min-width:42px}
+ #nucleus{width:74px;height:74px}
+ #nucleus img{width:28px}#nucleus b{font-size:12px}#nucleus span{display:none}
+ .planet:before{inset:7px}.planet:after{inset:4px}.planet>svg{width:16px;height:16px}
+ .planet[aria-current=true]:after,.planet:hover:after,.planet:focus-visible:after{inset:3px}
+ .planet .starLabel{display:none!important}
+ .inspect{margin:0 10px 10px}
+ .skyActions{margin-left:0;width:100%}
+ .skyActions button{flex:1}
+ .growTitle b{font-size:16px}
+ .entry>button:first-child,.findStar input{font-size:14px}
+}
+
+/* 工位各分区沿用设置页的排版与交互 */
+#summary{--edge:#2c3342;--ink:#e8eefb;--muted:#a2aec5;--surface:#181c26;--fill:#111621;--accent:#90acff}
+#summary:empty{display:none}
+#cards:empty{display:none}
+#summary .duo{display:grid;grid-template-columns:minmax(0,1.16fr) minmax(0,1fr);gap:18px;align-items:start}
+#summary .duo.even{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+#summary .duo.aside{grid-template-columns:minmax(238px, .76fr) minmax(0,1.65fr)}
+.stack{display:grid;gap:16px;min-width:0;align-content:start}
+.pane{min-width:0;overflow-wrap:anywhere;background:var(--surface);border:1px solid var(--edge);border-radius:14px;overflow:hidden}
+.pane h2,.lineup,.unit,.hintrow,.meters,.cap,.tag,.floating,.miniTabs,.person,.branch,.callout{display:flex;align-items:center}
+.pane h2{gap:10px;font-size:16px;min-height:58px;padding:12px 18px;border-bottom:1px solid var(--edge)}
+.pane h2>svg{width:30px;height:30px;padding:6px;background:color-mix(in srgb,var(--tone) 13%,transparent);color:var(--tone);border-radius:9px}
+.pane h2>.go{margin-left:auto}
+.go{font-size:13px;padding:6px 4px;border-radius:7px;color:#abc1ff;gap:4px;font-weight:400}
+.go svg{height:15px;width:15px}
+.padded{padding:18px}
+.padded>:first-child,.unit p:first-child{margin-top:0}
+.padded>:last-child{margin-bottom:0}
+.lines{padding:2px 17px 6px}
+.unit{min-height:54px;gap:11px;padding:10px 1px;width:100%;white-space:normal;text-align:left;justify-content:flex-start;color:var(--ink)}
+.unit+.unit{border-top:1px solid var(--edge)}
+.unit>svg{color:#9cb5e8}
+.unit>div:first-of-type{min-width:0;flex:1}
+.unit b{display:block;font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.unit p,.hintrow,.pane p,.quiet,.miniText{font-size:13px;line-height:1.65;color:var(--muted)}
+.unit p{margin:2px 0 0}
+.unit>i{font-size:12px;font-style:normal;color:var(--muted);margin-left:auto;text-align:right}
+.lineup{justify-content:space-between;gap:12px;flex-wrap:wrap}
+.lineup+.lines{margin-top:3px}
+.cap,.hintrow{gap:8px;flex-wrap:wrap}
+.hintrow{margin:14px 0 0}
+.tag{display:inline-flex;gap:5px;color:#aec4ff;border-radius:7px;background:#293551;padding:3px 8px;line-height:1.55;font-size:12px;font-weight:400}
+.tag.mint{color:#8fe8ce;background:#1e3b39}
+.tag.warm{color:#eac292;background:#3c3027}
+.tag.dim{color:#b5bfd4;background:#293041}
+.meters{display:grid;grid-template-columns:repeat(3,1fr);padding:18px 0;gap:6px;align-items:stretch}
+.meters button,.meters>div{display:grid;gap:5px;text-align:center;font-size:13px;border-right:1px solid var(--edge);color:var(--muted);white-space:normal}
+.meters>:last-child{border:0}
+.meters b{font-size:24px;color:#f2f6ff;font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums}
+.meters b span{font-size:14px;color:#91a2c0}
+.miniTabs{gap:5px;border:1px solid #30394d;background:var(--fill);padding:3px;border-radius:10px;flex-wrap:wrap;max-width:100%;width:fit-content}
+.miniTabs button{border-radius:7px;min-height:32px;padding:0 13px;font-size:13px;color:#b3bed5}
+.miniTabs button[aria-pressed=true],.filePick[aria-pressed=true]{background:#263855;color:#bed4ff;box-shadow:inset 0 0 0 1px #3a547d}
+#summary .btn,#summary .primary{min-height:38px}
+#summary .btn:hover{background:#2e3c57}
+#summary .primary:disabled{cursor:not-allowed}
+.overbar{display:flex;align-items:center;gap:12px;margin:0 0 16px;flex-wrap:wrap}
+.overbar h2{font-size:18px;margin-right:auto}
+.overbar .quiet{margin-right:auto}
+.growing .bar .miniTabs{margin:0 auto}
+.growing .bar #epoch{margin:0}
+.growing .bar .miniTabs button{font-size:14px;gap:7px;padding:2px 15px;height:36px}
+.bar.rich{min-height:62px;height:auto;gap:23px;flex-wrap:wrap;align-items:stretch;margin-bottom:18px}
+.bar.rich>button{min-height:54px;height:auto}
+.bar.rich .go{margin-left:auto;font-size:13px;font-weight:400}
+.bar.rich .quiet{font-size:13px;color:#9eacc7;align-self:center}
+.bar.rich b{align-self:center;font-size:16px}
+#summary .orbitMini{width:100%;position:relative;display:flex;justify-content:space-around;align-items:center;gap:8px;padding:10px 20px;white-space:normal;text-align:left;background:radial-gradient(ellipse 52% 90% at 26% 50%,#273d7259,transparent),linear-gradient(120deg,#121b31,#171e33);border:1px solid #33405d;border-radius:14px;color:#e6edff}
+#summary .orbitMini:hover{border-color:#6785b9}
+.orbitMini>svg{width:48%;max-width:222px;height:auto}
+.orbitMini b{font-size:18px;font-weight:600}
+.orbitMini p{color:#b4c4e7;margin:6px 0 16px;line-height:1.7}
+.orbitMini .go{font-size:14px;padding-left:0}
+.blank{padding:26px 18px;display:grid;justify-items:center;text-align:center;color:var(--muted);gap:7px}
+.blank>svg{color:#92ace0;width:30px;height:30px;margin-bottom:6px}
+.blank>b{color:#d7e2fb;font-weight:500;font-size:15px}
+.blank p{max-width:400px;margin:0 0 5px}
+.blank .cap{justify-content:center}
+.control{display:block;color:#dce4f6;font-size:13px;font-weight:500;margin:0 0 15px;min-width:0}
+.control>span{display:block;margin-bottom:7px}
+.control :is(input:not([type=checkbox]),select,textarea),.findBox{display:block;min-width:0;width:100%;padding:10px 12px;border:1px solid #394256;border-radius:9px;background:#11151e;color:#ecf1fb;font-size:14px;line-height:1.55;font-weight:400}
+.control input::placeholder,.control textarea::placeholder,.findBox::placeholder{color:#939fb8}
+.control textarea{resize:vertical;min-height:96px}
+.control select{cursor:pointer}
+.control textarea.tall{min-height:213px}
+#fields .control{margin-bottom:4px}
+.findBox{margin-bottom:14px}
+.filePick{padding:10px;width:100%;justify-content:flex-start;min-height:46px;text-align:left;white-space:normal;border-radius:8px;color:#c3cfe5;margin-top:4px}
+.filePick svg{color:#9fb5e0}
+.filePick[aria-pressed=true] svg{color:#c4d8ff}
+.filePick span{min-width:0;overflow-wrap:anywhere}
+.previewText{white-space:pre-wrap;word-wrap:break-word;line-height:1.85;color:#cfdbf2;margin:0;padding:16px;border:1px solid var(--edge);border-radius:10px;background:var(--fill);max-height:330px;overflow:auto}
+.callout{gap:9px;font-size:13px;color:#c5d2ec;padding:12px 14px;background:#1b263b;border:1px solid #303f5b;line-height:1.65;border-radius:10px}
+.callout svg{color:#98b3f1}
+.choices{display:flex;gap:9px;flex-wrap:wrap}
+.pick{display:inline-flex;align-items:center;gap:8px;padding:8px 11px;min-height:39px;border-radius:9px;background:#171e2a;border:1px solid #364159;color:#c8d4eb;cursor:pointer;font-size:13px;overflow-wrap:anywhere}
+.pick:has(:checked){border-color:#567ebf;background:#243557;color:#e2ecff}
+.pick input,.tick input{accent-color:#6089ff;width:16px;height:16px;margin:0;flex:none}
+.tick{display:flex;gap:9px;align-items:center;padding:6px 0;color:#dce6fe;cursor:pointer}
+.person{gap:12px;padding:14px 0}
+.person>div{flex:1;min-width:0}
+.person>svg,.branch>svg{height:40px;width:40px;padding:9px;background:#2e3c66;color:#adcbff;border-radius:13px}
+.person b{font-size:15px;font-weight:500}
+.person p{margin:0}
+.branch{justify-content:center;gap:16px;padding:28px 18px;background:radial-gradient(ellipse 70% 150% at 50% 0%,#333e636b,transparent),#151c2b;border:1px solid #343f59;border-radius:13px;margin-bottom:18px;flex-wrap:wrap}
+.branch .person{padding:0}
+.branch i{display:inline-flex;align-items:center;font-size:13px;color:#b7c9ed;gap:7px;font-style:normal}
+.branch .person>svg{border-radius:50%;background:#344772}
+.branch .person:last-child>svg{background:#3b3157;color:#cebbff}
+#summary .person img{width:40px;flex:none;box-shadow:0 0 0 2px #546d9f7a}
+.subhead{font-weight:600;color:#e1e8fb;font-size:14px;margin:16px 0 10px}
+#summary .danger{color:#f4adbc}
+#summary .compact{min-height:32px;padding:5px 11px}
+.noteList details{background:#121923;padding:13px 15px;border-radius:9px;margin:10px 0}
+.noteList summary{cursor:pointer}
+.noteList details p{white-space:pre-wrap;color:#bfcee5}
+.lineup .miniText{flex:1;min-width:130px}
+#summary button:disabled{opacity:.52;cursor:default}
+#summary .iconButton{padding:6px;min-width:34px;min-height:34px}
+#summary .leadLine{margin-top:14px;padding:0 4px 12px}
+#summary .countBubble{font-size:12px;border-radius:6px;background:#ffffff0d;padding:1px 6px}
+#summary .contextHint{margin-top:15px;font-size:12px}
+#summary .plainText{line-height:1.8;margin:0 0 14px;color:#c8d4ec}
+@media(max-width:1050px){
+ .growing .bar .miniTabs button{padding:0 10px}
+ .growing .bar #epoch{font-size:0;gap:0}
+}
+@media(max-width:930px){
+ .growing .bar .miniTabs{order:3;margin:0;width:100%}
+ .growing .bar .miniTabs button{flex:1;min-height:40px}
+ .growing .bar #epoch{margin-left:auto}
+ #summary .duo,#summary .duo.even{grid-template-columns:1fr}
+ #summary .duo.aside{grid-template-columns:minmax(208px,.72fr) minmax(0,1.25fr)}
+ #summary .orbitMini{padding:6px 16px}
+ #summary .orbitMini>svg{max-width:172px}
+ #summary .overviewGrid>.stack{display:contents}
+ #summary .overviewGrid>.stack:first-child>.pane:first-child{order:-2}
+ #summary .overviewGrid .orbitMini{order:-1}
+}
+@media(max-width:630px){
+ #summary .duo.aside{grid-template-columns:1fr}
+ .bar.rich{gap:8px 16px;padding:8px 0;min-height:54px}
+ .bar.rich>button{min-height:40px;font-size:13px}
+ .bar.rich .quiet{display:none}
+ .bar.rich .go{margin-left:0}
+ .growing .bar #epoch{font-size:13px;order:4}
+ .growing .bar .miniTabs button{font-size:14px;gap:4px;padding:0 7px}
+ .growing .bar .miniTabs svg{display:none}
+ .branch{gap:8px;justify-content:flex-start;padding:18px 14px}
+ .branch .person{width:100%}
+ .branch i{padding:3px 0 3px 50px}
+ #summary .btn,#summary .primary,.go,.miniTabs button,.pick{min-height:42px}
+ .control :is(input,select,textarea),.findBox{font-size:16px}
+ .padded{padding:15px}
+ .lines{padding-inline:13px}
+ .unit{gap:8px;flex-wrap:wrap}
+ .unit>div:first-of-type{min-width:105px}
+ .unit>i{max-width:45%}
+ #summary .meters b{font-size:21px}
+ .miniTabs{gap:3px}
+ .miniTabs button{padding:0 9px}
+ .pane h2{padding:10px 14px}
+ .pane h2>.go{padding:0;font-size:12px}
+ .growing .bar #epoch select{max-width:72%;min-width:0}
+}
+
+#summary .bar{min-width:0}
+#summary [data-bind=todo]{margin:0;flex:1;min-width:140px}
+#fields .unit{--ink:#eef1f9;--edge:#303747;--muted:#abb6cc;overflow-wrap:anywhere}
+#fields .previewText{--edge:#303747;--fill:#121722}
+#fields .person p{color:#abb6cc}
+#fields .unit p{white-space:pre-wrap}
+.pane h2>.tag{margin-left:auto}
+#summary .miniText{font-weight:400}
+#summary .branch p{margin:0}
+#summary #map{--edge:#303747}
+#toast{z-index:25}
+#dropDraft{border:1px dashed #5a719f;background:#131d30;border-radius:12px;padding:16px;color:#cadbff;overflow-wrap:anywhere}
+#dropDraft input{display:block;width:100%;margin:12px 0;font:inherit}
+#dropDraft input::file-selector-button{border:1px solid #4c6188;background:#263860;color:#e6edff;border-radius:7px;padding:8px 12px;cursor:pointer}
+#attachNote{font-size:13px;color:#a1e5d7}
+#fields .control+.control,#fields #watchResults{margin-top:14px}
+#summary .branch .person>div{overflow-wrap:anywhere}
+#summary [data-do^="to:"].go{flex-direction:row-reverse}
+#summary .unit button{flex:none}
+@media(max-width:420px){.bar.rich{gap:5px 13px}.bar.rich>button{font-size:13px}}
+</style>
+<button hidden id="resume" class="primary">重新打开机器人工位</button><div id="app"><header><strong class="flex"></strong><nav></nav><div class="actions" id="win"></div></header><main><section class="hero"><svg class="art" viewBox="0 0 680 130" preserveAspectRatio="none"><defs><pattern id="dots" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".9" fill="#acccff" opacity=".22"/></pattern></defs><rect width="100%" height="100%" fill="url(#dots)"/><g id="wave"></g></svg><img alt="机器人头像" src="data:image/png;base64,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"><div><h1 class="flex"></h1><p id="meta"></p></div><div class="actions" id="profile"></div></section><div class="bar"></div><div id="cards"></div></main></div>
+<dialog aria-labelledby="heading">
+<form>
+ <div class="dialogTop">
+  <div id="symbol" aria-hidden="true"></div>
+  <div><h2 id="heading"></h2><div id="location"></div></div>
+  <button type="button" class="icon" data-a="dismiss" aria-label="关闭"></button>
+ </div>
+ <div id="bodyArea"><p id="hint"></p><div id="fields"></div></div>
+ <div class="dialogEnd">
+  <span id="context"></span>
+  <button type="button" class="btn" id="cancel">取消</button>
+  <button type="submit" class="primary" id="save">应用</button>
+ </div>
+</form>
+</dialog>
+<div hidden id="toast" role="status"></div>
+<script>
+const icons={"Bot":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-bot\"><path d=\"M12 8V4H8\"></path><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"></rect><path d=\"M2 14h2\"></path><path d=\"M20 14h2\"></path><path d=\"M15 13v2\"></path><path d=\"M9 13v2\"></path></svg>","LayoutGrid":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-layout-grid\"><rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"></rect><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"></rect><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"></rect><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"></rect></svg>","Activity":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-activity\"><path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"></path></svg>","Sprout":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-sprout\"><path d=\"M7 20h10\"></path><path d=\"M10 20c5.5-2.5.8-6.4 3-10\"></path><path d=\"M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z\"></path><path d=\"M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z\"></path></svg>","BookOpen":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-book-open\"><path d=\"M12 7v14\"></path><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"></path></svg>","Users":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-users\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"></path><circle cx=\"9\" cy=\"7\" r=\"4\"></circle><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"></path><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"></path></svg>","Settings2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-settings2\"><path d=\"M20 7h-9\"></path><path d=\"M14 17H5\"></path><circle cx=\"17\" cy=\"17\" r=\"3\"></circle><circle cx=\"7\" cy=\"7\" r=\"3\"></circle></svg>","Maximize2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-maximize2\"><polyline points=\"15 3 21 3 21 9\"></polyline><polyline points=\"9 21 3 21 3 15\"></polyline><line x1=\"21\" x2=\"14\" y1=\"3\" y2=\"10\"></line><line x1=\"3\" x2=\"10\" y1=\"21\" y2=\"14\"></line></svg>","Minimize2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-minimize2\"><polyline points=\"4 14 10 14 10 20\"></polyline><polyline points=\"20 10 14 10 14 4\"></polyline><line x1=\"14\" x2=\"21\" y1=\"10\" y2=\"3\"></line><line x1=\"3\" x2=\"10\" y1=\"21\" y2=\"14\"></line></svg>","X":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-x\"><path d=\"M18 6 6 18\"></path><path d=\"m6 6 12 12\"></path></svg>","Pencil":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-pencil\"><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"></path><path d=\"m15 5 4 4\"></path></svg>","Share2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-share2\"><circle cx=\"18\" cy=\"5\" r=\"3\"></circle><circle cx=\"6\" cy=\"12\" r=\"3\"></circle><circle cx=\"18\" cy=\"19\" r=\"3\"></circle><line x1=\"8.59\" x2=\"15.42\" y1=\"13.51\" y2=\"17.49\"></line><line x1=\"15.41\" x2=\"8.59\" y1=\"6.51\" y2=\"10.49\"></line></svg>","Search":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-search\"><circle cx=\"11\" cy=\"11\" r=\"8\"></circle><path d=\"m21 21-4.3-4.3\"></path></svg>","Cpu":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-cpu\"><rect width=\"16\" height=\"16\" x=\"4\" y=\"4\" rx=\"2\"></rect><rect width=\"6\" height=\"6\" x=\"9\" y=\"9\" rx=\"1\"></rect><path d=\"M15 2v2\"></path><path d=\"M15 20v2\"></path><path d=\"M2 15h2\"></path><path d=\"M2 9h2\"></path><path d=\"M20 15h2\"></path><path d=\"M20 9h2\"></path><path d=\"M9 2v2\"></path><path d=\"M9 20v2\"></path></svg>","ShieldCheck":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-shield-check\"><path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"></path><path d=\"m9 12 2 2 4-4\"></path></svg>","Monitor":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-monitor\"><rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\"></rect><line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\"></line><line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\"></line></svg>","Folder":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-folder\"><path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\"></path></svg>","Clock":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-clock\"><circle cx=\"12\" cy=\"12\" r=\"10\"></circle><polyline points=\"12 6 12 12 16 14\"></polyline></svg>","CalendarClock":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-calendar-clock\"><path d=\"M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5\"></path><path d=\"M16 2v4\"></path><path d=\"M8 2v4\"></path><path d=\"M3 10h5\"></path><path d=\"M17.5 17.5 16 16.3V14\"></path><circle cx=\"16\" cy=\"16\" r=\"6\"></circle></svg>","Timer":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-timer\"><line x1=\"10\" x2=\"14\" y1=\"2\" y2=\"2\"></line><line x1=\"12\" x2=\"15\" y1=\"14\" y2=\"11\"></line><circle cx=\"12\" cy=\"14\" r=\"8\"></circle></svg>","History":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-history\"><path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"></path><path d=\"M3 3v5h5\"></path><path d=\"M12 7v5l4 2\"></path></svg>","Brain":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-brain\"><path d=\"M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z\"></path><path d=\"M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z\"></path><path d=\"M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4\"></path><path d=\"M17.599 6.5a3 3 0 0 0 .399-1.375\"></path><path d=\"M6.003 5.125A3 3 0 0 0 6.401 6.5\"></path><path d=\"M3.477 10.896a4 4 0 0 1 .585-.396\"></path><path d=\"M19.938 10.5a4 4 0 0 1 .585.396\"></path><path d=\"M6 18a4 4 0 0 1-1.967-.516\"></path><path d=\"M19.967 17.484A4 4 0 0 1 18 18\"></path></svg>","FileText":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-file-text\"><path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\"></path><path d=\"M14 2v4a2 2 0 0 0 2 2h4\"></path><path d=\"M10 9H8\"></path><path d=\"M16 13H8\"></path><path d=\"M16 17H8\"></path></svg>","NotebookText":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-notebook-text\"><path d=\"M2 6h4\"></path><path d=\"M2 10h4\"></path><path d=\"M2 14h4\"></path><path d=\"M2 18h4\"></path><rect width=\"16\" height=\"20\" x=\"4\" y=\"2\" rx=\"2\"></rect><path d=\"M9.5 8h5\"></path><path d=\"M9.5 12H16\"></path><path d=\"M9.5 16H14\"></path></svg>","KeyRound":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-key-round\"><path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"></path><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"></circle></svg>","Globe":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-globe\"><circle cx=\"12\" cy=\"12\" r=\"10\"></circle><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"></path><path d=\"M2 12h20\"></path></svg>","MessageCircle":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-message-circle\"><path d=\"M7.9 20A9 9 0 1 0 4 16.1L2 22Z\"></path></svg>","Puzzle":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-puzzle\"><path d=\"M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z\"></path></svg>","ChevronRight":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-right\"><path d=\"m9 18 6-6-6-6\"></path></svg>","Bell":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-bell\"><path d=\"M10.268 21a2 2 0 0 0 3.464 0\"></path><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"></path></svg>","Inbox":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-inbox\"><polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"></polyline><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"></path></svg>","Power":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-power\"><path d=\"M12 2v10\"></path><path d=\"M18.4 6.6a9 9 0 1 1-12.77.04\"></path></svg>","Layers":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-layers\"><path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"></path><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"></path><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"></path></svg>","Check":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-check\"><path d=\"M20 6 9 17l-5-5\"></path></svg>","Copy":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-copy\"><rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"></rect><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"></path></svg>","Radio":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-radio\"><path d=\"M4.9 19.1C1 15.2 1 8.8 4.9 4.9\"></path><path d=\"M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5\"></path><circle cx=\"12\" cy=\"12\" r=\"2\"></circle><path d=\"M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5\"></path><path d=\"M19.1 4.9C23 8.8 23 15.1 19.1 19\"></path></svg>","ListChecks":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-list-checks\"><path d=\"m3 17 2 2 4-4\"></path><path d=\"m3 7 2 2 4-4\"></path><path d=\"M13 6h8\"></path><path d=\"M13 12h8\"></path><path d=\"M13 18h8\"></path></svg>","CircleCheck":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-circle-check\"><circle cx=\"12\" cy=\"12\" r=\"10\"></circle><path d=\"m9 12 2 2 4-4\"></path></svg>","ArrowLeft":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-arrow-left\"><path d=\"m12 19-7-7 7-7\"></path><path d=\"M19 12H5\"></path></svg>","Briefcase":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-briefcase\"><path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\"></path><rect width=\"20\" height=\"14\" x=\"2\" y=\"6\" rx=\"2\"></rect></svg>","FolderOpen":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-folder-open\"><path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"></path></svg>"},$=s=>document.querySelector(s),esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),I=k=>icons[k],button=(k,t,a,c='btn')=>'<button class="'+c+'" data-a="'+a+'" title="'+t+'" aria-label="'+t+'">'+I(k)+(c==='icon'?'':t)+'</button>'
+$('#wave').innerHTML=Array.from({length:26},(_,i)=>'<path d="M0 '+(42+i*4)+' C210 '+(246-i*6)+' 240 '+(-135+i*6)+' 442 '+(42+i*4)+' S620 '+(120-i*6)+' 720 '+(10+i*4)+'" fill="none" stroke="#769cff" stroke-width=".85" opacity=".32"/>').join('')
+$('strong').innerHTML=I('Bot')+'机器人工位'
+const nav=['概览','工作','成长','资料与记忆','协作','设置'],navIcons=['LayoutGrid','Activity','Sprout','BookOpen','Users','Settings2']
+let page=location.hash==='#settings'?5:location.hash==='#growth'?2:0,tab=0,timer
+const snapshot={time:'2026-12-19 16:43',skills:['impeccable','ui-ux-pro-max','frontend-design','design-system','web-design-guidelines','ui-styling','design','prototype','brand','banner-design','imagegen','Unity UI Toolkit'],completed:['11 月 29 日 20:44','11 月 29 日 21:26','11 月 30 日 01:05']}
+const rows={
+name:['Bot','机器人名称','美化界面',null,'名称只在当前预览中更改。'],
+model:['Bot','模型','gpt-6.3-astra','read','当前模型来自本机工位配置。'],
+perm:['ShieldCheck','执行权限','完全访问',['只读','工作区可写','完全访问'],'完全访问允许在工作区外读写文件，请仅在信任的环境中使用。'],
+pc:['Monitor','电脑','本地 Windows','read','截图中的执行环境。'],
+project:['Folder','默认项目','AgentMonitorOverlay','project','新会话默认使用此项目。'],
+patrol:['CalendarClock','巡视','未设置',['未设置','每 4 小时','每 8 小时','每 24 小时'],'按截图初始化。选择频率只用于预览。'],
+clean:['History','记忆整理','03:00','time','按截图初始化，每天在指定时间整理近期记录。'],
+idle:['Timer','长期未活动','5 天',['5 天','7 天','14 天'],'连续多久没有活动的事项会标记为长期未活动。'],
+notify:['Bell','工位通知','','notify','选择在 Studio 内接收的提醒。'],
+role:['FileText','角色职责','SOUL.md','read','已配置职责。离线原型不包含文件正文。'],
+memory:['NotebookText','长期记忆','MEMORY.md','read','请在 Studio 中查看原始记忆文件。'],
+notes:['FolderOpen','记忆文件夹','memory/','read','每日记录保留在本机的机器人目录中。'],
+scope:['ShieldCheck','工作范围','3 个可见项目','read','按本机项目范围统计，已排除归档项目和公共目录。'],
+auto:['Activity','自主工作','手动交办',['手动交办','直接开工'],'开关控制是否允许自主工作，交办方式单独选择。'],
+connector:['Globe','连接器','猩球办公','read','工位提供此入口，连接状态需在 Studio 中确认。'],
+ask:['Users','谁可以提问','允许协作的本机 Bot',['允许协作的本机 Bot','你及同群 Bot','仅自己'],'控制其他机器人能否向它提问。'],
+skills:['Puzzle','技能','0 项共有 · 12 项专用','read','当前机器人已配置以下专用技能。'],
+run:['Power','运行机器人','','bool','暂停后保留配置，停止接收新工作。'],
+msg:['MessageCircle','接收消息','','bool','控制 @、群聊和机器人提问。主聊天和值守不受影响。'],
+order:['Inbox','接收猩球工单','','bool','允许接单的设置与实际服务连接状态分开。'],
+count:['Layers','同时执行工单数','2','number','超过此数量的新工单会排队。']}
+const notices={'需要授权':false,'收到回复':false,'回复失败':false}
+const on={run:true,msg:true,order:true,clean:true,auto:true},v=k=>rows[k][2],paused=k=>(k==='order'||k==='count')&&!on.run
+const choices={
+ perm:[['BookOpen','可查看文件和项目内容。'],['FolderOpen','可以修改当前工作区内的文件。'],['KeyRound','可读写工作区外的文件，请谨慎使用。']],
+ ask:[['Users','已获协作权限的本机机器人都可以提问。'],['MessageCircle','只接收你和同群机器人的提问。'],['Bot','只接收你本人的提问。']],
+ auto:[['Inbox','由你确认并交办任务。'],['Activity','在授权的项目内直接开始工作。']]
+}
+const noticeInfo=[['ShieldCheck','机器人需要你批准下一步操作时提醒。'],['MessageCircle','机器人发来新回复时提醒。'],['Bell','机器人未能完成回复时提醒。']]
+const skillInfo={
+ 'impeccable':['Pencil','界面打磨',0],'ui-ux-pro-max':['LayoutGrid','交互与视觉设计',1],
+ 'frontend-design':['Monitor','前端设计',0],'design-system':['Layers','设计系统',1],
+ 'web-design-guidelines':['ListChecks','网页设计规范',2],'ui-styling':['Settings2','界面样式',0],
+ 'design':['Sprout','视觉设计',1],'prototype':['Activity','交互原型',2],
+ 'brand':['Briefcase','品牌设计',3],'banner-design':['LayoutGrid','横幅设计',3],
+ 'imagegen':['Pencil','图像生成',1],'Unity UI Toolkit':['Puzzle','Unity 界面',2]
+}
+const tones=['#8fb0ff','#bda6ff','#72dec5','#f3bd86']
+function drawSkills(q=''){
+ const names=activeSkills().filter(n=>(n+' '+skillInfo[n][1]).toLowerCase().includes(q.trim().toLowerCase()))
+ $('#matchCount').textContent=names.length+' / '+activeSkills().length+' 项'
+ $('#skills').innerHTML=names.map(n=>{
+  const [ic,caption,tone]=skillInfo[n]
+  return '<li style="--tone:'+tones[tone]+'">'+I(ic)+'<div><b>'+esc(n)+'</b><span class="explain">'+caption+'</span></div></li>'
+ }).join('')
+ $('#skills').hidden=!names.length
+ $('#noMatch').hidden=!!names.length
+ $('#emptySkillText').textContent=activeSkills().length?'没有找到符合条件的技能。':'当前没有生效技能，可以在星盘中重新唤醒。'
+ $('#clearFilter').hidden=!activeSkills().length
+}
+function details(k){
+ const [,title,val,type,hint]=rows[k]
+ if(k==='project')return '<label class="control"><span>项目</span><select id="val">'+projects.map(name=>'<option '+(name===val?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>'
+ if(k==='skills')return '<label class="lookup">'+I('Search')+'<input type="search" id="filter" aria-label="筛选技能" placeholder="搜索名称或用途"><span id="matchCount" role="status"></span></label><ul id="skills"></ul><div id="noMatch"><span id="emptySkillText">没有找到符合条件的技能。</span><button id="clearFilter" type="button">清空搜索</button></div>'
+ if(k==='notify')return Object.keys(notices).map((n,i)=>{
+  const [ic,sub]=noticeInfo[i]
+  return '<label class="check">'+I(ic)+'<span><b>'+n+'</b><span class="explain">'+sub+'</span></span><input type="checkbox" role="switch" name="'+n+'" '+(notices[n]?'checked':'')+'></label>'
+ }).join('')
+ if(type==='read'){
+  const related=[['model','pc','project','perm'],['role','memory','notes'],['scope','auto','ask','connector']].find(list=>list.includes(k))
+  const facts=related.filter(n=>n!==k).map(n=>'<div><dt>'+rows[n][1]+'</dt><dd>'+esc(n==='auto'&&!on.auto?'已关闭':v(n))+'</dd></div>').join('')
+  const targets={skills:[2,0],scope:[1,0],role:[3,1],notes:[3,0],memory:[3,1],connector:[1,2]}
+  const target=targets[k]
+  return '<div class="value">'+esc(val)+'<span class="explain">'+hint+'</span></div><dl class="facts">'+facts+'</dl>'+(target?'<div class="hintrow">'+(k==='role'||k==='memory'||k==='notes'?act('查看文件','openDoc:'+['role','memory','notes'].indexOf(k),'FolderOpen','btn'):go(k==='scope'?'管理工作范围':'团队工单',...target,'btn'))+'</div>':'')
+ }
+ if(Array.isArray(type)||type==='bool'){
+  const options=type==='bool'?['开启','关闭']:type,current=type==='bool'?(on[k]?'开启':'关闭'):val
+  const rich=choices[k]
+  return '<div role="radiogroup" aria-labelledby="heading" class="'+(rich?'options':'segment')+'" style="--n:'+options.length+'">'+options.map((x,i)=>{
+   const content=rich?I(rich[i][0])+'<span><b>'+x+'</b><span class="explain">'+rich[i][1]+'</span></span>':x
+   return '<label class="'+(rich?'choice':'option')+'">'+content+'<input type="radio" name="option" value="'+x+'" '+(current===x?'checked':'')+'></label>'
+  }).join('')+'</div>'
+ }
+ const label='<label for="val" class="settingLabel">'+({name:'显示名称',count:'并发上限',clean:'每日整理时间'})[k]+'</label>'
+ const field='<input required id="val" type="'+(type||'text')+'" '+(type==='number'?'min="1" step="1"':'maxlength="30"')+' value="'+esc(val)+'">'
+ return label+(type==='number'?'<div class="stepper"><button type="button" aria-label="减少工单数" id="less">−</button>'+field+'<button type="button" aria-label="增加工单数" id="more">+</button></div>':field)
+}
+const orbitRadius = { eclipse: 144, prism: 158, outer: 228 };
+
+/** Pre-render the fine inner & outer astrolabe dials onto offscreen canvases so each frame only does 2 fast GPU drawImage calls. */
+function buildDialCaches(size, dpr, edition, light) {
+  const px = Math.max(2, Math.round(size * dpr));
+  const half = size / 2;
+  const scale = size / 600;
+
+  const make = () => {
+    const c = document.createElement("canvas");
+    c.width = px;
+    c.height = px;
+    const g = c.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.translate(half, half);
+    return { c, g };
+  };
+
+  const inner = make();
+  const outer = make();
+
+  const lineSoft = light ? "rgba(42, 62, 120, 0.14)" : "rgba(164, 188, 255, 0.15)";
+  const lineStrong = light ? "rgba(42, 62, 120, 0.28)" : "rgba(164, 188, 255, 0.30)";
+  const primary = light ? "#3b5bdb" : "#82a4ff";
+  const gold = light ? "#c67a0c" : "#f6c76e";
+  const cyan = light ? "#0d9488" : "#67f0dc";
+  const purple = light ? "#7c3aed" : "#c59bff";
+
+  if (edition === "eclipse") {
+    // Inner sun ring + directional markers
+    const g1 = inner.g;
+    const grad = g1.createLinearGradient(-150 * scale, -150 * scale, 150 * scale, 150 * scale);
+    grad.addColorStop(0, gold);
+    grad.addColorStop(0.5, primary);
+    grad.addColorStop(1, cyan);
+    g1.strokeStyle = grad;
+    g1.globalAlpha = 0.56;
+    g1.lineWidth = 1.3;
+    g1.beginPath(); g1.arc(0, 0, orbitRadius.eclipse * scale, 0, Math.PI * 2); g1.stroke();
+
+    g1.strokeStyle = lineSoft;
+    g1.globalAlpha = 0.85;
+    g1.lineWidth = 0.7;
+    g1.setLineDash([3 * scale, 7 * scale]);
+    g1.beginPath(); g1.arc(0, 0, 136 * scale, 0, Math.PI * 2); g1.stroke();
+    g1.setLineDash([]);
+
+    // Top gold & bottom cyan pointer triangles
+    g1.fillStyle = gold; g1.globalAlpha = 0.85;
+    g1.beginPath();
+    g1.moveTo(0, -151 * scale); g1.lineTo(3.6 * scale, -143 * scale); g1.lineTo(-3.6 * scale, -143 * scale);
+    g1.closePath(); g1.fill();
+    g1.fillStyle = cyan; g1.globalAlpha = 0.75;
+    g1.beginPath();
+    g1.moveTo(0, 151 * scale); g1.lineTo(3.6 * scale, 143 * scale); g1.lineTo(-3.6 * scale, 143 * scale);
+    g1.closePath(); g1.fill();
+
+    // Outer moon eclipse ring + 60 fine ticks
+    const g2 = outer.g;
+    g2.strokeStyle = lineStrong;
+    g2.globalAlpha = 0.7;
+    g2.lineWidth = 1;
+    g2.setLineDash([3 * scale, 8 * scale]);
+    g2.beginPath(); g2.arc(0, 0, orbitRadius.outer * scale, 0, Math.PI * 2); g2.stroke();
+    g2.setLineDash([]);
+
+    g2.strokeStyle = lineSoft;
+    g2.globalAlpha = 0.9;
+    g2.lineWidth = 0.75;
+    g2.beginPath(); g2.arc(0, 0, 250 * scale, 0, Math.PI * 2); g2.stroke();
+
+    for (let i = 0; i < 60; i++) {
+      const a = (i / 60) * Math.PI * 2;
+      const maj = i % 5 === 0;
+      const r1 = 250 * scale;
+      const r2 = (maj ? 260 : 255) * scale;
+      g2.strokeStyle = lineStrong;
+      g2.globalAlpha = maj ? 0.56 : 0.28;
+      g2.lineWidth = maj ? 1.1 : 0.65;
+      g2.beginPath();
+      g2.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      g2.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
+      g2.stroke();
+    }
+  } else if (edition === "prism") {
+    const g1 = inner.g;
+    const grad = g1.createLinearGradient(-160 * scale, -160 * scale, 160 * scale, 160 * scale);
+    grad.addColorStop(0, primary);
+    grad.addColorStop(0.5, lineStrong);
+    grad.addColorStop(1, purple);
+    g1.strokeStyle = grad;
+    g1.globalAlpha = 0.55;
+    g1.lineWidth = 1.2;
+    g1.beginPath(); g1.arc(0, 0, orbitRadius.prism * scale, 0, Math.PI * 2); g1.stroke();
+
+    g1.strokeStyle = lineSoft;
+    g1.globalAlpha = 0.8;
+    g1.lineWidth = 0.65;
+    g1.beginPath(); g1.arc(0, 0, 151 * scale, 0, Math.PI * 2); g1.stroke();
+
+    const g2 = outer.g;
+    g2.strokeStyle = lineSoft;
+    g2.globalAlpha = 0.9;
+    g2.lineWidth = 0.95;
+    g2.setLineDash([2 * scale, 10 * scale]);
+    g2.beginPath(); g2.arc(0, 0, orbitRadius.outer * scale, 0, Math.PI * 2); g2.stroke();
+    g2.setLineDash([]);
+
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * Math.PI * 2;
+      const maj = i % 6 === 0;
+      const r1 = 240 * scale;
+      const r2 = (maj ? 249 : 244.5) * scale;
+      g2.strokeStyle = lineStrong;
+      g2.globalAlpha = maj ? 0.55 : 0.26;
+      g2.lineWidth = maj ? 1.1 : 0.6;
+      g2.beginPath();
+      g2.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      g2.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
+      g2.stroke();
+    }
+  }
+
+  return { inner: inner.c, outer: outer.c, size };
+}
+
+const DUST_TINTS = ["#dbeafe", "#fef3c7", "#e9d5ff", "#ccfbf1", "#ffffff"];
+// 沿用 BotAstrolabe.tsx 的表盘绘制和 astrolabeMotion.ts 的轨道角速度。
+// 星图独立保存两次采样的预览状态，绝不将较早的技能推断为当前的休眠记录。
+const skySamples=[snapshot.skills,['impeccable','ui-ux-pro-max']].map(names=>({
+ names:[...names],states:names.map(()=>'live'),selected:0,stock:false,q:''
+}))
+const skins=[['eclipse','日食双轨'],['constellation','自由星座'],['prism','琉璃天文馆']]
+const skyMotion=matchMedia('(prefers-reduced-motion: reduce)')
+let sample=0,skin='eclipse',still=skyMotion.matches,angleTime=0,disposeSky=()=>{},updateFrame=()=>{}
+const skyData=()=>skySamples[sample]
+const atlasIcon=(ic,caption,action,extra='')=>'<button class="atlasBtn '+extra+'" data-sky="'+action+'" aria-label="'+caption+'" title="'+caption+'">'+I(ic)+'<span>'+caption+'</span></button>'
+const skyGlyph=(path)=>'<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>'
+icons.Moon=skyGlyph('<path d="M20.5 14A8.8 8.8 0 0 1 10 3.5 8.8 8.8 0 1 0 20.5 14Z"/>')
+icons.Pause=skyGlyph('<path d="M8 5v14M16 5v14"/>')
+icons.Play=skyGlyph('<path d="M7 4l12 8-12 8z"/>')
+icons.Undo=skyGlyph('<path d="M3 10h11a6 6 0 0 1 0 12H9M9 4l-6 6 6 6"/>')
+const starStatus={live:'生效',sleep:'休眠',off:'未挂载'}
+function growth(){
+ const actor=$('.hero img').cloneNode(false)
+ actor.alt=''
+ $('#summary').innerHTML='<div id="observatory"><section id="map" aria-label="技能星盘">'+
+ '<canvas id="dust" aria-hidden="true"></canvas><div class="mapTop"><div class="skyTabs" role="group" aria-label="星盘外观">'+skins.map(([id,name])=>'<button data-sky="skin:'+id+'">'+name+'</button>').join('')+
+ '</div><div class="legend"><span>生效</span><span>休眠</span></div><div class="skyTools"></div></div>'+
+ '<div id="firmament"><canvas id="orbitCanvas" aria-hidden="true"></canvas><div id="nucleus">'+actor.outerHTML+'<b></b><span></span></div><div id="dotsLayer"></div></div><div class="inspect"></div></section>'+
+ '<aside id="rack" aria-label="技能管理"><div class="rackHead"><button data-sky="mounted"></button><button data-sky="store"></button></div>'+
+ '<label class="findStar">'+I('Search')+'<input type="search" aria-label="查找星盘技能" placeholder="搜索技能或用途"></label><div id="stock"></div>'+
+ '<div class="rackTools"><button data-sky="sleep">全部休眠</button><button data-sky="wake">全部唤醒</button><button data-sky="reset">'+I('Undo')+'还原</button></div></aside></div>'+
+ '<p id="skyNote">单击星核切换休眠与生效，拖回星库可卸下技能。'+(sample?'仅含这次读取到的生效技能，未读取本机休眠记录。':'按 12 项技能快照初始化。')+'调整会同步到概览与设置，仅在本次预览生效。</p>'
+ $('.findStar input').value=skyData().q
+ $('.findStar input').oninput=e=>{skyData().q=e.target.value;renderStock()}
+ const panel=$('#observatory')
+ panel.onclick=e=>{
+  const el=e.target.closest('[data-sky]')
+  if(!el)return
+  const [op,arg]=el.dataset.sky.split(':'),data=skyData()
+  let focus=el.dataset.sky
+  if(op==='skin')skin=arg
+  else if(op==='motion')still=!still
+  else if(op==='reset'){
+   data.names=[...(sample?['impeccable','ui-ux-pro-max']:snapshot.skills)];data.states=data.names.map(()=>'live');data.stock=false;data.selected=0;data.q='';$('.findStar input').value=''
+  }else if(op==='mounted'||op==='store'){
+   data.stock=op==='store';data.q='';$('.findStar input').value=''
+  }else if(op==='sleep'||op==='wake'){
+   data.states=data.states.map(state=>state==='off'?'off':op==='sleep'?'sleep':'live')
+   focus=op==='sleep'?'wake':'sleep'
+  }else{
+   const i=arg===undefined?data.selected:Number(arg)
+   data.selected=i
+   if(op==='star'&&data.stock){data.stock=false;data.q='';$('.findStar input').value=''}
+   if(op==='star'||op==='toggle'||op==='change')data.states[i]=data.states[i]==='live'?'sleep':'live'
+   if(op==='off')data.states[i]='off'
+   if(op==='off'||op!=='pick'&&op!=='star'&&data.stock&&data.states[i]==='live'){
+    data.stock=data.states[i]==='off';data.q='';$('.findStar input').value='';focus='pick:'+i
+   }
+  }
+  updateSky()
+  const target=panel.querySelector('[data-sky="'+focus+'"]')
+  target?.focus({preventScroll:true})
+  if(target?.closest('.entry'))target.closest('.entry').scrollIntoView({block:'nearest'})
+ }
+ let drag
+ panel.ondragstart=e=>{
+  const item=e.target.closest('[data-item]')
+  if(!item)return
+  drag=+item.dataset.item;e.dataTransfer.setData('text/plain',skyData().names[drag])
+ }
+ const dropArea=()=>drag===undefined?null:skyData().states[drag]==='off'?$('#map'):$('#rack')
+ panel.ondragover=e=>{const area=dropArea();if(area?.contains(e.target)){e.preventDefault();area.classList.add('drop')}}
+ panel.ondragleave=e=>{const area=dropArea();if(area&&!area.contains(e.relatedTarget))area.classList.remove('drop')}
+ panel.ondragend=()=>{dropArea()?.classList.remove('drop');drag=undefined}
+ panel.ondrop=e=>{
+  const area=dropArea()
+  if(!area?.contains(e.target))return
+  e.preventDefault();area.classList.remove('drop')
+  const data=skyData()
+  data.selected=drag;data.stock=area.id==='rack';data.states[drag]=data.stock?'off':'live';drag=undefined
+  data.q='';$('.findStar input').value='';updateSky()
+ }
+ startSky()
+ updateSky()
+}
+function renderStock(){
+ const {names,states,selected,stock,q}=skyData()
+ const list=names.map((n,i)=>{
+  if((states[i]==='off')!==stock||!(n+' '+skillInfo[n][1]).toLowerCase().includes(q.trim().toLowerCase()))return ''
+  const action=states[i]==='off'?'挂载':states[i]==='sleep'?'唤醒':'休眠'
+  return '<div class="entry" data-item="'+i+'" draggable="'+stock+'"><button aria-pressed="'+(i===selected)+'" data-sky="pick:'+i+'">'+I(skillInfo[n][0])+n+'</button>'+
+   '<button data-sky="toggle:'+i+'" data-state="'+states[i]+'" aria-label="'+action+' '+n+'" title="'+action+' '+n+'">'+(stock?'挂载':starStatus[states[i]])+'</button></div>'
+ }).join('')
+ const top=$('#stock').scrollTop
+ $('#stock').innerHTML=list||'<p>'+(q?'没有匹配的技能。':stock?'快照里的技能都在星盘上。卸下后，可以在这里重新挂载。':'暂无挂载技能，请从技能星库中选择。')+'</p>'
+ $('#stock').scrollTop=top
+}
+function updateSky(){
+ const {names,states,selected:i,stock}=skyData()
+ const live=states.filter(s=>s==='live').length,sleep=states.filter(s=>s==='sleep').length
+ $('.growTitle p').textContent=v('name')+' · '+live+' 项生效'
+ $('#map').dataset.skin=skin
+ for(const el of document.querySelectorAll('.skyTabs button'))el.setAttribute('aria-pressed',el.dataset.sky==='skin:'+skin)
+ $('.skyTools').innerHTML=atlasIcon(still?'Play':'Pause',still?'播放':'暂停','motion')
+ $('#nucleus b').textContent=live+' 生效'
+ $('#nucleus span').textContent=sleep+' 休眠'
+ $('#dotsLayer').innerHTML=names.map((n,j)=>states[j]==='off'?'':'<button draggable="true" data-item="'+j+'" class="planet '+(states[j]==='sleep'?'asleep':'')+'" aria-current="'+(i===j)+'" data-sky="star:'+j+'" aria-label="'+(states[j]==='sleep'?'唤醒 ':'休眠 ')+n+'" title="'+n+' · '+starStatus[states[j]]+'">'+I(states[j]==='sleep'?'Moon':skillInfo[n][0])+'<span class="starLabel">'+n+'</span></button>').join('')
+ const [ic,caption]=skillInfo[names[i]],status=states[i]
+ $('.inspect').innerHTML='<div class="skillIntro">'+I(ic)+'<div><b>'+names[i]+'</b><p>'+caption+'　·　'+starStatus[status]+'</p></div></div><div class="skyActions">'+
+ (status==='off'?atlasIcon('Layers','重新挂载','change'):atlasIcon(status==='live'?'Moon':'Power',status==='live'?'暂时休眠':'唤醒技能','change')+atlasIcon('X','卸下','off','soft'))+'</div>'
+ $('.rackHead').innerHTML=[['mounted','已挂载',live+sleep],['store','技能星库',names.length-live-sleep]].map(([op,label,count],j)=>'<button class="'+(j===+stock?'active':'')+'" aria-pressed="'+(j===+stock)+'" data-sky="'+op+'">'+label+'<span>'+count+'</span></button>').join('')
+ $('[data-sky=sleep]').disabled=!live
+ $('[data-sky=wake]').disabled=!sleep
+ renderStock()
+ updateFrame()
+}
+
+function startSky(){
+ const canvas=$('#orbitCanvas'),field=$('#firmament'),dust=$('#dust'),ctx=canvas.getContext('2d')
+ const TAU=Math.PI*2
+ let w=0,h=0,scale=1,dpr=1,cache,tick,last=performance.now(),points=[],hover=false
+ const positions=new Map()
+ function resize(){
+  w=field.clientWidth;h=field.clientHeight
+  dpr=Math.min(devicePixelRatio,2)
+  canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)
+  ctx.setTransform(dpr,0,0,dpr,0,0)
+  scale=Math.min(w,h)*1.055
+  cache=null
+  const sw=dust.clientWidth,sh=dust.clientHeight
+  dust.width=Math.round(sw*dpr);dust.height=Math.round(sh*dpr)
+  const paint=dust.getContext('2d')
+  paint.scale(dpr,dpr)
+  let seed=74133
+  const random=()=>{seed=seed*16807%2147483647;return seed/2147483647}
+  for(let i=0;i<sw*sh/850;i++){
+   const x=random()*sw,y=random()*sh,r=random()**3*1.2+.25
+   paint.fillStyle=DUST_TINTS[i%5];paint.globalAlpha=.12+random()*.6
+   paint.beginPath();paint.arc(x,y,r,0,TAU);paint.fill()
+   if(i%41===0){paint.fillRect(x-4,y-.4,8,.8);paint.fillRect(x-.4,y-4,.8,8)}
+  }
+  frame(performance.now(),true)
+ }
+ function frame(now,forced=false){
+  cancelAnimationFrame(tick)
+  const dt=Math.min(48,Math.max(now-last,0));last=now
+  const play=!still&&!hover&&!document.hidden&&!$('#app').hidden
+  if(play&&!forced)angleTime+=dt
+  if(w<4||h<4)return
+  ctx.clearRect(0,0,w,h)
+  const x=w/2,y=h/2,s=scale/600
+  const a=angleTime*(skin==='prism'?.00014:.00018),b=-angleTime*(skin==='prism'?.00009:.00010)
+  ctx.save();ctx.translate(x,y)
+  ctx.lineWidth=.7
+  ctx.strokeStyle='#86aafa38'
+  ctx.beginPath();ctx.arc(0,0,scale*.435,0,TAU);ctx.stroke()
+  ctx.fillStyle='#bfdfff'
+  for(let i=0;i<8;i++){
+   ctx.save();ctx.rotate(TAU*i/8)
+   ctx.translate(0,scale*.435)
+   ctx.globalAlpha=i%2?.65:.9
+   ctx.beginPath();ctx.moveTo(0,-5);ctx.lineTo(1.6,-1.4);ctx.lineTo(5,0);ctx.lineTo(1.6,1.4);ctx.lineTo(0,5);ctx.lineTo(-1.6,1.4);ctx.lineTo(-5,0);ctx.lineTo(-1.6,-1.4);ctx.fill()
+   ctx.restore()
+  }
+  if(skin!=='constellation'){
+   if(cache?.skin!==skin)cache={...buildDialCaches(scale,dpr,skin,false),skin}
+   for(const [dial,r] of [[cache.outer,b],[cache.inner,a]]){
+    ctx.save();ctx.rotate(r);ctx.drawImage(dial,-scale/2,-scale/2,scale,scale);ctx.restore()
+   }
+  }else{
+   ctx.lineWidth=1;ctx.setLineDash([2,7])
+   for(let i=0;i<3;i++){
+    ctx.strokeStyle=['#ffcb827c','#c9a6ff8a','#75edd67a'][i]
+    ctx.lineDashOffset=(i%2?a:-a)*36
+    ctx.beginPath();ctx.arc(Math.cos(i*TAU/3-TAU/12)*scale*.285,Math.sin(i*TAU/3-TAU/12)*scale*.285,scale*.15,0,TAU);ctx.stroke()
+   }
+  }
+  ctx.save();ctx.rotate(angleTime*.00013);ctx.lineWidth=1;ctx.strokeStyle='#89b3ff77'
+  ctx.setLineDash([3,4]);ctx.beginPath();ctx.arc(0,0,Math.min(68,scale*.157),0,TAU);ctx.stroke();ctx.restore()
+  ctx.restore()
+  const {states,selected}=skyData()
+  const active=points.filter(p=>states[p.i]==='live'),sleep=points.filter(p=>states[p.i]==='sleep')
+  let easing=false
+  function place(p,tx,ty){
+   const prev=positions.get(p.i)
+   if(prev&&p.snap){p.dx=prev.x-tx;p.dy=prev.y-ty}
+   p.snap=false
+   const rest=skyMotion.matches||still?0:Math.pow(.80,dt/16)
+   p.dx*=rest;p.dy*=rest
+   if(Math.abs(p.dx)+Math.abs(p.dy)>.1)easing=true
+   p.x=tx+p.dx;p.y=ty+p.dy
+   positions.set(p.i,p)
+   p.node.style.transform='translate3d('+p.x.toFixed(2)+'px,'+p.y.toFixed(2)+'px,0)'
+   p.node.classList.toggle('above',p.y>h-54||p.y>54&&p.y<y&&Math.abs(p.x-x)<108)
+   const label=p.node.lastElementChild
+   const safe=Math.min(102,w/2)
+   label.style.transform='translateX('+(Math.max(safe,Math.min(w-safe,p.x))-p.x)+'px)'
+  }
+  function ring(items,r,turn){
+   items.forEach((p,i)=>{
+    const theta=i*TAU/items.length+turn
+    place(p,x+Math.cos(theta)*r*s,y+Math.sin(theta)*r*s)
+   })
+  }
+  if(skin==='eclipse'){
+   ring(active,orbitRadius.eclipse,a-TAU/4);ring(sleep,orbitRadius.outer,b-TAU/8)
+  }else if(skin==='prism'){
+   ring(points.slice(0,8),orbitRadius.prism,a-TAU/4);ring(points.slice(8),orbitRadius.outer,b-TAU/4)
+  }else{
+   points.forEach((p,i)=>{
+    const arm=i%3,phi=arm*TAU/3-TAU/12
+    const theta=Math.floor(i/3)*TAU/Math.ceil((points.length-arm)/3)+phi+.35
+    const r=points.length<4?0:scale*.128
+    place(p,x+Math.cos(phi)*scale*.285+Math.cos(theta)*r,y+Math.sin(phi)*scale*.285+Math.sin(theta)*r+Math.sin(angleTime*.0014+i)*3)
+   })
+  }
+  ctx.save()
+  if(active.length>2){
+   ctx.lineWidth=1
+   ctx.strokeStyle=skin==='constellation'?'#abc5ff67':'#96b6ec40'
+   const path=skin==='constellation'?[...active].sort((u,v)=>u.i%3-v.i%3):active
+   ctx.beginPath();path.forEach(p=>ctx.lineTo(p.x,p.y));ctx.closePath();ctx.stroke()
+  }
+  points.forEach(({i,x:px,y:py})=>{
+   const dim=states[i]==='sleep',sel=i===selected
+   if(dim&&skin==='constellation')return
+   ctx.setLineDash(dim?[3,6]:[])
+   ctx.strokeStyle=dim?'#a1b2e335':sel?'#95ffecc2':'#75dfed71'
+   ctx.lineWidth=sel?1.5:1
+   ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(px,py);ctx.stroke()
+   if(!dim){
+    const t=(angleTime*.00048+i*.19)%1
+    ctx.fillStyle='#cdffff'
+    ctx.shadowBlur=8;ctx.shadowColor='#64dff7'
+    ctx.beginPath();ctx.arc(x+(px-x)*t,y+(py-y)*t,1.6,0,TAU);ctx.fill()
+    ctx.shadowBlur=0
+   }
+  })
+  ctx.restore()
+  if(play||easing)tick=requestAnimationFrame(frame)
+ }
+ updateFrame=()=>{
+  points=Array.from(document.querySelectorAll('.planet'),node=>({node,i:+node.dataset.item,snap:true,dx:0,dy:0}))
+  hover=false;frame(performance.now(),true)
+ }
+ const observer=new ResizeObserver(resize);observer.observe(field);resize()
+ const resume=()=>frame(performance.now(),true)
+ field.onpointermove=e=>{const hit=!!e.target.closest('.planet');if(hit!==hover){hover=hit;resume()}}
+ field.onpointerleave=()=>{hover=false;resume()}
+ const sync=()=>{still=skyMotion.matches;updateSky()}
+ skyMotion.addEventListener('change',sync)
+ document.addEventListener('visibilitychange',resume)
+ disposeSky=()=>{
+  cancelAnimationFrame(tick);observer.disconnect()
+  skyMotion.removeEventListener('change',sync)
+  document.removeEventListener('visibilitychange',resume)
+  updateFrame=disposeSky=()=>{}
+ }
+}
+// 仅保存本页的预览状态。时间、数量来自本机快照，不复制会话或文档正文。
+const routes=[['概览'],['工作清单','执行记录','团队工单','请求记录','自动化'],['装备','孵化','拜师','家谱'],['资料目录','记忆管理','资料收集'],['邀请协作','群组'],['机器人配置','接收与接单']]
+const parts=[0,0,0,0,0,0],partner='Git小管理',projects=['AgentMonitorOverlay','AmoExample','AmoTeamServer']
+const sessionsSnap=['12 月 19 日 14:29','11 月 30 日 01:05','11 月 29 日 20:51']
+const logs=snapshot.completed.map((date,i)=>({date,type:i?'关联任务请求':'直接请求',duration:['0.3 秒','15.4 秒','8.2 秒'][i]})).reverse()
+const notes=[],chats=[],todo=[],children=[],family=[],teams=[],invites=[]
+const docs=[
+ {name:'SOUL.md',title:'角色职责',draft:'',value:''},{name:'MEMORY.md',title:'长期记忆',draft:'',value:''},{name:'memory/',title:'每日记录',draft:'',value:''}
+]
+const studio={doc:0,material:'',title:'',chat:'',todo:'',taskFilter:0,logFilter:0,session:0,search:'',group:'',message:'',linkTask:'',recipient:partner,
+ child:'',purpose:'',avatar:0,mentor:partner,lesson:'',duty:'',checked:false,channel:'',picked:[],study:[],scope:[...projects]}
+const members=()=>[partner,...children.map(x=>x.name)]
+const activeSkills=()=>skyData().names.filter((_,i)=>skyData().states[i]==='live')
+const joinText=(...texts)=>texts.map(t=>t.trim()).filter(Boolean).join('\n\n')
+const htmlIcon=(n)=>n?I(n):''
+function act(text,id,ic='',cls='btn',off=false){
+ return '<button type="button" class="'+cls+'" data-do="'+esc(id)+'" '+(off?'disabled':'')+'>'+htmlIcon(ic)+esc(text)+'</button>'
+}
+const go=(text,p,s=0,cls='go',ic='ChevronRight')=>act(text,'to:'+p+':'+s,ic,cls)
+const tag=(s,kind='')=>'<span class="tag '+kind+'">'+esc(s)+'</span>'
+function pane(ic,title,body,link='',tone=0){
+ return '<section class="pane" style="--tone:'+tones[tone]+'"><h2>'+I(ic)+esc(title)+link+'</h2>'+body+'</section>'
+}
+const stack=(...items)=>'<div class="stack">'+items.join('')+'</div>'
+const duo=(a,b,style='')=>'<div class="duo '+style+'">'+a+b+'</div>'
+const pad=s=>'<div class="padded">'+s+'</div>'
+const lines=s=>'<div class="lines">'+s+'</div>'
+const hint=s=>'<p class="quiet">'+esc(s)+'</p>'
+const info=s=>'<div class="callout">'+I('Monitor')+esc(s)+'</div>'
+const line=(a,b)=>'<div class="lineup">'+a+b+'</div>'
+const empty=(ic,t,sub,action='')=>'<div class="blank">'+I(ic)+'<b>'+esc(t)+'</b>'+hint(sub)+action+'</div>'
+const meters=arr=>'<div class="meters">'+arr.map(([n,t,a])=>'<button data-do="'+a+'"><b>'+esc(n)+'</b>'+esc(t)+'</button>').join('')+'</div>'
+const unit=(ic,title,sub='',tail='',op='')=>{
+ const el=op?'button':'div'
+ return '<'+el+' class="unit"'+(op?' data-do="'+esc(op)+'"':'')+'>'+htmlIcon(ic)+'<div><b>'+esc(title)+'</b>'+(sub?'<p>'+esc(sub)+'</p>':'')+'</div>'+tail+(op?I('ChevronRight'):'')+'</'+el+'>'
+}
+function field(label,k,place='',area=false,limit=3000){
+ const text=esc(studio[k])
+ return '<label class="control"><span>'+esc(label)+'</span>'+(area?'<textarea data-bind="'+k+'" rows="4" maxlength="'+limit+'" placeholder="'+esc(place)+'">'+text+'</textarea>':'<input data-bind="'+k+'" maxlength="'+limit+'" placeholder="'+esc(place)+'" value="'+text+'">')+'</label>'
+}
+function select(label,k,list){
+ return '<label class="control"><span>'+esc(label)+'</span><select data-bind="'+k+'">'+list.map(item=>{
+ const [value,text]=Array.isArray(item)?item:[item,item]
+ return '<option value="'+esc(value)+'" '+(studio[k]===value?'selected':'')+'>'+esc(text)+'</option>'
+ }).join('')+'</select></label>'
+}
+function mini(labels,action,value,ic=[]){
+ return '<div class="miniTabs" role="group" aria-label="'+esc(labels.join('、'))+'">'+labels.map((label,i)=>'<button type="button" data-do="'+action+':'+i+'" aria-pressed="'+(i===value)+'">'+htmlIcon(ic[i])+label+'</button>').join('')+'</div>'
+}
+function person(name,sub,own=false,icon='Bot'){
+ return '<div class="person">'+(own?'<img alt="" src="'+$('.hero img').src+'">':I(icon))+'<div><b>'+esc(name)+'</b><p>'+esc(sub)+'</p></div></div>'
+}
+function miniSky(){
+ const data=skyData(),count=activeSkills().length
+ let svg='<svg viewBox="0 0 220 190" aria-hidden="true"><g transform="translate(110 95)">'
+ for(let i=0;i<62;i++)svg+='<circle cx="'+((i*137)%213-106)+'" cy="'+((i*43)%183-91)+'" r="'+(i%3===0?1:.6)+'" fill="#b5cdfa" opacity=".38"/>'
+ for(const r of [31,53,72,84])svg+='<circle r="'+r+'" fill="none" stroke="#8ab1f6" opacity=".4" stroke-dasharray="'+(r===53?'none':'2 4')+'"/>'
+ for(const [state,r] of [['live',53],['sleep',72]]){
+  const n=data.states.filter(s=>s===state).length
+  for(let i=0;i<n;i++){
+   const color=state==='live'?'#72e0d8':'#8c9fca'
+   svg+='<g transform="rotate('+(i*360/n)+')"><path d="M0 0V-'+r+'" stroke="'+color+'" opacity=".38"/><circle cy="-'+r+'" r="8" fill="'+color+'" opacity=".16"/><circle cy="-'+r+'" r="4" fill="'+color+'"/></g>'
+  }
+ }
+ return '<button class="orbitMini" data-do="to:2:0">'+svg+'<circle r="24" fill="#344875" stroke="#779be6"/><image x="-19" y="-19" width="38" height="38" href="'+$('.hero img').src+'" style="clip-path:circle(19px at center)"/></g></svg><div><b>技能星盘</b><p>'+count+' 项生效 · '+data.states.filter(s=>s==='sleep').length+' 项休眠</p><span class="go">进入成长工坊 '+I('ChevronRight')+'</span></div></button>'
+}
+function overview(){
+ const live=todo.filter(x=>!x.done),req=logs.map((r,i)=>unit('CircleCheck',r.type,r.date,tag('已完成','mint'),'request:'+i)).join('')
+ return duo(stack(
+ pane('ListChecks','工作清单',meters([[live.length,'预览待办','to:1:0'],[0,'团队工单','to:1:2'],[logs.length,'已完成请求','to:1:3']])+lines(live.length?live.slice(0,3).map(t=>unit('Timer',t.name,'',tag('待处理','warm'),'to:1:0')).join(''):unit('Pencil','添加待办','在工作清单中安排下一件事','','to:1:0')),go('全部工作',1),2),
+ pane('MessageCircle','最近聊天',lines(chats.slice(0,2).map((c,i)=>unit('FileText',c.slice(0,42),'',tag('草稿'),'chat:'+i)).join('')+sessionsSnap.map((d,i)=>unit('MessageCircle','本机会话 '+(i+1),d,tag('空闲','dim'),'session:'+i)).join('')),act('新聊天','chat','Pencil','go')),
+ pane('History','请求记录',lines(req),go('全部请求',1,3),1)
+ ),stack(miniSky(),
+ pane('Bot','职责与记忆',lines(unit('FileText','角色职责',docs[0].value||'SOUL.md · 已配置','', 'openDoc:0')+unit('NotebookText','长期记忆','MEMORY.md','','openDoc:1')+unit('CalendarClock','自动整理',on.clean?'每天 '+v('clean'):'已关闭','','to:1:4')),go('记忆管理',3,1),1),
+ pane('Users','协作与资料',lines(unit('Users','邀请协作',partner,'','to:4:0')+unit('FolderOpen','资料目录','职责、记忆和每日记录','','to:3:0')+unit('Inbox','资料收集',notes.length+' 项暂存','','to:3:2')+unit('Monitor','桌面助手','拖入文件或粘贴截图','','desktop')),go('群组',4,1),3)
+ ),'overviewGrid')
+}
+// 任务正文和本机文件内容不进入独立 HTML，关联任务用项目和时间区分。
+const watchList=[]
+const workSource=()=>[
+ {title:'机器人工位 · HTML 原型',project:projects[0],stage:'进行中',ref:'current'},
+ ...todo.map((x,i)=>({title:x.name,stage:x.done?'已完成':'待处理',project:v('project'),ref:'pending'+(todo.length-i)}))
+].filter(x=>studio.scope.includes(x.project))
+function watchPanel(){
+ return pane('Bell','跟进任务',watchList.length?lines(watchList.map((x,i)=>unit('Clock',x.title,x.project+' · '+x.when,act('停止跟进','stopWatch:'+i,'','btn compact'))).join('')):empty('History','暂未设置跟进','选择本次预览里的任务，设置提醒条件。'),act('查找任务','find','Search','go'),3)
+}
+function findWork(){
+ const list=workSource()
+ if(!list.length)return preview('Search','查找任务','当前可见范围内没有可用于预览的任务。',hint('请先在工作范围内添加默认项目。'))
+ studio.criteria=''
+ studio.when='工作状态变化时'
+ studio.target=0
+ preview('Bell','查找任务','可选择当前原型任务或预览待办。提醒只在页面中演示，不会注册后台计划。',field('搜索任务或项目','criteria','输入名称')+'<div id="watchResults"></div>'+select('跟进条件','when',['工作状态变化时','提交待审阅时','移到完成时','验收通过时']),'设置跟进',()=>{
+  const x=list[Number(studio.target)]
+  if(x){
+   const found=watchList.find(y=>y.ref===x.ref)
+   if(found)found.when=studio.when
+   else watchList.unshift({...x,when:studio.when})
+   report('已更新预览跟进条件')
+  }
+ })
+ function filter(){
+  const matches=list.map((task,i)=>[String(i),task.title+' · '+task.project]).filter(([,s])=>s.toLowerCase().includes(studio.criteria.trim().toLowerCase()))
+  studio.target=matches[0]?.[0]??'-1'
+  $('#watchResults').innerHTML=matches.length?select('选择任务','target',matches):hint('没有匹配的任务，请修改关键词。')
+  $('#save').disabled=!matches.length
+ }
+ $('[data-bind=criteria]').addEventListener('input',e=>{studio.criteria=e.target.value;filter()})
+ filter()
+}
+function desktopDraft(){
+ let filenames=[]
+ preview('Monitor','桌面助手','拖入文件、选择文件或粘贴截图。预览只记录名称，不会上传或发送。','<div class="stack"><div id="dropDraft"><label for="localFile">选择文件或拖到这里</label><input multiple id="localFile" type="file"><div id="attachNote" role="status"></div></div><label class="control"><span>想问什么？</span><textarea id="question" placeholder="输入要请机器人处理的问题" rows="3"></textarea></label></div>','保存草稿',()=>{
+  const t=joinText($('#question').value,filenames.join('、'))
+  if(t){chats.unshift(t);report('已保存到最近聊天')}
+ })
+ function add(list){
+  filenames=[...new Set([...filenames,...Array.from(list,x=>x.name||'截图')])]
+  $('#attachNote').textContent=filenames.join('、');check()
+ }
+ function check(){$('#save').disabled=!filenames.length&&!$('#question').value.trim()}
+ $('#question').oninput=check
+ $('#localFile').onchange=e=>add(e.target.files)
+ $('#dropDraft').ondragover=e=>e.preventDefault()
+ $('#dropDraft').ondrop=e=>{e.preventDefault();add(e.dataTransfer.files)}
+ $('#question').onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();add(e.clipboardData.files)}}
+ check()
+}
+
+function work(){
+ switch(parts[1]){
+ case 0:{
+  const visible=todo.map((t,i)=>({...t,i})).filter(t=>studio.taskFilter===0||t.done===(studio.taskFilter===2))
+  return duo(stack(pane('ListChecks','待办事项',pad(line('<input class="findBox" aria-label="新待办" placeholder="输入待办，按回车添加" maxlength="100" data-bind="todo" value="'+esc(studio.todo)+'">',act('添加待办','addTask','Pencil','primary'))+'<div class="hintrow">'+mini(['全部','待处理','已完成'],'taskFilter',studio.taskFilter)+'</div>')+
+  (visible.length?lines(visible.map(t=>unit(t.done?'CircleCheck':'Timer',t.name,t.done?'已完成':'待处理',act(t.done?'重新打开':'完成','done:'+t.i,'','btn compact'))).join('')):empty('ListChecks','此列表暂无待办','这里仅展示本次预览添加的事项。'))),
+  pane('Briefcase','关联任务',lines(logs.map((r,i)=>r.type==='关联任务请求'?unit('Folder','公共 · 关联任务 '+(i+1),r.date,tag('待审阅','warm'),'request:'+i):'').join('')),go('请求记录',1,3),2),watchPanel()),
+  stack(pane('FolderOpen','工作范围',lines(studio.scope.map(p=>unit('Folder',p,'',p===v('project')?tag('默认项目'):'')).join('')||hint('未选择项目')),act('调整范围','scope','Settings2','go'),1),pane('Activity','工作方式',lines(row('auto')+row('idle')+row('patrol')),go('自动化',1,4),3)),'even')
+ }
+ case 1:
+  return duo(pane('History','会话记录',pad(sessionsSnap.map((s,i)=>'<button class="filePick" data-do="session:'+i+'" aria-pressed="'+(i===studio.session)+'">'+I('MessageCircle')+'<span>本机会话 '+(i+1)+'<br><span class="miniText">'+s+'</span></span></button>').join(''))),
+   pane('Activity','执行记录',pad(line('<b>本机会话 '+(studio.session+1)+'</b>',tag('空闲','dim'))+hint('更新于 '+sessionsSnap[studio.session])+unit('Bot','机器人',v('name'))+unit('Monitor','执行环境',v('pc'))+info('离线快照仅保留会话状态和时间，聊天正文留在 Studio。')+'<div class="hintrow">'+act('起草新聊天','chat','MessageCircle')+go('请求记录',1,3)+'</div>'),'',2),'aside')
+ case 2:
+  return duo(pane('Inbox','团队工单',empty('Inbox','没有未归档工单','该机器人的本机快照里没有未归档的猩球工单。',go('接收与接单',5,1,'btn','Settings2'))),
+   pane('Settings2','接单配置',lines(row('run')+row('order')+row('count')+row('connector')),'',2),'even')
+ case 3:
+  return pane('History','请求记录',pad(line(mini(['全部','待处理','已完成'],'logFilter',studio.logFilter),tag(studio.logFilter===1?'0 条':'3 条','dim')))+
+   (studio.logFilter===1?empty('CircleCheck','没有待处理的请求','当前快照中的 3 条请求均已完成。'):lines(logs.map((r,i)=>unit('CircleCheck',r.type,r.date+'　·　用时 '+r.duration,tag('已完成','mint'),'request:'+i)).join(''))))
+ case 4:
+  return duo(pane('Clock','自动化计划',lines(row('patrol')+row('clean')+row('idle'))+pad(info('计划沿用截图中的初始值，修改后与设置页同步。')),'',2),
+   pane('Bell','Studio 内提醒',lines(Object.keys(notices).map((t,i)=>unit(noticeInfo[i][0],t,noticeInfo[i][1],tag(notices[t]?'开启':'关闭',notices[t]?'mint':'dim'),'editSetting:notify')).join('')),act('调整提醒','editSetting:notify','Settings2','go'),1),'even')
+ }
+}
+const avatarSet=['Bot','Sprout','Globe','Puzzle','Brain','Radio']
+function skillBox(pool,k){
+ return '<div class="choices">'+pool.map(n=>'<label class="pick"><input type="checkbox" data-list="'+k+'" value="'+esc(n)+'" '+(studio[k].includes(n)?'checked':'')+'>'+esc(n)+'</label>').join('')+'</div>'
+}
+function growthPages(){
+ const p=parts[2],own=v('name')
+ if(p===3){
+  return stack(pane('Users','成长家谱',family.length?pad(family.map((f,i)=>'<div class="branch">'+person(f.from,f.learn?'导师':'共同孵化',false,f.learn?'BookOpen':'Users')+'<i>'+I('ChevronRight')+(f.learn?'传授':'孵化')+I('ChevronRight')+'</i>'+person(f.to,f.date,f.learn,f.icon) +act('查看记录','family:'+i,'','btn compact')+'</div>').join('')):empty('Sprout','暂时没有家谱记录','这里记录本次预览中的孵化与拜师关系。','<div class="cap">'+go('孵化机器人',2,1,'btn','Sprout')+go('拜师学习',2,2,'btn','BookOpen')+'</div>'),tag(family.length+' 条记录'),1),
+  pane('Bot','机器人',lines(person(own,'当前工位',true)+person(partner,'本机搭档')+children.map(x=>person(x.name,x.skills.length+' 项技能 · 预览创建',false,x.icon)).join(''))))
+ }
+ if(p===1){
+  const other=children.find(x=>x.name===studio.pair)
+  const pool=inheritPool(),picked=studio.picked.filter(n=>pool.includes(n))
+  return '<div class="branch">'+person(own,'当前工位',true)+'<i>＋</i>'+person(studio.pair,other?'预览搭档':'本机搭档',false,other?.icon)+'<i>'+I('ChevronRight')+'孵化'+I('ChevronRight')+'</i>'+person(studio.child||'新机器人','独立配置 · 只读',false,avatarSet[studio.avatar])+'</div>'+
+  duo(pane('Sprout','新机器人',pad(
+   (children.length?select('与谁组合','pair',members()):'')+field('名称','child','输入新机器人的名称',false,40)+select('模型','channel',[['',v('model')+' · 当前渠道']])+
+   field('合并后的职责','purpose','填写要交给新机器人的工作。原始职责未导入。',true,8000)+
+   info('预览中的新机器人使用只读权限，无绑定项目和初始记忆，默认关闭接单。')),act('换头像','avatar','Bot','go'),2),
+   pane('Puzzle','选择继承的技能',pad('<div class="leadLine miniText">'+(other?'从当前星盘和搭档的技能中选择。':'从当前星盘生效的技能中选择。搭档没有配置专用技能。')+'</div>'+
+   (pool.length?(pool.length>5?'<input class="findBox" type="search" id="pickSearch" aria-label="筛选继承技能" placeholder="筛选要继承的技能">':'')+skillBox(pool,'picked'):go('去装备技能',2,0))+'<div class="hintrow">'+tag('已选 '+picked.length+' 项')+go('调整星盘',2,0)+'</div>')+
+   pad(line('<span class="miniText">仅在本页创建，刷新后清空</span>',act('预览孵化','hatch','Sprout','primary'))),act('全选 / 清空','pickAll','','go'),1),'even')
+ }
+ const mentor=children.find(c=>c.name===studio.mentor)
+ const pool=(mentor?.skills||[]).filter(n=>!activeSkills().includes(n))
+ return duo(pane('BookOpen','向谁学习',pad(select('选择导师','mentor',members())+
+  person(studio.mentor,mentor?'本次预览中孵化的机器人':'本机搭档',false,mentor?.icon)+
+  info('只追加选中的内容。原有职责、记忆和技能都会保留。')+
+  '<div class="subhead">可学习的技能</div>'+(pool.length?skillBox(pool,'study'):hint('没有可新增的专用技能。可手动填写学习内容。'))),'',1),
+ pane('Sprout','学习内容',pad(
+  '<label class="tick"><input type="checkbox" data-bind="checked" '+(studio.checked?'checked':'')+'>追加导师职责</label>'+
+  (studio.checked?field('追加职责','duty','输入要学习的职责，未读取对方的私人文件。',true,8000):'')+
+  field('追加经验','lesson','写下希望保留的经验',true,32000)+line(go('查看已有记忆',3,1),act('预览学习','study','BookOpen','primary'))),'',2),'even')
+}
+function filePane(){
+ const j=studio.doc,doc=docs[j]
+ if(parts[3]===2){
+  return duo(pane('Inbox','收集资料',pad(field('资料名称（可选）','title','例如，评审要点',false,100)+field('资料内容','material','粘贴文字或链接，拖入文件只会添加文件名。',true,32000)+line('<span class="miniText">只在当前页面暂存</span>',act('加入资料收集','addMaterial','Inbox','primary'))),'',2),
+   pane('Layers','已收集',notes.length?pad('<div class="noteList">'+notes.map((n,i)=>'<details open><summary>'+esc(n.title)+'</summary>'+hint(n.text)+'<div class="cap">'+act('存入记忆','remember:'+i,'NotebookText','go')+act('带入聊天','compose:'+i,'MessageCircle','go')+act('移除','remove:'+i,'','go danger')+'</div></details>').join('')+'</div>'):empty('FolderOpen','还没有资料','收集的资料可以带入聊天，或追加到长期记忆。'),tag(notes.length+' 项'),1),'even')
+ }
+ const editing=parts[3]===1
+ const files=docs.map((d,i)=>'<button data-do="doc:'+i+'" data-file="'+i+'" class="filePick" aria-pressed="'+(i===j)+'">'+I(['FileText','NotebookText','FolderOpen'][i])+'<span>'+esc(d.title)+'<br><span class="miniText">'+esc(d.name)+'</span></span></button>').join('')
+ return duo(stack(pane('FolderOpen',editing?'记忆文件':'资料目录',pad('<input type="search" aria-label="搜索资料" class="findBox" data-bind="search" value="'+esc(studio.search)+'" placeholder="搜索文件名或预览内容">'+files+'<p id="emptyFile" hidden>没有匹配的文件。</p>')),
+  pane('Inbox','资料收集',lines(unit('Layers',notes.length+' 项暂存资料','', '', 'to:3:2')),'',2)),
+  pane(['FileText','NotebookText','FolderOpen'][j],doc.title,pad(line('<b>'+esc(doc.name)+'</b>',tag(doc.draft!==doc.value?'有草稿':doc.value?'预览已保存':'未导入正文',doc.value?'mint':'dim'))+
+   '<div class="hintrow">私人文件留在 Studio。这里仅显示本次预览添加的内容。</div><br>'+
+   (editing?'<label class="control"><span>预览内容</span><textarea id="documentDraft" class="tall" maxlength="'+(j===0?8000:32000)+'" placeholder="在这里输入'+doc.title+'">'+esc(doc.draft)+'</textarea></label>'+line(act('撤销更改','revertDoc','','btn'),act('保存到预览','saveDoc','Check','primary')):
+    (doc.value?'<div class="previewText">'+esc(doc.value)+'</div>':empty('FileText','暂无预览内容','你可以在记忆管理中添加内容。'))+'<div class="hintrow">'+go('编辑预览',3,1,'btn','Pencil')+'</div>')),'',1),'aside')
+}
+function filterDocs(){
+ const query=studio.search.trim().toLowerCase()
+ let count=0
+ document.querySelectorAll('[data-file]').forEach(el=>{
+  const d=docs[el.dataset.file]
+  el.hidden=!(d.name+d.title+d.value).toLowerCase().includes(query)
+  if(!el.hidden)count++
+ })
+ if($('#emptyFile'))$('#emptyFile').hidden=!!count
+}
+function collab(){
+ if(parts[4]===1){
+  return duo(pane('Users','创建群组',pad(field('群组名称','group','请输入群组名称',false,40)+
+   '<div class="subhead">成员</div>'+person(v('name'),'当前机器人',true)+skillBox(members(),'teamMembers')+'<div class="hintrow">'+act('创建预览群组','makeTeam','Users','primary')+'</div>'),' ',1),
+   pane('Layers','群组',teams.length?lines(teams.map((g,i)=>unit('Users',g.name,g.people.join('、'),act('起草邀请','inviteGroup:'+i,'','btn compact'))).join('')):empty('Users','还没有群组','选择成员创建群组后，可以为整个群组起草邀请。'),tag(teams.length+' 个'),2),'even')
+ }
+ return duo(pane('Users','邀请协作',pad(select('邀请对象','recipient',[...members(),...teams.map((g,i)=>['group'+i,'群组 · '+g.name])])+
+ select('关联工作','linkTask',[['','只讨论问题'],...todo.map((x,i)=>[String(i),x.name])])+field('协作内容','message','希望搭档帮忙解决什么？',true,6000)+line('<span class="miniText">预览不会发送消息</span>',act('预览邀请','invite','MessageCircle','primary'))),go('管理群组',4,1),1),
+ stack(pane('Bot','可邀请的搭档',lines(members().map((name,i)=>unit('Bot',name,i?'预览创建':v('model'),tag(i?'预览':'本机',i?'dim':'mint'),'choose:'+i)).join('')),'',2),
+ pane('FileText','邀请草稿',invites.length?lines(invites.map((x,i)=>unit('MessageCircle',x.to,x.body.slice(0,70),tag('未发送','dim'),'previewInvite:'+i)).join('')):empty('FileText','尚未保存邀请','可先检查收件人和协作内容，再保存草稿。'))),'even')
+}
+studio.teamMembers=[partner];studio.pair=partner
+const inheritPool=()=>[...new Set([...activeSkills(),...(children.find(c=>c.name===studio.pair)?.skills||[])])]
+function otherPages(){
+ const p=parts[page]
+ if(page===2){
+  growthHeader()
+  if(!p){growth();return}
+ }else{
+  $('.bar').classList.add('rich')
+  $('.bar').innerHTML=page===0?'<b>工位概览</b><span class="quiet">新面孔　·　验收通过 0 次　·　退回修改 0 次</span>'+go('全部设置',5,0,'go','Settings2'):routes[page].map((t,i)=>'<button data-do="to:'+page+':'+i+'" '+(p===i?'class="active" aria-current="page"':'')+'>'+t+'</button>').join('')
+ }
+ $('#summary').innerHTML=[overview,work,growthPages,filePane,collab][page]()
+ filterDocs()
+ const area=$('[data-bind=material]')
+ if(area){
+  area.ondragover=e=>e.preventDefault()
+  area.ondrop=e=>{
+   e.preventDefault()
+   const s=Array.from(e.dataTransfer.files,f=>f.name).join('\n')||e.dataTransfer.getData('text/plain')
+   area.value=studio.material=joinText(area.value,s).slice(0,32000)
+  }
+ }
+}
+function growthHeader(){
+ const actor=$('.hero img').cloneNode(false);actor.alt=''
+ $('.bar').innerHTML='<div class="growTitle">'+actor.outerHTML+'<div><b>成长工坊</b><p>'+esc(v('name'))+' · '+activeSkills().length+' 项生效</p></div></div>'+
+ mini(routes[2],'grow',parts[2],['Puzzle','Sprout','BookOpen','Users'])+
+ '<label id="epoch">技能快照<select aria-label="切换技能快照"><option value="0">16:43 · 原型快照（12 项）</option><option value="1">17:35 · 本机快照（2 项）</option></select></label>'
+ $('#epoch select').value=String(sample)
+ $('#epoch select').onchange=e=>{sample=+e.target.value;studio.picked=[];studio.study=[];render();$('#epoch select').focus({preventScroll:true})}
+}
+let confirmPreview=null
+function preview(ic,title,text,content,action,apply){
+ key='preview';confirmPreview=apply
+ dlg.dataset.key='preview'
+ dlg.style.setProperty('--tint',tones[0])
+ $('#symbol').innerHTML=I(ic)
+ $('#heading').textContent=title
+ $('#location').textContent=v('name')+' / '+nav[page]
+ $('#hint').textContent=text
+ $('#fields').innerHTML=content
+ $('#context').innerHTML=I('Monitor')+'仅本次预览'
+ $('[data-a="dismiss"]').innerHTML=I('X')
+ $('#save').disabled=false
+ $('#save').hidden=!apply
+ $('#save').textContent=action||'应用'
+ $('#cancel').textContent=apply?'取消':'关闭'
+ dlg.showModal()
+ const first=$('#fields textarea')||$('#fields input')||$('#cancel')
+ first.focus({preventScroll:true});$('#bodyArea').scrollTop=0
+}
+function navigate(p=page,s=parts[p]){
+ if(dlg.open)dlg.close()
+ page=p;parts[p]=s
+ if(page===5)tab=s
+ if(page===2&&s===1&&!studio.child)studio.child=(v('name')+' × '+studio.pair).slice(0,40)
+ if(page===3&&s===1)studio.search=''
+ render()
+ window.scrollTo(0,0)
+ const focus=page===2?$('[data-do="grow:'+s+'"]'):page===5?$('[data-a="tab-'+s+'"]'):$('.bar .active')||$('nav .active')
+ focus?.focus({preventScroll:true})
+}
+const report=(str)=>{render();toast(str)}
+const errorField=(k,msg)=>{
+ const input=$('[data-bind='+k+']')
+ if(input){input.focus();input.setCustomValidity(msg);input.reportValidity()}else toast(msg)
+}
+function actOn(command){
+ const [op,id,step]=command.split(':'),i=Number(id)
+ switch(op){
+ case 'find':return findWork()
+ case 'stopWatch':watchList.splice(i,1);return report('已停止跟进')
+ case 'desktop':return desktopDraft()
+ case 'to':return navigate(i,+step)
+ case 'grow':return navigate(2,i)
+ case 'editSetting':return edit(id)
+ case 'logFilter':case 'taskFilter': studio[op]=i;break
+ case 'request':{
+  const r=logs[i]
+  return preview('CircleCheck',r.type,'请求正文与回复内容留在 Studio。',unit('Clock','发起时间',r.date)+unit('Activity','处理用时',r.duration)+unit('CircleCheck','请求状态','已完成')+(r.type==='关联任务请求'?unit('Briefcase','关联任务','公共 · 待审阅'):''))
+ }
+ case 'session':studio.session=i;return navigate(1,1)
+ case 'addTask':
+  if(!studio.todo.trim())return errorField('todo','请填写待办事项')
+  todo.unshift({name:studio.todo.trim(),done:false});studio.todo='';studio.taskFilter=0;studio.linkTask='';return report('已添加预览待办')
+ case 'done':todo[i].done=!todo[i].done;break
+ case 'scope':
+  studio.range=[...studio.scope]
+  return preview('Folder','工作范围','选择机器人可见的项目。',skillBox(projects,'range'),'应用',()=>{
+   studio.scope=[...studio.range];rows.scope[2]=studio.scope.length+' 个可见项目';report('已更新工作范围')
+  })
+ case 'chat':case 'compose':{
+  const text=op==='compose'?notes[i].text:chats[i]||''
+  return preview('MessageCircle','聊天草稿','聊天草稿只保留在当前预览中。','<label class="control"><span>消息内容</span><textarea id="chatText" required rows="5" placeholder="输入消息">'+esc(text)+'</textarea></label>','保存草稿',()=>{
+   const val=$('#chatText').value.trim()
+   if(!val)return toast('未保存空白草稿')
+   if(op==='chat'&&Number.isInteger(i))chats[i]=val
+   else chats.unshift(val)
+   report('已保存到概览的最近聊天')
+  })
+ }
+ case 'doc':studio.doc=i;break
+ case 'openDoc':studio.doc=i;return navigate(3,1)
+ case 'revertDoc':docs[studio.doc].draft=docs[studio.doc].value;break
+ case 'saveDoc':docs[studio.doc].value=docs[studio.doc].draft;return report('已保存到本次预览')
+ case 'addMaterial':{
+  const text=studio.material.trim()
+  if(!text)return errorField('material','请填写资料内容')
+  notes.unshift({title:studio.title.trim()||text.slice(0,32),text})
+  studio.material='';studio.title=''
+  return report('已加入资料收集')
+ }
+ case 'remove':notes.splice(i,1);break
+ case 'remember':{
+  const draft=joinText(docs[1].draft,notes[i].text)
+  if(draft.length>32000)return toast('长期记忆超过 32000 字，请精简后重试')
+  docs[1].draft=draft;studio.doc=1;navigate(3,1);return toast('已追加到长期记忆草稿，检查后可保存')
+ }
+ case 'avatar':studio.avatar=(studio.avatar+1)%avatarSet.length;break
+ case 'pickAll':studio.picked=inheritPool().every(n=>studio.picked.includes(n))?[]:inheritPool();break
+ case 'hatch':{
+  const name=studio.child.trim(),skills=studio.picked.filter(n=>inheritPool().includes(n))
+  if(!name)return errorField('child','请输入新机器人名称')
+  if([v('name'),...members()].includes(name))return errorField('child','已有同名机器人，请换个名称')
+  const child={name,skills,icon:avatarSet[studio.avatar],purpose:studio.purpose.trim()}
+  return preview('Sprout','确认孵化','只会在本页的家谱和协作名单里创建预览成员。',
+   person(name,v('model'),false,child.icon)+unit('ShieldCheck','初始配置','只读 · 未绑定项目 · 接单关闭')+unit('Puzzle',skills.length+' 项继承技能',skills.join('、'))+unit('FileText','职责',child.purpose||'暂未填写'),'确认孵化',()=>{
+    children.push(child);family.unshift({from:v('name')+' ＋ '+studio.pair,to:name,icon:child.icon,body:child.purpose,skills,date:'本次预览',learn:false})
+    studio.child='';studio.purpose='';studio.picked=[];studio.mentor=name;studio.study=[];studio.checked=false;studio.duty='';navigate(2,3);toast('已在预览中孵化，家谱已更新')
+   })
+ }
+ case 'family':{
+  const f=family[i]
+  return preview('Users',f.learn?'拜师记录':'孵化记录',f.date,unit('Users',f.from+' → '+f.to,f.body||'未追加文字')+unit('Puzzle','技能',f.skills.join('、')||'未新增技能'))
+ }
+ case 'study':{
+  const role=studio.checked?studio.duty.trim():'',mem=studio.lesson.trim()
+  const list=studio.study.filter(n=>!activeSkills().includes(n))
+  if(!role&&!mem&&!list.length)return errorField('lesson','请选择技能或填写要学习的内容')
+  const next=[role,mem].map((t,j)=>t?joinText(docs[j].draft,t):docs[j].draft)
+  if(next[0].length>8000||next[1].length>32000)return toast('文字超出容量，请缩短后再试')
+  return preview('BookOpen','确认学习','只向当前预览追加所选内容。',unit('Bot','导师',studio.mentor)+
+   (role?unit('FileText','追加职责',role):'')+(mem?unit('NotebookText','追加记忆',mem):'')+(list.length?unit('Puzzle','新增技能',list.join('、')):''),'确认学习',()=>{
+    next.forEach((t,j)=>{if([role,mem][j])docs[j].draft=docs[j].value=t})
+    const data=skyData()
+    for(const n of list){
+     const index=data.names.indexOf(n)
+     if(index>=0)data.states[index]='live'
+     else{data.names.push(n);data.states.push('live')}
+    }
+    family.unshift({from:studio.mentor,to:v('name'),body:joinText(role,mem),skills:list,date:'本次预览',learn:true})
+    studio.duty='';studio.lesson='';studio.checked=false;studio.study=[]
+    navigate(2,3);toast('已完成学习预览')
+   })
+ }
+ case 'makeTeam':{
+  const name=studio.group.trim()
+  if(!name||teams.some(g=>g.name===name))return errorField('group','请填写未使用过的群组名称')
+  if(!studio.teamMembers.length)return toast('请至少选择一位搭档')
+  teams.push({name,people:[v('name'),...studio.teamMembers]});studio.group='';return report('已创建预览群组')
+ }
+ case 'choose':studio.recipient=members()[i];break
+ case 'inviteGroup':studio.recipient='group'+i;return navigate(4,0)
+ case 'invite':case 'previewInvite':{
+  const r=studio.recipient,g=/^group\d+$/.test(r)?teams[+r.slice(5)]:null
+  const draft=op==='invite'?{to:g?g.name+' · '+g.people.slice(1).join('、'):r,body:studio.message.trim(),work:todo[studio.linkTask]?.name||'只讨论问题'}:invites[i]
+  if(!draft.body)return errorField('message','请填写协作内容')
+  return preview('Users','邀请预览','这份邀请不会发送给任何人。',unit('Users','邀请对象',draft.to)+unit('Briefcase','关联工作',draft.work)+'<div class="previewText">'+esc(draft.body)+'</div>','保存草稿',op==='invite'?()=>{
+   invites.unshift(draft);studio.message='';report('已保存邀请草稿')
+  }:null)
+ }
+ default:return
+ }
+ render()
+ Array.from(document.querySelectorAll('[data-do]')).find(el=>el.dataset.do===command)?.focus({preventScroll:true})
+}
+document.addEventListener('click',e=>{
+ const btn=e.target.closest('[data-do]')
+ if(btn)actOn(btn.dataset.do)
+})
+document.addEventListener('input',e=>{
+ const el=e.target
+ if(el.id==='pickSearch'){
+  document.querySelectorAll('.choices .pick').forEach(n=>n.hidden=!n.textContent.toLowerCase().includes(el.value.trim().toLowerCase()));return
+ }
+ if(el.id==='documentDraft'){docs[studio.doc].draft=el.value;return}
+ const k=el.dataset.bind,list=el.dataset.list
+ if(k){
+  el.setCustomValidity('')
+  studio[k]=el.type==='checkbox'?el.checked:el.value
+  if(k==='search')filterDocs()
+  if(k==='child')$('.branch .person:last-child b').textContent=el.value||'新机器人'
+ }
+ if(list){
+  studio[list]=Array.from(document.querySelectorAll('[data-list="'+list+'"]:checked'),n=>n.value)
+  if(list==='picked')$('.hintrow .tag').textContent='已选 '+studio.picked.length+' 项'
+ }
+})
+document.addEventListener('change',e=>{
+ const k=e.target.dataset.bind
+ if(k==='pair'){
+  studio.picked=[];studio.child=(v('name')+' × '+studio.pair).slice(0,40)
+  render();$('[data-bind=pair]').focus({preventScroll:true})
+ }
+ if(k==='mentor'||k==='checked'){
+  if(k==='mentor'){studio.study=[];studio.duty=children.find(c=>c.name===studio.mentor)?.purpose||''}
+  if(!studio.duty&&studio.checked)studio.duty=children.find(c=>c.name===studio.mentor)?.purpose||''
+  render();$('[data-bind='+k+']').focus({preventScroll:true})
+ }
+})
+document.addEventListener('keydown',e=>{
+ if(e.key==='Enter'&&e.target.dataset?.bind==='todo'&&!e.isComposing){e.preventDefault();actOn('addTask')}
+})
+
+const groups=[['Cpu','运行环境','model perm pc project'],['Clock','计划与提醒','patrol clean idle notify'],['Brain','角色与记忆','role memory notes skills'],['KeyRound','访问与协作','scope auto connector ask'],['Radio','消息与运行','run msg'],['Inbox','猩球工单','order count']]
+function toast(t){clearTimeout(timer);$('#toast').textContent=t;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,3400)}
+function row(k){let [ic,label,val,type]=rows[k];if(type==='time')val=val?'每天 '+val:'未设置';if(type==='bool')val=paused(k)?'不可用':on[k]?'已开启':'已关闭';return '<div class="row"><button class="item" aria-haspopup="dialog" '+(paused(k)?'disabled ':'')+'data-a="edit-'+k+'">'+I(ic)+label+'<span title="'+esc(val)+'">'+esc(val)+'</span>'+I('ChevronRight')+'</button>'+(k in on?'<button class="switch" role="switch" aria-label="'+label+'" aria-checked="'+(on[k]&&!paused(k))+'" '+(paused(k)?'disabled ':'')+'data-a="toggle-'+k+'"></button>':'')+'</div>'}
+function cards(q=''){
+disposeSky()
+$('main').classList.toggle('growing',page===2)
+$('.bar').classList.remove('rich')
+rows.skills[2]='0 项共有 · '+activeSkills().length+' 项专用'
+$('#source').textContent='本机快照 · 2026-12-19 '+(sample?'17:35':'16:43')+'　更改仅供预览'
+if(page!==5){$('#cards').innerHTML='';otherPages();return}
+rows.notify[2]=Object.values(notices).filter(Boolean).length+' / 3 项开启'
+$('#summary').innerHTML=''
+const sets=q?groups:tab?groups.slice(4):groups.slice(0,4)
+$('#cards').innerHTML=sets.map(([ic,t,keys],i)=>{let list=keys.split(' ').filter(k=>(t+rows[k][1]+v(k)+(k==='skills'?activeSkills().join(' '):'')).toLowerCase().includes(q.toLowerCase()));return list.length?'<article style="--accent:'+['#86abff','#62d8c0','#b79bff','#f0b57e','#8eabff','#66d7c9'][i]+'"><h3 role="heading" aria-level="2">'+I(ic)+t+'</h3>'+list.map(row).join('')+'</article>':''}).join('')||'<p>没有匹配的设置，请换个关键词。</p>'}
+function render(q=''){
+$('nav').innerHTML=nav.map((t,i)=>button(navIcons[i],t,'nav-'+i,i===page?'active':'')).join('');let f=$('#app').classList.contains('full');$('#win').innerHTML=button(f?'Minimize2':'Maximize2',f?'还原':'最大化','size','icon')+button('X','关闭工位','close','icon');$('h1').innerHTML=esc(v('name'))+'<small class="'+(on.run?'':'off')+'">'+(on.run?'已启用':'已暂停')+'</small>';$('#meta').textContent=v('model')+'　·　'+v('pc');$('#profile').innerHTML=button('Pencil','编辑名称','edit-name')+button('Share2','导出摘要','share');$('.bar').innerHTML=page===5?['机器人配置','接收与接单'].map((t,i)=>'<button data-a="tab-'+i+'" class="'+(tab===i?'active':'')+'">'+t+'</button>').join('')+'<label class="search flex">'+I('Search')+'<input type="search" placeholder="搜索全部设置" aria-label="搜索全部设置" value="'+esc(q)+'"><kbd>/</kbd></label>':'<b>'+nav[page]+' · 工位快照</b><button style="margin-left:auto" data-a="nav-5">全部设置 '+I('ChevronRight')+'</button>';document.querySelectorAll('.active').forEach(el=>el.setAttribute('aria-current','page'));cards(q)}
+const dlg=$('dialog')
+let key,backdropDown=false
+function edit(k){
+ $('#save').textContent='应用'
+ key=k
+ const [ic,t,val,type,hint]=rows[k]
+ const group=groups.findIndex(g=>g[2].split(' ').includes(k))
+ const read=type==='read'
+ dlg.dataset.key=k
+ dlg.style.setProperty('--tint',tones[[0,2,1,3,0,2][group]??0])
+ $('#symbol').innerHTML=I(ic)
+ $('#heading').textContent=t
+ $('#location').innerHTML=esc(v('name'))+'<span aria-hidden="true">/</span>'+(k==='skills'?val:groups[group]?.[1]||'个人档案')
+ $('#hint').textContent=read||choices[k]?'':({
+  name:'新名称会同步显示在工位的各个分区。',
+  idle:'事项连续多久没有活动后，标记为长期未活动？',
+  patrol:'选择机器人自动巡视项目的间隔。',
+  clean:'按本机时间执行。应用时间后会开启记忆整理。',
+  notify:'选择希望在 Studio 里收到的提醒。'
+ }[k]||hint)
+ $('#fields').innerHTML=details(k)
+ $('#context').innerHTML=k==='skills'?go('打开技能星盘',2,0,'go','Sprout'):read?I('Clock')+'只读快照':I('Monitor')+'仅本次预览'
+ $('[data-a="dismiss"]').innerHTML=I('X')
+ $('#save').disabled=false
+ $('#save').hidden=read
+ $('#cancel').textContent=read?'关闭':'取消'
+ if(k==='skills'){
+  drawSkills()
+  $('#filter').oninput=e=>drawSkills(e.target.value)
+  $('#clearFilter').onclick=()=>{$('#filter').value='';drawSkills();$('#filter').focus()}
+ }
+ if(type==='number'){
+  const field=$('#val')
+  const update=()=>{$('#less').disabled=field.valueAsNumber<=1}
+  $('#less').onclick=()=>{field.stepDown();update()}
+  $('#more').onclick=()=>{field.stepUp();update()}
+  field.oninput=update
+  update()
+ }
+ dlg.querySelectorAll('svg').forEach(svg=>svg.setAttribute('aria-hidden','true'))
+ dlg.showModal()
+ const start=$('#val')||$('#fields input:checked')||$('#fields input')||$('#cancel')
+ start.focus({preventScroll:true})
+ $('#bodyArea').scrollTop=0
+}
+function refresh(){
+ const a=document.activeElement?.dataset.a
+ render($('.search input')?.value.trim()||'')
+ if(a)document.querySelector('[data-a="'+a+'"]')?.focus({preventScroll:true})
+}
+$('form').onsubmit=e=>{
+ e.preventDefault()
+ if(key==='preview'){const fn=confirmPreview;dlg.close();if(fn)fn();return}
+ const type=rows[key][3]
+ if(type==='read')return
+ if(type==='notify')$('#fields').querySelectorAll('input').forEach(i=>notices[i.name]=i.checked)
+ else if(type==='bool')on[key]=$('[name=option]:checked').value==='开启'
+ else{
+  const val=($('#val')||$('[name=option]:checked')).value.trim()
+  if(key==='name'&&members().includes(val)){$('#val').setCustomValidity('已有同名机器人，请更换名称');$('#val').reportValidity();return}
+  if(!val){$('#val').setCustomValidity('请输入有效内容');$('#val').reportValidity();return}
+  rows[key][2]=val
+  if(type==='time')on[key]=true
+ }
+ dlg.close();refresh();toast('已保存至本次预览')
+}
+$('.bar').insertAdjacentHTML('afterend','<div id="summary"></div>')
+$('.hero').insertAdjacentHTML('beforeend','<div id="source">本机快照 · '+snapshot.time+'　更改仅供预览</div>')
+$('#cancel').onclick=()=>dlg.close()
+dlg.onpointerdown=e=>{backdropDown=e.target===dlg}
+dlg.onclick=e=>{if(backdropDown&&e.target===dlg)dlg.close();backdropDown=false}
+document.oninput=e=>{if(e.target.id==='val')e.target.setCustomValidity('');if(e.target.matches('.search input'))cards(e.target.value.trim())}
+document.onkeydown=e=>{if(e.key==='/'&&!dlg.open&&!$('#app').hidden&&!e.target.closest('input,textarea,select')){e.preventDefault();page=5;render();$('.search input').focus()}}
+$('#resume').onclick=()=>{$('#app').hidden=false;$('#resume').hidden=true;if(page===2)render()}
+document.onclick=e=>{let a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;let [op,k]=a.split('-');if(paused(k))return toast('请先运行机器人并连接猩球办公');if(op==='edit')return edit(k);if(op==='dismiss')return dlg.close();if(op==='toggle'){on[k]=!on[k];return refresh()}if(op==='nav')return navigate(+k,0);if(op==='tab')return navigate(5,+k);if(op==='size')$('#app').classList.toggle('full');if(op==='close'){disposeSky();$('#app').hidden=true;$('#resume').hidden=false;return}if(op==='share'){const link=URL.createObjectURL(new Blob([JSON.stringify({名称:v('name'),模型:v('model'),专用技能数量:activeSkills().length},null,2)],{type:'application/json'})),a=document.createElement('a');a.href=link;a.download=v('name')+'-分享示例.json';a.click();setTimeout(()=>URL.revokeObjectURL(link),3000);return toast('已导出名称、模型与技能数量')};render();document.querySelector('[data-a="'+a+'"]')?.focus({preventScroll:true})};render()
+</script></html>
