@@ -282,6 +282,7 @@ export class ChannelRegistry {
     if (catalogChanged) beforeCatalogChange?.();
     const keyBefore = this.keyOf(before);
     this.applySecrets(c, input);
+    if (c.kind === "codex" && (c.baseUrl !== before.baseUrl || this.keyOf(c) !== keyBefore)) delete c.models;
     this.save(this.stored().map((x) => {
       if (x.id === id) return c;
       if (x.visionFallback?.profileId === id && c.baseUrl !== before.baseUrl) delete x.visionFallback;
@@ -295,14 +296,14 @@ export class ChannelRegistry {
   /** Keep the request's configuration private and preserve edits made while the site was responding. */
   beginModelSync(id: string): (models: string[]) => ModelChannel {
     const before = this.require(id);
-    if (before.kind !== "dsh") throw new ChannelError("bad_request", "只有 DSH 渠道支持同步渠道模型列表");
+    if (before.kind !== "dsh" && before.kind !== "codex") throw new ChannelError("bad_request", "这个渠道不支持同步模型列表");
     const key = this.keyOf(before);
     return (models) => {
       const current = this.require(id);
       if (current.baseUrl !== before.baseUrl || this.keyOf(current) !== key || JSON.stringify(current.models) !== JSON.stringify(before.models)) {
         throw new ChannelError("bad_request", "渠道配置已更改，请重新拉取模型");
       }
-      const c = { ...current, models: modelList(models.slice(0, CHANNEL_MODELS_MAX)) };
+      const c = { ...current, models: current.kind === "codex" ? [...new Set(models)] : modelList(models.slice(0, CHANNEL_MODELS_MAX)) };
       this.save(this.stored().map((x) => (x.id === id ? c : x)));
       return this.view(c);
     };
@@ -502,7 +503,7 @@ export class ChannelRegistry {
       if (c.kind === "codex") {
         const provider = codexProviderId(c.id);
         codexProviders[provider] = { name: c.label, baseUrl: c.baseUrl, wireApi: "responses", envKey: `AMO_${c.id.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_KEY` };
-        next.push({ id: c.id, label: c.label, runtime: "codex", provider, model: c.model, credentialId, ...(c.codexOverrides ? { codexOverrides: c.codexOverrides } : {}), ...flags });
+        next.push({ id: c.id, label: c.label, runtime: "codex", provider, model: c.model, credentialId, ...(c.models?.length ? { upstreamModels: c.models } : {}), ...(c.codexOverrides ? { codexOverrides: c.codexOverrides } : {}), ...flags });
       } else if (c.kind === "dsh") {
         // DSH talks to the channel's address with its key. Its models: the site's own names when the channel lists
         // them (DSH gets them as its catalog), else DSH's built-in ones; both as `deepseek-official/<name>`.

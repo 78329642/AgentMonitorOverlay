@@ -164,7 +164,7 @@ export class ChannelsFeature extends Feature {
     }
   }
 
-  /** Pulls remote models for an existing third-party DSH channel and saves them back to the channel's model list. */
+  /** Pull the channel's upstream catalog without replacing the previous list on error. */
   async syncRemoteModels(profileId: string): Promise<string[]> {
     const saveModels = this.run(() => this.registry.beginModelSync(profileId));
     const { models } = await this.siteModels({ id: profileId });

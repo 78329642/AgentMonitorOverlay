@@ -1189,7 +1189,15 @@ export class CodexRuntime extends RuntimeBase {
   /** Models (from the profile's app-server, `model/list`) and permission settings. */
   async choices(profileId: Id, refresh = false): Promise<ProfileChoices> {
     const profile = this.profile(profileId);
-    let models = await this.profileModels(profile, refresh);
+    const upstream = profile.upstreamModels;
+    const cliModels = upstream ? await this.profileModels(profile, refresh).catch(() => []) : await this.profileModels(profile, refresh);
+    let models: ModelOption[] = cliModels;
+    if (upstream) {
+      const ids = new Set(upstream);
+      if (profile.model) ids.add(profile.model);
+      const metadata = new Map(cliModels.map(m => [m.id, m]));
+      models = [...ids].map(id => metadata.get(id) ?? { id, label: id, efforts: [], isDefault: id === profile.model });
+    }
     let effortsPending = false;
     // Third-party Codex servers can return only "none" for a GPT model known to the built-in catalog.
     // Keep the raw caches independent so a failed lookup or later catalog refresh is reversible.

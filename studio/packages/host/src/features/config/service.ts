@@ -396,7 +396,7 @@ export class ConfigFeature extends Feature<"claudeAccounts" | "scratchpad" | "ch
     if (parseRemoteProfileId(profileId)) return { profileId, models: [], permissions: [], defaultPermission: "", source: "builtin" };
     const profile = this.profiles.find((p) => p.id === profileId);
     if (!profile) throw new HostError("not_found", `profile ${profileId} not found`);
-    if (refresh && profile.custom && profile.runtime === "dsh" && this.options.channels) {
+    if (refresh && profile.custom && (profile.runtime === "dsh" || profile.runtime === "codex") && this.options.channels) {
       await this.f.channels.syncRemoteModels(profileId);
     }
     const choices = await this.wrap(() => this.runtime.choices(profileId, refresh));

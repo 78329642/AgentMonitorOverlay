@@ -181,6 +181,8 @@ export type SessionStatus = (typeof SESSION_STATUSES)[number];
 export type WriterState = "workbench" | "terminal-shared" | "terminal-handoff" | "archived";
 
 export interface ModelProfile {
+  /** Model IDs returned by a custom Codex channel's upstream catalog on the last successful refresh. */
+  upstreamModels?: string[];
   codexOverrides?: import("./channels.js").CodexModelOverride[];
   id: Id;
   label: string;

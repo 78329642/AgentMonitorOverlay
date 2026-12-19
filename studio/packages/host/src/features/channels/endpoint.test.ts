@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelProfile } from "@amo-studio/protocol";
 import { removeTempDir } from "@amo-studio/testkit";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
@@ -42,6 +42,25 @@ afterEach(async () => {
   await servers.close();
   store.close();
   removeTempDir(root);
+});
+
+it("refreshes custom Codex choices from the upstream and retains them after a failed refresh", async () => {
+  const channels = new ChannelRegistry({ kv: store, credentials: new StaticCredentialReader({}), builtins: PROFILES, codexProviders: {}, claudeProviders: {} });
+  const profiles = channels.profiles;
+  servers = new FakeServers(profiles);
+  const runtime = new RuntimeRouter(store, profiles, { codex: new CodexRuntime({ store, servers, profiles }) });
+  const host = new HostService(store, runtime, profiles, { channels });
+  const channel = host.channels.create({ kind: "codex", label: "Relay", baseUrl: "https://relay.example/v1", key: "test" });
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ data: [{ id: "gpt-6.3-astra" }] })).mockResolvedValueOnce(new Response(null, { status: 503 }));
+  try {
+    expect((await host.config.choices(channel.id, true)).models.map(m => m.id)).toEqual(["gpt-6.3-astra"]);
+    expect(fetch).toHaveBeenCalledWith("https://relay.example/v1/models", expect.anything());
+    await expect(host.config.choices(channel.id, true)).rejects.toThrow("503");
+    expect((await host.config.choices(channel.id)).models.map(m => m.id)).toEqual(["gpt-6.3-astra"]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    fetch.mockRestore();
+  }
 });
 
 it("changes a Codex catalog only while idle, refreshing the selected profile once", async () => {

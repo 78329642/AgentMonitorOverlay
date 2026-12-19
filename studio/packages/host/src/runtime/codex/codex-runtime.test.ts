@@ -441,6 +441,16 @@ describe("CodexRuntime", () => {
     expect(servers.fakes.get("codex-default")!.calls.some(c => c.method === "turn/start")).toBe(false);
   });
 
+  it("offers an upstream-only model and sends its ID through the original Codex channel", async () => {
+    const profile: ModelProfile = { ...PROFILES[0]!, id: "relay", custom: true, model: null, upstreamModels: ["gpt-6.3-astra"] };
+    servers = new FakeServers([profile]);
+    runtime = new CodexRuntime({ store, servers, profiles: [profile] });
+    expect((await runtime.choices(profile.id)).models.map(m => m.id)).toEqual(["gpt-6.3-astra"]);
+    const s = await runtime.startSession({ taskId, topicId: null, profileId: profile.id, workspace, text: "test", options: { model: "gpt-6.3-astra" } });
+    await until(idle(s.id));
+    expect(servers.fakes.get(profile.id)!.calls.find(c => c.method === "turn/start")?.params).toMatchObject({ model: "gpt-6.3-astra" });
+  });
+
   it("honors channel settings on an existing thread and drops stale choices after clearing them", async () => {
     const profile: ModelProfile = { ...PROFILES[0]!, id: "relay", custom: true, model: "fake-model" };
     const profiles = [profile];
