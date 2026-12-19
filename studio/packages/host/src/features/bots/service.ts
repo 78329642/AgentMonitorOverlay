@@ -129,8 +129,8 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     latest: id => this.f.tasks.latestDelivery(id),
     accepted: (task, result, tasks) => this.currentWorkAccepted(task, result, tasks),
     create: (bot, input, record) => this.f.tasks.createTask({
-      workspaceId: input.workspaceId, title: input.title, description: input.text.slice(0, TASK_DESCRIPTION_MAX), executorBotId: bot.id,
-      firstSession: { profileId: bot.profileId, text: input.text, options: { model: bot.model ?? undefined, effort: bot.effort ?? undefined, fast: bot.fast ?? undefined, permission: bot.permission ?? undefined } },
+      workspaceId: input.workspaceId, topicId: input.topicId, title: input.title, description: input.text.slice(0, TASK_DESCRIPTION_MAX), executorBotId: bot.id,
+      firstSession: { profileId: bot.profileId, text: input.text, attachments: input.attachments, options: { model: bot.model ?? undefined, effort: bot.effort ?? undefined, fast: bot.fast ?? undefined, permission: bot.permission ?? undefined } },
     }, record),
     log: message => this.log(message),
   });

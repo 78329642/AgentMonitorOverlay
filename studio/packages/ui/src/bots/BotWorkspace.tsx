@@ -64,7 +64,7 @@ export function BotWorkspace({ bot, context, selectedSession, children }: {
   const [tab, setTab] = useState<Panel>(() => selectedSession && planeTicketChatJobId(selectedSession) ? "chats" : "home");
   const [expanded, expand] = useState(true);
   const [sharing, setSharing] = useState(false);
-  const [workFocus, setWorkFocus] = useState<{ taskId: string } | { mode: "find" | "new" }>();
+  const [workFocus, setWorkFocus] = useState<{ taskId: string } | { mode: "find" }>();
   const bots = useBots(link);
   const [workspaceEl, setWorkspaceEl] = useState<HTMLDivElement | null>(null);
   const [conversationEl, setConversationEl] = useState<HTMLDivElement | null>(null);
@@ -159,7 +159,7 @@ export function BotWorkspace({ bot, context, selectedSession, children }: {
   function showWork(taskId: string) { setWorkFocus({ taskId }); setTab("home"); expand(true); }
   return <WorkThread.Provider value={{ cards: work.board?.cards ?? [], sessionId: activeSession?.id, botId: bot.id,
     tasks, sessions, link, enabled: bot.enabled && online !== false, open: openTask, show: showWork,
-    projects: work.board?.projects, start: mode => { setWorkFocus({ mode }); setTab("home"); expand(true); } }}>
+    projects: work.board?.projects, topics: state.topics, workspaces, defaultProject: bot.workspaceId, reload: work.reload, start: mode => { setWorkFocus({ mode }); setTab("home"); expand(true); } }}>
   <div ref={setWorkspaceEl} className="bot-workspace" data-expanded={expanded} data-testid="bot-workspace">
     <div ref={setConversationEl} className="bot-workspace-conversation">
       <BotWorkReport bot={bot} link={link} sessionId={activeSession?.id} work={work} onOpen={openTask} onList={showWork} />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Folder, Monitor, Paperclip } from "lucide-react";
 import { type Session, type StudioBot, withFileRefs } from "@amo-studio/protocol";
 import { useAttachments } from "../attach/useAttachments.js";
 import { call, type HostLink } from "../host/client.js";
@@ -94,16 +95,16 @@ export function BotDesktopDrop({ link, bots, live }: { link: HostLink; bots: rea
 }
 
 // Enter through a robot's pocket, or drop a file straight onto its question area.
-export function BotDesktop({ link, bot, onClose, onCollect }: { link: HostLink; bot: StudioBot; onClose: () => void; onCollect(): void }) {
+export function BotDesktop({ link, bot, onClose, onCollect, compact }: { link: HostLink; bot: StudioBot; onClose: () => void; onCollect(): void; compact?: boolean }) {
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
   return <section className="robot-desktop-entry">
-    <button type="button" className="btn-ghost" onClick={onCollect}>资料收集</button>
-    <button type="button" className="btn-ghost" disabled={opening || !bot.enabled} onClick={() => {
+    <button type="button" className="btn-ghost" onClick={onCollect}>{compact && <Folder />}资料收集</button>
+    <button type="button" className="btn-ghost" aria-label={compact ? "打开桌面助手" : undefined} disabled={opening || !bot.enabled} onClick={() => {
       setOpening(true);
       void openBotDesktop(bot.id).then(onClose, reason => { setOpening(false); setError(String(reason)); });
-    }}><b>30</b> 打开桌面助手</button>
-    <details><summary><b>31</b> 拖入文件或粘贴截图</summary>
+    }}>{compact ? <><Monitor />桌面助手</> : <><b>30</b> 打开桌面助手</>}</button>
+    <details><summary>{compact ? <Paperclip /> : <b>31</b>} 拖入文件或粘贴截图</summary>
       <DesktopDraft bot={bot} link={link} live />
     </details>
     {error && <div className="form-error" role="alert">{error}</div>}

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { AtSign, FileSearch, NotebookText } from "lucide-react";
+import { AtSign, BriefcaseBusiness, FileSearch, NotebookText } from "lucide-react";
 import { createPortal } from "react-dom";
 import { ContextMenu } from "../lib/ContextMenu.js";
 import { pickFolder } from "../lib/profiles.js";
@@ -18,11 +18,12 @@ interface Props {
   remote?: boolean;
   goal?: { action?: () => void; detail: string };
   onOpenTicket?(): void;
+  assignWork?: { name: string; description: string; select(): void } | undefined;
   references?: { field: RefObject<ResourceInputHandle | null>; mentions: ComposerMentions; find?: () => void };
   attachmentsOnly?: boolean;
 }
 
-export function ComposerAddMenu({ attach, fileInputId, disabled, remote, goal, onOpenTicket, attachmentsOnly, references }: Props) {
+export function ComposerAddMenu({ attach, fileInputId, disabled, remote, goal, onOpenTicket, assignWork, attachmentsOnly, references }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -116,6 +117,9 @@ export function ComposerAddMenu({ attach, fileInputId, disabled, remote, goal, o
           }}><NotebookText size={17} aria-hidden="true" /><span>提示词模板</span><small>插入到光标处</small></button>}
           {!attachmentsOnly && <button type="button" role="menuitem" disabled={!goal?.action} title={goal?.detail ?? "远程会话暂不支持 Goal"} onClick={() => { setMenu(null); goal?.action?.(); }}>
             <ComposerToolIcon name="goal" /><span>目标模式</span><small>{goal?.detail ?? "远程会话暂不支持"}</small>
+          </button>}
+          {assignWork && <button type="button" role="menuitem" onClick={() => { setMenu(null); trigger.current?.focus({ preventScroll: true }); assignWork.select(); }}>
+            <BriefcaseBusiness size={17} aria-hidden="true" /><span>{assignWork.name}</span><small>{assignWork.description}</small>
           </button>}
           {onOpenTicket && <button type="button" role="menuitem" onClick={() => { setMenu(null); trigger.current?.focus({ preventScroll: true }); onOpenTicket(); }}>
             <ComposerToolIcon name="text" /><span>开工单</span><small>创建本地工单</small>

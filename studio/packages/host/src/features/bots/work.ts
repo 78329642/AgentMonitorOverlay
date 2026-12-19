@@ -523,11 +523,15 @@ export class BotWork {
     const requestedSession = raw.sessionId ? boundedText(raw.sessionId, "来源聊天", 200) : undefined;
     const sessionId = continuation && requestedSession && !this.store.getSession(requestedSession) ? bot.homeSessionId ?? undefined : requestedSession ?? bot.homeSessionId ?? undefined;
     if (sessionId && (!bot.taskId || this.store.getSession(sessionId)?.taskId !== bot.taskId)) throw new HostError("read_only", "请使用自己的聊天。");
-    const data: BotWorkStart = { workspaceId: workspace.id, operationId: boundedText(raw.operationId, "操作编号", 220),
+    if (raw.attachments !== undefined && (!Array.isArray(raw.attachments) || raw.attachments.some(id => typeof id !== "string"))) throw new HostError("bad_request", "任务附件无效。");
+    const data: BotWorkStart = {
+      ...(raw.topicId !== undefined ? { topicId: boundedText(raw.topicId, "专题编号", 200) } : {}),
+      ...(Array.isArray(raw.attachments) && raw.attachments.length ? { attachments: raw.attachments } : {}),
+      workspaceId: workspace.id, operationId: boundedText(raw.operationId, "操作编号", 220),
       title: boundedText(raw.title, "标题", 100), text: boundedText(raw.text, "工作要求", 20_000), sessionId,
       ...(raw.sourceItemId ? { sourceItemId: boundedText(raw.sourceItemId, "来源消息", 200) } : {}) };
     this.assertDirectWork(bot, data);
-    const fingerprint = createHash("sha256").update(JSON.stringify([data.workspaceId, data.title, data.text, requestedSession, data.sourceItemId])).digest("hex");
+    const fingerprint = createHash("sha256").update(JSON.stringify([data.workspaceId, data.title, data.text, requestedSession, data.sourceItemId, ...(data.topicId || data.attachments ? [data.topicId, data.attachments] : [])])).digest("hex");
     const already = this.read(id).starts.find(s => s.operationId === data.operationId);
     if (already) {
       const task = this.store.getTask(already.taskId);

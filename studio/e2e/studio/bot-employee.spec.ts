@@ -4,7 +4,7 @@ import type { BotWorkBoard, StudioBot, Task, Workspace } from "@amo-studio/proto
 import { launchStudio, screenshot } from "../support/studio.js";
 import { appointment, firstSession, resultIn, workbench } from "../support/bot-lead-local.js";
 
-test("personal work links the original card, reports once in chat and keeps the draft through independent execution", async () => {
+test("personal work links the original card and creates a topic task only on send", async () => {
   const studio = await launchStudio();
   const { page, app } = studio;
   try {
@@ -50,13 +50,38 @@ test("personal work links the original card, reports once in chat and keeps the 
     await page.getByTestId("bot-tab-memory").click();
     await expect(page.getByText("编辑职责与记忆")).toBeVisible();
     await page.getByTestId("bot-tab-home").click();
-    await work.getByText("交办任务", { exact: true }).click();
-    await work.getByLabel("工作标题").fill("核对邮件协议");
-    await work.getByLabel("工作要求").fill("只读检查客户端邮件消息，给我一份核对清单。");
-    await work.getByText("开始独立任务").click();
-    await expect(work.getByText("核对邮件协议", { exact: true })).toBeVisible();
+    await expect(work.getByRole("button", { name: "交办任务" })).toHaveCount(0);
+    await page.getByRole("button", { name: "添加", exact: true }).click();
+    const topic = await studio.api<{ id: string }>("POST", "/api/topics", { title: "邮件联调", workspaceIds: [project.id] });
+    await page.getByRole("menuitem", { name: /创建任务/ }).click();
+    const picker = page.getByRole("dialog", { name: "创建任务" });
+    const chip = page.getByRole("button", { name: "创建任务 · 选择专题或项目" });
+    await expect(picker).toHaveCount(0);
+    await expect(chip).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("button", { name: "发送并创建任务" })).toBeDisabled();
+    await composer.press("Enter");
     await expect(composer).toHaveText("这条消息还没写完");
+    await screenshot(app, "studio", "bot-assign-required", page);
+    await chip.click();
+    await picker.getByRole("radio", { name: /Jellybean/ }).check();
+    await picker.getByRole("radio", { name: /邮件联调/ }).check();
+    await expect(picker.getByRole("radio", { checked: true })).toHaveCount(1);
+    const popup = (await picker.boundingBox())!;
+    expect(popup.y + popup.height).toBeLessThan((await chip.boundingBox())!.y);
+    await screenshot(app, "studio", "bot-assign-picker", page);
+    await picker.getByRole("button", { name: "确认" }).click();
+    await expect(page.locator(".assign-chip")).toHaveText("专题 · 邮件联调");
+    await expect(composer).toHaveText("这条消息还没写完");
+    await expect(work.getByLabel("工作标题")).toHaveCount(0);
+    expect((await board()).cards.filter(c => c.origin === "assigned")).toHaveLength(0);
+    await composer.fill("核对邮件协议\n只读检查客户端邮件消息，给我一份核对清单。");
+    await screenshot(app, "studio", "bot-assign-chip", page);
+    await page.getByRole("button", { name: "发送并创建任务" }).click();
+    await expect(work.getByText("核对邮件协议", { exact: true })).toBeVisible();
+    await expect(page.locator(".assign-chip")).toHaveCount(0);
+    await expect(composer).toHaveText("");
     const rows = (await board()).cards;
+    expect(rows.find(c => c.origin === "assigned")?.topic).toBe("邮件联调");
     expect(rows.find(c => c.taskId === task.id)).toMatchObject({ column: "review", follow: { state: "notified", seen: true } });
     expect(rows.filter(c => c.origin === "assigned")).toMatchObject([{ ownerId: bot.id, roles: ["execute"] }]);
     await app.evaluate(({ BrowserWindow }, url) => { BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === url)!.setSize(960, 740); }, page.url());
@@ -133,8 +158,16 @@ test("the station's work scope switches preserve other bot settings and limit th
     await page.getByRole("button", { name: "收起 Bot 侧栏" }).click();
     await welcome.getByText("查找并跟进").click();
     await expect(page.getByRole("searchbox", { name: "搜索项目和任务" })).toBeVisible();
-    await welcome.getByRole("button", { name: "交办新工作" }).click();
-    await expect(page.getByLabel("工作标题")).toBeVisible();
+    await page.getByRole("textbox", { name: "输入消息" }).fill("/");
+    await page.getByText("/创建任务", { exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "创建任务" });
+    await page.getByRole("button", { name: "创建任务 · 选择专题或项目" }).click();
+    await picker.getByRole("radio", { name: /Jellybean/ }).check();
+    await picker.getByRole("button", { name: "确认" }).click();
+    await expect(page.locator(".assign-chip")).toContainText("Jellybean");
+    await page.getByRole("button", { name: "取消创建任务" }).click();
+    await expect(page.locator(".assign-chip")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "发送并创建任务" })).toHaveCount(0);
     await welcome.getByText("设置工作范围与直接开工").click();
     await expect(page.getByRole("switch", { name: "主聊天直接开工" })).toBeVisible();
     await page.keyboard.press("Escape");

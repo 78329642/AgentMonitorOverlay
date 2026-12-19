@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Bell, BriefcaseBusiness, Check, ChevronDown, CirclePlus, CornerDownRight, Search, X } from "lucide-react";
+import { ArrowUpRight, Bell, BriefcaseBusiness, Check, ChevronDown, CornerDownRight, Search, X } from "lucide-react";
 import { BOT_FOLLOW_WHEN, BOT_WORK_ROLES, botItemClosed, type BotFollow, type BotFollowWhen, type BotItem,
   type BotLeadOperationReceipt, type BotWorkBoard, type BotWorkCard, type StudioBot } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
@@ -84,13 +84,13 @@ export function BotWorkReport({ bot, link, work, sessionId, onOpen, onList }: Pr
   </section>;
 }
 
-export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: { taskId: string } | { mode: "find" | "new" } }) {
+export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: { taskId: string } | { mode: "find" } }) {
   const details = useContext(WorkThread);
   const { work, bot, link, sessionId, onOpen, items = [], directory, focus } = props;
   const [lead, setLead] = useState<BotWorkCard>();
   const [receipt, setReceipt] = useState<{ cardId: string; receipt: BotLeadOperationReceipt }>();
   const current = useRef<HTMLDivElement>(null);
-  const [mode, setMode] = useState<"list" | "find" | "new">("list");
+  const [mode, setMode] = useState<"list" | "find">("list");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [projectId, setProject] = useState("");
@@ -98,9 +98,6 @@ export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: {
   const [picked, setPicked] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [title, setTitle] = useState("");
-  const [text, setText] = useState("");
-  const attempt = useRef<{ key: string; id: string } | null>(null);
   const busyRef = useRef(false);
   const allow = props.online !== false && bot.enabled;
   const projects = work.board?.projects ?? [];
@@ -121,7 +118,7 @@ export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: {
   }, [query, search, mode]);
   function navigate(next: typeof mode) {
     setError(""); setPicked(""); setMode(next); setOffset(0);
-    setProject(next === "new" ? projects.find(p => p.id === bot.workspaceId)?.id ?? (projects.length === 1 ? projects[0]!.id : "") : "");
+    setProject("");
     setSearch(""); setQuery("");
   }
   async function perform(run: () => Promise<void>) {
@@ -130,18 +127,6 @@ export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: {
     try { await run(); work.reload(); if (mode === "find") found.reload(); }
     catch (err) { setError(errorText(err)); }
     finally { setBusy(false); busyRef.current = false; }
-  }
-  function start() {
-    const key = JSON.stringify([projectId, title, text]);
-    if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
-    const operationId = attempt.current.id;
-    void perform(async () => {
-      const result = await call(link, "POST /api/bots/:id/work/start", { id: bot.id }, { title: title.trim(), workspaceId: projectId, text: text.trim(), operationId, sessionId });
-      attempt.current = null;
-      navigate("list"); setTitle(""); setText("");
-      setPicked(result.taskId);
-      if (result.startupFailed) setError("任务已建立，启动失败。请打开原任务检查并继续。");
-    });
   }
   function act(f: Pick<BotFollow, "id">, action: "stop" | "seen") {
     void perform(async () => {
@@ -211,30 +196,21 @@ export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: {
   const loading = !results.board && !results.error;
   return <section className="employee-work" aria-label="机器人工作清单">
     <div className="employee-head">
-      <h3><BriefcaseBusiness size={15}/>{mode === "list" ? "工作清单" : mode === "find" ? "查找原任务" : "交办任务"}</h3>
-      {mode === "list" ? <div className="employee-actions">
+      <h3><BriefcaseBusiness size={15}/>{mode === "list" ? "工作清单" : "查找原任务"}</h3>
+      {mode === "list" ?
         <button className="employee-op" type="button" onClick={() => navigate("find")}><Search size={13}/>找任务</button>
-        <button className="employee-op" type="button" onClick={() => navigate("new")} disabled={!allow}><CirclePlus size={13}/>交办任务</button>
-      </div> : <button type="button" className="employee-op" aria-label="返回工作清单" disabled={busy} onClick={() => navigate("list")}><X size={15}/>返回</button>}
+      : <button type="button" className="employee-op" aria-label="返回工作清单" disabled={busy} onClick={() => navigate("list")}><X size={15}/>返回</button>}
     </div>
     {(mode !== "list" || new Set(work.board?.cards.map(c => c.workspaceId)).size > 1) && <select className="field" aria-label="工作项目" value={projectId}
       disabled={busy} onChange={e => { setProject(e.target.value); setPicked(""); setOffset(0); }}>
-      <option value="">{mode === "new" ? "选择项目" : "全部可见项目"}</option>
+      <option value="">全部可见项目</option>
       {projects.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}
     </select>}
-    {mode === "new" && <div className="employee-form">
-      {!projects.length && <p>请先在个人档案中检查可见项目和项目的可接卡名单。</p>}
-      <input className="field" placeholder="简短的工作目标" aria-label="工作标题" value={title} maxLength={100} disabled={busy} onChange={e => setTitle(e.target.value)} />
-      <textarea className="field" placeholder="交代要做的事和完成标准" aria-label="工作要求" rows={4} value={text} maxLength={20000} disabled={busy} onChange={e => setText(e.target.value)} />
-      <p>由{bot.name}在所选项目原目录独立执行，沿用档案权限。主聊天可以继续使用。</p>
-      <button className="btn-primary small" type="button" disabled={!allow || busy || !projects.some(p => p.id === projectId) || !title.trim() || !text.trim()} onClick={start}>{busy ? "正在开工…" : "开始独立任务"}</button>
-    </div>}
     {mode === "find" && <input className="field" type="search" placeholder="搜索任务、项目、专题或负责人" aria-label="搜索项目和任务" maxLength={200} value={query} onChange={e => setQuery(e.target.value)} />}
     {(error || results.error) && <div className="form-error" role="alert">{error || results.error}{results.error && <button type="button" className="link-btn" onClick={results.reload}>重试</button>}</div>}
-    {mode !== "new" && <>
       {loading ? <p className="employee-note">正在读取工作…</p> : !rows.length && !results.error &&
         <p className="employee-note">{!projects.length ? "当前没有可见项目。请检查个人档案里的工作范围和项目的可接卡名单。" :
-          mode === "find" ? "没有匹配的任务。可以换个名称或项目。" : "从已有任务开始跟进，或交办一件新工作。"}</p>}
+          mode === "find" ? "没有匹配的任务。可以换个名称或项目。" : "暂无工作，可以跟进已有任务。"}</p>}
       {mode === "find" ? <>
         {rows.map(renderCard)}
         {(offset > 0 || found.board?.nextOffset !== undefined) && <div className="employee-actions">
@@ -250,7 +226,6 @@ export function BotWorkList(props: Props & { directory: LeadDirectory; focus?: {
       })}
       {mode === "list" && work.board?.unavailable.map(f => <div key={f.id} className="employee-note">{f.reason}
         <button className="link-btn" type="button" disabled={busy} onClick={() => act(f, "stop")}>移除提醒</button></div>)}
-    </>}
     {lead && <LeadAppointment directory={directory} seed={{ source: { kind: "manual" }, intent: "continue", fixedTarget: true, taskId: lead.leadTaskId }}
       onClose={() => setLead(undefined)} onReceipt={result => { setReceipt({ cardId: lead.taskId, receipt: result }); setLead(undefined); work.reload(); }} />}
   </section>;

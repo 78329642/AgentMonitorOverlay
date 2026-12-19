@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { ArrowUpRight, BriefcaseBusiness } from "lucide-react";
-import type { BotWorkBrief, BotWorkCard, BotWorkProject, Session, SessionItem, Task } from "@amo-studio/protocol";
+import type { BotWorkBrief, BotWorkCard, BotWorkProject, Topic, Workspace, Session, SessionItem, Task } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { showToast } from "../lib/toast.js";
 import { finished, personal, progressOf, roleText, runningTime, stepText, watching } from "./workDisplay.js";
@@ -9,7 +9,7 @@ type Details = {
   cards: readonly BotWorkCard[]; sessionId?: string; botId: string; tasks: readonly Task[];
   sessions: readonly Session[]; link: HostLink; enabled: boolean;
   open(id: string): void; show(id: string): void;
-  projects?: BotWorkProject[]; start(mode: "find" | "new"): void;
+  projects?: BotWorkProject[]; topics: readonly Topic[]; workspaces: readonly Workspace[]; defaultProject?: string | null; reload(): void; start(mode: "find"): void;
 };
 export const WorkThread = createContext<Details | null>(null);
 

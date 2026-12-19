@@ -33,6 +33,8 @@ export function SessionOptionsBar({
   lead = false,
   onSwitchSession,
   onOpenTicket,
+  assignWork,
+  taskTag,
   references,
   goal,
   choices,
@@ -55,6 +57,8 @@ export function SessionOptionsBar({
   choices: ProfileChoices | null;
   continuous?: boolean;
   onOpenTicket?(): void;
+  assignWork?: ComponentProps<typeof ComposerAddMenu>["assignWork"];
+  taskTag?: React.ReactNode;
 }) {
   const [tray, setTray] = useState<Tray>(null);
   const [handoffTarget, setHandoffTarget] = useState<ModelProfile | null>(null);
@@ -420,8 +424,9 @@ export function SessionOptionsBar({
         </div>
       )}
       <div className="status-line" title={botChat ? undefined : optionsSummary(choices, { ...session.options, model: model?.id ?? session.options.model })}>
-        <ComposerAddMenu key={session.id} attach={attach} fileInputId="attach-input" disabled={composerDisabled} remote={session.runtime === "remote"} onOpenTicket={onOpenTicket}
+        <ComposerAddMenu key={session.id} attach={attach} fileInputId="attach-input" disabled={composerDisabled} remote={session.runtime === "remote"} onOpenTicket={onOpenTicket} assignWork={assignWork}
           goal={goal} references={references} />
+        {taskTag}
         {botChat && session.pendingHandoff && <span className="seg-btn seg-btn-handoff" title={`下次发送消息时将从 ${session.pendingHandoff.fromLabel} 自动交接上下文`}>
           <Mark profile={profile} small /><span>{label.main}</span><span className="seg-handoff-pill" data-testid="pending-handoff-badge">待交接</span>
         </span>}

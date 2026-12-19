@@ -119,7 +119,17 @@ test("combines Bot capabilities in a single task and edits them without sending 
     const rows = panel.getByTestId("task-participant");
     await expect(rows).toHaveCount(2);
     await expect(panel.getByText("已参与", { exact: true })).toHaveCount(2);
+    const member = panel.getByRole("button", { name: "打开 架构师 的工位" });
+    await member.hover();
+    await screenshot(app, "studio", "task-participant-open", page);
+    await member.click();
+    const station = page.getByTestId("bot-action");
+    await expect(station).toContainText("架构师");
+    await page.keyboard.press("Escape");
+    await expect(station).toBeHidden();
+    await expect(rows).toHaveCount(2);
     await panel.getByRole("button", { name: "移除架构师" }).click();
+    await expect(station).toBeHidden();
     await expect(rows).toHaveCount(1);
     await expect(panel).toContainText("曾参与");
     const composer = page.getByRole("textbox", { name: "输入消息" });

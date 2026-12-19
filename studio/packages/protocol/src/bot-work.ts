@@ -151,6 +151,8 @@ export interface BotWorkBoard {
 }
 
 export interface BotWorkStart {
+  topicId?: Id;
+  attachments?: Id[];
   workspaceId: Id;
   title: string;
   text: string;

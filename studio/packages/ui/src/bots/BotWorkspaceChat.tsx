@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { BriefcaseBusiness, Search, SlidersHorizontal } from "lucide-react";
+import { Search, SlidersHorizontal } from "lucide-react";
 import { openWorkAccess } from "./botSurface.js";
+import { useAssignWork } from "./AssignWork.js";
 import { WorkThread } from "./WorkThread.js";
 import { isCommon, projectWorkspaces, type BotRecipient, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
 import { AttachmentInput } from "../attach/AttachmentInput.js";
@@ -59,10 +60,9 @@ export function BotChatEmpty({ bot }: { bot: StudioBot }) {
     {work?.enabled && work.projects && work.sessionId === bot.homeSessionId && <section className="bot-welcome-work" aria-label="主聊天工作入口">
       {work.projects.length ? <>
         <p>{direct ? `写明项目全名或编号和工作要求，我会建卡执行，在这里汇报进度。${project ? `未指定项目时使用「${project.name}」。` : ""}` :
-          "可以直接问我项目进度，或让我盯着一项任务。要独立开工，请选择交办新工作。"}</p>
+          "可以直接问我项目进度，或让我盯着一项任务。要独立开工，在输入框键入 / 或点击 +，选择「创建任务」。"}</p>
         <div>
           <button type="button" onClick={() => work.start("find")}><Search/>查找并跟进</button>
-          <button type="button" onClick={() => work.start("new")}><BriefcaseBusiness/>交办新工作</button>
         </div>
       </> : <p>还没有可见项目。可以先聊天，或设置我能参与的项目。</p>}
       <button type="button" className="welcome-scope" onClick={() => openWorkAccess(bot.id)}><SlidersHorizontal/>{direct && work.projects.length ? "调整工作范围" : "设置工作范围与直接开工"}</button>
@@ -97,8 +97,10 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
   const [enterMode] = useEnterMode();
   const [newline] = useNewlineShortcut();
   const blocked = !bot.enabled ? "这个 Bot 已暂停" : !online ? "Host 已断开连接" : "";
-  const disabled = sending || !!blocked;
-  const canSend = !disabled && !!text.trim() && !attach.uploading && !attach.failed;
+  const assignment = useAssignWork(() => field.current?.focus());
+  const disabled = sending || !!blocked || assignment.busy;
+  const assignWork = assignment.action;
+  const canSend = !disabled && !assignment.blocked && !!text.trim() && !attach.uploading && !attach.failed;
   function savePicks(next: ReadonlyMap<string, MentionPick>) {
     setPicks(next);
     if (next.size) writeStoredJson(picksKey, Object.fromEntries(next));
@@ -121,7 +123,7 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
   });
   const targets = useBotRecipients(link, availableBots, mentions.bots(text), sending, { destinationsKey });
   const slash = useSlashCommands({ link, session: null, draft: { profileId: bot.profileId, workspaceId: bot.workspaceId }, text, setText: writeDraft,
-    actions: disabled ? [] : [{ name: "开工单", description: "创建本地工单", select: () => setTicket({ clearDraft: /^\s*\/开?工?单?\s*$/u.test(text) ? text : undefined }) }, ...mentions.actions],
+    actions: disabled ? [] : [{ name: "开工单", description: "创建本地工单", select: () => setTicket({ clearDraft: /^\s*\/开?工?单?\s*$/u.test(text) ? text : undefined }) }, ...(assignWork ? [assignWork] : []), ...mentions.actions],
     onComplete: (caret) => requestAnimationFrame(() => field.current?.setSelectionRange(caret, caret)) });
 
   useEffect(() => {
@@ -143,6 +145,17 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
 
   async function send() {
     if (!canSend || inFlight.current) return;
+    if (assignment.active) {
+      if (targets.input.botMentions.length) { setError("请先移除机器人提及，再创建任务。"); return; }
+      const message = resourceMessage(mentions.preview(text.trim()), attach.images);
+      try {
+        if (await assignment.send(message.text, message.ids)) {
+          writeDraft("");
+          attach.reset();
+        }
+      } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+      return;
+    }
     const converted = ticketDraftText(text);
     if (converted) { setTicket({ text: converted, clearDraft: text }); return; }
     const { recipients } = targets;
@@ -228,16 +241,18 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
         <SlashMenu slash={slash} />
         <div className="chat-bar">
           <div className="status-line">
-            <ComposerAddMenu attach={attach} fileInputId="bot-chat-attach-input" disabled={disabled} goal={{ detail: "当前会话暂不支持" }} onOpenTicket={() => setTicket({})}
+            <ComposerAddMenu attach={attach} fileInputId="bot-chat-attach-input" disabled={disabled} goal={{ detail: "当前会话暂不支持" }} onOpenTicket={() => setTicket({})} assignWork={assignWork}
               references={{ field, mentions, ...(workspaceId ? { find: () => setFinding("") } : {}) }} />
+            {assignment.tag}
           </div>
           <div className="chat-send-actions">
             <span className="composer-hint">{sending ? "正在发送…" : attach.uploading ? "图片上传中…" : attach.failed ? "请移除上传失败的图片" : targets.recipients.length ? "仅发送给提及的 Bot" : ""}</span>
-            <button type="submit" className="round-btn send" aria-label="发送消息" title="发送消息" disabled={!canSend}><IconArrowUp /></button>
+            <button type="submit" className="round-btn send" aria-label={assignment.active ? "发送并创建任务" : "发送消息"} title={assignment.blocked ? "请先选择专题或项目" : assignment.active ? "发送并创建任务" : "发送消息"} disabled={!canSend}><IconArrowUp /></button>
           </div>
         </div>
       </div>
     </form>
+    {assignment.dialog}
     {finding !== null && workspaceId && <FileSelector link={link} workspaceId={workspaceId} initialQuery={finding}
       onPick={(path) => attach.addFiles([path])} onMark={(path) => markFileMessage(link, path)}
       onClose={() => { setFinding(null); requestAnimationFrame(() => field.current?.focus()); }} />}

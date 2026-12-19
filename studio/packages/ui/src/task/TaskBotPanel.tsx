@@ -63,6 +63,22 @@ function ProjectNoteModal({ link, bot, workspaceName, workspaceId, onClose }: { 
   );
 }
 
+function MemberInfo({ bot, name, role, onOpen, showPurpose = false }: {
+  bot: StudioBot | undefined; name: string; role: string; onOpen: ((id: Id) => void) | undefined; showPurpose?: boolean;
+}) {
+  const content = <>
+    <BotAvatar name={name} avatar={bot?.avatar} size={showPurpose ? 28 : 26} />
+    <span className="tbp-quick-info">
+      <strong>{name}</strong>
+      {showPurpose && <span title={bot?.purpose}>{bot ? bot.purpose || "未填写职责" : "当前不可用"}</span>}
+    </span>
+    <span className="tbp-pill">{role}</span>
+  </>;
+  if (!bot || !onOpen) return content;
+  const label = `打开 ${name} 的工位`;
+  return <button type="button" className="tbp-member-open" aria-label={label} title={label} onClick={() => onOpen(bot.id)}>{content}</button>;
+}
+
 /**
  * Unified task sidebar「机器人」panel (2026-12-16, plans/task-bot-panel-prototype.html):
  * replaces the lead-only sidebar card so both lead Bots and execution-card holder Bots share one place showing
@@ -203,20 +219,14 @@ export function TaskBotPanel({
     <div className="tbp-section-body">
       <div className="tbp-quick-list">
         {activeBotId && <div className="tbp-member">
-          <BotAvatar name={activeBot?.name ?? task.holderBot?.name ?? "机器人"} avatar={activeBot?.avatar} size={26} />
-          <strong>{activeBot?.name ?? task.holderBot?.name}</strong><span className="tbp-pill">{isLeadCard ? "主控" : "执行"}</span>
+          <MemberInfo bot={activeBot} name={activeBot?.name ?? task.holderBot?.name ?? "机器人"} role={isLeadCard ? "主控" : "执行"} onOpen={onOpenBot} />
         </div>}
         {members.map(ref => {
           const bot = eligible.find(b => b.id === ref.id);
           const name = bot?.name ?? ref.name;
           const record = history.find(row => row.id === ref.id);
           return <div key={ref.id} className="tbp-member" data-testid="task-participant" {...(bot ? botSource(bot) : {})}>
-            <BotAvatar name={name} avatar={bot?.avatar} size={28} />
-            <div className="tbp-quick-info">
-              <strong>{name}</strong>
-              <span title={bot?.purpose}>{bot ? bot.purpose || "未填写职责" : "当前不可用"}</span>
-            </div>
-            <span className="tbp-pill">{record ? record.resultId ? "已提交" : "已参与" : "待参与"}</span>
+            <MemberInfo bot={bot} name={name} role={record ? record.resultId ? "已提交" : "已参与" : "待参与"} onOpen={onOpenBot} showPurpose />
             {editable && <button type="button" className="btn-ghost small" disabled={busy} aria-label={`移除${name}`} title="下一轮移除，保留已参与记录" onClick={() => void changeMember({ remove: ref.id })}>×</button>}
           </div>;
         })}

@@ -15,7 +15,6 @@
   border-radius: 7px; background: transparent; border: 1px solid transparent; color: var(--text-secondary, var(--text-dim));
   cursor: pointer; padding: 4px 6px; white-space: nowrap; font: inherit; gap: 4px;
 }
-.employee-op:last-child { color: var(--link, var(--primary)); background: var(--work-tint); }
 .employee-op:hover:not(:disabled), .employee-row:hover { color: var(--text); background: var(--chip); }
 .employee-op:disabled { opacity: .5; cursor: default; }
 .employee-note, .employee-form p, .employee-detail p { font-size: 12px; color: var(--text-dim); line-height: 1.6; overflow-wrap: anywhere; margin: 0; }
