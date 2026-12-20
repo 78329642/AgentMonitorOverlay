@@ -1,7 +1,10 @@
-import type { Rect, Session, SessionItem, Task } from "@amo-studio/protocol";
+import { splitAnnotationRefs, splitHandoffContext, splitRoleUpdate, type Rect, type Session, type SessionItem, type Task } from "@amo-studio/protocol";
+import { splitFileRefItems } from "../attach/refs.js";
+import { splitMentionRefs } from "../attach/mentions.js";
 import { buildTranscript } from "../chat/turns.js";
 import { call, type HostLink } from "../host/client.js";
 import { COLUMN_NAMES, needsPerson, SESSION_LOOK, taskStatus } from "../lib/status.js";
+import { withoutLinkSecrets } from "./botSurface.js";
 
 // Never persist session contents or project names. Every projection is scoped to this machine's live records.
 export type Watch = { kind: "topic" | "session"; id: string; botId: string };
@@ -74,18 +77,57 @@ export function changedTurn(before: Session, now: Session) {
   return now.status !== "running" && (now.status !== before.status || now.endedAt !== before.endedAt);
 }
 
-export function latestReply(items: readonly SessionItem[]) {
+function recentAnswers(items: readonly SessionItem[], limit: number) {
   // DSH can write non-streaming chunks throughout a turn. Use the chat's final answer and require its own completed turn.
   const segments = buildTranscript(items, false);
   const seen = new Set<string>();
+  const answers: { turnId: string; markdown: string; inputs: SessionItem[] }[] = [];
   for (let i = segments.length - 1; i >= 0; i--) {
     const { turn, answer } = segments[i]!;
     if (turn?.state !== "completed" || seen.has(turn.turnId)) continue;
     seen.add(turn.turnId);
     // Older transcripts can display a synthetic, possibly truncated reply from tool input. Never forward it.
-    if (answer && !answer.streaming && answer.raw?.turnId === turn.turnId && answer.markdown.trim() && items.includes(answer)) return answer.markdown;
+    if (answer && !answer.streaming && answer.raw?.turnId === turn.turnId && answer.markdown.trim() && items.includes(answer)) {
+      answers.push({ turnId: turn.turnId, markdown: answer.markdown, inputs: segments[i]!.inputs });
+      if (answers.length === limit) break;
+    }
   }
-  return undefined;
+  return answers.reverse();
+}
+
+export function latestReply(items: readonly SessionItem[]) {
+  return recentAnswers(items, 1)[0]?.markdown;
+}
+
+export const referenceScopes = ["仅会话信息", "最近一条回复", "最近 3 轮对话", "会话摘要"] as const;
+export type ReferenceScope = typeof referenceScopes[number];
+
+// Only include visible final replies and explicitly requested, delivered user messages.
+// Summaries are local excerpts, never an implicit model request.
+export function sessionReference(items: readonly SessionItem[], scope: ReferenceScope) {
+  if (scope === "仅会话信息") return "";
+  const answers = recentAnswers(items, scope === "最近一条回复" ? 1 : scope === "最近 3 轮对话" ? 3 : 10);
+  if (!answers.length) return "";
+  const excerpts = answers.map(({ turnId, markdown, inputs }) => {
+    const reply = withoutLinkSecrets(markdown.trim());
+    if (scope === "会话摘要") {
+      const line = reply.split(/\r?\n/, 1)[0]!;
+      return "• " + line.slice(0, 160) + (line.length > 160 ? "…" : "");
+    }
+    if (scope === "最近一条回复") return reply;
+    const questions = items.flatMap(row => {
+      if (row.type !== "user" || (row.raw?.turnId ? row.raw.turnId !== turnId : !inputs.includes(row)) ||
+        row.delivery || row.queueCancelled || row.botLetter || row.delegationReport || row.reportSources || row.relayFromSessionId || row.answersDecisionId) return [];
+      // Match the visible bubble, excluding embedded handoff, role, file, annotation and mention payloads.
+      const own = splitAnnotationRefs(splitRoleUpdate(splitHandoffContext(row.text).text).text).text;
+      const visible = splitMentionRefs(splitFileRefItems(own).text).text.trim();
+      return visible ? ["用户\n" + withoutLinkSecrets(visible)] : [];
+    });
+    return [...questions, "AI\n" + reply].join("\n\n");
+  });
+  const label = scope === "会话摘要" ? "会话摘要 · 最近 " + answers.length + " 条完整回复的首行摘录" :
+    scope === "最近 3 轮对话" ? "最近 " + answers.length + " 轮完整回复及可匹配的用户文字" : scope;
+  return label + "\n" + excerpts.join("\n\n");
 }
 
 export async function readLatestReply(link: HostLink, sessionId: string) {

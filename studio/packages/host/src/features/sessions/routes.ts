@@ -17,6 +17,7 @@ export function sessionsRoutes(service: HostService): Route[] {
     route("PATCH /api/sessions/:id/options", ({ params, body }) => service.sessions.updateSessionOptions(params.id!, body)),
     // 远程副本 (remoteCopy, http/route.ts): renamed on A (RemoteCopies.renameSession, 2026-10-30); its options are A's.
     route("PATCH /api/sessions/:id", ({ params, body }) => service.sessions.renameSession(params.id!, obj(body).title), { remoteCopy: "forward" }),
+    route("GET /api/sessions/:id/work-alerts", ({ params }) => service.sessions.workAlerts(params.id!)),
     route("GET /api/sessions/:id/items", ({ params, query }) => {
       if (query.has("edits")) {
         if (query.get("edits") !== "1" || query.has("before") || query.has("tail") || query.has("after")) throw new HostError("bad_request", "请单独使用 edits=1 查询文件改动。");

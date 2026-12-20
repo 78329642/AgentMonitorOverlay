@@ -9,11 +9,14 @@ import type { ViewContext } from "../shell/views.js";
 import type { LeadCanvasOpen } from "./LeadAppointment.js";
 import { useStationMove } from "./useStationMove.js";
 import { BotBrief } from "./BotBrief.js";
+import { BotAvatar } from "./BotAvatar.js";
+import { briefLayout } from "./briefContent.js";
 import { LabPanel, useStationLeave } from "./LabPanel.js";
 import { BotDesktopDrop, openBotDesktop } from "./BotDesktop.js";
 import { showError } from "../lib/toast.js";
 import type { ActiveBotAction, BotAction } from "./botSurface.js";
 import "./botActions.css";
+import "./briefLayouts.css";
 
 export type BotActionProps = Props;
 type Props = {
@@ -23,9 +26,9 @@ type Props = {
   onChat(bot: StudioBot, session: Session): void; onGroup(id: string): void; onTask(taskId: string, sessionId?: string): void;
 };
 const titles: Record<string, string> = {
-  "64": "喂给机器人",
+  "64": "讨论文字",
   "04": "请它点评", "05": "讨论文字", "06": "诊断报错", "07": "检查文件", "08": "看图分析", "09": "审查提交",
-  "10": "安排任务", "11": "梳理专题", "12": "引用会话", "14": "资料背包", "15": "画布圈选",
+  "10": "安排任务", "11": "梳理专题", "12": "分析会话", "14": "综合分析", "15": "综合分析",
 };
 const resizeEdges: readonly ResizeEdge[] = ["n", "s", "e", "w", "ne", "nw", "sw"];
 
@@ -63,14 +66,16 @@ function ActionDialog({ action, onClose, ...props }: Props & { action: BotAction
   const mode = station ? "station" : "brief";
   const move = useStationMove();
   const [full, setFull] = useState(false);
-  const size = useDialogSize(`amo.botAction.size.${mode}.v2`, station ? 560 : 380, station ? 410 : 300, true);
+  const layout = station ? undefined : briefLayout(action);
+  const size = useDialogSize(`amo.botAction.size.${layout ? "brief." + layout : mode}.v2`, station ? 560 : 380, station ? 410 : 300, true);
   const title = station ? "机器人工位 · " + (bot?.name ?? "") : titles[action.number] || "机器人操作";
-  const dialogClass = ["bot-action", `bot-action--${mode}`, station ? "station-dialog" : "", full ? "is-full" : "", size.customized ? "is-resized" : "", size.resizing ? "is-resizing" : ""].filter(Boolean).join(" ");
+  const dialogClass = ["bot-action", `bot-action--${mode}`, station ? "station-dialog" : "brief-" + layout, full ? "is-full" : "", size.customized ? "is-resized" : "", size.resizing ? "is-resizing" : ""].filter(Boolean).join(" ");
   function reset() { setFull(false); size.reset(); move.reset(); }
   function header(navigation?: ReactNode) {
     return <header className="bot-action-head" {...(station && !full ? move.handle : {})} onDoubleClick={event => { if (station && !(event.target as Element).closest("button")) reset(); }}>
-      {station ? <Bot className="station-icon" aria-hidden="true" /> : <b className="bot-action-code">{action.number}</b>}
+      {!station && bot && action.ids.length === 1 ? <BotAvatar name={bot.name} avatar={bot.avatar} size={36} /> : <Bot className="station-icon" aria-hidden="true" />}
       <h2 title={title} aria-label={title}>{station ? "机器人工位" : title}</h2>
+      {!station && bot && action.ids.length === 1 && <span className="bot-brief-people brief-recipient" title={bot.name}>{bot.name}</span>}
       {navigation}
       <div className="bot-action-head-tools">
         {station && <button className="bot-icon-button" type="button" aria-label={full ? "还原" : "最大化"} title={full ? "还原" : "最大化"} onClick={() => setFull(!full)}>

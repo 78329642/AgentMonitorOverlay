@@ -200,7 +200,7 @@ export function LabPanel(props: Props) {
   const content: StationSurface["content"] = (edit, side, shared) => {
     switch (page) {
       case "概览": return <StationOverview {...props} embedded={!!embedded} go={go} edit={edit} shared={shared} newChat={newChat} />;
-      case "工作状态": return <LabStatus {...props} newChat={newChat} requests={() => go("请求记录")}/>;
+      case "工作状态": return <LabStatus {...props} open={s => s.taskId ? open(s.taskId, s.id) : onChat(bot, s)} newChat={newChat} requests={() => go("请求记录")}/>;
       case "团队工单": return <div className="station-orders"><section className="orbit-pane">{context.teamTasksEnabled ? <PlaneBotJobs link={props.link} botId={bot.id} initialJob={choice.jobKey} onOpen={open} onLeave={onClose} station showEmpty /> :
         <><h3><Inbox/>团队工单</h3><p className="settings-hint">未开启团队任务。可以先查看机器人的接单配置。</p>
           <button className="btn-ghost small" type="button" onClick={() => go("接收与接单")}>接收与接单</button></>}</section>{side}</div>;

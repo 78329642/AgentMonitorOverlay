@@ -352,7 +352,7 @@ test("94 leave, re-enter and cancel without a draft; 95 webpage, 96 crop, 97 loc
     await mock("web","Garden · 主题设计",{url:"https://example.com/garden"});
     await beyond();await page.mouse.up();
     const {win,card,shot,field}=await desktop();
-    await expect(card).toContainText("95");await expect(field).toHaveValue("");
+    await expect(card).toContainText("网页 · 本机预览");await expect(field).toHaveValue("");
     await shot("web");await card.getByText("引用网页").click();
     await expect(field).toHaveValue(/example.com/);
     await card.getByText("丢弃").click();
@@ -365,7 +365,7 @@ test("94 leave, re-enter and cancel without a draft; 95 webpage, 96 crop, 97 loc
     await expect(win.locator('[data-state="ready"]')).toHaveCount(1);
     expect(await win.locator('.robot-desktop-files img').evaluate((img:HTMLImageElement)=>img.naturalWidth)).toBeLessThan(500);
     await mock("file","主题说明.txt",{path:join(s.root,"主题说明.txt")});await beyond();await page.mouse.up();
-    await expect(card).toContainText("97");await shot("path");await card.getByText("引用路径").click();
+    await expect(card).toContainText("本机文件 · 本机预览");await shot("path");await card.getByText("引用路径").click();
     await expect(win.locator(".robot-desktop-files")).toContainText("主题说明.txt");
     await expect(field).toHaveValue(/example.com/);
     expect(app.windows().filter(w=>w.url().includes("#bot-desktop?"))).toHaveLength(1);
@@ -395,7 +395,7 @@ test("94 pickup overlay handles Escape and click; 95 link drop removes query and
     const picker=await pick();await picker.mouse.click(182,144).catch(e=>{if(!picker.isClosed())throw e;});
     await expect.poll(()=>overlays().length).toBe(0);
     const {win,card,shot,field}=await desktop();
-    await expect(card).toContainText("98");await card.getByText("打开视频选帧").click();
+    await expect(card).toContainText("视频 · 本机预览");await card.getByText("打开视频选帧").click();
     const player=win.locator("video");await expect(player).toBeVisible();
     await player.evaluate(async (v:HTMLVideoElement)=>{await v.play();await new Promise(r=>setTimeout(r,620));v.pause()});
     await field.fill("请看这一帧");

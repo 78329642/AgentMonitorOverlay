@@ -23,7 +23,7 @@ test("27 and 28 watch local additions and show real participation without auto-d
     await nav.click();
     await page.getByRole("button", { name: "画布", exact: true }).click();
     const strip = page.getByTestId("bot-watch-strip");
-    await expect(strip).toContainText("27 薄荷 驻守");
+    await expect(strip).toContainText("薄荷 驻守");
     const { task } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title: "校对更新说明", workspaceId: project.id, topicId: topic.id });
     await expect(page.getByTestId("bot-watch-alert")).toContainText(task.title);
     await expect(strip).toContainText("1 项");
@@ -129,7 +129,7 @@ test("29 listens to status only and opens a review draft on request", async () =
     await source.dragTo(page.getByTestId("thread-head").locator(".thread-title"));
     await panel.getByTestId("bot-watch-pick").click();
     const listener = page.getByTestId("bot-listener");
-    await expect(listener).toContainText("29 薄荷 旁听");
+    await expect(listener).toContainText("薄荷 旁听");
     await studio.api("POST", "/api/sessions/" + chat.id + "/messages", { text: "检查工具栏。" });
     await expect(page.getByTestId("bot-listen-alert")).toContainText("旁听提醒", { timeout: 30_000 });
     await screenshot(app, "studio", "bot-watch-listen", page);

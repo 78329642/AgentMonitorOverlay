@@ -59,6 +59,31 @@ describe("a session's latest items", () => {
     expect(() => page("tail=2&before=3", "unknown")).toThrow();
   });
 
+  it("returns only the trailing failures or current turn's confirmed edit paths for work alerts", () => {
+    const base = { sessionId: session.id, createdAt: session.createdAt };
+    const turn = (id: string, state: "running" | "completed" | "failed" | "interrupted") =>
+      store.appendItem({ ...base, type: "turn", id, turnId: id, state, startedAt: session.createdAt });
+    const edit = (id: string, path: string, status: "completed" | "failed" = "completed") => store.appendItem({
+      ...base, type: "tool", id, name: "edit", status, summary: "patch", files: [{ path, added: 1, removed: 0, change: "update", diff: "+secret" }],
+    });
+    const alerts = () => service.sessions.workAlerts(session.id);
+    expect(alerts()).toEqual({ failed: 0, paths: [] });
+    turn("first", "completed");
+    edit("old", "past.ts");
+    turn("one", "failed");
+    turn("stop", "interrupted");
+    turn("two", "failed");
+    turn("three", "failed");
+    expect(alerts()).toEqual({ failed: 2, paths: [] });
+    turn("retry", "running");
+    edit("fail", "failed.ts", "failed");
+    edit("edit1", "current.ts");
+    edit("edit2", "current.ts");
+    expect(alerts()).toEqual({ failed: 0, paths: ["current.ts"] });
+    turn("done", "completed");
+    expect(alerts()).toEqual({ failed: 0, paths: [] });
+  });
+
   it("finds older completed edits independently of the visible page", () => {
     const common = { sessionId: session.id, createdAt: "2026-10-24T10:00:00.000Z", type: "tool", summary: "test", name: "edit", status: "completed" } as const;
     const files = [{ path: "main.ts", change: "update" as const, added: 1, removed: 0 }];

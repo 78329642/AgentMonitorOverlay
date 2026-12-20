@@ -199,6 +199,11 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     return this.store.listEditItems(sessionId, firstOnly);
   }
 
+  workAlerts(sessionId: Id) {
+    this.requireSession(sessionId);
+    return this.store.workAlerts(sessionId);
+  }
+
   itemsJson(sessionId: Id, afterSeq: number): Buffer {
     this.requireSession(sessionId);
     return this.store.listItemsJson(sessionId, afterSeq);

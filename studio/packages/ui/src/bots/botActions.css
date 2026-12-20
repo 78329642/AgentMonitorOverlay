@@ -22,7 +22,6 @@
   container-type: inline-size;
   container-name: bot-action;
 }
-.modal.bot-action.bot-action--brief { width: min(640px, calc(100vw - 32px)); }
 .modal.bot-action.is-resizing { user-select: none; }
 
 /* Header */
@@ -52,19 +51,6 @@
   gap: 6px;
   flex-shrink: 0;
 }
-.bot-action-head > b,
-.bot-action-code,
-.bot-brief b {
-  font: 600 11px/1.4 var(--font-code);
-  font-variant-numeric: tabular-nums;
-  color: var(--primary);
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border));
-  background: color-mix(in srgb, var(--primary) 9%, var(--panel));
-  flex-shrink: 0;
-}
-
 /* Scrollable body that stretches with resized height */
 .bot-action-body {
   flex: 1 1 auto;

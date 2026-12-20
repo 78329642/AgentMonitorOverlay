@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { BotSkillRef, BotRequest, StudioBot, Task, Workspace } from "@amo-studio/protocol";
+import type { BotSkillRef, BotRequest, Session, StudioBot, Task, Workspace } from "@amo-studio/protocol";
+import { Store } from "../../packages/host/dist/store/store.js";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
 async function prepare(studio: Studio) {
@@ -191,6 +192,47 @@ test("orbit station uses the same live settings on all pages and draws the curre
   } finally { await studio.close(); }
 });
 
+test("station header pauses and resumes only the current Bot", async () => {
+  const studio = await launchStudio({ taskSidebar: false });
+  try {
+    const { page, mint, panel, open, btn, shot } = await prepare(studio);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await open();
+    await btn("设置").click();
+    const header = panel.locator(".station-profile");
+    const enabled = async () => (await studio.api<StudioBot[]>("GET", "/api/bots")).filter(bot => !bot.enabled).map(bot => bot.id);
+    const power = header.getByRole("switch", { name: "运行当前机器人" });
+    await expect(power).toBeChecked();
+    await expect(header).not.toContainText("待处理");
+    await expect(header.getByRole("button", { name: "名称和头像" })).toBeVisible();
+    await expect(header.getByRole("button", { name: "导出摘要" })).toBeVisible();
+    const layout = await header.evaluate(el => {
+      const box = el.getBoundingClientRect(), avatar = el.querySelector(".bot-avatar")!.getBoundingClientRect();
+      return {
+        offset: Math.abs(avatar.left + avatar.width / 2 - box.left - box.width / 2),
+        left: el.querySelector("label")!.getBoundingClientRect().right < avatar.left,
+        right: el.querySelector(".station-profile-actions")!.getBoundingClientRect().left > avatar.right,
+      };
+    });
+    expect(layout.offset).toBeLessThan(1);
+    expect(layout.left && layout.right).toBe(true);
+    const skyAnimations = () => header.evaluate(el => el.getAnimations({ subtree: true })
+      .filter((a): a is CSSAnimation => a instanceof CSSAnimation && a.animationName.startsWith("station-"))
+      .map(a => a.animationName));
+    await expect.poll(skyAnimations).toEqual(expect.arrayContaining(["station-twinkle", "station-moon", "station-meteor"]));
+    await shot("power-active");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect.poll(skyAnimations).toEqual([]);
+    await power.uncheck();
+    await expect.poll(enabled).toEqual([mint.id]);
+    await expect(header).toContainText("已暂停");
+    await shot("power-paused");
+    await power.check();
+    await expect.poll(enabled).toEqual([]);
+    await expect(header).toContainText("已启用");
+  } finally { await studio.close(); }
+});
+
 test("station settings keep search and keyboard focus, save notifications and open the live skill sky", async () => {
   const studio = await launchStudio({ taskSidebar: false });
   try {
@@ -359,6 +401,80 @@ test("station profile opens every editor and keeps unsaved patrol instructions",
   } finally { await studio.close(); }
 });
 
+test("station session list opens the selected conversation", async () => {
+  const studio = await launchStudio({ taskSidebar: false });
+  try {
+    const { page, mint, open, btn, panel, shot } = await prepare(studio);
+    await studio.api("POST", "/api/bots/" + mint.id + "/home", {});
+    const topics = ["核对登录按钮的明暗主题", "检查工作清单在窄窗口中的布局", "整理本周界面验收结果"];
+    for (const [i, text] of topics.entries()) {
+      await studio.api("POST", "/api/bots/" + mint.id + "/chat", { id: "desk-chat-" + i, text });
+    }
+    await open();
+    await btn("工作").click();
+    await btn("执行记录").click();
+    const rows = panel.locator(".desk-session");
+    await expect(rows).toHaveCount(4);
+    await expect(panel.locator(".desk-parallel, .desk-failed")).toHaveCount(0);
+    await shot("session-list");
+    await rows.filter({ hasText: topics[1] }).click();
+    await expect(panel).toBeHidden();
+    await expect(page.getByText(topics[1]!, { exact: true }).first()).toBeVisible();
+  } finally { await studio.close(); }
+});
+
+test("station session alerts show parallel work, shared edits and repeated failures only while relevant", async () => {
+  const studio = await launchStudio({ taskSidebar: false });
+  try {
+    const { page, mint, open, btn, panel, shot } = await prepare(studio);
+    const home = await studio.api<Session>("POST", "/api/bots/" + mint.id + "/home", {});
+    const store = new Store(join(studio.dataDir, "studio.db"));
+    try {
+      const create = (title: string, status: "running" | "error") => store.createSession({
+        taskId: home.taskId, workspaceId: home.workspaceId, topicId: null, parentId: null, kind: "main",
+        runtime: "codex", runtimeRef: null, writer: "workbench", profileId: "codex-mock", title, status,
+      });
+      const turn = (s: Session, id: string, state: "running" | "failed") => store.appendItem({
+        sessionId: s.id, createdAt: s.createdAt, type: "turn", id, turnId: id, state, startedAt: s.createdAt,
+      });
+      const a = create("调整登录页按钮间距", "running"), b = create("适配登录页深色主题", "running");
+      for (const s of [a, b]) {
+        turn(s, s.id + "-turn", "running");
+        store.appendItem({ sessionId: s.id, createdAt: s.createdAt, type: "tool", id: s.id + "-edit", name: "edit", status: "completed",
+          summary: "修改样式", files: [{ path: "src/login/Button.css", added: 1, removed: 0, change: "update" }] });
+      }
+      const failed = create("运行登录流程回归测试", "error");
+      turn(failed, "first", "failed");
+      turn(failed, "second", "failed");
+      const single = create("核对登录页文案", "error");
+      turn(single, "single", "failed");
+      const show = async () => {
+        await page.reload();
+        await open();
+        await btn("工作").click();
+        await btn("执行记录").click();
+        await expect(panel.locator(".desk-session")).toHaveCount(5);
+      };
+      await show();
+      const notice = panel.locator(".desk-parallel");
+      await expect(notice.locator("summary")).toContainText("2 个会话在同一目录并行工作");
+      await expect(notice.locator("summary")).toContainText("src/login/Button.css");
+      await expect(panel.locator(".desk-failed")).toHaveText("连续失败 2 轮，查看报错");
+      await shot("session-alerts");
+      await notice.locator("summary").click();
+      await expect(notice.locator(".desk-details strong")).toHaveText("src/login/Button.css");
+      const desk = panel.getByTestId("bot-desk");
+      await desk.evaluate(el => el.style.width = "340px");
+      expect(await desk.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await notice.screenshot({ path: "screenshots/studio/lab-session-alerts-narrow.png" });
+      store.updateSession(b.id, { status: "completed" });
+      store.updateSession(failed.id, { status: "completed" });
+      await show();
+      await expect(panel.locator(".desk-parallel, .desk-failed")).toHaveCount(0);
+    } finally { store.close(); }
+  } finally { await studio.close(); }
+});
+
 test("merged station entries keep work, history, memory and growth features reachable", async () => {
   const studio = await launchStudio({ taskSidebar: false });
   try {
@@ -372,6 +488,8 @@ test("merged station entries keep work, history, memory and growth features reac
     await shot("merged-work-entries");
     await btn("执行记录").click();
     await expect(panel.getByTestId("bot-desk")).toBeVisible();
+    await expect(panel.getByText(/更多执行详情|工具脚印/)).toHaveCount(0);
+    await expect(panel.getByText("暂无关联会话")).toBeVisible();
     await btn("请求记录").click();
     await expect(panel.getByText("暂无请求记录")).toBeVisible();
     await btn("概览").click();
@@ -406,7 +524,9 @@ test("62–64, 69–70, 74, 76, 85 classify and preview a meal, confirm text mem
     await panel.locator(".lab-meal button").first().click();
     await expect(panel.getByLabel("引用内容 1")).toBeVisible();
     await panel.getByLabel("资料用途 1").selectOption({label:"需要检查"});
+    await panel.getByRole("button", { name: "更多设置" }).click();
     await panel.getByLabel("附上对象定位").check();
+    await expect(panel.locator(".brief-tools b, .brief-cost b, .bot-action-code")).toHaveCount(0);
     await shot("meal");
     await panel.getByLabel("加入工作契约").check();
     await panel.getByLabel("核对范围").fill("仅检查登录页，不修改其他界面");
@@ -422,10 +542,10 @@ test("62–64, 69–70, 74, 76, 85 classify and preview a meal, confirm text mem
       const dataTransfer = new DataTransfer(); dataTransfer.setData("text/plain","界面验收需要同时检查明暗主题。");
       el.dispatchEvent(new DragEvent(t,{dataTransfer,bubbles:true,cancelable:true}));
     },type);
-    await feed("dragover"); await expect(page.locator(".robot-desktop-hint")).toContainText("64"); await shot("feed");
+    await feed("dragover"); await expect(page.locator(".robot-desktop-hint")).toContainText("松手把文字"); await shot("feed");
     await feed("drop"); await panel.locator(".bot-brief-doc summary").click();
     await panel.getByLabel("引用内容 1").fill("界面验收需要检查明暗主题与键盘焦点。");
-    await shot("food"); await btn("70 存入记忆").click();
+    await shot("food"); await btn("更多设置").click(); await btn("存入记忆").click();
     await expect(panel.getByLabel("新增记忆")).toHaveValue("界面验收需要检查明暗主题与键盘焦点。");
     await btn("预览记忆").click(); await shot("vault"); await btn("确认追加记忆").click();
     await expect(panel).toContainText("已追加到长期记忆"); await close();

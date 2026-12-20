@@ -24,7 +24,7 @@ body.picking .cancel-bar{display:flex}
 .cancel-bar button{border:1px solid #f26d8577;background:#f26d8528;color:#ffb8c6;border-radius:999px;padding:4px 12px;font:600 12px "Microsoft YaHei";cursor:pointer}
 .cancel-bar button:hover{background:#f26d8548;color:#fff}</style>
 <section class="cancel-bar"><span>点击桌面任意窗口取景 · 右键或按 Esc 取消</span><button type="button" id="cancelPick">取消取景</button></section>
-<div><img alt="" hidden><i hidden>🤖</i><strong></strong><span>94 · 松手取景预览 · 不自动发送</span></div>`;
+<div><img alt="" hidden><i hidden>🤖</i><strong></strong><span>松手取景预览 · 不自动发送</span></div>`;
 
 const regionHtml = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <style>

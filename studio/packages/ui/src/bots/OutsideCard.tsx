@@ -25,7 +25,6 @@ export function OutsideCard({entry,disabled,dismiss,append,addImage,addPath,prev
   const [error,setError]=useState("");
   const img=useRef<HTMLImageElement>(null);
   const {kind,path}=entry;
-  const num=kind==="web" && enabled(95) ? "95" : kind==="video" && enabled(98) ? "98" : kind==="file" && enabled(97) ? "97" : enabled(96) ? "96" : "94";
   function pos(e:PointerEvent):Point {
     const r=e.currentTarget.getBoundingClientRect();
     return {x:Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y:Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))};
@@ -70,7 +69,7 @@ export function OutsideCard({entry,disabled,dismiss,append,addImage,addPath,prev
     finally { job.finish(); }
   }
   return <div ref={current} className="outside-card" data-testid="outside-card">
-    <div><b>{num}</b><strong>{types[kind]} · 本机预览</strong><button className="btn-ghost small" onClick={dismiss}>丢弃</button></div>
+    <div><strong>{types[kind]} · 本机预览</strong><button className="btn-ghost small" onClick={dismiss}>丢弃</button></div>
     <p>{entry.title}</p>
     {entry.url && enabled(95) && <p>{entry.url}</p>}
     {path && enabled(97) && <p>{path}</p>}

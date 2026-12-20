@@ -64,7 +64,7 @@ export function OutsideVideo({ file, onFrame, onClose, disabled, beginPreparatio
     }
   }
   return <section className="outside-video" data-testid="outside-video">
-    <div><b>98</b><strong title={file.name}>{file.name}</strong>
+    <div><strong title={file.name}>{file.name}</strong>
       <button type="button" className="btn-ghost small" aria-label="关闭视频预览" onClick={onClose}>关闭</button>
     </div>
     <video ref={player} aria-label="本地视频预览" hidden={failed} controls playsInline muted preload="auto" disablePictureInPicture

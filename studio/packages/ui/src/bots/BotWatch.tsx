@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Bell } from "lucide-react";
 import { acceptsBotMessages, type Rect, type Session, type StudioBot, type Task } from "@amo-studio/protocol";
 import type { HostLink } from "../host/client.js";
 import { Modal } from "../lib/Modal.js";
@@ -50,12 +51,13 @@ export function BotWatch({ bot, item, onClose }: { bot: StudioBot; item: BotMate
   const watching = list.some(row => watchKey(row) === watchKey(watch));
   const name = topic ? "驻守" : "旁听";
   return <div className="bot-watch-pick">
-    <button type="button" className="btn-ghost" data-testid="bot-watch-pick" disabled={!bot.enabled && !watching} onClick={() => {
+    <Bell size={18}/>
+    <span><strong>{topic ? "驻守专题" : "旁听会话"}</strong><br />{topic ? <>{TOPIC_ALERTS}可在画布停止驻守。</> : "有新结果或需要你回答时在本机提醒，不自动读取对话。"}</span>
+    <button type="button" className="brief-switch" aria-pressed={watching} aria-label={watching ? "停止" + name : topic ? "驻守专题" : "旁听会话"} data-testid="bot-watch-pick" disabled={!bot.enabled && !watching} onClick={() => {
       if (!save(watch, !watching)) return;
       showToast({ key: WATCH_KEY + watch.kind + watch.id, text: watching ? "已停止" + name : topic ? "已驻守，可在专题画布查看工作轨迹或停止驻守。" : "已旁听，会话有结果或需要你时会提醒。" });
       onClose();
-    }}><b aria-hidden="true">{topic ? "27" : "29"}</b> {watching ? "停止" + name : topic ? "驻守专题" : "旁听会话"}</button>
-    <span>{topic ? <><strong>专题驻守只做提醒</strong><br />{TOPIC_ALERTS}<br />可在专题画布点「停止驻守」，也可再次拖入同一机器人关闭。</> : "本机跟踪状态。点“请它点评”才读取最近一条完整回复，预览后再发送。"}</span>
+    }}/>
   </div>;
 }
 
@@ -91,11 +93,11 @@ function ActiveWatches({ link, watches, bots, tasks, sessions, topicId, taskId, 
       if (watch.kind === "topic") {
         const changed = newAttention(earlier.index.topics.get(watch.id) ?? [], index.topics.get(watch.id) ?? []);
         const first = changed[0];
-        if (first) showToast({ key, testId: "bot-watch-alert", text: "27 · " + bot.name + " 驻守提醒 · " + first.reason + "「" + (first.task.title || "未命名任务") + "」" + (changed.length > 1 ? " 等 " + changed.length + " 项" : ""),
+        if (first) showToast({ key, testId: "bot-watch-alert", text: bot.name + " 驻守提醒 · " + first.reason + "「" + (first.task.title || "未命名任务") + "」" + (changed.length > 1 ? " 等 " + changed.length + " 项" : ""),
           action: { label: "打开任务", onClick: () => onTask(first.task.id) } });
       } else {
         const before = earlier.index.byId.get(watch.id), now = index.byId.get(watch.id);
-        if (before && now && changedTurn(before, now)) showToast({ key, testId: "bot-listen-alert", text: "29 · " + bot.name + " 旁听提醒 · " + (now.title || "新会话") + " · " + SESSION_LOOK[now.status].label,
+        if (before && now && changedTurn(before, now)) showToast({ key, testId: "bot-listen-alert", text: bot.name + " 旁听提醒 · " + (now.title || "新会话") + " · " + SESSION_LOOK[now.status].label,
           action: now.taskId ? { label: "打开会话", onClick: () => onTask(now.taskId!, now.id) } : undefined });
       }
     }
@@ -149,13 +151,13 @@ function Guard({ watch, bot, rows, onTask }: { watch: Watch; bot: StudioBot; row
   const waiting = rows.filter(row => row.waiting).length;
   const related = rows.filter(row => relation(row.task, bot.id));
   const [world, setWorld] = useState<HTMLElement | null>(null);
-  const heading = "28 工作轨迹 · " + bot.name;
+  const heading = "工作轨迹 · " + bot.name;
   return <>
     <button type="button" className="bot-watch-token" onClick={() => setOpen(true)} aria-label={heading} title={TOPIC_ALERTS}>
       <BotAvatar name={bot.name} avatar={bot.avatar} size={21} />
-      <strong>27 {bot.name} 驻守</strong><span>{rows.length} 项</span>
+      <strong>{bot.name} 驻守</strong><span>{rows.length} 项</span>
       {waiting > 0 && <b className="bot-watch-waiting">✋ {waiting} 项待处理</b>}
-      <span className="bot-watch-trace">28 工作轨迹 ›</span>
+      <span className="bot-watch-trace">工作轨迹 ›</span>
     </button>
     <button className="link-btn bot-watch-draw" type="button" title={`停止${bot.name}对该专题的本机提醒`} onClick={() => save(watch, false)}>停止驻守</button>
     {(world || related.length > 0) && <>
@@ -219,7 +221,7 @@ function Listener({ watch, bot, chat, link }: { watch: Watch; bot: StudioBot; ch
   }
   return <div className="bot-watch-token" data-testid="bot-listener">
     <BotAvatar name={bot.name} avatar={bot.avatar} size={21} />
-    <strong>29 {bot.name} 旁听</strong><span className="bot-watch-title" title={chat.title}>{chat.title || "新会话"}</span><span>{SESSION_LOOK[chat.status].label}</span>
+    <strong>{bot.name} 旁听</strong><span className="bot-watch-title" title={chat.title}>{chat.title || "新会话"}</span><span>{SESSION_LOOK[chat.status].label}</span>
     <button type="button" className="link-btn" disabled={busy || !acceptsBotMessages(bot)} onClick={() => void ask()} title={acceptsBotMessages(bot) ? "预览最近一条完整的 AI 回复" : "机器人已关闭消息"}>{busy ? "读取中…" : "请它点评"}</button>
     <button type="button" className="link-btn" onClick={() => save(watch, false)}>停止旁听</button>
   </div>;

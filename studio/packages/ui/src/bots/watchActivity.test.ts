@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { Session, SessionItem, SessionRuntime, Task, TurnState } from "@amo-studio/protocol";
 import { call } from "../host/client.js";
-import { activityIndex, changedTurn, latestReply, newAttention, readLatestReply, relation, storedWatches, trailPoints } from "./watchActivity.js";
+import { activityIndex, changedTurn, latestReply, newAttention, readLatestReply, relation, sessionReference, storedWatches, trailPoints } from "./watchActivity.js";
 
 vi.mock("../host/client.js", () => ({ call: vi.fn() }));
 
@@ -61,6 +61,23 @@ const base = (turnId?: string, runtime: SessionRuntime = "codex") => ({
 });
 const turn = (turnId: string, state: TurnState = "completed"): SessionItem => ({ ...base(), type: "turn", turnId, state, startedAt: "1" });
 const agent = (turnId: string | undefined, markdown: string, runtime?: SessionRuntime): SessionItem => ({ ...base(turnId, runtime), type: "agent", markdown, streaming: false });
+
+it("scopes session references to visible completed exchanges without signed links, internal steps or unsent messages", () => {
+  const rows: SessionItem[] = [
+    turn("1"), agent("1", "older"), turn("2"), agent("2", "second"), turn("3"), agent("3", "third"),
+    turn("4"), { ...base(), type: "user", text: "visible https://example.org/a?secret=1" },
+    { ...base("4"), type: "user", text: "draft", delivery: "unsent" },
+    { ...base("4"), type: "reasoning", text: "private", streaming: false }, agent("4", "final\nmore"),
+    turn("5", "running"), agent("5", "progress"),
+  ];
+  expect(sessionReference(rows, "仅会话信息")).toBe("");
+  expect(sessionReference(rows, "最近一条回复")).toBe("最近一条回复\nfinal\nmore");
+  const three = sessionReference(rows, "最近 3 轮对话");
+  expect(three).toMatch(/second[\s\S]*third[\s\S]*visible https:\/\/example.org\/a[\s\S]*final/);
+  expect(three).not.toMatch(/older|secret|draft|private|progress/);
+  expect(sessionReference(rows, "会话摘要")).toContain("• older\n\n• second\n\n• third\n\n• final");
+  expect(sessionReference(rows, "会话摘要")).not.toMatch(/more|visible/);
+});
 
 it.each(["codex", "claude", "dsh", "deepseek", "pi", "antigravity"] as const)("selects the last completed %s answer, ignoring notices and drafts", runtime => {
   expect(latestReply([

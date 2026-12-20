@@ -717,16 +717,33 @@ export class Store extends DocumentStore {
   }
 
   /** Filter before materializing tool output. A paged transcript still needs to know about older edits. */
-  listEditItems(sessionId: Id, firstOnly: boolean): SessionItem[] {
-    const rows = this.db.prepare(`SELECT seq, body FROM items WHERE session_id = ? AND type = 'tool' AND instr(body, '"files"') ORDER BY seq`);
+  listEditItems(sessionId: Id, firstOnly: boolean, after = 0): SessionItem[] {
+    const rows = this.db.prepare(`SELECT seq, body FROM items WHERE session_id = ? AND seq > ? AND type = 'tool' AND instr(body, '"files"') ORDER BY seq`);
     const edits: SessionItem[] = [];
-    for (const row of rows.iterate(sessionId)) {
+    for (const row of rows.iterate(sessionId, after)) {
       const item = toItem(row);
       if (!recordedFileEdits(item).length) continue;
       edits.push(item);
       if (firstOnly) break;
     }
     return edits;
+  }
+
+  // 工位只需要当前轮的文件名或末尾的失败次数，不传对话、命令和补丁。
+  workAlerts(sessionId: Id) {
+    const turns = this.db.prepare("SELECT seq, json_extract(body, '$.state') AS state FROM items WHERE session_id = ? AND type = 'turn' ORDER BY seq DESC");
+    let failed = 0;
+    const paths = new Set<string>();
+    for (const turn of turns.iterate(sessionId)) {
+      if (!failed && turn.state === "running") {
+        for (const edit of this.listEditItems(sessionId, false, Number(turn.seq))) {
+          for (const file of recordedFileEdits(edit)) paths.add(file.path);
+        }
+      }
+      if (turn.state !== "failed") break;
+      failed++;
+    }
+    return { failed, paths: [...paths] };
   }
 
   /** Seek from the end of each session so opening the switcher never reads whole transcripts into JS. */

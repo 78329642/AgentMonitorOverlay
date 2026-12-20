@@ -835,6 +835,7 @@ export interface HostRoutes
    * Use the oldest of the last n rows (ignoring extra pending items) as the first backward cursor.
    * `?edits=1`: only items with recorded file edits, independent of paging. Add `&first=1` to stop at the first match. */
   "GET /api/sessions/:id/items": { req: void; res: SessionItem[] };
+  "GET /api/sessions/:id/work-alerts": { req: void; res: { failed: number; paths: string[] } };
   /** Starts a turn when idle, steers the running turn otherwise. */
   /** `queue`: a Claude session was mid-turn; the message runs as the next turn. Codex steers the running turn instead. */
   /**
