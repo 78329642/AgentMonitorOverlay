@@ -455,14 +455,14 @@ export function ItemDetail({
       )}
       <span className="side-subheading">会话</span>
       {poster && (
-        <button type="button" className="btn-ghost small" onClick={() => onOpenSession(poster.id)} disabled={!poster.taskId}>
+        <button type="button" className="btn-ghost small" onClick={() => onOpenSession(poster.id)} disabled={!poster.taskId && !poster.topicId}>
           打开铺这份审阅的会话「{nameOf(poster)}」
         </button>
       )}
       {(item.threads ?? []).map((id) => {
         const s = byId.get(id);
         return (
-          <button key={id} type="button" className="btn-ghost small" disabled={!s?.taskId} onClick={() => onOpenSession(id)} data-testid="item-thread">
+          <button key={id} type="button" className="btn-ghost small" disabled={!s?.taskId && !s?.topicId} onClick={() => onOpenSession(id)} data-testid="item-thread">
             子对话「{s ? nameOf(s) : "已不在"}」{s ? ` · ${SESSION_LOOK[s.status].label}` : ""}
           </button>
         );

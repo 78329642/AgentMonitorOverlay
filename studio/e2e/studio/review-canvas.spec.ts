@@ -40,6 +40,8 @@ test("an agent's review on the canvas: items, a question answered in its window,
   const canvas = () => s.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
   await expect.poll(async () => items(await canvas()).length, { timeout: 60_000 }).toBe(3);
   const say = async (text: string) => {
+    // A previous turn can still be producing its reply when the canvas update arrives.
+    await expect.poll(async () => (await s.api<{ sessions: Session[] }>("GET", "/api/state")).sessions.find(x => x.id === session.id)?.status).toBe("idle");
     const before = (await s.api<SessionItem[]>("GET", `/api/sessions/${session.id}/items`)).filter((i) => i.type === "agent").length;
     await s.api("POST", `/api/sessions/${session.id}/messages`, { text });
     await expect.poll(async () => (await s.api<SessionItem[]>("GET", `/api/sessions/${session.id}/items`)).filter((i) => i.type === "agent").length, { timeout: 60_000 }).toBeGreaterThan(before);
@@ -56,7 +58,8 @@ test("an agent's review on the canvas: items, a question answered in its window,
   await expect(page.getByTestId("canvas-item")).toHaveCount(3);
   await expect(page.getByTestId("canvas-review-changes")).toHaveCount(0);
   await expect(page.getByTestId("canvas-source-line")).toHaveCount(1);
-  await expect(page.getByTestId("canvas-source-card")).toContainText("主控 · 来源任务");
+  // The review's source is the 主控 task card now laid on the canvas (总主控), so no floating source card is drawn.
+  await expect(page.getByTestId("lead-badge")).toContainText("总主控");
   const first = page.getByTestId("canvas-item").filter({ hasText: "#1" });
   await expect(first).toHaveAttribute("data-callout", "question");
   await expect(page.getByTestId("canvas-item").filter({ hasText: "#2" })).toHaveAttribute("data-callout", "note");
@@ -66,7 +69,7 @@ test("an agent's review on the canvas: items, a question answered in its window,
   await expect(page.getByTestId("canvas-asking")).toHaveText("? 1 个问题待你确认");
   await expect(page.getByTestId("side-tab-talk")).toHaveAccessibleName("沟通 1");
   await expect(page.getByTestId("side-talk-count")).toHaveText("1");
-  await page.getByRole("button", { name: "全部", exact: true }).click();
+  await page.getByTestId("canvas-viewport").getByRole("button", { name: "全部" }).click();
   await screenshot(s.app, "review-canvas", "RC-1-canvas", page);
 
   // The toolbar opens the question; an option fills the answer; sending folds the question away.
@@ -100,7 +103,7 @@ test("an agent's review on the canvas: items, a question answered in its window,
   await page.getByTestId("menu-item-discuss").click();
   await expect(page.getByTestId("canvas-item").filter({ hasText: "#2" }).getByTestId("item-status")).toContainText("要讨论");
   await expect.poll(async () => items(await canvas()).find((i) => i.num === 2)?.status).toBe("discuss");
-  await page.getByRole("button", { name: "全部", exact: true }).click();
+  await page.getByTestId("canvas-viewport").getByRole("button", { name: "全部" }).click();
   await page.keyboard.press("Escape"); // #2's 详情框 (opened by the right-click) can float over its bubble
   await page.getByTestId("callout-note").getByRole("button", { name: "收起说明" }).click();
   await expect(page.getByTestId("callout-note")).toHaveCount(0);
@@ -111,17 +114,42 @@ test("an agent's review on the canvas: items, a question answered in its window,
   await screenshot(s.app, "review-canvas", "RC-4-detail", page);
   const initial = await canvas();
   await s.api("PUT", `/api/topics/${topic.id}/canvas`, { ...initial, links: [{ id: "context-link", from: items(initial)[2]!.id, to: items(initial)[0]!.id, fromSide: "right", toSide: "left", label: "相关审阅" }] });
-  await page.getByTestId("item-discuss").click();
+  // The review-changes banner can move the viewport on screen. Compare the camera and card in canvas coordinates.
+  const camera = () => page.getByTestId("canvas-world").evaluate(el => getComputedStyle(el).transform);
+  const anchor = () => first.evaluate(el => {
+    const rect = el.getBoundingClientRect(), viewport = el.closest(".canvas-viewport")!.getBoundingClientRect();
+    return [rect.x - viewport.x, rect.y - viewport.y, rect.width];
+  });
+  const beforeCamera = await camera(), anchorBefore = await anchor();
+  await page.getByTestId("item-discuss").dblclick();
   await expect.poll(async () => items(await canvas()).find((i) => i.num === 1)?.threads?.length ?? 0, { timeout: 30_000 }).toBe(1);
   const threadId = items(await canvas()).find((i) => i.num === 1)!.threads![0]!;
   const thread = (await s.api<{ sessions: Session[] }>("GET", "/api/state")).sessions.find((x) => x.id === threadId)!;
-  expect(thread).toMatchObject({ taskId: session.taskId, title: "#1 协议加了 seq 字段" });
+  expect(thread).toMatchObject({ taskId: null, topicId: topic.id, title: "#1 协议加了 seq 字段", options: { permission: "read-only" } });
+  // 主控专题的讨论是只读专题会话，直接在画布上打开（不跳到任务页）。
+  await expect(page.getByTestId("topic-session-chat")).toBeVisible();
   await expect(page.getByTestId("msg-user").first()).toContainText("【就这条展开聊】", { timeout: 30_000 });
   await expect(page.getByTestId("msg-user").first()).toContainText("日志去掉了密码字段");
+  const followUp = "请只核对协议字段 seq 的兼容范围。";
+  const chat = page.getByTestId("topic-session-chat");
+  await chat.getByLabel("回复讨论").fill(followUp);
+  await chat.getByTestId("topic-session-send").click();
+  await expect(chat.getByLabel("回复讨论")).toHaveValue("");
+  const message = chat.getByTestId("msg-user").filter({ hasText: followUp });
+  await expect(message).toHaveCount(1);
+  const received = async () => (await s.api<SessionItem[]>("GET", `/api/sessions/${threadId}/items`)).filter(i => i.type === "user" && !i.delivery && i.text === followUp);
+  await expect.poll(received).toHaveLength(1);
+  await expect(message).toBeInViewport();
+  await screenshot(s.app, "studio", "RC-4b-topic-discussion", page);
   await s.api("POST", `/api/sessions/${threadId}/messages`, { text: '[[mcp: canvas_item_update {"item":"#1","conclusion":"兼容旧客户端一个版本","status":"confirmed"}]]' });
   await expect.poll(async () => items(await canvas()).find((i) => i.num === 1)?.conclusion, { timeout: 30_000 }).toBe("兼容旧客户端一个版本");
-  await page.getByRole("button", { name: "画布", exact: true }).click();
+  // 关闭面板回到原卡，画布与卡片保持原位。
+  await page.getByTestId("topic-session-chat").getByRole("button", { name: "关闭" }).click();
+  await expect(page.getByTestId("topic-session-chat")).toHaveCount(0);
   await expect(first).toContainText("结论：兼容旧客户端一个版本");
+  expect(await camera()).toEqual(beforeCamera);
+  expect(await anchor()).toEqual(anchorBefore);
+  await expect(first).toBeInViewport();
   await expect(first.getByTestId("item-status")).toContainText("已确认");
   await expect(first.getByTestId("item-change")).toHaveText("已更新");
   await expect(first.getByTestId("item-change")).toHaveAttribute("title", /结论、状态/);
@@ -133,7 +161,7 @@ test("an agent's review on the canvas: items, a question answered in its window,
   await expect(page.getByTestId("canvas-discussion-card")).toHaveCount(1);
   await expect(page.getByTestId("canvas-discussion-line")).toHaveCount(1);
   await expect(page.getByTestId("canvas-discussion-card")).toContainText("#1 协议加了 seq 字段");
-  await page.getByRole("button", { name: "全部", exact: true }).click();
+  await page.getByTestId("canvas-viewport").getByRole("button", { name: "全部" }).click();
   await screenshot(s.app, "review-canvas", "RC-7-relations", page);
   expect((await canvas()).nodes).toEqual(beforeExpand.nodes);
   expect((await canvas()).links).toEqual(beforeExpand.links);
@@ -145,10 +173,19 @@ test("an agent's review on the canvas: items, a question answered in its window,
   await expect(page.getByTestId("canvas-discussion-card")).toHaveCount(1);
   await first.getByTestId("item-discussions-toggle").click();
   await expect(page.getByTestId("canvas-discussion-card")).toHaveCount(0);
+  // 继续讨论重开同一个只读专题会话，不新建（连续打开不重复）。
   await first.getByTestId("item-discussion-primary").click();
+  await expect(page.getByTestId("topic-session-chat")).toBeVisible();
   await expect(page.getByTestId("msg-user").first()).toContainText("【就这条展开聊】");
   expect(items(await canvas()).find((i) => i.num === 1)?.threads).toEqual([threadId]);
-  await page.getByRole("button", { name: "画布", exact: true }).click();
+  expect(await received()).toHaveLength(1);
+  await page.getByTestId("topic-session-chat").getByRole("button", { name: "关闭" }).click();
+  await expect(page.getByTestId("topic-session-chat")).toHaveCount(0);
+  await first.getByTestId("item-discussion-primary").click();
+  await expect(page.getByTestId("topic-session-chat")).toBeVisible();
+  expect(items(await canvas()).find((i) => i.num === 1)?.threads).toEqual([threadId]);
+  await page.getByTestId("topic-session-chat").getByRole("button", { name: "关闭" }).click();
+  await expect(page.getByTestId("topic-session-chat")).toHaveCount(0);
   await first.click({ position: { x: 20, y: 20 } });
   await expect(page.getByTestId("item-continue")).toContainText("继续讨论");
   await expect(page.getByTestId("item-discuss")).toHaveText("新开讨论");
@@ -179,4 +216,47 @@ test("an agent's review on the canvas: items, a question answered in its window,
   await expect(page.getByTestId("canvas-review-changes")).toContainText("审阅变化 1 条");
   await page.getByRole("button", { name: "查看下一条", exact: true }).click();
   await screenshot(s.app, "review-canvas", "RC-6-new-item", page);
+});
+
+test("普通任务卡：就这条展开聊 opens the task's own session, continues without duplicating", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  const s = studio;
+  const ws = await s.api<Workspace>("POST", "/api/workspaces", { path: s.workspace("alpha") });
+  const topic = await s.api<Topic>("POST", "/api/topics", { title: "普通任务讨论" });
+  const { session } = await s.api<{ task: Task; session: Session }>("POST", "/api/tasks", {
+    title: "普通审阅任务",
+    workspaceId: ws.id,
+    topicId: topic.id,
+    firstSession: { profileId: "codex-mock", text: `[[mcp: canvas_items_post ${JSON.stringify({ items: [{ title: "普通条目", body: "普通任务的审阅条目" }] })}]]` },
+  });
+  const canvas = () => s.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
+  await expect.poll(async () => items(await canvas()).length, { timeout: 60_000 }).toBe(1);
+  await page.getByRole("button", { name: "画布", exact: true }).click();
+  await expect(page.getByTestId("canvas-item")).toHaveCount(1);
+  const card = page.getByTestId("canvas-item").filter({ hasText: "#1" });
+  await card.click();
+  // 就这条展开聊（新会话）: consecutive clicks must not open two sessions.
+  await page.getByTestId("item-discuss").dblclick();
+  await expect.poll(async () => items(await canvas()).find((i) => i.num === 1)?.threads?.length ?? 0, { timeout: 30_000 }).toBe(1);
+  const threadId = items(await canvas()).find((i) => i.num === 1)!.threads![0]!;
+  const thread = (await s.api<{ sessions: Session[] }>("GET", "/api/state")).sessions.find((x) => x.id === threadId)!;
+  expect(thread).toMatchObject({ taskId: session.taskId, topicId: null, title: "#1 普通条目" });
+  // A normal task's discussion is its own task session: it navigates to the task page and shows the seeded message.
+  await expect(page.getByTestId("msg-user").first()).toContainText("【就这条展开聊】", { timeout: 30_000 });
+  await expect(page.getByTestId("msg-user").first()).toContainText("普通任务的审阅条目");
+  const followUp = "请复核普通条目的边界条件。";
+  const composer = page.getByRole("textbox", { name: "输入消息", exact: true });
+  await composer.fill(followUp);
+  await composer.press("Enter");
+  await expect.poll(async () => (await s.api<SessionItem[]>("GET", `/api/sessions/${threadId}/items`)).filter(i => i.type === "user" && !i.delivery && i.text === followUp)).toHaveLength(1);
+  await screenshot(s.app, "studio", "RC-ordinary-followup", page);
+  // Back to the canvas: the discussion is listed and continuing reopens the same session without a new one.
+  await page.getByRole("button", { name: "返回画布" }).click();
+  await expect(page.getByTestId("canvas-item")).toHaveCount(1);
+  await card.click({ position: { x: 20, y: 20 } });
+  await expect(page.getByTestId("item-continue")).toContainText("继续讨论");
+  await page.getByTestId("item-continue").click();
+  await expect(page.getByTestId("msg-user").first()).toContainText("【就这条展开聊】");
+  expect(items(await canvas()).find((i) => i.num === 1)?.threads).toEqual([threadId]);
 });

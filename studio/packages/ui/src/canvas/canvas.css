@@ -1001,3 +1001,30 @@
   background: color-mix(in srgb, var(--primary) 20%, transparent);
   color: var(--primary);
 }
+
+/* 画布上的主控讨论（就这条展开聊，专题会话） */
+.topic-session-chat {
+  width: min(720px, calc(100vw - 48px));
+  max-height: min(72vh, 720px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.topic-session-chat-transcript {
+  flex: 1 1 auto;
+  min-height: 200px;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.topic-session-chat-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

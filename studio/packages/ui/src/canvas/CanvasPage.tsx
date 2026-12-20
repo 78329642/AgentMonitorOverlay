@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { leadBucketOf } from "../board/leadTree.js";
+import { readOnlyBotPermission } from "@amo-studio/protocol";
 import { CANVAS_LINK_LABEL_MAX, CANVAS_SIDES, ITEM_CARD, REVIEW_STATUSES, isManagedBy, taskManagement, workspacesActivity, type CanvasCallout, type CanvasColor, type CanvasDoc, type CanvasGroup, type CanvasItem, type CanvasLink, type CanvasNode, type CanvasSide, type Id, type Point, type ModelProfile, type Rect, type ReviewStatus, type Session, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
 import { call, HostApiError } from "../host/client.js";
 import { useCallouts } from "./useCallouts.js";
 import { CalloutDialog, CalloutLayer, calloutFlags, ItemCard, ItemDetail, itemActivity, ITEM_MIN, TalkTab } from "./review.js";
+import { TopicSessionChat } from "./TopicSessionChat.js";
 import { TopicMemoryTab } from "./TopicMemoryTab.js";
 import { CanvasSidebar, sidebarTabs, type SidebarTab } from "./CanvasSidebar.js";
 import { CanvasDetail, type CanvasSelection } from "./CanvasDetail.js";
@@ -257,6 +259,9 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   // 画布审阅 (2026-10-27): the bubbles on the cards, the one open in its window, and a short notice (opening a session…).
   const callouts = useCallouts(link, topic.id);
   const [openedCallout, setOpenCallout] = useState<Id | null>(null);
+  // 主控讨论（就这条展开聊）的专题会话：taskId 为 null、归属本专题。面板画在画布上，关闭即回到原卡。
+  const [topicSession, setTopicSession] = useState<Session | null>(null);
+  const [discussionDrafts, setDiscussionDrafts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -876,6 +881,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   // ---- 画布审阅 ---------------------------------------------------------------------------------------------------
 
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
+  const discussion = topicSession && sessionById.get(topicSession.id);
   const items = (shown?.nodes ?? []).filter((n): n is CanvasItem => n.kind === "item");
   const flags = calloutFlags(callouts);
   const openQuestions = callouts.filter((c) => c.kind === "question" && c.state === "open");
@@ -906,6 +912,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const openSession = (sessionId: Id) => {
     const s = sessionById.get(sessionId);
     if (s?.taskId) onOpenTask(s.taskId, s.id);
+    else if (s?.topicId === topic.id && !s.archivedAt && s.options.permission === readOnlyBotPermission(s.runtime)) setTopicSession(s);
     else setNotice({ text: "这个会话不在任何任务里，任务页打不开它", error: true });
   };
   const setItemStatus = (id: Id, status: ReviewStatus) => edit((d) => ({ ...d, nodes: d.nodes.map((n) => (n.id === id && n.kind === "item" ? { ...n, status } : n)) }));
@@ -931,6 +938,8 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
       .then((s) => {
         setNotice(null);
         if (s.taskId) onOpenTask(s.taskId, s.id);
+        else if (s.topicId === topic.id && !s.archivedAt && s.options.permission === readOnlyBotPermission(s.runtime)) setTopicSession(s);
+        else setNotice({ text: "讨论会话已建，但它不在任何任务或本专题里", error: true });
       })
       .catch(failed("没能开会话"))
       .finally(() => openingDiscussions.current.delete(it.id));
@@ -1654,7 +1663,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
               </div>
             );
           })}
-          {reviewModel && <ReviewRelations model={reviewModel} onOpen={onOpenTask} />}
+          {reviewModel && <ReviewRelations model={reviewModel} onOpen={(taskId, sessionId) => { if (taskId) onOpenTask(taskId, sessionId); else if (sessionId) openSession(sessionId); }} />}
           <CalloutLayer callouts={callouts} sessions={sessions} anchor={anchorOf} onOpen={focusCallout} onClose={closeCallout} onMore={() => showTab("talk")} />
           {selectionBox && <div className="canvas-selection-box" data-testid="canvas-selection-box" style={{ left: selectionBox.x, top: selectionBox.y, width: selectionBox.w, height: selectionBox.h }} />}
         </div>
@@ -1921,9 +1930,15 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
           callout={shownCallout}
           where={targetName(shownCallout.target)}
           author={shownCallout.sessionId ? sessionById.get(shownCallout.sessionId) : undefined}
-          onOpenSession={shownCallout.sessionId && sessionById.get(shownCallout.sessionId)?.taskId ? () => openSession(shownCallout.sessionId!) : undefined}
+          onOpenSession={shownCallout.sessionId && (sessionById.get(shownCallout.sessionId)?.taskId || sessionById.get(shownCallout.sessionId)?.topicId) ? () => openSession(shownCallout.sessionId!) : undefined}
           onClose={() => setOpenCallout(null)}
         />
+      )}
+      {topicSession?.topicId === topic.id && (
+        <TopicSessionChat key={topicSession.id} link={link} session={discussion ?? topicSession}
+          unavailable={!discussion || !!discussion.archivedAt || discussion.topicId !== topic.id || !!discussion.taskId || discussion.options.permission !== readOnlyBotPermission(discussion.runtime)}
+          draft={discussionDrafts[topicSession.id] ?? ""} updateDraft={value => setDiscussionDrafts(prev => ({ ...prev, [topicSession.id]: value }))}
+          onClose={() => setTopicSession(null)} />
       )}
     </section>
   );
