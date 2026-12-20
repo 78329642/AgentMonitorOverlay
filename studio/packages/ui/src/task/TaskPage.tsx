@@ -65,6 +65,7 @@ import { readStored, writeStored } from "../lib/stored.js";
 import { readSessionDraft, writeSessionDraft } from "./sessionDraft.js";
 import { restoreMessageDraft } from "../attach/useAttachments.js";
 import { TaskManagement } from "./TaskManagement.js";
+import { Team } from "../bots/Team.js";
 import { TaskContext } from "./TaskContext.js";
 import { RootDeliveryNotice, RootDeliveryReviewDialog, consumeJumpToRootDelivery, rootResultStatusBadge, useRootDelivery } from "./RootDeliveryReview.js";
 import { usePrerequisites, waitingTitles, WAITING_HINT } from "./prerequisites.js";
@@ -958,6 +959,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                   )}
                 </h1>
 
+                {botsEnabled && task.lead && !task.managerTaskId && !task.remote && !task.archivedAt && !copy && <Team key={task.id} taskId={task.id} link={link} openTask={onOpenTask}/>}
                 {leadRoutingLabel && (
                   <button
                     type="button"

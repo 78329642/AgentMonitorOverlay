@@ -6,6 +6,7 @@ import { Modal } from "../lib/Modal.js";
 import { COLUMN_NAMES } from "../lib/status.js";
 import { showToast } from "../lib/toast.js";
 import { AcceptanceChecks } from "./AcceptanceChecks.js";
+import { Outcomes } from "../bots/Outcomes.js";
 import "./root-delivery-review.css";
 
 const EMPTY_WORKFLOW: TaskWorkflow = { rootTaskId: null, results: [], decisions: [], deliveryIssues: [] };
@@ -434,6 +435,7 @@ export function RootDeliveryReviewDialog({
         <div className="root-review-modal-title-block">
           <div className="root-review-modal-title-row">
             <h2>{task.title || "未命名任务"} · 交付与验收</h2>
+            {latest && <Outcomes link={link} taskId={task.id} resultId={latest.id}/>}
             <span className="root-delivery-pill" data-tone={badge.tone} role="status">
               <span className="root-delivery-dot" aria-hidden="true" />
               {badge.text}

@@ -34,6 +34,7 @@ import { replyNeedsPerson } from "./managedAttention.js";
 import { useFocusPrompts } from "./leadQuestions.js";
 import { focusCanvasTarget } from "../bots/lead-navigation.js";
 import { useLeadAttention } from "./leadAttention.js";
+import { CheckInfo, checkCategory, useCheckAttention, waitLabel } from "./checkAttention.js";
 import "./focus.css";
 
 export { isToReview, latestSnippet, summary } from "./FocusEntry.js";
@@ -43,7 +44,7 @@ export { isToReview, latestSnippet, summary } from "./FocusEntry.js";
 // S14-J: while something new needs the person the panel glows and a pixel robot dances above it until they look.
 // 2026-10-15: the window takes clicks wherever Focus draws (it tells the main process its shape); 「Focus 设置」 is a
 // small box with × — 移动位置 / 锁定位置 / 点击穿透 / 收起 / 打开 Studio / 隐藏.
-// 2026-11-06: the user chose the sun as a light/dark theme switch; Focus settings stay on right-click.
+// Focus follows the active Studio skin. Its own settings stay on right-click.
 // 2026-10-15 evening: also sessions whose reply ended (「回复完了」) or that failed since the person last looked at them
 // in the main window (lib/sessionSeen.ts); clicking one here counts as looking too.
 // Later that evening: two kinds only — 事 (approvals, questions, decisions, proposals, failures) and 完成待审核 (a reply
@@ -153,6 +154,7 @@ export function FocusApp() {
   const reviews = useLeadAttention(host.kind === "ready" ? host.link : NO_LINK, live);
   const { waiting, asks, planeNeeds, planeWorkers, plain, dismiss } = useFocusPrompts(host.kind === "ready" ? host.link : null, live, decisions, planeJobs, reviews);
   const leadReviews = reviews.filter((item) => !planeWorkers.has(item.task.id));
+  const checks = useCheckAttention(host.kind === "ready" && botsEnabled ? host.link : null, live, leadReviews, planeWorkers);
   // A granted task's sessions: what they had before the grant is not to review here (lib/sessionSeen.ts withGrants).
   const seenData = live ? withGrants(seenHere, live.tasks, live.sessions) : seenHere;
   // 置顶 and which sessions show their subagents (2026-10-21); forgotten once their task or session is gone.
@@ -167,7 +169,7 @@ export function FocusApp() {
   useEffect(() => void (liveSessionsId !== null && subsOpen.keepOnly(new Set(liveSessionsId.split("|")))), [liveSessionsId]);
   const subs = live ? subsByParent(live.sessions) : new Map<string, Session[]>();
   const unseen = live ? unseenSessions(live.sessions, seenData).filter((s) => !planeWorkers.has(s.taskId ?? "")) : [];
-  const finished = live ? unseen.filter((s) => !waiting.includes(s) && replyNeedsPerson(s, live.tasks, live.sessions, botsEnabled ? bots : undefined)) : [];
+  const finished = live ? unseen.filter((s) => !waiting.includes(s) && !checks.duplicates(s) && replyNeedsPerson(s, live.tasks, live.sessions, botsEnabled ? bots : undefined)) : [];
   // Seen means reviewed (我知道了, 在工作台打开, or looked at in the workbench) and it leaves at once, open or not
   // (2026-10-26: an entry kept while open looked unreviewed for half an hour after 在工作台打开, then vanished when its
   // title folded it). Opening it here no longer counts as seeing it.
@@ -175,7 +177,8 @@ export function FocusApp() {
   const leadKeys = leadReviews.map((item) => `result:${item.resultId}`);
   const planeReviews = planeNeeds.filter((job) => job.state === "review" || !!planeBotArchiveReason(job));
   const gorillaKeys = gorilla.map(({ target }) => `gorilla:${target.kind}:${target.id}`);
-  const keys = attentionKeys([...waiting, ...finished], asks.map((d) => d.id), [...proposals.map((p) => p.id), ...plans.map((p) => p.id), ...relays.map((r) => r.id), ...canvasAsks.map((q) => q.first.id), ...planeNeeds.map((job) => `plane:${job.id}:${job.state}`), ...leadKeys, ...gorillaKeys]);
+  const checkKeys = checks.extra.filter(rows => rows.some(e => !e.seen)).map(rows => rows[0]!.key);
+  const keys = attentionKeys([...waiting, ...finished], asks.map((d) => d.id), [...proposals.map((p) => p.id), ...plans.map((p) => p.id), ...relays.map((r) => r.id), ...canvasAsks.map((q) => q.first.id), ...planeNeeds.map((job) => `plane:${job.id}:${job.state}`), ...leadKeys, ...gorillaKeys, ...checkKeys]);
   const keysId = keys.join("|");
   // Forget what was handled, so it alerts again if it comes back.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the keys by content
@@ -208,8 +211,8 @@ export function FocusApp() {
   const reviewKeys = new Set(attentionKeys(toReview, [], [...leadKeys, ...planeReviews.map((job) => `plane:${job.id}:${job.state}`)]));
   // Green when everything new is finished work to look at.
   const calm = alerting && keys.every((k) => seen.has(k) || reviewKeys.has(k));
-  const needs = waiting.length + finished.length + asks.length + proposals.length + plans.length + relays.length + canvasAsks.length + planeNeeds.length + leadReviews.length + gorilla.length;
-  const reviewCount = toReview.length + leadReviews.length + planeReviews.length;
+  const needs = checks.extra.length + waiting.length + finished.length + asks.length + proposals.length + plans.length + relays.length + canvasAsks.length + planeNeeds.length + leadReviews.length + gorilla.length;
+  const reviewCount = checks.extra.filter(rows => checkCategory(rows) === "待验收").length + toReview.length + leadReviews.length + planeReviews.length;
   const things = needs - reviewCount;
 
   // How long the oldest unacknowledged thing has waited; the clock ticks while something does.
@@ -217,11 +220,11 @@ export function FocusApp() {
   firstSeen.current = trackFirstSeen(firstSeen.current, keys, Date.now());
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (!alerting) return;
+    if (!needs) return;
     setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 10_000);
     return () => clearInterval(t);
-  }, [alerting]);
+  }, [needs]);
   const waited = longestWait(keys, seen, firstSeen.current, now);
   // 「机器人动作测试」: alert, calm, then angry and flying, a few seconds each.
   const [demo, setDemo] = useState<BotMood | null>(null);
@@ -452,15 +455,46 @@ export function FocusApp() {
   };
   const renderWorking = (item: WorkingItem, managed = false) => "task" in item ? renderLead(item.task, item) : workingRow(item, managed);
   const regularWorking = workingTasks.items.map((item) => renderWorking(item));
+  const groups: Record<"待决定" | "待验收" | "异常", ReactNode[]> = { 待决定: [], 待验收: [], 异常: [] };
+  const grouped = (key: string, task: Task | undefined, category: keyof typeof groups, row: ReactNode, at?: string) => {
+    const botId = task && botIdForTask(task.id);
+    const project = state.workspaces.find(w => w.id === task?.workspaceId);
+    const owner = task?.holderBot?.name ?? (botId && botsById.get(botId)?.name);
+    const meta = [project?.name, owner, waitLabel(at, now)].filter(Boolean).join(" · ");
+    const entry = <div key={key}>
+      {botId && <div className="focus-group-head">{category}</div>}
+      {meta && <div className="focus-sub" title={meta}>{meta}</div>}
+      {row}
+    </div>;
+    if (botId) addBotRow(botId, entry);
+    else groups[category].push(entry);
+  };
+  const openCheck = (taskId: string) => void window.amo?.openInWorkbench?.({ taskId });
+  for (const rows of checks.extra) {
+    const e = rows[0]!;
+    const category = checkCategory(rows);
+    groups[category].push(<div key={e.key} className="focus-entry" data-tone={category === "异常" ? "bad" : "att"} data-testid="focus-check">
+      <button type="button" className="focus-row" onClick={() => openCheck(e.taskId)}>
+        <span className="focus-row-text"><span className="focus-title">{e.title}</span><CheckInfo rows={rows} now={now}/></span>
+      </button>
+    </div>);
+  }
   for (const item of leadReviews) {
     const term = leadTerm(item.task);
     const ownerId = term?.botId ?? item.task.holderBot?.id;
     const bot = ownerId ? botsById.get(ownerId) : undefined;
-    addBotRow(ownerId ?? item.task.id, <div key={item.resultId} className="focus-entry" data-tone="att" data-testid="focus-lead-review">
+    const records = checks.groups.get("result:" + item.resultId);
+    const category = records ? checkCategory(records) : "待验收";
+    groups[category].push(<div key={item.resultId} className="focus-entry" data-tone="att" data-testid="focus-lead-review">
       <button type="button" className="focus-row" onClick={() => goToLead(item)}>
         <BotAvatar name={term?.name ?? item.task.holderBot?.name ?? "Bot"} avatar={bot?.avatar ?? term?.avatar ?? item.task.holderBot?.avatar} size={32} />
-        <span className="focus-row-text"><span className="focus-title">{item.task.title || "未命名目标"}</span><span className="focus-sub">{item.task.commissionedReview ? "在原任务查看交付证据" : "在专题画布查看交付证据"}</span></span>
-        <StatusWord tone="att" word="待验收" />
+        <span className="focus-row-text"><span className="focus-title">{item.task.title || "未命名目标"}</span>
+          {records ? <CheckInfo rows={records} now={now}/> : <>
+            <span className="focus-sub">{[state.workspaces.find(w => w.id === item.task.workspaceId)?.name, bot?.name ?? item.task.holderBot?.name, waitLabel(item.task.reviewEnteredAt ?? undefined, now)].filter(Boolean).join(" · ")}</span>
+            <span className="focus-sub">{item.task.commissionedReview ? "在原任务查看交付证据" : "在专题画布查看交付证据"}</span>
+          </>}
+        </span>
+        <StatusWord tone={category === "异常" ? "bad" : "att"} word={category} />
       </button>
     </div>);
   }
@@ -478,7 +512,6 @@ export function FocusApp() {
       </button>
     </div>);
   }
-  const regularAsks: ReactNode[] = [];
   for (const d of asks) {
     const s = state.sessions.find((x) => x.id === d.sessionId)!;
     const row = <div key={d.id} className="focus-entry open" data-tone="att" data-testid="focus-decision">
@@ -490,11 +523,8 @@ export function FocusApp() {
         onWriteElsewhere={() => goToDecision(d)}
       />
     </div>;
-    const botId = botIdForTask(d.taskId ?? s.taskId);
-    if (botId) addBotRow(botId, row);
-    else regularAsks.push(row);
+    grouped(d.id, tasks.get(d.taskId ?? s.taskId ?? ""), "待决定", row, d.createdAt);
   }
-  const regularAttention: ReactNode[] = [];
   for (const s of shown) {
     const task = taskOf(s);
     const chat = botChat(s);
@@ -523,9 +553,8 @@ export function FocusApp() {
       pin={s.taskId ? <PinButton pinned={false} onToggle={() => pins.toggle(s.taskId!)} /> : undefined}
       cut={interruptedSince(s, state.sessions, seenData).length}
     />;
-    const botId = botIdForTask(s.taskId);
-    if (botId) addBotRow(botId, row);
-    else regularAttention.push(row);
+    const category = s.status === "error" || s.status === "interrupted" ? "异常" : isToReview(s, waiting) ? "待验收" : "待决定";
+    grouped(s.id, task, category, row, waiting.includes(s) ? undefined : s.endedAt ?? undefined);
   }
 
   /** The robot and header count open the first thing that needs the person in the workbench. */
@@ -537,6 +566,7 @@ export function FocusApp() {
     if (s) goToDeal(s.id, s.taskId);
     else if (d) goToDecision(d);
     else if (leadReviews[0]) goToLead(leadReviews[0]);
+    else if (checks.extra[0]) openCheck(checks.extra[0][0]!.taskId);
     else if (planeNeeds[0]) goToBot(planeNeeds[0]);
     else if (gorilla[0]) openGorilla(gorilla[0]);
     else void window.amo?.openInWorkbench?.({ taskId: "" });
@@ -690,6 +720,9 @@ export function FocusApp() {
                 })}
               </div>
             )}
+            {Object.entries(groups).map(([label, rows]) => rows.length > 0 && <div className="focus-group" key={label} data-testid="focus-check-group">
+              <div className="focus-group-head">{label} {rows.length}</div>{rows}
+            </div>)}
             {botRows.size > 0 && (
               <div className="focus-group" data-testid="focus-bots">
                 <div className="focus-group-head">机器人</div>
@@ -762,8 +795,6 @@ export function FocusApp() {
                 </button>
               </div>
             ))}
-            {regularAsks}
-            {regularAttention}
           </div>
         )}
         {!compact && history.length > 0 && (

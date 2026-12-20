@@ -5,7 +5,13 @@ import { alive, boardLabels, reason, requestId, type Bridge, type Card, type Con
 import type { Start } from "./Task.js";
 import { botAvatarHue, botAvatarSrc } from "../bots/BotAvatar.js";
 
+export type Batch={current:import("./model.js").FocusTarget;count:number;next():void;exit():void};
+export function BatchBar({batch}:{batch?:Batch}){
+  return batch?<div className="pf-queue">连续处理 · 剩余 {batch.count} 项<button onClick={batch.next}>跳过</button><button onClick={batch.exit}>退出</button></div>:null;
+}
 export interface Hub {
+  batch?:Batch;
+  delivery?:string;
   bridge:Bridge;
   cards:Card[];
   connections:Connection[];

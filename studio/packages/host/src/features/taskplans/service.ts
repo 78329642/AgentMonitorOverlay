@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { acceptsBotMessages, botCanSeeProject } from "@amo-studio/protocol";
 import { isCommon, isObjectId, managementRoot, retainsDelivery, supportsLeadRuntime, TASK_DESCRIPTION_MAX, TASK_PLAN_EXECUTION_PERMISSIONS, TASK_PLAN_MAX_TASKS, wouldCycle, type BotLeadTerm, type BotLeadTermRef, type Id, type MessagePurpose, type PlannedTask, type Session, type Task, type TaskPlan, type TaskHolderSource, type TaskPlanExecutionPermission, type TaskResult } from "@amo-studio/protocol";
 import { newId } from "../../store/store.js";
 import { forEachDispatch } from "../../core/dispatch-queue.js";
@@ -151,8 +152,29 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
     return { ...executor, options: { ...executor.options, permission } };
   }
 
+  assertTeamHolder(task: Task, botId: Id | null) {
+    if (!task.managerTaskId) return;
+    const plan = this.store.listTaskPlans().find(p => p.team && p.created?.some(c => c.taskId === task.id));
+    if (!plan?.team) return;
+    if (!botId) throw new HostError("conflict", "固定小组交接需要明确下一位持卡人。");
+    const bot = enabledExecutorBot(this.store, botId);
+    if (!botCanSeeProject({ ...bot, id:botId },this.requireWorkspace(task.workspaceId)) || !acceptsBotMessages(bot))
+      throw new HostError("conflict", "接任成员当前不可用或无项目权限。");
+    const key = plan.created!.find(c => c.taskId === task.id)!.key;
+    for (const check of plan.team.roles.filter(r => r.kind === "check")) {
+      const related = check.key === key ? check.needs : check.needs.includes(key) ? [check.key] : [];
+      for (const role of related) {
+        const id = plan.created!.find(c => c.key === role)?.taskId;
+        const peer = id && this.store.getTask(id);
+        if (!id || !peer || peer.holderBot?.id === botId || peer.holderSwitch?.to?.id === botId ||
+            this.f.orchestration.results(id).some(r => r.submittedByBotId === botId || r.participatingBots?.some(b => b.id === botId)))
+          throw new HostError("conflict", "检查员与被检查的执行者不能由同一成员担任。");
+      }
+    }
+  }
+
   /** A 主控's proposal (MCP task_plan_propose). */
-  async propose(sessionId: Id, input: { summary?: unknown; tasks?: unknown; topicTitle?: unknown; operationKey?: unknown }, options: { deferStart?: boolean } = {}): Promise<TaskPlan> {
+  async propose(sessionId: Id, input: { summary?: unknown; tasks?: unknown; topicTitle?: unknown; operationKey?: unknown }, options: { deferStart?: boolean; team?: TaskPlan["team"]; verifyTeam?: () => void } = {}): Promise<TaskPlan> {
     const facts = roleFacts(this.host, sessionId);
     if (facts.role !== "lead" && facts.role !== "topic") {
       throw new HostError("bad_request", "只有现任主控或专题会话能提拆任务的提案。");
@@ -300,9 +322,9 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
         assertDistinctLeadChain(this.store, { id: "", managerTaskId: facts.task.id }, task.leadBotId);
       }
     }
-    const plan: TaskPlan = { id: newId("plan"), requestKey, ...(operationId ? { operationId } : {}), ...(plane ? { planePlanHash: plane.plan_hash } : {}), topicId: current.topic?.id ?? null, ...(topicTitle ? { topicTitle } : {}), fromSessionId: sessionId, fromTaskId: facts.task?.id ?? null, summary, tasks, state: "open", createdAt: at, decidedAt: null };
+    const plan: TaskPlan = { id: newId("plan"), ...(options.team ? {team: options.team} : {}), requestKey, ...(operationId ? { operationId } : {}), ...(plane ? { planePlanHash: plane.plan_hash } : {}), topicId: current.topic?.id ?? null, ...(topicTitle ? { topicTitle } : {}), fromSessionId: sessionId, fromTaskId: facts.task?.id ?? null, summary, tasks, state: "open", createdAt: at, decidedAt: null };
     // Automatic dispatch is recorded by the same transaction that creates the managed tasks.
-    return facts.role === "lead" ? this.acceptPlan(plan, { run: true }, true, term ?? undefined, options.deferStart) : this.save(plan);
+    return facts.role === "lead" ? this.acceptPlan(plan, { run: true }, true, term ?? undefined, options.deferStart, options.verifyTeam) : this.save(plan);
   }
 
   private previousOperation(operationId: string | undefined, requestKey: string | undefined, sessionId: Id, taskId: Id | null, topicId: Id | null): TaskPlan | undefined {
@@ -321,7 +343,7 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
     return this.acceptPlan(plan, input, false, undefined, true);
   }
 
-  private async acceptPlan(plan: TaskPlan, input: { tasks?: unknown; run?: unknown }, returnedToCaller: boolean, expectedTerm?: BotLeadTermRef, deferStart = false): Promise<TaskPlan> {
+  private async acceptPlan(plan: TaskPlan, input: { tasks?: unknown; run?: unknown }, returnedToCaller: boolean, expectedTerm?: BotLeadTermRef, deferStart = false, verifyTeam?: () => void): Promise<TaskPlan> {
     if (plan.state === "accepted") return plan;
     if (plan.state !== "open") throw new HostError("conflict", "this proposal was decided already");
     const run = input.run === true;
@@ -416,6 +438,7 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
         if (previous?.state === "accepted") return previous;
         if (liveTopicId !== topicId) throw new HostError("conflict", "提案期间专题已变化，请重新核对后提案。");
       }
+      verifyTeam?.();
       this.checkOwnership(manager ?? null, topicId, plane, kept);
       if (manager) {
         if (returnedToCaller) this.assertLead(plan.fromSessionId, manager.id, term ?? undefined);

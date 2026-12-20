@@ -1,7 +1,8 @@
 import { ModelPicker } from "./ModelPicker.js";
 import { TaskInfo } from "./TaskInfo.js";
-import type { Hub } from "./hub.js";
+import { BatchBar, type Hub } from "./hub.js";
 import { useState } from "react";
+import { useReceipt } from "./useDevices.js";
 import { ChevronRight, ChevronDown, MessageSquare, Star, Folder, CirclePlus, ArrowRight } from "lucide-react";
 import type { DeviceTuning, DeviceSession, DevicePeer, RemoteAction } from "@amo-studio/protocol";
 import { Bar, IconButton, Sheet, State } from "./controls.js";
@@ -31,6 +32,7 @@ export function Task({hub,card,open,back,create,star,favorite}:{hub:Hub;card:Car
   }
   return <div className="rw-layer">
     <Bar title="任务详情" back={back} sub={peer.name}><IconButton icon={Star} name={favorite?"取消收藏":"收藏任务"} flag={favorite} onClick={star}/></Bar>
+    <BatchBar batch={hub.batch}/>
     <div className="rw-scroll rw-board">
       <div className="rw-taskhead"><h2>{card.title}</h2><span className="rw-meta"><Folder size={15}/>{card.project}{card.topic?" / "+card.topic:""}</span></div>
       <TaskInfo card={card} hub={hub}/>
@@ -53,6 +55,10 @@ export function NewWork({start,connections,bridge,close,done,desktop=false}:{des
   const [saveOnly,file]=useState(false);
   const [busy,lock]=useState(false),[error,show]=useState("");
   const target=connections.find(c=>c.peer.id===selected);
+  const [uncertain,check]=useState<{peer:DevicePeer;id:string}>();
+  useReceipt(bridge,uncertain?.peer.id??"",uncertain?.id,!busy&&!!uncertain&&connections.some(c=>c.peer.id===uncertain.peer.id&&alive(c)),()=>{
+    if(uncertain){check(undefined);void done(uncertain.peer);}
+  });
   const data=target?.data,catalog=data?.catalog;
   const creating=!!data?.rights.includes("create");
   const organize=data?.rights.includes("organize")&&data.directory?.personal;
@@ -67,13 +73,14 @@ export function NewWork({start,connections,bridge,close,done,desktop=false}:{des
   const choices=data?.rights.includes("dispatch")&&creating?data.directory?.bots.filter(b=>b.enabled)??[]:[];
   const executor=choices.find(b=>b.id===botId);
   const topics=catalog?.topics.filter(t=>data?.directory?.personal||t.workspaceIds.includes(workspaceId!))??[];
-  const valid=!!target&&alive(target)&&!busy&&(later?!!title.trim():creating&&!!text.trim()&&(!botId||!!executor))&&(!catalog||!!workspaceId||botChat);
+  const valid=!!target&&alive(target)&&!uncertain&&!busy&&(later?!!title.trim():creating&&!!text.trim()&&(!botId||!!executor))&&(!catalog||!!workspaceId||botChat);
   async function submit(){
     if(!target||!valid)return;
     if(!later&&executor&&!confirm("确认在 "+target.peer.name+" 上把任务派给「"+executor.name+"」？将按该机器人的模型和执行权限运行。"))return;
     lock(true);
+    const id=requestId();
     try{
-      const input={text:text.trim(),requestId:requestId(),profileId,options};
+      const input={text:text.trim(),requestId:id,profileId,options};
       const args={workspaceId:workspaceId!,topicId:topic||undefined,title:title.trim()||undefined};
       let action:RemoteAction;
       if(topicChat) action={op:"desk",requestId:input.requestId,command:{type:"topicChat",id:card!.entityId,workspaceId:workspaceId!,profileId:profileId!,text,options}};
@@ -84,10 +91,14 @@ export function NewWork({start,connections,bridge,close,done,desktop=false}:{des
       else action={...input,op:"create",...args};
       const result=await bridge.run(target.peer.id,action);
       await done(target.peer,result.sessionId);
-    }catch(e){show(reason(e)+"。请先核对工作台，避免重复创建。");lock(false);}
+    }catch(e){
+      if(!desktop&&/未能连接|超时|连接失败|断开|连接中断|网络/.test(reason(e)))check({peer:target.peer,id});
+      show(reason(e)+"。请先核对工作台，避免重复创建。");lock(false);
+    }
   }
   return <Sheet title={topicChat?"新建专题会话":card?"新会话":botId?"派任务":"新建任务"} close={()=>{if(!busy)close();}}>
     <form className="rw-form" onSubmit={e=>{e.preventDefault();void submit();}}>
+      {uncertain&&<p className="rw-hint">提交结果未确认，将向「{uncertain.peer.name}」查询，不会自动重发。</p>}
       {desktop&&target&&<div className={alive(target)?"pc-executor":"rw-alert"}>执行电脑 · {target.peer.name} （{target.peer.address}）{!alive(target)&&" · 已断开，重连后请手动提交"}</div>}
       {card?<strong>{card.title}</strong>:<>
         {!desktop&&<label>执行电脑<select value={selected} onChange={e=>{choose(e.target.value);project("");model("");category("");assign("");file(false);}}>{connections.map(c=><option key={c.peer.id} value={c.peer.id}>{c.peer.name} · {c.peer.address}</option>)}</select></label>}
@@ -105,6 +116,7 @@ export function NewWork({start,connections,bridge,close,done,desktop=false}:{des
       {!later&&!executor&&!botChat&&!target?.data?.modelPicker&&<small>当前电脑使用默认型号和强度。升级电脑端后可在此选择。</small>}
       <label>{later?"任务说明（选填）":"第一条消息"}<textarea rows={3} aria-label="消息" placeholder="描述要做的任务" value={text} maxLength={later?2000:12000} onChange={e=>edit(e.target.value)}/></label>
       {error&&<p className="rw-alert" role="alert">{error}</p>}
+      {uncertain&&<button className="rw-link" type="button" onClick={()=>{if(confirm("已确认电脑上没有这项任务或会话？再次提交可能重复执行。")){check(undefined);show("");}}}>已核对，允许重新提交</button>}
       <button className="rw-primary" type="submit" aria-label={later?"保存待办":"发送"} disabled={!valid}><ArrowRight size={20}/>{busy?"正在提交…":later?"保存待办":executor?"确认派工":desktop?"发送到 "+target?.peer.name:"发送并开始"}</button>
     </form>
   </Sheet>;

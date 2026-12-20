@@ -644,6 +644,7 @@ export const TOPIC_DOC_TITLE_MAX = 120;
  * them on the topic's canvas with their dependencies, and tells the 主控 which tasks they became.
  */
 export interface TaskPlan {
+  team?: { name: string; roles: import("./bot-team.js").TeamRole[]; signature: string };
   planePlanHash?: string;
   /** Specific object and goal for a new topic; an existing topic is never renamed. */
   topicTitle?: string;

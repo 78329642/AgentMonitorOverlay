@@ -7,7 +7,7 @@ import { showToast } from "../lib/toast.js";
 import { WorkThread } from "./WorkThread.js";
 import "./assignWork.css";
 
-type Target = { workspaceId: string; topicId?: string };
+type Target = { workspaceId: string; topicId?: string; linkedProject?: boolean };
 type Work = NonNullable<React.ContextType<typeof WorkThread>>;
 
 function destinations(work: Work) {
@@ -17,10 +17,10 @@ function destinations(work: Work) {
   return [
     ...work.topics.filter(t => !t.archivedAt).map(t => {
       const ids = topicWorkspaceIds(t, work.tasks, work.workspaces);
-      const project = ids.length ? available.get(ids.find(id => available.has(id)) ?? "") : fallback;
-      return { name: t.title, topicId: t.id, project };
+      const options = ids.length ? projects.filter(p => ids.includes(p.id)) : fallback ? [fallback] : [];
+      return { name: t.title, topicId: t.id, options, linkedProject: !!ids.length };
     }),
-    ...projects.map(project => ({ name: project.name, topicId: undefined, project })),
+    ...projects.map(project => ({ name: project.name, topicId: undefined, options: [project], linkedProject: false })),
   ];
 }
 
@@ -28,7 +28,9 @@ function Destination({ work, anchor, initial, close }: { work: Work; anchor: Ref
   const panel = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState(initial);
   const choices = destinations(work);
-  const selected = choices.find(c => c.project && c.project.id === picked?.workspaceId && c.topicId === picked?.topicId);
+  const selected = choices.find(c => c.topicId ? c.topicId === picked?.topicId : !picked?.topicId && c.options[0]?.id === picked?.workspaceId);
+  const project = selected?.options.find(p => p.id === picked?.workspaceId);
+  const target = selected && project && { workspaceId: project.id, ...(selected.topicId ? { topicId: selected.topicId, linkedProject: selected.linkedProject } : {}) };
   useLayoutEffect(() => {
     const node = panel.current!;
     const chip = anchor.current!;
@@ -63,17 +65,23 @@ function Destination({ work, anchor, initial, close }: { work: Work; anchor: Ref
     onKeyDown={e => { e.stopPropagation(); if (e.key === "Escape") close(); }}>
     <header><b>创建任务</b><small>专题或项目 · 单选</small></header>
     <div className="assign-options" role="radiogroup" aria-label="任务归属">
-      {choices.map(c => <label key={c.topicId ?? c.project!.id} title={c.project ? c.name : "没有可用的执行项目，请检查专题关联和机器人工作范围"}>
-        <input type="radio" name="assign-destination" disabled={!c.project} checked={selected === c}
-          onChange={() => setPicked({ workspaceId: c.project!.id, ...(c.topicId ? { topicId: c.topicId } : {}) })}/>
+      {choices.map(c => <label key={c.topicId ?? c.options[0]!.id} title={c.options.length ? c.name : "没有可用的执行项目，请检查专题关联和机器人工作范围"}>
+        <input type="radio" name="assign-destination" disabled={!c.options.length} checked={selected === c}
+          onChange={() => setPicked({ workspaceId: c.options.length === 1 ? c.options[0]!.id : picked?.topicId && c.options.some(p => p.id === picked.workspaceId) ? picked.workspaceId : "", topicId: c.topicId })}/>
         <small data-topic={!!c.topicId}>{c.topicId ? "专题" : "项目"}</small><span>{c.name}</span>
-        {!c.project ? <small>无可用项目</small> : selected === c && <Check size={15}/>}
+        {!c.options.length ? <small>无可用项目</small> : selected === c && <Check size={15}/>}
       </label>)}
       {!choices.length && <small>暂无可用专题或项目</small>}
     </div>
-    <footer><small>{selected ? selected.topicId ? "执行项目 · " + selected.project?.name : selected.name : "尚未选择"}</small>
+    {selected?.topicId && selected.options.length > 1 && <label className="assign-project">执行项目
+      <select value={project?.id ?? ""} onChange={e => setPicked({ topicId: selected.topicId, workspaceId: e.target.value })}>
+        <option value="" disabled>请选择执行项目</option>
+        {selected.options.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}
+      </select>
+    </label>}
+    <footer><small>{selected ? !selected.options.length ? "请检查专题关联和机器人工作范围" : !project ? "请选择执行项目" : selected.topicId ? "执行项目 · " + project.name : selected.name : "尚未选择"}</small>
       <button type="button" className="btn-ghost small" onClick={() => close()}>取消</button>
-      <button type="button" className="btn-primary small" disabled={!selected} onClick={() => close(picked)}>确认</button>
+      <button type="button" className="btn-primary small" disabled={!target} onClick={() => close(target)}>确认</button>
     </footer>
   </div>, document.body);
 }
@@ -85,15 +93,17 @@ export function useAssignWork(focus: () => void) {
   const [picker, setPicker] = useState<string>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const attempt = useRef<{ key: string; id: string } | null>(null);
   const target = selection?.scope === scope ? selection.target : undefined;
   const project = work?.projects?.find(p => p.id === target?.workspaceId);
   const topic = work?.topics.find(t => t.id === target?.topicId && !t.archivedAt);
   const anchor = useRef<HTMLSpanElement>(null);
   const active = selection?.scope === scope;
   const open = picker === scope;
-  const valid = !!work?.enabled && !!project && (!target?.topicId || !!topic);
-  const label = valid ? topic ? "专题 · " + topic.title : "项目 · " + project.name : "选择专题或项目";
+  const valid = !!work?.enabled && !!project && (!target?.topicId || !!topic && destinations(work).some(c => c.topicId === target.topicId && (!target.linkedProject || c.linkedProject) && c.options.some(p => p.id === project.id)));
+  const label = valid ? topic ? "专题 · " + topic.title + " / " + project.name : "项目 · " + project.name : target ? "项目已失效，请重新选择" : "选择专题或项目";
+  useLayoutEffect(() => {
+    if (active && target && !valid && !busy) setPicker(scope);
+  }, [active, target, valid, busy, scope]);
   function select() {
     if (pending.current) return;
     if (active) setPicker(scope);
@@ -104,23 +114,45 @@ export function useAssignWork(focus: () => void) {
     setPicker(undefined);
     if (restoreFocus) requestAnimationFrame(focus);
   }
-  async function send(text: string, attachments: string[]) {
+  async function send(text: string, attachments: string[], duplicate: (title: string) => void) {
     if (pending.current) return false;
-    if (!work?.enabled || !project || !target || target.topicId && !topic) throw new Error("请重新选择可用的项目或专题。");
+    if (!work || !valid || !target) throw new Error("请重新选择可用的项目或专题。");
     const title = Array.from(text.trim().split(/\r?\n/, 1)[0]!).slice(0, 60).join("").slice(0, 100);
     if (!title) throw new Error("请先输入任务要求。");
     const body = { ...target, sessionId: work.sessionId, title, text, attachments };
-    const key = JSON.stringify(body);
-    if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
     pending.current = true;
     setBusy(true);
     try {
-      const result = await call(work.link, "POST /api/bots/:id/work/start", { id: work.botId }, { ...body, operationId: attempt.current.id });
-      attempt.current = null;
+      // Preserve only the receipt key across reloads. Never put the text or attachment paths into local storage.
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([work.botId, body])));
+      const key = "amo.pending-assignment." + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      const operationId = localStorage.getItem(key) || crypto.randomUUID();
+      const preview = await call(work.link, "POST /api/bots/:id/work/preview", { id: work.botId }, { ...body, operationId });
+      if (!preview.receipt && preview.candidates.length) {
+        duplicate(title);
+        return false;
+      }
+      localStorage.setItem(key, operationId);
+      const result = await call(work.link, "POST /api/bots/:id/work/start", { id: work.botId }, { ...body, operationId });
+      localStorage.removeItem(key);
       setSelection(undefined);
       work.reload();
-      showToast({ text: result.startupFailed ? "任务已创建，启动失败。请打开原任务检查。" : "已创建任务 · " + title });
+      // Older Hosts return only startupFailed; delivered omits state (the default success shape).
+      const state = result.state ?? (result.startupFailed ? "failed" : "delivered");
+      if (state === "unknown" || state === "started") {
+        showToast({ text: (result.status ?? "任务已创建，正在核对送达情况。") + " 可在工作清单查看原卡。" });
+      } else if (state === "failed" || state === "carded") {
+        showToast({ error: true, text: (result.status ?? "任务已创建，但启动未完成。") + " 可在工作清单打开原卡重试。" });
+      } else if (result.repeated) {
+        showToast({ text: result.status ?? "已创建任务 · " + title });
+      } else {
+        showToast({ text: "已创建任务 · " + title });
+      }
       return true;
+    } catch (err) {
+      work.reload();
+      if (err instanceof Error && /项目|专题|工作范围|权限/.test(err.message)) setPicker(scope);
+      throw err;
     } finally {
       pending.current = false;
       setBusy(false);
@@ -132,5 +164,6 @@ export function useAssignWork(focus: () => void) {
     <button type="button" disabled={busy} aria-label="取消创建任务" onClick={() => { setSelection(undefined); close(); }}><X size={13}/></button>
   </span>;
   const dialog = open && active && work && <Destination work={work} anchor={anchor} initial={target} close={close} />;
-  return { action: work?.enabled ? { name: "创建任务", description: "选择专题或项目", select } : undefined, tag, dialog, busy, active, blocked: active && (!valid || open), send };
+  return { action: work?.enabled ? { name: "创建任务", description: "选择专题或项目", select } : undefined, tag, dialog, busy, active, blocked: active && (!valid || open), send,
+    target, clear: () => { setSelection(undefined); work?.reload(); } };
 }

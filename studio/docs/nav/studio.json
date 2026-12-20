@@ -2,6 +2,22 @@
   "schemaVersion": 1,
   "topics": [
     {
+      "id": "studio.workSearch",
+      "label": "全局搜索、历史要求和选用版本",
+      "aliases": ["搜索", "全文检索", "命中片段", "查找交付", "WorkSearch"],
+      "category": "host",
+      "purpose": "在顶部搜索框打开全局搜索。每次按当前可见范围读取任务、会话、成果、文件差异、决定和经验。历史要求会关联同一任务的选用版本。",
+      "steps": [
+        "查询、预览、计数和跳转复用 Host 的可见范围。不要缓存私有命中。验证删除和撤权后已打开的摘要也会撤下。"
+      ],
+      "anchors": [
+        { "label": "搜索与来源核对", "path": "studio/packages/host/src/features/bots/work-search.ts", "anchor": "export function workSearch" },
+        { "label": "结果与定位", "path": "studio/packages/ui/src/shell/WorkSearch.tsx", "anchor": "export function WorkSearch" }
+      ],
+      "related": ["studio.bots", "studio.gitReview"],
+      "next": ["studio/e2e/studio/bot-outcomes.spec.ts", "studio/packages/host/src/features/bots/work.test.ts"]
+    },
+    {
       "id": "host.structure",
       "label": "Host 进程和 feature 框架",
       "aliases": ["Host", "HostService", "feature", "Feature<", "FEATURES", "feature-deps", "host-process", "常驻后台"],
@@ -242,12 +258,16 @@
     {
       "id": "studio.gitReview",
       "label": "Git Review 和批注发回会话（Host 侧）",
-      "aliases": ["gitreview", "GitReview", "review_open", "diff", "批注", "annotation", "ReviewFeature", "最近改动", "会话改动", "本轮改动", "Rider 对比"],
+      "aliases": ["gitreview", "GitReview", "review_open", "diff", "批注", "annotation", "ReviewFeature", "最近改动", "会话改动", "本轮改动", "Rider 对比", "Git 预演", "片段归属", "仅提交所选", "已有暂存", "区域退回"],
       "category": "host",
       "purpose": "Host 读 git（状态、diff、提交范围）给 Reviewer 窗口用。批注发回会话（review）。任务页「会话改动」只读取当前会话的文件编辑和脚本写入线索。脚本线索不计入补丁行数。通过「Review」查看工作树或项目的 Git 改动。右侧栏和折叠后的工具栏都提供入口。「本轮改动」读取单轮记录。界面和独立程序见 tool.reviewer。",
       "anchors": [
         { "label": "git 读取", "path": "studio/packages/host/src/features/gitreview/git.ts", "anchor": "export async function readStatus" },
         { "label": "GitReviewFeature", "path": "studio/packages/host/src/features/gitreview/service.ts" },
+        { "label": "片段归属与预演前后核对", "path": "studio/packages/host/src/features/gitreview/rehearsal.ts", "anchor": "export async function rehearse" },
+        { "label": "核对补丁、保留暂存并本地提交", "path": "studio/packages/host/src/features/gitreview/selection.ts", "anchor": "export async function selection" },
+        { "label": "按任务勾选及人工确认", "path": "studio/packages/ui/src/gitreview/Rehearsal.tsx", "anchor": "export function Rehearsal" },
+        { "label": "组合选稿、批注与原卡退回", "path": "studio/packages/host/src/features/gitreview/visual.ts", "anchor": "export function visualReturn" },
         { "label": "批注发回", "path": "studio/packages/host/src/features/review/service.ts", "anchor": "export class ReviewFeature" },
         { "label": "协议", "path": "studio/packages/protocol/src/gitreview.ts", "anchor": "GitReviewRoutes" },
         { "label": "任务页会话改动入口", "path": "studio/packages/ui/src/task/TaskPage.tsx", "anchor": "const sessionChangesAction" },
@@ -685,11 +705,12 @@
     {
       "id": "ui.focus",
       "label": "Focus 窗口（浮窗）",
-      "aliases": ["Focus", "FocusApp", "置顶", "pin", "机器人", "bot", "等你", "任务栏", "角标", "badge"],
+      "aliases": ["Focus", "FocusApp", "置顶", "pin", "机器人", "bot", "等你", "任务栏", "角标", "badge", "集中处理", "检查提醒", "待决定", "待验收"],
       "category": "ui",
       "purpose": "常驻的小浮窗：哪些会话在跑、哪些在等人（审批、提问、确认），置顶一个任务，机器人形象。同一个机器人的聊天、工单和待处理事项排在一起，显示在普通会话上方；手动置顶排在最前。Bot 主聊天有未读回复时，顶栏显示未读数量，对应机器人标注「有新回复」，可点击打开聊天。点击顶栏「需要你」在工作台打开第一个待处理项；右键打开 Focus 设置。",
       "anchors": [
         { "label": "Focus 界面", "path": "studio/packages/ui/src/focus/FocusApp.tsx", "anchor": "export function FocusApp" },
+        { "label": "Focus 与任务栏按检查事件和正式交付版本去重", "path": "studio/packages/ui/src/focus/checkAttention.tsx", "anchor": "export function checkGroups" },
         { "label": "猩球待分配、聊天确认与持续接单异常", "path": "studio/packages/ui/src/focus/gorillaAttention.ts", "anchor": "export function useGorillaAttention" },
         { "label": "任务栏待处理统计与角标图片（主窗口持续更新）", "path": "studio/packages/ui/src/focus/useTaskbarBadge.ts", "anchor": "export function useTaskbarBadge" },
         { "label": "Windows 原生任务栏角标", "path": "studio/packages/app/src/main.ts", "anchor": "amo:taskbar-badge" },

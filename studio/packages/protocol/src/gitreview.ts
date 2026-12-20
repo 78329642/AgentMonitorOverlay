@@ -1,6 +1,7 @@
 // Git Review (stage 11, S11-D): a project's changes as git sees them, line comments on them, and the summary message
 // that sends the comments to a session. Shared by the Host (git, storage, sending) and the UI (views, preview).
 import type { Id } from "./entities.js";
+import type { ReviewBoardRoutes } from "./review-board.js";
 
 /**
  * What a review compares:
@@ -400,7 +401,7 @@ export interface GitCommitChanges {
  * folder that is not a git repository answers with `repo: false`, not an error.
  */
 /** Local Git reads and comment list/add/copy accept `?worktree=<session id>` to use that session's checkout. */
-export interface GitReviewRoutes {
+export interface GitReviewRoutes extends ReviewBoardRoutes {
   "GET /api/workspaces/:id/git/status": { req: void; res: GitStatus };
   /** Changed files of a range, sorted by path. */
   "GET /api/workspaces/:id/git/changes": { req: void; res: GitChanges };

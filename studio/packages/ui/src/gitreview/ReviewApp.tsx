@@ -40,6 +40,8 @@ import { splitRows } from "./splitview.js";
 import { CommitPicker, readHistory } from "./CommitPicker.js";
 import { openReview, switchReview } from "./open.js";
 import { FileHead, ReviewHead } from "./ReviewHead.js";
+import { Rehearsal } from "./Rehearsal.js";
+import { VisualReview } from "./VisualReview.js";
 import { WindowPlaceholder } from "../shell/WindowControls.js";
 import { TurnReview } from "./TurnReview.js";
 import { useReviewDrag } from "./useReviewDrag.js";
@@ -535,7 +537,7 @@ export function ReviewPage({
     if (inactive || picking || pickingBase) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (e.metaKey || e.altKey || el?.closest?.("input, textarea, select, [contenteditable]")) return;
+      if (e.metaKey || e.altKey || el?.closest?.("input, textarea, select, [contenteditable]") || document.querySelector(".rb-modal")) return;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       // Ctrl+J / Ctrl+K switch files always; plain j / k (↓ / ↑) unless a list outside takes them (2026-10-23).
       const ctrlFile = e.ctrlKey && (k === "j" || k === "k");
@@ -654,6 +656,10 @@ export function ReviewPage({
   return (
     <div className="gr-app" data-bot-surface={embedded ? undefined : ""}>
       <ReviewHead
+        tools={!remote && !commit && !workspace.archivedAt && <>
+          <VisualReview link={link} workspaceId={workspace.id} taskId={state.sessions.find(s => s.id === sessionId)?.taskId ?? undefined}/>
+          {status?.repo && <Rehearsal link={link} workspaceId={workspace.id} worktree={worktreeSessionId} tasks={state.tasks} sessionTask={state.sessions.find(s => s.id === sessionId)?.taskId}/>}
+        </>}
         workspaceName={workspace.name}
         worktreePath={worktreeSessionId ? workspace.path : undefined}
         commit={commit}

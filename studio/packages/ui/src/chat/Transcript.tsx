@@ -12,6 +12,7 @@ import { DelegationRow } from "./DelegatedSessions.js";
 import { TurnWork, WorkThread } from "../bots/WorkThread.js";
 import { createTranscriptBuilder, foldable, formatDuration, formatTokens, outputSpeed, segmentMembers, turnLabel, windowStart, type AgentItem, type ApprovalItem, type Row, type Segment, type TurnItem } from "./turns.js";
 import type { TranscriptView } from "./prefs.js";
+import { ReadingRelay } from "../devices/ReadingRelay.js";
 import { AttachLink, MessageFiles, MessageImages } from "../attach/MessageAttachments.js";
 import { splitFileRefItems } from "../attach/refs.js";
 import { MentionNavigation } from "../attach/MentionNavigation.js";
@@ -188,6 +189,7 @@ function TranscriptBody({ session, items, annotations, model, busy, view, onAppr
 
   return (
     <DeliveryContext.Provider value={delivery}>
+      {session&&<ReadingRelay session={session.id} reveal={REVEAL_ITEM_EVENT}/>}
       {(start > 0 || earlier) && (
         <button ref={earlierRef} type="button" className="turn-earlier" data-testid="turn-earlier" onClick={showEarlier} disabled={earlier?.loading} title={earlier?.error}>
           {earlier?.loading ? "正在加载更早的对话…" : earlier?.error ? "加载失败，点击重试" : earlier ? "显示更早的对话" : `显示更早的对话（还有 ${start} 轮）`}
@@ -392,6 +394,7 @@ function StandaloneItem({ item, busy, highlights, onApprove }: { item: SessionIt
         </div>
       );
     case "notice":
+      if (item.id.startsWith("bot-assignment:")) return <TurnWork inputs={[item]} />;
       return item.id.startsWith("bot-reply:") ? <BotReply item={item} /> : <NoticeRow item={item} />;
     case "compaction":
       return <CompactionRow item={item} />;

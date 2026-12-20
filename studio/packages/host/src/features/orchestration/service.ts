@@ -48,6 +48,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
   lessonsAccepted?: (task: Task, result: TaskResult) => void;
   /** Bot 持卡 step 6: a delivery was accepted or returned by its reviewer, inside that write (交付统计). */
   deliveryReviewed?: (task: Task, result: TaskResult) => void;
+  deliveryFiled?: (task: Task, result: TaskResult) => void;
 
   private deliveryTree(taskId: Id, tasks: readonly Task[] = this.store.listTasks()) {
     const tree = taskManagement(tasks, taskId, DELIVERY_TREE);
@@ -411,6 +412,14 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
     return this.assertManagementSession(session.id, expected ?? term);
   }
 
+  /** Only offer a visual return while the original card has a live, eligible receiver. */
+  visualReviewTarget(task: Task): Id | undefined {
+    if (task.column !== "review" || !this.humanReviewable(task)) return;
+    const target = this.targetSession(task.id);
+    if (target && target.workspaceId === task.workspaceId) return target.id;
+  }
+
+  teamSession(taskId: Id) { return this.targetSession(taskId)?.id; }
   private targetSession(taskId: Id, options: { allowPaused?: boolean } = {}): Session | undefined {
     const term = this.currentTerm?.(taskId);
     const usable = (s: Session) => s.kind === "main" && !s.archivedAt && s.runtime !== "remote" && s.writer !== "archived" && s.writer !== "terminal-handoff";
@@ -540,6 +549,8 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
       if (this.f.tasks.updateTask(current.id, { column: "review" }).column !== "review") throw new HostError("conflict", "下辖仍有正在进行的工作，等安定后再提交交付。");
       return next;
     });
+    // Capture linked files only after the submission transaction commits.
+    try { this.deliveryFiled?.(task, result); } catch { this.log("无法保存交付快照 " + result.id); }
     this.deliver();
     return result;
   }
@@ -574,11 +585,11 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
   }
 
   /** Human-only REST entry; the MCP credential cannot reach REST and no AI tool exposes this operation. */
-  reviewByUser(taskId: Id, resultId: Id, accept: boolean, reviewIn: unknown, contextExplanation?: string): TaskResult {
+  reviewByUser(taskId: Id, resultId: Id, accept: boolean, reviewIn: unknown, contextExplanation?: string, reviewImages?: TaskResult["reviewImages"]): TaskResult {
     const task = this.requireTask(taskId);
     if (task.archivedAt || task.remote || !this.humanReviewable(task)) throw new HostError("bad_request", "用户可验收总主控、机器人独立任务和独立工单。受管任务由直属主控验收。");
     if (task.topicId) this.requireLiveTopic(task.topicId);
-    return this.reviewResult(task, null, resultId, accept, requiredText(reviewIn, "验收结论或退回原因"), contextExplanation);
+    return this.reviewResult(task, null, resultId, accept, requiredText(reviewIn, "验收结论或退回原因"), contextExplanation, undefined, reviewImages);
   }
 
   /**
@@ -611,7 +622,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
     this.ready(task);
   }
 
-  private reviewResult(child: Task, expectedManager: Id | null, resultId: Id, accept: boolean, review: string, contextExplanation?: string, actor?: { sessionId: Id; term: BotLeadTerm | null }): TaskResult {
+  private reviewResult(child: Task, expectedManager: Id | null, resultId: Id, accept: boolean, review: string, contextExplanation?: string, actor?: { sessionId: Id; term: BotLeadTerm | null }, reviewImages?: TaskResult["reviewImages"]): TaskResult {
     const state = accept ? "accepted" : "returned";
     const reviewer = expectedManager ? "manager" : "user";
     let acceptedNow = false;
@@ -651,7 +662,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
       if (!expectedManager && accept) this.assertSharedUnityAcceptance?.(current.id, currentLatest);
       const contextResolution = accept ? this.f.sharedContext.assertAcceptable(current.id, currentLatest, contextExplanation) : undefined;
       const updatedAt = new Date().toISOString();
-      const next: TaskResult = { ...currentLatest, state, review, reviewedBy: reviewer, ...(!expectedManager ? { userReview: { state, review, reviewedAt: updatedAt } } : {}), ...(contextResolution ? { contextResolution } : {}), updatedAt };
+      const next: TaskResult = { ...currentLatest, ...(reviewImages && !accept && !expectedManager ? { reviewImages } : {}), state, review, reviewedBy: reviewer, ...(!expectedManager ? { userReview: { state, review, reviewedAt: updatedAt } } : {}), ...(contextResolution ? { contextResolution } : {}), updatedAt };
       this.saveResults(child.id, [...currentResults.slice(0, -1), next]);
       this.deliveryReviewed?.(current, next);
       // Done again: tasks that started on its earlier delivery go on from this one (2026-11-17, plans/done/task-dependencies.md).
@@ -668,6 +679,35 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
     }
     this.deliver();
     return next;
+  }
+
+  /** A failed independent check follows acceptance of its prerequisite. Keep both versions
+   * and the prior review, and use the normal durable return notice on the original card. */
+  returnTeamBasis(managerId: Id, sourceId: Id, checkId: Id) {
+    const manager = this.requireTask(managerId);
+    const cards = this.store.listTasks().filter(t => t.managerTaskId === managerId && t.workspaceId === manager.workspaceId && !t.remote && !t.archivedAt && !t.holderSwitch);
+    const lookup = (id: Id) => cards.find(t => this.results(t.id).at(-1)?.id === id);
+    const source = lookup(sourceId), check = lookup(checkId);
+    if (!source || !check || !manager.lead || manager.archivedAt || !this.targetSession(managerId)) throw new HostError("conflict", "主控、岗位或交付版本已变化。");
+    const current = this.results(source.id), target = current.at(-1)!, evidence = this.results(check.id).at(-1)!;
+    if (target.correction?.checkId === checkId && target.state === "returned") return;
+    if (target.state !== "accepted" || source.column !== "done" || evidence.state !== "submitted" || check.column !== "review" ||
+        !evidence.prerequisiteResultIds?.includes(sourceId) || !evidence.acceptanceChecks?.some(c => c.status === "failed") ||
+        !target.submittedByBotId || !evidence.submittedByBotId || target.submittedByBotId === evidence.submittedByBotId ||
+        !this.f.sharedContext.isPrerequisiteInScope(check.id, source.id)) throw new HostError("conflict", "请核对独立检查结论和它引用的原交付。");
+    this.assertReviewSettled(source.id);
+    this.assertReviewSettled(check.id);
+    const updatedAt = new Date().toISOString();
+    const review = "人工确认退回 · 独立检查 " + checkId + " · 原交付 " + sourceId + "\n" +
+      evidence.acceptanceChecks.filter(c => c.status === "failed").map(c => c.criterion + " · " + c.detail).join("\n");
+    const next: TaskResult = { ...target, state: "returned", reviewedBy: undefined, review, updatedAt,
+      correction: { checkId, previousReview: target.review, at: updatedAt } };
+    this.host.transaction(() => {
+      this.saveResults(source.id, [...current.slice(0,-1), next]);
+      this.f.tasks.updateTask(source.id, { column: "doing" });
+      this.queue({ id: "i-" + sourceId + "-team-return", sourceTaskId: managerId, targetTaskId: source.id, direction: "down", resultId: sourceId, text: returnNotice(next) });
+    });
+    this.deliver();
   }
 
   resumePlaneReturn(taskId: Id, result: TaskResult): void {
@@ -992,7 +1032,11 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
             if (!task || !sessionId || this.store.getSession(sessionId)?.taskId !== task.id) return [];
             return [{ sessionId, taskId: task.id, title: task.title }];
           });
-          await this.f.sessions.inbox.put(target.id, text, undefined, messageId, { purpose: notice.direction === "up" ? "notification" : "work", ...(reportSources.length ? { reportSources } : {}), ...(replacesItemId ? { replacesItemId } : {}) });
+          // 从已确认的交付记录恢复原图，延迟通知和重试也不能带上后来加入的版本。
+          const evidence = saved.direction === "user-return" && saved.resultId ? this.results(saved.targetTaskId).find(r => r.id === saved.resultId)?.reviewImages : undefined;
+          if (evidence && (target.workspaceId !== evidence.workspaceId || this.store.getTask(saved.targetTaskId)?.workspaceId !== evidence.workspaceId)) throw new HostError("conflict", "来源项目已变化，不能发送审阅图片。");
+          const images = evidence && this.f.sessions.images(evidence.ids).map(({ id, path }) => ({ id, path }));
+          await this.f.sessions.inbox.put(target.id, text, undefined, messageId, { images, purpose: notice.direction === "up" ? "notification" : "work", ...(reportSources.length ? { reportSources } : {}), ...(replacesItemId ? { replacesItemId } : {}) });
           const row = this.store.getItem(messageId);
           if (row?.type === "user" && row.delivery === "unsent") this.patchNotice(notice.id, { error: row.deliveryReason ?? "通知未送达，请进入目标任务的会话重新发送。" });
           else this.patchNotice(notice.id, { sent: true, error: undefined });

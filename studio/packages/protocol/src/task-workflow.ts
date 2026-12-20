@@ -38,6 +38,7 @@ export interface TaskResultLessons {
 
 /** A submitted delivery is separate from a session ending and from a manager accepting it. */
 export interface TaskResult {
+  correction?: { checkId: Id; previousReview?: string; at: string };
   /** The user-approved Plane scope in force when this delivery was filed. */
   planePlanHash?: string;
   id: Id;
@@ -82,6 +83,7 @@ export interface TaskResult {
   reviewedBy?: "user" | "manager";
   /** Original human decision, retained if subsequent work invalidates this result. Never inferred from board moves. */
   userReview?: { state: "accepted" | "returned"; review: string; reviewedAt: Timestamp };
+  reviewImages?: { workspaceId: Id; ids: Id[] };
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

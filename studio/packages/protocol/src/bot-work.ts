@@ -1,5 +1,8 @@
 import type { DecisionRequest, Id, Session, Task, TaskColumn, Timestamp, Workspace } from "./entities.js";
 import type { BotInput } from "./bots.js";
+import type { BotCheckRoutes } from "./bot-checks.js";
+import type { WorkSearchRoutes } from "./work-search.js";
+import type { TeamRoutes } from "./bot-team.js";
 
 export const BOT_WORK_ROLES = { lead: "带队", execute: "执行", member: "参与", follow: "跟进" } as const;
 export type BotWorkRole = keyof typeof BOT_WORK_ROLES;
@@ -113,6 +116,8 @@ export interface BotWorkCard {
   prerequisite?: { taskId: Id; title: string; resultId: Id; current: boolean };
   sourceSessionId?: Id;
   sourceItemId?: Id;
+  /** The commission recorded when this Bot filed the card; present only for its own assignments. */
+  commission?: BotWorkCommission;
   follow?: BotFollow;
 }
 
@@ -151,6 +156,7 @@ export interface BotWorkBoard {
 }
 
 export interface BotWorkStart {
+  linkedProject?: boolean;
   topicId?: Id;
   attachments?: Id[];
   workspaceId: Id;
@@ -161,11 +167,75 @@ export interface BotWorkStart {
   sourceItemId?: Id;
 }
 
-export interface BotWorkRoutes {
+/**
+ * Where a commission stands between filing its card and its first message reaching the session (2026-12-20, task 01.1):
+ * carded (任务卡已建立), started (会话已启动), delivered (首条要求已送达), failed (启动未成功), unknown (结果不明，先核对).
+ */
+export type BotWorkStartState = "carded" | "started" | "delivered" | "failed" | "unknown";
+export interface BotWorkStartReceipt {
+  taskId: Id;
+  repeated: boolean;
+  /** Omitted when the first message is delivered: the default success keeps older callers' exact shape. */
+  state?: BotWorkStartState;
+  status?: string;
+  /** Kept for older UIs: true exactly when the card was filed but its first session failed to start. */
+  startupFailed?: boolean;
+}
+export interface BotWorkRetryReceipt {
+  taskId: Id;
+  state: BotWorkStartState;
+  status?: string;
+  sessionId?: Id;
+}
+/** Facts about the original commission on its own card; never the private text or attachments. */
+export interface BotWorkCommission {
+  missingOriginal?: boolean;
+  operationId: Id;
+  state: BotWorkStartState;
+  error?: string;
+  imageCount?: number;
+  createdAt: Timestamp;
+  deliveredAt?: Timestamp;
+}
+
+export interface BotAssignment {
+  workspaceId: Id;
+  topicId?: Id;
+  linkedProject?: boolean;
+  title: string;
+  text: string;
+  attachments: Id[];
+  operationId: Id;
+}
+
+export interface BotAssignmentCandidate {
+  taskId: Id;
+  project: string;
+  topic?: string;
+  owner?: string;
+  status: string;
+  updatedAt: string;
+  thumbnail?: Id;
+  target?: { sessionId: Id; taskId: Id; label: string; revision: string };
+  reason?: string;
+}
+export interface BotAssignmentPreview {
+  channelNotice?: string;
+  revision: string;
+  candidates: BotAssignmentCandidate[];
+  receipt?: BotWorkStartReceipt;
+}
+
+export interface BotWorkRoutes extends BotCheckRoutes, WorkSearchRoutes, TeamRoutes {
+  "POST /api/bots/:id/work/preview": { req: BotAssignment; res: BotAssignmentPreview };
+  "POST /api/bots/:id/work/dispatch": { req: BotAssignment & { revision: string; appendTo?: Id }; res: BotWorkStartReceipt };
+  "GET /api/bots/:id/work/:taskId/original": { req: void; res: { text: string; attachments: Id[]; missingImages?: number[] } };
   "GET /api/bots/:id/work": { req: void; res: BotWorkBoard };
   "POST /api/bots/:id/work/follow": { req: { taskId: Id; when: BotFollowWhen; sessionId?: Id; itemId?: Id; afterAcceptance?: string }; res: BotFollow };
   "POST /api/bots/:id/work/:followId/action": { req: { action: "stop" | "seen" }; res: BotFollow };
-  "POST /api/bots/:id/work/start": { req: BotWorkStart; res: { taskId: Id; repeated: boolean; startupFailed?: boolean } };
+  "POST /api/bots/:id/work/start": { req: BotWorkStart; res: BotWorkStartReceipt };
+  /** Safe retry on the original card: checks the task, scope, attachments and existing sessions before sending again. */
+  "POST /api/bots/:id/work/retry": { req: { taskId: Id; checkOnly?: boolean; expected?: Id[]; replacements?: Id[] }; res: BotWorkRetryReceipt };
 }
 
 /** The project roster and the Bot's own scope both apply. An explicit empty scope allows no directory access. */

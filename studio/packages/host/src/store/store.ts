@@ -491,11 +491,21 @@ export class Store extends DocumentStore {
   /**
    * Messages (items) of the deleted sessions and attachment ids from those messages and the deleted filed tasks.
    */
-  countItems(sessionIds: readonly Id[], taskIds: readonly Id[] = []): { items: number; attachmentIds: string[] } {
+  countItems(sessionIds: readonly Id[], taskIds: readonly Id[] = [], workspaceIds: readonly Id[] = []): { items: number; attachmentIds: string[] } {
     let items = 0;
     const attachments = new Set<string>();
+    for (const id of workspaceIds) {
+      const visual = this.getKv("visual.project:" + id)?.value;
+      if (visual) for (const match of visual.matchAll(ATTACHMENT_ID)) attachments.add(match[0]);
+    }
     for (const id of taskIds) {
       for (const attachment of this.getTask(id)?.firstMessageAttachments ?? []) attachments.add(attachment);
+      const checks = this.getKv("bot.checks:" + id)?.value;
+      if (checks) for (const match of checks.matchAll(ATTACHMENT_ID)) attachments.add(match[0]);
+      const visual = this.getKv("visual.task:" + id)?.value;
+      if (visual) for (const match of visual.matchAll(ATTACHMENT_ID)) attachments.add(match[0]);
+      const outcomes = this.getKv("outcomes:" + id)?.value;
+      if (outcomes) for (const match of outcomes.matchAll(ATTACHMENT_ID)) attachments.add(match[0]);
     }
     const messages = this.db.prepare("SELECT CASE WHEN instr(body, 'att-') THEN body END AS body FROM items WHERE session_id = ?");
     for (const id of sessionIds) {

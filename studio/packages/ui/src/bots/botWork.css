@@ -124,6 +124,8 @@
 .turn-work-card .employee-actions { border-top: 1px solid var(--border); margin-top: 2px; padding-top: 7px; }
 .turn-work-card .link-btn { font-size: 12px; display: inline-flex; align-items: center; gap: 2px; }
 .employee-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.commission-retry { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.commission-retry .form-error { margin: 0; }
 .employee-controls:has(textarea) { width: 100%; }
 .employee-controls textarea { flex-basis: 100%; min-height: 54px; resize: vertical; }
 .turn-work-card .employee-actions, .employee-detail .employee-actions { gap: 12px; }

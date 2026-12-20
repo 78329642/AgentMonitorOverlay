@@ -286,7 +286,11 @@ button.bot-suggestion-link-chip:hover { background: var(--chip); color: var(--te
 
 .bot-lesson-tag { display: inline-block; padding: 0 6px; border-radius: var(--r-s, 4px); background: var(--panel-raised); color: var(--text-dim); font-size: 11px; font-weight: 500; }
 .bot-lesson-tag[data-kind="promote"] { color: var(--primary); }
-.bot-lesson .bot-lesson-text { color: var(--text); }
+.bot-lesson .bot-lesson-text { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot-lesson-conflict { display: grid; gap: 6px; padding: 8px; background: var(--panel-raised); border-left: 3px solid var(--attention); border-radius: 4px; }
+.bot-lesson-conflict small { color: var(--text-dim); }
+.bot-lesson .bot-suggestion-actions { flex-wrap: wrap; }
+.bot-lesson textarea { width: 100%; margin-top: 6px; }
 .bot-held-project { display: flex; align-items: baseline; gap: 8px; margin: 6px 5px 2px; color: var(--text-dim); font-size: 11px; font-weight: 500; }
 .bot-held-project span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot-held-project small { flex: none; font-weight: 400; font-variant-numeric: tabular-nums; }

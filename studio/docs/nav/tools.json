@@ -4,7 +4,7 @@
     {
       "id": "tool.reviewer",
       "label": "AMO Reviewer（Git Review 和查看器）",
-      "aliases": ["Reviewer", "Git Review", "查看器", "viewer", "Markdown 渲染", "视频播放", "HTML 批注", "位置批注", "amo-review", "ReviewApp", "ViewerApp", "按会话隔离预览窗口", "平铺", "目录树", "工作树列表"],
+      "aliases": ["Reviewer", "Git Review", "查看器", "viewer", "Markdown 渲染", "视频播放", "HTML 批注", "位置批注", "amo-review", "ReviewApp", "ViewerApp", "按会话隔离预览窗口", "平铺", "目录树", "工作树列表", "组合选稿", "区域批注", "滑动对比", "退回对比", "按任务预演"],
       "category": "tool",
       "purpose": "Git Review 和文件查看器，支持 HTML 位置批注和本地视频播放。可以单独用，Studio 里也带着同一份（AGENTS.md 架构约束第 4 条：只有一份）。独立程序是 reviewer 包的 Electron 入口，界面在 ui 包，后台用 Host。",
       "anchors": [
@@ -13,6 +13,8 @@
         { "label": "查看器窗口", "path": "studio/packages/reviewer/src/viewer-window.ts", "anchor": "export function setupViewerWindows" },
         { "label": "按会话隔离预览窗口", "path": "studio/packages/reviewer/src/viewer-rules.ts", "anchor": "viewerPreviewKey" },
         { "label": "Review 界面", "path": "studio/packages/ui/src/gitreview/ReviewApp.tsx", "anchor": "export function ReviewApp" },
+        { "label": "组合选稿与退回复验", "path": "studio/packages/ui/src/gitreview/VisualReview.tsx", "anchor": "export function VisualReview" },
+        { "label": "按任务预演", "path": "studio/packages/ui/src/gitreview/Rehearsal.tsx", "anchor": "export function Rehearsal" },
         { "label": "会话改动、本轮改动和专题文件 Review（读取编辑记录）", "path": "studio/packages/ui/src/gitreview/TurnReview.tsx", "anchor": "export function TurnReview" },
         { "label": "文件列表切换平铺和工作树（Git Review 称目录树）", "path": "studio/packages/ui/src/gitreview/FileList.tsx", "anchor": "export function FileListHead" },
         { "label": "查看器界面", "path": "studio/packages/ui/src/viewer/ViewerApp.tsx", "anchor": "export function ViewerApp" },
@@ -30,11 +32,13 @@
     {
       "id": "tool.notes",
       "label": "AMO 便签和待办",
-      "aliases": ["便签", "notes", "AMO Notes", "待办", "todo", "TodoApp", "快捷键", "托盘便签"],
+      "aliases": ["便签", "notes", "AMO Notes", "待办", "todo", "TodoApp", "快捷键", "托盘便签", "便签交办", "选区草稿", "绑定已有任务"],
       "category": "tool",
       "purpose": "托盘便签可以独立运行或随 Studio 启动，本机待办支持导入旧缓存和绑定任务。",
       "anchors": [
         { "label": "主进程", "path": "studio/packages/notes/src/main.ts" },
+        { "label": "选区、待查证操作和任务引用", "path": "studio/packages/ui/src/scratchpad/NoteWork.tsx", "anchor": "export function NoteWork" },
+        { "label": "复用 Studio 预览与送达回执", "path": "studio/packages/app/src/notes-link.ts", "anchor": "async function noteWork" },
         { "label": "本地服务", "path": "studio/packages/notes/src/server.ts", "anchor": "export function startNotesServer" },
         { "label": "存储", "path": "studio/packages/notes/src/store.ts", "anchor": "export class NotesStore" },
         { "label": "待办界面", "path": "studio/packages/ui/src/todo/TodoApp.tsx" },
@@ -100,6 +104,14 @@
         { "label": "手机项目与专题", "path": "studio/packages/ui/src/devices/Directory.tsx", "anchor": "export function Directory" },
         { "label": "手机型号与强度", "path": "studio/packages/ui/src/devices/ModelPicker.tsx", "anchor": "export function ModelPicker" },
         { "label": "渠道范围与档位校验", "path": "studio/packages/host/src/features/devices/models.ts", "anchor": "export function verified" },
+        { "label": "手机全文搜索、源码、Git、画布和窗口截图", "path": "studio/packages/ui/src/devices/MobileTools.tsx", "anchor": "export function MobileTools" },
+        { "label": "手机附件、阅读接力、画布和截图授权", "path": "studio/packages/host/src/features/devices/mobile.ts", "anchor": "export async function runMobile" },
+        { "label": "手机查看源码和 Git", "path": "studio/packages/host/src/features/devices/projectRead.ts", "anchor": "export async function projectRead" },
+        { "label": "Android 悬浮球", "path": "studio/android-direct/src/dev/amo/studio/direct/FocusBall.java", "anchor": "final class FocusBall" },
+        { "label": "手机 Focus 与连续处理", "path": "studio/packages/ui/src/devices/FocusPage.tsx", "anchor": "export function FocusPage" },
+        { "label": "事件等待和补查", "path": "studio/packages/host/src/features/devices/watch.ts", "anchor": "export class FocusWatch" },
+        { "label": "已配对电脑发现", "path": "studio/packages/host/src/features/devices/discovery.ts", "anchor": "export function discover" },
+        { "label": "Android 桌面小组件", "path": "studio/android-direct/src/dev/amo/studio/direct/FocusWidget.java", "anchor": "public final class FocusWidget" },
         { "label": "Android 任务系统通知", "path": "studio/android-direct/src/dev/amo/studio/direct/FocusService.java", "anchor": "public final class FocusService" },
         { "label": "手机入口", "path": "studio/android-direct/src/dev/amo/studio/direct/MainActivity.java", "anchor": "public final class MainActivity" }
       ],

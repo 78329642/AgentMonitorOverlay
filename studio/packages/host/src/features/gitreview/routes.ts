@@ -1,9 +1,15 @@
 import type { HostService } from "../../service.js";
 import { route, type Route, obj } from "../../http/route.js";
+import { visualBoard, visualReturn } from "./visual.js";
+import { selection } from "./selection.js";
 
 /** The HTTP routes of this feature (see protocol/src/api.ts for each route's request and response). */
 export function gitReviewRoutes(service: HostService): Route[] {
   return [
+    route("POST /api/workspaces/:id/git/selection", ({ params, body }) => selection(service, params.id!, obj(body))),
+    route("GET /api/workspaces/:id/git/rehearsal", ({ params, query }) => service.gitReview.rehearsal(params.id!, query.get("task") ?? "", query.get("worktree"))),
+    route("POST /api/workspaces/:id/visual-review", ({ params, body }) => visualBoard(service, params.id!, obj(body))),
+    route("POST /api/workspaces/:id/visual-return", ({ params, body }) => visualReturn(service, params.id!, obj(body))),
     route("GET /api/workspaces/:id/git/status", ({ params, query }) => service.gitReview.status(params.id!, query.get("worktree"))),
     route("GET /api/workspaces/:id/git/branches", ({ params, query }) => service.gitReview.branches(params.id!, query.get("worktree"))),
     route("GET /api/workspaces/:id/git/changes", ({ params, query }) =>

@@ -1,3 +1,4 @@
+import { Playbooks } from "./Playbooks.js";
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { isCommon, planeTicketChatJobId, supportsBotMemory, type BotRequest, type BotSidebarData, type Session, type StudioBot } from "@amo-studio/protocol";
@@ -280,6 +281,7 @@ export function BotWorkspace({ bot, context, selectedSession, children }: {
           </div>
           <button type="button" className="bot-workspace-line" onClick={() => openStation(bot.id, "职责与记忆")}><BookOpen /><span>编辑职责与记忆</span><ArrowUpRight size={14} /></button>
           <BotLessonSection link={link} bot={bot} workspaces={workspaces} />
+          <Playbooks link={link} botId={bot.id} profile/>
           <BotWorkspaceFiles link={link} bot={bot} />
         </div>}
         {tab === "chats" && <BotWorkspaceChats bot={bot} work={work} patrols={sidebar.patrols} chats={chats} previews={sidebar.chatPreviews} requests={requests} workers={workers} selected={selectedSession}

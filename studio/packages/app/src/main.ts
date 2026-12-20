@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, desktopCapturer, dialog, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, shell, Tray } from "electron";
 import { installTeamGorillaView } from "./platforms/gorilla/board-view.js";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { execFile } from "node:child_process";
@@ -646,6 +646,27 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv) || detachAsked(p
   });
   // 主窗口回到屏幕中央 (Focus's menu, 2026-10-19): the workbench, at its size, in the middle of the display Focus is on
   // (where the person is looking), and in front — for a window dragged off every screen. Tests only record where.
+  // Only locally selected windows are eligible. The phone never sees the picker or window names.
+  ipcMain.handle("amo:mobile-window",async(event,id?:string)=>{
+    const sender=event.sender;
+    if(!host||event.senderFrame!==sender.mainFrame||new URL(sender.getURL()).origin!==new URL(process.env.AMO_STUDIO_DEV_URL??host.url).origin)throw new Error("无法读取窗口");
+    const sources=await desktopCapturer.getSources({types:["window"],thumbnailSize:id?{width:1600,height:1050}:{width:0,height:0}});
+    if(!id)return sources.map(s=>({id:s.id,name:s.name}));
+    const shot=sources.find(s=>s.id===id)?.thumbnail;
+    if(!shot||shot.isEmpty())throw new Error("请重新选择未最小化的窗口");
+    return "data:image/jpeg;base64,"+shot.toJPEG(78).toString("base64");
+  });
+  // Only Studio's trusted top frame can capture a portion of its own content. Never capture the desktop.
+  ipcMain.handle("amo:outcome-frame", async (event, rect: Electron.Rectangle) => {
+    const sender = event.sender;
+    if (!host || event.senderFrame !== sender.mainFrame || new URL(sender.getURL()).origin !== new URL(process.env.AMO_STUDIO_DEV_URL ?? host.url).origin ||
+        !rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) || rect.width <= 0 || rect.height <= 0) throw new Error("无法读取当前画面。");
+    const scale = sender.getZoomFactor();
+    const shot = await sender.capturePage({ x: Math.round(rect.x * scale), y: Math.round(rect.y * scale),
+      width: Math.round(rect.width * scale), height: Math.round(rect.height * scale) });
+    if (shot.isEmpty()) throw new Error("画面为空，请重新打开页面。");
+    return shot.toDataURL();
+  });
   ipcMain.handle("amo:main-center", () => {
     if (!mainWindow) return;
     const all = displays();

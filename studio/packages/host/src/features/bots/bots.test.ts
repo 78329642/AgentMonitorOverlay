@@ -954,6 +954,8 @@ it("lets only the originating agent dispatch a mention and delivers one reply ba
   expect(store.getItem(`bot-request:${request.id}`)).toMatchObject({ text: expect.stringContaining("来源任务") });
   const itemId = `bot-reply:${request.id}`;
   await vi.waitFor(() => expect(store.getItem(itemId)).toMatchObject({ sessionId: source, text: expect.stringContaining(question.slice(0, 60)) }));
+  // The inbox item is visible before inbox.put resolves and the sender records its delivery.
+  await vi.waitFor(() => expect(host.bots.requests(source).find(r => r.id === request.id)?.reported).toBe(true));
   const letter = store.getItem(itemId);
   expect(store.getSession(request.sessionId!)?.previousAttentionAt).toBeNull();
   if (letter?.type !== "user" || !letter.botLetter) throw new Error("Missing Bot reply");

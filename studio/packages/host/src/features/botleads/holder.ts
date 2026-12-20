@@ -85,6 +85,7 @@ export class HolderSwitches extends Feature<"sessions" | "tasks" | "taskPlans"> 
     const executor = taskExecutor(this.store, taskId);
     if (input.botId === null && !executor) throw new HostError("bad_request", "这张卡没有持卡 Bot。");
     if (input.botId !== null && input.botId === executor?.bot.id) throw new HostError("bad_request", "这个 Bot 已经持有这张卡。");
+    this.f.taskPlans.assertTeamHolder(task,input.botId);
     const next = input.botId === null ? undefined : await this.target(task, input.botId, actor.by);
     // The check awaited the channel's choices: another request or the card may have moved meanwhile.
     const latest = holderSwitch(this.store, taskId);
@@ -160,6 +161,7 @@ export class HolderSwitches extends Feature<"sessions" | "tasks" | "taskPlans"> 
     // Starts again only where work was going on: a card in 待办 or the start queue just changes hands (decision 1).
     const latest = this.requireTask(task.id);
     this.assertSwitchable(latest);
+    this.f.taskPlans.assertTeamHolder(latest,pending.botId);
     if (pending.gorilla) {
       this.checkGorillaAssignment(latest, pending.gorilla, next);
       if (!next || !this.assignmentApproved?.(pending.gorilla.receiptKey, latest.id, next.bot.id)) {

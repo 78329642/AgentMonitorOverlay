@@ -472,7 +472,7 @@ export function App() {
           views, view: shown, scope, onView: setView, taskBar,
           onNew: () => setView(canvasTopic ? { kind: "new", topicId: canvasTopic.id, back: { kind: "canvas" } } : { kind: "new" }),
           search: <div className="wb-search-tools">
-            <SearchBox state={navState} onOpen={openHit} />
+            <SearchBox state={navState} onOpen={openHit} deep={live ? { link, bots: availableBots, jump: h => h.topicId ? setView({ kind: "canvas" }, { kind: "topic", id: h.topicId }) : locateTask(h.taskId!,h.sessionId) } : undefined} />
             {paired ? <PendingButton mode="toolbar"/> : <ShortcutMenu label="待处理通知" icon={<BellGlyph />} items={() => waiting} empty="当前没有待处理事项" toolbar />}
           </div>,
         }}

@@ -22,6 +22,9 @@ import { ReviewFeature } from "./features/review/service.js";
 import { PromptTemplatesFeature } from "./features/prompttemplates/service.js";
 import { McpFeature } from "./features/mcp/service.js";
 import { AttachmentsFeature } from "./features/attachments/service.js";
+import { Outcomes } from "./features/bots/outcomes.js";
+import { Playbooks } from "./features/bots/playbooks.js";
+import { BotChecks } from "./features/bots/checks.js";
 import { ScratchpadFeature } from "./features/scratchpad/service.js";
 import { GitReviewFeature } from "./features/gitreview/service.js";
 import { ViewPacksFeature } from "./features/viewpacks/service.js";
@@ -123,6 +126,9 @@ export class HostService extends EventEmitter<HostServiceEvents> {
   /** 值守 (2026-10-31): items that start a session, run a command or one of Studio's jobs at set times. */
   readonly duty: DutyFeature = new DutyFeature(this);
   readonly bots: BotsFeature = new BotsFeature(this);
+  readonly outcomes: Outcomes = new Outcomes(this);
+  readonly playbooks: Playbooks = new Playbooks(this);
+  readonly checks: BotChecks = new BotChecks(this);
   readonly botLeads: BotLeadsFeature = new BotLeadsFeature(this);
   /** The runtimes of this computer, plus "remote" for copies of tasks paired devices granted it (远程 step 2). */
   readonly runtime: SessionRuntimeApi;
@@ -278,6 +284,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     this.orchestration.queuePlaneReturn = (taskId, resultId) => this.teamTasks.planeBots.queueEngineeringReturn(taskId, resultId);
     this.orchestration.receivedBotReply = (sessionId, requestId) => this.bots.receivedReply(sessionId, requestId);
     this.orchestration.lessonsAccepted = (task, result) => this.bots.acceptedLessons(task, result);
+    this.orchestration.deliveryFiled = (task, result) => this.outcomes.captureDelivery(task, result);
     this.orchestration.deliveryReviewed = (task, result) => this.bots.stats.record(task, result);
     this.teamTasks.planeBots.reclaimExecution = (scope, result, eligible) => this.taskPlans.worktrees.reclaimPlaneExecution(scope, result, eligible);
     this.teamTasks.planeBots.restoreExecution = (scope, result) => this.taskPlans.worktrees.restorePlaneExecution(scope, result);
@@ -289,6 +296,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     this.botLeads.holders.assignmentApproved = (key, taskId, botId) => this.gorilla.assignmentApproved(key, taskId, botId);
     this.on("event", (event) => {
       this.dispatchTiming.observe(event);
+      this.checks.observe(event);
       if (event.type === "session.upserted") {
         this.worktrees.noteArchivedSession(event.session);
         if (event.session.archivedAt) void this.worktrees.runAutoCleanup("completed").catch(() => {});
@@ -314,6 +322,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
       this.taskPlans.worktrees.assertStartable(taskId, cwd ?? "", work);
     };
     router.checkTaskDependencies = (taskId, purpose, sessionId, confirmed) => this.taskPlans.assertDependencyExecution(taskId, purpose, sessionId, confirmed);
+    this.checks.recover();
   }
 
   /** The common space: where tasks without a project, the scheduler and topic sessions without a project run. */

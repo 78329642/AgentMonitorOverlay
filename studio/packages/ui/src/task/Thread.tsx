@@ -1,3 +1,4 @@
+import { Playbooks } from "../bots/Playbooks.js";
 import { acceptsBotMessages, sessionRoutingMention } from "@amo-studio/protocol";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type SetStateAction } from "react";
 import { draftRoutingPicks, readComposerDraft, writeSessionDraft } from "./sessionDraft.js";
@@ -27,6 +28,7 @@ import { restoreMessageDraft, useAttachments } from "../attach/useAttachments.js
 import { AttachmentInput } from "../attach/AttachmentInput.js";
 import type { ResourceInputHandle } from "../attach/ResourceInput.js";
 import { resourceMessage } from "../attach/inlineResources.js";
+import { AssignmentPreview, useAssignmentPreview } from "../bots/AssignmentPreview.js";
 import { splitFileRefItems } from "../attach/refs.js";
 import { historyText } from "./historyText.js";
 import { inputHistory, rememberInput, repeatedReferences, type BotRouting } from "./inputHistory.js";
@@ -574,6 +576,12 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   const referring = !isRevising && (annotationRefs?.list.length ?? 0) > 0;
   const canSend = !assignment.busy && !assignment.blocked && (!assignment.active || !!draft.trim()) && !changingCapability && !readOnly && !blocked && !attachHold && !(goalMode && (goal?.draft.busy || !!goalUnavailable || !goal?.state)) && (!!draft.trim() || (!attach.empty && !isRevising) || referring);
   const canOpenTicket = !!localTicketBot && !!leadDirectory && !readOnly && !blocked;
+  const preview = useAssignmentPreview(sessionId, botTargets, draft, attach.images, mentions.preview, onError);
+  function previewAssignment() {
+    if (!leadDirectory || remote || isRevising || goalMode || referring || mentions.routing(draft).length)
+      return onError?.("请在本地普通聊天中单独交办，移除消息引用和派工组提及。");
+    preview.open();
+  }
   function openTicket(seed: LocalBotTicketSeed = {}, clearDraft?: string) {
     if (canOpenTicket) setTicket({ ...seed, sessionId, clearDraft });
   }
@@ -653,10 +661,11 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     const text = draft.trim();
     if (!canSend) return;
     if (assignment.active) {
-      if (!canOpenTicket || isRevising || goalMode || referring || mentions.bots(text).length || mentions.routing(text).length) return onError?.("请先退出其他发送模式并移除消息引用和机器人提及，再创建任务。");
+      if (botTargets.recipients.length) return previewAssignment();
+      if (!canOpenTicket || isRevising || goalMode || referring || mentions.routing(text).length) return onError?.("请先退出其他发送模式并移除消息引用，再创建任务。");
       const message = resourceMessage(mentions.preview(text), attach.images);
       try {
-        if (await assignment.send(message.text, message.ids)) {
+        if (await assignment.send(message.text, message.ids, title => preview.duplicate(localTicketBot, message, title))) {
           setDraft("");
           attach.reset();
         }
@@ -707,10 +716,8 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
         onError?.("原来的 Bot 已改名或不可用，请重新选择。");
         return;
       }
-      if (!attach.empty || mentions.routing(text).length) {
-        onError?.("Bot 提及目前只支持文字，请将附件或派工组提及另发。");
-        return;
-      }
+      if (!attach.empty) return previewAssignment();
+      if (mentions.routing(text).length) return onError?.("请将派工组提及另发。");
       const request = botTargets.requestText(text);
       if (!request) { onError?.("请输入要交给 Bot 的事。"); return; }
       const key = JSON.stringify([sessionId, text, recipients, delegated]);
@@ -1099,6 +1106,7 @@ ${d}` : restored));
               {commitPick.push ? "快速提交 · 提交、合并并推送" : "快速提交 · 提交、合并，不推送"}
             </div>}
             {botTargets.preview}
+            {!!botTargets.recipients.length && leadDirectory && !remote && <button type="button" className="link-btn" disabled={!canSend || sendingBot} onClick={previewAssignment}>预览交办</button>}
             <div className="chat-input">
               {botTargets.menu}
               <AttachmentInput
@@ -1190,6 +1198,11 @@ ${d}` : restored));
                 continuous={settings?.modelPrefs?.[session.profileId]?.continuousMode === true}
                 link={link} session={session} attach={attach} composerDisabled={readOnly || assignment.busy} profile={profile} profiles={profiles} presets={presets} disabled={readOnly || isRemote} botChat={botChat} lead={!!task?.lead} lockPermission={lockPermission} onSwitchSession={onJump} onOpenTicket={canOpenTicket ? () => openTicket() : undefined} assignWork={canOpenTicket ? assignWork : undefined} taskTag={assignment.tag} />
               {assignment.dialog}
+              {!isRemote && !readOnly && !blocked && <Playbooks link={link} botId={localTicketBot?.id} workspaceId={session.workspaceId ?? undefined}/>}
+              {preview.recipients && leadDirectory && sessionId && <AssignmentPreview scope={sessionId} link={link} tasks={leadDirectory.tasks} topics={leadDirectory.topics} workspaces={leadDirectory.workspaces}
+                workspaceId={assignment.target?.workspaceId ?? session?.workspaceId ?? undefined} topicId={assignment.target ? assignment.target.topicId : task?.topicId ?? undefined}
+                recipients={preview.recipients} onTask={leadDirectory.onTask} onClose={preview.close}
+                onDone={() => { preview.close(); assignment.clear(); setDraft(""); attach.reset(); mentions.clearPicks(); }} />}
               <div className="chat-send-actions">
                 <span
                   className="composer-hint"

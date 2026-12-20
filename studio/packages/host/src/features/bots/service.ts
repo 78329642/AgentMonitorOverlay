@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import type { BotLessonDecision } from "@amo-studio/protocol";
 import { isDeepStrictEqual } from "node:util";
-import { acceptsBotMessages, botCanSeeProject, botWorkLoads, DEFAULT_BOT_PREFERENCES, GORILLA_SOURCE_PREFIX, TASK_DESCRIPTION_MAX, botMentionNames, defaultBotPermission, inTurn, isCommon, type BotDestination, type BotGroup, type BotGroupPost, type BotInput, type BotItem, type BotLesson, type BotPeerKind, type BotPeerReplyStage, type BotPeerRequest, type BotPreferences, type BotRequest, type BotSidebarData, type Id, type NewSessionInput, type Session, type SessionItem, type StudioBot, type Task, type TaskResult } from "@amo-studio/protocol";
+import { acceptsBotMessages, activeWorkSession, botCanSeeProject, botWorkLoads, DEFAULT_BOT_PREFERENCES, GORILLA_SOURCE_PREFIX, TASK_DESCRIPTION_MAX, botMentionNames, defaultBotPermission, inTurn, isCommon, type BotDestination, type BotGroup, type BotGroupPost, type BotInput, type BotItem, type BotLesson, type BotPeerKind, type BotPeerReplyStage, type BotPeerRequest, type BotPreferences, type BotRequest, type BotSidebarData, type Id, type NewSessionInput, type Session, type SessionItem, type StudioBot, type Task, type TaskResult } from "@amo-studio/protocol";
 import { autoIntakeRules } from "./auto-intake.js";
 import { Feature } from "../../core/feature.js";
 import { boundedText, handoffReference, HostError, isRemoteCopy, textPreview } from "../../core/shared.js";
@@ -23,10 +25,10 @@ import { clearBotMemorySources, organizeBotMemory } from "./memory.js";
 import { BotSuggestions, clue, patrolClues } from "./suggestions.js";
 import { BotItems } from "./items.js";
 import { BotWork } from "./work.js";
-import { appendLines, BotLessons, lessonKey, lessonLines, localDay, noteKeys } from "./lessons.js";
+import { appendLines, BotLessons, lessonConflicts, lessonKey, lessonLines, localDay, noteKeys, reviseNote } from "./lessons.js";
 import { BotDeliveryStats, deliveryMembers, deliveryTotals } from "./stats.js";
 import { BotTopicProposals } from "./proposals.js";
-import type { BotDeliveryStat, BotLeadTerm, BotProjectNote, BotSkillRef, Workspace } from "@amo-studio/protocol";
+import type { BotDeliveryStat, BotLeadTerm, BotProjectNote, BotSkillRef, BotWorkStart, Workspace } from "@amo-studio/protocol";
 
 interface BotRow {
   id: Id;
@@ -126,14 +128,63 @@ function boundedSet<V>(map: Map<string, V>, key: string, value: V): void {
 export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
   currentWorkAccepted: (task: Task, result: TaskResult, tasks: Task[]) => boolean = () => false;
   readonly work = new BotWork(this, {
+    notify: item => this.publish({ type: "item.appended", item }),
+    profile: id => this.requireProfile(id),
+    append: (sessionId, input, beforeDispatch) => this.f.sessions.sendMessage(sessionId, input.text, input.attachments, [], { fromPerson: true, purpose: "work", beforeDispatch }),
+    imageAvailable: id => {
+      try {
+        const a = this.f.sessions.images([id])[0]!;
+        return a.mime.startsWith("image/") && existsSync(a.path);
+      } catch { return false; }
+    },
     latest: id => this.f.tasks.latestDelivery(id),
     accepted: (task, result, tasks) => this.currentWorkAccepted(task, result, tasks),
-    create: (bot, input, record) => this.f.tasks.createTask({
+    create: (bot, input, record, beforeDispatch) => this.f.tasks.createTask({
       workspaceId: input.workspaceId, topicId: input.topicId, title: input.title, description: input.text.slice(0, TASK_DESCRIPTION_MAX), executorBotId: bot.id,
       firstSession: { profileId: bot.profileId, text: input.text, attachments: input.attachments, options: { model: bot.model ?? undefined, effort: bot.effort ?? undefined, fast: bot.fast ?? undefined, permission: bot.permission ?? undefined } },
-    }, record),
+    }, record, beforeDispatch),
+    resume: (bot, taskId, input) => this.resumeCommissionedWork(bot, taskId, input),
     log: message => this.log(message),
   });
+
+  /**
+   * A safe retry on the original commissioned card (2026-12-20, task 01.1): the kept first message goes to an existing
+   * idle session, or a new session starts on the same card. Missing attachments and a running session are refused.
+   */
+  async resumeCommissionedWork(bot: StudioBot, taskId: Id, input: BotWorkStart): Promise<{ sessionId: Id }> {
+    const check = () => {
+      this.work.assertProject(bot.id, input.workspaceId);
+      const task = this.store.getTask(taskId);
+      if (!task || task.archivedAt || task.workspaceId !== input.workspaceId || task.holderBot?.id !== bot.id || task.holderSwitch ||
+        (task.topicId ?? undefined) !== input.topicId || task.topicId && this.store.getTopic(task.topicId)?.archivedAt)
+        throw new HostError("conflict", "任务归属或权限已变化，请打开原卡核对。");
+    };
+    let images: Id[] = [];
+    if (input.attachments?.length) {
+      try {
+        images = this.f.sessions.images(input.attachments).map(a => {
+          if (!existsSync(a.path)) throw new HostError("bad_request", "委托图片文件已丢失。");
+          return a.id;
+        });
+      } catch (error) {
+        if (error instanceof HostError && error.code === "bad_request") throw new HostError("bad_request", "委托中的图片已不存在，请重新上传图片后再交办。");
+        throw error;
+      }
+    }
+    const sessions = this.store.listSessions({ taskId }).filter(activeWorkSession);
+    const mains = sessions.filter(s => s.kind === "main" && !s.parentId);
+    if (mains.some(s => s.status === "running")) throw new HostError("conflict", "原卡已有会话在运行，请先核对原任务再决定。");
+    const idle = mains.find(s => !this.store.hasWorkInput(s.id) && !this.store.findItems(s.id, "user", { delivery: "held" }, { limit: 1 }).length &&
+      !this.store.findItems(s.id, "user", { delivery: "waiting" }, { limit: 1 }).length);
+    if (idle) {
+      await this.f.sessions.sendMessage(idle.id, input.text, images, [], { purpose: "work", beforeDispatch: check });
+      return { sessionId: idle.id };
+    }
+    const session = await this.f.tasks.addSession(taskId, { profileId: bot.profileId, text: input.text,
+      ...(images.length ? { attachments: images } : {}),
+      options: { model: bot.model ?? undefined, effort: bot.effort ?? undefined, fast: bot.fast ?? undefined, permission: bot.permission ?? undefined } }, check);
+    return { sessionId: session.id };
+  }
   private readonly capabilityWarnings = new Map<Id, string>();
   private readonly pendingMembers = new Map<Id, NonNullable<Task["capabilityBots"]>>();
   private readonly turnSkills = new Map<string, { expires: number; result: Promise<ReturnType<typeof botSkillPrompt>> }>();
@@ -378,33 +429,70 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     const lessons = result.lessons;
     if (!lessons || !liveBotExists(this.store, botId)) return;
     const source = { taskId: task.id, taskTitle: task.title, resultId: result.id };
-    if (lessons.project) {
+    const project = lessons.project && this.lessons.automaticProjectLesson(botId, task.workspaceId, lessons.project);
+    if (project) {
       let reason: string | undefined;
-      try { this.writeProjectLesson(botId, task.workspaceId, task.title, lessons.project); }
+      try { this.writeProjectLesson(botId, task.workspaceId, task.title, project); }
       catch (error) { reason = error instanceof HostError ? error.message : "写入工程笔记时出错。"; }
-      if (reason) this.lessons.add(botId, { kind: "project", text: lessons.project, workspaceIds: [task.workspaceId], reason, ...source });
+      if (reason) this.lessons.add(botId, { kind: "project", text: project, workspaceIds: [task.workspaceId], reason, ...source });
     }
     const personal = lessons.specialties?.find(entry => entry.botId === botId)?.text;
     const general = [lessons.general, personal].filter(Boolean).join("\n");
-    if (general) this.lessons.add(botId, { kind: "general", text: general, ...source });
+    if (general) this.lessons.add(botId, { kind: "general", text: general, workspaceIds: [task.workspaceId], ...source });
   }
 
-  /** 写入 / 丢掉 a waiting lesson. Writing appends the way 记忆整理 does and is refused, the lesson kept, when the file is full or changed meanwhile. */
-  settleLesson(id: Id, lessonId: Id, action: string): BotLesson {
-    this.bot(id);
-    return this.lessons.settle(id, lessonId, action, (lesson) => {
-      if (lesson.kind !== "project") return this.writeMemoryLesson(id, lesson.text);
-      const workspaceId = lesson.workspaceIds?.[0];
-      if (!workspaceId) throw new HostError("conflict", "这条经验没有记下所属工程。");
-      this.writeProjectLesson(id, workspaceId, lesson.taskTitle ?? "交付经验", lesson.text);
+  private lessonPreview(bot: StudioBot, lesson: BotLesson) {
+    const ids = lesson.workspaceIds ?? [];
+    if (lesson.kind === "project" && !ids.length) throw new HostError("conflict", "缺少来源工程，请检查原任务。");
+    for (const id of ids) if (!isCommon(this.store.getWorkspace(id))) this.work.assertProject(bot.id, id);
+    const before = lesson.kind === "project" ? readProjectNote(this.files(bot.id).folder, ids[0]!) ?? null : bot.memory;
+    const revision = createHash("sha256").update(JSON.stringify([lesson.id, before])).digest("hex");
+    return { before, revision, conflicts: lessonConflicts(before ?? "", lesson.text) };
+  }
+
+  previewLessons(id: Id): BotLesson[] {
+    const bot = this.bot(id);
+    return this.lessons.list(id).map(lesson => {
+      try {
+        const { revision, conflicts } = this.lessonPreview(bot, lesson);
+        return { ...lesson, revision, conflicts };
+      }
+      catch { return { ...lesson, text: "", taskTitle: undefined, workspaceIds: undefined, reason: undefined, unavailable: "来源工程不可用或笔记无法读取，请检查权限和文件。" }; }
     });
   }
 
-  private writeProjectLesson(botId: Id, workspaceId: Id, title: string, text: string): void {
+  settleLesson(id: Id, lessonId: Id, action: string, decision?: BotLessonDecision): BotLesson {
+    const bot = this.bot(id);
+    return this.lessons.settle(id, lessonId, action, (lesson) => {
+      const { before, conflicts, revision } = this.lessonPreview(bot, lesson);
+      if (decision && decision.revision !== revision) throw new HostError("conflict", "笔记已变化，已刷新差异，请重新确认。");
+      const resolve = decision?.resolution;
+      if (resolve && !conflicts.length) throw new HostError("conflict", "冲突已变化，请重新核对。");
+      let text = lesson.text;
+      if (lesson.kind === "promote") {
+        const clean = decision?.generalText;
+        if (typeof clean !== "string" || !clean.trim() || clean.length > 2000 || /[\\/\r\n]|[a-z]:|密码|密钥|令牌|token|api[_ -]?key|https?:/iu.test(clean) ||
+          this.store.listWorkspaces().some(w => !w.builtin && w.name && clean.toLowerCase().includes(w.name.toLowerCase())))
+          throw new HostError("bad_request", "请单独确认通用内容，移除项目名称、路径、凭据和私有信息。");
+        text = clean.trim();
+        if (lessonKey(text) !== lessonKey(lesson.text) && lessonConflicts(bot.memory, text).length)
+          throw new HostError("conflict", "修改后的通用内容与已有规则冲突，请先核对通用笔记。");
+      }
+      if (lesson.kind === "project") this.writeProjectLesson(id, lesson.workspaceIds![0]!, lesson.taskTitle ?? "交付经验", text, resolve, before);
+      else this.writeMemoryLesson(bot, text, resolve);
+      if (conflicts.length) this.store.setKv("bots.lessonHistory:" + id + ":" + lessonId,
+        JSON.stringify({ lesson, conflicts, revision, resolve, text, at: new Date().toISOString() }));
+    });
+  }
+
+  private writeProjectLesson(botId: Id, workspaceId: Id, title: string, text: string, resolution?: string, expected?: string | null): void {
+    // A local lead without a project still has a note in the built-in common workspace.
+    if (!isCommon(this.store.getWorkspace(workspaceId))) this.work.assertProject(botId, workspaceId);
     const folder = this.files(botId).folder;
-    const before = readProjectNote(folder, workspaceId) ?? null;
-    const { after, added } = appendLines(before ?? "", `## 「${clue(title, 80)}」· ${localDay()}`, lessonLines(text));
-    if (!added.length) return;
+    const before = expected === undefined ? readProjectNote(folder, workspaceId) ?? null : expected;
+    const base = reviseNote(before ?? "", text, resolution);
+    const { after, added } = appendLines(base, `## 「${clue(title, 80)}」· ${localDay()}`, lessonLines(text));
+    if (!added.length && base === (before ?? "")) return;
     if (after.length > BOT_PROJECT_NOTE_MAX) throw new HostError("conflict", "工程笔记已满，请先整理再写入。");
     writeProjectNote(folder, workspaceId, after, before);
     this.publish({ type: "bot-files.changed", botId });
@@ -426,10 +514,11 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     }
   }
 
-  private writeMemoryLesson(id: Id, text: string): void {
-    const current = this.bot(id);
-    const { after, added } = appendLines(current.memory, `## 待确认经验 · ${localDay()}`, lessonLines(text));
-    if (!added.length) return;
+  private writeMemoryLesson(current: StudioBot, text: string, resolution?: string): void {
+    const id = current.id;
+    const base = reviseNote(current.memory, text, resolution);
+    const { after, added } = appendLines(base, `## 待确认经验 · ${localDay()}`, lessonLines(text));
+    if (!added.length && base === current.memory) return;
     if (after.length > 32_000) throw new HostError("conflict", "MEMORY.md 空间不足，请先整理再写入。");
     updateBotFiles(this.store, id, { ...current, memory: after }, current, () => this.store.transaction(() => {
       this.store.db.prepare("UPDATE studio_bots SET data = json_set(data, '$.memory', ?) WHERE id = ?").run(after, id);
@@ -695,7 +784,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     const task = this.store.getTask(taskId);
     if (task?.lead) return undefined;
     const executor = taskExecutor(this.store, taskId);
-    if (executor) return { instructions: task ? withProjectNote(this.store, executor.bot.id, task.workspaceId, executor.prompt) : executor.prompt, skills: executor.skills ?? [] };
+    if (executor) return { instructions: task ? withProjectNote(this.store, executor.bot.id, task.workspaceId, executor.prompt, task.id) : executor.prompt, skills: executor.skills ?? [] };
     const row = this.store.db.prepare(`SELECT * FROM studio_bots WHERE task_id = ? AND ${activeBot}`).get(taskId) as unknown as BotRow | undefined;
     if (!row) return undefined;
     const bot = this.readBot(row);

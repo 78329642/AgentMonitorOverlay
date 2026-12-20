@@ -1,19 +1,52 @@
 import { randomUUID } from "node:crypto";
-import { BOT_LESSON_OPEN_LIMIT, type BotLesson, type Id } from "@amo-studio/protocol";
+import { BOT_LESSON_OPEN_LIMIT, type BotLesson, type Id, type Practice } from "@amo-studio/protocol";
 import { HostError } from "../../core/shared.js";
 import type { Store } from "../../store/store.js";
 
 const lessonsKey = (botId: string) => `bots.lessons:${botId}`;
+export const practiceKey = (botId: string, workspaceId: string) => `bots.practices:${botId}:${workspaceId}`;
 /** An adopted or dismissed lesson is kept this long, so the same promotion is not suggested again at once. */
 export const BOT_LESSON_MEMORY_MS = 14 * 86_400_000;
 const KEPT_LIMIT = 100;
 const MARKER = /^\s*(?:[-*+]|\d+[.)])\s+/u;
 const HEADING = /^#{1,6}\s/u;
 
-/** Same line: case, spaces, punctuation and a list marker ignored (a line of only symbols compares as written). */
+/** Fold prose only. Operators, paths, code names and version separators carry meaning. */
 export function lessonKey(line: string): string {
-  const folded = line.replace(MARKER, "").normalize("NFKC").toLowerCase();
-  return folded.replace(/[\s\p{P}\p{S}]+/gu, "") || folded.trim();
+  const raw = line.replace(MARKER, "").trim();
+  const prose = raw.replace(/([^\s.!])[。.!！]$/u, "$1");
+  if (/[^\p{L}\p{N}\s，,：:。]/u.test(prose) || /[a-z][A-Z]/.test(prose) && !prose.includes(" ")) return prose;
+  return prose.replace(/\s+/gu, " ").toLowerCase();
+}
+
+// Only compare opposite constraints with the same subject, threshold and remaining text.
+function constraint(line: string, opposite = false) {
+  const key = lessonKey(line);
+  const comparison = /^(.*?)\s*(<=|>=|<|>|≤|≥)\s*(\d.*)$/u.exec(key);
+  if (comparison) return JSON.stringify(["comparison", comparison[1], /[<≤]/.test(comparison[2]!) !== opposite, comparison[3]]);
+  const rule = /^(.*?)(禁止|不要|不得|不允许|必须|允许|始终)(.+)$/u.exec(key);
+  if (rule) return JSON.stringify(["rule", rule[1], /禁止|不要|不得|不允许/.test(rule[2]!) !== opposite, rule[3]]);
+}
+
+export function lessonConflicts(before: string, text: string) {
+  const lines = lessonLines(text);
+  const incoming = new Set(lines.map(line => constraint(line, true)).filter(Boolean));
+  const conflicts: { line: string; source: string }[] = [];
+  let source = "旧笔记 · 未记录来源";
+  for (const line of before.split(/\r?\n/u)) {
+    if (HEADING.test(line)) source = line.replace(HEADING, "");
+    else if (incoming.has(constraint(line))) conflicts.push({ line, source });
+  }
+  return conflicts;
+}
+
+export function reviseNote(before: string, text: string, resolution?: string) {
+  const conflicts = lessonConflicts(before, text);
+  if (!conflicts.length) return before;
+  if (resolution === "keep") return before;
+  if (resolution !== "replace") throw new HostError("conflict", "与原规则可能冲突，请核对后选择保留或替换。");
+  const remove = new Set(conflicts.map(c => c.line));
+  return before.split(/(?<=\n)/u).filter(line => !remove.has(line.replace(/\r?\n$/u, ""))).join("");
 }
 
 /** A lesson as note lines: each non-empty line once, its list marker dropped. */
@@ -115,11 +148,26 @@ export class BotLessons {
     if (lesson.status !== "open") throw new HostError("conflict", `这条经验已经${lesson.status === "adopted" ? "写入" : "丢掉"}过了。`);
     if (action === "adopt") apply(lesson);
     Object.assign(lesson, { status: action === "adopt" ? "adopted" : "dismissed", updatedAt: new Date(now).toISOString() });
-    this.write(botId, list, now);
+    // Applying a project lesson may itself enqueue a promotion. Preserve that new entry.
+    this.write(botId, this.read(botId, true).map(row => row.id === id ? lesson : row), now);
     return lesson;
+  }
+
+  // An old delivery may repeat a line the person has since corrected or disabled.
+  automaticProjectLesson(botId: Id, workspaceId: Id, text: string): string {
+    const row = this.store.getKv(practiceKey(botId, workspaceId));
+    if (!row) return text;
+    const ignored = new Set<string>();
+    for (const rule of JSON.parse(row.value) as Practice[]) {
+      if (rule.personal || !rule.enabled) ignored.add(lessonKey(rule.text));
+      for (const past of rule.history) ignored.add(lessonKey(past.text));
+    }
+    return text.split(/\r?\n/u).filter(line => !ignored.has(lessonKey(line))).join("\n").trim();
   }
 
   clear(botId: Id): void {
     this.store.deleteKv(lessonsKey(botId));
+    for (const row of this.store.listKv("bots.practices:" + botId + ":")) this.store.deleteKv(row.key);
+    for (const row of this.store.listKv("bots.lessonHistory:" + botId + ":")) this.store.deleteKv(row.key);
   }
 }

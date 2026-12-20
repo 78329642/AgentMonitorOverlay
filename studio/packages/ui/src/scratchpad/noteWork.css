@@ -1,0 +1,9 @@
+.modal-backdrop.nw-layer { padding: 6px; align-items: center; -webkit-app-region: no-drag; }
+.modal.nw-dialog { width: min(520px, 96vw); max-height: 92vh; padding: 12px; font-size: 13px; line-height: 1.55; color: var(--text); }
+.nw-dialog header { display: flex; align-items: center; justify-content: space-between; }
+.nw-dialog fieldset { min-height: 0; min-width: 0; padding: 0; border: none; overflow: auto; overflow-wrap: anywhere; }
+.nw-dialog section { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
+.nw-dialog :is(button,select) { margin: 4px 4px 4px 0; max-width: 100%; }
+.nw-dialog img { width: 48px; height: 40px; object-fit: contain; vertical-align: middle; }
+.nw-dialog pre { white-space: pre-wrap; user-select: text; }
+.nw-dialog select { display: block; width: 100%; }

@@ -1,5 +1,9 @@
-import { botItemClosed, BOT_ITEM_STATUS_LABEL, type StudioBot } from "@amo-studio/protocol";
+import { Playbooks } from "./Playbooks.js";
+import { botItemClosed, BOT_ITEM_STATUS_LABEL, independentBotWork, type Task, type StudioBot } from "@amo-studio/protocol";
+import { DecisionCard, useOpenDecisions } from "../collab/DecisionPanel.js";
+import { RootDeliveryReviewDialog, useRootDelivery } from "../task/RootDeliveryReview.js";
 import { useState } from "react";
+import { Outcomes } from "./Outcomes.js";
 import { Markdown } from "../lib/markdown.js";
 import { isLongPurpose, summarizePurpose } from "./purpose.js";
 import { call } from "../host/client.js";
@@ -8,6 +12,8 @@ import { ChevronRight, CircleCheck, FolderOpen, FileText, NotebookText, Users, B
 import { useDuty } from "../duty/duty.js";
 import { SESSION_LOOK } from "../lib/status.js";
 import { useBotWork, workGroup } from "./BotWork.js";
+import { commissionText, CommissionRetry, WorkControls } from "./WorkThread.js";
+import { finished } from "./workDisplay.js";
 import { scheduleText } from "../settings/DutyPage.js";
 import { BotJobSummary, usePlaneJobs } from "../teamtasks/PlaneBotJobs.js";
 import type { BotActionProps } from "./BotActions.js";
@@ -20,6 +26,12 @@ import { readDormant } from "./BotAstrolabe.js";
 import type { StationDetail } from "./BotSettingsSections.js";
 import { materialCount } from "./StationMaterials.js";
 import { useDeliverySummary, useStationRequests } from "./stationData.js";
+
+function StationReview({ link, task, tasks, onTask, close }: Pick<BotActionProps, "link" | "tasks" | "onTask"> & { task: Task; close(): void }) {
+  const delivery = useRootDelivery(link, task, tasks, true, true);
+  return <RootDeliveryReviewDialog link={link} task={task} tasks={tasks} delivery={delivery} onOpenTask={onTask}
+    onOpenManagement={() => onTask(task.id)} onClose={close}/>;
+}
 
 const requestLabels = { queued: "排队中", running: "执行中", waiting: "等待中", completed: "已完成", stopped: "已停止", failed: "失败" };
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short", hour12: false });
@@ -109,20 +121,33 @@ export function StationOverview(props: StationProps & { embedded: boolean; share
   const purpose = summarizePurpose(bot.purpose, bot.name);
   const pending = items?.filter(item => !botItemClosed(item.status));
   const work = useBotWork(link, bot.id, context.online !== false);
+  const decisions = useOpenDecisions(link);
+  const [answer, setAnswer] = useState<string>();
+  const [review, setReview] = useState<string>();
+  const reviewTask = tasks.find(t => t.id === review && !t.remote && !t.archivedAt && !t.managerTaskId &&
+    (t.lead || independentBotWork(t)) && work.board?.cards.some(c => c.taskId === t.id && c.status === "等你验收"));
   const recent = (work.board?.cards ?? []).filter(t => !jobs.visible.some(j => j.taskId === t.taskId || j.rootTaskId === t.taskId))
     .sort((a, b) => Number(workGroup(b) === "需要你") - Number(workGroup(a) === "需要你") || b.updatedAt.localeCompare(a.updatedAt));
   const chats = sessions.filter(s => bot.taskId && s.taskId === bot.taskId && !s.archivedAt && s.kind === "main" && !s.parentId &&
     !jobs.visible.some(j => j.botSessionId === s.id)).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt));
   const jobSummary = context.teamTasksEnabled && <BotJobSummary source={jobs} workspaces={workspaces} onOpen={key => go("团队工单",key)} onSetup={() => go("接收与接单")} />;
-  const preview = [...(pending ?? []), ...recent].map(row => ({
-    row, attention: "taskId" in row ? workGroup(row) === "需要你" : row.status === "needs_you",
-  })).sort((a,b) => Number(b.attention) - Number(a.attention) || b.row.updatedAt.localeCompare(a.row.updatedAt));
+  const details = { link, tasks, sessions, workspaces, topics: context.state.topics, botId: bot.id, cards: recent,
+    enabled: bot.enabled && context.online !== false, reload: work.reload, open: onTask, show: onTask, start: () => go("待办与任务") };
+  const groups: Record<"正在做" | "等你处理" | "最近交付", typeof recent> = { 正在做: [], 等你处理: [], 最近交付: [] };
+  for (const card of recent) {
+    const group = finished(card) || card.activity === "review" ? "最近交付" :
+      !commissionText(card) && (card.activity === "running" || card.activity === "pending") && workGroup(card) !== "需要你" ? "正在做" : "等你处理";
+    groups[group].push(card);
+  }
   const tidy = duties?.find(d => d.action.kind === "bot" && d.action.job === "memory");
   const partners = props.bots.filter(b => b.id !== bot.id && b.enabled && b.preferences?.receiveMessages !== false);
   const long = isLongPurpose(bot.purpose);
   return <div className="station-dialog-overview">
+    {reviewTask && <StationReview link={link} task={reviewTask} tasks={tasks} onTask={onTask} close={() => { setReview(undefined); work.reload(); }}/>}
     <div className="orbit-summary">
       <b>工位概览</b><span>{badge}　·　验收通过 {stats?.accepted ?? "—"} 次　·　退回修改 {stats?.returned ?? "—"} 次</span>
+      <Outcomes link={link} botId={bot.id}/>
+      <Playbooks link={link} botId={bot.id}/>
       <button type="button" onClick={() => go("设置")}><Settings2/>全部设置</button>
     </div>
     <div className="columns">
@@ -134,10 +159,34 @@ export function StationOverview(props: StationProps & { embedded: boolean; share
             <button type="button" onClick={() => go("团队工单")}><b>{jobs.jobs ? jobs.visible.filter(j => j.state !== "archived").length : "—"}</b>团队工单</button>
             <button type="button" onClick={() => go("请求记录")}><b>{requests.filter(r => r.status === "completed").length}</b>已完成请求</button>
           </div>
-          {preview.slice(0,3).map(({ row }) => "taskId" in row
-            ? <Entry key={row.taskId} title={row.title} icon={ListChecks} status={row.status} time={row.updatedAt} open={() => onTask(row.taskId)} />
-            : <Entry key={row.id} title={row.title} icon={ListChecks} status={BOT_ITEM_STATUS_LABEL[row.status]} time={row.updatedAt} open={() => go("待办与任务")} />)}
-          {!preview.length && <Entry icon={Pencil} title="添加待办" status={work.error || "在工作清单中安排下一件事"} open={() => go("待办与任务")}/>}
+          {bot.preferences?.allowPlaneIntake === false && <div className="nil">已暂停接收新团队工单，已有工作继续执行。</div>}
+          {work.error && <div role="alert" className="form-error">{work.error}</div>}
+          {Object.entries(groups).map(([group, cards]) => <div key={group} className="station-work-group">
+            <b>{group} · {cards.length + (group === "等你处理" ? pending?.length ?? 0 : 0)}</b>
+            {cards.slice(0, group === "正在做" ? undefined : 3).map(card => {
+              const issue = commissionText(card);
+              const status = issue ?? card.decision?.question ?? card.plan?.current ?? card.checklist?.next ?? card.evidence?.summary ?? card.latestNote?.text;
+              const question = card.decision?.recipient === "person" && context.online !== false ? decisions.find(d =>
+                d.id === card.decision!.id && d.taskId === card.taskId && !d.routedToTaskId && d.audience !== "plane-requester") : undefined;
+              const canReview = context.online !== false && card.status === "等你验收" && tasks.some(t => t.id === card.taskId &&
+                !t.remote && !t.archivedAt && !t.managerTaskId && (t.lead || independentBotWork(t)));
+              const action = canReview ? "查看并验收" :
+                group === "最近交付" ? "查看成果" : card.activity === "waiting" ? "查看等待原因" : "打开";
+              return <div className="station-work-row" key={card.taskId}>
+                <button type="button" onClick={() => onTask(card.taskId)} className="link-btn" aria-label={card.title}>{card.title}</button>
+                <small>{[card.project, card.owner ?? "未指定负责人", card.status].join(" · ")}</small>
+                {status && status !== card.status && <p title={status}>{status}</p>}
+                <div><button type="button" onClick={() => canReview ? setReview(card.taskId) : onTask(card.taskId)} className="link-btn">{action}</button>
+                  {question && <button type="button" className="link-btn" onClick={() => setAnswer(answer === question.id ? undefined : question.id)}>{answer === question.id ? "收起问题" : "回答问题"}</button>}
+                  {issue ? details.enabled && <CommissionRetry card={card} details={details}/> : <WorkControls card={card} details={details}/>}
+                </div>
+                {question && answer === question.id && <DecisionCard key={question.id} link={link} decision={question}/>}
+              </div>;
+            })}
+            {group === "等你处理" && pending?.slice(0,3).map(row => <Entry key={row.id} title={row.title} icon={ListChecks}
+              status={BOT_ITEM_STATUS_LABEL[row.status]} time={row.updatedAt} open={() => go("待办与任务")} />)}
+          </div>)}
+          {!pending?.length && !recent.length && <Entry icon={Pencil} title="添加待办" status="在工作清单中安排下一件事" open={() => go("待办与任务")}/>}
         </section>
         {jobSummary}
         <section>

@@ -3,7 +3,7 @@ import { RemoteConsole, type Bridge } from "./RemoteConsole.js";
 
 declare global {
   interface Window {
-    StudioDirect: { request(id: number, json: string): void; invitation(): string; version():string; theme(light:boolean):void };
+    StudioDirect: { request(id: number, json: string): void; invitation(): string; focusTarget(): string|null; version():string; theme(light:boolean):void };
     directResponse(id: number, value: unknown, error: string): void;
   }
 }
@@ -19,6 +19,16 @@ function native<T>(args: unknown,ms=28000): Promise<T> {
   });
 }
 const bridge: Bridge = {
+  phone:op=>native({op},120000),
+  inbox:input=>native({op:"focus",...input}),
+  discover:id=>native({op:"discover",id}),
+  takeFocus(){
+    try {
+      const t=JSON.parse(window.StudioDirect.focusTarget()||"null");
+      if(t?.page==="focus")return {page:"focus",peer:"",task:"",session:"",item:""};
+      if(t&&[t.peer,t.task,t.session,t.item].every(v=>typeof v==="string"&&v.length<=180)&&t.peer&&(t.task||t.session))return t;
+    }catch{ /* Ignore invalid notification extras. */ }
+  },
   vault:{
     read: async <T,>(key:string)=>(await native<{data?:T}>({op:"read",key})).data,
     save:(key,data)=>native({op:"save",key,data}),

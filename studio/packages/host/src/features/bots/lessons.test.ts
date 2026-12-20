@@ -38,6 +38,69 @@ function start() {
   return { host, store, bot, project, card, result };
 }
 
+it("preserves technical symbols, versions and code identifiers while folding prose", () => {
+  const lines = ["宽度 < 800", "宽度 > 800", "C++", "C#", "1.10", "11.0", "foo_bar", "fooBar", "FooBar"];
+  expect(lessonLines(lines.join("\n"))).toEqual(lines);
+  expect(lessonLines("1. Run  tests.\n- run tests。")).toEqual(["Run  tests."]);
+});
+
+it("does not reintroduce disabled or corrected rules or preferences from a later project lesson", () => {
+  const { host, bot, project, card, result } = start();
+  const scope = { botId: bot.id, workspaceId: project("游戏").id };
+  const task = card(scope.workspaceId, "界面检查");
+  host.bots.acceptedLessons(task, result(task.id, { project: "先画草图" }));
+  const first = host.playbooks.library(scope);
+  const id = first.rules[0]!.id;
+  const edit = host.playbooks.practice({ ...scope, id, revision: first.revision, enabled: true, text: "先做原型" });
+  const disabled = host.playbooks.practice({ ...scope, id, revision: edit.revision, enabled: false, text: "先做原型" });
+  host.playbooks.practice({ ...scope, revision: disabled.revision, personal: true, enabled: true, text: "我喜欢纯色" });
+  host.bots.acceptedLessons(task, result(task.id, { project: "先画草图\n先做原型\n我喜欢纯色\n检查底部" }));
+  const note = host.bots.projectNote(bot.id, scope.workspaceId).text;
+  expect(note).toContain("检查底部");
+  expect(note).not.toMatch(/草图|原型|纯色/);
+});
+
+it.each(["keep", "replace", "dismiss"] as const)("reviews conflicting project lessons with provenance and a revision before %s", resolution => {
+  const { host, bot, project, card, result, store } = start();
+  const game = project("游戏");
+  const task = card(game.id, "背包检查");
+  host.bots.acceptedLessons(task, result(task.id, { project: "宽度 < 800\nC++" }));
+  const read = () => host.bots.projectNote(bot.id, game.id).text;
+  const before = read();
+  host.bots.acceptedLessons(task, result(task.id, { project: "宽度 > 800\nC#" }));
+  const [row] = host.bots.previewLessons(bot.id);
+  expect(row).toMatchObject({ taskId: task.id, workspaceIds: [game.id], conflicts: [{ line: "- 宽度 < 800", source: expect.stringContaining("背包检查") }] });
+  expect(read()).toBe(before);
+  host.bots.saveProjectNote(bot.id, game.id, { text: before + "外部编辑\n", expected: before });
+  expect(() => host.bots.settleLesson(bot.id, row!.id, "adopt", { revision: row!.revision, resolution: "replace" })).toThrow("已变化");
+  expect(read()).not.toContain("宽度 >");
+  const [updated] = host.bots.previewLessons(bot.id);
+  if (resolution === "dismiss") host.bots.settleLesson(bot.id, row!.id, "dismiss");
+  else {
+    host.bots.settleLesson(bot.id, row!.id, "adopt", { revision: updated!.revision, resolution });
+    expect(store.getKv("bots.lessonHistory:" + bot.id + ":" + row!.id)?.value).toContain("宽度 < 800");
+  }
+  expect(read().includes("宽度 < 800")).toBe(resolution !== "replace");
+  expect(read().includes("宽度 > 800")).toBe(resolution !== "dismiss");
+  expect(read()).toContain("外部编辑");
+  expect(read()).toContain("C++");
+});
+
+it("requires a separately confirmed, project-free promotion", () => {
+  const { host, bot, project, card, result } = start();
+  for (const name of ["游戏", "客户端"]) {
+    const task = card(project(name).id, "检查");
+    host.bots.acceptedLessons(task, result(task.id, { project: "检查资源目录" }));
+  }
+  const [row] = host.bots.previewLessons(bot.id);
+  expect(row?.kind).toBe("promote");
+  for (const generalText of ["", "读取 D:\\Private", "检查客户端"]) {
+    expect(() => host.bots.settleLesson(bot.id, row!.id, "adopt", { revision: row!.revision, generalText })).toThrow("移除");
+  }
+  host.bots.settleLesson(bot.id, row!.id, "adopt", { revision: row!.revision, generalText: "核对资源路径" });
+  expect(host.bots.bot(bot.id).memory).toContain("核对资源路径");
+});
+
 it("reads lesson lines once each, ignoring list markers, case and punctuation", () => {
   expect(lessonLines("- 先跑 npm run verify\n\n* 先跑 npm run verify。\n1. 截图放 screenshots/")).toEqual(["先跑 npm run verify", "截图放 screenshots/"]);
   expect(lessonKey("- Use  BelowNormal!")).toBe(lessonKey("use belownormal"));

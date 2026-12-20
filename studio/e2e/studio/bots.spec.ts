@@ -1593,6 +1593,8 @@ test("a Bot's 工程笔记 are written in 角色与记忆, read in 文件, and i
     { id: "l2", botId: bot.id, kind: "project", text: "发布脚本只在值守目录跑。", workspaceIds: [alpha.id], taskTitle: "发布", resultId: "r2", reason: "工程笔记已满，请先整理再写入。", status: "open", createdAt: at, updatedAt: at },
     { id: "l3", botId: bot.id, kind: "promote", text: "改界面要截图", workspaceIds: [alpha.id, beta.id], status: "open", createdAt: at, updatedAt: at },
   ];
+  lessons[0]!.text = "交付前必须运行完整测试。";
+  lessons[0]!.conflicts = [{ line: "- 交付前禁止运行完整测试", source: "「旧版发布」· 2026-12-11" }];
   const settled: string[] = [];
   await page.route(`**/api/bots/${bot.id}/lessons**`, async (route) => {
     const request = route.request();
@@ -1613,12 +1615,22 @@ test("a Bot's 工程笔记 are written in 角色与记忆, read in 文件, and i
   await expect(general).toContainText("来自卡「修复登录」的交付 · 已验收");
   await expect(local).toContainText("工程笔记已满，请先整理再写入。");
   await expect(promote).toContainText(`${alpha.name}、${beta.name} 的工程笔记里都出现过`);
+  await general.getByRole("button", { name: "替换原规则" }).click();
+  await expect(general.getByRole("button", { name: "确认替换" })).toBeVisible();
   await screenshot(app, "studio", "bots-lessons", page);
+  await general.getByRole("button", { name: "取消" }).click();
+  expect(settled).toEqual([]);
   await local.getByRole("button", { name: "写入工程笔记", exact: true }).click();
   await expect(page.getByText("已写入工程笔记")).toBeVisible();
-  await general.getByRole("button", { name: "丢掉", exact: true }).click();
+  await general.getByRole("button", { name: "忽略本次建议", exact: true }).click();
   await expect(general).toHaveCount(0);
   await promote.getByRole("button", { name: "写入通用经验", exact: true }).click();
+  await expect(promote.getByRole("button", { name: "确认写入通用经验" })).toBeDisabled();
+  await promote.getByRole("button", { name: "取消" }).click();
+  expect(settled).toEqual(["l2:adopt", "l1:dismiss"]);
+  await promote.getByRole("button", { name: "写入通用经验", exact: true }).click();
+  await promote.getByLabel("通用内容").fill("改界面要截图");
+  await promote.getByRole("button", { name: "确认写入通用经验" }).click();
   await expect(section).toHaveCount(0);
   expect(settled).toEqual(["l2:adopt", "l1:dismiss", "l3:adopt"]);
   await page.unroute(`**/api/bots/${bot.id}/lessons**`);

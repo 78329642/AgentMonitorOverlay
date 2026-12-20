@@ -52,7 +52,7 @@ export function projectItem(item: SessionItem, v:Visibility): DeviceMessage | un
   }
 }
 
-export function history(store: Store, sessionId: string, options: {before?: number; after?: number}, v: Visibility) {
+export function history(store: Store, sessionId: string, options: {before?: number; after?: number; focusItem?:string}, v: Visibility) {
   const messages: DeviceMessage[] = [];
   const forward = options.after !== undefined;
   const types = ["user","agent","question","approval","error"];
@@ -78,9 +78,9 @@ export function history(store: Store, sessionId: string, options: {before?: numb
   // An asynchronous question can still be open even when it is older than the page of recent messages.
   const outstanding:DeviceMessage[]=[];
   if(v.extended&&!options.before) {
-    const stmt=store.db.prepare("SELECT seq,body FROM items WHERE session_id=? AND type IN ('approval','question') AND json_extract(body,'$.state')='pending' ORDER BY seq LIMIT 8");
+    const stmt=store.db.prepare("SELECT seq,body FROM items WHERE session_id=? AND type IN ('approval','question') AND json_extract(body,'$.state')='pending' ORDER BY (id=?) DESC,seq LIMIT 8");
     let total=0;
-    for (const row of stmt.iterate(sessionId)) {
+    for (const row of stmt.iterate(sessionId,options.focusItem??'')) {
       const item=projectItem({...JSON.parse(String(row.body)),seq:Number(row.seq)},v);
       if(!item)continue;
       const size=Buffer.byteLength(JSON.stringify(item));

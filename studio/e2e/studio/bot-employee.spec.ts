@@ -70,7 +70,7 @@ test("personal work links the original card and creates a topic task only on sen
     expect(popup.y + popup.height).toBeLessThan((await chip.boundingBox())!.y);
     await screenshot(app, "studio", "bot-assign-picker", page);
     await picker.getByRole("button", { name: "确认" }).click();
-    await expect(page.locator(".assign-chip")).toHaveText("专题 · 邮件联调");
+    await expect(page.locator(".assign-chip")).toHaveText("专题 · 邮件联调 / " + project.name);
     await expect(composer).toHaveText("这条消息还没写完");
     await expect(work.getByLabel("工作标题")).toHaveCount(0);
     expect((await board()).cards.filter(c => c.origin === "assigned")).toHaveLength(0);
@@ -93,6 +93,46 @@ test("personal work links the original card and creates a topic task only on sen
     await expect(work.locator(".employee-row").filter({ hasText: "核对邮件协议" })).toContainText("尚未继续");
     await expect.poll(() => work.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await screenshot(app, "studio", "bot-employee-narrow", page);
+  } finally { await studio.close(); }
+});
+
+test("a multi-project assignment keeps an explicit choice and preserves its draft on revocation", async () => {
+  const studio = await launchStudio();
+  const { page, app } = studio;
+  try {
+    const create = (name: string) => studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace(name) });
+    const client = await create("Client"), server = await create("Server");
+    const createBot = (name: string) => studio.api<StudioBot>("POST", "/api/bots", { name, purpose: "核对项目", memory: "", profileId: "codex-mock", workspaceId: server.id, enabled: true });
+    const bot = await createBot("核对员"), other = await createBot("协作者");
+    const topic = await studio.api<{ id: string }>("POST", "/api/topics", { title: "双端联调", workspaceIds: [server.id, client.id] });
+    await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
+    await app.evaluate(({ BrowserWindow }, url) => { BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === url)!.setSize(960, 740); }, page.url());
+    const draft = page.getByRole("textbox", { name: "输入消息", exact: true });
+    await draft.fill("核对客户端布局");
+    await page.getByRole("button", { name: "添加", exact: true }).click();
+    await page.getByRole("menuitem", { name: /创建任务/ }).click();
+    await page.getByRole("button", { name: "创建任务 · 选择专题或项目" }).click();
+    const picker = page.getByRole("dialog", { name: "创建任务" });
+    await picker.getByRole("radio", { name: /双端联调/ }).check();
+    const select = picker.getByRole("combobox", { name: "执行项目" });
+    const confirm = picker.getByRole("button", { name: "确认" });
+    await expect(confirm).toBeDisabled();
+    await expect(select).toHaveValue("");
+    await select.selectOption(client.id);
+    await studio.api("PATCH", "/api/topics/" + topic.id, { workspaceIds: [client.id, server.id] });
+    await expect(select).toHaveValue(client.id);
+    await screenshot(app, "studio", "bot-assign-multi", page);
+    await confirm.click();
+    await expect(page.locator(".assign-chip")).toHaveText("专题 · 双端联调 / Client");
+    await studio.api("PATCH", "/api/workspaces/" + client.id, { allowedBotIds: [other.id] });
+    await expect(picker).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await expect(draft).toHaveText("核对客户端布局");
+    await expect(page.getByRole("button", { name: "发送并创建任务" })).toBeDisabled();
+    await studio.api("PATCH", "/api/workspaces/" + server.id, { allowedBotIds: [other.id] });
+    await expect(picker.getByRole("radio", { name: /双端联调/ })).toBeDisabled();
+    expect((await studio.api<BotWorkBoard>("GET", "/api/bots/" + bot.id + "/work")).cards).toHaveLength(0);
+    await screenshot(app, "studio", "bot-assign-revoked", page);
   } finally { await studio.close(); }
 });
 

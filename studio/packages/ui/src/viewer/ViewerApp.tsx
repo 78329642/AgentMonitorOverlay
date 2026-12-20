@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MAX_TEXT_FILE_BYTES, REMOTE_ATTACHMENTS_FOLDER, REMOTE_TASK_FOLDER, type StateSnapshot, type Workspace } from "@amo-studio/protocol";
 import { copyText, HostApiError, type HostLink } from "../host/client.js";
 import { useHostState } from "../host/useHostState.js";
+import { Outcomes } from "../bots/Outcomes.js";
+import { VisualReview } from "../gitreview/VisualReview.js";
 import { isWebPage, openInEditor, revealInExplorer, type FileRef } from "../lib/openin.js";
 import { showToast } from "../lib/toast.js";
 import { useFitWidth } from "../lib/fitWidth.js";
@@ -150,6 +152,9 @@ function ViewerPage({ link, state, target }: { link: HostLink; state: StateSnaps
   const plain = useRef<HTMLDivElement>(null);
   useSelectAll(mode === "file" && !code && !(renderable && rendered && loaded.state === "ok"), () => plain.current);
   const back = useCanGoBack();
+  const origin = state.sessions.find(s => s.id === target.sessionId && s.workspaceId === workspace?.id);
+  const sources = state.tasks.filter(t => t.workspaceId === workspace?.id && !t.botId && !t.remote && !t.archivedAt);
+  const sourceTask = sources.find(t => t.id === origin?.taskId);
 
   return (
     <div className="vw-app" data-testid="viewer" data-mode={mode}>
@@ -197,6 +202,10 @@ function ViewerPage({ link, state, target }: { link: HostLink; state: StateSnaps
         <div className="vw-actions">
           {mode === "file" && (
             <>
+              {workspace && workspace.builtin !== "common" && !workspace.archivedAt && (/\.(png|jpe?g|webp|gif)$/i.test(file.path) || markdown || html && rendered) &&
+                <Outcomes key={openKey} link={link} workspaceId={workspace.id} viewer={{ project: workspace.name, path: file.path, tasks: sources,
+                  text: renderable && loaded.state === "ok" ? loaded.file.text : undefined, taskId: sourceTask?.id, sessionId: sourceTask ? origin?.id : undefined }}/>}
+              {workspace && !workspace.archivedAt && /\.(png|jpe?g|webp|gif)$/i.test(file.path) && <VisualReview key={openKey + ":review"} link={link} workspaceId={workspace.id} taskId={sourceTask?.id} file={file}/>}
               {renderable && <RenderedToggle rendered={rendered} onChange={setRendered} label={html ? "HTML" : "Markdown"} />}
               {code && (
                 <button

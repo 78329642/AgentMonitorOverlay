@@ -18,8 +18,31 @@ public class FocusChangesTest {
             state=sample(state,status,"",1);
             state=sample(state,status,"",0);
         }
+        if(!FocusChanges.quiet(23,22,8)||!FocusChanges.quiet(7,22,8)||FocusChanges.quiet(8,22,8)||FocusChanges.quiet(14,22,8))throw new AssertionError("quiet hours");
+        FocusChanges stale=new FocusChanges(state);
+        stale.attention("idle:s","t","s","超时");
+        FocusChanges repeated=new FocusChanges(stale);
+        repeated.attention("idle:s","t","s","超时");
+        if(stale.alerts.size()!=1||!repeated.alerts.isEmpty())throw new AssertionError("repeated timeout");
         FocusChanges done=new FocusChanges(state);
         done.task("t","示例","done");
         if(done.alerts.size()!=1) throw new AssertionError();
+        FocusChanges multi=new FocusChanges(state);
+        multi.request("s","t","主会话","q1",true);
+        multi.request("s","t","主会话","q2",false);
+        multi.session("branch","t","分支","completed","3");
+        multi.task("t","示例","done");
+        if(multi.alerts.size()!=4||!multi.busy)throw new AssertionError("lost an alert");
+        if(!multi.alerts.get(FocusChanges.sessionKey("s")+"/q2").item.equals("q2"))throw new AssertionError();
+        FocusChanges same=new FocusChanges(multi);
+        same.request("s","t","主会话","q2",false);
+        same.session("branch","t","分支","completed","3");
+        same.task("t","示例","done");
+        if(!same.alerts.isEmpty()||same.contains(FocusChanges.sessionKey("s")+"/q1"))throw new AssertionError("stale alert");
+        FocusChanges resolving=new FocusChanges(same);
+        resolving.session("s","t","主会话","awaiting-answer","3");
+        if(!resolving.alerts.isEmpty())throw new AssertionError("answered request repeated");
+        if(FocusChanges.delay(0,true)!=10||FocusChanges.delay(0,false)!=30||FocusChanges.delay(2,false)!=20||FocusChanges.delay(20,false)!=120)
+            throw new AssertionError("poll interval");
     }
 }

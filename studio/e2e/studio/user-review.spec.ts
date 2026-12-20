@@ -99,7 +99,9 @@ test("root final delivery waits for explicit user return and acceptance with mat
   await result.scrollIntoViewIfNeeded();
   await screenshot(app, "studio", "user-review-returned", page);
   await settled(created.task.id);
-  const second = await studio.api<TaskResult>("POST", `/api/tasks/${created.task.id}/workflow/submit`, { sessionId: created.session.id, summary: "补充验证后重新交付", verification: "连续两次投币均只触发一次；音效、画面与计数同步。" });
+  const second = await studio.api<TaskResult>("POST", `/api/tasks/${created.task.id}/workflow/submit`, { sessionId: created.session.id, summary: "补充验证后重新交付", verification: "连续两次投币均只触发一次；音效、画面与计数同步。", acceptanceChecks: [{ criterion: "两次投币音画同步", status: "verified", detail: "两次触发次数、音效与动画均一致。" }] });
+  const board = await studio.api<{ pending?: string }>("POST", `/api/workspaces/${ws.id}/visual-review`, { taskId: created.task.id });
+  expect(board.pending).toBe(second.id);
   result = page.getByTestId("workflow-result").last();
   await expect(result).toHaveAttribute("data-state", "submitted");
   await result.locator("summary").first().click();
@@ -126,7 +128,9 @@ test("managed domain leads still return to their direct manager and expose no hu
   // The turn/start response can precede turn/started; initial idle alone does not prove this turn finished.
   await expect.poll(async () => (await studio!.api<SessionItem[]>("GET", `/api/sessions/${child.session.id}/items`)).filter((item) => item.type === "turn").at(-1)?.state, { timeout: 30_000 }).toBe("completed");
   await settled(child.task.id);
-  const submitted = await studio.api<TaskResult>("POST", `/api/tasks/${child.task.id}/workflow/submit`, { sessionId: child.session.id, summary: "音效完成", verification: "触发和播放次数检查通过。" });
+  const submitted = await studio.api<TaskResult>("POST", `/api/tasks/${child.task.id}/workflow/submit`, { sessionId: child.session.id, summary: "音效完成", verification: "触发和播放次数检查通过。", acceptanceChecks: [{ criterion: "音效播放", status: "verified", detail: "触发和播放次数一致。" }] });
+  const board = await studio.api<{ pending?: string }>("POST", `/api/workspaces/${ws.id}/visual-review`, { taskId: child.task.id });
+  expect(board.pending).toBeUndefined();
   await page.getByTestId("task-card").filter({ hasText: root.task.title }).click();
   await page.getByTestId("task-management-toggle").click();
   const result = page.getByTestId("workflow-result");
@@ -205,6 +209,7 @@ test("root delivery notice, compact/rail fallbacks, worker cross-notice, quick r
   };
 
   // 1. Open worker card first: verify cross-notice warns that messages/relays do not change root review state.
+  await page.getByRole("checkbox", { name: "收拢主控下辖卡" }).uncheck();
   await page.getByTestId("task-card").filter({ hasText: worker.task.title }).click();
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
   await expect(page.getByTestId("worker-root-delivery-notice")).toContainText("聊天和传话不影响验收");

@@ -112,6 +112,22 @@ export function startNotesServer(o: { store: NotesStore; shell: NotesShell; uiDi
   const sockets = new Set<WebSocket>();
   /** Studio's own (问题 #10): it is told to open a task, and gets none of the windows' events. */
   const studios = new Set<WebSocket>();
+  const waiting = new Map<string, (reply: { value?: unknown; error?: string }) => void>();
+  async function forward(body: Record<string, unknown>) {
+    if (studios.size !== 1) throw new NotesError("conflict", studios.size ? "请只连接一个 Studio 后再核对" : "Studio 离线，草稿保留在便签中");
+    const key = randomBytes(16).toString("hex");
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        waiting.delete(key); reject(new NotesError("conflict", "未收到 Studio 回执，请按原操作编号查证"));
+      }, 35000);
+      waiting.set(key, result => {
+        clearTimeout(timeout); waiting.delete(key);
+        if (result.error) reject(new NotesError("conflict", result.error));
+        else resolve(result.value);
+      });
+      for (const ws of studios) ws.send(JSON.stringify({ type: "studio.note", key, body }));
+    });
+  }
   let seq = 0;
 
   const authorised = (req: IncomingMessage, url: URL): boolean => {
@@ -144,6 +160,15 @@ export function startNotesServer(o: { store: NotesStore; shell: NotesShell; uiDi
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const m = req.method ?? "GET";
     const p = url.pathname;
+    if (p === "/api/notes/work" && m === "POST") return send(res, 200, await forward(await json(req)));
+    if (p === "/api/notes/references") {
+      const page = Number(url.searchParams.get("page"));
+      if (m === "GET") return send(res, 200, store.references(page));
+      if (m === "POST") {
+        const data = await json(req);
+        return send(res, 200, await store.ordered(() => store.references(page, data)));
+      }
+    }
     // The routes the scratchpad window uses, as the Host has them.
     if (m === "GET" && p === "/api/state") return send(res, 200, { workspaces: [], topics: [], tasks: [], sessions: [], profiles: [], eventSeq: seq });
     if (m === "GET" && p === "/api/scratchpad") return send(res, 200, store.scratchpad());
@@ -296,6 +321,12 @@ export function startNotesServer(o: { store: NotesStore; shell: NotesShell; uiDi
     wss.handleUpgrade(req, socket, head, (ws) => {
       if (url.searchParams.get("client") === "studio") {
         studios.add(ws);
+        ws.on("message", data => {
+          try {
+            const result = JSON.parse(data.toString());
+            if (result.type === "studio.note.answer") waiting.get(result.key)?.(result);
+          } catch { /* Other Studio messages are independent. */ }
+        });
         if (studios.size === 1) shell.todo.notify();
         ws.on("close", () => {
           studios.delete(ws);

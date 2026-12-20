@@ -23,6 +23,16 @@ export const SESSION_ROUTING_PREFIX = "sessions.routing-group:";
 export const SESSION_WORKTREE_SWITCH_PREFIX = "sessions.worktree-switch:";
 
 export const KV_KEYS: readonly KvKey[] = [
+  { key: "visual.project:", scope: "workspace", owner: "features/gitreview/visual.ts", what: "本地选稿画面与批注" },
+  { key: "visual.task:", scope: "task", owner: "features/gitreview/visual.ts", what: "任务选稿、区域批注和复验状态" },
+  { key: "bot.checks:", scope: "task", owner: "features/bots/checks.ts", what: "主动检查规则、交付依据、处理记录和开工回执" },
+  { key: "bots.daily:", scope: "bot", owner: "features/bots/checks.ts", what: "每日检查摘要开关" },
+  { key: "bot.team.templates", scope: "global", owner: "features/bots/team.ts", what: "本机固定小组的岗位、候选与依赖" },
+  { key: "playbooks", scope: "global", owner: "features/bots/playbooks.ts", what: "本机确认的跨项目流程版本" },
+  { key: "playbooks:", scope: "workspace", owner: "features/bots/playbooks.ts", what: "本项目的流程版本" },
+  { key: "playbook.run:", scope: "task", owner: "features/bots/playbooks.ts", what: "交办时确认的流程和经验版本" },
+  { key: "bots.practices:", scope: "bot", owner: "features/bots/playbooks.ts", what: "各项目经验历史和本机个人偏好" },
+  { key: "outcomes:", scope: "task", owner: "features/bots/outcomes.ts", what: "本机交付文件、选用决定及继续修改回执" },
   { key: "lead-digest:", scope: "session", owner: "features/orchestration/service.ts", what: "上次用户向主控发送消息时的下辖任务状态" },
   { key: "devices.direct.v1", scope: "global", owner: "features/devices/service.ts", what: "本机设备授权、证书和凭据引用" },
   { key: "deepseek:history:", scope: "session", owner: "runtime/deepseek/deepseek-runtime.ts", what: "DeepSeek API 直连的完整请求历史，随会话清理" },
@@ -115,6 +125,7 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "bots.lessons:", scope: "bot", owner: "features/bots/lessons.ts", what: "Bot 的待确认经验：验收通过的交付里的通用经验、没能写进工程笔记的本工程经验、建议提到通用经验的重复条目，处理过的留两周，随 Bot 删除" },
   { key: "bots.stats:", scope: "bot", owner: "features/bots/stats.ts", what: "Bot 的交付统计：它提交的交付按工程、通道、模型、派工路线、是否主控卡分行，记主控或人接受、退回的次数，随 Bot 删除" },
   { key: "bots.items:", scope: "bot", owner: "features/bots/items.ts", what: "Bot 用 bot_item_add / bot_item_set 记的事项（交付或要用户决定的事），结束的留两周，随 Bot 删除" },
+  { key: "bots.lessonHistory:", scope: "bot", owner: "features/bots/lessons.ts", what: "经验冲突处理前的规则、来源和选择，随机器人删除" },
   { key: "bots.work:", scope: "bot", owner: "features/bots/work.ts", what: "按机器人记录跟进条件、通知和独立工作来源，任务进度读取原卡" },
   { key: "bots.commission:", scope: "task", owner: "features/bots/work.ts", what: "从工作清单或主聊天独立交办，需要人工验收的任务" },
   { key: "bots.topicProposals:", scope: "bot", owner: "features/bots/proposals.ts", what: "Bot 用 bot_topic_propose 提的开专题方案：等用户同意或拒绝，处理过的留 30 天，最多留 50 条，随 Bot 删除" },

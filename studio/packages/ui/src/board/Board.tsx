@@ -5,6 +5,7 @@ import { copyStatus, type CopyStatus } from "../remote/remote.js";
 import { COLUMN_NAMES, relativeTime, SESSION_LOOK, taskSessions, taskStatus } from "../lib/status.js";
 import { ArchiveIcon } from "../task/Archived.js";
 import { ArchivedTasks } from "./ArchivedTasks.js";
+import { Outcomes } from "../bots/Outcomes.js";
 import { KindIcon } from "./KindIcon.js";
 import { setFoldLeadTrees, setGroupByTopic, useFoldLeadTrees, useGroupByTopic } from "./prefs.js";
 import { dutyOfTask, useDuty } from "../duty/duty.js";
@@ -256,6 +257,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
       {selection.box && <div className="board-selection-box" data-testid="board-selection-box" style={{ left: selection.box.x, top: selection.box.y, width: selection.box.width, height: selection.box.height }} />}
       {showTools && (
         <div className="board-tools">
+          {scope.kind === "workspace" && <Outcomes key={scope.id} link={link} workspaceId={scope.id}/>}
           {hasFoldableLeads && (
             <label className="board-toggle" title="把二级主控和执行卡收拢到总主控卡里。点击卡片进入总主控任务，点击「打开指挥舱」查看下辖卡。">
               <input type="checkbox" checked={foldLeads} onChange={(e) => setFoldLeadTrees(e.target.checked)} data-testid="board-fold-leads" />

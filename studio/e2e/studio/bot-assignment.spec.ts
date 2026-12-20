@@ -1,0 +1,164 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import { TINY_PNG_BASE64 } from "@amo-studio/testkit";
+import type { BotWorkBoard, StateSnapshot, StudioBot, Workspace } from "@amo-studio/protocol";
+import { launchStudio, screenshot } from "../support/studio.js";
+
+test("普通本机会话和机器人新聊天带图提及时，发送先预览，退出后保留原草稿", async () => {
+  const studio = await launchStudio();
+  const { page } = studio;
+  try {
+    const project = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Client") });
+    const create = (name: string) => studio.api<StudioBot>("POST", "/api/bots", { name, purpose: "核对界面", memory: "", profileId: "codex-mock", workspaceId: project.id, enabled: true });
+    const author = await create("发起助理");
+    const recipient = await create("校稿员");
+    await studio.api("POST", "/api/tasks", { title: "普通会话测试", firstSession: { profileId: "codex-mock", text: "检查" } });
+    await page.getByTestId("task-card").filter({ hasText: "普通会话测试" }).click();
+    for (const fresh of [false, true]) {
+      if (fresh) {
+        await page.getByTestId("bots-nav").getByRole("button", { name: author.name, exact: true }).click();
+        await page.getByTestId("bot-tab-chats").click();
+        await page.getByRole("button", { name: "新建聊天", exact: true }).click();
+      }
+      const input = page.getByRole("textbox", { name: fresh ? "聊天消息" : "输入消息", exact: true });
+      await input.pressSequentially("@");
+      await page.getByRole("option", { name: /校稿员/ }).first().click();
+      await input.pressSequentially("核对文本");
+      await page.getByTestId(fresh ? "bot-chat-attach-input" : "attach-input").setInputFiles({ name: "文稿.png", mimeType: "image/png", buffer: Buffer.from(TINY_PNG_BASE64, "base64") });
+      await expect(input.locator(".resource-image")).toHaveAttribute("data-state", "ready");
+      await input.press("Enter");
+      const modal = page.getByRole("dialog", { name: "交办预览" });
+      await expect(modal).toBeVisible();
+      await modal.getByRole("combobox", { name: "执行项目" }).selectOption(project.id);
+      await expect(modal).toContainText("1 张图");
+      await modal.getByText("移除", { exact: true }).click();
+      await expect(modal.getByRole("alert")).toContainText("已删除");
+      await expect(modal.getByRole("button", { name: /确认交办/ })).toBeDisabled();
+      await modal.getByText("返回编辑").click();
+      await expect(input).toContainText("核对文本");
+      await expect(input.locator(".resource-image")).toHaveCount(1);
+    }
+    expect((await studio.api<BotWorkBoard>("GET", "/api/bots/" + recipient.id + "/work")).cards).toHaveLength(0);
+  } finally { await studio.close(); }
+});
+
+test("工位只回答原请求，并使用原任务的验收入口", async () => {
+  const studio = await launchStudio();
+  const { page } = studio;
+  try {
+    const project = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Review") });
+    const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "审核助手", purpose: "核对界面", memory: "", profileId: "codex-mock", workspaceId: project.id, enabled: true });
+    const start = (title: string, text: string) => studio.api("POST", "/api/bots/" + bot.id + "/work/start", { title, text, workspaceId: project.id, operationId: title });
+    await start("选择位置", '[[mcp: decision_request {"question":"保留哪个位置？","options":["顶部","底部"]}]]');
+    await start("核对界面", '[[mcp: task_submit_result {"summary":"已对齐三个按钮","verification":"核对截图通过","acceptanceChecks":[{"criterion":"按钮","status":"verified","detail":"已检查"}]}]]');
+    await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
+    await page.getByRole("complementary", { name: bot.name + " 的 Bot 侧栏" }).getByRole("button", { name: "打开工位" }).click();
+    const station = page.getByTestId("bot-action");
+    await station.getByRole("button", { name: "回答问题" }).click();
+    await expect(station.getByTestId("decision-card")).toContainText("保留哪个位置");
+    await station.getByRole("button", { name: "底部", exact: true }).click();
+    await expect(station.getByTestId("decision-card")).toHaveCount(0);
+    await expect(station.getByRole("button", { name: "回答问题" })).toHaveCount(0);
+    await station.getByRole("button", { name: "查看并验收" }).click();
+    const review = page.getByTestId("root-delivery-review-dialog");
+    await expect(review).toContainText("已对齐三个按钮");
+    await review.getByTestId("root-delivery-modal-accept").click();
+    await expect(station).toContainText("验收通过");
+    await expect(station.getByRole("button", { name: "查看并验收" })).toHaveCount(0);
+  } finally { await studio.close(); }
+});
+
+test("图文逐人核对、调整顺序、断线后只补未送达者，同名要求在原会话继续", async () => {
+  const studio = await launchStudio();
+  const { page, app } = studio;
+  try {
+    const folder = studio.workspace("Client");
+    const project = await studio.api<Workspace>("POST", "/api/workspaces", { path: folder });
+    const create = (name: string, model?: string) => studio.api<StudioBot>("POST", "/api/bots", {
+      name, model, purpose: "核对界面", memory: "", profileId: "codex-mock", workspaceId: project.id, enabled: true,
+    });
+    const host = await create("项目助理");
+    const a = await create("设计师");
+    const b = await create("实现助手", "deepseek-chat");
+    const board = (bot: StudioBot) => studio.api<BotWorkBoard>("GET", "/api/bots/" + bot.id + "/work");
+    const nav = page.getByTestId("bots-nav");
+    await nav.getByRole("button", { name: host.name, exact: true }).click();
+    const input = page.getByRole("textbox", { name: "输入消息", exact: true });
+    async function pick(bot: StudioBot) {
+      await input.pressSequentially("@");
+      await page.getByRole("option", { name: new RegExp(bot.name) }).first().click();
+    }
+    await pick(a);
+    await pick(b);
+    await input.pressSequentially("背包改版");
+    const file = join(folder, "交互说明.md");
+    writeFileSync(file, "保留底栏");
+    await page.getByTestId("attach-input").setInputFiles(["顶栏", "整页", "按钮"].map(name => ({
+      name: name + ".png", mimeType: "image/png", buffer: Buffer.from(TINY_PNG_BASE64, "base64"),
+    })));
+    await expect(input.locator('.resource-image[data-state="ready"]')).toHaveCount(3);
+    await page.getByTestId("attach-input").setInputFiles(file);
+    await expect(input.getByTestId("inline-resource")).toHaveCount(4);
+    await page.getByRole("button", { name: "预览交办" }).click();
+    const modal = page.getByRole("dialog", { name: "交办预览" });
+    const row = (bot: StudioBot) => modal.getByRole("article", { name: bot.name });
+    const send = modal.getByRole("button", { name: /确认交办给/ });
+    await expect(row(b)).toContainText("不支持直接接收图片");
+    await expect(send).toBeDisabled();
+    await row(b).getByRole("checkbox").uncheck();
+    await expect(send).toBeEnabled();
+    await row(b).getByRole("checkbox").check();
+    await row(a).getByRole("button", { name: "前移【图 3】" }).click();
+    await expect(row(a).getByRole("textbox", { name: "交办要求" })).toHaveValue(/图 1.*图 3.*图 2/);
+    await expect(row(a)).toContainText("3 张图、1 份文件");
+    expect((await board(a)).cards).toHaveLength(0);
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await screenshot(app, "studio", "bot-assignment-preview", page);
+    await studio.api("PUT", "/api/bots/" + b.id, { ...b, model: null });
+    await modal.getByRole("button", { name: "重新核对" }).click();
+    await expect(send).toBeEnabled();
+    let attempts = 0;
+    await page.route("**/api/bots/" + b.id + "/work/dispatch", route => ++attempts === 1 ? route.abort() : route.continue());
+    const firstRequest = page.waitForRequest("**/api/bots/" + a.id + "/work/dispatch");
+    await send.click();
+    const posted = (await firstRequest).postDataJSON();
+    await expect(row(a).getByText("打开原任务")).toBeVisible();
+    await expect(row(b).getByRole("alert")).toBeVisible();
+    await modal.getByRole("button", { name: "返回编辑" }).click();
+    await expect(input.getByTestId("inline-resource")).toHaveCount(4);
+    await page.getByRole("button", { name: "预览交办" }).click();
+    await expect(row(a).getByText("打开原任务")).toBeVisible();
+    await modal.getByRole("button", { name: "仅重试剩余 1 位" }).click();
+    await expect(row(b).getByText("打开原任务")).toBeVisible();
+    await modal.getByText("完成交办").click();
+    expect(attempts).toBe(2);
+    const cards = (await board(a)).cards;
+    expect(cards).toHaveLength(1);
+    expect((await board(b)).cards).toHaveLength(1);
+    const original = await studio.api<{ attachments: string[]; text: string }>("GET", "/api/bots/" + a.id + "/work/" + cards[0]!.taskId + "/original");
+    expect(original.attachments).toEqual(posted.attachments);
+    expect(original.text).toMatch(/图片 1：顶栏.*图片 3：整页.*图片 2：按钮/s);
+    expect(original.text).toContain(file);
+    await pick(a);
+    await input.pressSequentially("调整按钮");
+    await page.getByRole("button", { name: "预览交办" }).click();
+    await row(a).getByRole("textbox", { name: "任务标题" }).fill(cards[0]!.title);
+    const target = row(a).getByRole("radio");
+    await expect(target).not.toBeChecked();
+    await expect(send).toBeDisabled();
+    await target.check();
+    await page.setViewportSize({ width: 460, height: 650 });
+    await expect.poll(() => modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await screenshot(app, "studio", "bot-assignment-append-narrow", page);
+    await send.click();
+    await modal.getByText("完成交办").click();
+    expect((await studio.api<StateSnapshot>("GET", "/api/state")).tasks.filter(t => t.title === cards[0]!.title)).toHaveLength(1);
+    await page.setViewportSize({ width: 1320, height: 900 });
+    await nav.getByRole("button", { name: a.name, exact: true }).click();
+    await page.getByRole("complementary", { name: a.name + " 的 Bot 侧栏" }).getByRole("button", { name: "打开工位" }).click();
+    const station = page.getByTestId("bot-action");
+    await expect(station.locator(".station-work-row")).toContainText(cards[0]!.title);
+    await screenshot(app, "studio", "bot-assignment-station", page);
+  } finally { await studio.close(); }
+});

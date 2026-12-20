@@ -10,6 +10,7 @@ import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
 import { HostService } from "../../service.js";
 import { Store } from "../../store/store.js";
 import { bindLeadFixture } from "../botleads/lead.test-support.js";
+import { team, teamRoles } from "../bots/team.js";
 
 // 主控怎么选持卡人 (Bot 持卡 step 3, 2026-12-11, plans/bot-card-holder.md): holderBotId on dispatch, task_bots and
 // task_holder_set, all through the same 持卡人硬检查.
@@ -52,6 +53,31 @@ async function dispatch(extra: Record<string, unknown>) {
   const plan = await service.taskPlans.propose(leadSession.id, card(extra));
   return store.getTask(plan.created!.find((item) => item.key === "a")!.taskId)!;
 }
+
+it("checks roster changes, cycles and duplicate confirmation before creating team cards", async () => {
+  const coder = service.bots.save({ ...bot, name:"实现" });
+  const checker = service.bots.save({ ...bot, name:"检查" });
+  const roles = (await team(service,leadTask.id,{action:"board"})).draft.slice(-2);
+  roles[0]!.needs = [];
+  roles[0]!.candidates = [coder.id]; roles[1]!.candidates = [checker.id];
+  expect(() => teamRoles([{...roles[0],needs:["r3"]}, roles[1]])).toThrow("成环");
+  expect(() => teamRoles([{...roles[0],input:"token=secret"}])).toThrow("私密");
+  const run = {name:"固定小组",operation:"test",request:"只测本次",roles,members:{r2:coder.id,r3:checker.id},write:["r2"]};
+  const preview = await team(service,leadTask.id,{action:"preview",run});
+  expect(preview.issues).toEqual([]);
+  service.bots.save({...checker,enabled:false},checker.id);
+  const input = {action:"run",run,revision:preview.revision};
+  await expect(team(service,leadTask.id,input)).rejects.toThrow();
+  expect(store.listTaskPlans()).toHaveLength(0);
+  service.bots.save({...checker,enabled:true},checker.id);
+  input.revision = (await team(service,leadTask.id,{action:"preview",run})).revision;
+  const [a,b] = await Promise.all([team(service,leadTask.id,input),team(service,leadTask.id,input)]);
+  expect(a.receipt).toBeTruthy();
+  expect(b.receipt).toBe(a.receipt);
+  expect(store.listTaskPlans()).toHaveLength(1);
+  expect(store.listTaskPlans()[0]!.created).toHaveLength(2);
+  await expect(team(service,leadTask.id,{...input,run:{...run,request:"改派另一件事"}})).rejects.toThrow("操作编号");
+});
 
 it("dispatches an execution card held by the named Bot on that Bot's model", async () => {
   const coder = service.bots.save({ ...bot, name: "写码", model: "bot-model", effort: "high" });

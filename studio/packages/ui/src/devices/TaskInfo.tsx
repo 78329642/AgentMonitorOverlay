@@ -5,7 +5,7 @@ import { Sheet } from "./controls.js";
 import { Entry, has, useAction, useDetail, type Hub } from "./hub.js";
 
 export function TaskInfo({card,hub}:{card:Card;hub:Hub}) {
-  const [panel,toggle]=useState<"edit"|"results">();
+  const [panel,toggle]=useState<"edit"|"results"|undefined>(hub.delivery?"results":undefined);
   const c=card.connection,t=card.task;
   const {run,busy,error}=useAction(hub);
   if(!t)return null;
@@ -58,24 +58,29 @@ function Delivery({card,hub,close}:{card:Card;hub:Hub;close:()=>void}){
   const {run,busy,error}=useAction(hub);
   const [draft,edit]=useState<Record<string,string>>({});
   const rows=value?.workflow;
+  const completed=(id:string)=>()=>{
+    if(hub.batch?.current.item===id)hub.batch.next();else reload();
+  };
   const field=(id:string,placeholder:string)=><textarea rows={2} aria-label={placeholder} maxLength={4000} placeholder={placeholder} value={draft[id]||""} onChange={e=>edit({...draft,[id]:e.target.value})}/>;
   return <Sheet title="交付与决策" close={close}>
+    {hub.batch&&<div className="pf-queue">剩余 {hub.batch.count} 项<button onClick={hub.batch.next}>跳过</button><button onClick={hub.batch.exit}>退出</button></div>}
+    {hub.batch&&rows&&!rows.results.some(r=>r.id===hub.delivery)&&!rows.decisions.some(d=>d.id===hub.delivery)&&<p>该事项已变化，请跳过并刷新。</p>}
     {(error||failure||c.error)&&<p className="rw-alert">{error||failure||c.error}</p>}
     {rows&&!rows.results.length&&!rows.decisions.length&&<p className="rw-hint">暂无交付结果或等待你处理的决策。</p>}
-    {rows?.decisions.map(q=><section className="hub-item" key={q.id}><strong>{q.question}</strong><p>{q.detail}</p>
+    {rows?.decisions.filter(q=>!hub.batch||q.id===hub.delivery).map(q=><section className="hub-item" key={q.id}><strong>{q.question}</strong><p>{q.detail}</p>
       {has(c,"reviewWork")&&has(c,"send")&&<>
         <div className="hub-tags">{q.options.map(v=><button key={v} onClick={()=>edit({...draft,[q.id]:v})}>{v}</button>)}</div>
         {field(q.id,"你的决定")}
-        <button className="rw-primary" disabled={busy||!draft[q.id]?.trim()} onClick={()=>void run(c,{type:"decision",taskId:card.entityId,id:q.id,text:draft[q.id]!},reload)}>确认回答</button>
+        <button className="rw-primary" disabled={busy||!draft[q.id]?.trim()} onClick={()=>void run(c,{type:"decision",taskId:card.entityId,id:q.id,text:draft[q.id]!},completed(q.id))}>确认回答</button>
       </>}
     </section>)}
-    {rows?.results.map(r=><section className="hub-item" key={r.id}>
+    {rows?.results.filter(r=>!hub.batch||r.id===hub.delivery).map(r=><section className="hub-item" key={r.id}>
       <strong>{r.state==="submitted"?"已提交":r.state==="accepted"?"已验收":"已退回"}</strong>
       <p>{r.summary}</p><h3>验证记录</h3><p>{r.verification}</p>{r.review&&<p>{r.review}</p>}
       {r.reviewable&&has(c,"reviewWork")&&<>
         {field(r.id,"验收结论或退回原因")}
         <div className="hub-tags">{[false,true].map(accept=><button key={String(accept)} disabled={busy||!draft[r.id]?.trim()} onClick={()=>{
-          if(confirm(accept?"确认验收此交付？":"确认退回此交付？"))void run(c,{type:"reviewDelivery",taskId:card.entityId,id:r.id,accept,text:draft[r.id]!},reload);
+          if(confirm(accept?"确认验收此交付？":"确认退回此交付？"))void run(c,{type:"reviewDelivery",taskId:card.entityId,id:r.id,accept,text:draft[r.id]!},completed(r.id));
         }}>{accept?"确认验收":"退回"}</button>)}</div>
       </>}
     </section>)}

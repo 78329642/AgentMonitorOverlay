@@ -3,7 +3,10 @@ import { ArrowUpRight, BriefcaseBusiness } from "lucide-react";
 import type { BotWorkBrief, BotWorkCard, BotWorkProject, Topic, Workspace, Session, SessionItem, Task } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { showToast } from "../lib/toast.js";
+import { attachable, attachmentUrl, uploadAttachment } from "../lib/attachments.js";
 import { finished, personal, progressOf, roleText, runningTime, stepText, watching } from "./workDisplay.js";
+
+import { Outcomes } from "./Outcomes.js";
 
 type Details = {
   cards: readonly BotWorkCard[]; sessionId?: string; botId: string; tasks: readonly Task[];
@@ -82,7 +85,7 @@ export function WorkControls({ card, details }: { card: BotWorkCard; details: De
     </> : <>
       {mode === "edit" ? <textarea autoFocus className="field" aria-label="追加要求" value={text} maxLength={20000} rows={2}
         placeholder="直接发到这项工作，继续执行" disabled={busy} onChange={e => setText(e.target.value)} /> :
-        <span>{control ? `确认${label}？` : "停止当前执行回合，保留任务和已有改动。"}</span>}
+        <span>{control ? `确认${label}？` : `会话「${direct?.title || card.title}」(${direct?.id}) · 停止当前执行回合，保留任务和已有改动。`}</span>}
       <button type="button" className="link-btn" disabled={busy || (mode === "edit" ? !text.trim() : !stop)} onClick={() => void send()}>{mode === "edit" ? "发送到原任务" : "确认"}</button>
       <button type="button" className="link-btn" disabled={busy} onClick={() => { setMode(undefined); setError(""); }}>取消</button>
       {error && <span className="form-error" role="alert">{error}</span>}
@@ -90,24 +93,108 @@ export function WorkControls({ card, details }: { card: BotWorkCard; details: De
   </div>;
 }
 
+/** The commission's own state text, when it has not reached a session yet; undefined once the card's normal status applies. */
+export function commissionText(card: BotWorkCard) {
+  if (!card.commission || card.commission.state === "delivered") return;
+  switch (card.commission.state) {
+    case "failed": return "启动失败";
+    case "carded": return "已建卡 · 未启动";
+    case "started": return "已启动 · 等待送达";
+    case "unknown": return "状态待核对";
+  }
+}
+
+/** Safe retry on the original card: the Host verifies the task, scope, attachments and sessions before sending again. */
+export function CommissionRetry({ card, details }: { card: BotWorkCard; details: Details }) {
+  const { link, botId } = details;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!card.commission || card.commission.missingOriginal || card.commission.state === "delivered" || finished(card)) return null;
+  const checkOnly = card.commission.state === "unknown";
+  const retry = async () => {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      const receipt = await call(link, "POST /api/bots/:id/work/retry", { id: botId }, { taskId: card.taskId, checkOnly });
+      showToast({ text: receipt.status ?? (receipt.state === "delivered" ? "已在原卡重新启动。" : "重试已提交。"), error: receipt.state === "unknown" });
+      details.reload();
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  };
+  return <span className="commission-retry">
+    <button type="button" className="link-btn" disabled={busy} title={checkOnly ? "仅核对，不补发" : card.commission.error ?? "在核对原任务、权限和附件后，重新启动并送达首条要求"} onClick={() => void retry()}>{checkOnly ? "核对送达情况" : "重试启动"}</button>
+    {error && <span className="form-error" role="alert">{error}</span>}
+  </span>;
+}
+
+export function OriginalWork({ details, card }: { details: Details; card: BotWorkCard }) {
+  const [original, setOriginal] = useState<{ text: string; attachments: string[]; missingImages?: number[] }>();
+  const [replacement, setReplacement] = useState<Record<number, string>>({});
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  if (!card.commission || card.commission.missingOriginal) return null;
+  async function load() {
+    setError("");
+    if (original) { setOriginal(undefined); setReplacement({}); return; }
+    setLoading(true);
+    try { setOriginal(await call(details.link, "GET /api/bots/:id/work/:taskId/original", { id: details.botId, taskId: card.taskId })); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setLoading(false); }
+  }
+  async function supply(index: number, file: File) {
+    setLoading(true); setError("");
+    try {
+      if (!attachable(file)) throw new Error("请选择大小合适的 PNG、JPEG、GIF 或 WebP 图片。");
+      const image = await uploadAttachment(details.link, file);
+      setReplacement(prev => ({ ...prev, [index]: image.id }));
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setLoading(false); }
+  }
+  async function confirmImages(expected: string[]) {
+    setLoading(true); setError("");
+    try {
+      const result = await call(details.link, "POST /api/bots/:id/work/retry", { id: details.botId },
+        { taskId: card.taskId, expected, replacements: expected.map((id, i) => replacement[i] ?? id) });
+      showToast({ text: result.status ?? "已核对原卡" });
+      setOriginal(undefined); setReplacement({});
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setLoading(false); details.reload(); }
+  }
+  const canRepair = original?.missingImages?.length && !finished(card) && card.commission.state !== "unknown" && card.commission.state !== "delivered";
+  return <div className="commission-original">
+    <button type="button" className="link-btn" aria-expanded={!!original} disabled={loading} onClick={() => void load()}>{loading ? "读取中…" : original ? "收起原委托" : "查看原委托"}</button>
+    {error && <span role="alert">{error}</span>}
+    {original && <div>{original.text}{original.attachments.map((id, i) => <div key={i}>
+      {original.missingImages?.includes(i) && <label>图 {i + 1} 已失效{canRepair && <input type="file" disabled={loading} accept="image/png,image/jpeg,image/gif,image/webp"
+        onChange={e => { const file = e.target.files?.[0]; if (file) void supply(i, file); }}/> }</label>}
+      {(!original.missingImages?.includes(i) || replacement[i]) && <img src={attachmentUrl(details.link, replacement[i] ?? id)} alt={`委托图片 ${i + 1}`}/>}
+    </div>)}
+    {canRepair && <button type="button" className="btn-primary small" disabled={loading || original.missingImages?.some(i => !replacement[i])} onClick={() => void confirmImages(original.attachments)}>确认补图并在原卡重试</button>}
+    </div>}
+  </div>;
+}
+
 export function TurnWork({ inputs }: { inputs: readonly SessionItem[] }) {
   const details = useContext(WorkThread);
   if (!details) return null;
-  const sources = new Set(inputs.filter(item => item.type === "user" && item.sessionId === details.sessionId).map(item => item.id));
+  const sources = new Set(inputs.filter(item => (item.type === "user" || item.id.startsWith("bot-assignment:")) && item.sessionId === details.sessionId).map(item => item.id));
   const cards = details.cards.filter(c => c.sourceSessionId === details.sessionId && c.sourceItemId && sources.has(c.sourceItemId) ||
     c.follow?.sessionId === details.sessionId && c.follow?.sourceItemId && sources.has(c.follow.sourceItemId) && c.follow.state !== "stopped");
   return <>{cards.map(card => {
     const note = card.decision?.question ?? card.evidence?.summary ?? card.latestNote?.text;
-    const status = watching(card) && card.follow?.state === "watching" ? "跟进中" : card.status;
+    const status = watching(card) && card.follow?.state === "watching" ? "跟进中" : commissionText(card) ?? card.status;
     return <article key={card.taskId} className="turn-work-card" data-activity={card.activity} aria-label={`工作卡 · ${card.title}`}>
       <header><BriefcaseBusiness size={15}/><b>{card.title}</b><strong>{status}</strong></header>
       <small>{card.project} · {roleText(card)}{card.activity === "running" && card.plan?.current && <> · 正在做「{card.plan.current}」</>} <RunClock card={card} /></small>
+      <OriginalWork card={card} details={details} />
       <WorkProgress card={card} />
       {note && <p>{note}</p>}
       {!finished(card) && !card.plan?.current && card.checklist?.next && <p>{stepText(card)}</p>}
       <div className="employee-actions">
         <button type="button" className="link-btn" onClick={() => details.open(card.taskId)}>{personal(card) ? card.status === "等你验收" ? "去验收" : "去处理" : "查看任务"}<ArrowUpRight size={12}/></button>
         <button type="button" className="link-btn" onClick={() => details.show(card.taskId)}>{card.leadTaskId && !finished(card) ? "查看主控与追加要求" : "工作详情"}</button>
+        {card.evidence && <Outcomes link={details.link} taskId={card.taskId} resultId={card.evidence.id}/>}
+        <CommissionRetry card={card} details={details} />
         <WorkControls card={card} details={details} />
       </div>
     </article>;

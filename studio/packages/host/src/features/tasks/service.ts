@@ -255,7 +255,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
    * A task in a project (the common space when none is given), optionally in a topic. With `firstSession` its first
    * session starts at once; without, the task is only filed (待办 unless another column is given).
    */
-  async createTask(input: NewTaskInput, link?: (task: Task) => void): Promise<{ task: Task; session: Session | null }> {
+  async createTask(input: NewTaskInput, link?: (task: Task) => void, beforeDispatch?: () => void): Promise<{ task: Task; session: Session | null }> {
     const executor = this.prepareExecutor(input);
     if (input.capabilityBotIds !== undefined && (executor || input.firstSession?.resumeFrom)) {
       throw new HostError("bad_request", "引用机器人能力需要使用任务自己的新会话。");
@@ -342,7 +342,12 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       } else {
         task = create();
         if (worktree) rememberDirectWorktree(this.store, worktree, workspace, task.id, "task");
-        session = input.firstSession ? await this.startSession({ taskId: task.id, topicId: null }, workspace, first, worktree?.cwd) : null;
+        // Test-only (e2e task 01.1, 2026-12-20): the card is filed, then the first session fails to start — exercises the
+        // original-card retry path without a real outage.
+        if (process.env.AMO_STUDIO_TEST === "1" && process.env.AMO_STUDIO_TEST_FAIL_FIRST_SESSION === "1" && input.firstSession) {
+          throw new Error("AMO_STUDIO_TEST_FAIL_FIRST_SESSION: 模拟首会话启动失败");
+        }
+        session = input.firstSession ? await this.startSession({ taskId: task.id, topicId: null }, workspace, first, worktree?.cwd, beforeDispatch) : null;
       }
       return { task: this.store.getTask(task!.id)!, session };
     } catch (err) {

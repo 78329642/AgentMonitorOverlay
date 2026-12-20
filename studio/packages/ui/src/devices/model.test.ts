@@ -1,11 +1,39 @@
+import { focusRows } from "./focusModel.js";
 import { describe,expect,it } from "vitest";
 import type { DeviceSession,DeviceMessage } from "@amo-studio/protocol";
-import { belongs,cardsFor,combine,replayAfter,threadTree, type Connection } from "./model.js";
+import { focusLocation,refreshDelay,belongs,cardsFor,combine,replayAfter,threadTree, type Connection } from "./model.js";
 
 const s: DeviceSession={id:"a",taskId:"task",title:"同名任务",name:"主会话",status:"idle",updatedAt:"2026-12-12T12:00:00Z",kind:"main"};
 const reply:DeviceMessage={id:"reply",seq:4,text:"部分",time:s.updatedAt,type:"agent",streaming:true};
 const make=(id:string,sessions:DeviceSession[]):Connection=>({peer:{id,name:"同名电脑",address:"192.168.1.2:47862",check:"AABB1122"},data:{name:"同名电脑",rights:[],model:"GPT",project:"PhoneDemo",sessions}});
 describe("remote workbench",()=>{
+  it("keeps individual Focus requests, reviews and decisions, excluding stale devices and children",()=>{
+    const time=Date.parse(s.updatedAt);
+    const pc=make("pc",[{...s,requests:[{id:"a",type:"approval"},{id:"b",type:"question"}]},
+      {...s,id:"child",kind:"sub",status:"error"},{...s,id:"stalled",status:"running"},{...s,id:"old",archived:true,status:"error"}]);
+    pc.data!.directory={personal:true,botsEnabled:false,bots:[],groups:[],tasks:[{id:s.taskId!,workspaceId:"w",title:s.title,column:"doing",updatedAt:s.updatedAt,reviewId:"review",decisionIds:["choice"]}]};
+    const cards=cardsFor([pc,{...make("stale",pc.data!.sessions!),offline:true}]);
+    const rows=focusRows(cards,15,time+900000);
+    expect(rows.filter(r=>r.kind==="waiting").map(r=>r.target.item).sort()).toEqual(["a","b","choice","review"]);
+    expect(rows.filter(r=>r.kind==="error").map(r=>r.target.session)).toEqual(["stalled"]);
+    expect(focusRows(cards,30,time+900000).filter(r=>r.kind==="running")).toHaveLength(1);
+  });
+  it("routes alerts to an authorized peer, including bot sessions, without falling back to another task",()=>{
+    const target={peer:"b",task:"task",session:"a",item:"request"};
+    const b=make("b",[{...s,botId:"bot"}]);
+    const cards=cardsFor([make("a",[s]),b]);
+    expect(focusLocation(cards,target)).toEqual({peer:"b",task:"bot:bot",session:"a"});
+    expect(focusLocation(cards,{...target,session:"removed"})).toBeUndefined();
+    expect(focusLocation(cards,{...target,peer:"a",session:""})).toMatchObject({task:"task"});
+    b.offline=true;
+    expect(focusLocation(cards,target)).toBeUndefined();
+  });
+  it("backs off independently while idle or offline, but keeps pairing and running work responsive",()=>{
+    expect(refreshDelay(make("a",[s]),0)).toBe(12000);
+    expect(refreshDelay(make("b",[{...s,status:"running"}]),0)).toBe(4000);
+    expect(refreshDelay({...make("b",[]),offline:true},9)).toBe(60000);
+    expect(refreshDelay(undefined,0)).toBe(4000);
+  });
 
   it("distinguishes same-name projects by id and includes topics, bot homes and tasks with no session",()=>{
     const one=make("p1",[{...s,id:"home",taskId:"tb",botId:"b",workspaceId:"a"},{...s,id:"topicmsg",topicId:"t",taskId:"topic:t",workspaceId:"b"}]);

@@ -28,6 +28,7 @@ import {
   type Workspace,
 } from "@amo-studio/protocol";
 import { isAbsolute, relative, resolve } from "node:path";
+import { rehearse } from "./rehearsal.js";
 import { stat } from "node:fs/promises";
 import { newId } from "../../store/store.js";
 import type { SendMode } from "../../runtime/runtime.js";
@@ -53,6 +54,10 @@ export class GitReviewFeature extends Feature<"projects" | "sessions"> {
   private directory(workspaceId: Id, sessionId?: string | null): string {
     const workspace = this.requireWorkspace(workspaceId);
     return this.worktree(workspaceId, sessionId) ?? workspace.path;
+  }
+
+  rehearsal(workspaceId: Id, taskId: string, worktree?: string | null) {
+    return this.git(() => rehearse(this.store, workspaceId, this.directory(workspaceId, worktree), taskId));
   }
 
   async status(workspaceId: Id, worktree?: string | null): Promise<GitStatus> {

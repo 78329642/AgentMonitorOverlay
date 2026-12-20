@@ -1,6 +1,8 @@
 import type { Id, Session, Task, Timestamp } from "./entities.js";
 import type { BotLeadOperationReceipt } from "./bot-leads.js";
 import type { BotWorkRoutes } from "./bot-work.js";
+import type { OutcomeRoutes } from "./outcomes.js";
+import type { PlaybookRoutes } from "./playbooks.js";
 
 export interface BotInput {
   name: string;
@@ -312,7 +314,16 @@ export interface BotItem {
 export const BOT_LESSON_OPEN_LIMIT = 50;
 export type BotLessonKind = "general" | "project" | "promote";
 
+export interface BotLessonDecision {
+  revision?: string;
+  resolution?: "keep" | "replace";
+  generalText?: string;
+}
+
 export interface BotLesson {
+  revision?: string;
+  conflicts?: { line: string; source: string }[];
+  unavailable?: string;
   id: Id;
   botId: Id;
   kind: BotLessonKind;
@@ -391,7 +402,7 @@ export interface BotTopicProposal {
   updatedAt: Timestamp;
 }
 
-export interface BotRoutes extends BotWorkRoutes {
+export interface BotRoutes extends BotWorkRoutes, OutcomeRoutes, PlaybookRoutes {
   /** Proposals filed in one Bot chat, newest first; open ones past their time read as expired. */
   "GET /api/sessions/:id/bot-topic-proposals": { req: void; res: BotTopicProposal[] };
   /** accept builds the topic and appoints the Bot as its root lead (same proposal: the same topic); decline sets it aside. */
@@ -400,7 +411,7 @@ export interface BotRoutes extends BotWorkRoutes {
   "GET /api/bots/delivery-stats": { req: void; res: { botId: Id; rows: BotDeliveryStat[] }[] };
   "GET /api/bots/:id/lessons": { req: void; res: BotLesson[] };
   /** adopt writes it into MEMORY.md (or the project note), dismiss drops it. */
-  "POST /api/bots/:id/lessons/:lessonId/:action": { req: void; res: BotLesson };
+  "POST /api/bots/:id/lessons/:lessonId/:action": { req: BotLessonDecision; res: BotLesson };
   "GET /api/bots/:id/project-notes": { req: void; res: BotProjectNote[] };
   "GET /api/bots/:id/project-notes/:workspaceId": { req: void; res: { text: string } };
   "PUT /api/bots/:id/project-notes/:workspaceId": { req: { text: string; expected: string | null }; res: BotProjectNote[] };

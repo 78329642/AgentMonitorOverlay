@@ -212,6 +212,11 @@ export function lineTags(html: string): string {
 function frameMain(makeKit: typeof passageKit, makeFind: typeof frameFind, match: typeof findMatches, step: typeof stepMatch, maxFind: number) {
   const kit = makeKit();
   const post = (m: unknown) => parent.postMessage({ amoPassage: m }, "*");
+  let lastTab = "";
+  window.addEventListener("click", e => {
+    const item = e.target instanceof Element && e.target.closest('[role="tab"],button,[data-tab],[data-variant],[data-plan]');
+    if (item) lastTab = (item.getAttribute("aria-label") || item.textContent || "").trim().slice(0, 100);
+  }, true);
   const findText = makeFind(document, match, step, maxFind, (range) => {
     const box = range.getBoundingClientRect();
     if (box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth) return;
@@ -468,6 +473,13 @@ function frameMain(makeKit: typeof passageKit, makeFind: typeof frameFind, match
     if (e.source !== parent) return;
     const d = (e.data as { amoPassage?: ToFrame } | null)?.amoPassage;
     if (!d) return;
+    if (typeof d === "object" && "outcomeView" in d && typeof d.outcomeView === "string") {
+      const selected = document.querySelector('[role="tab"][aria-selected="true"],[data-tab].active,button.active,[aria-pressed="true"]');
+      const resources = Array.from(document.querySelectorAll("img[src],link[rel=stylesheet],script[src]")).slice(0, 30)
+        .map(el => (el.getAttribute("src") || el.getAttribute("href") || "").split(/[?#]/)[0]!.split("/").pop()?.slice(0, 120) ?? "");
+      parent.postMessage({ outcomeView: d.outcomeView, tab: selected?.textContent?.trim().slice(0, 100) || lastTab, scrollY, resources }, "*");
+      return;
+    }
     if (d.type === "find" || d.type === "find-step" || d.type === "find-clear") {
       post({ type: "find-result", ...findText(d) });
     } else if (d.type === "marks") {

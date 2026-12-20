@@ -6,6 +6,7 @@ import { HostError } from "../../core/shared.js";
 import { ANTIGRAVITY_PERMISSIONS, claudePermissions, codexPermissions, DEEPSEEK_PERMISSIONS, dispatchPermissionId, DSH_PERMISSIONS, PI_PERMISSIONS } from "../../runtime/choices.js";
 import { replaceWorktreeInstructions, sessionWorktreeInstructions, SPARSE_RULE } from "../worktrees/registry.js";
 import { projectNoteText, readBotFiles } from "./files.js";
+import { lessonConflicts } from "./lessons.js";
 
 export const BOTS_ENABLED_KEY = "bots.enabled";
 export const CONFIRM_BOT_HOME_RESET_KEY = "bots.confirmHomeReset";
@@ -183,25 +184,27 @@ export function isBotHome(store: Store, id: Id): boolean {
 
 export function botInstructions(bot: { name: string; purpose: string; memory?: string }): string {
   return [`你是 ${bot.name}。`, `【职责】\n${bot.purpose.trim() || "尚未设置专门职责。"}`,
-    `【记忆】\n${bot.memory?.trim() || "目前没有保存的长期记忆。"}`].join("\n\n");
+    `【记忆】\n${bot.memory?.trim() || "目前没有保存的长期记忆。"}${bot.memory && lessonConflicts(bot.memory, bot.memory).length ? "\n适用规则有冲突时列出原文并请求确认。" : ""}`].join("\n\n");
 }
 
 /**
  * Bot 持卡 step 5b (2026-12-11): a held card's instructions carry the holding Bot's 工程笔记 for the card's project (that
  * one only). Read when the session starts and on each turn, so a note written meanwhile reaches it like a memory change.
  */
-export function withProjectNote(store: Store, botId: Id, workspaceId: Id, instructions: string): string {
+export function withProjectNote(store: Store, botId: Id, workspaceId: Id, instructions: string, taskId?: Id): string {
+  // A workflow already carries its reviewed lines in the first message. Do not re-inject skipped rules.
+  if (taskId && store.getKv("playbook.run:" + taskId)) return instructions;
   const note = projectNoteText(store, botId, workspaceId);
   return note ? `${instructions}
 
-【你在这个工程的笔记】以下是你以前在这个工程验收通过的交付里记下的经验（人可能整理过），供参考：
+【你在这个工程的笔记】以下经验仅供参考。若同一任务适用的规则相互冲突且无法判断，请列出冲突和来源，按当前任务的决策流程确认后再执行。
 ${note}` : instructions;
 }
 
 export function botTaskInstructions(store: Store, taskId: Id | null): string | undefined {
   const executor = taskExecutor(store, taskId);
   const task = executor && store.getTask(taskId!);
-  if (executor && !task?.lead) return task ? withProjectNote(store, executor.bot.id, task.workspaceId, executor.prompt) : executor.prompt;
+  if (executor && !task?.lead) return task ? withProjectNote(store, executor.bot.id, task.workspaceId, executor.prompt, task.id) : executor.prompt;
   const row = taskId && store.db.prepare("SELECT id, data FROM studio_bots WHERE task_id = ?").get(taskId) as { id: string; data: string } | undefined;
   if (!row) return;
   const data = JSON.parse(row.data) as BotInput & { deletedAt?: string };

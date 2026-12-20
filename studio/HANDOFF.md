@@ -27,7 +27,7 @@
 
 ## 还开着的事
 
-- [机器人作为长期 AI 员工](plans/bot-employee.md)已接入主聊天动态工作卡、左栏工作、团队总览和个人档案。可查找跟进、独立交办与人工验收、验收后授权开工和给主控追加要求。主聊天直接开工默认关闭。真实模型使用和长期协作待用户试用，跨主控排期与周期性摘要留待后续。
+- [机器人作为长期 AI 员工](plans/bot-employee.md)已接入主聊天动态工作卡、左栏工作、团队总览和个人档案。可查找跟进、独立交办与人工验收、验收后授权开工和给主控追加要求。主聊天直接开工默认关闭。[桌面增强八期](plans/done/amo-bot-design.md)已实现。真实模型改稿、人工验收和长期协作仍待试用，跨主控排期留待后续。
 
 - 画布审阅的「就这条展开聊」有一个原有问题。总主控的讨论会话以专题为归属（`taskId: null`），但 `CanvasPage.tsx` 的 `discuss` 只打开有任务号的会话。需要补齐只读专题会话的展示与继续讨论，保留主控权限边界。`e2e/studio/review-canvas.spec.ts` 还沿用旧的来源卡和讨论归属断言。见 `packages/host/src/features/canvasreview/service.ts`。
 
@@ -109,7 +109,7 @@
 | Host 结构 | `plans/host-structure.md`：8a–8c 已合进 master；剩一个 feature 环组 {collab、gitreview、projects、remote、review、sessions、tasks、viewpacks}，拆法写在方案里，没开工。项目梳理总表 `plans/done/cleanup-2026-11.md` |
 | 全景（userlayer） | 分支 `studio/panorama`（worktree `G:\PROJECT\AgentMonitorOverlay-panorama`）比 master 多 4 个提交：全景里抽屉打开会话（`plans/userlayer/framework.md` 第 1 步）、内存测量，没合 |
 | 历史任务 | 旧远程会话只读，保留原数据。猩球办公接入独立运行。 |
-| 设备连接 | Studio 左上角切换电脑，在主窗口查看远程看板和跨设备待处理。配对、授权、双端预览及 Android 直连版 0.3.1 的构建与升级见 `android-direct/README.md`。旧移动工程仅供参考，正式签名和分发尚未接入。 |
+| 设备连接 | Studio 左上角切换电脑，在主窗口查看远程看板和跨设备待处理。配对、授权、Android 0.8.0 测试版的手机 Focus、附件、项目查看、窗口截图确认和悬浮球见 `android-direct/README.md`。旧移动工程仅供参考，签名和分发见 `plans/release.md`。 |
 | @ 子会话 | 11-05 合进 master。没验证：真 Claude 开 Fast、真模型会不会照着带 `setup`（`plans/done/subsession-mention-2026-11-05.md`） |
 | 等用户点头删的 worktree / 分支 | `G:\PROJECT\AgentMonitorOverlay-devui`（`studio/dev-ui-dir`，已全部合进 master）、`.claude/worktrees/agent-a04ca2f0eeff1a610`（展示页，已合）、`.claude/worktrees/agent-abb445f58543b0e8b`（10-30 的「环境装 Claude Code / Codex」早期版本，多 1 个提交；11-03 master 上另做了一版）。老分支 `codex/chatgpt-binding-name-sync`、`codex/task-launch-entry`、`issue/8` 各多 1 个提交 |
 | 以后推进 | 谈过、现在不做的在 `plans/later/`（`README.md` 有清单）：教程第 2、5 章和产品内引导、文件快传、画布工作流，以及几件用户定了以后再说的小事 |

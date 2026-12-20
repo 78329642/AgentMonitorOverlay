@@ -153,13 +153,13 @@ export class DataFeature extends Feature<"attachments" | "projects"> {
     for (const key of ["workspaceIds", "topicIds", "taskIds", "sessionIds"] as const) combined[key] = [...new Set(combined[key])];
     // Validate the union: archived managers and their managed tasks can be removed together, never partially.
     this.checkNothingLive(combined, sessions, tasks);
-    const counts = this.store.countItems(combined.sessionIds, combined.taskIds);
+    const counts = this.store.countItems(combined.sessionIds, combined.taskIds, combined.workspaceIds);
     const { kind, id, title, ...summary } = execute ? this.commit("workspace", "batch", combined, counts).summary : this.summary("workspace", "batch", combined, counts);
     if (!execute) return summary;
     return this.cleanLater(counts.attachmentIds).then(attachments => ({ ...summary, attachments }));
   }
 
-  private commit(k: DataKind, id: Id, set: PurgeSet, counts = this.store.countItems(set.sessionIds, set.taskIds)) {
+  private commit(k: DataKind, id: Id, set: PurgeSet, counts = this.store.countItems(set.sessionIds, set.taskIds, set.workspaceIds)) {
     const { attachmentIds } = counts;
     this.store.transaction(() => {
       this.store.purge(set);
@@ -177,7 +177,7 @@ export class DataFeature extends Feature<"attachments" | "projects"> {
     return JSON.parse(this.store.getKv(PENDING_KEY)?.value ?? "[]");
   }
 
-  private cleanLater(ids: string[]): Promise<number> {
+  cleanLater(ids: string[]): Promise<number> {
     if (!ids.length) return Promise.resolve(0);
     const work = this.cleanup.then(async () => {
       const scan = this.store.unreferencedAttachments(ids, PENDING_KEY, true);
@@ -215,7 +215,7 @@ export class DataFeature extends Feature<"attachments" | "projects"> {
     return removed.size;
   }
 
-  private summary(kind: DataKind, id: Id, set: PurgeSet, counts = this.store.countItems(set.sessionIds, set.taskIds)): PurgeSummary {
+  private summary(kind: DataKind, id: Id, set: PurgeSet, counts = this.store.countItems(set.sessionIds, set.taskIds, set.workspaceIds)): PurgeSummary {
     const { items, attachmentIds } = counts;
     return {
       kind,

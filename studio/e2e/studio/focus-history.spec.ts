@@ -19,6 +19,7 @@ test("Focus shows what works now and what needed the person lately; a reply endi
   const { page, app } = studio;
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
   const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "更多工具", exact: true }).click();
   await page.getByRole("button", { name: /^Focus/ }).click();
   const focus = await opened;
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理", { timeout: 30_000 });
