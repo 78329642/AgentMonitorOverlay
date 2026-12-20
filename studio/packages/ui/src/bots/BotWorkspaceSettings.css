@@ -29,7 +29,15 @@
 }
 .station-portrait > .bot-avatar { box-shadow: 0 0 0 3px #242949, 0 0 0 5px #e9e6ff99; }
 .station-portrait strong { font-size: 21px; line-height: 1.4; font-weight: 650; margin-top: 9px; }
-.station-portrait p { margin: 4px 0 0; color: #f5f2ff; font-size: var(--fs-sm); line-height: 1.45; }
+.station-portrait p {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 3px 10px;
+  margin: 4px 0 0; color: #f5f2ff; font-size: var(--fs-sm); line-height: 1.45;
+}
+.station-portrait .bot-model-summary { gap: 6px; }
+.station-portrait :is(.mark, .effort-summary) { text-shadow: none; }
+.station-portrait .effort-summary { padding: 3px 7px; font-size: 12px; }
+.station-portrait .effort-summary[data-highest="false"] { background: #111c4299; color: inherit; }
+.station-profile > .station-stars { position: absolute; }
 .station-profile-actions, .station-power { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .station-power {
   justify-self: start; padding: 7px 13px; background: #0c123869; border: 1px solid #ffffff24;

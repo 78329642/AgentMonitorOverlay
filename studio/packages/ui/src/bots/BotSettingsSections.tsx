@@ -203,8 +203,8 @@ export type StationSurface = {
   team?: { status: string; chat: ReactNode };
 };
 
-function StationProfile({ team, draft, model, enabled, open, online, count, disabled, change }: {
-  draft: BotInput; model: string; enabled: boolean; open(detail: StationDetail): void; team?: StationSurface["team"]; online: boolean; count: number;
+function StationProfile({ team, draft, model, modelSummary, enabled, open, online, count, disabled, change }: {
+  draft: BotInput; model: string; modelSummary: ReactNode; enabled: boolean; open(detail: StationDetail): void; team?: StationSurface["team"]; online: boolean; count: number;
   disabled: boolean; change: ChangeBotDraft;
 }) {
   const status = !online ? "正在重新连接" : !enabled ? "本机机器人服务已停用" : draft.enabled ? "已启用" : "已暂停";
@@ -229,7 +229,7 @@ function StationProfile({ team, draft, model, enabled, open, online, count, disa
     <div className="station-portrait">
       <BotAvatar name={draft.name} avatar={draft.avatar} size={60} />
       <strong role="heading" aria-level={2}>{draft.name}</strong>
-      <p>{model}　·　本地 Windows</p>
+      <p>{modelSummary}<span>·　本地 Windows</span></p>
     </div>
     <div className="station-profile-actions">
       {team?.chat}
@@ -390,7 +390,7 @@ export function BotWorkspaceSettingsOverview({ surface, supportsPlane, botId, li
     {card(1, "工作方式", [autoWork, inactivity, patrol])}
   </> : page === "团队工单" ? card(5, "接单配置", [orders, count, connectors]) : null;
   return <div className="bot-workspace-settings-list">
-    <StationProfile team={surface.team} draft={draft} model={model} open={open} enabled={enabled} online={surface.online} count={skills.length}
+    <StationProfile team={surface.team} draft={draft} model={model} modelSummary={summary.content} open={open} enabled={enabled} online={surface.online} count={skills.length}
       disabled={disabled} change={change}/>
     {page !== "概览" && <div className="station-subnav">
       {tabs}

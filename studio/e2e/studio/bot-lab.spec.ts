@@ -50,7 +50,7 @@ test("orbit station uses the same live settings on all pages and draws the curre
     const catalog = await studio.api<{ skills: BotSkillRef[] }>("POST", "/api/bot-skills/catalog", { profileId: common.profileId, workspaceId: base.id });
     const skills = catalog.skills.filter(skill => names.includes(skill.name));
     expect(skills).toHaveLength(2);
-    const bot = await studio.api<StudioBot>("POST", "/api/bots", { ...common, name: "美化界面", avatar: "mascot:J1", model: "gpt-6.3-astra",
+    const bot = await studio.api<StudioBot>("POST", "/api/bots", { ...common, name: "美化界面", avatar: "mascot:J1", model: "gpt-6.3-astra", effort: "high",
       skills });
     const other = await studio.api<StudioBot>("POST", "/api/bots", { ...common, name: "搭档", avatar: "mascot:B1" });
     for (const [i, text] of ["核对工位导航", "检查资料目录", "查看技能星图"].entries()) {
@@ -78,6 +78,10 @@ test("orbit station uses the same live settings on all pages and draws the curre
     await expect(panel.locator(".orbit-map [data-orbit=active]")).toHaveCount(2);
     await expect(panel.locator(".meters")).toContainText("3已完成请求");
     await expect(panel.locator(".orbit-mini")).toContainText("2 项生效");
+    const model = panel.locator(".station-portrait .bot-model-summary");
+    await expect(model).toContainText("gpt-6.3-astra");
+    await expect(model.locator(".mark")).toBeVisible();
+    await expect(model.locator(".effort-summary")).toHaveText("思考 高");
     await shot("00");
     await btn("技能星盘 · 进入成长工坊").click();
     await expect(panel.locator(".astro-star")).toHaveCount(2);
@@ -309,14 +313,16 @@ test("station settings keep search and keyboard focus, save notifications and op
   } finally { await studio.close(); }
 });
 
-test("station model row shows the channel and animates only the highest effort", async () => {
+test("station model row and header show the channel and animate only the highest effort", async () => {
   const studio = await launchStudio({ taskSidebar: false });
   try {
-    const { page, open, btn, shot } = await prepare(studio);
+    const { page, panel, open, btn, shot } = await prepare(studio);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await open();
     await btn("设置").click();
     const row = btn("模型");
+    const header = panel.locator(".station-portrait .bot-model-summary");
+    await expect(header.locator(".effort-summary")).toHaveText("思考 高");
     await expect(row.locator(".mark")).toBeVisible();
     const icon = await page.evaluate(() => {
       const canvas = document.createElement("canvas");
@@ -331,6 +337,7 @@ test("station model row shows the channel and animates only the highest effort",
     });
     await studio.api("PUT", "/api/profiles/codex-mock/icon", { icon });
     await expect(row.locator("img")).toHaveAttribute("src", icon);
+    await expect(header.locator("img")).toHaveAttribute("src", icon);
     for (const key of ["End", "Home"]) {
       await row.click();
       const detail = page.getByRole("dialog", { name: "模型", exact: true });
@@ -342,6 +349,7 @@ test("station model row shows the channel and animates only the highest effort",
       await detail.getByRole("button", { name: "完成" }).click();
       const badge = row.locator(".effort-summary");
       await expect(badge).toHaveText("思考 " + label);
+      await expect(header.locator(".effort-summary")).toHaveText("思考 " + label);
       await expect.poll(() => badge.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe(key === "End" ? "effort-edge-drift" : "none");
       if (key === "End") await shot("station-model-highest");
     }
