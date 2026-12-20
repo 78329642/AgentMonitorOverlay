@@ -62,7 +62,7 @@ export function BotDesktopDrop({ link, bots, live }: { link: HostLink; bots: rea
         if (text) openBotAction({ number:"64", ids:[item.key], items:[{ kind:"text", title:"拖入文字", text, hint:"" }] });
         return;
       }
-      hint.textContent = (files ? "31 · " : "64 · ") + (!live ? "连接已中断" : item.disabled ? "机器人已暂停" : files ? "松手把文件交给「" + item.title + "」预览" : "松手把文字喂给「" + item.title + "」预览");
+      hint.textContent = (!live ? "连接已中断" : item.disabled ? "机器人已暂停" : files ? "松手把文件交给「" + item.title + "」预览" : "松手把文字喂给「" + item.title + "」预览");
       if (!hint.isConnected) document.body.append(hint);
       const rect = target.getBoundingClientRect();
       hint.style.top = Math.max(4, Math.min(innerHeight - 38, rect.y + rect.height / 2 - 15)) + "px";
@@ -82,7 +82,6 @@ export function BotDesktopDrop({ link, bots, live }: { link: HostLink; bots: rea
   if (!draft || !bot) return null;
   return <Modal portal testId="bot-desktop-drop" className={"bot-action" + (size.customized ? " is-resized" : "")} style={size.style} backdropClassName="bot-action-layer" label="文件提问" onClose={() => setDraft(undefined)}>
     <header className="bot-action-head">
-      <b className="bot-action-code">31</b>
       <h2>向 {bot.name} 提问</h2>
       <div className="bot-action-head-tools">
         <button type="button" className="btn-ghost small" onClick={() => setDraft(undefined)}>关闭</button>
@@ -103,8 +102,8 @@ export function BotDesktop({ link, bot, onClose, onCollect, compact }: { link: H
     <button type="button" className="btn-ghost" aria-label={compact ? "打开桌面助手" : undefined} disabled={opening || !bot.enabled} onClick={() => {
       setOpening(true);
       void openBotDesktop(bot.id).then(onClose, reason => { setOpening(false); setError(String(reason)); });
-    }}>{compact ? <><Monitor />桌面助手</> : <><b>30</b> 打开桌面助手</>}</button>
-    <details><summary>{compact ? <Paperclip /> : <b>31</b>} 拖入文件或粘贴截图</summary>
+    }}>{compact ? <><Monitor />桌面助手</> : "打开桌面助手"}</button>
+    <details><summary><Paperclip /> 拖入文件或粘贴截图</summary>
       <DesktopDraft bot={bot} link={link} live />
     </details>
     {error && <div className="form-error" role="alert">{error}</div>}
@@ -281,10 +280,10 @@ function DesktopDraft({ bot, link, live, desktop, sessions, files }: { bot: Stud
       e.preventDefault();
       if (busy) return;
       if (attach.onDragOver(e)) {
-        setOver(enabled(98) && [...e.dataTransfer.items].some(i=>i.type.startsWith("video/")) ? "98 · 松手在本机选帧" : "");
+        setOver(enabled(98) && [...e.dataTransfer.items].some(i=>i.type.startsWith("video/")) ? "松手在本机选帧" : "");
         setHover(true);
       } else if (enabled(95) && e.dataTransfer.types.includes("text/uri-list")) {
-        e.dataTransfer.dropEffect="copy";setOver("95 · 松手预览网页链接");setHover(true);
+        e.dataTransfer.dropEffect="copy";setOver("松手预览网页链接");setHover(true);
       }
     }}
     onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {setHover(false);setOver("");} }}
@@ -314,14 +313,14 @@ function DesktopDraft({ bot, link, live, desktop, sessions, files }: { bot: Stud
       <WindowControls maximize={false} pin={!folded} />
     </header>}
     <div ref={body} className="robot-desktop-body" hidden={folded}>
-      {desktop && <div className="robot-desktop-label"><b>30</b> 桌面助手 <span>拖动标题栏移动</span></div>}
+      {desktop && <div className="robot-desktop-label">桌面助手 <span>拖动标题栏移动</span></div>}
       {outside && <OutsideCard entry={outside} key={outside.token} disabled={busy || processing} beginPreparation={beginPreparation} dismiss={()=>setOutside(undefined)} append={append}
         addImage={f=>attach.addImages([f])} addPath={p=>attach.addFiles([p])} preview={f=>queueVideos([f])}/>}
       {video && videos.length > 1 && <small role="status">还有 {videos.length - 1} 段视频排队，关闭当前预览后查看下一段。</small>}
       {video && <OutsideVideo file={video} disabled={busy || processing} beginPreparation={beginPreparation} onClose={()=>setVideos(list=>list.slice(1))} onFrame={(f,t)=>{attach.addImages([f]);append("请分析第 "+t.toFixed(2)+" 秒的画面。");}}/>}
       {((!outside && !video) || hover) && <div className="robot-desktop-drop">
         <BotAvatar name={bot.name} avatar={bot.avatar} size={42} />
-        <div><strong>{hover && over ? over : <><b>31</b> {action}</>}</strong><p>图片以附件发送，{enabled(98) && "视频可选帧，"}其他文件只引用路径。</p></div>
+        <div><strong>{hover && over ? over : action}</strong><p>图片以附件发送，{enabled(98) && "视频可选帧，"}其他文件只引用路径。</p></div>
       </div>}
       <div className="robot-desktop-files">
         {attach.images.map(image => <div key={image.key} data-state={image.state}><img src={image.preview} alt={image.name} />

@@ -184,19 +184,14 @@ button.station-link:not(.station-card) { padding: 3px 0; }
 .growth-roster { display: flex; gap: 15px; align-items: center; padding: 10px 14px; background: var(--panel-raised); border: 1px solid var(--border); border-radius: 9px; }
 .growth-origin select.field { flex: 0 1 220px; width: auto; max-width: 100%; }
 .station-material, .station-draft { overflow-wrap: anywhere; }
-.orbit-more > summary { cursor: pointer; font-size: 14px; color: var(--text-dim); padding: 10px 0; }
-.orbit-more > .bot-desk { margin-top: 12px; }
 .growth-origin { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
 .station-inline-title, .station-add, .station-draft { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .station-inline-title { margin-bottom: 14px; }
 .station-inline .bot-editor-form:empty { display: none; }
 .station-inline textarea.field { min-height: 232px; }
 .station-inline .bot-settings-file-browser > nav input { width: 100%; min-width: 0; margin-bottom: 8px; }
-.lab-panel[data-page="自动化"] .station-inline,.station-groups,.orbit-history,.station-orders { display: grid; gap: 18px; align-items: start; grid-template-columns: repeat(2,minmax(0,1fr)); }
-.orbit-history { grid-template-columns: minmax(0,.76fr) minmax(0,1.65fr); }
-.orbit-session { display: grid; width: 100%; border: none; background: none; font: inherit; border-radius: 8px; padding: 12px; cursor: pointer; text-align: left; color: var(--text); gap: 6px; overflow-wrap: anywhere; }
-.orbit-session small, .orbit-pane small, .station-group p { font-size: 13px; color: var(--text-dim); }
-.orbit-session:is(:hover,[aria-pressed=true]) { background: var(--selected); }
+.lab-panel[data-page="自动化"] .station-inline,.station-groups,.station-orders { display: grid; gap: 18px; align-items: start; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.orbit-pane small, .station-group p { font-size: 13px; color: var(--text-dim); }
 .station-orders:has(.plane-bot-job-page) { display: block; }
 .station-orders:has(.plane-bot-job-page) > .bot-workspace-settings-group { display: none; }
 .station-orders:has(.plane-bot-job-page) > .orbit-pane { background: none; border: none; padding: 0; }
@@ -231,7 +226,7 @@ button.station-link:not(.station-card) { padding: 3px 0; }
   .station-body .bot-workspace-files { height: max(300px,100cqh - 206px); }
 }
 @container lab-panel (max-width: 760px) {
-  .lab-panel[data-page="自动化"] .station-inline,.station-groups,.station-orders,.orbit-history,.lab-panel .station-tasks,.station-invite,.lab-panel .station-materials { grid-template-columns: minmax(0,1fr); }
+  .lab-panel[data-page="自动化"] .station-inline,.station-groups,.station-orders,.lab-panel .station-tasks,.station-invite,.lab-panel .station-materials { grid-template-columns: minmax(0,1fr); }
   .station-body .bot-files-body[data-preview] { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(130px,1fr) minmax(145px,2fr); }
   .lab-panel .station-subnav .lab-tabs { flex-shrink: 1; flex-wrap: wrap; }
   .lab-panel .station-subnav { min-height: 54px; }

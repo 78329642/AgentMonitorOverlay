@@ -203,10 +203,11 @@ export type StationSurface = {
   team?: { status: string; chat: ReactNode };
 };
 
-function StationProfile({ team, draft, model, active, open, online, count }: {
-  draft: BotInput; model: string; active: boolean; open(detail: StationDetail): void; team?: StationSurface["team"]; online: boolean; count: number;
+function StationProfile({ team, draft, model, enabled, open, online, count, disabled, change }: {
+  draft: BotInput; model: string; enabled: boolean; open(detail: StationDetail): void; team?: StationSurface["team"]; online: boolean; count: number;
+  disabled: boolean; change: ChangeBotDraft;
 }) {
-  const dots = useId();
+  const status = !online ? "正在重新连接" : !enabled ? "本机机器人服务已停用" : draft.enabled ? "已启用" : "已暂停";
   function exportSummary() {
     const json = JSON.stringify({ 名称: draft.name, 模型: model, 专用技能数量: count }, null, 2);
     const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
@@ -217,20 +218,23 @@ function StationProfile({ team, draft, model, active, open, online, count }: {
     window.setTimeout(() => URL.revokeObjectURL(url), 3000);
   }
   return <div className="station-profile">
-    <svg className="station-wave" viewBox="0 0 680 130" preserveAspectRatio="none" aria-hidden="true">
-      <defs><pattern id={dots} width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".9" fill="currentColor" opacity=".22" /></pattern></defs>
-      <rect width="100%" height="100%" fill={`url(#${dots})`} />
-      {Array.from({ length: 26 }, (_, i) => <path key={i} d={`M0 ${42+i*4} C210 ${246-i*6} 240 ${-135+i*6} 442 ${42+i*4} S620 ${120-i*6} 720 ${10+i*4}`} fill="none" stroke="#769cff" strokeWidth=".85" opacity=".32" />)}
-    </svg>
-    <BotAvatar name={draft.name} avatar={draft.avatar} size={66} />
-    <div><div className="station-name"><strong role="heading" aria-level={2}>{draft.name}</strong><span data-enabled={active}>{active ? "已启用" : "已暂停"}</span></div>
+    <span className="station-stars" aria-hidden="true" />
+    <label className="station-power">
+      <input type="checkbox" role="switch" className="bot-setting-switch" aria-label="运行当前机器人"
+        checked={enabled && draft.enabled} disabled={disabled || !enabled || !online}
+        title={draft.enabled ? "暂停当前机器人，保留原有设置" : "按原有设置恢复当前机器人"}
+        onChange={event => change("enabled", event.currentTarget.checked)} />
+      {status}
+    </label>
+    <div className="station-portrait">
+      <BotAvatar name={draft.name} avatar={draft.avatar} size={60} />
+      <strong role="heading" aria-level={2}>{draft.name}</strong>
       <p>{model}　·　本地 Windows</p>
-      <p className="station-source">{online ? team?.status ?? "本机数据" : "正在重新连接"}　·　{count} 项专用技能</p>
     </div>
     <div className="station-profile-actions">
       {team?.chat}
-      <button type="button" className="btn-ghost small" aria-label="名称和头像" onClick={() => open("identity")}><Pencil/>编辑名称</button>
-      <button type="button" className="btn-ghost small" onClick={exportSummary}><Share2/>导出摘要</button>
+      <button type="button" className="btn-ghost small" aria-label="名称和头像" title="名称和头像" onClick={() => open("identity")}><Pencil/></button>
+      <button type="button" className="btn-ghost small" aria-label="导出摘要" title="导出摘要" onClick={exportSummary}><Share2/></button>
     </div>
   </div>;
 }
@@ -386,7 +390,8 @@ export function BotWorkspaceSettingsOverview({ surface, supportsPlane, botId, li
     {card(1, "工作方式", [autoWork, inactivity, patrol])}
   </> : page === "团队工单" ? card(5, "接单配置", [orders, count, connectors]) : null;
   return <div className="bot-workspace-settings-list">
-    <StationProfile team={surface.team} draft={draft} model={model} open={open} active={active} online={surface.online} count={skills.length}/>
+    <StationProfile team={surface.team} draft={draft} model={model} open={open} enabled={enabled} online={surface.online} count={skills.length}
+      disabled={disabled} change={change}/>
     {page !== "概览" && <div className="station-subnav">
       {tabs}
       {settings && <label className="orbit-search"><Search size={16}/><input ref={searchBox} type="search" aria-label="搜索机器人配置" placeholder="搜索全部设置" value={query} onChange={e => setQuery(e.currentTarget.value)} /><kbd>/</kbd></label>}
