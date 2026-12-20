@@ -488,8 +488,24 @@ test("Bot reception settings show and save message and Plane intake independentl
   await panel.getByRole("button", { name: "Bot 设置", exact: true }).click();
   const station = page.getByTestId("bot-action");
   await station.getByRole("button", { name: "接收与接单", exact: true }).click();
+  await expect(station.getByRole("switch", { name: "运行机器人" })).toBeChecked();
   await expect(station.getByRole("switch", { name: "接收消息", exact: true })).toBeChecked();
   await expect(station.getByRole("switch", { name: "接收 猩球工单", exact: true })).not.toBeChecked();
+  await station.getByRole("button", { name: "工作", exact: true }).click();
+  await station.getByRole("button", { name: "团队工单", exact: true }).click();
+  const orders = station.getByRole("region", { name: "接单配置" });
+  const accept = orders.getByRole("switch", { name: "接收 猩球工单" });
+  await expect(accept).not.toBeChecked();
+  await expect(orders).not.toContainText("运行机器人");
+  await expect(orders.getByRole("switch", { name: "运行机器人" })).toHaveCount(0);
+  await expect(orders.getByRole("button", { name: "同时执行工单数" })).toContainText("3 单");
+  await expect(orders.getByRole("button", { name: "连接器" })).toBeVisible();
+  await screenshot(app, "studio", "bots-team-order-settings", page);
+  await accept.check();
+  await expect.poll(savedReception).toEqual([true, true]);
+  await accept.uncheck();
+  await expect.poll(savedReception).toEqual([true, false]);
+  expect(await botEnabled()).toBe(true);
 });
 
 test("autosave preserves a Bot document updated outside Settings", async () => {

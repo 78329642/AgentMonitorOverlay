@@ -8,11 +8,9 @@
   display: grid;
   gap: 0;
   grid-template-columns: minmax(0,1fr);
-  max-width: 1128px;
-  margin: 0 auto;
 }
 .station-profile {
-  position: relative; isolation: isolate; overflow: hidden; min-height: 126px;
+  position: relative; isolation: isolate; overflow: hidden; min-height: calc(126px + var(--station-extra) * .19);
   border: 1px solid light-dark(#ccd9f2,#33405a); border-radius: 15px;
   background: linear-gradient(105deg,light-dark(#eef3ff,#1c2437),light-dark(#e8efff,#1a2236) 50%,light-dark(#dce7ff,#202c49));
 }
@@ -24,7 +22,7 @@
 .bot-workspace-settings-row, .bot-workspace-settings-schedule, .station-config-grid h4 {
   display: flex; align-items: center; gap: 10px;
 }
-.station-profile { padding: 18px 24px; gap: 18px; }
+.station-profile { padding: 18px var(--station-card-inset); gap: 18px; }
 .station-profile > .bot-avatar { box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 9%, transparent); }
 .station-profile > div:first-of-type { min-width: 0; overflow-wrap: anywhere; flex: 1; }
 .station-name { flex-wrap: wrap; gap: 4px 10px; }
@@ -45,16 +43,16 @@
 .orbit-search:focus-within { outline: 2px solid var(--primary); }
 .orbit-search input { flex: 1; min-width: 0; color: var(--text); border: none; outline: none; background: none; font: inherit; font-size: 13px; }
 .orbit-search kbd { border: 1px solid var(--border-strong); padding: 0 5px; border-radius: 4px; }
-.station-stats { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; margin-bottom: 20px; }
-.station-stats button { min-width: 0; background: light-dark(#e6eeff,#192238); padding: 16px 20px; border-radius: 12px; border: none; color: light-dark(#445779,#bac9e4); font: inherit; font-size: 13px; text-align: left; cursor: pointer; line-height: 1.55; }
-.station-stats b { display: block; font-size: 19px; color: var(--text); margin: 6px 0; overflow-wrap: anywhere; }
+.station-stats { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--station-column-gap); margin-bottom: var(--station-section-gap); }
+.station-stats button { min-width: 0; min-height: calc(114px + var(--station-extra) * .17); background: light-dark(#e6eeff,#192238); padding: 16px var(--station-card-inset); border-radius: 12px; border: none; color: light-dark(#445779,#bac9e4); font: inherit; font-size: var(--fs-cap); text-align: left; cursor: pointer; line-height: 1.55; }
+.station-stats b { display: block; font-size: clamp(19px,1.55cqw,24px); color: var(--text); margin: 6px 0; overflow-wrap: anywhere; }
 .station-stats button:hover { box-shadow: inset 0 0 0 1px var(--primary); }
 .station-extra { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
 .station-extra .link-btn { display: flex; gap: 6px; align-items: center; }
-.station-config-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+.station-config-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--station-column-gap); }
 .station-config-grid:empty { display: none; }
 .bot-workspace-settings-group {
-  min-width: 0; padding: 0 19px 6px; border: 1px solid var(--border);
+  min-width: 0; padding: 0 var(--station-card-inset) 6px; border: 1px solid var(--border);
   border-radius: 13px; background: var(--panel-raised); --tone: var(--primary);
 }
 .bot-workspace-settings-group:is([aria-label="计划与提醒"],[aria-label="消息与运行"],[aria-label="工作方式"]) { --tone: light-dark(#087d70,#63dac4); }
@@ -69,9 +67,8 @@
 .bot-workspace-settings-group .bot-setting-switch { height: 20px; width: 34px; }
 .bot-workspace-settings-group .bot-setting-switch::after { top: 2px; left: 2px; width: 14px; height: 14px; background: white; }
 .bot-workspace-settings-group .bot-setting-switch:checked::after { translate: 14px; }
-.bot-workspace-settings-group .bot-workspace-settings-row { font-size: 14px; }
-.bot-workspace-settings-group .bot-workspace-settings-row small { font-size: 13px; }
-.station-config-grid h4 { font-size: 16px; margin: 0; padding: 0; min-height: 64px; font-weight: 600; color: var(--text); }
+.station-config-grid .bot-workspace-settings-row { min-height: calc(50px + var(--station-extra) * .095); }
+.station-config-grid h4 { font-size: max(16px,var(--fs-sm)); margin: 0; padding: 0; min-height: calc(64px + var(--station-extra) * .09); font-weight: 600; color: var(--text); }
 .station-config-grid h4 svg { width: 30px; height: 30px; padding: 6px; border-radius: 9px; color: var(--tone); background: color-mix(in srgb,var(--tone) 13%,transparent); }
 .bot-workspace-settings-group > * + * { border-top: 1px solid var(--border); }
 .bot-workspace-settings-row { min-width: 0; min-height: 50px; width: 100%; display: flex; gap: 10px; padding: 7px 3px; color: var(--text); font: inherit; font-size: var(--fs-sm); text-align: left; }
@@ -130,8 +127,35 @@ button.bot-workspace-settings-row:hover :is(small,svg) { color: var(--primary); 
 .station-detail .bot-skill-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; border: none; }
 .station-detail .bot-skill-list > .bot-skill-row { padding: 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
 .station-detail .bot-settings-file-body textarea.field { min-height: min(260px,38vh); }
+.station-switch-hint { display: none; }
+@container station-content (min-width: 840px) {
+  .station-profile > .bot-avatar { min-width: clamp(66px,5.5cqw,90px); min-height: clamp(66px,5.5cqw,90px); }
+  .station-config-grid > section:has(.station-switch-hint) { display: grid; grid-template-rows: auto 1fr 1fr; }
+  .bot-workspace-settings-schedule:has(.station-switch-hint) {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; align-content: center; gap: 6px 10px; padding-block: 9px;
+  }
+  .station-config-grid .bot-workspace-settings-schedule:has(.station-switch-hint) button { min-height: 30px; padding-block: 3px; }
+  .station-switch-hint { display: block; grid-column: 1 / -1; padding-left: 29px; max-width: 38em; color: var(--text-dim); font-size: var(--fs-cap); line-height: 1.65; text-wrap: pretty; }
+}
+@container station-content (max-height: 687px) {
+  .station-profile { min-height: 108px; padding-block: 10px; }
+  .station-stats button { min-height: 100px; padding-block: 9px; }
+  .station-config-grid h4 { min-height: 54px; }
+}
+@container station-content (max-height: 610px) and (min-width: 840px) {
+  .station-config-grid .bot-workspace-settings-row { min-height: 43px; }
+  .station-config-grid h4 { min-height: 48px; }
+  .station-stats b { margin-block: 3px; }
+  .bot-workspace-settings-schedule:has(.station-switch-hint) { gap: 3px 10px; padding-block: 5px; }
+}
+@container bot-settings (width < 840px) {
+  .station-stats { gap: 10px; }
+  .station-stats button { min-height: 0; padding: 12px 14px; }
+  .station-stats b { font-size: 16px; }
+  .lab-panel[data-page="协作概览"] .station-config-grid { grid-template-columns: minmax(0,1fr); }
+}
 @container bot-settings (max-width: 720px) {
-  .station-stats,.station-config-grid, .bot-workspace-settings .bot-reception-settings { grid-template-columns: minmax(0,1fr); }
+  .station-config-grid, .bot-workspace-settings .bot-reception-settings { grid-template-columns: minmax(0,1fr); }
   .station-config-grid { gap: 12px; }
 }
 @container bot-settings (max-width: 680px) {
@@ -140,6 +164,7 @@ button.bot-workspace-settings-row:hover :is(small,svg) { color: var(--primary); 
   .station-profile-actions .btn-ghost { flex: 1; }
 }
 @container bot-settings (max-width: 540px) {
+  .station-stats { grid-template-columns: minmax(0,1fr); }
   .orbit-search { width: 100%; margin: 0 0 10px; }
   .station-detail .bot-skill-list { grid-template-columns: minmax(0,1fr); }
   .bot-workspace-settings-group { padding-inline: 10px; }

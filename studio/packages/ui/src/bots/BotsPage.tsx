@@ -296,7 +296,7 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
       event.preventDefault();
       void save.flush();
     }}>
-      {section === "overview" && !workspace && <BotSettingsOverview bot={selected} draft={draft} state={state} shared={shared} chats={chats} open={openSection} />}
+      {section === "overview" && !workspace && <BotSettingsOverview link={link} bot={selected} draft={draft} state={state} shared={shared} chats={chats} open={openSection} />}
       {section === "reception" && <BotReceptionSettings only={detail} draft={draft} enabled={enabled} disabled={busy} supportsPlane={supportsPlane} change={change} />}
       {(!workspace || section === "runtime") && <div className="bot-settings-details" hidden={section !== "runtime"}>
         {(!detail || detail === "identity") && <div className="bot-editor-identity">

@@ -60,6 +60,14 @@ test("orbit station uses the same live settings on all pages and draws the curre
     const btn = (name: string) => panel.getByRole("button", { name, exact: true });
     const shot = async (name: string) => {
       await expect.poll(() => panel.locator(".lab-content").evaluate(el => el.scrollWidth - el.clientWidth), { message: name }).toBeLessThanOrEqual(1);
+      const profile = panel.locator(".station-profile");
+      if (await profile.count()) {
+        const margin = await profile.evaluate(el => {
+          const area = el.closest(".lab-content")!.getBoundingClientRect(), box = el.getBoundingClientRect();
+          return Math.max(box.left - area.left, area.right - box.right) / area.width;
+        });
+        expect(margin, name).toBeLessThan(.065);
+      }
       await screenshot(app, "studio", "station-orbit-" + name, page);
     };
     const saved = async () => (await studio.api<StudioBot[]>("GET", "/api/bots")).find(row => row.id === bot.id);
@@ -153,9 +161,30 @@ test("orbit station uses the same live settings on all pages and draws the curre
     await expect(panel.getByLabel("协作内容")).toHaveValue("核对页面布局");
     expect(await studio.api<BotRequest[]>("GET", "/api/bot-requests")).toHaveLength(3);
     await btn("还原").click();
-    await panel.evaluate(el => { el.style.width = "580px"; });
-    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
     await btn("协作").click();
+    for (const [width, height] of [[1418,940], [960,640], [580,760]] as const) {
+      await panel.evaluate((el, [w,h]) => { el.style.width = w + "px"; el.style.height = h + "px"; }, [width,height]);
+      const grid = panel.locator(".station-config-grid");
+      const layout = await grid.evaluate(el => {
+        const area = el.closest(".lab-content")!, box = area.getBoundingClientRect();
+        return { gap: box.bottom - el.getBoundingClientRect().bottom, scroll: area.scrollHeight - area.clientHeight,
+          columns: getComputedStyle(el).gridTemplateColumns.split(" ").length };
+      });
+      expect(layout.columns).toBe(width >= 840 ? 2 : 1);
+      if (width >= 840) {
+        expect(layout.gap, String(width)).toBeGreaterThanOrEqual(0);
+        expect(layout.gap, String(width)).toBeLessThan(85);
+        expect(layout.scroll, String(width)).toBeLessThanOrEqual(1);
+        await expect(panel.locator(".station-switch-hint").first()).toBeVisible();
+        await shot("40-" + width);
+      } else {
+        await expect(panel.locator(".station-switch-hint").first()).toBeHidden();
+        await receive.scrollIntoViewIfNeeded();
+        await expect(receive).toBeInViewport();
+        await panel.locator(".lab-content").evaluate(el => el.scrollTop = 0);
+      }
+    }
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
     await shot("40-narrow");
     await btn("概览").click();
     await shot("00-narrow");
@@ -235,6 +264,45 @@ test("station settings keep search and keyboard focus, save notifications and op
     await btn("继续旋转").click();
     await edition.selectOption("");
     await expect(edition).toHaveValue("");
+  } finally { await studio.close(); }
+});
+
+test("station model row shows the channel and animates only the highest effort", async () => {
+  const studio = await launchStudio({ taskSidebar: false });
+  try {
+    const { page, open, btn, shot } = await prepare(studio);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await open();
+    await btn("设置").click();
+    const row = btn("模型");
+    await expect(row.locator(".mark")).toBeVisible();
+    const icon = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 32;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#3983ed";
+      ctx.fillRect(0, 0, 32, 32);
+      ctx.fillStyle = "white";
+      ctx.font = "bold 24px sans-serif";
+      ctx.fillText("✦", 4, 25);
+      return canvas.toDataURL();
+    });
+    await studio.api("PUT", "/api/profiles/codex-mock/icon", { icon });
+    await expect(row.locator("img")).toHaveAttribute("src", icon);
+    for (const key of ["End", "Home"]) {
+      await row.click();
+      const detail = page.getByRole("dialog", { name: "模型", exact: true });
+      await detail.getByTestId("effort").click();
+      const slider = page.getByRole("slider");
+      await slider.press(key);
+      const label = await slider.getAttribute("aria-valuetext");
+      await slider.press("Escape");
+      await detail.getByRole("button", { name: "完成" }).click();
+      const badge = row.locator(".effort-summary");
+      await expect(badge).toHaveText("思考 " + label);
+      await expect.poll(() => badge.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe(key === "End" ? "effort-edge-drift" : "none");
+      if (key === "End") await shot("station-model-highest");
+    }
   } finally { await studio.close(); }
 });
 

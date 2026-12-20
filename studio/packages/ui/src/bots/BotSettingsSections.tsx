@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_BOT_PREFERENCES, DEFAULT_PLANE_BOT_CONCURRENCY, defaultBotPermission, type BotFiles, type BotInput, type BotProjectNote, type BotPreferences, type BotSkillRef, type DutyItem, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
 import { IconChevronRight, IconPlus, IconTrash } from "../chat/icons.js";
+import { Mark } from "../chat/pickers.js";
+import { EffortSummary } from "../chat/EffortPicker.js";
+import { activeModel, effortLabel, useProfileChoices } from "../lib/choices.js";
 import { Activity, Bell, Bot, Brain, CalendarClock, Clock, Cpu, FileText, Folder, FolderOpen, Globe, History, KeyRound, Monitor, NotebookText, Pencil, Puzzle, Search, Share2, Radio, Power, MessageCircle, Inbox, Layers, ChevronRight, Settings2, ShieldCheck, Timer, Users } from "lucide-react";
 import { setDuty, useDuty } from "../duty/duty.js";
 import { call, type HostLink } from "../host/client.js";
@@ -37,6 +40,11 @@ export function BotPreference({ label, hint, checked, disabled, onChange }: { la
   </label>;
 }
 
+const receptionHints = {
+  run: "开启后可聊天、值守、担任主控和接收新工单。关闭后保留原设置。",
+  messages: "只控制 @、群聊和 Bot 提问。主聊天和值守不受影响。",
+};
+
 export function BotReceptionSettings({ only, draft, enabled, disabled, supportsPlane = true, change }: { draft: BotInput; enabled: boolean; disabled: boolean; supportsPlane?: boolean; only?: StationDetail; change: ChangeBotDraft }) {
   const preferences = draft.preferences ?? DEFAULT_BOT_PREFERENCES;
   const acceptsPlane = preferences.allowPlaneIntake !== false;
@@ -54,9 +62,9 @@ export function BotReceptionSettings({ only, draft, enabled, disabled, supportsP
     {!enabled && <p className="settings-hint">本机的 Bots 已停用，开启后才会应用这里的设置。</p>}
     {(!only || only === "messages" || only === "run") && <section className="bot-settings-card" aria-label="消息">
       <h4>消息与运行</h4>
-      {(!only || only === "messages") && <BotPreference label="接收消息" hint="只控制 @、群聊和 Bot 提问。主聊天和值守不受影响。" checked={preferences.receiveMessages !== false} disabled={disabled}
+      {(!only || only === "messages") && <BotPreference label="接收消息" hint={receptionHints.messages} checked={preferences.receiveMessages !== false} disabled={disabled}
         onChange={(receiveMessages) => change("preferences", { ...preferences, receiveMessages })} />}
-      {(!only || only === "run") && <BotPreference label="运行机器人" hint="开启后可聊天、值守、担任主控和接收新工单。关闭会暂停机器人，原设置会保留。" checked={draft.enabled} disabled={disabled}
+      {(!only || only === "run") && <BotPreference label="运行机器人" hint={receptionHints.run} checked={draft.enabled} disabled={disabled}
         onChange={(enabled) => change("enabled", enabled)} />}
     </section>}
     {(!only || only === "orders" || only === "count") && <section className="bot-settings-card" aria-label="猩球工单">
@@ -90,8 +98,22 @@ function workAccess(id: string, draft: BotInput, state: StateSnapshot) {
     direct ? "直接开工" : "手动交办"].join(" · ");
 }
 
-export function BotSettingsOverview({ bot, draft, state, shared, chats, open }: {
-  bot: StudioBot; draft: BotInput; state: StateSnapshot; shared?: BotSkillRef[]; chats: Session[]; open(tab: BotSettingsTab, file?: BotMemoryPage): void;
+function useModelSummary(link: HostLink, draft: BotInput, profile: StateSnapshot["profiles"][number] | undefined) {
+  const { choices } = useProfileChoices(link, draft.profileId);
+  const option = choices && activeModel(choices, { model: draft.model ?? undefined });
+  const name = draft.model ?? option?.id ?? profile?.label ?? "请选择模型";
+  const level = draft.effort ?? option?.defaultEffort ?? null;
+  const showEffort = !!level || !!option?.efforts.length;
+  const description = showEffort ? `${name} · 思考 ${level ? effortLabel(level) : "默认"}` : name;
+  const content = <span className="bot-model-summary">
+    <Mark profile={profile} small /><span>{name}</span>
+    {showEffort && <EffortSummary level={level} available={option?.efforts} isGpt={profile?.runtime === "codex"} />}
+  </span>;
+  return { description, content };
+}
+
+export function BotSettingsOverview({ link, bot, draft, state, shared, chats, open }: {
+  link: HostLink; bot: StudioBot; draft: BotInput; state: StateSnapshot; shared?: BotSkillRef[]; chats: Session[]; open(tab: BotSettingsTab, file?: BotMemoryPage): void;
 }) {
   const duty = useDuty();
   const jobs = duty?.items.filter((item) => item.action.kind === "bot" && item.action.botId === bot.id) ?? [];
@@ -99,6 +121,7 @@ export function BotSettingsOverview({ bot, draft, state, shared, chats, open }: 
   const lastChat = chats.reduce((latest, chat) => Math.max(latest, Date.parse(chat.updatedAt)), 0);
   const inactive = lastChat && Date.now() - lastChat >= preferences.inactiveDays * 86_400_000;
   const profile = state.profiles.find((value) => value.id === draft.profileId);
+  const summary = useModelSummary(link, draft, profile);
   const workspace = state.workspaces.find((value) => value.id === draft.workspaceId);
   const schedule = (memory: boolean) => {
     const active = jobs.filter((item) => item.enabled && item.action.kind === "bot" && (item.action.job === "memory") === memory);
@@ -106,7 +129,7 @@ export function BotSettingsOverview({ bot, draft, state, shared, chats, open }: 
   };
   return <div className="bot-settings-summary">
     <section className="bot-settings-card"><h4>运行配置</h4>
-      <OverviewRow label="模型" value={draft.model ?? profile?.label ?? "请选择模型"} open={() => open("runtime")} />
+      <OverviewRow label="模型" value={summary.content} open={() => open("runtime")} />
       <OverviewRow label="执行权限" value={permissionLabels[draft.permission ?? defaultBotPermission(profile?.runtime ?? "")] ?? "自定义权限"} open={() => open("runtime")} />
       <OverviewRow label="默认项目" value={workspace?.name ?? "公共目录"} open={() => open("runtime")} />
     </section>
@@ -242,6 +265,7 @@ export function BotWorkspaceSettingsOverview({ surface, supportsPlane, botId, li
     return () => window.removeEventListener("keydown", focusSearch);
   }, [settings]);
   const model = draft.model ?? profile?.label ?? "请选择模型";
+  const summary = useModelSummary(link, draft, profile);
   const active = enabled && draft.enabled;
   const visible = state.workspaces.filter(w => botCanSeeProject({ id: botId, preferences }, w));
   const direct = preferences.directWork && visible.length > 0;
@@ -254,9 +278,10 @@ export function BotWorkspaceSettingsOverview({ surface, supportsPlane, botId, li
     if (!match(label, value, aliases)) return null;
     return <div className="bot-workspace-settings-schedule" key={key}>
       <button className="bot-workspace-settings-row" type="button" aria-label={label} aria-description={value} aria-haspopup="dialog" onClick={() => open(key)}>
-        <Icon aria-hidden="true"/><span>{key === "scope" ? "工作范围" : key === "permission" ? "执行权限" : key === "memory" ? "长期记忆" : label}</span><small title={value}>{value}</small><IconChevronRight />
+        <Icon aria-hidden="true"/><span>{key === "scope" ? "工作范围" : key === "permission" ? "执行权限" : key === "memory" ? "长期记忆" : label}</span><small title={value}>{key === "model" ? summary.content : value}</small><IconChevronRight />
       </button>
       {toggle}
+      {collaboration && (key === "run" || key === "messages") && <small className="station-switch-hint">{receptionHints[key]}</small>}
     </div>;
   }
 
@@ -309,7 +334,7 @@ export function BotWorkspaceSettingsOverview({ surface, supportsPlane, botId, li
   const patrol = scheduleRow("patrol");
   const cards = [
     { title: "运行环境", Icon: Cpu, rows: [
-      row("model", model, "运行环境 运行配置 渠道 推理强度 Fast"),
+      row("model", summary.description, "运行环境 运行配置 渠道 思考强度 推理强度 Fast"),
       row("permission", permissionLabels[draft.permission ?? defaultBotPermission(profile?.runtime ?? "")] ?? "自定义权限", "运行环境 执行权限"),
       row("computer", "本地 Windows", "运行环境 运行位置"),
       row("project", workspace?.name ?? "公共目录", "运行环境 主控派工组"),
@@ -359,7 +384,7 @@ export function BotWorkspaceSettingsOverview({ surface, supportsPlane, botId, li
       <button key="scope" type="button" className="link-btn" onClick={() => open("scope")}>调整范围</button>,
     ])}
     {card(1, "工作方式", [autoWork, inactivity, patrol])}
-  </> : page === "团队工单" ? card(5, "接单配置", [run, orders, count, connectors]) : null;
+  </> : page === "团队工单" ? card(5, "接单配置", [orders, count, connectors]) : null;
   return <div className="bot-workspace-settings-list">
     <StationProfile team={surface.team} draft={draft} model={model} open={open} active={active} online={surface.online} count={skills.length}/>
     {page !== "概览" && <div className="station-subnav">

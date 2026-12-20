@@ -1,3 +1,5 @@
+.effort-summary { position: relative; overflow: hidden; flex: none; padding: 5px 8px; border-radius: 6px; white-space: nowrap; color: var(--text); background: var(--chip); font-weight: 600; }
+.effort-summary[data-highest="true"] { --level-color: light-dark(#6639b4, #c39aff); color: var(--level-color); }
 .effort-trigger, .effort-heading button, .effort-reset, .effort-fast {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   border: 0; border-radius: 6px; background: transparent; color: var(--text-dim); font: inherit; cursor: pointer;
@@ -14,16 +16,16 @@
 .effort-trigger svg:last-child, .effort-heading svg { width: 12px; height: 12px; }
 .effort-trigger:has(+ .effort-picker .effort-fast[aria-pressed="true"]) > .effort-trigger-bolt { color: var(--primary); }
 .effort-trigger:hover:not(:disabled), .effort-trigger[aria-expanded="true"] { background: var(--chip); }
-.effort-trigger[data-highest="true"] { background: color-mix(in srgb, var(--level-color) 10%, var(--panel)); }
+:is(.effort-trigger, .effort-summary)[data-highest="true"] { background: color-mix(in srgb, var(--level-color) 10%, var(--panel)); }
 /* Reserve the top and bottom edges for the particles so the label and icons stay clear. */
-.effort-trigger[data-highest="true"]::before,
-.effort-trigger[data-highest="true"]::after {
+:is(.effort-trigger, .effort-summary)[data-highest="true"]::before,
+:is(.effort-trigger, .effort-summary)[data-highest="true"]::after {
   content: ""; position: absolute; left: 0; right: -32px; height: 5px; pointer-events: none;
   background: radial-gradient(circle at 6px 2px, currentColor 1px, transparent 1.5px) 0 0 / 32px 5px repeat-x,
     radial-gradient(circle at 23px 3.5px, currentColor .65px, transparent 1.1px) 0 0 / 32px 5px repeat-x;
 }
-.effort-trigger[data-highest="true"]::before { top: 0; opacity: .8; }
-.effort-trigger[data-highest="true"]::after { bottom: 0; background-position-x: 12px; opacity: .65; }
+:is(.effort-trigger, .effort-summary)[data-highest="true"]::before { top: 0; opacity: .8; }
+:is(.effort-trigger, .effort-summary)[data-highest="true"]::after { bottom: 0; background-position-x: 12px; opacity: .65; }
 .effort-heading button:hover:not(:disabled), .effort-reset:hover:not(:disabled), .effort-fast:hover:not(:disabled) { background: var(--chip); color: var(--text); }
 .effort-trigger:disabled, .effort-picker button:disabled { opacity: .5; cursor: default; }
 .effort-picker {
@@ -86,8 +88,8 @@
 .effort-particle { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fff; opacity: .75; pointer-events: none; }
 .effort-particle:nth-child(3n) { width: 3px; height: 3px; }
 @media (prefers-reduced-motion: no-preference) {
-  .effort-trigger[data-highest="true"]:not(:disabled)::before { animation: effort-edge-drift 3s linear infinite; }
-  .effort-trigger[data-highest="true"]:not(:disabled)::after { animation: effort-edge-drift 4.2s linear -1.3s infinite reverse; }
+  :is(.effort-trigger, .effort-summary)[data-highest="true"]:not(:disabled)::before { animation: effort-edge-drift 3s linear infinite; }
+  :is(.effort-trigger, .effort-summary)[data-highest="true"]:not(:disabled)::after { animation: effort-edge-drift 4.2s linear -1.3s infinite reverse; }
   @keyframes effort-edge-drift {
     0% { transform: translateX(0); opacity: .65; }
     50% { opacity: 1; }

@@ -362,6 +362,8 @@
 .bot-settings-card h4 { margin: 0 0 4px; font-size: var(--fs-sm); }
 .bot-settings-memory-card { border-color: color-mix(in srgb, var(--primary) 38%, var(--border)); background: color-mix(in srgb, var(--selected) 48%, var(--panel-raised)); }
 .bot-settings-summary-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 32px; padding: 5px 0; border: 0; border-top: 1px solid var(--border); color: var(--text); background: transparent; text-align: left; font: inherit; font-size: var(--fs-sm); }
+.bot-model-summary { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.bot-model-summary > .mark { flex: none; }
 button.bot-settings-summary-row { cursor: pointer; }
 button.bot-settings-summary-row:hover { color: var(--primary); }
 .bot-settings-summary-row > span:last-child { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--text-dim); text-align: right; overflow-wrap: anywhere; }

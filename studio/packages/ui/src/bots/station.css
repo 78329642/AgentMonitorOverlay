@@ -67,7 +67,27 @@ button.station-link:not(.station-card) { padding: 3px 0; }
 .station-row small { flex: none; }
 .station-dialog .lab-panel .lab-content { padding: 0; }
 .station-dialog .lab-panel[data-page="成长"] .lab-content { display: flex; flex-direction: column; }
-.station-body { width: 100%; max-width: 1192px; padding: 28px 32px 38px; margin-inline: auto; }
+/* 使用导航下方实际可用的高度，工位可独立于 Studio 窗口缩放。 */
+.lab-panel > .lab-content { container: station-content / size; flex: 1 1 0; }
+.bot-team-station .lab-panel > .lab-content:has(> .bot-workspace-settings) { padding: 0; }
+.station-body {
+  width: 100%; padding: 28px clamp(18px,2.35cqw,52px) 38px;
+  --station-column-gap: clamp(16px,1.5cqw,28px);
+  --station-card-inset: clamp(18px,1.7cqw,32px);
+  --station-section-gap: 20px;
+  --station-extra: 0px;
+}
+@container station-content (min-width: 840px) {
+  .station-body {
+    --fs-sm: clamp(14px,1.1cqw,17px);
+    --fs-cap: calc(var(--fs-sm) - 1px);
+  }
+  /* 快照只有两组固定配置。按可用高度分给档案、页签、状态卡和设置行，长列表保持紧凑。 */
+  .lab-panel[data-page="协作概览"] .station-body {
+    --station-extra: clamp(0px,100cqh - 687px,min(450px,25cqw));
+    --station-section-gap: calc(20px + var(--station-extra) * .035);
+  }
+}
 .station-dialog .lab-content > .bot-astro { min-height: 408px; }
 .station-dialog .lab-content > .bot-workspace-settings { min-height: 265px; }
 .station-dialog .plane-bot-jobs { padding: 0; border: 0; }
@@ -151,7 +171,7 @@ button.station-link:not(.station-card) { padding: 3px 0; }
 .modal.bot-action.station-dialog.is-full { width: 100vw !important; height: 100dvh !important; max-width: none; max-height: none; border-radius: 0; translate: none; }
 .modal.station-dialog.is-full :is(.bot-action-grip,.bot-action-resize) { display: none; }
 .station-dialog.is-full .bot-action-head { cursor: default; }
-.lab-panel .station-subnav { display: flex; align-items: center; min-height: 64px; gap: 12px; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+.lab-panel .station-subnav { display: flex; align-items: center; min-height: calc(64px + var(--station-extra) * .1); gap: 12px; border-bottom: 1px solid var(--border); margin-bottom: var(--station-section-gap); }
 .lab-panel .station-subnav .lab-tabs { padding: 0; align-self: stretch; gap: 22px; border: none; background: transparent; }
 .station-subnav > .link-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text-dim); }
 .lab-panel .station-subnav .lab-tabs button.btn-ghost.small { font-size: 15px; height: 100%; padding: 0 2px; min-height: 42px; }
@@ -191,7 +211,7 @@ button.station-link:not(.station-card) { padding: 3px 0; }
 .station-group { padding-block: 12px; }
 .station-group + .station-group { border-top: 1px solid var(--border); }
 .station-materials label { display: grid; gap: 8px; }
-.station-body .bot-workspace-files { height: clamp(355px,52vh,690px); padding: 0; }
+.station-body .bot-workspace-files { height: max(355px,100cqh - 276px); padding: 0; }
 .station-body .bot-files-body[data-preview] { grid-template-columns: minmax(210px,.76fr) minmax(0,1.65fr); }
 .station-body .bot-files-preview header, .station-body .bot-files-row, .station-body .bot-files-top { font-size: 14px; padding: 12px; }
 .station-body .bot-files-preview header .link-btn { margin-left: auto; }
@@ -204,6 +224,11 @@ button.station-link:not(.station-card) { padding: 3px 0; }
   .lab-panel .station-subnav .lab-tabs { gap: 12px; }
   .lab-panel .station-subnav .lab-tabs button.btn-ghost.small { font-size: 13px; }
   .lab-panel .station-tabs > button { min-height: 42px; }
+}
+@container station-content (max-height: 687px) {
+  .station-body { padding-block: 16px; --station-section-gap: 14px; }
+  .lab-panel .station-subnav { min-height: 52px; }
+  .station-body .bot-workspace-files { height: max(300px,100cqh - 206px); }
 }
 @container lab-panel (max-width: 760px) {
   .lab-panel[data-page="自动化"] .station-inline,.station-groups,.station-orders,.orbit-history,.lab-panel .station-tasks,.station-invite,.lab-panel .station-materials { grid-template-columns: minmax(0,1fr); }
