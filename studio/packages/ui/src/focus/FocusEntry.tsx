@@ -38,7 +38,7 @@ export function latestSnippet(items: readonly SessionItem[]): { text: string; ap
 /** Placeholder while the Host connects (the decision hook runs before the link exists). */
 
 /** Finished work to look at: a reply that ended unseen, or a session waiting for review. */
-export const TO_REVIEW: StatusLook = { label: "完成待审核", dot: "var(--running)", text: "var(--running-text)" };
+export const TO_REVIEW: StatusLook = { label: "完成待审核", dot: "var(--attention)", text: "var(--attention)" };
 
 /** 完成待审核 rather than a 事: a reply that ended (not failed, not cut off) unseen, or a session waiting for review. */
 export function isToReview(s: Session, waiting: readonly Session[]): boolean {

@@ -166,7 +166,8 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
 .focus-entry:hover { border-color: color-mix(in srgb, var(--tone) 34%, var(--border-strong)); }
 .focus-entry[data-tone="att"] { --tone: var(--attention); }
 .focus-entry[data-tone="reply"] { --tone: var(--primary); }
-.focus-entry[data-tone="run"], .focus-entry[data-tone="done"] { --tone: var(--running); }
+.focus-entry[data-tone="run"] { --tone: var(--running); }
+.focus-entry[data-tone="done"] { --tone: var(--attention); }
 .focus-entry[data-tone="wait"] { --tone: var(--muted-dot); }
 .focus-entry[data-tone="bad"] { --tone: var(--error); }
 .focus-entry[data-interrupted] { --tone: var(--error); }
@@ -212,9 +213,9 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
   color: var(--running-text, var(--running));
 }
 .focus-st.done {
-  background: color-mix(in srgb, var(--running) 10%, transparent);
-  border-color: color-mix(in srgb, var(--running) 24%, transparent);
-  color: var(--running-text, var(--running));
+  background: color-mix(in srgb, var(--attention) 10%, transparent);
+  border-color: color-mix(in srgb, var(--attention) 24%, transparent);
+  color: var(--attention);
 }
 .focus-st.att {
   background: var(--attention-bg);
@@ -347,10 +348,10 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
   --lead-border: var(--attention-border);
 }
 .focus-lead[data-tone="done"] {
-  --lead-bar: var(--running);
-  --lead-text: var(--running-text, var(--running));
-  --lead-soft: color-mix(in srgb, var(--running) 10%, transparent);
-  --lead-border: color-mix(in srgb, var(--running) 30%, transparent);
+  --lead-bar: var(--attention);
+  --lead-text: var(--attention);
+  --lead-soft: color-mix(in srgb, var(--attention) 10%, transparent);
+  --lead-border: color-mix(in srgb, var(--attention) 30%, transparent);
 }
 .focus-lead[data-tone="bad"], .focus-lead[data-interrupted] {
   --lead-bar: var(--error);
