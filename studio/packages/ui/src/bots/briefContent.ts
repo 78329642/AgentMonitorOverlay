@@ -1,23 +1,33 @@
 import { acceptsBotMessages, taskManagement, type Session, type StudioBot, type Task, type TaskWorkflowSummaryPage, type Workspace } from "@amo-studio/protocol";
-import type { BotMaterial } from "./botSurface.js";
+import type { BotAction, BotMaterial } from "./botSurface.js";
 
-const common = ["总结要点", "提炼关键信息、待确认的问题和接下来最值得做的三件事。"] as const;
+export function briefLayout({ items, number }: BotAction) {
+  if (items.length > 1 || number === "14" || number === "15") return "multi";
+  switch (items[0]?.kind) {
+    case "file": case "error": case "commit": case "image": return "pro";
+    case "task": return "task";
+    case "topic": case "session": return "watch";
+    default: return "quick";
+  }
+}
+
 const challenge = ["试着反驳", "扮演持不同意见的同事，给出具体反例，指出哪些条件会改变结论。"] as const;
 const improve = ["优化方案", "给出一版更好的方案，说明修改理由、风险和验证办法。"] as const;
 const review = ["独立验收", "逐项核对验收条件和证据，区分已验证、尚未验证和阻塞项。"] as const;
 const technical = ["检查风险", "按严重程度列出可复现的问题，给出位置、依据和最小验证步骤。"] as const;
-export function suggestions(items: BotMaterial[]): readonly (readonly [string, string])[] {
-  if (items.length > 1) return [["对照分析", "交叉核对各份资料，找出冲突、共同风险和依赖关系，标明依据来自哪一份。"], common, review];
+export function suggestions(items: BotMaterial[], number?: string): readonly (readonly [string, string])[] {
+  if (number === "15") return [["对照分析", "对照圈选的卡片，找出相互依赖的工作。"], ["查找重复", "标出描述相同问题的卡片，说明哪些工作可以合并。"], ["整理待办", "按执行顺序整理待办并附上来源卡片。"]];
+  if (items.length > 1 || number === "14") return [["对照分析", "交叉核对各份资料，找出冲突、共同风险和依赖关系，标明依据来自哪一份。"], ["提炼共识", "提炼这些资料的共识和待确认事项。"], review];
   switch (items[0]?.kind) {
     case "reply": return [["第二意见", "独立评估这条回复，分开说明可采纳的结论、遗漏的条件和有疑问的依据。"], challenge, improve];
-    case "error": return [["诊断报错", "根据报错列出最可能的原因、排查顺序和最小修复建议。"], technical, common];
-    case "commit": return [["审查提交", "对照这次提交及其父提交做只读审查。按严重程度报告具体缺陷及文件位置。若无法访问仓库请说明。"], technical, common];
-    case "image": return [["看图分析", "分析画面层次、布局和视觉重点，给出具体的改进建议。"], ["还原界面", "拆解图中的组件、尺寸比例、配色和交互状态，写出界面实现步骤。"], review];
-    case "file": return [["解释文件", "只读检查提供的文件或差异，说明其作用、调用关系和修改风险。若只有路径且不可访问，请明确说明。"], technical, improve];
-    case "task": return [["拆解任务", "梳理任务目标，拆成可并行推进的步骤，并列出验收标准。"], review, technical];
-    case "session": return [["旁听建议", "根据会话信息提出下一步建议。没有对话正文时请说明需要补充什么，不推测历史。"], common, challenge];
-    case "topic": return [["梳理专题", "梳理专题目标和任务依赖，标出可能遗漏或重复的工作。"], review, common];
-    default: return [["讨论原文", "解释这段内容的含义，并指出容易被误解的地方。"], ["改写", "保留原意并改写得更清晰，附上修改理由。"], challenge];
+    case "error": return [["定位原因", "根据报错判断最可能的原因，标出需要先检查的位置。"], ["修复建议", "给出最小修复方案和回归用例。"], ["排查顺序", "按可能性排列原因，逐项给出排查步骤。"]];
+    case "commit": return [["审查提交", "对照这次提交及其父提交做只读审查。按严重程度报告具体缺陷及文件位置。若无法访问仓库请说明。"], ["回归风险", "检查这次提交可能破坏哪些已有行为，指出验证方法。"], ["补充测试", "列出这次提交缺失的关键回归用例。"]];
+    case "image": return [["界面点评", "分析画面层次、布局和视觉重点，给出具体的改进建议。"], ["还原界面", "拆解图中的组件、尺寸比例、配色和交互状态，写出界面实现步骤。"], ["检查可用性", "检查文字对比度、点击区域和键盘操作，说明哪些需要实际验证。"]];
+    case "file": return [technical, ["解释文件", "只读检查提供的文件或差异，说明其作用、调用关系和修改风险。若只有路径且不可访问，请明确说明。"], improve];
+    case "task": return [["咨询意见", "梳理任务目标，拆成可并行推进的步骤，并列出验收标准。"], review];
+    case "session": return [["总结进展", "根据引用信息总结进展和待确认事项。没有对话正文时请说明需要补充什么，不推测历史。"], ["检查偏差", "对照引用的需求和回复，指出偏差以及无法确定的部分。"], ["准备交接", "按已完成、阻塞和下一步整理交接摘要，不推测未引用的内容。"]];
+    case "topic": return [["梳理进度", "梳理专题目标和进度，标出需要我处理的任务。"], ["排查风险", "检查任务依赖，找出可能遗漏、重复或互相阻塞的工作。"], ["安排下一步", "按依赖关系列出下一步，说明哪些任务可以并行。"]];
+    default: return [["解释原意", "举例解释这段内容的含义。"], ["改写", "保留原意并改写得更清晰，附上修改理由。"], ["找歧义", "指出哪些表述容易产生不同理解，给出澄清建议。"]];
   }
 }
 export const materialUses = ["参考资料", "必须遵守", "需要检查", "不要修改", "按需查阅"] as const;

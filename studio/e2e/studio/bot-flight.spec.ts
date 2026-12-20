@@ -278,7 +278,7 @@ test("05 a selected excerpt remains scoped to its own reply and can be edited be
     await expect(panel.getByLabel("引用内容 1")).toHaveValue("只看这句话。");
     await panel.getByLabel("引用内容 1").fill("仅讨论标题层级");
     await panel.getByRole("button", { name: "改写" }).click();
-    await panel.getByRole("button", { name: "发送给 1 位机器人" }).click();
+    await panel.getByRole("button", { name: "发送提问" }).click();
     await expect.poll(() => studio.mock!.requests.some(req => req.lastUserText.includes("仅讨论标题层级") && !req.lastUserText.includes("其余文字")), { timeout: 30000 }).toBe(true);
   } finally { await studio.close(); }
 });

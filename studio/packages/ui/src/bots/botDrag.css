@@ -1108,7 +1108,6 @@ html[data-drag-bot], html[data-drag-bot] * { cursor: none !important; user-selec
 .bot-flight-frame[data-bot-selection] { --bd-r: 4px; }
 .bot-flight-frame[data-bot-selection]::after { border-radius: 4px; }
 .bot-flight-frame[data-bot-candidate="canvas"] { opacity: .65; }
-.bot-drag-preview small[data-number]::before { content: attr(data-number); margin-right: 7px; font-variant-numeric: tabular-nums; padding-right: 6px; border-right: 1px solid currentColor; }
 .bot-drag-preview[data-pocket] > div::before { content: "✦　✧　✦"; color: #ffb22f; position: absolute; font-size: 16px; white-space: nowrap; top: -20px; left: -14px; text-shadow: 0 1px 3px #0006; }
 .bot-drag-preview .bot-group-faces .bot-avatar { width: 31px !important; height: 31px !important; }
 @media (prefers-reduced-motion: reduce) {

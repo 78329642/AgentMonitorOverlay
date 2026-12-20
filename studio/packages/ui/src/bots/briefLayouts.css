@@ -1,0 +1,128 @@
+/* Keep the outer window and resize handles shared with the station. Only the middle scrolls. */
+.modal.bot-action.bot-action--brief {
+  width: min(var(--brief-width), calc(100vw - 32px));
+  --brief-width: 524px;
+  --panel: light-dark(#fff, #1b1d25);
+  --panel-raised: light-dark(#f4f5f8, #22252e);
+  --border: light-dark(#e2e4ea, #323541);
+  --border-strong: light-dark(#c8cdd8, #3e4250);
+  --primary: light-dark(#3651d4, #a1b6ff);
+  --action-fill: light-dark(#4361ee, #8ca8ff);
+  --action-fill-hover: light-dark(#3651d4, #acc1ff);
+  --on-primary: light-dark(#fff, #101934);
+  --tint-strong: light-dark(#e0e7ff, #283353);
+  --text-dim: light-dark(#52525b, #a5abbd);
+  --brief-surface: light-dark(#f8f9fb, #14161d);
+  --brief-line: color-mix(in srgb, var(--border-strong) 70%, var(--border));
+  --r-m: 8px;
+  --r-l: 10px;
+  --r-btn: 8px;
+}
+.modal.bot-action.brief-pro { --brief-width: 904px; }
+.modal.bot-action.brief-task { --brief-width: 622px; }
+.modal.bot-action.brief-watch { --brief-width: 664px; }
+.modal.bot-action.brief-multi { --brief-width: 830px; }
+.bot-action--brief .bot-action-head { padding: 14px 20px; background: var(--panel); gap: 12px; }
+.bot-action--brief .bot-action-head h2 { margin: 0; font-size: 17px; flex: none; }
+.bot-action--brief .brief-recipient {
+  border: 0; border-left: 1px solid var(--border-strong); border-radius: 0; padding: 0 0 0 12px;
+  background: none; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font-size: var(--fs-sm);
+}
+.bot-action--brief .bot-action-head-tools { margin-left: auto; }
+.bot-action--brief .bot-action-body { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.bot-action--brief .bot-brief { flex: 1 1 auto; min-height: 0; gap: 0; font-size: var(--fs-body); }
+.brief-scroll { overflow: auto; padding: 20px 22px; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; }
+.brief-scroll, .brief-work, .brief-instruction, .brief-settings:not([hidden]), .brief-list, .brief-note { display: flex; flex-direction: column; gap: 16px; }
+.brief-scroll > * { flex-shrink: 0; }
+.brief-instruction, .brief-list, .brief-note { gap: 12px; min-width: 0; }
+.brief-pro .brief-work, .brief-collection { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(270px, 1fr); gap: 20px; }
+.brief-collection { grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr); gap: 15px; }
+.brief-source { display: flex; min-width: 0; }
+.bot-brief .brief-reference { display: block; padding: 0; min-width: 0; width: 100%; background: var(--brief-surface); border: 1px solid var(--brief-line); border-radius: 10px; overflow: hidden; }
+.brief-quick .brief-reference { border-left: 3px solid var(--primary); border-radius: 4px 9px 9px 4px; }
+.brief-reference summary, .brief-wait, .brief-range, .brief-legend { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brief-reference summary { padding: 11px 14px; font-weight: 600; font-size: var(--fs-sm); background: var(--panel-raised); }
+.brief-quick .brief-reference summary, .brief-watch .brief-reference summary, .brief-task .brief-reference summary { background: none; color: var(--primary); padding-bottom: 6px; }
+.brief-task .brief-reference summary, .brief-watch .brief-reference summary { font-size: var(--fs-title); color: var(--text); }
+.brief-reference summary > span, .brief-wait > span, .brief-select span { flex: 1; text-align: left; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.brief-reference summary small, .brief-legend small { font-size: var(--fs-cap); color: var(--text-dim); font-weight: 400; }
+.brief-reference summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); margin: 0 3px; }
+.brief-reference [open] summary::after { transform: translateY(2px) rotate(225deg); }
+.brief-reference summary:hover, .brief-row button:hover { color: var(--primary); }
+.brief-reference details[open] + .brief-rendered { display: none; }
+.bot-brief .brief-reference textarea { width: calc(100% - 24px); margin: 10px 12px; height: 136px; }
+.brief-reference .brief-use { padding: 0 12px 10px; color: var(--text-dim); }
+.brief-reference .brief-use select { margin-left: auto; }
+.brief-reference img { display: block; object-fit: contain; max-height: 33vh; max-width: calc(100% - 24px); margin: 12px auto; border-radius: 7px; }
+.bot-brief .brief-excerpt, .brief-card, .brief-progress { padding: 2px 15px 14px; color: var(--text); line-height: 1.75; }
+.bot-brief .brief-excerpt, .brief-card p { max-height: 7em; overflow: auto; }
+.brief-quick .brief-excerpt { max-height: 6.4em; }
+.brief-card strong { font-size: var(--fs-cap); color: var(--primary); border-radius: 5px; background: var(--tint); padding: 3px 8px; }
+.brief-card p { margin-top: 8px; color: var(--text); }
+.brief-card small { display: block; margin: 8px 0 0; }
+.brief-code { font: var(--fs-sm)/1.85 var(--font-code); white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(42vh, 400px); overflow: auto; margin: 0; padding: 10px 0; }
+.brief-code span { display: block; padding-inline: 14px; }
+.brief-code .diff-in { background: color-mix(in srgb, var(--running) 13%, transparent); color: var(--running-text); }
+.brief-code .diff-out, .brief-code.error { background: color-mix(in srgb, var(--error) 10%, transparent); color: var(--error-text); }
+.brief-intents button.btn-ghost, .bot-brief-foot button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; height: auto; padding: 8px 12px; font-size: var(--fs-sm); }
+.brief-intents button.btn-ghost { border: 1px solid var(--border-strong); background: var(--panel-raised); }
+.brief-intents button.btn-ghost[aria-pressed=true] { background: var(--tint-strong); border-color: color-mix(in srgb, var(--primary) 64%, var(--border)); color: var(--primary); }
+.brief-intents button.btn-ghost:hover:not(:disabled) { border-color: var(--primary); }
+.bot-brief .brief-instruction textarea { min-height: 76px; padding: 12px 14px; background: var(--brief-surface); border-color: var(--border-strong); flex: 1; }
+.bot-brief .brief-instruction textarea:focus { border-color: var(--primary); }
+.brief-pro .brief-intents { display: grid; }
+.brief-pro .brief-intents button { justify-content: flex-start; padding: 10px 12px; }
+.brief-tick { margin-left: auto; }
+.brief-task .brief-intents { display: grid; grid-template-columns: repeat(3, 1fr); }
+.brief-task .brief-intents button { flex-direction: column; align-items: flex-start; padding: 14px; font-size: var(--fs-body); white-space: normal; text-align: left; }
+.brief-task .brief-intents small { font-weight: 400; color: var(--text-dim); }
+.brief-task .brief-intents .brief-join { grid-column: 2; grid-row: 1; }
+.brief-meter { display: flex; gap: 4px; margin: 6px 0; }
+.brief-progress [data-state="0"] { color: var(--running); }
+.brief-legend [data-state="0"] { color: var(--running-text); }
+.brief-progress [data-state="1"] { color: var(--primary); }
+.brief-progress [data-state="2"] { color: var(--text-dim); }
+.brief-progress [data-state="3"], .brief-wait strong { color: var(--attention); }
+.brief-meter span { background: currentColor; height: 8px; border-radius: 3px; }
+.brief-legend { flex-wrap: wrap; font-size: var(--fs-cap); gap: 14px; }
+.brief-legend small { margin-left: auto; }
+.brief-wait { font-size: var(--fs-sm); margin-top: 6px; }
+.brief-legend + .brief-wait { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
+.brief-range { justify-content: space-between; font-size: var(--fs-sm); }
+.brief-range select { background: var(--panel-raised); color: inherit; font: inherit; border: 1px solid var(--border-strong); border-radius: 7px; padding: 6px 10px; }
+.bot-brief .bot-watch-pick { padding: 12px 14px; background: var(--panel-raised); gap: 12px; margin: 0; }
+.bot-watch-pick > svg { flex: none; }
+.bot-watch-pick strong { color: var(--text); font-size: var(--fs-body); }
+.brief-switch { border: 0; padding: 3px; margin-left: auto; flex: none; width: 38px; height: 22px; background: var(--muted-dot); cursor: pointer; border-radius: 20px; }
+.brief-switch::after { content: ""; display: block; width: 16px; height: 16px; background: white; border-radius: 50%; }
+.brief-switch[aria-pressed=true] { background: var(--primary); }
+.brief-switch[aria-pressed=true]::after { margin-left: auto; }
+.brief-list .brief-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-height: 30vh; overflow: auto; }
+.brief-list .brief-row { display: flex; gap: 2px; padding: 7px 6px; border: 1px solid var(--border-strong); border-radius: 8px; cursor: grab; }
+.brief-row[data-active=true] { background: var(--tint-strong); border-color: var(--primary); }
+.brief-row > svg { color: var(--text-dim); flex: none; }
+.brief-row .brief-select { display: flex; flex: 1; min-width: 0; max-width: none; border: 0; gap: 8px; font: inherit; font-size: var(--fs-sm); color: var(--text); align-items: center; cursor: pointer; background: none; padding: 0 4px; }
+.brief-row .bot-icon-button { width: 23px; height: 26px; flex: none; padding: 2px; }
+.brief-list .brief-add { border: 1px dashed var(--border-strong); color: var(--primary); display: flex; justify-content: center; align-items: center; gap: 6px; }
+.brief-empty { display: grid; place-items: center; min-height: 120px; background: var(--brief-surface); border-radius: 10px; }
+.bot-brief .bot-brief-foot { padding: 13px 21px; flex: none; gap: 10px; }
+.bot-brief-foot .brief-more { margin-right: auto; color: var(--text-dim); padding-inline: 4px; border-color: transparent; background: none; }
+.brief-more[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.bot-brief-foot small { color: var(--text-dim); }
+.bot-brief-foot .btn-primary { font-size: var(--fs-body); padding: 9px 16px; color: var(--on-primary); background: var(--action-fill); border: 0; }
+.bot-brief-foot .btn-primary:hover:not(:disabled) { background: var(--action-fill-hover); }
+.bot-brief > .form-error { margin: 0; padding: 8px 20px; max-height: 20vh; overflow: auto; flex: none; }
+@container bot-action (max-width: 700px) {
+  .brief-pro .brief-work, .brief-collection { grid-template-columns: minmax(0, 1fr); }
+  .brief-pro .brief-intents { display: flex; }
+  .brief-tick { display: none; }
+  .brief-pro .brief-code { max-height: 28vh; }
+}
+@container bot-action (max-width: 480px) {
+  .brief-scroll { padding: 14px; gap: 12px; }
+  .brief-task .brief-intents button, .brief-intents button.btn-ghost { padding: 8px; gap: 5px; font-size: var(--fs-sm); }
+  .brief-task .brief-intents small { display: none; }
+  .bot-brief .bot-brief-foot { padding: 10px; gap: 4px; }
+  .bot-brief-foot .btn-primary { padding-inline: 10px; }
+  .bot-brief-foot small { flex-basis: 100%; order: -1; }
+}

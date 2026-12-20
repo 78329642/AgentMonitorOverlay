@@ -116,7 +116,7 @@ test("94 reuses a single avatar across review, desktop and workbench, cancels an
     await expect.poll(() => overlays().length).toBe(1);
     const ghost = overlays()[0]!;
     await expect(ghost.locator("strong")).toHaveText("薄荷");
-    await expect(ghost.locator("div > span")).toContainText("94");
+    await expect(ghost.locator("div > span")).toContainText("松手取景预览");
     await point(left);
     await expect(hint).toContainText("Seed.ts");
     await point();

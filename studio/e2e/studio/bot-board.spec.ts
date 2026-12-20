@@ -28,6 +28,7 @@ async function setup(studio: Studio) {
     await expect(page.locator(".bot-flight-frame[data-bot-over]")).toBeVisible();
     await page.mouse.up();
     await expect(panel).toContainText(title);
+    await expect(panel).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
   };

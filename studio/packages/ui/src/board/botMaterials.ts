@@ -28,7 +28,7 @@ export function topicSurface(topic: Topic, tasks: readonly Task[]) {
   return botSurface(() => {
     const cards = tasks.filter(t => t.topicId === topic.id && !t.archivedAt && !t.remote && !t.botId);
     return {
-      kind: "topic", key: topic.id, title: topic.title,
+      kind: "topic", key: topic.id, title: topic.title, topicCards: cards.map(card => card.id),
       text: [`AMO 专题 ${topic.id} · ${cards.length} 个本地任务`, topic.description,
         ...cards.slice(0, 40).map(t => `- ${COLUMN_NAMES[t.column]} · ${t.title || "未命名任务"}`),
         cards.length > 40 && `另有 ${cards.length - 40} 个任务未列出`].filter(Boolean).join("\n"),

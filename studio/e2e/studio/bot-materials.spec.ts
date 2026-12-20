@@ -31,7 +31,7 @@ async function prepare(studio: Studio, dir: string, text: string, profileId = "c
     await expect(panel).toBeVisible();
     const summary = panel.locator(".bot-brief-doc summary");
     await expect(summary).toHaveCount(1);
-    await expect(summary.locator("b")).toHaveText(number);
+    await expect(panel).toHaveClass(new RegExp("brief-" + (["06", "07", "08", "09"].includes(number) ? "pro" : "quick")));
     await summary.click();
     const text = await panel.getByLabel("引用内容 1").inputValue();
     await page.keyboard.press("Escape");
@@ -91,7 +91,7 @@ test("message surfaces prefer inline files, commit references and images to thei
     expect(await thumbnail.evaluate(el => el.getAttribute("src") === document.querySelector('.msg-images img')?.getAttribute("src"))).toBe(true);
     expect(await studio.api("GET", "/api/bot-requests")).toEqual([]);
     expect(studio.app.windows().filter(w => /#(viewer|review)/.test(w.url()))).toHaveLength(0);
-    await panel.getByRole("button", { name: "发送给 1 位机器人" }).click();
+    await panel.getByRole("button", { name: "开始分析" }).click();
     await expect.poll(() => studio.mock!.requests.find(req => req.lastUserText.includes("分析画面层次"))?.images, { timeout: 45_000 }).toBe(1);
   } finally { await studio.close(); }
 });

@@ -12,6 +12,8 @@ export type BotMaterial = {
   loadText?: () => Promise<string>;
   key?: string;
   taskId?: string;
+  /** Only task ids already listed by this particular topic surface (possibly filtered). */
+  topicCards?: string[];
   attachmentId?: string;
   disabled?: boolean;
   reorder?: (id: string, after: boolean) => void;
@@ -47,7 +49,7 @@ export function beginBotIntent() {
 }
 export type ActiveBotAction = BotAction & { serial: number };
 // A text selection or a whole reply can include the same signed link as an inline target.
-function withoutLinkSecrets(text: string) {
+export function withoutLinkSecrets(text: string) {
   return text.replace(/(?:https?|amo|amo-studio):\/\/[^\s<>()（）【】，。；！？、\x60\]"]+/gi, raw => {
     if (!/[?#@]/.test(raw)) return raw;
     try {
