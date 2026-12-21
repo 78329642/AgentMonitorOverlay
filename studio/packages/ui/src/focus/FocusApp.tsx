@@ -3,6 +3,7 @@ import { type Session, type Task } from "@amo-studio/protocol";
 import { BotAvatar } from "../bots/BotAvatar.js";
 import { botChatName, unreadBotHomes, useBots } from "../bots/roster.js";
 import { useHostState } from "../host/useHostState.js";
+import { useBotReminders } from "./botReminders.js";
 import { useGorillaAttention } from "./gorillaAttention.js";
 import { jumpToGorilla } from "../platforms/gorilla/navigation.js";
 import { needsPerson } from "../lib/status.js";
@@ -154,6 +155,7 @@ export function FocusApp() {
   const reviews = useLeadAttention(host.kind === "ready" ? host.link : NO_LINK, live);
   const { waiting, asks, planeNeeds, planeWorkers, plain, dismiss } = useFocusPrompts(host.kind === "ready" ? host.link : null, live, decisions, planeJobs, reviews);
   const leadReviews = reviews.filter((item) => !planeWorkers.has(item.task.id));
+  const reminders = useBotReminders(host.kind === "ready" && botsEnabled ? host.link : null, live, bots);
   const checks = useCheckAttention(host.kind === "ready" && botsEnabled ? host.link : null, live, leadReviews, planeWorkers);
   // A granted task's sessions: what they had before the grant is not to review here (lib/sessionSeen.ts withGrants).
   const seenData = live ? withGrants(seenHere, live.tasks, live.sessions) : seenHere;
@@ -356,16 +358,22 @@ export function FocusApp() {
   const goTo = (sessionId: string, taskId: string | null | undefined) => void window.amo?.openInWorkbench?.({ ...(taskId ? { taskId } : {}), sessionId });
   /** To deal with it there: the workbench offers 「按 ↑ 回到本轮回复开始」 (lib/focusJump.ts). */
   const goToDeal = (sessionId: string, taskId: string | null | undefined) => {
+    reminders.seen(taskId ?? sessionId);
     noteFocusJump(sessionId);
     goTo(sessionId, taskId);
   };
   const goToBot = (job: (typeof planeNeeds)[number]) => void window.amo?.openInWorkbench?.({ taskId: job.botTaskId, ...(job.botSessionId ? { sessionId: job.botSessionId } : {}) });
-  const goToLead = (item: (typeof leadReviews)[number]) => item.task.commissionedReview || !item.task.topicId
-    ? goTo(item.sessionId, item.task.id)
-    : void window.amo?.openInWorkbench?.(focusCanvasTarget(item.task.topicId, item.task.id, { resultId: item.resultId }));
+  const goToLead = (item: (typeof leadReviews)[number]) => {
+    reminders.seen(item.task.id);
+    if (item.task.commissionedReview || !item.task.topicId) goTo(item.sessionId, item.task.id);
+    else void window.amo?.openInWorkbench?.(focusCanvasTarget(item.task.topicId, item.task.id, { resultId: item.resultId }));
+  };
   const goToDecision = (decision: (typeof asks)[number]) => {
     const task = state.tasks.find((item) => item.id === decision.taskId);
-    if (task?.botLead?.kind === "appointed" && task.topicId) void window.amo?.openInWorkbench?.(focusCanvasTarget(task.topicId, task.id, { decisionId: decision.id }));
+    if (task?.botLead?.kind === "appointed" && task.topicId) {
+      reminders.seen(task.id);
+      void window.amo?.openInWorkbench?.(focusCanvasTarget(task.topicId, task.id, { decisionId: decision.id }));
+    }
     else goToDeal(decision.sessionId, decision.taskId);
   };
 
@@ -383,6 +391,19 @@ export function FocusApp() {
         <BotAvatar name={bot.name} avatar={bot.avatar} size={32} />
         <span className="focus-row-text"><span className="focus-title">{bot.name} · 主聊天</span></span>
         <span className="focus-reply-label">{ICON.reply}{BOT_REPLY.label}</span>
+      </button>
+    </div>);
+  }
+  // A reminder is informational. Don't increase the approval/decision count or repeat an existing row.
+  const coveredTasks = new Set([...list.map(s => s.taskId), ...leadReviews.map(r => r.task.id), ...asks.map(d => d.taskId),
+    ...planeWorkers, ...checks.extra.flatMap(rows => rows.map(e => e.taskId))]);
+  for (const row of reminders.rows) {
+    if (row.taskId && coveredTasks.has(row.taskId) || row.sessionId && list.some(s => s.id === row.sessionId)) continue;
+    addBotRow("reminder:" + row.key, <div key={row.key} className="focus-entry" data-tone="reply" data-testid="focus-bot-reminder">
+      <button type="button" className="focus-row" title="查看原任务或会话并标记提醒已读" onClick={() => reminders.open(row)}>
+        <span className="focus-row-text"><span className="focus-title">{row.title}</span>
+          <span className="focus-sub">提醒我 · {row.label}</span></span>
+        <span className="focus-reply-label">查看</span>
       </button>
     </div>);
   }
@@ -460,7 +481,7 @@ export function FocusApp() {
     const botId = task && botIdForTask(task.id);
     const project = state.workspaces.find(w => w.id === task?.workspaceId);
     const owner = task?.holderBot?.name ?? (botId && botsById.get(botId)?.name);
-    const meta = [project?.name, owner, waitLabel(at, now)].filter(Boolean).join(" · ");
+    const meta = [project?.name, owner, waitLabel(at, now), reminders.byKey.get(task?.id ?? key)?.label].filter(Boolean).join(" · ");
     const entry = <div key={key}>
       {botId && <div className="focus-group-head">{category}</div>}
       {meta && <div className="focus-sub" title={meta}>{meta}</div>}
@@ -469,13 +490,20 @@ export function FocusApp() {
     if (botId) addBotRow(botId, entry);
     else groups[category].push(entry);
   };
-  const openCheck = (taskId: string) => void window.amo?.openInWorkbench?.({ taskId });
+  const openCheck = (taskId: string) => {
+    reminders.seen(taskId);
+    void window.amo?.openInWorkbench?.({ taskId });
+  };
+  const reminderLabel = (taskId: string) => {
+    const row = reminders.byKey.get(taskId);
+    return row && <span className="focus-sub" data-testid="focus-merged-reminder">提醒我 · {row.label}</span>;
+  };
   for (const rows of checks.extra) {
     const e = rows[0]!;
     const category = checkCategory(rows);
     groups[category].push(<div key={e.key} className="focus-entry" data-tone={category === "异常" ? "bad" : "att"} data-testid="focus-check">
       <button type="button" className="focus-row" onClick={() => openCheck(e.taskId)}>
-        <span className="focus-row-text"><span className="focus-title">{e.title}</span><CheckInfo rows={rows} now={now}/></span>
+        <span className="focus-row-text"><span className="focus-title">{e.title}</span><CheckInfo rows={rows} now={now}/>{reminderLabel(e.taskId)}</span>
       </button>
     </div>);
   }
@@ -489,6 +517,7 @@ export function FocusApp() {
       <button type="button" className="focus-row" onClick={() => goToLead(item)}>
         <BotAvatar name={term?.name ?? item.task.holderBot?.name ?? "Bot"} avatar={bot?.avatar ?? term?.avatar ?? item.task.holderBot?.avatar} size={32} />
         <span className="focus-row-text"><span className="focus-title">{item.task.title || "未命名目标"}</span>
+          {reminderLabel(item.task.id)}
           {records ? <CheckInfo rows={records} now={now}/> : <>
             <span className="focus-sub">{[state.workspaces.find(w => w.id === item.task.workspaceId)?.name, bot?.name ?? item.task.holderBot?.name, waitLabel(item.task.reviewEnteredAt ?? undefined, now)].filter(Boolean).join(" · ")}</span>
             <span className="focus-sub">{item.task.commissionedReview ? "在原任务查看交付证据" : "在专题画布查看交付证据"}</span>
@@ -539,12 +568,14 @@ export function FocusApp() {
       plainQuestion={plain.has(s.id)}
       finished={!waiting.includes(s)}
       toReview={isToReview(s, waiting)}
+      onOpen={() => goToDeal(s.id, s.taskId)}
       // Only 我知道了 and 在工作台打开 count as reviewed (2026-10-26).
       onToggle={() => {
         setOpen(s.id === openId ? null : s.id);
         setFolded(s.id === openId ? s.id : null);
       }}
       onDone={() => {
+        reminders.seen(s.taskId ?? s.id);
         const question = plain.get(s.id);
         if (question) dismiss(question);
         noteSeen([s.id]);
@@ -709,7 +740,7 @@ export function FocusApp() {
                       onToggleSubs={toggleSubs(s)}
                       onUnpin={() => s.taskId && pins.toggle(s.taskId)}
                       detail={waiting.includes(s)}
-                      {...(plain.has(s.id) ? { onDone: () => { dismiss(plain.get(s.id)!); noteSeen([s.id]); } } : {})}
+                      {...(plain.has(s.id) ? { onDone: () => { reminders.seen(s.taskId ?? s.id); dismiss(plain.get(s.id)!); noteSeen([s.id]); } } : {})}
                       goTo={review || waiting.includes(s) ? goToDeal : goTo}
                     />
                   );

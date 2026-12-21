@@ -1,6 +1,7 @@
 import { CHECK_TRIGGERS, type Session, type StateSnapshot, type WorkCheck } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
+import { BotAvatar } from "../bots/BotAvatar.js";
 import type { LeadReviewAttention } from "./leadAttention.js";
 
 export function checkGroups(events: WorkCheck[], reviews: readonly LeadReviewAttention[], covered: ReadonlySet<string | null>) {
@@ -51,7 +52,7 @@ export function CheckInfo({ rows, now }: { rows: WorkCheck[]; now: number }) {
     return CHECK_TRIGGERS[r.trigger] + " " + action;
   });
   return <>
-    <span className="focus-sub">{[e.project, e.owner, waitLabel(e.at, now)].filter(Boolean).join(" · ")}</span>
+    <span className="focus-sub">{e.project}{e.owner && <> · <BotAvatar name={e.owner} size={15}/> {e.owner}</>}{e.at && ` · ${waitLabel(e.at, now)}`}</span>
     {detail.map((line, n) => <span key={n} className="focus-sub" title={line}>{line}</span>)}
     <span className="focus-sub">{e.impact.length ? "影响 " + e.impact.join("、") : "暂无已知后续依赖"} · 打开原任务 ↗</span>
   </>;

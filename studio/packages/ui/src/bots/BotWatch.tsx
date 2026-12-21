@@ -5,43 +5,14 @@ import { acceptsBotMessages, type Rect, type Session, type StudioBot, type Task 
 import type { HostLink } from "../host/client.js";
 import { Modal } from "../lib/Modal.js";
 import { relativeTime, SESSION_LOOK } from "../lib/status.js";
-import { readStoredJson, writeStoredJson } from "../lib/stored.js";
+import { saveWatch as save, useWatches, WATCH_KEY } from "./localWatches.js";
 import { showError, showToast } from "../lib/toast.js";
 import { BotAvatar } from "./BotAvatar.js";
 import { beginBotIntent, openBotAction, readSurface, type BotMaterial } from "./botSurface.js";
-import { activityIndex, changedTurn, readLatestReply, newAttention, relation, storedWatches, trailPoints, watchKey, type Activity, type Watch } from "./watchActivity.js";
+import { activityIndex, changedTurn, readLatestReply, newAttention, relation, trailPoints, watchKey, type Activity, type Watch } from "./watchActivity.js";
 import "./botWatch.css";
 
-const WATCH_KEY = "amo.bots.watches";
 const TOPIC_ALERTS = "专题新增本地任务，或任务转为待批准、等你回答、待审阅时，在本机提醒。不会自动接单或执行任务。";
-function read() { return storedWatches(readStoredJson(WATCH_KEY)); }
-function useWatches() {
-  const [list, setList] = useState(read);
-  useEffect(() => {
-    const sync = (event: Event) => {
-      if (!(event instanceof StorageEvent) || !event.key || event.key === WATCH_KEY) setList(read());
-    };
-    window.addEventListener("storage", sync);
-    window.addEventListener(WATCH_KEY, sync);
-    return () => {
-      window.removeEventListener("storage", sync);
-      window.removeEventListener(WATCH_KEY, sync);
-    };
-  }, []);
-  return list;
-}
-function save(watch: Watch, enable: boolean) {
-  const key = watchKey(watch);
-  const next = read().filter(row => watchKey(row) !== key);
-  if (enable) next.push(watch);
-  writeStoredJson(WATCH_KEY, next);
-  if (read().some(row => watchKey(row) === key) !== enable) {
-    showError("本机无法保存提醒设置，请检查存储空间。");
-    return false;
-  }
-  window.dispatchEvent(new Event(WATCH_KEY));
-  return true;
-}
 
 export function BotWatch({ bot, item, onClose }: { bot: StudioBot; item: BotMaterial; onClose(): void }) {
   const list = useWatches();
@@ -49,13 +20,13 @@ export function BotWatch({ bot, item, onClose }: { bot: StudioBot; item: BotMate
   const topic = item.kind === "topic";
   const watch = { botId: bot.id, kind: item.kind, id: item.key } as const;
   const watching = list.some(row => watchKey(row) === watchKey(watch));
-  const name = topic ? "驻守" : "旁听";
+  const name = topic ? "专题提醒" : "会话提醒";
   return <div className="bot-watch-pick">
     <Bell size={18}/>
-    <span><strong>{topic ? "驻守专题" : "旁听会话"}</strong><br />{topic ? <>{TOPIC_ALERTS}可在画布停止驻守。</> : "有新结果或需要你回答时在本机提醒，不自动读取对话。"}</span>
-    <button type="button" className="brief-switch" aria-pressed={watching} aria-label={watching ? "停止" + name : topic ? "驻守专题" : "旁听会话"} data-testid="bot-watch-pick" disabled={!bot.enabled && !watching} onClick={() => {
+    <span><strong>{topic ? "提醒我 · 本专题" : "提醒我 · 本会话"}</strong><br />{topic ? <>{TOPIC_ALERTS}可在画布关闭提醒。</> : "有新结果或需要你回答时在本机提醒，不自动读取对话。"}</span>
+    <button type="button" className="brief-switch" aria-pressed={watching} aria-label={watching ? "停止" + name : "开启" + name} data-testid="bot-watch-pick" disabled={!bot.enabled && !watching} onClick={() => {
       if (!save(watch, !watching)) return;
-      showToast({ key: WATCH_KEY + watch.kind + watch.id, text: watching ? "已停止" + name : topic ? "已驻守，可在专题画布查看工作轨迹或停止驻守。" : "已旁听，会话有结果或需要你时会提醒。" });
+      showToast({ key: WATCH_KEY + watch.kind + watch.id, text: watching ? "已停止" + name : topic ? "已开启专题提醒，可在画布查看或关闭。" : "会话有结果或需要你时会提醒。" });
       onClose();
     }}/>
   </div>;
@@ -93,11 +64,11 @@ function ActiveWatches({ link, watches, bots, tasks, sessions, topicId, taskId, 
       if (watch.kind === "topic") {
         const changed = newAttention(earlier.index.topics.get(watch.id) ?? [], index.topics.get(watch.id) ?? []);
         const first = changed[0];
-        if (first) showToast({ key, testId: "bot-watch-alert", text: bot.name + " 驻守提醒 · " + first.reason + "「" + (first.task.title || "未命名任务") + "」" + (changed.length > 1 ? " 等 " + changed.length + " 项" : ""),
+        if (first) showToast({ key: "bot-work:" + first.task.id, testId: "bot-watch-alert", text: bot.name + " 专题提醒 · " + first.reason + "「" + (first.task.title || "未命名任务") + "」" + (changed.length > 1 ? " 等 " + changed.length + " 项" : ""),
           action: { label: "打开任务", onClick: () => onTask(first.task.id) } });
       } else {
         const before = earlier.index.byId.get(watch.id), now = index.byId.get(watch.id);
-        if (before && now && changedTurn(before, now)) showToast({ key, testId: "bot-listen-alert", text: bot.name + " 旁听提醒 · " + (now.title || "新会话") + " · " + SESSION_LOOK[now.status].label,
+        if (before && now && changedTurn(before, now)) showToast({ key: now.taskId ? "bot-work:" + now.taskId : key, testId: "bot-listen-alert", text: bot.name + " 会话提醒 · " + (now.title || "新会话") + " · " + SESSION_LOOK[now.status].label,
           action: now.taskId ? { label: "打开会话", onClick: () => onTask(now.taskId!, now.id) } : undefined });
       }
     }
@@ -155,11 +126,11 @@ function Guard({ watch, bot, rows, onTask }: { watch: Watch; bot: StudioBot; row
   return <>
     <button type="button" className="bot-watch-token" onClick={() => setOpen(true)} aria-label={heading} title={TOPIC_ALERTS}>
       <BotAvatar name={bot.name} avatar={bot.avatar} size={21} />
-      <strong>{bot.name} 驻守</strong><span>{rows.length} 项</span>
+      <strong>{bot.name} · 专题提醒</strong><span>{rows.length} 项</span>
       {waiting > 0 && <b className="bot-watch-waiting">✋ {waiting} 项待处理</b>}
       <span className="bot-watch-trace">工作轨迹 ›</span>
     </button>
-    <button className="link-btn bot-watch-draw" type="button" title={`停止${bot.name}对该专题的本机提醒`} onClick={() => save(watch, false)}>停止驻守</button>
+    <button className="link-btn bot-watch-draw" type="button" title={`停止${bot.name}对该专题的本机提醒`} onClick={() => save(watch, false)}>关闭专题提醒</button>
     {(world || related.length > 0) && <>
       <button type="button" className="link-btn bot-watch-draw" aria-pressed={!!world} title="按更新时间标出画布上最近六张关联任务卡" data-testid="bot-watch-trace" onClick={e => {
         if (world) { setWorld(null); return; }
@@ -194,10 +165,10 @@ function Guard({ watch, bot, rows, onTask }: { watch: Watch; bot: StudioBot; row
             }}>安排任务</button>
           </div>;
         })}
-        {!(onlyRelated ? related : rows).length && <p>{onlyRelated ? "还没有持卡、参与或加入记录。" : "专题还没有本地任务。"}</p>}
+        {!(onlyRelated ? related : rows).length && <p>{onlyRelated ? "还没有负责或协作记录。" : "专题还没有本地任务。"}</p>}
       </div>
       <div className="bot-watch-foot"><span>{TOPIC_ALERTS}</span>
-        <button type="button" className="btn-ghost small" onClick={() => save(watch, false)}>停止驻守</button></div>
+        <button type="button" className="btn-ghost small" onClick={() => save(watch, false)}>关闭专题提醒</button></div>
     </Modal>}
   </>;
 }
@@ -221,8 +192,8 @@ function Listener({ watch, bot, chat, link }: { watch: Watch; bot: StudioBot; ch
   }
   return <div className="bot-watch-token" data-testid="bot-listener">
     <BotAvatar name={bot.name} avatar={bot.avatar} size={21} />
-    <strong>{bot.name} 旁听</strong><span className="bot-watch-title" title={chat.title}>{chat.title || "新会话"}</span><span>{SESSION_LOOK[chat.status].label}</span>
+    <strong>{bot.name} · 会话提醒</strong><span className="bot-watch-title" title={chat.title}>{chat.title || "新会话"}</span><span>{SESSION_LOOK[chat.status].label}</span>
     <button type="button" className="link-btn" disabled={busy || !acceptsBotMessages(bot)} onClick={() => void ask()} title={acceptsBotMessages(bot) ? "预览最近一条完整的 AI 回复" : "机器人已关闭消息"}>{busy ? "读取中…" : "请它点评"}</button>
-    <button type="button" className="link-btn" onClick={() => save(watch, false)}>停止旁听</button>
+    <button type="button" className="link-btn" onClick={() => save(watch, false)}>关闭会话提醒</button>
   </div>;
 }

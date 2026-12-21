@@ -6,7 +6,6 @@ import { relativeTime, SESSION_LOOK, type StatusLook } from "../lib/status.js";
 import { sessionWord, StatusWord } from "./StatusWord.js";
 import { LeadHeading } from "./FocusWorking.js";
 import { planTitle } from "../chat/questions/flow.js";
-import { noteFocusJump } from "../lib/focusJump.js";
 
 // One session in the Focus list, opened to show its latest content (stage 16 split out of FocusApp.tsx).
 
@@ -61,6 +60,7 @@ export function FocusEntry({
   finished,
   toReview,
   onToggle,
+  onOpen,
   onDone,
   pin,
   cut = 0,
@@ -75,6 +75,7 @@ export function FocusEntry({
   finished: boolean;
   toReview: boolean;
   onToggle(): void;
+  onOpen(): void;
   /** 我知道了: a 完成待审核 entry counts as reviewed (seen) and leaves the list. */
   onDone(): void;
   /** 置顶 (2026-10-21): the task's pin, shown on hover. */
@@ -128,24 +129,24 @@ export function FocusEntry({
         {pin}
       </div>
       {open && (toReview && !plainQuestion
-        ? <ReviewActions session={session} {...(finished ? { onDone } : {})} />
-        : <FocusDetail link={link} session={session} {...(plainQuestion ? { onDone } : {})} />)}
+        ? <ReviewActions onOpen={onOpen} {...(finished ? { onDone } : {})} />
+        : <FocusDetail link={link} session={session} onOpen={onOpen} {...(plainQuestion ? { onDone } : {})} />)}
     </div>
   );
 }
 
-function ReviewActions({ session, onDone }: { session: Session; onDone?(): void }) {
+function ReviewActions({ onOpen, onDone }: { onOpen(): void; onDone?(): void }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     ref.current?.closest(".focus-entry")?.scrollIntoView({ block: "nearest" });
   }, []);
   return <div ref={ref} className="focus-detail"><div className="focus-actions">
-    <SessionActions session={session} onDone={onDone} />
+    <SessionActions onOpen={onOpen} onDone={onDone} />
   </div></div>;
 }
 
 /** The session's latest content and what can be done about it; `children` adds actions (取消置顶). */
-export function FocusDetail({ link, session, onDone, children }: { link: HostLink; session: Session; onDone?(): void; children?: ReactNode }) {
+export function FocusDetail({ link, session, onOpen, onDone, children }: { link: HostLink; session: Session; onOpen(): void; onDone?(): void; children?: ReactNode }) {
   // Its latest only: what is pending sits at the end (a long session's whole log was 10 MB, 2026-10-24).
   const { items } = useSessionItems(link, session.id, FOCUS_TAIL);
   const { text, approval } = latestSnippet(items);
@@ -180,23 +181,20 @@ export function FocusDetail({ link, session, onDone, children }: { link: HostLin
             批准
           </button>
         )}
-        <SessionActions session={session} onDone={onDone} />
+        <SessionActions onOpen={onOpen} onDone={onDone} />
         {children}
       </div>
     </div>
   );
 }
 
-function SessionActions({ session, onDone }: { session: Session; onDone: (() => void) | undefined }) {
+function SessionActions({ onOpen, onDone }: { onOpen(): void; onDone: (() => void) | undefined }) {
   return (
     <>
         <button
           type="button"
           className="focus-btn"
-          onClick={() => {
-            noteFocusJump(session.id);
-            void window.amo?.openInWorkbench?.({ ...(session.taskId ? { taskId: session.taskId } : {}), sessionId: session.id });
-          }}
+          onClick={onOpen}
         >
           在工作台打开
         </button>

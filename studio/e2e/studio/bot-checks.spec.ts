@@ -20,9 +20,11 @@ test("工作卡与 Focus 合并同一版检查，补证据与已读不替代验�
       workspaceId: project.id, title: "背包界面联调", text: "[[mcp: task_submit_result " + JSON.stringify(payload) + "]]", operationId: "check-test",
     });
     const result = await resultIn(studio, taskId, "submitted", 30000);
+    await page.getByTestId("bot-tab-home").click();
     const work = page.getByRole("region", { name: "机器人工作清单" });
     await work.getByText("背包界面联调", { exact: true }).first().click();
-    await work.getByRole("button", { name: "主动检查" }).click();
+    await work.getByText("自动工作与检查记录").click();
+    await work.getByRole("button", { name: "检查与授权" }).click();
     const panel = page.locator(".wc-panel");
     const enable = panel.getByRole("button", { name: "启用规则" });
     await panel.getByLabel("允许动作").selectOption("execute");
@@ -58,6 +60,11 @@ test("工作卡与 Focus 合并同一版检查，补证据与已读不替代验�
     await expect(focus.getByTestId("focus-check-group")).toContainText("界面改动缺截图");
     await expect(focus.getByTestId("focus-needs")).toHaveText("需要你 1");
     await screenshot(app, "studio", "bot-checks-focus", focus, "focus");
+    await expect(work.getByText(/2 条规则/)).toBeVisible();
+    await work.getByRole("button", { name: /提醒与自动工作/ }).click();
+    await expect(work.getByRole("button", { name: "检查与授权" })).toHaveCount(1);
+    await expect(work).toContainText("新版本交付 · 自动分析");
+    await expect(work).toContainText("界面改动缺截图 · 自动分析");
     await work.getByText("每日摘要").click();
     await panel.getByRole("checkbox").click();
     await expect(panel.getByRole("checkbox")).toBeChecked();

@@ -30,11 +30,13 @@ it("reports local additions and newly waiting cards once and never indexes a rem
 it("distinguishes roster, actual participation in this project and the card holder", () => {
   const t = card("one", { capabilityBots: [{ id: "b", name: "B" }], botParticipation: [{ id: "b", name: "B", workspaceId: "previous", sessionId: "s" }] });
   expect(relation(t, "c")).toBe("");
-  expect(relation(t, "b")).toBe("已加入");
+  expect(relation(t, "b")).toBe("协作");
   t.botParticipation![0]!.workspaceId = t.workspaceId;
-  expect(relation(t, "b")).toBe("已参与");
+  expect(relation(t, "b")).toBe("协作");
+  t.capabilityBots = [];
+  expect(relation(t, "b")).toBe("曾协作");
   t.holderBot = { id: "b", name: "B", profileId: "c" };
-  expect(relation(t, "b")).toBe("持卡");
+  expect(relation(t, "b")).toBe("负责");
 });
 
 it("recognizes a new turn ending even if status stays idle and ignores title or running changes", () => {

@@ -20,9 +20,9 @@ export function storedWatches(raw: unknown): Watch[] {
 }
 
 export function relation(task: Task, botId: string) {
-  if (task.holderBot?.id === botId || (task.botLead?.kind === "appointed" && task.botLead.term.botId === botId)) return "持卡";
-  if (task.botParticipation?.some(row => row.id === botId && row.workspaceId === task.workspaceId)) return "已参与";
-  if (task.capabilityBots?.some(row => row.id === botId)) return "已加入";
+  if (task.holderBot?.id === botId || (task.botLead?.kind === "appointed" && task.botLead.term.botId === botId)) return "负责";
+  if (task.capabilityBots?.some(row => row.id === botId)) return "协作";
+  if (task.botParticipation?.some(row => row.id === botId && row.workspaceId === task.workspaceId)) return "曾协作";
   return "";
 }
 

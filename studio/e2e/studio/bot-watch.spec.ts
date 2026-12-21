@@ -23,7 +23,7 @@ test("27 and 28 watch local additions and show real participation without auto-d
     await nav.click();
     await page.getByRole("button", { name: "画布", exact: true }).click();
     const strip = page.getByTestId("bot-watch-strip");
-    await expect(strip).toContainText("薄荷 驻守");
+    await expect(strip).toContainText("薄荷 · 专题提醒");
     const { task } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title: "校对更新说明", workspaceId: project.id, topicId: topic.id });
     await expect(page.getByTestId("bot-watch-alert")).toContainText(task.title);
     await expect(strip).toContainText("1 项");
@@ -31,15 +31,15 @@ test("27 and 28 watch local additions and show real participation without auto-d
     await strip.getByRole("button", { name: /工作轨迹/ }).click();
     await expect(track).toContainText("未参与");
     await track.getByRole("button", { name: "安排任务" }).click();
-    await panel.getByRole("button", { name: "加入任务", exact: true }).click();
+    await panel.getByRole("button", { name: "添加协作", exact: true }).click();
     await panel.getByRole("button", { name: /确认加入/ }).click();
     await expect(panel).toContainText("已加入 1 项");
     await panel.getByRole("button", { name: "完成", exact: true }).click();
     await strip.getByRole("button", { name: /工作轨迹/ }).click();
     await track.getByRole("button", { name: /与我有关/ }).click();
-    await expect(track).toContainText("已加入");
+    await expect(track).toContainText("协作");
     await screenshot(app, "studio", "bot-watch-track", page);
-    await track.getByRole("button", { name: "停止驻守" }).click();
+    await track.getByRole("button", { name: "关闭专题提醒" }).click();
     await expect(strip).toBeHidden();
     expect(await studio.api("GET", "/api/bot-requests")).toEqual([]);
   } finally { await studio.close(); }
@@ -95,7 +95,7 @@ test("29 a late listener response cannot change the recipient of a newer draft",
     await panel.getByTestId("bot-watch-pick").click();
     const listener = page.getByTestId("bot-listener");
     await studio.api("POST", "/api/sessions/" + chat.id + "/messages", { text: "检查工具栏" });
-    await expect(page.getByTestId("bot-listen-alert")).toContainText("旁听提醒", { timeout: 30_000 });
+    await expect(page.getByTestId("bot-listen-alert")).toContainText("会话提醒", { timeout: 30_000 });
     const line = page.locator(".msg-agent p").first();
     await expect(line).toContainText("第一位");
     await page.route("**/api/sessions/" + chat.id + "/items**", async route => {
@@ -129,16 +129,16 @@ test("29 listens to status only and opens a review draft on request", async () =
     await source.dragTo(page.getByTestId("thread-head").locator(".thread-title"));
     await panel.getByTestId("bot-watch-pick").click();
     const listener = page.getByTestId("bot-listener");
-    await expect(listener).toContainText("薄荷 旁听");
+    await expect(listener).toContainText("薄荷 · 会话提醒");
     await studio.api("POST", "/api/sessions/" + chat.id + "/messages", { text: "检查工具栏。" });
-    await expect(page.getByTestId("bot-listen-alert")).toContainText("旁听提醒", { timeout: 30_000 });
+    await expect(page.getByTestId("bot-listen-alert")).toContainText("会话提醒", { timeout: 30_000 });
     await screenshot(app, "studio", "bot-watch-listen", page);
     await listener.getByRole("button", { name: "请它点评" }).click();
     await expect(panel).toContainText("旁听摘录");
     await panel.locator(".bot-brief-doc summary").click();
     await expect(panel.getByLabel("引用内容 1")).toHaveValue("建议调整图标间距。");
     await page.keyboard.press("Escape");
-    await listener.getByRole("button", { name: "停止旁听" }).click();
+    await listener.getByRole("button", { name: "关闭会话提醒" }).click();
     await expect(listener).toBeHidden();
     expect(await studio.api("GET", "/api/bot-requests")).toEqual([]);
   } finally { await studio.close(); }
