@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>看板 · 机器人信息五版对比 ｜ AMO Studio</title>
+<!-- 独立选稿原型。?variant=A 至 E 查看单版，默认并排对比。仅使用本地示例。 -->
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--paper:#131419;--card:#202127;--lane:#191a20;--line:#31333b;--soft:#2a2b33;--ink:#f1f2f6;--dim:#b2b8c7;--faint:#969daf;--mint:#67ddcb;--blue:#a0c4ff;--gold:#f1c37b;--green:#48d983;--chip:#16171c;--shadow:#0002;--dock:#272930}
+:root.light{color-scheme:light;--paper:#f2f4f8;--card:white;--lane:#e9ecf2;--line:#dce0e8;--soft:#eff2f7;--ink:#1a202c;--dim:#4e5b6e;--faint:#637187;--mint:#007d70;--blue:#305fb8;--gold:#9a5d02;--green:#0c8143;--chip:#f8f9fc;--shadow:#1b2a4710;--dock:white}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.45 "Segoe UI","Microsoft YaHei UI",sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;padding:0;background:none;cursor:pointer;white-space:nowrap}
+button:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+svg{display:block;width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.wrap{width:min(calc(100% - 56px),1110px);margin:auto;padding:27px 0 92px}
+header,.row,.tools,.seg,.dock,.by,.stack,.model,.state,.tag,.members,.crew,.person,.group,.lead,.colhead,.number,.note,.legend,.profile{display:flex;align-items:center}
+header{justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+h1,h2,h3,p{margin:0}
+h1{font-size:24px;line-height:1.36;letter-spacing:.01em;font-weight:650}
+.eyebrow{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:12px;font-weight:500;margin-bottom:6px}
+.eyebrow svg{color:var(--mint);width:15px;height:15px}
+.eyebrow i{font-style:normal;opacity:.55}
+.tools{gap:10px;flex-wrap:wrap}
+.seg,.icon{background:var(--lane);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.seg button,.icon{color:var(--dim);font-size:13px}
+.seg button{line-height:30px;border-radius:7px;padding:0 13px}
+.seg button[aria-pressed=true]{color:var(--ink);background:var(--soft);box-shadow:0 1px 3px var(--shadow)}
+.tools button:hover,.dock button:hover{color:var(--mint)}
+.icon{width:38px;height:38px;display:grid;place-items:center}
+.icon[aria-pressed=true]{color:var(--mint)}
+.legend,.trial{display:grid;grid-template-columns:188px repeat(2,minmax(0,1fr));gap:24px;align-items:center}
+.legend{color:var(--faint);font-size:12px;padding:0 0 10px}
+.legend span:not(:first-child){text-align:center}
+.trial{padding:12px 0;border-top:1px solid var(--line)}
+.pick{text-align:left;display:grid;grid-template-columns:30px 1fr;gap:6px 10px;align-items:center;justify-self:start}
+.number{width:30px;height:30px;font-size:15px;font-weight:600;color:var(--mint);justify-content:center;border:1px solid color-mix(in srgb,var(--mint) 28%,transparent);border-radius:9px;background:color-mix(in srgb,var(--mint) 6%,transparent)}
+.pick strong{font-size:16px;font-weight:600;display:flex;gap:6px;align-items:center}
+.pick svg{opacity:.45;width:14px}
+.pick:hover strong,.pick:hover svg{color:var(--mint);opacity:1}
+.pick small{grid-column:2;color:var(--faint);font-size:12px}
+.cell{min-width:0;container-type:inline-size}
+.compact .cell{max-width:266px;width:100%;justify-self:center}
+.card{--tone:var(--blue);position:relative;min-width:0;border-radius:15px;background:var(--card);border:1px solid color-mix(in srgb,var(--line) 82%,transparent);padding:13px 15px;box-shadow:inset 0 1px #ffffff05,0 3px 8px var(--shadow);display:flex;flex-direction:column;gap:9px}
+.card.chief{--tone:var(--gold)}
+.card.guest{--tone:var(--dim)}
+.card:hover{border-color:color-mix(in srgb,var(--dim) 40%,var(--line))}
+.row{gap:9px;min-width:0;flex-wrap:wrap}
+.title{font-size:14px;line-height:20px;font-weight:600;overflow-wrap:anywhere;min-width:0;flex:1}
+.meta,.time,.role,.more,.muted,.teamLabel{font-size:12px;color:var(--faint);white-space:nowrap}
+.time{margin-left:auto}
+.state{gap:7px;font-size:13px;color:var(--green);white-space:nowrap}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.runner{display:inline-block;background:url('../../packages/ui/src/board/assets/chibi-run.png') 0 0 / 192px 24px;width:24px;height:24px;margin:-3px -3px -3px -4px}
+.model{white-space:nowrap;gap:4px;background:var(--chip);border:1px solid var(--line);border-radius:20px;color:var(--dim);line-height:18px;font-size:11px;padding:0 7px 0 3px;max-width:100%}
+.model i{border-radius:50%;font-style:normal;font-size:7px;color:#f1fffb;background:#386554;line-height:14px;width:14px;text-align:center;font-weight:700}
+.sep{height:13px;width:1px;background:var(--line);flex:none}
+.by{gap:6px;min-width:0;max-width:100%;font-size:13px}
+.by:hover .name,.by:hover .teamLabel,.by:hover .role{color:var(--mint)}
+.face{display:block;object-fit:cover;background:#b4dbef;border-radius:50%;width:var(--size,22px);height:var(--size,22px);flex:none;user-select:none}
+.name{min-width:0;max-width:9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550}
+.role{color:var(--tone);font-weight:500}
+.stack{padding-left:5px;flex:none}
+.stack .face,.stack .more{margin-left:-5px;box-shadow:0 0 0 2px var(--card)}
+.stack .more{border-radius:50%;background:var(--soft);width:var(--size,22px);line-height:var(--size,22px);font-size:11px;color:var(--dim)}
+.push{margin-left:auto}
+.group{gap:6px;min-width:0;max-width:100%}
+.tag{gap:4px;line-height:18px;color:var(--tone);font-size:11px;font-weight:600}
+.tag svg{width:13px;height:13px}
+.A .heading{align-items:flex-start;flex-wrap:nowrap;gap:18px}
+.A .by{max-width:46%;border-radius:20px;gap:6px;font-size:12px;color:var(--ink);padding:2px 9px 2px 2px;background:color-mix(in srgb,var(--tone) 9%,var(--card));border:1px solid color-mix(in srgb,var(--tone) 16%,transparent);margin:-3px 0}
+.A .tag{padding-left:1px}
+.A .tag svg{display:none}
+.A .teamLabel{color:var(--faint)}
+.A .stack{--size:19px}
+.A .members{gap:7px}
+.A .members .by{padding:0;margin:0;max-width:100%;border:0;background:none}
+.B .by{font-size:13px;gap:6px}
+.B .name{color:var(--ink)}
+.B .status{gap:11px}
+.B .role{color:var(--dim);font-size:13px}
+.B .helper{color:var(--faint);font-size:12px}
+.B .stack{--size:19px}
+.C .row:last-child{gap:9px}
+.C .crew{border-radius:8px;overflow:hidden;max-width:100%;border:1px solid var(--line);background:var(--chip);min-height:30px}
+.C .crew .by{gap:5px;padding:4px 9px 4px 5px;background:color-mix(in srgb,var(--tone) 11%,var(--card));border-right:1px solid var(--line)}
+.C .model{flex:none;background:none;border:none;padding:0 9px}
+.C .name{font-size:12px}
+.C .crew .face{--size:20px}
+.C .tag svg{display:none}
+.C .time{margin-left:auto}
+.C .stack{--size:21px}
+.D{flex-direction:row;gap:14px;align-items:flex-start}
+.D .profile{position:relative;flex-direction:column;gap:5px;flex:none;width:50px;padding-top:2px}
+.D .profile .face{--size:42px;box-shadow:0 0 0 2px var(--card),0 0 0 3px color-mix(in srgb,var(--tone) 40%,transparent)}
+.D .profile .name{max-width:100%;font-size:12px;line-height:18px}
+.D .badge{position:absolute;right:0;top:30px;background:var(--tone);color:#202530;border-radius:50%;padding:3px;box-shadow:0 0 0 2px var(--card)}
+.light .D .badge{color:white}
+.D .badge svg{width:12px;height:12px;stroke-width:2}
+.D .body{min-width:0;flex:1;display:grid;gap:9px}
+.D .stack{--size:19px}
+.D .bottom{gap:8px}
+.E{gap:10px}
+.E .footer{padding-top:9px;border-top:1px solid var(--line);gap:12px}
+.E .person{gap:5px;min-width:0}
+.E .who{gap:8px}
+.E .tag{font-size:12px}
+.E .team{gap:9px}
+.E .team .name{color:var(--dim);font-weight:400;font-size:12px;max-width:6em}
+.E .face{--size:21px}
+.E .name{max-width:7em}
+.E .state{font-size:12px}
+.E .heading{align-items:baseline}
+.E .runner{display:none}
+.plain{gap:9px}
+@container(max-width:370px){
+ .card{padding:12px;gap:9px}
+ .A .heading{gap:6px}.A .by{max-width:48%}.A .tag svg{display:block}.A .tag span{display:none}
+ .B .status{gap:7px}.B .time{order:3}.B .helper{font-size:11px}
+ .C .crew .model{padding-inline:6px}.C .crew .by{padding-right:6px}.C .tag span{display:none}.C .tag svg{display:block}
+ .D .profile{width:42px}.D .profile .face{--size:34px}.D .badge{top:24px}
+ .D .body{gap:7px}.D .meta{font-size:11px}
+ .E .team .person .name{display:none}.E .team{gap:5px}
+ .row{gap:7px}
+}
+@container(max-width:290px){
+ .A .heading{flex-wrap:wrap}.A .heading .title{flex-basis:100%}.A .by{max-width:100%;margin:0}
+ .A .tag span{display:block}.A .tag svg{display:none}
+ .B .status .by{order:4;flex-basis:100%}.B .sep{display:none}
+ .C .crew .name{max-width:5em}
+ .E .meta{margin-left:0}.E .footer{gap:7px}
+}
+.note{color:var(--dim);gap:12px;margin:16px 0 20px}
+.note strong{font-size:18px;color:var(--ink)}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.single.wrap{width:min(calc(100% - 56px),1368px)}
+.lane{border-radius:14px;background:var(--lane);border:1px solid var(--line);padding:12px;min-height:546px;display:grid;align-content:start;gap:10px}
+.colhead{font-weight:600;gap:8px;padding:2px 5px 12px;border-bottom:1px solid var(--line);margin-bottom:3px}
+.colhead b{font:12px/20px "Segoe UI";padding:0 7px;color:var(--dim);border-radius:12px;background:var(--soft)}
+.colhead svg{color:var(--faint);margin-left:auto}
+.compact .board{max-width:912px;margin:auto}
+.dock{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--dock);padding:5px;gap:3px;z-index:5;border-radius:15px;border:1px solid color-mix(in srgb,var(--dim) 22%,transparent);box-shadow:0 10px 36px #0004,0 1px 4px var(--shadow)}
+.dock button{min-width:35px;padding:0 10px;height:34px;border-radius:10px;display:grid;place-items:center;font-weight:600;color:var(--dim);font-size:13px}
+.dock button[aria-pressed=true]{background:var(--mint);color:var(--paper)}
+.dock .sep{background:var(--line);height:20px;margin:0 3px}
+#pop{position:fixed;z-index:10;width:223px;padding:12px 14px;background:var(--dock);border:1px solid var(--line);box-shadow:0 10px 40px #0004;border-radius:13px;pointer-events:none}
+#pop .row{margin-top:10px;font-size:13px;flex-wrap:nowrap}
+#pop .role{margin-left:auto;color:var(--dim)}
+#pop .muted{font-size:11px}
+@media(min-width:1031px) and (max-height:870px){
+ .wrap{padding-top:16px;padding-bottom:76px}header{margin-bottom:12px}.trial{padding:7px 0}
+ .trial .card{padding-block:10px;gap:7px}.dock{bottom:10px}.eyebrow{margin-bottom:2px}
+}
+@media(max-width:1030px){
+ .wrap,.single.wrap{width:calc(100% - 36px)}.legend,.trial{grid-template-columns:144px repeat(2,minmax(0,1fr));gap:14px}
+ .pick small{grid-column:1/-1}.board{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .lane{min-height:0}
+}
+@media(max-width:820px){
+ .legend{display:none}.trial{grid-template-columns:1fr 1fr;gap:12px}.pick{grid-column:1/-1;display:flex;align-items:center;gap:10px}
+ header{margin-bottom:14px}.note{flex-wrap:wrap}.wrap{padding-top:18px}
+}
+@media(max-width:650px){
+ .trial,.board{grid-template-columns:minmax(0,1fr)}.wrap,.single.wrap{width:min(calc(100% - 24px),460px)}
+ .seg button{font-size:12px;padding:0 9px}.tools{gap:6px}.dock{bottom:10px;gap:1px}.dock button{min-width:30px;padding:0 7px}
+ h1{font-size:21px}.note{font-size:12px;gap:8px}.pick small{font-size:11px}.pick strong{font-size:15px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+ <div><div class="eyebrow"><svg viewBox="0 0 20 20"><rect x="2" y="2" width="16" height="16" rx="4"/><path d="M7 2v16m6-16v16"/></svg>AMO Studio <i>/</i> 看板 <i>/</i> 设计原型</div><h1>任务卡上的机器人</h1></div>
+ <div class="tools"><div class="seg" id="cases" aria-label="任务示例"></div><button id="width" class="icon" aria-label="窄卡片" title="切换窄卡片"></button><button id="light" class="icon" aria-label="浅色主题" title="切换明暗主题"></button></div>
+</header>
+<main></main>
+</div>
+<nav class="dock" aria-label="切换方案"></nav>
+<aside id="pop" hidden></aside>
+<script>
+const $ = q => document.querySelector(q);
+const icons = {
+  lead:'<path d="m3 6 5 5 4-8 4 8 5-5-2 12H5zM6 21h12"/>',
+  run:'<path d="M14 2 4 14h7l-1 8 10-13h-8z"/>',
+  team:'<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M16 4a4 4 0 0 1 0 8m3 2a6 6 0 0 1 3 6"/>',
+  prev:'<path d="m15 5-7 7 7 7"/>',next:'<path d="m9 5 7 7-7 7"/>',
+  width:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 4v16M16 4v16"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>',
+  moon:'<path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11z"/>',
+  plus:'<path d="M5 12h14M12 5v14"/>'
+};
+const icon = key => '<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[key]+'</svg>';
+const options = {
+ A:['标题右侧','名字紧跟任务标题'],
+ B:['状态行','谁在执行，一行读完'],
+ C:['模型组合','机器人和模型放在一起'],
+ D:['头像在前','先认头像，再读任务'],
+ E:['成员栏','负责人和参与者分列']
+};
+const samples = ['常规','仅参与','多人长名'];
+const people = {
+ mint:['薄荷','B1'], purple:['小紫','A1'], cloud:['云朵','D1'], tea:['乌龙','H1'], orange:['橘子','G1'],
+ long:['前端界面与动效验收员','A1'], docs:['技术文档校对助手','D1'], multi:['多语言兼容性检查员','B1']
+};
+const query = new URLSearchParams(location.search);
+let variant = Object.hasOwn(options,query.get('variant')) ? query.get('variant') : 'all';
+let mode=0, compact=false, light=false, locked=null;
+const mock = [
+ ['整理最近三次提交，生成教学说明','run','purple',[],'1 分钟前',1],
+ ['分析这三条建议，安排修复任务','lead','mint',['purple','cloud'],'2 分钟前',3],
+ ['检查任务卡在窄窗口里的显示','run',null,['mint','tea','cloud'],'5 分钟前',1],
+ ['补充更新说明','run',null,[],'刚刚',1],
+ ['确认合并后的交互细节','lead','tea',[],'8 分钟前',2],
+ ['跟进测试反馈，列出待处理的问题','run','cloud',['purple'],'12 分钟前',1],
+ ['整理下周的迭代计划','lead','orange',['mint','cloud','tea'],'昨天',1]
+];
+function item(id,status='运行中'){
+ let [title,kind,owner,helpers,time,count]=mock[id];
+ if(id<2 && mode===1){owner=null; helpers=id?['purple','tea','cloud']:['mint']}
+ if(id<2 && mode===2){owner=id?'multi':'long';helpers=id?['long','docs','tea','orange']:['multi','docs','tea','orange','cloud']; if(!id)title='整理最近三次提交，写一份新同事也能读懂的功能使用说明'}
+ if(!owner)kind='team';
+ const role={lead:'主控',run:'执行',team:'参与'}[kind];
+ return {id,status,title,kind,owner,helpers,time,count,role};
+}
+function avatar(id,size){
+ return '<img class="face" '+(size?'style="--size:'+size+'px"':'')+' src="../../packages/ui/src/bots/mascots/'+people[id][1]+'.svg" alt="" draggable="false">';
+}
+const nameOf = id => '<span class="name">'+people[id][0]+'</span>';
+function stack(list,max=3){
+ return '<span class="stack">'+ list.slice(0,max).map(id=>avatar(id)).join('')+(list.length>max?'<span class="more">+'+(list.length-max)+'</span>':'')+'</span>';
+}
+function trigger(t,html,cls=''){
+ let label=[t.owner?t.role+' '+people[t.owner][0]:'',t.helpers.length?'参与 '+t.helpers.map(id=>people[id][0]).join('、'):''].filter(Boolean).join('，');
+ return '<button class="by '+cls+'" data-who="'+t.id+'" aria-label="'+label+'">'+html+'</button>';
+}
+const tag = t => '<span class="tag">'+icon(t.kind)+'<span>'+t.role+'</span></span>';
+const title = t => '<h3 class="title">'+t.title+'</h3>';
+const time = t => '<span class="time">'+t.time+'</span>';
+const meta = t => '<span class="meta">'+t.count+' 个会话</span>';
+const more = n => n>0?'<span class="muted">+'+n+'</span>':'';
+const model = '<span class="model"><i>GPT</i> GPT-6.3-Astra</span>';
+const sep = '<span class="sep"></span>';
+function status(t){
+ const color={'待审阅':'var(--gold)','未开始':'var(--faint)'}[t.status] || 'var(--green)';
+ return '<span class="state" style="color:'+color+'"><i class="dot"></i>'+t.status+(t.status==='运行中'?'<i class="runner"></i>':'')+'</span>';
+}
+function row(content,cls=''){return '<div class="row '+cls+'">'+content+'</div>'}
+function participants(t,limit=3){
+ return t.helpers.length?trigger(t,'<span class="teamLabel">参与</span>'+stack(t.helpers,limit),'push'):'';
+}
+function plain(t){return title(t)+row(status(t)+time(t))+row(model+meta(t))}
+function A(t){
+ const first=t.owner||t.helpers[0];
+ const signature=trigger(t, avatar(first,20)+nameOf(first)+tag(t)+(!t.owner?more(t.helpers.length-1):''));
+ return row(title(t)+signature,'heading')+row(status(t)+time(t))+row(model+meta(t)+(t.owner?'<span class="members push">'+participants(t)+'</span>':''));
+}
+function B(t){
+ const first=t.owner||t.helpers[0];
+ const signature=avatar(first,21)+nameOf(first)+'<span class="role">'+t.role+'</span>';
+ const contributors=t.owner&&t.helpers.length?'<span class="helper">· '+t.helpers.length+' 位参与</span>':more(t.helpers.length-1);
+ return title(t)+row(status(t)+sep+trigger(t,signature+contributors)+time(t),'status')+row(model+meta(t));
+}
+function C(t){
+ const owner=t.owner?trigger(t,avatar(t.owner)+nameOf(t.owner)+tag(t)):'';
+ const engine=owner?'<span class="crew">'+owner+model+'</span>':model;
+ return title(t)+row(status(t)+meta(t)+time(t))+row(engine+participants(t));
+}
+function D(t){
+ const first=t.owner||t.helpers[0];
+ const main=trigger(t,avatar(first)+'<span class="badge">'+icon(t.kind)+'</span>'+nameOf(first),'profile');
+ const rest=t.owner?participants(t,2):trigger(t,'<span class="teamLabel">参与</span>'+stack(t.helpers.slice(1),2),'push');
+ return main+'<div class="body">'+title(t)+row(status(t)+time(t))+row(model+meta(t)+rest,'bottom')+'</div>';
+}
+function E(t){
+ const main=t.owner?trigger(t,tag(t)+avatar(t.owner)+nameOf(t.owner),'who'):'';
+ const secondary=t.helpers.length?trigger(t,'<span class="teamLabel">参与</span>'+t.helpers.slice(0,t.owner?2:3).map(id=>'<span class="person">'+avatar(id)+nameOf(id)+'</span>').join('')+more(t.helpers.length-(t.owner?2:3)),main?'team push':'team'):'';
+ return row(title(t)+time(t),'heading')+row(status(t)+sep+model+meta(t))+row(main+secondary,'footer');
+}
+function card(k,t){
+ const empty=!t.owner&&!t.helpers.length;
+ const style=empty?'plain':k+' '+(t.kind==='lead'?'chief':t.kind==='team'?'guest':'');
+ return '<div class="cell"><article class="card '+style+'">'+(empty?plain(t):({A,B,C,D,E})[k](t))+'</article></div>';
+}
+function compare(){
+ return '<div class="legend"><span>选一版查看完整看板</span><span>'+['单人执行','一位参与','长标题与多人参与'][mode]+'</span><span>'+['主控与两位参与者','三位参与','多人协作'][mode]+'</span></div>'+
+ Object.entries(options).map(([k,[title,desc]])=>'<section class="trial"><button class="pick" data-v="'+k+'"><span class="number">'+k+'</span><strong>'+title+icon('next')+'</strong><small>'+desc+'</small></button>'+card(k,item(0))+card(k,item(1))+'</section>').join('');
+}
+function board(k){
+ const cols=[['待办','未开始','var(--faint)',[6,3]],['进行中','运行中','var(--mint)',[0,1,2]],['待审阅','待审阅','var(--gold)',[5,4]]];
+ return '<div class="note"><span class="number">'+k+'</span><strong>'+options[k][0]+'</strong><span>'+options[k][1]+'</span><span class="push muted">悬停或点按头像查看成员</span></div><div class="board">'+cols.map(([label,status,color,ids])=>'<section class="lane"><div class="colhead" style="color:'+color+'"><span class="dot"></span>'+label+'<b>'+ids.length+'</b>'+icon('plus')+'</div>'+ids.map(i=>card(k,item(i,status))).join('')+'</section>').join('')+'</div>';
+}
+function draw(){
+ hide();
+ document.documentElement.classList.toggle('light',light);
+ $('.wrap').className='wrap'+(variant==='all'?'':' single')+(compact?' compact':'');
+ $('#cases').innerHTML=samples.map((s,i)=>'<button data-case="'+i+'" aria-pressed="'+(i===mode)+'">'+s+'</button>').join('');
+ $('#width').innerHTML=icon('width');$('#width').setAttribute('aria-pressed',compact);
+ $('#light').innerHTML=icon(light?'moon':'sun');$('#light').setAttribute('aria-pressed',light);
+ $('main').innerHTML=variant==='all'?compare():board(variant);
+ $('.dock').innerHTML='<button aria-label="上一版" data-step="-1">'+icon('prev')+'</button>'+['all',...Object.keys(options)].map(k=>'<button data-v="'+k+'" aria-pressed="'+(k===variant)+'" title="'+(k==='all'?'五版对比':options[k][0])+'">'+(k==='all'?'五版对比':k)+'</button>').join('')+'<button aria-label="下一版" data-step="1">'+icon('next')+'</button>';
+}
+function choose(k){
+ variant=k;
+ const url=new URL(location.href);
+ if(k==='all')url.searchParams.delete('variant');else url.searchParams.set('variant',k);
+ try{history.replaceState(null,'',url)}catch{}
+ draw();window.scrollTo(0,0);
+}
+function step(n){
+ const keys=Object.keys(options);
+ choose(variant==='all'?keys[n>0?0:4]:keys[(keys.indexOf(variant)+n+5)%5]);
+}
+const pop=$('#pop');
+function hide(){pop.hidden=true;locked=null}
+function show(el){
+ const t=item(+el.dataset.who);
+ const list=[...(t.owner?[[t.owner,t.role]]:[]),...t.helpers.map(id=>[id,'参与'])];
+ pop.innerHTML='<div class="muted">任务机器人 · '+list.length+'</div>'+list.map(([id,role])=>row(avatar(id,25)+nameOf(id)+'<span class="role">'+role+'</span>')).join('');
+ pop.hidden=false;
+ const r=el.getBoundingClientRect();
+ pop.style.left=Math.max(8,Math.min(innerWidth-pop.offsetWidth-8,r.left+r.width/2-pop.offsetWidth/2))+'px';
+ pop.style.top=(r.bottom+pop.offsetHeight+16<innerHeight?r.bottom+7:Math.max(8,r.top-pop.offsetHeight-7))+'px';
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');
+ if(!b){hide();return}
+ if(b.dataset.who){if(locked===b)hide();else{locked=b;show(b)}return}
+ if(b.dataset.v)choose(b.dataset.v);
+ else if(b.dataset.step)step(+b.dataset.step);
+ else{
+  if(b.id==='light')light=!light;
+  if(b.id==='width')compact=!compact;
+  if(b.dataset.case!==undefined)mode=+b.dataset.case;
+  draw();
+ }
+});
+document.addEventListener('pointerover',e=>{const b=e.target.closest('[data-who]');if(!locked&&b&&e.pointerType==='mouse')show(b)});
+document.addEventListener('pointerout',e=>{const b=e.target.closest('[data-who]');if(!locked&&b&&!b.contains(e.relatedTarget))hide()});
+document.addEventListener('focusin',e=>{if(e.target.dataset.who)show(e.target);else hide()});
+document.addEventListener('focusout',hide);
+window.addEventListener('resize',hide);
+window.addEventListener('scroll',hide);
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.metaKey||e.ctrlKey||e.target.matches('input,textarea,[contenteditable]'))return;
+ if(e.key==='Escape'){if(!pop.hidden)hide();else choose('all')}
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();step(e.key==='ArrowRight'?1:-1)}
+ if(/^[1-5]$/.test(e.key))choose(Object.keys(options)[+e.key-1]);
+});
+draw();
+</script>
+</body>
+</html>

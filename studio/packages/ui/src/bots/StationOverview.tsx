@@ -1,5 +1,5 @@
 import { Playbooks } from "./Playbooks.js";
-import { botItemClosed, BOT_ITEM_STATUS_LABEL, independentBotWork, type Task, type StudioBot } from "@amo-studio/protocol";
+import { botItemClosed, BOT_ITEM_STATUS_LABEL, independentBotReview, type Task, type StudioBot } from "@amo-studio/protocol";
 import { DecisionCard, useOpenDecisions } from "../collab/DecisionPanel.js";
 import { RootDeliveryReviewDialog, useRootDelivery } from "../task/RootDeliveryReview.js";
 import { useState } from "react";
@@ -8,7 +8,7 @@ import { Markdown } from "../lib/markdown.js";
 import { isLongPurpose, summarizePurpose } from "./purpose.js";
 import { call } from "../host/client.js";
 import "./stationDialogOverview.css";
-import { ChevronRight, CircleCheck, FolderOpen, FileText, NotebookText, Users, BookOpen, MessageSquare, CalendarClock, ListChecks, History, MessagesSquare, Settings2, Pencil } from "lucide-react";
+import { ChevronRight, CircleCheck, FolderOpen, FileText, NotebookText, Users, BookOpen, MessageSquare, CalendarClock, ListChecks, History, MessagesSquare, Pencil } from "lucide-react";
 import { useDuty } from "../duty/duty.js";
 import { SESSION_LOOK } from "../lib/status.js";
 import { useBotWork, workGroup } from "./BotWork.js";
@@ -112,7 +112,7 @@ export function TeamStationHeader(props: StationProps & { model: string; status:
 
 export function StationOverview(props: StationProps & { embedded: boolean; shared: readonly { id: string }[]; newChat(): void; edit(key: StationDetail): void; go(page: StationPage, jobKey?: string): void }) {
   const { bot, context, link, tasks, sessions, workspaces, onTask, onChat, onClose, go, embedded, edit, newChat } = props;
-  const { stats, badge } = useDeliverySummary(link, bot.id);
+  const { stats } = useDeliverySummary(link, bot.id);
   const [items] = useBotItems(link, bot.id);
   const [requests] = useStationRequests(link, bot);
   const jobs = usePlaneJobs(link, bot.id, context.teamTasksEnabled);
@@ -125,7 +125,7 @@ export function StationOverview(props: StationProps & { embedded: boolean; share
   const [answer, setAnswer] = useState<string>();
   const [review, setReview] = useState<string>();
   const reviewTask = tasks.find(t => t.id === review && !t.remote && !t.archivedAt && !t.managerTaskId &&
-    (t.lead || independentBotWork(t)) && work.board?.cards.some(c => c.taskId === t.id && c.status === "等你验收"));
+    (t.lead || independentBotReview(t)) && work.board?.cards.some(c => c.taskId === t.id && c.status === "等你验收"));
   const recent = (work.board?.cards ?? []).filter(t => !jobs.visible.some(j => j.taskId === t.taskId || j.rootTaskId === t.taskId))
     .sort((a, b) => Number(workGroup(b) === "需要你") - Number(workGroup(a) === "需要你") || b.updatedAt.localeCompare(a.updatedAt));
   const chats = sessions.filter(s => bot.taskId && s.taskId === bot.taskId && !s.archivedAt && s.kind === "main" && !s.parentId &&
@@ -144,12 +144,6 @@ export function StationOverview(props: StationProps & { embedded: boolean; share
   const long = isLongPurpose(bot.purpose);
   return <div className="station-dialog-overview">
     {reviewTask && <StationReview link={link} task={reviewTask} tasks={tasks} onTask={onTask} close={() => { setReview(undefined); work.reload(); }}/>}
-    <div className="orbit-summary">
-      <b>工位概览</b><span>{badge}　·　验收通过 {stats?.accepted ?? "—"} 次　·　退回修改 {stats?.returned ?? "—"} 次</span>
-      <Outcomes link={link} botId={bot.id}/>
-      <Playbooks link={link} botId={bot.id}/>
-      <button type="button" onClick={() => go("设置")}><Settings2/>全部设置</button>
-    </div>
     <div className="columns">
       <div className="entries">
         <section className="work-preview">
@@ -169,12 +163,12 @@ export function StationOverview(props: StationProps & { embedded: boolean; share
               const question = card.decision?.recipient === "person" && context.online !== false ? decisions.find(d =>
                 d.id === card.decision!.id && d.taskId === card.taskId && !d.routedToTaskId && d.audience !== "plane-requester") : undefined;
               const canReview = context.online !== false && card.status === "等你验收" && tasks.some(t => t.id === card.taskId &&
-                !t.remote && !t.archivedAt && !t.managerTaskId && (t.lead || independentBotWork(t)));
+                !t.remote && !t.archivedAt && !t.managerTaskId && (t.lead || independentBotReview(t)));
               const action = canReview ? "查看并验收" :
                 group === "最近交付" ? "查看成果" : card.activity === "waiting" ? "查看等待原因" : "打开";
               return <div className="station-work-row" key={card.taskId}>
                 <button type="button" onClick={() => onTask(card.taskId)} className="link-btn" aria-label={card.title}>{card.title}</button>
-                <small>{[card.project, card.owner ?? "未指定负责人", card.status].join(" · ")}</small>
+                <small>{card.project} · {card.owner && <BotAvatar name={card.owner} avatar={props.bots.find(b => b.id === card.ownerId)?.avatar} size={18}/>} {card.owner ?? "未指定负责人"} · {card.status}</small>
                 {status && status !== card.status && <p title={status}>{status}</p>}
                 <div><button type="button" onClick={() => canReview ? setReview(card.taskId) : onTask(card.taskId)} className="link-btn">{action}</button>
                   {question && <button type="button" className="link-btn" onClick={() => setAnswer(answer === question.id ? undefined : question.id)}>{answer === question.id ? "收起问题" : "回答问题"}</button>}
@@ -187,6 +181,17 @@ export function StationOverview(props: StationProps & { embedded: boolean; share
               status={BOT_ITEM_STATUS_LABEL[row.status]} time={row.updatedAt} open={() => go("待办与任务")} />)}
           </div>)}
           {!pending?.length && !recent.length && <Entry icon={Pencil} title="添加待办" status="在工作清单中安排下一件事" open={() => go("待办与任务")}/>}
+        </section>
+        <section aria-label="交付记录">
+          <div className="pair">
+            <h3><CircleCheck/>交付记录</h3>
+            <Outcomes link={link} botId={bot.id}/>
+            <Playbooks link={link} botId={bot.id} label="复用流程"/>
+          </div>
+          <div className="delivery-counts">
+            <span>验收通过 {stats?.accepted ?? "—"} 次</span>
+            <span>退回修改 {stats?.returned ?? "—"} 次</span>
+          </div>
         </section>
         {jobSummary}
         <section>

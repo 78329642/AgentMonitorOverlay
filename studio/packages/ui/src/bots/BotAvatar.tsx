@@ -1,6 +1,7 @@
 import { createContext, useState, type CSSProperties } from "react";
 import { botMascotAvatar, botMascotId, PICKABLE_BOT_MASCOT_IDS, type BotMascotId, type StudioBot } from "@amo-studio/protocol";
 import { IconPeople } from "../chat/icons.js";
+import "./botAvatar.css";
 
 export const TranscriptBots = createContext<readonly StudioBot[]>([]);
 
