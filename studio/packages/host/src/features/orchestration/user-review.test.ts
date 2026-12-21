@@ -90,36 +90,27 @@ it("recovers a paused user-return notice without duplicate delivery or rewriting
   expect(rebuilt.orchestration.results(root.id).at(-1)).toMatchObject({ id: next.id, state: "submitted" });
 });
 
-it("allows a person to close only the displayed delivery, without granting acceptance or Bot credit", async () => {
+it("rejects stale manual-completion clients and preserves stored manual history without granting acceptance", async () => {
   const api = service.orchestration, result = submit();
-  const projected = () => service.botLeads.projectTask(store.getTask(root.id)!).finalDelivery;
-  expect(projected()).toEqual({ mode: "strict", pendingId: result.id });
+  const policy = service.tasks.deliveryMode(root)!;
+  store.setKv(policy.key, policy.kind + ":delivery");
+  expect(service.botLeads.projectTask(store.getTask(root.id)!).finalDelivery).toEqual({ mode: "strict", pendingId: result.id });
+  expect(() => api.setDeliveryMode(root.id, "delivery")).toThrow(/正式验收/);
   expect(() => api.completeManually(root.id, result.id)).toThrow(/正式验收/);
-  expect(() => api.setDeliveryMode(root.id, "disabled")).toThrow(/模式/);
-  api.setDeliveryMode(root.id, "delivery");
-  expect(projected()).toEqual({ mode: "delivery", pendingId: result.id });
-  expect(() => api.completeManually(root.id, "stale")).toThrow(/版本/);
   expect((await tool("task_update").run({ column: "done" })).isError).toBe(true);
   expect(() => service.tasks.patchTask(root.id, { column: "done" })).toThrow(/交付与验收/);
-  const reviewed = vi.spyOn(service.bots.stats, "record");
-  expect(api.completeManually(root.id, result.id).column).toBe("done");
-  expect(api.completeManually(root.id, result.id).column).toBe("done");
-  expect(projected()).toEqual({ mode: "delivery", manual: true });
-  expect(api.results(root.id)).toEqual([{ ...result, state: "manual", manuallyCompletedAt: expect.any(String), updatedAt: expect.any(String) }]);
-  expect(api.pendingForAgent(root.id).results).toEqual([]);
+  store.setKv("task-results:" + root.id, JSON.stringify([{ ...result, state: "manual", manuallyCompletedAt: result.createdAt }]));
+  store.updateTask(root.id, { column: "done" });
+  expect(service.botLeads.projectTask(store.getTask(root.id)!).finalDelivery?.manual).toBe(true);
   expect(api.readResult(root.id, result.id).acceptedCurrent).toBe(false);
   expect(() => api.reviewByUser(root.id, result.id, true, "旧窗口")).toThrow();
-  expect(reviewed).not.toHaveBeenCalled();
   const child = await service.tasks.createTask({ title: "继续修正", workspaceId: root.workspaceId, topicId: root.topicId, managerTaskId: root.id });
   expect(store.getTask(root.id)?.column).toBe("doing");
   expect(api.results(root.id).at(-1)).toMatchObject({ state: "returned", manuallyCompletedAt: expect.any(String) });
-  expect(() => api.completeManually(root.id, result.id)).toThrow(/待审阅/);
-  expect(() => api.setDeliveryMode(child.task.id, "delivery")).toThrow(/本地总主控/);
   expect(() => service.tasks.patchTask(child.task.id, { column: "done" })).toThrow(/直属主控/);
-  expect(() => api.completeManually(child.task.id, result.id)).toThrow();
 });
 
-it("closes a refiled legacy delivery without restoring the invalidated human acceptance", () => {
+it("cannot complete or accept a reopened version, including old data without a reopened flag", () => {
   const api = service.orchestration, result = submit();
   const accepted = api.reviewByUser(root.id, result.id, true, "上次通过");
   service.tasks.patchTask(root.id, { column: "doing" });
@@ -129,19 +120,39 @@ it("closes a refiled legacy delivery without restoring the invalidated human acc
   service.tasks.patchTask(root.id, { column: "review" });
   expect(service.botLeads.projectTask(store.getTask(root.id)!).finalDelivery).toEqual({ mode: "strict", reopenedId: result.id });
   expect(() => api.completeManually(root.id, result.id)).toThrow(/正式验收/);
-  api.setDeliveryMode(root.id, "delivery");
-  expect(api.completeManually(root.id, result.id).column).toBe("done");
-  expect(api.results(root.id).at(-1)).toMatchObject({ state: "manual", userReview: accepted.userReview, verification: result.verification });
+  expect(() => api.reviewByUser(root.id, result.id, true, "再确认")).toThrow();
+  expect(api.results(root.id).at(-1)).toMatchObject({ state: "returned", userReview: accepted.userReview, verification: result.verification });
   expect(api.readResult(root.id, result.id).acceptedCurrent).toBe(false);
 });
 
-it("does not let a user return masquerade as a reopened completion", () => {
-  const api = service.orchestration, result = submit();
-  api.setDeliveryMode(root.id, "delivery");
-  api.reviewByUser(root.id, result.id, false, "补实测");
+it("rejects a stale parent even if its child was replaced with another accepted version", async () => {
+  const api = service.orchestration;
+  const { task: child } = await service.tasks.createTask({ title: "执行任务", workspaceId: root.workspaceId, topicId: root.topicId, managerTaskId: root.id });
+  const worker = await service.tasks.addSession(child.id, { profileId: "test" });
+  service.sessions.inbox.pause(worker.id);
+  const input = api.submit(worker.id, "实现完成", "通过", { acceptanceChecks: [{ criterion: "功能", status: "verified", detail: "测试通过" }] });
+  expect(() => submit()).toThrow(/先验收/);
+  const accepted = api.review(session.id, input.id, true, "已核对");
+  expect(accepted.reviewedByBot?.id).toBe(service.botLeads.currentTerm(root.id)!.botId);
+  const final = submit();
+  expect(final.includedResultIds).toEqual([input.id]);
+  expect(api.rootReviewGate(root.id)?.blockers).toEqual([]);
+  store.setKv("task-results:" + child.id, JSON.stringify([accepted, { ...accepted, id: "replacement" }]));
+  expect(api.rootReviewGate(root.id)?.blockers.join("")).toContain("版本");
+  expect(() => api.reviewByUser(root.id, final.id, true, "通过")).toThrow(/版本/);
+  expect(api.reviewByUser(root.id, final.id, false, "重新核对").state).toBe("returned");
+});
+
+it("blocks failed local root checks even for stale clients", () => {
+  const api = service.orchestration;
+  const failed = [{ criterion: "购买", status: "failed" as const, detail: "重复发货" }];
+  expect(() => api.submit(session.id, "完成", "未通过", { acceptanceChecks: failed })).toThrow(/未通过/);
+  const result = submit();
+  store.setKv("task-results:" + root.id, JSON.stringify([{ ...result, acceptanceChecks: failed }]));
+  expect(() => api.reviewByUser(root.id, result.id, true, "通过")).toThrow("未通过");
+  expect(api.reviewByUser(root.id, result.id, false, "补实测").state).toBe("returned");
   service.tasks.patchTask(root.id, { column: "review" });
-  expect(service.botLeads.projectTask(store.getTask(root.id)!).finalDelivery).toEqual({ mode: "delivery" });
-  expect(() => api.completeManually(root.id, result.id)).toThrow(/待审阅/);
+  expect(service.botLeads.projectTask(store.getTask(root.id)!).finalDelivery).toEqual({ mode: "strict" });
 });
 
 it("keeps delivery mode and manual completion on the human API only", async () => {

@@ -38,6 +38,11 @@ export interface TaskResultLessons {
 
 /** A submitted delivery is separate from a session ending and from a manager accepting it. */
 export interface TaskResult {
+  /** Local lead only. Frozen, sorted set of the accepted descendants' result ids at submission. */
+  includedResultIds?: Id[];
+  /** Captured at submission/review. Older records cannot infer either value from current settings. */
+  effort?: string | null;
+  reviewedByBot?: { id: Id; name: string; avatar?: string };
   /** One human grant, stored on the original inspection. Never inferred from a title or a historical return. */
   recheck?: {
     planId: Id; sourceTaskId: Id; sourceResultId: Id; managerSessionId: Id; checkerGeneration: number;
@@ -109,6 +114,7 @@ export function reopenedCompletion(result: TaskResult): boolean {
 }
 
 export interface TaskWorkflow {
+  rootReviewGate?: { resultId: Id; blockers: string[]; nextTasks?: Array<{ taskId: Id; title: string }>; continuationIds?: Id[] };
   /** Only populated by the full local workflow endpoint. A stale report still belongs in history. */
   staleResultIds?: Id[];
   rootTaskId: Id | null;

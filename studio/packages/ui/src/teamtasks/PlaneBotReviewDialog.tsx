@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Modal } from "../lib/Modal.js";
+import "./plane-bot.css";
 
 export type ReviewTab = "runtime" | "source" | "diagnostics";
 
@@ -12,11 +13,11 @@ export interface ReviewTabMeta {
 
 export type ReviewStatusTone = "neutral" | "pending" | "running" | "success" | "error";
 
-export function PlaneBotReviewDialog({ label, title, badge, subtitle, status, statusTone, hasDelivery, splitDelivery, awaitingReview, tabMeta, footerLeft, footer, onClose, children }: {
+export function PlaneBotReviewDialog({ label, title, badge, subtitle, status, statusTone, hasDelivery, splitDelivery, awaitingReview, tabMeta, footerLeft, footer, className = "", backdropClassName = "", testId, busy = false, onClose, children }: {
   label: string;
   title: string;
   badge?: string;
-  subtitle?: string;
+  subtitle?: ReactNode;
   status?: string;
   statusTone?: ReviewStatusTone;
   hasDelivery?: boolean;
@@ -25,6 +26,10 @@ export function PlaneBotReviewDialog({ label, title, badge, subtitle, status, st
   tabMeta?: ReviewTabMeta;
   footerLeft?: ReactNode;
   footer?: ReactNode;
+  className?: string;
+  backdropClassName?: string;
+  testId?: string;
+  busy?: boolean;
   onClose(): void;
   children(reviewTarget: HTMLDivElement | null, openTab: (tab: ReviewTab) => void): ReactNode;
 }) {
@@ -40,7 +45,7 @@ export function PlaneBotReviewDialog({ label, title, badge, subtitle, status, st
     }
     setView(next);
   };
-  return <Modal portal label={label} className={`plane-bot-review${hasDelivery ? " plane-bot-review-wide" : ""}${splitDelivery ? " plane-bot-review-split" : ""}`} backdropClassName="plane-bot-review-backdrop" onClose={onClose}>
+  return <Modal portal label={label} className={`plane-bot-review${hasDelivery ? " plane-bot-review-wide" : ""}${splitDelivery ? " plane-bot-review-split" : ""} ${className}`} backdropClassName={`plane-bot-review-backdrop ${backdropClassName}`} testId={testId} busy={busy} onClose={onClose}>
     <header className="plane-bot-review-heading" data-split={splitDelivery ? "true" : undefined}>
       <div className="plane-bot-review-head-top">
         <div className="plane-bot-review-title-block">
@@ -51,7 +56,7 @@ export function PlaneBotReviewDialog({ label, title, badge, subtitle, status, st
           </div>
           {subtitle && <p className="plane-bot-review-subtitle dim">{subtitle}</p>}
         </div>
-        <button type="button" className="plane-bot-review-close" aria-label="关闭" onClick={onClose}>
+        <button type="button" className="plane-bot-review-close" aria-label="关闭" disabled={busy} onClick={onClose}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
         </button>
       </div>

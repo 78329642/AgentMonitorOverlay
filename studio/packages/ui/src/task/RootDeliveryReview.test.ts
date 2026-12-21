@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { deliveryGaps, gapSummary } from "./DeliveryGaps.js";
 import type { SharedContextView, Task, TaskResult, TaskWorkflow } from "@amo-studio/protocol";
 import { deriveRootDelivery, describeContextMismatch, rootResultStatusBadge } from "./RootDeliveryReview.js";
+import { deliveryChildRows, rootAcceptanceBlockers, rootReviewGate, reviewableDelivery } from "./rootDeliveryReviewState.js";
 
 const now = "2026-12-08T12:00:00.000Z";
 const makeTask = (overrides: Partial<Task>): Task => ({
@@ -27,6 +28,53 @@ const makeResult = (overrides: Partial<TaskResult>): TaskResult => ({
   createdAt: now,
   updatedAt: now,
   ...overrides,
+});
+
+const makeDelivery = (root: Task, tasks: Task[], results: TaskResult[], fields: Partial<TaskWorkflow> = {}) => {
+  const workflow = { rootTaskId: root.id, decisions: [], deliveryIssues: [], results, ...fields };
+  return { ...deriveRootDelivery(root, tasks, workflow), workflow, contextView: undefined, mismatch: "", error: "", reload() {} };
+};
+
+describe("root acceptance gates", () => {
+  const root = makeTask({ id: "root", title: "主控", lead: true });
+  const child = makeTask({ id: "child", title: "执行", managerTaskId: root.id, column: "done" });
+  const accepted = makeResult({ id: "child-v1", taskId: child.id, managerTaskId: root.id, state: "accepted", reviewedBy: "manager" });
+
+  it("preserves a reviewed completion archive and blocks a reopened, stale, or superseded child", () => {
+    const archived = { ...child, archivedAt: now, completionArchived: true as const };
+    const submission = makeResult({ includedResultIds: [accepted.id] });
+    expect(rootAcceptanceBlockers(makeDelivery(root, [root, archived], [accepted, submission]))).toEqual([]);
+    expect(rootAcceptanceBlockers(makeDelivery(root, [root, child], [accepted, submission], { staleResultIds: [accepted.id] }))).toEqual(["执行 · 交付依据或归属已失效，须由主控重新核对"]);
+    const reopened = makeDelivery(root, [root, { ...child, column: "doing" }], [{ ...accepted, reopened: true, state: "returned" }, submission]);
+    expect(rootAcceptanceBlockers(reopened)).toEqual(["执行 · 任务已重开，原交付已失效"]);
+    const second = makeResult({ ...accepted, id: "child-v2" });
+    expect(deliveryChildRows(makeDelivery(root, [root, child], [accepted, second, submission]))[0]).toMatchObject({ version: 2, originalVersion: 1, blocker: expect.stringContaining("已失效") });
+  });
+
+  it("blocks failed evidence and unaccepted children while leaving optional unverified and human checks visible", () => {
+    const submission = makeResult({ acceptanceChecks: [
+      { criterion: "真机", status: "failed", detail: "启动失败" },
+      { criterion: "跑分", status: "unverified", detail: "范围外" },
+      { criterion: "样式", status: "needs-human", detail: "确认布局" },
+    ] });
+    const pending = { ...accepted, state: "submitted" as const };
+    const delivery = makeDelivery(root, [root, child], [pending, submission]);
+    expect(rootAcceptanceBlockers(delivery)).toEqual(["主控 · 真机未通过", "执行 · 尚未由直属主控验收"]);
+    expect(rootAcceptanceBlockers(makeDelivery(root, [root], [makeResult({ acceptanceChecks: submission.acceptanceChecks?.slice(1) })]))).toEqual([]);
+  });
+
+  it("applies Host gates and continuations only to the version on screen", () => {
+    const old = makeResult({ id: "v1" });
+    const current = makeResult({ id: "v2" });
+    const rootReviewGateFixture = { resultId: "v2", blockers: ["缺少必测证据"], nextTasks: [{ taskId: "next", title: "联调" }], continuationIds: ["grant"] };
+    const delivery = makeDelivery(root, [root], [old, current], { rootReviewGate: rootReviewGateFixture });
+    expect(reviewableDelivery(delivery, "v1")).toBeNull();
+    expect(reviewableDelivery(delivery, "v2")).toBe(current);
+    expect(rootReviewGate(delivery, "v1")).toBeUndefined();
+    expect(rootReviewGate(delivery, "v2")).toEqual(rootReviewGateFixture);
+    expect(rootAcceptanceBlockers(delivery)).toEqual(["缺少必测证据"]);
+    expect(rootAcceptanceBlockers(makeDelivery(root, [root], [old], { rootReviewGate: rootReviewGateFixture }))).toEqual([]);
+  });
 });
 
 describe("deriveRootDelivery", () => {
