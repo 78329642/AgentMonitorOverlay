@@ -61,7 +61,7 @@ test("离线选区草稿在重载后经 Studio 核对一次交办，打开原卡
   const studio = await launchStudio({ env: { AMO_NOTES_HOME: home } });
   try {
     const workspace = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Jellybean") });
-    const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "选区助手", purpose: "检查选区", memory: "", profileId: "codex-mock", workspaceId: workspace.id, enabled: true });
+    const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "选区助手", avatar: "mascot:A1", purpose: "检查选区", memory: "", profileId: "codex-mock", workspaceId: workspace.id, enabled: true });
     await studio.page.getByRole("button", { name: "更多工具" }).click();
     await studio.page.getByTestId("open-scratchpad").click();
     await expect(async () => {
@@ -69,9 +69,13 @@ test("离线选区草稿在重载后经 Studio 核对一次交办，打开原卡
       await expect(panel).toContainText("Studio 已连接", { timeout: 1200 });
     }).toPass({ timeout: 15000 });
     await panel.getByLabel("交办项目").selectOption(workspace.id);
-    await panel.getByLabel("交办收件人").selectOption(bot.id);
+    const recipient = panel.getByRole("button", { name: bot.name, exact: true });
+    await expect(recipient.locator(".bot-avatar img")).toBeVisible();
+    await recipient.click();
     await panel.getByText("预览本次交办").click();
-    await expect(panel).toContainText("选区助手");
+    await expect(panel.locator(".nw-preview")).toContainText("选区助手");
+    await expect(panel.locator(".nw-preview .bot-avatar img")).toBeVisible();
+    await screenshot(notes, "notes", "note-work-preview", pad, "scratchpad");
     await expect(panel).not.toContainText("私有");
     // Lose only the response after the Host created its card, then restart the renderer.
     await pad.route("**/api/notes/work", async route => {
@@ -111,6 +115,58 @@ test("离线选区草稿在重载后经 Studio 核对一次交办，打开原卡
     await panel.getByLabel("绑定任务").selectOption(created[0]!.id);
     await panel.getByText("确认绑定").click();
     await expect(panel.getByText("打开任务")).toBeVisible();
+  } finally { await studio.close(); }
+});
+
+test("普通任务只存选区与勾选图片，查证丢失的回执不重复建卡或启动会话", async () => {
+  const { pad, app: notes } = await launch();
+  const studio = await launchStudio({ env: { AMO_NOTES_HOME: home } });
+  try {
+    const workspace = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Notes") });
+    await studio.page.getByRole("button", { name: "更多工具" }).click();
+    await studio.page.getByTestId("open-scratchpad").click();
+    const area = pad.getByLabel("便签内容");
+    const selected = "核对文案\n保留原始排版";
+    await area.fill("私有开头" + selected + "私有结尾");
+    await pasteImage(pad, "插图");
+    await expect(pad.getByTestId("pad-image")).toHaveCount(1);
+    await pasteImage(pad, "私有图片");
+    await expect(pad.getByTestId("pad-image")).toHaveCount(2);
+    await area.evaluate((t: HTMLTextAreaElement, length) => t.setSelectionRange(4, 4 + length), selected.length);
+    await pad.getByText("交办", { exact: true }).click();
+    const panel = pad.locator(".nw-dialog");
+    await expect(panel).toContainText("Studio 已连接");
+    await screenshot(notes, "notes", "note-work-choices", pad, "scratchpad");
+    await panel.getByText("新建普通任务").click();
+    await panel.getByLabel("交办项目").selectOption(workspace.id);
+    const picture = panel.getByRole("checkbox", { name: "图 1" });
+    await picture.click();
+    await expect(picture).toBeChecked();
+    await panel.getByText("预览普通任务").click();
+    await expect(panel.locator(".nw-preview")).toContainText("1 张图");
+    await screenshot(notes, "notes", "note-work-task", pad, "scratchpad");
+    const snapshot = () => studio.api<StateSnapshot>("GET", "/api/state");
+    expect((await snapshot()).tasks.some(t => t.title === "核对文案")).toBe(false);
+    await pad.route("**/api/notes/work", async route => {
+      if (route.request().postDataJSON().action !== "confirm") return route.continue();
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await route.abort("failed");
+    });
+    await panel.getByText("确认存入待办").click();
+    await expect(panel.getByText("查证原操作 · 不重发")).toBeEnabled();
+    await pad.reload();
+    await pad.getByText("交办草稿").click();
+    await panel.getByText("查证原操作 · 不重发").click();
+    await expect(panel.getByText("打开任务")).toBeEnabled();
+    const state = await snapshot();
+    const filed = state.tasks.filter(t => t.workspaceId === workspace.id);
+    expect(filed).toHaveLength(1);
+    const task = filed[0]!;
+    expect(task).toMatchObject({ title: "核对文案", firstMessage: selected, column: "todo" });
+    expect(task.firstMessageAttachments).toHaveLength(1);
+    expect(task.holderBot).toBeFalsy();
+    expect(state.sessions.some(s => s.taskId === task.id)).toBe(false);
   } finally { await studio.close(); }
 });
 

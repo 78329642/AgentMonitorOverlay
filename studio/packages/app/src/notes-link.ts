@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, ipcMain } from "electron";
 import { createHash } from "node:crypto";
-import { acceptsBotMessages, botCanSeeProject, type NoteAnswer, type NoteDraft, type StateSnapshot, type StudioBot, type BotAssignmentPreview, type BotWorkStartReceipt, type TaskWorkflow } from "@amo-studio/protocol";
+import { acceptsBotMessages, botCanSeeProject, TASK_FIRST_MESSAGE_MAX, type NoteAnswer, type NoteDraft, type StateSnapshot, type StudioBot, type BotAssignmentPreview, type BotWorkStartReceipt, type TaskWorkflow } from "@amo-studio/protocol";
 
 // Studio and AMO 便签 (2026-10-23): the scratchpad is a program of its own (packages/notes), so restarting Studio
 // never closes it. Studio starts it with itself (in the tray), brings it up from the title bar's 便签, opens its
@@ -182,7 +182,12 @@ export function installNotesLink(o: NotesLinkOptions): void {
         status: ({ todo: "待做", doing: "进行中", review: "待验收", done: "已完成" })[t.column],
       })),
     }));
-    if (input.action === "targets") return { scope, targets };
+    if (input.action === "targets") {
+      // A custom portrait can be large. Send it once even if the bot works in many projects.
+      const visible = new Set(targets.flatMap(p => [...p.bots.map(b => b.id), ...p.tasks.map(t => t.botId)]));
+      const avatars = Object.fromEntries(bots.filter(b => visible.has(b.id)).map(b => [b.id, b.avatar ?? null]));
+      return { scope, targets, avatars, canFileTask: true };
+    }
     if (input.action === "open" || input.action === "result") {
       const task = targets.flatMap(t => t.tasks).find(t => t.id === input.taskId);
       if (!task) throw new Error("原任务已移除或无权查看");
@@ -193,10 +198,19 @@ export function installNotesLink(o: NotesLinkOptions): void {
     const d = input.draft;
     const project = targets.find(p => p.workspaceId === d?.workspaceId);
     const bot = project?.bots.find(b => b.id === d?.botId);
-    if (!d || !project || !bot || d.scope !== scope) throw new Error("请重新选择可用的项目和机器人。");
-    const path = "/api/bots/" + encodeURIComponent(bot.id) + "/work/";
+    if (!d || !project || d.scope !== scope || !d.text?.trim()) throw new Error("请重新核对选区和目标项目。");
+    const ordinary = d.mode === "task";
+    if (ordinary && (d.botId !== undefined || d.taskId !== undefined) || !ordinary && (!bot || (d.mode !== "new" && d.mode !== "append"))) throw new Error("请重新核对任务类型和接收人。");
+    const path = bot ? "/api/bots/" + encodeURIComponent(bot.id) + "/work/" : "";
     if (input.action === "confirm" || input.action === "check") {
-      if (!d.plan || d.plan.botId !== bot.id || d.plan.operationId !== d.operationId || d.plan.workspaceId !== project.workspaceId) throw new Error("请重新核对选区。");
+      if (!d.plan || d.plan.botId !== bot?.id || d.plan.operationId !== d.operationId || d.plan.workspaceId !== project.workspaceId ||
+          d.plan.text !== d.text || d.plan.attachments.length !== d.images.length || d.plan.appendTo !== (d.mode === "append" ? d.taskId : undefined)) throw new Error("请重新核对选区。");
+      if (ordinary) {
+        const { taskId, repeated } = await request<{taskId?: string; repeated: boolean}>(o.host, "POST", "/api/tasks/from-note", {
+          action: input.action, workspaceId: project.workspaceId, operationId: d.operationId, text: d.text, attachments: d.plan.attachments,
+        });
+        return { scope, receipt: taskId ? { taskId, repeated, state: "carded" } : undefined };
+      }
       if (input.action === "check") {
         const { receipt } = await request<BotAssignmentPreview>(o.host, "POST", path + "preview", d.plan);
         return { scope, receipt };
@@ -204,17 +218,27 @@ export function installNotesLink(o: NotesLinkOptions): void {
       return { scope, receipt: await request<BotWorkStartReceipt>(o.host, "POST", path + "dispatch", d.plan, 30000) };
     }
     if (input.action !== "preview" || !Array.isArray(d.images) || d.images.length > 10) throw new Error("请核对选中的图片，单次最多 10 张。");
-    const task = d.mode === "append" ? project.tasks.find(t => t.id === d.taskId && t.botId === bot.id) : undefined;
+    if (d.text.trim().length > TASK_FIRST_MESSAGE_MAX) throw new Error(`请将选区缩短到 ${TASK_FIRST_MESSAGE_MAX} 个字符以内。`);
+    const task = d.mode === "append" ? project.tasks.find(t => t.id === d.taskId && t.botId === bot?.id) : undefined;
     if (d.mode === "append" && !task) throw new Error("持卡人已变化，请重新选择任务。");
     const attachments: string[] = [];
     for (const image of d.images) {
       if (!/^att-[a-zA-Z0-9-]+$/.test(image)) throw new Error("图片编号无效");
       const res = await fetch(link.url + "/api/attachments/" + image, { headers: { authorization: "Bearer " + link.token } });
       if (!res.ok) throw new Error("图片已失效，请重新选择");
-      const upload = await fetch(o.host.url + "/api/attachments?name=" + encodeURIComponent(image), { method: "POST", body: await res.arrayBuffer(),
-        headers: { authorization: "Bearer " + o.host.token, "content-type": res.headers.get("content-type")! } });
+      const type = res.headers.get("content-type") ?? "";
+      const query = new URLSearchParams({ name: image, type });
+      const upload = await fetch(o.host.url + "/api/attachments?" + query, { method: "POST", body: await res.arrayBuffer(),
+        headers: { authorization: "Bearer " + o.host.token, "content-type": type } });
       if (!upload.ok) throw new Error("图片上传失败，草稿已保留");
       attachments.push(((await upload.json()) as {id:string}).id);
+    }
+    if (!bot) {
+      const plan = { workspaceId: project.workspaceId, operationId: d.operationId, text: d.text, attachments,
+        title: d.text.trim().split("\n")[0]!.slice(0, 60) };
+      // Check support before marking a draft pending. An older Host cannot recover a missing receipt.
+      await request(o.host, "POST", "/api/tasks/from-note", { ...plan, action: "check" });
+      return { scope, plan, receiver: "普通任务 · 待办" };
     }
     const plan = { workspaceId: project.workspaceId, botId: bot.id, operationId: d.operationId, text: d.text, attachments,
       title: task?.title ?? d.text.trim().split("\n")[0]!.slice(0, 72) + " · " + d.operationId.slice(-6), appendTo: task?.id };
