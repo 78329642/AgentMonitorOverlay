@@ -200,6 +200,7 @@
 
 @container (max-width: 500px) {
   .bot-workspace-panel { position: absolute; z-index: 12; inset: 0 0 0 auto; width: min(350px, 92cqw); box-shadow: -8px 0 26px rgb(0 0 0 / .18); }
+  .bot-workspace-conversation:has(.assignment-ready) ~ .bot-workspace-panel { display: none; }
 }
 
 .bot-suggestion { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-bottom: 6px; padding: 8px 9px; border: 1px solid var(--border); border-radius: var(--r-m); background: var(--panel); font-size: 12px; }

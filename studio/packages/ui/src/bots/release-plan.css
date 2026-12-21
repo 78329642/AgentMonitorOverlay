@@ -1,0 +1,23 @@
+.modal-backdrop.release-layer { z-index: 4800; align-items: center; padding: 14px; -webkit-app-region: no-drag; }
+.modal.release-plan { width: min(680px,96vw); max-height: 92vh; font-size: 13px; color: var(--text); line-height: 1.6; gap: 12px; }
+.release-plan header,.release-plan footer,.release-plan article>div,.release-plan .release-links { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.release-plan header strong { font-size: 16px; }
+.release-plan header button,.release-plan footer button:last-child,.release-plan article button { margin-left: auto; }
+.release-plan .release-body { display: flex; flex-direction: column; gap: 10px; overflow: auto; padding: 2px 8px 2px 1px; min-height: 0; overflow-wrap: anywhere; }
+.release-plan .release-roles { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 8px; }
+.release-plan label { display: block; min-width: 0; }
+.release-plan label>.field { display: block; margin-top: 4px; width: 100%; }
+.release-plan .release-links .field { width: 95px; }
+.release-plan textarea.field { min-height: 60px; resize: vertical; }
+.release-plan article { padding: 12px; background: var(--panel-raised); border: 1px solid var(--border); border-radius: 8px; }
+.release-plan pre { white-space: pre-wrap; }
+.release-plan small,.release-plan article span { color: var(--text-dim); }
+.release-plan p { margin: 4px 0; }
+.release-plan summary { cursor: pointer; }
+.release-entry.link-btn { width: fit-content; max-width: 100%; font-size: 12px; padding: 3px 6px; }
+.release-entry.suggested { font-weight: 600; }
+.release-entry.link-btn,.release-plan .bot-identity,.bot-recipient-warning button { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; }
+.release-plan .release-roles button { display:flex; align-items:center; width:100%; min-height:34px; margin-top:4px; }
+.release-plan .release-roster { display:flex; gap:12px; flex-wrap:wrap; max-height:130px; overflow:auto; flex-shrink:0; }
+.release-plan .release-roles button[aria-expanded=true] { border-color: var(--accent); }
+.composer-notice.bot-recipient-warning { display:flex; gap:6px; flex-wrap:wrap; font-size:12px; padding:5px; color: var(--text-dim); }

@@ -3,6 +3,7 @@ import { leadBucketOf } from "../board/leadTree.js";
 import { readOnlyBotPermission } from "@amo-studio/protocol";
 import { CANVAS_LINK_LABEL_MAX, CANVAS_SIDES, ITEM_CARD, REVIEW_STATUSES, isManagedBy, taskManagement, workspacesActivity, type CanvasCallout, type CanvasColor, type CanvasDoc, type CanvasGroup, type CanvasItem, type CanvasLink, type CanvasNode, type CanvasSide, type Id, type Point, type ModelProfile, type Rect, type ReviewStatus, type Session, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
 import { call, HostApiError } from "../host/client.js";
+import { moveTask } from "../task/moveTask.js";
 import { useCallouts } from "./useCallouts.js";
 import { CalloutDialog, CalloutLayer, calloutFlags, ItemCard, ItemDetail, itemActivity, ITEM_MIN, TalkTab } from "./review.js";
 import { TopicSessionChat } from "./TopicSessionChat.js";
@@ -867,7 +868,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   };
   const setTaskColumn = (task: Task, column: TaskColumn) => {
     if (task.column === column) return;
-    void call(link, "PATCH /api/tasks/:id", { id: task.id }, { column })
+    void moveTask(link, task, column)
       .then((updated) => {
         if (updated.column !== column) setNotice({ text: `任务当前仍为「${COLUMN_NAMES[updated.column]}」（可能还有未完成的子任务或待验收交付）` });
       })

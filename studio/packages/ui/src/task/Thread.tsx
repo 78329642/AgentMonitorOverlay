@@ -33,7 +33,9 @@ import { splitFileRefItems } from "../attach/refs.js";
 import { historyText } from "./historyText.js";
 import { inputHistory, rememberInput, repeatedReferences, type BotRouting } from "./inputHistory.js";
 import { QUICK_COMMIT, splitMentionRefs, type MentionPick } from "../attach/mentions.js";
-import { sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
+import { RecipientNotice, sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
+import { readStoredJson, writeStored, writeStoredJson } from "../lib/stored.js";
+import { ReleasePlan } from "../bots/ReleasePlan.js";
 import { AttachLink } from "../attach/MessageAttachments.js";
 import { MentionList, useComposerMentions } from "../attach/useMentions.js";
 import { FileSelector } from "../attach/FileSelector.js";
@@ -576,7 +578,8 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   const referring = !isRevising && (annotationRefs?.list.length ?? 0) > 0;
   const canSend = !assignment.busy && !assignment.blocked && (!assignment.active || !!draft.trim()) && !changingCapability && !readOnly && !blocked && !attachHold && !(goalMode && (goal?.draft.busy || !!goalUnavailable || !goal?.state)) && (!!draft.trim() || (!attach.empty && !isRevising) || referring);
   const canOpenTicket = !!localTicketBot && !!leadDirectory && !readOnly && !blocked;
-  const preview = useAssignmentPreview(sessionId, botTargets, draft, attach.images, mentions.preview, onError);
+  const preview = useAssignmentPreview(sessionId, botTargets, draft, attach.images, mentions.preview, onError,
+    [assignment.active, assignment.target, session?.workspaceId, task?.topicId, goalMode, isRevising, referring, remote]);
   function previewAssignment() {
     if (!leadDirectory || remote || isRevising || goalMode || referring || mentions.routing(draft).length)
       return onError?.("请在本地普通聊天中单独交办，移除消息引用和派工组提及。");
@@ -660,6 +663,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   async function send(action: "send" | "opposite" | "now" = "send") {
     const text = draft.trim();
     if (!canSend) return;
+    if (preview.prepared) return preview.dispatch();
     if (assignment.active) {
       if (botTargets.recipients.length) return previewAssignment();
       if (!canOpenTicket || isRevising || goalMode || referring || mentions.routing(text).length) return onError?.("请先退出其他发送模式并移除消息引用，再创建任务。");
@@ -721,13 +725,17 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
       const request = botTargets.requestText(text);
       if (!request) { onError?.("请输入要交给 Bot 的事。"); return; }
       const key = JSON.stringify([sessionId, text, recipients, delegated]);
-      if (botSend.current?.key !== key) botSend.current = { key, id: crypto.randomUUID() };
+      const attemptKey = "amo.botSend:" + sessionId;
+      const saved = readStoredJson(attemptKey) as Partial<{ key:string; id:string }> | undefined;
+      if (botSend.current?.key !== key) botSend.current = { key, id: saved?.key === key && typeof saved.id === "string" ? saved.id : crypto.randomUUID() };
+      writeStoredJson(attemptKey, botSend.current);
       setSendingBot(true);
       try {
         const id = botSend.current.id;
         if (delegated && recipients.length > 1) await call(link, "POST /api/bot-mentions", {}, { id, sourceSessionId: sessionId, text, recipients });
         else if (delegated) await call(link, "POST /api/bots/:id/mentions", { id: recipients[0]!.botId }, { id, sourceSessionId: sessionId, text, destination: recipients[0]!.destination });
         else await sendBotRequests(link, id, recipients, recipients.length > 1 ? text : request, sessionId, botTargets.dispatch?.messages);
+        writeStored(attemptKey, null);
         botSend.current = undefined;
         rememberInput(sessionId, draft, picks, { at, previous, ...(delegated ? { sent: text } : {}), routing: { recipients, delegated } });
         if (currentComposer.current?.id === sessionId && currentComposer.current.text === draft) mentions.clearPicks();
@@ -735,6 +743,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
         botRequests.refresh();
         jumpToEnd();
       } catch (err) {
+        botRequests.refresh();
         onError?.(err instanceof Error ? err.message : "Bot 请求未送达。");
       } finally { setSendingBot(false); }
       return;
@@ -1105,8 +1114,12 @@ ${d}` : restored));
             {commitPick?.kind === "commit" && <div className="goal-tag-row" data-testid="commit-scope">
               {commitPick.push ? "快速提交 · 提交、合并并推送" : "快速提交 · 提交、合并，不推送"}
             </div>}
+            {!isRevising && !goalMode && canMentionBot && <RecipientNotice text={draft} bots={availableBots} bound={botTargets.input.botMentions} pick={mentions.dropBot?.pick} disabled={!canSend || sendingBot} plain={() => void send()} />}
+            {task && session?.kind==="main" && leadDirectory && !remote && !isRevising && !goalMode && <ReleasePlan key={session.id} session={session} task={task} directory={leadDirectory} draft={draft} selected={botTargets.recipients}
+              onConfirmed={()=>{ if (currentComposer.current?.id===session.id && currentComposer.current.text===draft) { mentions.clearPicks();setDraft(""); } }}/>}
             {botTargets.preview}
-            {!!botTargets.recipients.length && leadDirectory && !remote && <button type="button" className="link-btn" disabled={!canSend || sendingBot} onClick={previewAssignment}>预览交办</button>}
+            {preview.notice(previewAssignment)}
+            {!preview.prepared && !!botTargets.recipients.length && leadDirectory && !remote && <button type="button" className="link-btn" title="为每位机器人建独立任务，或追加到原卡。仅发文字消息可直接点发送。" disabled={!canSend || sendingBot} onClick={previewAssignment}>预览交办</button>}
             <div className="chat-input">
               {botTargets.menu}
               <AttachmentInput
@@ -1199,7 +1212,7 @@ ${d}` : restored));
                 link={link} session={session} attach={attach} composerDisabled={readOnly || assignment.busy} profile={profile} profiles={profiles} presets={presets} disabled={readOnly || isRemote} botChat={botChat} lead={!!task?.lead} lockPermission={lockPermission} onSwitchSession={onJump} onOpenTicket={canOpenTicket ? () => openTicket() : undefined} assignWork={canOpenTicket ? assignWork : undefined} taskTag={assignment.tag} />
               {assignment.dialog}
               {!isRemote && !readOnly && !blocked && <Playbooks link={link} botId={localTicketBot?.id} workspaceId={session.workspaceId ?? undefined}/>}
-              {preview.recipients && leadDirectory && sessionId && <AssignmentPreview scope={sessionId} link={link} tasks={leadDirectory.tasks} topics={leadDirectory.topics} workspaces={leadDirectory.workspaces}
+              {preview.recipients && leadDirectory && sessionId && <AssignmentPreview key={preview.key} prepared={preview.prepared} onPrepare={preview.prepare} scope={sessionId} link={link} tasks={leadDirectory.tasks} topics={leadDirectory.topics} workspaces={leadDirectory.workspaces}
                 workspaceId={assignment.target?.workspaceId ?? session?.workspaceId ?? undefined} topicId={assignment.target ? assignment.target.topicId : task?.topicId ?? undefined}
                 recipients={preview.recipients} onTask={leadDirectory.onTask} onClose={preview.close}
                 onDone={() => { preview.close(); assignment.clear(); setDraft(""); attach.reset(); mentions.clearPicks(); }} />}
@@ -1225,9 +1238,9 @@ ${d}` : restored));
                   type="button"
                   className="round-btn send"
                   onClick={() => void send()}
-                  disabled={!canSend}
-                  aria-label={assignment.active ? "发送并创建任务" : isRevising ? "发送修改意见" : sendLabel}
-                  title={assignment.blocked ? "请先选择专题或项目" : assignment.active ? "发送并创建任务" : isRevising ? "把修改意见发给 Claude" : goalMode ? sendLabel : generating ? `${followupHint}${oppositeHint}${immediateHint}` : sendKeys}
+                  disabled={!canSend || preview.changed}
+                  aria-label={preview.prepared ? "发送交办" : assignment.active ? "发送并创建任务" : isRevising ? "发送修改意见" : sendLabel}
+                  title={preview.prepared ? "发送交办" : assignment.blocked ? "请先选择专题或项目" : assignment.active ? "发送并创建任务" : isRevising ? "把修改意见发给 Claude" : goalMode ? sendLabel : generating ? `${followupHint}${oppositeHint}${immediateHint}` : sendKeys}
                 >
                   <IconArrowUp />
                 </button>

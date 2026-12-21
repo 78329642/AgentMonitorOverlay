@@ -24,7 +24,11 @@
 .assignment-materials span { flex: 1 1 100px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .assignment-materials button { border: none; border-radius: 5px; background: var(--chip); color: var(--text); padding: 3px 7px; font-size: 12px; }
 .assignment-materials button:enabled:hover { background: var(--border-strong); }
-.assignment-preview img { width: 58px; height: 42px; object-fit: contain; background: var(--chip); border-radius: 5px; }
+.assignment-images > img, .assignment-matches > div > img { width: 58px; height: 42px; object-fit: contain; background: var(--chip); border-radius: 5px; }
+.assignment-ready { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; padding: 7px 10px; background: var(--chip); border-radius: 8px; font-size: 12px; }
+.assignment-ready > span { min-width: 0; max-width: min(100%, 280px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.assignment-ready .bot-avatar { margin-right: 5px; }
+.assignment-ready small { color: var(--text-dim); font-size: inherit; }
 .assignment-matches { padding: 10px; border-radius: 8px; background: var(--chip); }
 .assignment-matches > div { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
 .assignment-matches span { flex: 1 1 180px; }

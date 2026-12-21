@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { reopenedCompletion } from "@amo-studio/protocol";
 import type { Id, PlaneBotJob, PlaneOriginalReview as OriginalReviewState, PlaneUnityRun, SharedContextView, Task, TaskResult, TaskWorkflow as Workflow } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
@@ -9,7 +10,7 @@ import { DeliveryArtifacts, DeliveryEvidence } from "./DeliveryEvidence.js";
 import "./workflow.css";
 import "./context.css";
 
-const RESULT_LABEL = { submitted: "待主控验收", accepted: "已验收", returned: "已退回" } as const;
+const RESULT_LABEL = { submitted: "待主控验收", accepted: "已验收", returned: "已退回", manual: "用户手动完成" } as const;
 
 /** The board remains inspectable while the manager handles routine decisions and verifies deliveries. */
 export function TaskWorkflow({ link, task, tasks, onOpenTask, planeBot = false, separatePlaneReview = false, waitingForBot = false, reviewTarget, unityRun, splitDelivery = false, originalReview, onJobChange, onOpenDiagnostics }: {
@@ -41,7 +42,9 @@ export function TaskWorkflow({ link, task, tasks, onOpenTask, planeBot = false, 
   const reviewInSidebar = !!(planeBot && reviewTarget && visibleResults[0] && canUserReview(visibleResults[0]));
   const reviewHint = visibleResults[0] && pendingBot(visibleResults[0]) ? "" : separatePlaneReview ? "单独验收只更新工单状态。要交付代码，请使用「接入并推送后通过」。" : planeBot === "manual"
     ? visibleResults[0]?.state === "submitted" ? "请在工程中验收。通过后原单将移到 Done，并通知发起人。" : ""
-    : planeBot ? "验收通过后，Studio 会将交付摘要和验证记录写回 猩球原单。" : "下级（含二级主控）的交付由直属主控验收或退回；总主控的最终交付等待你在这里明确验收或退回，通过后才完成。";
+    : planeBot ? "验收通过后，Studio 会将交付摘要和验证记录写回 猩球原单。"
+    : task.finalDelivery?.mode === "delivery" ? "你可以验收或退回交付，也可以在看板上手动完成并保留报告。"
+    : task.managerTaskId ? "这项交付由直属主控验收或退回。" : "请核对交付后验收或退回，验收通过后任务完成。";
   const noticeHistory = !!workflow.deliveryNotices?.length && <details className="workflow-notice-history" data-testid="workflow-delivery-history"><summary>管理通知 · {workflow.deliveryNotices.filter((n) => n.state === "waiting").length} 条等待发送 · 查看历史</summary>{workflow.deliveryNotices.map((notice) => <div key={notice.id} className="workflow-text" data-testid="workflow-notice" data-state={notice.state}><strong>{{ waiting: "等待发送", delivered: "已送入会话", expired: "已过期", failed: "发送失败" }[notice.state]}</strong><p>{notice.detail}</p>{notice.replacesNoticeId && <span className="dim">已按当前要求重新生成，原通知保留在历史中。</span>}</div>)}</details>;
   const current = visibleResults[0];
   const historicalResults = splitDelivery ? visibleResults.slice(1) : [];
@@ -61,7 +64,7 @@ export function TaskWorkflow({ link, task, tasks, onOpenTask, planeBot = false, 
       {result.contextBasis && <details><summary>版本标识</summary><p className="workflow-text">{result.contextBasis.contextId}</p></details>}
       {mismatch && <div data-testid="workflow-context-mismatch" role="status"><strong>{result.state === "submitted" ? "依据差异待主控处理" : "依据差异记录"}</strong>{result.state === "submitted" ? <p className="side-note">成果已保留。主控需对照当前要求及有效前置结果，退回更新、明确调整要求，或在允许的差异范围说明不影响接受的原因。</p> : <p className="side-note">历史交付保留实际依据，当前任务的要求变化不改写这份记录。</p>}<details><summary>查看差异记录</summary><p className="workflow-text">{mismatch}</p></details></div>}
       {result.contextResolution && <p className="workflow-text">差异处理说明：{result.contextResolution.explanation}{result.contextResolution.requiredBasis ? `（对照要求第 ${result.contextResolution.requiredBasis.version} 版）` : ""}</p>}
-      <details data-testid="workflow-prerequisites"><summary>前置交付依据 · {result.prerequisiteResultIds?.length ?? 0} 项</summary>{result.prerequisiteResultIds?.length ? result.prerequisiteResultIds.map((id) => { const source = workflow.results.find((r) => r.id === id); return <p className="workflow-text" key={id}>{source ? `${title(source.taskId)} · ${RESULT_LABEL[source.state]}` : "前置结果"}<br />{id}</p>; }) : <p className="side-note">未记录具体前置结果，不推测历史依据。</p>}</details>
+      <details data-testid="workflow-prerequisites"><summary>前置交付依据 · {result.prerequisiteResultIds?.length ?? 0} 项</summary>{result.prerequisiteResultIds?.length ? result.prerequisiteResultIds.map((id) => { const source = workflow.results.find((r) => r.id === id); return <p className="workflow-text" key={id}>{source ? `${title(source.taskId)} · ${source.recheck?.targetResultId ? "依据已更新" : RESULT_LABEL[source.state]}` : "前置结果"}<br />{id}</p>; }) : <p className="side-note">未记录具体前置结果，不推测历史依据。</p>}</details>
     </div>
   );
 
@@ -86,7 +89,7 @@ export function TaskWorkflow({ link, task, tasks, onOpenTask, planeBot = false, 
         : botReport && !botReport.passed ? { tone: "error", text: "机器人验收未通过" }
         : undefined;
       return <details key={result.id} open={planeBot && index === 0 ? true : undefined} className="workflow-result" data-testid="workflow-result" data-state={result.state} data-plane-bot={planeBot ? "true" : undefined} data-paired-card={pairedEvidence && index === 0 ? "true" : undefined}>
-      <summary><span>{planeBot ? index === 0 ? "交付摘要" : "历史交付" : title(result.taskId)}</span>{!inSidebar && <span className="workflow-state">{pendingBot(result) ? "机器人验收中" : !result.managerTaskId && result.state === "submitted" ? "待用户审核" : !result.managerTaskId && result.state === "accepted" && result.reviewedBy === "user" ? "用户已验收" : !result.managerTaskId && result.state === "accepted" && !result.reviewedBy ? "历史交付" : RESULT_LABEL[result.state]}</span>}</summary>
+      <summary><span>{planeBot ? index === 0 ? "交付摘要" : "历史交付" : title(result.taskId)}</span>{!inSidebar && <span className="workflow-state">{pendingBot(result) ? "机器人验收中" : reopenedCompletion(result) ? "重开前的交付" : !result.managerTaskId && result.state === "submitted" ? "待用户审核" : !result.managerTaskId && result.state === "accepted" && result.reviewedBy === "user" ? "用户已验收" : !result.managerTaskId && result.state === "accepted" && !result.reviewedBy ? "历史交付" : result.recheck?.targetResultId ? "依据已更新，待复验" : RESULT_LABEL[result.state]}</span>}</summary>
       {pairedEvidence ? <div className="workflow-evidence-layout">
         {splitDelivery ? <div className="workflow-evidence-grid workflow-evidence-split" data-paired="true">
           <div className="workflow-evidence-primary">
@@ -122,7 +125,8 @@ export function TaskWorkflow({ link, task, tasks, onOpenTask, planeBot = false, 
         <span>当前交付依据与任务要求存在差异。</span>
         {onOpenDiagnostics && <button type="button" className="link-btn" onClick={onOpenDiagnostics}>到「诊断与日志」查看</button>}
       </div>}
-      {result.review && <><strong>验收意见</strong><p className="workflow-text">{result.review}</p></>}
+      {result.userReview && result.userReview.review !== result.review && <p className="workflow-text">上次验收意见 · {result.userReview.review}</p>}
+      {result.review && <><strong>{reopenedCompletion(result) ? "重开记录" : "验收意见"}</strong><p className="workflow-text">{result.review}</p></>}
       {inSidebar ? createPortal(review, inSidebar) : review}
       {!planeBot && <button type="button" className="link-btn" onClick={() => onOpenTask(result.taskId)}>进入任务</button>}
     </details>; })}

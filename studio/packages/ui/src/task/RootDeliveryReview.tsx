@@ -1,16 +1,17 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { independentBotWork, managementRoot, taskManagement, type Id, type SharedContextView, type Task, type TaskResult, type TaskWorkflow } from "@amo-studio/protocol";
+import { independentBotReview, managementRoot, reopenedCompletion, taskManagement, type Id, type SharedContextView, type Task, type TaskResult, type TaskWorkflow } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
 import { Modal } from "../lib/Modal.js";
 import { COLUMN_NAMES } from "../lib/status.js";
 import { showToast } from "../lib/toast.js";
 import { AcceptanceChecks } from "./AcceptanceChecks.js";
+import { DeliveryGaps, gapSummary, deliveryGaps } from "./DeliveryGaps.js";
 import { Outcomes } from "../bots/Outcomes.js";
 import "./root-delivery-review.css";
 
 const EMPTY_WORKFLOW: TaskWorkflow = { rootTaskId: null, results: [], decisions: [], deliveryIssues: [] };
-const RESULT_LABEL = { submitted: "待主控验收", accepted: "已验收", returned: "已退回" } as const;
+const RESULT_LABEL = { submitted: "待主控验收", accepted: "已验收", returned: "已退回", manual: "用户手动完成" } as const;
 const JUMP_REVIEW_KEY = "amo.rootDeliveryJumpTaskId";
 
 /** One-shot marker set when jumping from a worker card to its root lead to review or return. */
@@ -50,7 +51,7 @@ export interface RootDeliverySummary {
 }
 
 function deliveryRoot(task: Task, tasks: readonly Task[]) {
-  if (!task.archivedAt && independentBotWork(task)) return task;
+  if (!task.archivedAt && independentBotReview(task)) return task;
   return managementRoot(tasks, task.id);
 }
 
@@ -65,10 +66,11 @@ export function deriveRootDelivery(task: Task, tasks: readonly Task[], workflow:
   const latestRootResult = rootResults.at(-1) ?? null;
   const pendingReview = latestRootResult && latestRootResult.state === "submitted" && !root.archivedAt && !root.remote ? latestRootResult : null;
   const tree = isRoot ? taskManagement(tasks, root.id) : null;
+  const byOwner = new Map(workflow.results.map(r => [r.taskId, r]));
   const childLatest = tree
     ? tree.descendants.map((child) => ({
       task: child,
-      result: workflow.results.filter((result) => result.taskId === child.id).at(-1) ?? null,
+      result: byOwner.get(child.id) ?? null,
     }))
     : [];
   return { root, isRoot, rootResults, latestRootResult, version: rootResults.length, pendingReview, childLatest };
@@ -115,20 +117,13 @@ export function useRootDelivery(link: HostLink, task: Task, tasks: readonly Task
 
 export function rootResultStatusBadge(result: TaskResult | null): { tone: "pending" | "accepted" | "returned" | "idle"; text: string } {
   if (!result) return { tone: "idle", text: "尚未提交" };
+  if (result.withdrawn) return { tone: "idle", text: "已撤回" };
+  if (result.state === "manual") return { tone: "idle", text: "用户手动完成" };
+  if (reopenedCompletion(result)) return { tone: "idle", text: "重开前的交付" };
   if (result.state === "submitted") return { tone: "pending", text: "待你审核" };
   if (result.state === "accepted" && result.reviewedBy === "user") return { tone: "accepted", text: "用户已验收" };
   if (result.state === "accepted") return { tone: "idle", text: "历史交付" };
   return { tone: "returned", text: "已退回修改" };
-}
-
-function summarizeChecksHint(result: TaskResult): string {
-  const checks = result.acceptanceChecks;
-  if (!checks?.length) return "";
-  const failed = checks.filter((c) => c.status === "failed").length;
-  const human = checks.filter((c) => c.status === "needs-human").length;
-  if (failed > 0) return `${failed} 项未通过`;
-  if (human > 0) return `${human} 项需人工复核`;
-  return "";
 }
 
 export function RootDeliveryNotice({
@@ -240,7 +235,7 @@ export function RootDeliveryNotice({
     }
   };
 
-  const checksHint = summarizeChecksHint(pendingResult);
+  const checksHint = delivery.error ? "未能核对交付" : gapSummary(deliveryGaps(delivery));
   const reviewHint = [delivery.mismatch && "交付依据有变化", checksHint].filter(Boolean).join(" · ");
   const cancelQuickReturn = () => {
     setRejectOpen(false);
@@ -363,7 +358,7 @@ export function RootDeliveryReviewDialog({
   tasks: readonly Task[];
   delivery: RootDeliveryHook;
   onOpenTask(id: Id): void;
-  onOpenManagement(): void;
+  onOpenManagement?(): void;
   onClose(): void;
 }) {
   const reviewId = useId();
@@ -389,8 +384,24 @@ export function RootDeliveryReviewDialog({
     setError("");
   }, [latest?.id]);
 
-  const submit = async (accept: boolean) => {
-    if (inFlight.current || !delivery.pendingReview) return;
+  const setMode = async (mode: "delivery" | "strict") => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
+    setError("");
+    try {
+      await call(link, "PATCH /api/tasks/:id/workflow/delivery-mode", { id: task.id }, { mode });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      inFlight.current = false;
+      setPending(false);
+    }
+  };
+
+  const submit = async (accept: boolean | "manual") => {
+    const report = accept === "manual" && latest && task.finalDelivery?.reopenedId === latest.id ? latest : delivery.pendingReview;
+    if (inFlight.current || !report) return;
     if (!accept && !review.trim()) {
       setError("退回修改前请填写具体修改原因，方便准确返工。");
       textareaRef.current?.focus();
@@ -400,8 +411,10 @@ export function RootDeliveryReviewDialog({
     setPending(true);
     setError("");
     try {
-      await call(link, "POST /api/tasks/:id/workflow/user-review", { id: delivery.pendingReview.taskId }, {
-        resultId: delivery.pendingReview.id,
+      if (accept === "manual") {
+        await call(link, "POST /api/tasks/:id/workflow/manual-complete", { id: task.id }, { resultId: report.id });
+      } else await call(link, "POST /api/tasks/:id/workflow/user-review", { id: report.taskId }, {
+        resultId: report.id,
         accept,
         review: review.trim() || "用户验收通过",
         ...(explanation.trim() ? { contextExplanation: explanation.trim() } : {}),
@@ -409,7 +422,7 @@ export function RootDeliveryReviewDialog({
       setReview("");
       setExplanation("");
       delivery.reload();
-      showToast({ text: accept ? "验收通过，任务已完成。" : "已退回修改，原因已发回任务。" });
+      showToast({ text: accept === "manual" ? "已手动完成，交付报告已保留。" : accept ? "验收通过，任务已完成。" : "已退回修改，原因已发回任务。" });
       onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -453,6 +466,7 @@ export function RootDeliveryReviewDialog({
       <div className="root-review-modal-grid">
         <div className="root-review-modal-evidence">
           {delivery.error && <p className="error" role="alert">交付状态读取失败：{delivery.error}</p>}
+          {!delivery.error && <DeliveryGaps delivery={delivery} open={id => { onClose(); onOpenTask(id); }} />}
           {retryError && <p className="error" role="alert">通知重试失败：{retryError}</p>}
 
           {delivery.workflow.deliveryIssues.map((issue) => (
@@ -490,6 +504,7 @@ export function RootDeliveryReviewDialog({
                   <span className="dim">第 {delivery.version} 版</span>
                 </div>
                 <p className="root-review-text">{latest.summary}</p>
+                {latest.userReview?.state === "accepted" && latest.state !== "accepted" && <p className="side-note">此前于 {new Date(latest.userReview.reviewedAt).toLocaleString("zh-CN")} 验收通过 · {latest.userReview.review}</p>}
                 {!!latest.participatingBots?.length && <p className="side-note">本版参与机器人 · {latest.participatingBots.map(member => member.name).join("、")}</p>}
               </div>
 
@@ -542,7 +557,7 @@ export function RootDeliveryReviewDialog({
                 <div className="root-review-child-row" key={child.id}>
                   <span>{child.lead ? "主控 · " : ""}{child.title || "未命名任务"}</span>
                   <span className="root-review-child-meta">
-                    <span className="dim">{result ? RESULT_LABEL[result.state] : COLUMN_NAMES[child.column]}</span>
+                    <span className="dim">{result?.recheck?.targetResultId ? "依据已更新，待复验" : result ? RESULT_LABEL[result.state] : COLUMN_NAMES[child.column]}</span>
                     <button type="button" className="link-btn" onClick={() => { onClose(); onOpenTask(child.id); }}>进入任务</button>
                   </span>
                 </div>
@@ -562,8 +577,9 @@ export function RootDeliveryReviewDialog({
                         <strong>第 {historical.length - idx} 版 · {status.text}</strong>
                       </div>
                       <p className="root-review-text">{item.summary}</p>
+                      {item.userReview && item.userReview.review !== item.review && <p className="side-note">此前验收意见 · {item.userReview.review}</p>}
                       {!!item.participatingBots?.length && <p className="side-note">本版参与机器人 · {item.participatingBots.map(member => member.name).join("、")}</p>}
-                      {item.review && <p className="side-note">审核意见：{item.review}</p>}
+                      {item.review && <p className="side-note">{!item.withdrawn && "审核意见："}{item.review}</p>}
                     </div>
                   );
                 })}
@@ -573,11 +589,23 @@ export function RootDeliveryReviewDialog({
         </div>
 
         <aside className="root-review-modal-decision" aria-label="验收决策">
+          {task.finalDelivery && (
+            <div className="delivery-policy">
+              <div role="group" aria-label="完成方式">
+                {(["delivery", "strict"] as const).map(mode => (
+                  <button type="button" key={mode} disabled={pending} aria-pressed={task.finalDelivery?.mode === mode}
+                    onClick={() => void setMode(mode)}>{mode === "delivery" ? "交付模式" : "严格验收"}</button>
+                ))}
+              </div>
+              <p className="side-note">{task.finalDelivery.mode === "delivery" ? "可拖到「完成」，保留报告，不计入验收。" : "交付后须验收通过。拖到「完成」会打开审核窗口。"}</p>
+            </div>
+          )}
+          {!canReview && error && <p className="root-delivery-field-error" role="alert">{error}</p>}
           {canReview ? (
             <>
               <div>
-                <strong>等待你审核最终交付</strong>
-                <p className="side-note">核对左侧成果与验证记录后决定通过或退回；AI 不能自行通过这项审核。</p>
+                <strong>{task.finalDelivery?.mode === "delivery" ? "处理本次交付" : "等待你审核最终交付"}</strong>
+                <p className="side-note">核对成果与验证记录后，可以验收通过或填写原因退回修改。</p>
               </div>
 
               {delivery.mismatch && (
@@ -649,23 +677,29 @@ export function RootDeliveryReviewDialog({
                   退回修改
                 </button>
               </div>
+              {task.finalDelivery?.mode === "delivery" && (
+                <button type="button" className="btn-ghost small" disabled={pending || !!review.trim() || !!explanation.trim() || !!delivery.mismatch}
+                  onClick={() => void submit("manual")} data-testid="root-delivery-manual">手动完成（不验收）</button>
+              )}
               <p className="side-note">{delivery.root?.lead ? "退回后会把原因直接送入总主控收件箱，任务自动切回「进行中」。" : "退回原因会发到任务会话，任务自动切回「进行中」。"}</p>
             </>
           ) : (
             <div className="root-review-card">
-              <strong>当前无需人工审核</strong>
+              <strong>{latest && reopenedCompletion(latest) ? "任务重开后尚未重新交付" : "当前无需人工审核"}</strong>
               <p className="side-note">
-                {latest
+                {latest && reopenedCompletion(latest) ? "上次报告仅供查阅。如需正式验收，请让负责人重新提交成果。" : latest?.state === "manual" ? "已保留交付记录，本次完成未计入验收。" : latest
                   ? latest.review
-                    ? `最近一次审核意见：${latest.review}`
+                    ? (latest.withdrawn ? latest.review : `最近一次审核意见：${latest.review}`)
                     : `最新交付状态为「${badge.text}」。`
                     : "等任务提交交付后，这里会出现「验收通过」和「退回修改」。"}
               </p>
+              {latest && task.finalDelivery?.mode === "delivery" && task.finalDelivery.reopenedId === latest.id &&
+                <button type="button" className="btn-ghost small" disabled={pending} onClick={() => void submit("manual")}>手动完成（不验收）</button>}
             </div>
           )}
 
           <footer className="root-review-modal-footer">
-            <button
+            {onOpenManagement && <button
               type="button"
               className="link-btn"
               onClick={() => {
@@ -674,7 +708,7 @@ export function RootDeliveryReviewDialog({
               }}
             >
               管理范围与归属设置
-            </button>
+            </button>}
             <button type="button" className="btn-ghost small" disabled={pending} onClick={onClose}>关闭</button>
           </footer>
         </aside>

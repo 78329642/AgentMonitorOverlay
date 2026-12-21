@@ -192,7 +192,7 @@ export async function readLeadResult(link: HostLink, rootId: Id, header: TaskRes
 
 export const resultLabel = (header: TaskResultHeader, userReview: boolean, acceptedCurrent: boolean) =>
   header.state === "submitted" ? userReview ? "待你验收" : header.managerTaskId ? "待直属主控验收" : "已提交"
-    : header.state === "returned" ? "已退回" : acceptedCurrent ? "已验收" : "历史验收";
+    : header.state === "manual" ? "用户手动完成" : header.reopened ? "重开前的交付" : header.state === "returned" ? "已退回" : acceptedCurrent ? "已验收" : "历史验收";
 
 export function ResultEvidence({ link, rootId, header, review, reviewDisabled, tasks, onRefresh, onOpen }: {
   link: HostLink; rootId: Id; header: TaskResultHeader; review: boolean; reviewDisabled?: boolean; tasks: readonly Task[]; onRefresh(): void; onOpen(taskId: Id, sessionId?: Id): void;

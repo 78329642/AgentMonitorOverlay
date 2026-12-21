@@ -165,6 +165,77 @@ test("a new chat blocks unassigned messages and can create a project task withou
   } finally { await studio.close(); }
 });
 
+test("an independent task can turn delivery off, complete in chat and restore review", async () => {
+  const studio = await launchStudio();
+  const { page, app } = studio;
+  try {
+    const project = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Jellybean") });
+    const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "小陈", purpose: "整理验收说明", memory: "", profileId: "codex-mock", workspaceId: project.id, enabled: true });
+    await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "输入消息" })).toBeVisible();
+    const payload = { summary: "验收说明已整理", verification: "核对三条记录", acceptanceChecks: [{ criterion: "记录齐全", status: "verified", detail: "已逐条核对" }] };
+    const { taskId } = await studio.api<{ taskId: string }>("POST", `/api/bots/${bot.id}/work/start`, {
+      workspaceId: project.id, title: "整理验收说明", text: `[[mcp: task_submit_result ${JSON.stringify(payload)}]]`, operationId: "review-switch",
+    });
+    const first = await resultIn(studio, taskId, "submitted", 30000);
+    await page.getByRole("region", { name: "工作汇报" }).getByRole("button", { name: /整理验收说明/ }).click();
+    const toggle = page.getByRole("switch", { name: "交付与验收" });
+    const review = page.getByTestId("task-delivery-review-open");
+    await expect(toggle).toBeChecked();
+    await expect(review).toContainText("待你审核");
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await screenshot(app, "studio", "task-delivery-on", page);
+    await toggle.press("Space");
+    const confirmation = page.getByTestId("withdraw-delivery");
+    await expect(confirmation).toBeVisible();
+    await screenshot(app, "studio", "task-delivery-withdraw", page);
+    await page.keyboard.press("Escape");
+    await expect(confirmation).toHaveCount(0);
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await confirmation.getByTestId("confirm-action").click();
+    await expect(toggle).not.toBeChecked();
+    await expect(review).toHaveCount(0);
+    await expect(page.getByTestId("root-delivery-notice")).toHaveCount(0);
+    await expect(page.getByTestId("bots-nav")).not.toContainText(/等你验收|待验收/);
+    await expect(page.getByTestId("task-status")).toContainText("进行中");
+    expect((await resultIn(studio, taskId, "returned", 5000)).id).toBe(first.id);
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    await screenshot(app, "studio", "task-delivery-off", page);
+    await page.getByTestId("task-status").click();
+    await page.getByTestId("status-done").click();
+    await expect(page.getByTestId("task-status")).toContainText("完成");
+    await page.getByTestId("task-status").click();
+    await page.getByTestId("status-doing").click();
+    await expect(page.getByTestId("task-status")).toContainText("进行中");
+    await expect(toggle).toBeEnabled();
+    await toggle.press("Space");
+    await expect(toggle).toBeChecked();
+    await expect(review).toContainText("第 1 版");
+    await expect(review).toContainText("已撤回");
+    await review.click();
+    await expect(page.getByText("核对三条记录", { exact: true }).first()).toBeVisible();
+    await expect(page.getByTestId("root-delivery-modal-accept")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    const handle = page.getByRole("separator", { name: "调整右侧任务中枢宽度" });
+    const box = (await handle.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 100, box.y + box.height / 2);
+    await page.mouse.up();
+    await expect(handle).toHaveAttribute("aria-valuenow", "272");
+    expect(await page.locator(".task-delivery-row").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await screenshot(app, "studio", "task-delivery-narrow", page);
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(confirmation).toHaveCount(0);
+    await page.reload();
+    await expect(toggle).toBeVisible();
+    await expect(toggle).not.toBeChecked();
+    await expect(review).toHaveCount(0);
+  } finally { await studio.close(); }
+});
+
 test("a commissioned bot submits one real mock delivery and follows the accepted version", async () => {
   const studio = await launchStudio();
   const { page, app } = studio;

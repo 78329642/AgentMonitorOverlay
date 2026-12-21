@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { deliveryGaps, gapSummary } from "./DeliveryGaps.js";
 import type { SharedContextView, Task, TaskResult, TaskWorkflow } from "@amo-studio/protocol";
 import { deriveRootDelivery, describeContextMismatch, rootResultStatusBadge } from "./RootDeliveryReview.js";
 
@@ -29,6 +30,31 @@ const makeResult = (overrides: Partial<TaskResult>): TaskResult => ({
 });
 
 describe("deriveRootDelivery", () => {
+  it("shows only current checks across levels and keeps missing or stale evidence visible", () => {
+    const root = makeTask({ id: "root", lead: true });
+    const mid = makeTask({ id: "mid", lead: true, managerTaskId: "root" });
+    const leaf = makeTask({ id: "leaf", managerTaskId: "mid" });
+    const workflow: TaskWorkflow = { rootTaskId:"root", decisions:[], deliveryIssues:[], results:[
+      makeResult({ acceptanceChecks: [{ status: "needs-human", criterion: "真机", detail: "打开首页" }] }),
+      makeResult({ taskId: "mid", managerTaskId:"root", id:"m" }),
+      makeResult({ taskId: "leaf", managerTaskId:"mid", id:"old", acceptanceChecks:[{status:"failed",criterion:"旧",detail:"旧版"}] }),
+      makeResult({ taskId: "leaf", managerTaskId:"mid", id:"new", acceptanceChecks:[{status:"unverified",criterion:"窄屏",detail:"待测"}] }),
+    ] };
+    const gaps = () => deliveryGaps({ ...deriveRootDelivery(root, [root,mid,leaf], workflow), workflow });
+    expect(gapSummary(gaps())).toBe("1 项需人工复核 · 1 项未记录 · 1 项未验证");
+    expect(gaps().at(-1)).toMatchObject({taskId:"leaf",detail:"窄屏 · 待测"});
+    workflow.staleResultIds = ["new"];
+    expect(gaps().at(-1)?.label).toBe("需重新核对");
+  });
+  it("drops pending prompts immediately when a standalone task opts out, even with stale workflow data", () => {
+    const task = makeTask({ id: "root", commissionedWork: true });
+    const workflow = { rootTaskId: null, results: [makeResult({})], decisions: [], deliveryIssues: [] };
+    expect(deriveRootDelivery(task, [task], workflow).pendingReview?.id).toBe("res-1");
+    const disabled = { ...task, commissionedReviewDisabled: true as const };
+    expect(deriveRootDelivery(disabled, [disabled], workflow)).toMatchObject({ root: null, pendingReview: null });
+    expect(rootResultStatusBadge(makeResult({ state: "returned", withdrawn: true }))).toEqual({ tone: "idle", text: "已撤回" });
+  });
+
   it("ignores legacy pending deliveries on ordinary tasks with bot participation", () => {
     const task = makeTask({ id: "root", botParticipation: [{ id: "bot", name: "协作", workspaceId: "ws-1", sessionId: "s" }] });
     const workflow = { rootTaskId: task.id, results: [makeResult({})], decisions: [], deliveryIssues: [] };
@@ -70,6 +96,13 @@ describe("deriveRootDelivery", () => {
     expect(summary.version).toBe(1);
     expect(summary.pendingReview?.id).toBe("r-v1");
     expect(summary.childLatest).toEqual([]);
+  });
+
+  it("labels manual and refiled reports separately from a user return", () => {
+    const accepted = { state: "accepted" as const, review: "通过", reviewedAt: "2026-12-15T03:35:09Z" };
+    const previous = makeResult({ state: "returned", review: "交付后任务重新开始，须重新提交验证和验收。", userReview: accepted, managerTaskId: null });
+    expect(rootResultStatusBadge(previous).text).toBe("重开前的交付");
+    expect(rootResultStatusBadge({ ...previous, state: "manual" }).text).toBe("用户手动完成");
   });
 
   it("clears pendingReview once accepted or returned", () => {

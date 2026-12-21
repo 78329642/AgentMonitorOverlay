@@ -7,7 +7,7 @@ import { readStoredJson, writeStoredJson } from "../lib/stored.js";
 const KEY = "amo.sessionDrafts";
 const MAX = 50;
 
-type Drafts = Record<string, { text: string; at: number; goal?: boolean; goalBudget?: string; routing?: [string, string][] }>;
+type Drafts = Record<string, { text: string; at: number; goal?: boolean; goalBudget?: string; routing?: [string, string][]; bots?: [string,string][] }>;
 
 function readAll(): Drafts {
   const v = readStoredJson(KEY);
@@ -21,6 +21,11 @@ export function draftRoutingPicks(sessionId: string | null | undefined): Map<str
   if (draft && typeof draft.text === "string" && Array.isArray(draft.routing)) {
     for (const pair of draft.routing) {
       if (Array.isArray(pair) && typeof pair[0] === "string" && typeof pair[1] === "string" && draft.text?.includes(`@${pair[0]}`)) picks.set(pair[0], { kind: "routing", id: pair[1] });
+    }
+  }
+  if (draft && typeof draft.text === "string" && Array.isArray(draft.bots)) {
+    for (const pair of draft.bots) {
+      if (Array.isArray(pair) && typeof pair[0] === "string" && typeof pair[1] === "string" && draft.text.includes(`@${pair[0]}`)) picks.set(pair[0], { kind:"bot", id:pair[1] });
     }
   }
   return picks;
@@ -42,7 +47,8 @@ export function writeSessionDraft(sessionId: string | null | undefined, text: st
   try {
     const all = readAll();
     const routing = picks ? [...picks].flatMap(([name, p]): [string, string][] => p.kind === "routing" && text.includes(`@${name}`) ? [[name, p.id]] : []) : [];
-    if (text.trim() || goal) all[sessionId] = { text, at: now, ...(routing.length ? { routing } : {}), ...(goal ? { goal, goalBudget } : {}) };
+    const bots = picks ? [...picks].flatMap(([name, p]): [string, string][] => p.kind === "bot" && text.includes(`@${name}`) ? [[name, p.id]] : []) : [];
+    if (text.trim() || goal) all[sessionId] = { text, at: now, ...(routing.length ? { routing } : {}), ...(bots.length ? { bots } : {}), ...(goal ? { goal, goalBudget } : {}) };
     else if (sessionId in all) delete all[sessionId];
     else return;
     const kept = Object.entries(all)

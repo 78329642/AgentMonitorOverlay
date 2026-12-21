@@ -11,7 +11,7 @@ import { ComposerAddMenu } from "../attach/ComposerAddMenu.js";
 import { FileSelector } from "../attach/FileSelector.js";
 import { PromptTemplateDialog } from "../attach/PromptTemplateDialog.js";
 import { MentionList, useComposerMentions } from "../attach/useMentions.js";
-import { sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
+import { RecipientNotice, sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
 import type { MentionPick } from "../attach/mentions.js";
 import { resourceMessage } from "../attach/inlineResources.js";
 import type { ResourceInputHandle } from "../attach/ResourceInput.js";
@@ -124,7 +124,7 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
     onFile: (path) => attach.addFiles([path]), onMark: (ref) => attach.addRefs([ref]), onFind: setFinding, inlineFiles: true,
   });
   const targets = useBotRecipients(link, availableBots, mentions.bots(text), sending, { destinationsKey, draft: text });
-  const preview = useAssignmentPreview(scope, targets, text, attach.images, mentions.preview, setError);
+  const preview = useAssignmentPreview(scope, targets, text, attach.images, mentions.preview, setError, [assignment.active, assignment.target, workspaceId]);
   const slash = useSlashCommands({ link, session: null, draft: { profileId: bot.profileId, workspaceId: bot.workspaceId }, text, setText: writeDraft,
     actions: disabled ? [] : [{ name: "开工单", description: "创建本地工单", select: () => setTicket({ clearDraft: /^\s*\/开?工?单?\s*$/u.test(text) ? text : undefined }) }, ...(assignWork ? [assignWork] : []), ...mentions.actions],
     onComplete: (caret) => requestAnimationFrame(() => field.current?.setSelectionRange(caret, caret)) });
@@ -148,6 +148,7 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
 
   async function send() {
     if (!canSend || inFlight.current) return;
+    if (preview.prepared) return preview.dispatch();
     if (assignment.active) {
       if (targets.recipients.length) return preview.open();
       const message = resourceMessage(mentions.preview(text.trim()), attach.images);
@@ -224,7 +225,9 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
           setDragging(false);
           if (!disabled && !event.defaultPrevented) attach.onDrop(event);
         }}>
+        {preview.notice()}
         <div className="chat-input">
+          <RecipientNotice text={text} bots={availableBots} bound={targets.input.botMentions} pick={mentions.dropBot?.pick} disabled={!canSend} plain={() => void send()} />
           {targets.menu}
           <AttachmentInput ref={field} attach={attach} aria-label="聊天消息" placeholder={blocked || (assignment.active ? "输入任务要求，发送后创建任务" : `给 ${bot.name} 发消息`)} rows={2}
             disabled={disabled} value={text} onChange={writeDraft} onSelect={(selection) => { mentions.track(selection); slash.track(selection); }}
@@ -248,17 +251,17 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
               references={{ field, mentions, ...(workspaceId ? { find: () => setFinding("") } : {}) }} />
             {assignment.tag}
             {!disabled && <Playbooks link={link} botId={bot.id} workspaceId={workspaceId ?? undefined}/>}
-            {!!targets.recipients.length && <button type="button" className="link-btn" disabled={!canSend} onClick={preview.open}>预览交办</button>}
+            {!preview.prepared && !!targets.recipients.length && <button type="button" className="link-btn" title="为每位机器人建独立任务，或追加到原卡。仅发文字消息可直接点发送。" disabled={!canSend} onClick={preview.open}>预览交办</button>}
           </div>
           <div className="chat-send-actions">
-            <span className="composer-hint">{sending ? "正在发送…" : attach.uploading ? "图片上传中…" : attach.failed ? "请移除上传失败的图片" : targets.recipients.length ? "仅发送给提及的 Bot" : ""}</span>
-            <button type="submit" className="round-btn send" aria-label={assignment.active ? "发送并创建任务" : "发送消息"} title={assignment.blocked ? "请先选择专题或项目" : assignment.active ? "发送并创建任务" : "发送消息"} disabled={!canSend}><IconArrowUp /></button>
+            <span className="composer-hint">{sending ? "正在发送…" : attach.uploading ? "图片上传中…" : attach.failed ? "请移除上传失败的图片" : preview.prepared ? "发送交办" : targets.recipients.length ? "仅发送给提及的 Bot" : ""}</span>
+            <button type="submit" className="round-btn send" aria-label={preview.prepared ? "发送交办" : assignment.active ? "发送并创建任务" : "发送消息"} title={preview.prepared ? "发送交办" : assignment.blocked ? "请先选择专题或项目" : assignment.active ? "发送并创建任务" : "发送消息"} disabled={!canSend || preview.changed}><IconArrowUp /></button>
           </div>
         </div>
       </div>
     </form>
     {assignment.dialog}
-    {preview.recipients && <AssignmentPreview scope={scope} link={link} tasks={tasks} topics={state.topics} workspaces={workspaces}
+    {preview.recipients && <AssignmentPreview key={preview.key} prepared={preview.prepared} onPrepare={preview.prepare} scope={scope} link={link} tasks={tasks} topics={state.topics} workspaces={workspaces}
       workspaceId={assignment.target?.workspaceId ?? workspaceId ?? undefined} topicId={assignment.target?.topicId}
       recipients={preview.recipients} onTask={onOpenTask} onClose={preview.close}
       onDone={() => { preview.close(); assignment.clear(); writeDraft(""); attach.reset(); }} />}

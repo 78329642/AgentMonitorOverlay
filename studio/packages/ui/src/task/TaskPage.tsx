@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useContentFade } from "../shell/motion.js";
-import { planeTicketChatJobId, sessionRoutingMention } from "@amo-studio/protocol";
+import { independentBotWork, planeTicketChatJobId, sessionRoutingMention, type Id } from "@amo-studio/protocol";
 import { isManagedBy, projectWorkspaces, selectLeadRoutingGroup, supportsLeadRuntime, type Annotation, type BotTopicProposal, type ApprovalDecision, type ChecklistItem, type GorillaBoardReference, type ModelProfile, type Session, type SessionOptions, type Task, type TaskColumn, type TodoView, type Topic, type Workspace } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink, type Passage } from "../host/client.js";
 import { HISTORY_PAGE_SIZE, useReviewItems, useSessionItems } from "../host/useSessionItems.js";
@@ -68,8 +68,10 @@ import { TaskManagement } from "./TaskManagement.js";
 import { Team } from "../bots/Team.js";
 import { TaskContext } from "./TaskContext.js";
 import { RootDeliveryNotice, RootDeliveryReviewDialog, consumeJumpToRootDelivery, rootResultStatusBadge, useRootDelivery } from "./RootDeliveryReview.js";
+import { moveTask } from "./moveTask.js";
 import { usePrerequisites, waitingTitles, WAITING_HINT } from "./prerequisites.js";
 import { ConfirmDialog } from "../lib/ConfirmDialog.js";
+import { SettingSwitch } from "../settings/SettingField.js";
 import { decisionNeedsPerson } from "../focus/managedAttention.js";
 import { useMarkReviewSeen } from "../board/reviewSeen.js";
 import { LocalTeamBoardTask } from "../teamtasks/StudioTeamBoard.js";
@@ -251,19 +253,27 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const [describing, setDescribing] = useState(false);
   const [managementOpen, setManagementOpen] = useState(false);
   const [deliveryReviewOpen, setDeliveryReviewOpen] = useState(false);
+  const [withdrawResultId, setWithdrawResultId] = useState<Id>();
+  const canToggleReview = independentBotWork(task) && !task.archivedAt && !copy && !planeBotJob;
   const [sentPulseKey, setSentPulseKey] = useState(0);
   const [jumpQuickReject, setJumpQuickReject] = useState(() => consumeJumpToRootDelivery(task.id));
   const lastDeliveryTaskId = useRef(task.id);
   const rootDelivery = useRootDelivery(link, task, tasks, !copy && !inBotWorkspace && !planeBotJob, deliveryReviewOpen);
   const rootDeliveryPending = rootDelivery.isRoot && !!rootDelivery.pendingReview && !planeBotJob;
+  const pendingResultId = task.commissionedReview?.resultId ?? rootDelivery.pendingReview?.id;
   const rootDeliveryBadge = rootResultStatusBadge(rootDelivery.latestRootResult);
   const deliveryTarget = taskInfoSurface(task, "交付与验收", [rootDelivery.version > 0 && `第 ${rootDelivery.version} 版交付`, rootDeliveryBadge.text].filter(Boolean).join(" · "), "松手引用交付状态 · 不验收");
   const manager = tasks.find(t => t.id === task.managerTaskId);
+  useEffect(() => {
+    if (!rootDelivery.isRoot) setDeliveryReviewOpen(false);
+    if (!canToggleReview || task.commissionedReviewDisabled) setWithdrawResultId(undefined);
+  }, [rootDelivery.isRoot, canToggleReview, task.commissionedReviewDisabled]);
   const management = task.lead && !task.managerTaskId ? "总主控" : manager ? `直属主控 · ${manager.title || "未命名主控"} · ${manager.id}` : task.managerTaskId ? "直属主控 · 暂不可读" : "直属主控 · 未分配";
   useEffect(() => {
     if (lastDeliveryTaskId.current === task.id) return;
     lastDeliveryTaskId.current = task.id;
     setDeliveryReviewOpen(false);
+    setWithdrawResultId(undefined);
     setSentPulseKey(0);
     setJumpQuickReject(consumeJumpToRootDelivery(task.id));
   }, [task.id]);
@@ -358,7 +368,20 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
     }
   }
 
-  const setColumn = (column: TaskColumn) => run(() => call(link, "PATCH /api/tasks/:id", { id: task.id }, { column }));
+  const setColumn = (column: TaskColumn) => {
+    if (column === "done" && task.finalDelivery?.mode === "strict" && (rootDeliveryPending || task.finalDelivery.reopenedId)) return setDeliveryReviewOpen(true);
+    return run(() => moveTask(link, task, column));
+  };
+  function setCommissionedReview(enabled: boolean, confirmedId?: Id) {
+    if (!enabled && pendingResultId && !confirmedId) {
+      setWithdrawResultId(pendingResultId);
+      return;
+    }
+    setWithdrawResultId(undefined);
+    void run(() => call(link, "PATCH /api/tasks/:id/workflow/commissioned-review", { id: task.id }, { enabled, pendingResultId: confirmedId }), () => {
+      showToast({ key: "commissioned-review-" + task.id, text: enabled ? "已开启交付与验收" : "已关闭交付与验收，可手动将任务移到「完成」。" });
+    });
+  }
   /** 转移: into another topic, or out of its topic (null). */
   const setTopic = (topicId: string | null) =>
     topicId === task.topicId ? Promise.resolve() : run(() => call(link, "PATCH /api/tasks/:id", { id: task.id }, { topicId }));
@@ -959,7 +982,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                   )}
                 </h1>
 
-                {botsEnabled && task.lead && !task.managerTaskId && !task.remote && !task.archivedAt && !copy && <Team key={task.id} taskId={task.id} link={link} openTask={onOpenTask}/>}
+                {botsEnabled && task.lead && !task.managerTaskId && !task.remote && !task.archivedAt && !copy && <Team key={task.id} taskId={task.id} link={link} profiles={profiles} openTask={onOpenTask}/>}
                 {leadRoutingLabel && (
                   <button
                     type="button"
@@ -1081,21 +1104,32 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                       )}
                     </div>
                     <div className="task-hub-gov">
-                      {rootDelivery.isRoot && !copy && !planeBotJob && (
-                        <button
-                          type="button"
-                          className="task-hub-gov-delivery"
-                          data-pending={rootDeliveryPending ? "true" : undefined}
-                          onClick={() => setDeliveryReviewOpen(true)}
-                          data-testid="task-delivery-review-open"
-                          {...deliveryTarget}
-                        >
-                          <span>
-                            <strong>交付与验收</strong>
-                            {rootDelivery.version > 0 ? ` · 第 ${rootDelivery.version} 版` : ""}
-                          </span>
-                          <span className="root-delivery-pill" data-tone={rootDeliveryBadge.tone}>{rootDeliveryBadge.text}</span>
-                        </button>
+                      {(rootDelivery.isRoot || canToggleReview) && !copy && !planeBotJob && (
+                        <div className="task-delivery-row">
+                          {rootDelivery.isRoot ? (
+                            <button
+                              type="button"
+                              className="task-hub-gov-delivery"
+                              data-pending={rootDeliveryPending ? "true" : undefined}
+                              onClick={() => setDeliveryReviewOpen(true)}
+                              data-testid="task-delivery-review-open"
+                              {...deliveryTarget}
+                            >
+                              <span>
+                                <strong>交付与验收</strong>
+                                {rootDelivery.version > 0 && <span className="task-delivery-version"> · 第 {rootDelivery.version} 版</span>}
+                              </span>
+                              <span className="root-delivery-pill" data-tone={rootDeliveryBadge.tone}>{rootDeliveryBadge.text}</span>
+                            </button>
+                          ) : (
+                            <span className="task-delivery-off"><strong>交付与验收</strong><span className="dim">已关闭</span></span>
+                          )}
+                          {canToggleReview && (
+                            <label className="task-delivery-switch" title={task.commissionedReviewDisabled ? "开启后，机器人提交成果，由你验收" : "关闭后，机器人直接在对话中回复成果，保留历史交付"}>
+                              <SettingSwitch ariaLabel="交付与验收" testId="task-delivery-switch" disabled={busy} checked={!task.commissionedReviewDisabled} onChange={setCommissionedReview} />
+                            </label>
+                          )}
+                        </div>
                       )}
                       <button type="button" className="link-btn" aria-expanded={managementOpen} onClick={() => setManagementOpen(!managementOpen)} data-testid="task-management-toggle"
                         {...taskInfoSurface(task, "主控归属", management, "松手引用主控归属 · 不更改")}>
@@ -1287,6 +1321,12 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
           </div>}
         </div>
       </div>
+      {withdrawResultId && canToggleReview && (
+        <ConfirmDialog title="关闭此任务的交付与验收？" action="关闭并撤回" testId="withdraw-delivery" onCancel={() => setWithdrawResultId(undefined)} onConfirm={() => setCommissionedReview(false, withdrawResultId)}>
+          <p>撤回本次交付，任务回到「进行中」。历史记录会保留。</p>
+          <p className="dim">机器人将在对话中回复成果。重新开启后，需要重新提交才能验收。</p>
+        </ConfirmDialog>
+      )}
       {early && (
         <ConfirmDialog
           title="前置任务还没完成"

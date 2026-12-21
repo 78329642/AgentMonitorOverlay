@@ -5,7 +5,7 @@ import { attachable, attachmentUrl, uploadAttachment } from "../lib/attachments.
 import { Modal } from "../lib/Modal.js";
 import "./playbooks.css";
 
-type Props = { link: HostLink; botId?: string; workspaceId?: string; taskId?: string; resultId?: string; profile?: boolean };
+type Props = { link: HostLink; botId?: string; workspaceId?: string; taskId?: string; resultId?: string; profile?: boolean; label?: string };
 type Run = (operation: () => Promise<void>) => void;
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const when = (at: string) => at ? new Date(at).toLocaleString() : "原始笔记";
@@ -230,7 +230,7 @@ function Dialog({ link, botId, workspaceId, taskId, resultId, profile, close }: 
 
 export function Playbooks(props: Props) {
   const [open, set] = useState(false);
-  const label = props.resultId ? "下次也这样做" : props.profile ? "经验档案" : "流程";
+  const label = props.label ?? (props.resultId ? "下次也这样做" : props.profile ? "经验档案" : "流程");
   return <>
     <button type="button" className="btn-ghost small pb-open" title={label} onClick={() => set(true)}>{label}</button>
     {open && <Dialog {...props} close={() => set(false)}/>}

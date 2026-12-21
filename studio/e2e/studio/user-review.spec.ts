@@ -7,6 +7,83 @@ let studio: Studio | undefined;
 test.afterEach(async () => { await studio?.close(); studio = undefined; });
 const settled = async (taskId: string) => expect.poll(async () => (await studio!.api<StateSnapshot>("GET", "/api/state")).sessions.filter((s) => s.taskId === taskId).every((s) => /idle|completed|interrupted/.test(s.status)), { timeout: 30_000 }).toBe(true);
 
+test("local lead delivery mode keeps the report on manual completion and strict drops open review", async () => {
+  studio = await launchStudio();
+  const own = studio, { page, app } = own;
+  const ws = await project(own, "local-delivery-mode");
+  const topic = await own.api<Topic>("POST", "/api/topics", { title: "棋盘体验", workspaceIds: [ws.id] });
+  const create = (title: string, fields: Partial<Task>) => own.api<{ task: Task; session: Session }>("POST", "/api/tasks", {
+    title, workspaceId: ws.id, topicId: topic.id, ...fields, firstSession: { profileId: "codex-mock", text: "整理棋盘验证记录。" },
+  });
+  const root = await create("合成玩法优化", { lead: true, leadMode: "local" });
+  const worker = await create("棋盘存档", { managerTaskId: root.task.id });
+  for (const row of [root, worker]) {
+    await expect.poll(async () => (await items(own, row.session.id)).some(i => i.type === "turn" && i.state === "completed")).toBe(true);
+    await settled(row.task.id);
+  }
+  const submit = (row: typeof root) => own.api<TaskResult>("POST", `/api/tasks/${row.task.id}/workflow/submit`, {
+    sessionId: row.session.id, summary: "合成后重新进入，棋盘保留合成结果。", verification: "两次重进均恢复了棋盘。",
+    acceptanceChecks: [{ criterion: "保存合成结果", status: "verified", detail: "重进后物品位置与等级一致。" }],
+  });
+  const child = await submit(worker);
+  const endpoint = `/api/tasks/${root.task.id}/workflow`;
+  await own.api("POST", endpoint + "/review", { sessionId: root.session.id, resultId: child.id, accept: true, review: "存档检查完成" });
+  const report = await submit(root);
+  const latest = async () => (await own.api<TaskWorkflow>("GET", endpoint)).results.find(r => r.id === report.id);
+  await page.getByTestId("scope-all").click();
+  await page.getByTestId("board-fold-leads").check();
+  const card = page.getByTestId("task-card").filter({ hasText: root.task.title });
+  const done = page.getByTestId("column-done");
+  const drag = async () => {
+    const box = (await done.boundingBox())!;
+    await card.dragTo(done, { targetPosition: { x: box.width / 2, y: box.height - 20 } });
+  };
+  await expect(card).toContainText("可直接完成");
+  for (const close of (await page.locator(".toast-close").all()).reverse()) await close.click({ timeout: 1000 }).catch(() => undefined);
+  await screenshot(app, "studio", "local-delivery-board", page);
+  await card.getByText("查看交付报告").click();
+  const modal = page.getByTestId("root-delivery-review-dialog");
+  await expect(modal).toContainText(report.summary);
+  await expect(modal.getByRole("button", { name: "交付模式" })).toHaveAttribute("aria-pressed", "true");
+  await screenshot(app, "studio", "local-delivery-report", page);
+  await modal.getByRole("button", { name: "严格验收" }).click();
+  await expect(card).toContainText("需正式验收");
+  await modal.getByText("关闭", { exact: true }).click();
+  await drag();
+  await expect(modal).toContainText(report.summary);
+  await expect(modal.getByTestId("root-delivery-manual")).toHaveCount(0);
+  expect((await latest())?.state).toBe("submitted");
+  await modal.getByRole("button", { name: "交付模式" }).click();
+  await expect(card).toContainText("可直接完成");
+  await modal.getByText("关闭", { exact: true }).click();
+  await drag();
+  await expect(done.locator(card)).toContainText("用户手动完成");
+  expect(await latest()).toMatchObject({ state: "manual", summary: report.summary, verification: report.verification });
+  expect((await latest())?.userReview).toBeUndefined();
+  await expect(page.locator(".toast-error")).toHaveCount(0);
+  await screenshot(app, "studio", "local-delivery-done", page);
+  await card.getByText(root.task.title, { exact: false }).first().click();
+  await expect(page.getByTestId("task-delivery-review-open")).toContainText("用户手动完成");
+  await page.getByTestId("task-delivery-review-open").click();
+  await expect(modal).toContainText(report.verification);
+  await expect(modal.getByTestId("root-delivery-modal-accept")).toHaveCount(0);
+  await modal.getByText("关闭", { exact: true }).click();
+  await own.api("PATCH", `/api/tasks/${root.task.id}`, { column: "doing" });
+  const next = await submit(root);
+  await own.api("POST", endpoint + "/user-review", { resultId: next.id, accept: true, review: "已核对上次交付" });
+  for (const column of ["doing", "review"]) await own.api("PATCH", `/api/tasks/${root.task.id}`, { column });
+  await page.getByRole("button", { name: "返回看板", exact: true }).click();
+  await expect(card).toContainText("任务已重开");
+  await card.getByText("查看上次交付").click();
+  await expect(modal).toContainText("已核对上次交付");
+  await expect(modal).toContainText("任务重开后尚未重新交付");
+  await screenshot(app, "studio", "local-delivery-reopened", page);
+  await modal.getByText("关闭", { exact: true }).click();
+  await drag();
+  await expect(done.locator(card)).toContainText("用户手动完成");
+  expect((await own.api<TaskWorkflow>("GET", endpoint)).results.find(r => r.id === next.id)).toMatchObject({ state: "manual", userReview: { state: "accepted", review: "已核对上次交付" } });
+});
+
 test("per-criterion evidence belongs to the delivery being reviewed after a return", async () => {
   studio = await launchStudio();
   const own = studio, { page, app } = own;
@@ -174,6 +251,8 @@ test("root delivery notice, compact/rail fallbacks, worker cross-notice, quick r
     verification: "50 局模拟通过。",
     acceptanceChecks: [
       { criterion: "第 7-10 关波次时长达标", status: "verified", detail: "50 局模拟通过。" },
+      { criterion: "低端机帧率稳定", status: "unverified", detail: "还没有低端机运行记录。" },
+      { criterion: "实机触控反馈", status: "needs-human", detail: "请在手机上操作一次。" },
     ],
   });
   await studio.api("POST", `/api/tasks/${root.task.id}/workflow/review`, {
@@ -271,9 +350,15 @@ test("root delivery notice, compact/rail fallbacks, worker cross-notice, quick r
   await page.getByTestId("root-delivery-open-modal").click();
   const dialog = page.getByTestId("root-delivery-review-dialog");
   await expect(dialog).toBeVisible();
+  const gaps = dialog.getByTestId("delivery-gaps");
+  await expect(gaps).toContainText("1 项未验证");
+  await expect(gaps).toContainText("1 项需人工复核");
+  await expect(gaps).toContainText("低端机帧率稳定");
+  await expect(gaps.getByText("查看原卡")).toHaveCount(2);
+  await expect(page.locator(".toast-close")).toHaveCount(0, { timeout: 12000 });
   for (const theme of ["dark", "light"]) {
     await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
-    await screenshot(app, "studio", `root-delivery-modal-${theme}`, page);
+    await screenshot(app, "studio", `delivery-gaps-${theme}`, page);
   }
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
   await dialog.getByTestId("root-delivery-modal-reason").fill("第 7 关节奏合适，验收通过。");

@@ -32,12 +32,28 @@ test("普通本机会话和机器人新聊天带图提及时，发送先预览�
       await expect(modal).toBeVisible();
       await modal.getByRole("combobox", { name: "执行项目" }).selectOption(project.id);
       await expect(modal).toContainText("1 张图");
+      await expect(modal.locator(".bot-avatar")).toHaveCount(1);
+      await modal.getByRole("button", { name: /回输入框发送/ }).click();
+      await expect(modal).toBeHidden();
+      await expect(page.getByRole("button", { name: "发送交办" })).toBeEnabled();
+      await page.getByRole("button", { name: "重新预览", exact: true }).click();
       await modal.getByText("移除", { exact: true }).click();
       await expect(modal.getByRole("alert")).toContainText("已删除");
-      await expect(modal.getByRole("button", { name: /确认交办/ })).toBeDisabled();
+      await expect(modal.getByRole("button", { name: /回输入框发送/ })).toBeDisabled();
       await modal.getByText("返回编辑").click();
       await expect(input).toContainText("核对文本");
       await expect(input.locator(".resource-image")).toHaveCount(1);
+      await input.press("End");
+      await input.pressSequentially("补充");
+      await page.getByRole("button", { name: "预览交办", exact: true }).click();
+      await modal.getByRole("combobox", { name: "执行项目" }).selectOption(project.id);
+      await modal.getByRole("button", { name: /回输入框发送/ }).click();
+      await input.press("End");
+      await input.pressSequentially("改动");
+      await expect(page.getByRole("button", { name: "发送交办" })).toBeDisabled();
+      await page.getByRole("button", { name: "重新预览", exact: true }).click();
+      await expect(modal.getByRole("textbox", { name: "交办要求" })).toHaveValue(/改动/);
+      await modal.getByText("返回编辑").click();
     }
     expect((await studio.api<BotWorkBoard>("GET", "/api/bots/" + recipient.id + "/work")).cards).toHaveLength(0);
   } finally { await studio.close(); }
@@ -76,7 +92,7 @@ test("图文逐人核对、调整顺序、断线后只补未送达者，同名�
     const folder = studio.workspace("Client");
     const project = await studio.api<Workspace>("POST", "/api/workspaces", { path: folder });
     const create = (name: string, model?: string) => studio.api<StudioBot>("POST", "/api/bots", {
-      name, model, purpose: "核对界面", memory: "", profileId: "codex-mock", workspaceId: project.id, enabled: true,
+      name, model, avatar: model ? "mascot:A1" : "mascot:B1", purpose: "核对界面", memory: "", profileId: "codex-mock", workspaceId: project.id, enabled: true,
     });
     const host = await create("项目助理");
     const a = await create("设计师");
@@ -103,7 +119,10 @@ test("图文逐人核对、调整顺序、断线后只补未送达者，同名�
     await page.getByRole("button", { name: "预览交办" }).click();
     const modal = page.getByRole("dialog", { name: "交办预览" });
     const row = (bot: StudioBot) => modal.getByRole("article", { name: bot.name });
-    const send = modal.getByRole("button", { name: /确认交办给/ });
+    const send = modal.getByRole("button", { name: /回输入框发送/ });
+    const submit = page.getByRole("button", { name: "发送交办", exact: true });
+    await expect(row(a).locator(".bot-avatar img")).toBeVisible();
+    await expect(row(b).locator(".bot-avatar img")).toBeVisible();
     await expect(row(b)).toContainText("不支持直接接收图片");
     await expect(send).toBeDisabled();
     await row(b).getByRole("checkbox").uncheck();
@@ -122,6 +141,12 @@ test("图文逐人核对、调整顺序、断线后只补未送达者，同名�
     await page.route("**/api/bots/" + b.id + "/work/dispatch", route => ++attempts === 1 ? route.abort() : route.continue());
     const firstRequest = page.waitForRequest("**/api/bots/" + a.id + "/work/dispatch");
     await send.click();
+    await expect(modal).toBeHidden();
+    await expect(page.locator(".assignment-ready .bot-avatar")).toHaveCount(2);
+    expect((await board(a)).cards).toHaveLength(0);
+    expect(attempts).toBe(0);
+    await screenshot(app, "studio", "bot-assignment-ready", page);
+    await submit.click();
     const posted = (await firstRequest).postDataJSON();
     await expect(row(a).getByText("打开原任务")).toBeVisible();
     await expect(row(b).getByRole("alert")).toBeVisible();
@@ -129,7 +154,8 @@ test("图文逐人核对、调整顺序、断线后只补未送达者，同名�
     await expect(input.getByTestId("inline-resource")).toHaveCount(4);
     await page.getByRole("button", { name: "预览交办" }).click();
     await expect(row(a).getByText("打开原任务")).toBeVisible();
-    await modal.getByRole("button", { name: "仅重试剩余 1 位" }).click();
+    await modal.getByRole("button", { name: "回输入框重试剩余 1 位" }).click();
+    await submit.click();
     await expect(row(b).getByText("打开原任务")).toBeVisible();
     await modal.getByText("完成交办").click();
     expect(attempts).toBe(2);
@@ -152,6 +178,8 @@ test("图文逐人核对、调整顺序、断线后只补未送达者，同名�
     await expect.poll(() => modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await screenshot(app, "studio", "bot-assignment-append-narrow", page);
     await send.click();
+    await screenshot(app, "studio", "bot-assignment-ready-narrow", page);
+    await submit.click();
     await modal.getByText("完成交办").click();
     expect((await studio.api<StateSnapshot>("GET", "/api/state")).tasks.filter(t => t.title === cards[0]!.title)).toHaveLength(1);
     await page.setViewportSize({ width: 1320, height: 900 });

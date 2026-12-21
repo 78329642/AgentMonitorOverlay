@@ -51,6 +51,16 @@ describe("session drafts", () => {
     expect(readComposerDraft("s1")).toEqual({ id: "s1", text: "普通消息", goal: false, goalBudget: "" });
   });
 
+  it("retains explicit bot ids across a draft switch, never binds unpicked text", () => {
+    (globalThis as { localStorage?: unknown }).localStorage = fake;
+    const picks = new Map([["甲",{kind:"bot" as const,id:"bot-A"}],["乙",{kind:"bot" as const,id:"bot-B"}]]);
+    writeSessionDraft("a","@甲 @乙 @丙 修复",10,false,"",picks);
+    expect(draftRoutingPicks("a")).toEqual(picks);
+    writeSessionDraft("a","@乙 @丙 提问",11,false,"",picks);
+    expect([...draftRoutingPicks("a").keys()]).toEqual(["乙"]);
+    expect(draftRoutingPicks("b").size).toBe(0);
+  });
+
   it("works without storage", () => {
     (globalThis as { localStorage?: unknown }).localStorage = {
       getItem: () => {

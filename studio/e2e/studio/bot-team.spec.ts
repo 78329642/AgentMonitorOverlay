@@ -3,7 +3,7 @@ import type { StudioBot, Session, Task, TeamBoard, TaskResult, Topic } from "@am
 import { launchStudio, screenshot } from "../support/studio.js";
 import { firstSession, project, snapshot } from "../support/bot-lead-local.js";
 
-test("固定小组按依赖派工，独立检查退回实现，换人后只复验受影响的交付", async () => {
+for (const automatic of [true, false]) test((automatic ? "一次授权复验" : "手动复验") + " · 固定小组按依赖派工，独立检查退回实现，换人后只复验受影响的交付", async () => {
   test.setTimeout(120000);
   const studio = await launchStudio();
   const { page, app } = studio;
@@ -48,7 +48,7 @@ test("固定小组按依赖派工，独立检查退回实现，换人后只复�
     await panel.getByLabel("本次可写").last().check();
     await panel.getByText("预览本次分工").click();
     await expect(panel.getByText("确认分工并派发")).toBeEnabled();
-    await screenshot(app,"studio","bot-team-preview",page);
+    if (automatic) await screenshot(app,"studio","team-recheck-preview",page);
     await panel.getByText("确认分工并派发").click();
     await expect(panel).toContainText("已派发",{timeout:18000});
     const tasks = (await snapshot(studio)).tasks.filter(t => t.managerTaskId === lead.id);
@@ -74,7 +74,8 @@ test("固定小组按依赖派工，独立检查退回实现，换人后只复�
     }
     await panel.getByText("原卡与验收记录").click();
     await panel.getByText(/按独立检查退回原卡/).click();
-    await panel.getByText(/确认退回原交付/).click();
+    if (automatic) await screenshot(app,"studio","team-recheck-confirm",page);
+    await panel.getByText(automatic ? /退回并安排复验/ : /确认退回原交付/).click();
     await expect(panel).toContainText("已退回原卡");
     const impl = cards[2]!;
     const worker = await firstSession(studio,impl.id);
@@ -86,10 +87,25 @@ test("固定小组按依赖派工，独立检查退回实现，换人后只复�
     const revised = await submit(impl,"恢复 64");
     expect(revised.submittedByBotId).toBe(bots[4]!.id);
     expect(revised.prerequisiteResultIds).toContain(first[1]!.id);
+    if (automatic) expect((await team()).history.find(h=>h.taskId===cards[3]!.id)?.recheck?.status).toContain("待主控验收");
     await review(revised);
-    await review(first[3]!,false);
+    if (!automatic) await review(first[3]!,false);
+    else {
+      await review(revised);
+      await panel.getByText("原卡与验收记录").click();
+      await expect(panel).toContainText("依据已更新");
+    }
     await idle((await firstSession(studio,cards[3]!.id)).id,2);
+    const events = await studio.api<{type:string;text?:string}[]>("GET","/api/sessions/"+first[3]!.sessionId+"/items");
+    const notices = events.filter(i => i.type==="user" && i.text?.includes("原卡只读复验"));
+    expect(notices).toHaveLength(automatic ? 1 : 0);
+    if (automatic) {
+      expect(notices[0]?.text).toContain(revised.id);
+      expect(events.filter(i => i.type==="turn")).toHaveLength(2);
+      await screenshot(app,"studio","team-recheck-inbox",page);
+    }
     const audit = await submit(cards[3]!,"复验通过");
+    if (automatic) expect(audit.recheckOf).toEqual({checkId:first[3]!.id,targetResultId:revised.id});
     expect(audit.prerequisiteResultIds).toContain(revised.id);
     await review(audit);
     const final = await submit(lead,"需求、设计、实现和检查均已核对");
@@ -100,6 +116,6 @@ test("固定小组按依赖派工，独立检查退回实现，换人后只复�
     await panel.getByText("原卡与验收记录").click();
     await expect(panel).toContainText("实现乙");
     await page.evaluate(() => document.documentElement.setAttribute("data-theme","light"));
-    await screenshot(app,"studio","bot-team-history",page);
+    if (automatic) await screenshot(app,"studio","team-recheck-history",page);
   } finally { await studio.close(); }
 });

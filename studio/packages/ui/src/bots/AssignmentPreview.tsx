@@ -6,13 +6,30 @@ import { call, type HostLink } from "../host/client.js";
 import { resourceMessage } from "../attach/inlineResources.js";
 import type { useBotRecipients } from "../attach/useBotRecipients.js";
 import { arrange, assignmentDraft, assignmentMessage, label, type AssignmentDraft } from "./assignmentMaterials.js";
+import { BotAvatar } from "./BotAvatar.js";
 import "./assignmentPreview.css";
 
-type AssignmentRecipient = { id: string; name: string; message: ReturnType<typeof resourceMessage>; title?: string };
+type Recipient = { id: string; name: string; avatar?: string | null };
+type AssignmentRecipient = Recipient & { message: ReturnType<typeof resourceMessage>; title?: string };
+type Prepared = { project: string; rows: Row[]; send(): Promise<void> };
 
 export function useAssignmentPreview(scope: string | null, targets: ReturnType<typeof useBotRecipients>, text: string,
-  images: Parameters<typeof resourceMessage>[1], expand: (s: string) => string, report?: (s: string) => void) {
-  const [state, set] = useState<{ scope: string | null; recipients: AssignmentRecipient[] }>();
+  images: Parameters<typeof resourceMessage>[1], expand: (s: string) => string, report?: (s: string) => void, destination?: unknown) {
+  const [state, set] = useState<{ scope: string | null; recipients: AssignmentRecipient[]; source: string; prepared?: Prepared; key: string }>();
+  const current = state?.scope === scope ? state : undefined;
+  useEffect(() => { set(old => old?.scope === scope ? old : undefined); }, [scope]);
+  const source = () => JSON.stringify([text, images.map(i => [i.key, i.id]), targets.recipients, targets.input.botMentions.map(b => [b.id, b.name]), destination]);
+  const prepared = current?.prepared;
+  const changed = !!prepared && current.source !== source();
+  const close = () => set(undefined);
+  function review() {
+    if (current) set({ ...current, prepared: undefined });
+  }
+  function dispatch() {
+    if (!prepared || changed) return;
+    review();
+    void prepared.send();
+  }
   function open() {
     try {
       if (targets.dispatch?.error) throw new Error(targets.dispatch.error);
@@ -24,24 +41,35 @@ export function useAssignmentPreview(scope: string | null, targets: ReturnType<t
         if (expand(body) !== body) throw new Error("交办中含其他提及，请移除项目、会话或指令标签后再交办。");
         const message = resourceMessage(body, images);
         assignmentDraft(message);
-        return { id: botId, name: bot.name, message };
+        return { id: botId, name: bot.name, avatar: bot.avatar, message };
       });
-      set({ scope, recipients });
+      set({ scope, recipients, source: source(), key: crypto.randomUUID() });
     } catch (err) { report?.(reason(err)); }
   }
-  function duplicate(bot: { id: string; name: string }, message: AssignmentRecipient["message"], title: string) {
+  function duplicate(bot: Recipient, message: AssignmentRecipient["message"], title: string) {
     assignmentDraft(message);
-    set({ scope, recipients: [{ id: bot.id, name: bot.name, message, title }] });
+    set({ scope, source: source(), key: crypto.randomUUID(), recipients: [{ id: bot.id, name: bot.name, avatar: bot.avatar, message, title }] });
   }
-  return { recipients: state?.scope === scope ? state.recipients : undefined, open, duplicate, close: () => set(undefined) };
+  const notice = (reopen = open) => prepared && <div className="assignment-ready" role="status">
+    {changed ? "草稿或目标已变化，请重新核对交办。" : <>
+      <b>待交办 · {prepared.project}</b>
+      {prepared.rows.map(row => <span key={row.id} title={row.title}><BotAvatar name={row.name} avatar={row.avatar} size={20}/>{row.name} · {row.appendTo ? "追加" : "新建"}「{row.title}」</span>)}
+      <small>发送将使用已核对的要求和材料</small>
+    </>}
+    {(!changed || !!targets.recipients.length) && <button type="button" className="link-btn" onClick={changed ? reopen : review}>重新预览</button>}
+    <button type="button" className="link-btn" onClick={close}>取消交办</button>
+  </div>;
+  return { key: current?.key, recipients: current?.recipients, open, duplicate, close, dispatch, notice, changed, prepared: !!prepared,
+    prepare: (next: Prepared) => { if (current) set({ ...current, prepared: next }); } };
 }
 type Props = {
   link: HostLink; tasks: readonly Task[]; topics: readonly Topic[]; workspaces: readonly Workspace[];
   scope: string; workspaceId?: string; topicId?: string; recipients: AssignmentRecipient[];
+  prepared: boolean; onPrepare(next: Prepared): void;
   onTask(id: string): void; onClose(): void; onDone(): void;
 };
 type Check = { data?: BotAssignment; result?: BotAssignmentPreview; error?: string; key?: string };
-type Row = { id: string; name: string; title: string; draft: AssignmentDraft; selected: boolean; appendTo?: string; receipt?: BotWorkStartReceipt; failure?: string };
+type Row = Recipient & { title: string; draft: AssignmentDraft; selected: boolean; appendTo?: string; receipt?: BotWorkStartReceipt; failure?: string };
 // Retain per-recipient edits when visiting the original card. Paths and instructions stay in this renderer.
 const drafts = new Map<string, { source: string; rows: Row[]; topicId: string; workspaceId: string }>();
 const reason = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -72,11 +100,11 @@ function Materials({ draft, change, locked }: { draft: AssignmentDraft; change(n
 }
 
 function initialRows(recipients: AssignmentRecipient[]): Row[] {
-  return recipients.map(({ id, name, message, title }) => {
+  return recipients.map(({ id, name, avatar, message, title }) => {
     const draft = assignmentDraft(message);
     const prefix = draft.text.replace(/【(图|文件) \d+】/gu, "").trim().split(/\r?\n/)[0] || draft.materials[0]?.name || "新任务";
     const suffix = recipients.length > 1 ? " · " + name : "";
-    return { id, name, draft, title: title ?? prefix.slice(0, Math.min(60, 100 - suffix.length)) + suffix, selected: true };
+    return { id, name, avatar, draft, title: title ?? prefix.slice(0, Math.min(60, 100 - suffix.length)) + suffix, selected: true };
   });
 }
 
@@ -186,8 +214,9 @@ export function AssignmentPreview(props: Props) {
     props.onDone();
   }
   const count = rows.filter(r => r.receipt).length;
+  if (props.prepared) return null;
   return <Modal portal label="交办预览" className="assignment-preview" backdropClassName="assignment-backdrop" busy={busy} onClose={props.onClose}>
-    <header><strong>交办预览</strong><span>每位收件人分别建卡或追加</span></header>
+    <header><strong>{busy ? "正在交办" : count ? "交办结果" : "交办预览"}</strong><span>每位机器人独立建卡、提交成果，也可追加到已有任务。</span></header>
     <div className="assignment-destination">
       <label>专题<select className="field" disabled={locked} value={topicId} onChange={e => {
         const id = e.target.value, selected = topics.find(t => t.id === id);
@@ -206,7 +235,7 @@ export function AssignmentPreview(props: Props) {
       const receipt = row.receipt;
       const images = row.draft.materials.filter(m => m.kind === "图");
       return <article key={row.id} aria-label={row.name}>
-        <header><label><input type="checkbox" checked={row.selected} disabled={busy || !!receipt} onChange={e => update(row.id, { selected: e.target.checked })}/>{row.name}</label>
+        <header><label><input type="checkbox" checked={row.selected} disabled={busy || !!receipt} onChange={e => update(row.id, { selected: e.target.checked })}/><BotAvatar name={row.name} avatar={row.avatar} size={28}/>{row.name}</label>
           <span>{receipt ? receipt.state === "unknown" ? "待核对送达" : receipt.state === "failed" ? "已建卡 · 启动失败" :
             receipt.state === "carded" ? "已建卡 · 未启动" : receipt.state === "started" ? "等待送达" : "已送达" :
             ready(row) ? (row.appendTo ? "追加到原卡" : "新建任务") + " · " + images.length + " 张图、" + (row.draft.materials.length - images.length) + " 份文件" : valid && !check ? "正在核对…" : "待核对"}</span>
@@ -223,12 +252,15 @@ export function AssignmentPreview(props: Props) {
           {(check?.error || row.failure) && <div role="alert" className="form-error">{check?.error || row.failure}</div>}
           {!!candidates?.length && <div className="assignment-matches">
             <b>有同名任务</b>　打开原卡、追加要求，或修改标题另建。
-            {candidates.map(c => <div key={c.taskId}>
-              {c.thumbnail && <img src={attachmentUrl(link, c.thumbnail)} alt="原任务图片"/>}
-              <span>{[c.project, c.topic, c.owner ?? "未指定负责人", c.status, new Date(c.updatedAt).toLocaleString()].filter(Boolean).join(" · ")}</span>
-              <button type="button" className="link-btn" disabled={busy} onClick={() => onTask(c.taskId)}>打开已有任务</button>
-              {c.target ? <label><input type="radio" disabled={busy} checked={row.appendTo === c.taskId} onChange={() => update(row.id, { appendTo: c.taskId })}/>追加到{c.target.label}</label> : <small>{c.reason}</small>}
-            </div>)}
+            {candidates.map(c => {
+              const owner = tasks.find(t => t.id === c.taskId)?.holderBot;
+              return <div key={c.taskId}>
+                {c.thumbnail && <img src={attachmentUrl(link, c.thumbnail)} alt="原任务图片"/>}
+                <span>{[c.project, c.topic].filter(Boolean).join(" · ")} · {c.owner && <BotAvatar name={c.owner} avatar={owner?.avatar} size={18}/>} {c.owner ?? "未指定负责人"} · {c.status} · {new Date(c.updatedAt).toLocaleString()}</span>
+                <button type="button" className="link-btn" disabled={busy} onClick={() => onTask(c.taskId)}>打开已有任务</button>
+                {c.target ? <label><input type="radio" disabled={busy} checked={row.appendTo === c.taskId} onChange={() => update(row.id, { appendTo: c.taskId })}/>追加到{c.target.label}</label> : <small>{c.reason}</small>}
+              </div>;
+            })}
           </div>}
         </>}
       </article>;
@@ -237,7 +269,9 @@ export function AssignmentPreview(props: Props) {
       <button type="button" className="btn-ghost small" disabled={busy} onClick={props.onClose}>返回编辑</button>
       <button type="button" className="btn-ghost small" disabled={busy} onClick={recheck}>重新核对</button>
       {count > 0 && !pending.length ? <button type="button" className="btn-primary" disabled={busy} onClick={done}>完成交办</button> :
-        <button type="button" className="btn-primary" disabled={!canSend || busy} onClick={() => void send()}>{busy ? "交办中…" : count ? `仅重试剩余 ${pending.length} 位` : `确认交办给 ${pending.length} 位机器人`}</button>}
+        <button type="button" className="btn-primary" disabled={!canSend || busy}
+          onClick={() => props.onPrepare({ project: choices.find(p => p.id === workspaceId)!.name, rows: pending, send })}>
+          {busy ? "交办中…" : count ? `回输入框重试剩余 ${pending.length} 位` : `回输入框发送（${pending.length} 位）`}</button>}
     </footer>
   </Modal>;
 }

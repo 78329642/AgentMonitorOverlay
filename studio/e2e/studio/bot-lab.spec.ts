@@ -489,6 +489,15 @@ test("merged station entries keep work, history, memory and growth features reac
     const { page, open, btn, panel, shot } = await prepare(studio);
     await open();
 
+    const overview = panel.locator(".station-dialog-overview");
+    await expect(overview.locator(":scope > .columns:first-child")).toBeVisible();
+    await expect(btn("全部设置")).toHaveCount(0);
+    const delivery = overview.getByRole("region", { name: "交付记录" });
+    await expect(delivery).toContainText("验收通过 0 次");
+    await expect(delivery).toContainText("退回修改 0 次");
+    for (const name of ["最近成果", "复用流程"]) await expect(delivery.getByRole("button", { name })).toBeVisible();
+    await shot("overview-cards");
+
     await btn("工作").click();
     for (const label of ["工作清单", "执行记录", "请求记录", "自动化"]) await expect(btn(label)).toBeVisible();
     await btn("工作清单").click();

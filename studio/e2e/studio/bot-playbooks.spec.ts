@@ -72,7 +72,7 @@ test("工位经验更正、停用、回退，机器人聊天中处理冲突并�
     await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
     await page.getByRole("complementary", { name: bot.name + " 的 Bot 侧栏" }).getByRole("button", { name: "打开工位" }).click();
     const station = page.getByTestId("bot-action");
-    await station.getByRole("button", { name: "流程", exact: true }).click();
+    await station.getByRole("button", { name: "复用流程", exact: true }).click();
     const modal = page.locator(".pb-modal");
     await modal.getByText("经验档案").click();
     await modal.getByText("新增项目经验").click();
