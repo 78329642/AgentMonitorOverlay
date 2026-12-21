@@ -81,11 +81,11 @@
       "label": "会话：发消息、收件箱、子会话",
       "aliases": ["session", "SessionsFeature", "会话收件箱", "SessionInbox", "排队", "插话", "立即发送", "子会话", "子会话进度", "session_start", "session_send", "消息投递", "@派工组", "session_routes", "subsession"],
       "category": "host",
-      "purpose": "会话的生命周期和消息：新建、发送、排队（一轮在跑时）、立即发送、停止；agent 和 Studio 自己往会话里送的东西（值守、传话）统一走会话收件箱；session_routes 查询子会话可用的派工行为和模型，session_start 按 route 开同任务子会话。普通本地 Codex 任务可用 session_switch_worktree 按用户指定的本地分支和检出类型（稀疏或全量）新建工作树，待本轮结束后在原线程切换目录。具体怎么跑交给 runtime。",
+      "purpose": "会话的生命周期和消息：新建、发送、排队（一轮在跑时）、立即发送、停止；agent 和 Studio 自己往会话里送的东西（值守、传话）统一走会话收件箱；session_start 在同一任务内开子会话，用户点名模型时直接传 model，自动派工先用 session_routes 查询路线。普通本地 Codex 任务可用 session_switch_worktree 按用户指定的本地分支和检出类型（稀疏或全量）新建工作树，待本轮结束后在原线程切换目录。具体怎么跑交给 runtime。",
       "steps": [
         "新的「往会话里送一句话」的来源：走 SessionInbox，不要直接调 runtime 发送（人停下的会话要先压着，见 message-delivery 方案）。",
         "用户选择等本轮结束时，发消息传 afterTurn。RuntimeRouter 把忙碌会话的消息交给 SessionInbox 持久排队，每一条单独开一轮；立即发送可以提前送某一条。",
-        "普通会话和 AMO 子会话按已送达消息里的 @派工组 或全局默认组解析模型、强度和 Fast，未配组时可直接选模型。Bot 持卡路线仅用于主控执行卡，主控不能用此入口另开执行会话。",
+        "普通会话和 AMO 子会话收到用户明确指定渠道或型号的要求时，用 model 跳过派工组，不传 route。自动派工按已送达消息里的 @派工组 或全局默认组选择 route，由组决定模型、强度和 Fast，无组时可自选模型。Bot 持卡路线仅用于主控执行卡，主控不能用此入口另开执行会话。",
         "主对话里的子会话进度：用派工当轮记录、子会话状态和回传消息的投递状态生成正文与输入框上方汇总。"
       ],
       "anchors": [
@@ -112,7 +112,8 @@
         { "label": "TasksFeature", "path": "studio/packages/host/src/features/tasks/service.ts", "anchor": "export class TasksFeature" },
         { "label": "ProjectsFeature", "path": "studio/packages/host/src/features/projects/service.ts", "anchor": "export class ProjectsFeature" },
         { "label": "看板", "path": "studio/packages/ui/src/board/Board.tsx", "anchor": "export function Board" },
-        { "label": "看板卡片的主控、执行和参与机器人", "path": "studio/packages/ui/src/board/Board.tsx", "anchor": "function CardBots(" },
+        { "label": "看板卡片的负责和协作机器人", "path": "studio/packages/ui/src/board/Board.tsx", "anchor": "function CardBots(" },
+        { "label": "交接候选和任务侧栏共用的负责清单", "path": "studio/packages/ui/src/task/holder.ts", "anchor": "export function botResponsibleTasks(" },
         { "label": "总主控叠卡与打开指挥舱按钮", "path": "studio/packages/ui/src/board/Board.tsx", "anchor": "function TaskCard(" },
         { "label": "指挥舱执行卡列表与筛选", "path": "studio/packages/ui/src/board/LeadCommandModal.tsx", "anchor": "export function LeadCommandModal" },
         { "label": "看板和画布共用的型号标签", "path": "studio/packages/ui/src/lib/TaskModels.tsx", "anchor": "export function TaskModels" },
@@ -711,6 +712,8 @@
       "purpose": "常驻的小浮窗：哪些会话在跑、哪些在等人（审批、提问、确认），置顶一个任务，机器人形象。同一个机器人的聊天、工单和待处理事项排在一起，显示在普通会话上方；手动置顶排在最前。Bot 主聊天有未读回复时，顶栏显示未读数量，对应机器人标注「有新回复」，可点击打开聊天。点击顶栏「需要你」在工作台打开第一个待处理项；右键打开 Focus 设置。",
       "anchors": [
         { "label": "Focus 界面", "path": "studio/packages/ui/src/focus/FocusApp.tsx", "anchor": "export function FocusApp" },
+        { "label": "机器人任务、专题和会话提醒按任务合并，不增加待处理计数", "path": "studio/packages/ui/src/focus/botReminders.ts", "anchor": "export function useBotReminders" },
+        { "label": "只读可见项目的未读任务提醒", "path": "studio/packages/host/src/features/bots/work.ts", "anchor": "reminders(): BotReminder[]" },
         { "label": "Focus 与任务栏按检查事件和正式交付版本去重", "path": "studio/packages/ui/src/focus/checkAttention.tsx", "anchor": "export function checkGroups" },
         { "label": "猩球待分配、聊天确认与持续接单异常", "path": "studio/packages/ui/src/focus/gorillaAttention.ts", "anchor": "export function useGorillaAttention" },
         { "label": "任务栏待处理统计与角标图片（主窗口持续更新）", "path": "studio/packages/ui/src/focus/useTaskbarBadge.ts", "anchor": "export function useTaskbarBadge" },
