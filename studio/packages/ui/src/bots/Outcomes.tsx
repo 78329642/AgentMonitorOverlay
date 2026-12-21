@@ -5,6 +5,7 @@ import { call, type HostLink } from "../host/client.js";
 import { attachmentUrl, uploadAttachment } from "../lib/attachments.js";
 import { Modal } from "../lib/Modal.js";
 import { frameDoc } from "../viewer/passages.js";
+import { noLocalOutcomeDraft } from "../task/sessionDraft.js";
 import "./outcomes.css";
 
 type Viewer = { path: string; project: string; tasks: Task[]; taskId?: string; sessionId?: string; text?: string };
@@ -125,7 +126,7 @@ function VersionList({ link, groups, inspect, resultId }: { link: HostLink; grou
       const latest = group.versions.find(v => !v.decision);
       const selected = group.versions.find(v => v.selected);
       const delivery = resultId && group.versions.find(v => !v.decision && v.resultId === resultId);
-      return <article key={group.taskId + group.path}>
+      return <article key={group.versions[0]?.id ?? group.taskId + group.path}>
         <header>{selected?.thumbnail && <img alt="已选版本" src={attachmentUrl(link, selected.thumbnail)}/>}
           <div><b>{group.title} · {group.path}</b><small>{group.project} · 任务 {group.taskId.slice(-8)}</small></div>
         </header>
@@ -217,7 +218,8 @@ export function Outcomes({ link, viewer, taskId, resultId, workspaceId, botId }:
     setSaved(decision === "use" ? "已选用，原任务的验收状态不变。" : "已记录否决理由。");
   }
   async function change(action: "unselect" | "clean", revision?: string) {
-    const info = await call(link, "POST /api/outcomes/change", {}, { taskId: entry!.group.taskId, versionId: version!.id, action, revision });
+    const info = await call(link, "POST /api/outcomes/change", {}, { taskId: entry!.group.taskId, versionId: version!.id, action, revision,
+      ...(action === "clean" ? { noLocalDraft: noLocalOutcomeDraft(version!.id, entry!.preview.image) } : {}) });
     if (!revision) setConfirm({ ...info, action });
     else {
       if (viewer && action === "unselect") await inspect(entry!.group, version);

@@ -1,20 +1,48 @@
+import type { OutcomeDraftPin } from "@amo-studio/protocol";
+import { discardOutcomePin, moveOutcomePins, registerOutcomePin } from "./outcomeDraftPins.js";
 import { restoreMessageDraft } from "../attach/useAttachments.js";
 import { fileToken, urlResource } from "../attach/inlineResources.js";
 import { draftRoutingPicks, readComposerDraft, writeSessionDraft } from "../task/sessionDraft.js";
 
 const EVENT = "amo:append-outcome-draft";
-type Reference = { sessionId: string; text: string; image?: string; file?: string; url?: string };
+type Reference = { workspaceId: string; taskId: string; sessionId?: string; text: string; image?: string; file?: string; url?: string; pin?: OutcomeDraftPin };
 const append = (before: string, reference: string) => before.includes(reference) ? before : [before.trimEnd(), reference].filter(Boolean).join("\n\n");
+const pendingKey = (workspaceId: string, taskId: string) => "outcome-task/" + workspaceId + "/" + taskId;
 
-export function appendOutcomeDraft({ sessionId, text, image, file, url }: Reference) {
+export function appendOutcomeDraft({ workspaceId, taskId, sessionId, text, image, file, url, pin }: Reference) {
   const resource = image ? restoreMessageDraft("【图片 1：成果快照】", [{ id: image }]) : file ? fileToken({ path: file }) : url ? urlResource(url) : undefined;
   const reference = resource ? text + "\n" + resource : text;
   const appendToDraft = (before: string) => append(before, reference);
-  if (!window.dispatchEvent(new CustomEvent(EVENT, { cancelable: true, detail: { sessionId, appendToDraft } }))) return;
-  const draft = readComposerDraft(sessionId);
+  const key = sessionId ?? pendingKey(workspaceId, taskId);
+  if (pin) registerOutcomePin(key, pin, image);
+  if (sessionId && !window.dispatchEvent(new CustomEvent(EVENT, { cancelable: true, detail: { sessionId, appendToDraft } }))) return;
+  const draft = readComposerDraft(key);
   const next = appendToDraft(draft.text);
-  writeSessionDraft(sessionId, next, Date.now(), draft.goal, draft.goalBudget, draftRoutingPicks(sessionId));
-  if (readComposerDraft(sessionId).text !== next) throw new Error("无法保存任务草稿，请检查本地存储。");
+  writeSessionDraft(key, next, Date.now(), draft.goal, draft.goalBudget, draftRoutingPicks(key));
+  if (readComposerDraft(key).text !== next) {
+    if (pin) discardOutcomePin(pin.id);
+    throw new Error("无法保存任务草稿，请检查本地存储。");
+  }
+}
+
+export function pendingOutcomeDraft(workspaceId: string, taskId: string) {
+  return readComposerDraft(pendingKey(workspaceId, taskId)).text;
+}
+
+export function movePendingOutcomeDraft(workspaceId: string, taskId: string, sessionId: string) {
+  const key = pendingKey(workspaceId, taskId);
+  const reference = readComposerDraft(key).text;
+  if (!reference) return;
+  // Writing the new session can evict the oldest pending draft at the storage limit.
+  const undoMove = moveOutcomePins(key, sessionId);
+  try { appendOutcomeDraft({ workspaceId, taskId, sessionId, text: reference }); }
+  catch (error) { undoMove?.(); throw error; }
+  writeSessionDraft(key, "");
+}
+
+export function clearPendingOutcomeDraft(workspaceId: string, taskId: string) {
+  writeSessionDraft(pendingKey(workspaceId, taskId), "");
+  return !pendingOutcomeDraft(workspaceId, taskId);
 }
 
 export function listenOutcomeDraft(sessionId: string | null, update: (appendToDraft: (before: string) => string) => void) {

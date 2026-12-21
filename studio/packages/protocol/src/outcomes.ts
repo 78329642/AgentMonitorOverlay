@@ -94,19 +94,22 @@ export interface OutcomeLibraryPreview {
   file?: string;
   url?: string;
 }
-export interface OutcomeDraftTarget { taskId: string; taskTitle: string; sessionId: string; sessionTitle: string }
+export interface OutcomeDraftTarget { taskId: string; taskTitle: string; sessionId?: string; sessionTitle?: string }
+/** A single insertion of a frozen version. A later insertion owns a different id, even in the same task. */
+export interface OutcomeDraftPin { id: string; sourceTaskId: string; versionId: string; targetTaskId: string }
 
 export interface OutcomeRoutes {
   "POST /api/outcomes/library": { req: OutcomeLibraryQuery; res: { entries: OutcomeLibraryEntry[]; total: number } };
   "POST /api/outcomes/library/preview": { req: OutcomeLibrarySelection; res: OutcomeLibraryPreview };
   "POST /api/outcomes/library/targets": { req: OutcomeLibrarySelection; res: OutcomeDraftTarget[] };
-  "POST /api/outcomes/library/reference": { req: OutcomeLibrarySelection & { targetSessionId: string; revision: string };
-    res: { sessionId: string; taskId: string; text: string; image?: string; file?: string; url?: string } };
+  "POST /api/outcomes/library/reference": { req: OutcomeLibrarySelection & { targetTaskId: string; targetSessionId?: string; revision: string };
+    res: { workspaceId: string; sessionId?: string; taskId: string; text: string; image?: string; file?: string; url?: string; pin?: OutcomeDraftPin } };
+  "POST /api/outcomes/library/finish-draft": { req: OutcomeDraftPin & { sent: boolean }; res: { ok: true } };
   "POST /api/outcomes/library/conclusion": { req: OutcomeLibraryScope & { taskId: string; title: string; text: string }; res: OutcomeLibraryEntry };
   "POST /api/outcomes/list": { req: { workspaceId?: string; botId?: string; taskId?: string; resultId?: string }; res: OutcomeGroup[] };
   "POST /api/outcomes/preview": { req: OutcomeSource; res: OutcomePreview };
   "POST /api/outcomes/choose": { req: OutcomeChoice; res: OutcomeVersion };
-  "POST /api/outcomes/change": { req: { taskId: string; versionId: string; action: "unselect" | "clean"; revision?: string }; res: { revision: string; message: string; blocked: boolean } };
+  "POST /api/outcomes/change": { req: { taskId: string; versionId: string; action: "unselect" | "clean"; revision?: string; noLocalDraft?: boolean }; res: { revision: string; message: string; blocked: boolean } };
   "POST /api/outcomes/plan": { req: OutcomeTransfer; res: OutcomePlan };
   "POST /api/outcomes/continue": { req: OutcomeTransfer & { revision: string }; res: OutcomeReceipt };
 }

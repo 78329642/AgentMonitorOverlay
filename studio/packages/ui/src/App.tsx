@@ -59,6 +59,7 @@ import { useMascotIcon } from "./focus/mascot.js";
 import { useSessionSeen, withGrants } from "./lib/sessionSeen.js";
 import { useTaskbarBadge } from "./focus/useTaskbarBadge.js";
 import { useLeadWorkStatus } from "./focus/leadAttention.js";
+import { connectOutcomeDrafts } from "./bots/outcomeDraftPins.js";
 import { showToast } from "./lib/toast.js";
 
 // The shell: the Host connection, the scope and the view in front, the top bar and the left column. Pages come from
@@ -70,7 +71,9 @@ const NO_LINK = { url: "", token: "" };
 export function App() {
   const host = useHostState();
   // Only a mounted workbench with a snapshot and a live event stream can confirm a restart.
-  const liveUrl = host.kind === "ready" && host.live ? host.link.url : null;
+  const draftHost = host.kind === "ready" && host.live ? host.link : null;
+  const liveUrl = draftHost?.url;
+  useEffect(() => draftHost ? connectOutcomeDrafts(draftHost) : undefined, [draftHost]);
   useEffect(() => {
     if (!liveUrl) return;
     window.amo?.workbenchReady?.(liveUrl);

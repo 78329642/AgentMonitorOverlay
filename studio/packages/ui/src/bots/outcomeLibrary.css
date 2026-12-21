@@ -17,3 +17,5 @@
 .task-outcomes .outcome-library-row { grid-template-columns: auto minmax(0, 1fr); }
 .task-outcomes .outcome-library-row time { grid-column: 2; }
 .task-outcomes .outcome-library-list { overflow: visible; }
+.task-outcome-pending { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 14px; color: var(--text-dim); background: var(--chip); }
+.task-outcome-pending .link-btn { flex: none; }

@@ -1,18 +1,22 @@
 import { createHash, randomUUID } from "node:crypto";
-import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { accessSync, closeSync, constants, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
+import { basename, extname, resolve } from "node:path";
 import { MAX_ATTACHMENT_BYTES, acceptsBotMessages, activeWorkSession, type OutcomeGroup, type OutcomePlan, type OutcomePreview, type OutcomeReceipt,
   type OutcomeVersion, type OutcomeView, type Task, type TaskResult, type Workspace } from "@amo-studio/protocol";
 import type { FeatureHost } from "../../core/feature.js";
 import { boundedText, HostError } from "../../core/shared.js";
 import { obj } from "../../http/route.js";
 import { assignmentFingerprint, validateMaterials } from "./assignment.js";
+import { worktreePathKey } from "../worktrees/registry.js";
+import { insideOutcomeRoot, outcomeFileScope, realOutcomeFile } from "./outcome-paths.js";
 
 type Input = Record<string, unknown>;
 type Use = { operationId: string; fingerprint: string; taskId: string; status: string };
 type RecordVersion = Omit<OutcomeVersion, "references"> & {
   path: string; workspaceId: string; sessionId?: string; holderId?: string; generation?: number;
-  blob?: string; hash: string; uses: Use[];
+  worktreeCwd?: string; blob?: string; hash: string; uses: Use[]; draftTaskIds?: string[];
+  draftPins?: { id: string; taskId: string }[];
+  sentTaskIds?: string[];
 };
 const OUTCOME_KEY = "outcomes:";
 const imageTypes: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
@@ -22,22 +26,33 @@ const note = (value: unknown, max = 1500) => typeof value === "string" && value.
 const stamp = () => new Date().toISOString();
 const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
-function fileIn(project: Workspace, value: string) {
-  const root = realpathSync(project.path);
-  const full = resolve(project.path, value);
-  const inside = (base: string, target: string) => {
-    const path = relative(base, target);
-    if (!path || path === ".." || path.startsWith(".." + sep) || isAbsolute(path) || path.includes(":")) throw conflict("文件不在执行项目内。");
-    return path;
-  };
-  const path = inside(project.path, full);
-  inside(root, realpathSync(full));
+function fileIn(root: string, value: string, otherRoots: readonly string[] = []) {
+  const path = insideOutcomeRoot(root, resolve(root, value));
+  const full = path && realOutcomeFile(root, path, otherRoots);
+  if (!path || !full) throw conflict("文件不在执行项目内。");
   const ext = extname(path).toLowerCase();
   const kind: OutcomeVersion["kind"] = imageTypes[ext] ? "image" : [".md", ".markdown"].includes(ext) ? "markdown" : "html";
   if (kind === "html" && ![".html", ".htm"].includes(ext)) throw conflict("仅支持图片、Markdown 和 HTML。");
   const stat = statSync(full);
   if (!stat.isFile() || !stat.size || stat.size > (kind === "image" ? MAX_ATTACHMENT_BYTES : 2 * 1024 * 1024)) throw conflict("文件为空或超出快照大小限制。");
-  return { path, kind, full, mime: imageTypes[ext], at: stat.mtime.toISOString() };
+  return { path, kind, full, stat, mime: imageTypes[ext], at: stat.mtime.toISOString() };
+}
+
+function readOutcomeFile(file: ReturnType<typeof fileIn>) {
+  const fd = openSync(file.full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const opened = fstatSync(fd);
+    const sameFile = opened.isFile() && opened.dev === file.stat.dev && opened.ino === file.stat.ino &&
+      opened.size === file.stat.size && opened.mtimeMs === file.stat.mtimeMs && opened.ctimeMs === file.stat.ctimeMs;
+    if (!sameFile || worktreePathKey(realpathSync(file.full)) !== worktreePathKey(file.full)) throw conflict("文件已变化。");
+    const data = Buffer.alloc(opened.size);
+    const count = readSync(fd, data, 0, data.length, 0);
+    const final = fstatSync(fd);
+    if (count !== data.length || final.size !== opened.size || final.mtimeMs !== opened.mtimeMs || final.ctimeMs !== opened.ctimeMs) throw conflict("文件已变化。");
+    return data;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function viewOf(value: unknown): OutcomeView {
@@ -48,13 +63,13 @@ function viewOf(value: unknown): OutcomeView {
 }
 
 function describe(v: RecordVersion): OutcomeVersion {
-  const { blob, path, workspaceId, sessionId, holderId, generation, hash, uses, ...rest } = v;
-  return { ...rest, references: [...new Set(uses.map(u => u.taskId))] };
+  const { blob, path, workspaceId, sessionId, holderId, generation, hash, uses, worktreeCwd, draftTaskIds, draftPins, sentTaskIds, ...rest } = v;
+  return { ...rest, references: [...new Set([...uses.map(u => u.taskId), ...(draftTaskIds ?? []), ...(sentTaskIds ?? []), ...(draftPins ?? []).map(p => p.taskId)])] };
 }
 
 /** The task owns its versions. Files and thumbnails are private Studio attachments, never written back into the project. */
 export class Outcomes {
-  constructor(private host: FeatureHost<"attachments" | "bots" | "data" | "sessions">) {}
+  constructor(private host: FeatureHost<"attachments" | "bots" | "data" | "sessions" | "taskPlans">) {}
   private get store() { return this.host.store; }
   private read(taskId: string): RecordVersion[] { return JSON.parse(this.store.getKv(OUTCOME_KEY + taskId)?.value ?? "[]"); }
   private save(taskId: string, rows: RecordVersion[]) {
@@ -63,7 +78,7 @@ export class Outcomes {
   }
   searchable(taskId: string, workspaceId: string, visible: (botId:string) => boolean) {
     return this.read(taskId).filter(v => v.workspaceId === workspaceId && !v.removed && (!v.holderId || visible(v.holderId)))
-      .map(v => ({path:v.path,sessionId:v.sessionId,version:describe(v)}));
+      .map(v => ({path:v.path,sessionId:v.sessionId,worktreeCwd:v.worktreeCwd,version:describe(v)}));
   }
   private context(taskId: string) {
     const task = this.store.getTask(taskId);
@@ -96,7 +111,11 @@ export class Outcomes {
 
   captureDelivery(task: Task, result: TaskResult) {
     const { project } = this.context(task.id);
+    const session = this.store.getSession(result.sessionId);
+    if (result.taskId !== task.id || !session || session.taskId !== task.id || session.workspaceId !== project.id || session.runtime === "remote") return;
+    const scope = outcomeFileScope(this.host, project);
     const rows = this.read(task.id);
+    let added = false;
     // Explicit local file links only. Never crawl directories or fetch remote URLs named by an agent.
     const links = (result.summary + "\n" + result.verification).matchAll(/\[[^\]\r\n]*\]\(([^)\r\n]+)\)|`([^`\r\n]+)`/gu);
     let count = 0, budget = 24 * 1024 * 1024;
@@ -104,19 +123,24 @@ export class Outcomes {
       if (++count > 24) break;
       try {
         const raw = decodeURIComponent((match[1] ?? match[2]!).replace(/^<|>$/g, "").split(/[?#]/)[0]!);
-        if (!/\.(png|jpe?g|webp|gif|md|markdown|html?)$/i.test(raw) || /^(?:[a-z]{2,}:|[/\\]{2})/i.test(raw)) continue;
-        const file = fileIn(project, raw);
-        if (rows.some(v => v.path === file.path && v.resultId === result.id)) continue;
-        const size = statSync(file.full).size;
+        const path = raw.replace(/^file:\/\/\/(?=[a-z]:)/iu, "").replace(/^\/(?=[a-z]:[\\/])/iu, "");
+        if (!/\.(png|jpe?g|webp|gif|md|markdown|html?)$/i.test(path)) continue;
+        const source = scope.source(task, session, path);
+        if (!source) continue;
+        const worktreeCwd = source.root === project.path ? undefined : source.root;
+        const file = fileIn(source.root, source.path, scope.excludedRoots(source.root));
+        if (rows.some(v => v.path === file.path && v.worktreeCwd === worktreeCwd && v.resultId === result.id)) continue;
+        const size = file.stat.size;
         if (size > budget) continue;
         budget -= size;
-        const data = readFileSync(file.full);
-        rows.unshift({ id: randomUUID(), path: file.path, workspaceId: project.id, kind: file.kind, at: result.updatedAt,
+        const data = readOutcomeFile(file);
+        rows.unshift({ id: randomUUID(), path: file.path, workspaceId: project.id, worktreeCwd, kind: file.kind, at: result.updatedAt,
           resultId: result.id, sessionId: result.sessionId, holderId: task.holderBot?.id, generation: task.holderGeneration,
           hash: digest(data), blob: this.storeFile(file, data), uses: [] });
+        added = true;
       } catch { /* An unavailable evidence link cannot invalidate a submitted result. */ }
     }
-    if (rows.some(v => v.resultId === result.id)) this.save(task.id, rows);
+    if (added) this.save(task.id, rows);
   }
 
   list(raw: Input) {
@@ -125,6 +149,7 @@ export class Outcomes {
     const bot = raw.botId ? this.host.bots.bot(id(raw.botId)) : undefined;
     if (!taskId && !workspaceId && !bot) throw conflict("请先选择项目或机器人。");
     const groups: OutcomeGroup[] = [];
+    const excludedRoots = new Map<string, string[]>();
     const ids = taskId ? [taskId] : this.store.listKv(OUTCOME_KEY).map(row => row.key.slice(OUTCOME_KEY.length));
     for (const key of ids) {
       const task = this.store.getTask(key);
@@ -138,10 +163,19 @@ export class Outcomes {
         project = this.context(task.id).project;
         if (bot) this.host.bots.work.assertProject(bot.id, project.id);
       } catch { continue; }
-      for (const path of new Set(rows.filter(v => !raw.resultId || v.resultId === raw.resultId).map(v => v.path))) {
+      if (!excludedRoots.has(project.id)) excludedRoots.set(project.id, outcomeFileScope(this.host, project).excludedRoots(project.path));
+      const grouped = new Map<string, RecordVersion[]>();
+      for (const row of rows) {
+        const key = JSON.stringify([row.worktreeCwd, row.path]);
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key)!.push(row);
+      }
+      for (const records of grouped.values()) {
+        if (raw.resultId && !records.some(v => v.resultId === raw.resultId)) continue;
+        const { path, worktreeCwd } = records[0]!;
         let currentAt: string | undefined;
-        try { currentAt = fileIn(project, path).at; } catch { /* Renaming the source does not invalidate the saved version. */ }
-        const versions = rows.filter(v => v.path === path).map(describe);
+        try { if (!worktreeCwd) currentAt = fileIn(project.path, path, excludedRoots.get(project.id)).at; } catch { /* Renaming the source does not invalidate the saved version. */ }
+        const versions = records.map(describe);
         groups.push({ taskId: task.id, title: task.title, workspaceId: project.id, project: project.name, path, currentAt, versions });
       }
     }
@@ -159,10 +193,11 @@ export class Outcomes {
         ...(asset.mime.startsWith("image/") ? { image: asset.id } : { text: data.toString("utf8") }) };
     }
     let file;
-    try { file = fileIn(project, boundedText(raw.path, "文件", 2000)); } catch { throw conflict("文件不可读、过大或不在来源项目内。"); }
-    const data = readFileSync(file.full);
+    try { file = fileIn(project.path, boundedText(raw.path, "文件", 2000), outcomeFileScope(this.host, project).excludedRoots(project.path)); }
+    catch { throw conflict("文件不可读、过大或不在来源项目内。"); }
+    const data = readOutcomeFile(file);
     const revision = digest(data);
-    const delivery = this.read(taskId).find(v => v.workspaceId === project.id && v.path === file.path && !v.decision && v.hash === revision);
+    const delivery = this.read(taskId).find(v => v.workspaceId === project.id && !v.worktreeCwd && v.path === file.path && !v.decision && v.hash === revision);
     const mains = this.store.listSessions({ taskId }).filter(s => s.kind === "main" && !s.parentId && activeWorkSession(s));
     const sessionId = raw.sessionId ? id(raw.sessionId) : delivery?.sessionId ?? (mains.length === 1 ? mains[0]!.id : undefined);
     if (sessionId && this.store.getSession(sessionId)?.taskId !== taskId) throw conflict("会话不属于来源任务。");
@@ -190,13 +225,14 @@ export class Outcomes {
       blob = shot.asset.id;
       hash = digest(shot.data);
     } else if (!blob) {
-      const file = fileIn(project, source.path);
-      const bytes = readFileSync(file.full);
+      const file = fileIn(project.path, source.path, outcomeFileScope(this.host, project).excludedRoots(project.path));
+      const bytes = readOutcomeFile(file);
       if (digest(bytes) !== hash) throw conflict("文件已变化。");
       blob = this.storeFile(file, bytes);
     }
-    if (raw.decision === "use") for (const v of rows) if (v.path === source.path && v.workspaceId === project.id) v.selected = false;
+    if (raw.decision === "use") for (const v of rows) if (v.path === source.path && v.workspaceId === project.id && v.worktreeCwd === prior?.worktreeCwd) v.selected = false;
     const record: RecordVersion = { id: randomUUID(), path: source.path, workspaceId: project.id, sessionId: prior?.sessionId ?? source.sessionId,
+      worktreeCwd: prior?.worktreeCwd,
       holderId: origin ? origin.holderId : task.holderBot?.id, generation: origin ? origin.generation : task.holderGeneration,
       at: stamp(), kind: version.kind, resultId: version.resultId, selected: raw.decision === "use", decision: raw.decision,
       reason, keep, view, hash, blob, thumbnail, uses: [] };
@@ -204,18 +240,52 @@ export class Outcomes {
     return describe(record);
   }
 
+  retainDraftVersion(taskId: string, workspaceId: string, versionId: string, targetTaskId: string) {
+    const { project, rows, version } = this.find(taskId, versionId);
+    if (project.id !== workspaceId || this.context(targetTaskId).project.id !== workspaceId) throw conflict("引用任务的项目已变化。");
+    const pin = { id: randomUUID(), sourceTaskId: taskId, versionId, targetTaskId };
+    (version.draftPins ??= []).push({ id: pin.id, taskId: targetTaskId });
+    this.save(taskId, rows);
+    return pin;
+  }
+
+  private usedInMessage(version: RecordVersion, taskId: string) {
+    return !!this.store.db.prepare(`SELECT 1 FROM sessions s JOIN items i ON i.session_id=s.id
+      WHERE s.task_id=? AND i.type='user' AND (instr(i.body,?)>0 OR instr(i.body,?)>0) LIMIT 1`)
+      .get(taskId, "snapshot/" + version.id, version.blob ?? "snapshot/" + version.id);
+  }
+
+  /** A late clear must neither remove a newer reference nor undo a sent one. Archiving or moving the
+   * target does not prevent releasing its original pin. No content is exposed by this operation. */
+  finishDraftVersion(raw: Input) {
+    const taskId = id(raw.sourceTaskId), versionId = id(raw.versionId), target = id(raw.targetTaskId), pin = id(raw.id);
+    if (typeof raw.sent !== "boolean") throw conflict("请指定草稿是否已发送。");
+    const rows = this.read(taskId);
+    const version = rows.find(row => row.id === versionId);
+    if (version?.draftPins?.some(p => p.id === pin && p.taskId === target)) {
+      version.draftPins = version.draftPins.filter(p => p.id !== pin);
+      if ((raw.sent || this.usedInMessage(version, target)) && !version.sentTaskIds?.includes(target)) (version.sentTaskIds ??= []).push(target);
+      this.save(taskId, rows);
+    }
+    return { ok: true as const };
+  }
+
   async change(raw: Input) {
     const { rows, version: v, task } = this.find(id(raw.taskId), id(raw.versionId));
     if (raw.action !== "unselect" && raw.action !== "clean") throw conflict("操作无效。");
     const clean = raw.action === "clean";
-    const blocked = clean ? !!v.selected || v.uses.length > 0 : !v.selected;
+    // Old clients only recorded the target task. Check both persisted drafts and message history before
+    // releasing such a reference. New pins, sent messages and explicit transfers are never waived here.
+    const legacyInUse = !!v.draftTaskIds?.length && (raw.noLocalDraft !== true || v.draftTaskIds.some(t => this.usedInMessage(v, t)));
+    const hasReferences = legacyInUse || !!v.draftPins?.length || !!v.sentTaskIds?.length || !!v.uses.length;
+    const blocked = clean ? !!v.selected || hasReferences : !v.selected;
     const revision = assignmentFingerprint([raw.action, task.id, v]);
-    const message = clean ? [v.selected ? "请先取消选用。" : "", v.uses.length ? "已有任务引用，不可清理。" : "",
+    const message = clean ? [v.selected ? "请先取消选用。" : "", hasReferences ? "已有任务引用，不可清理。" : "",
       "清理后将无法从这条记录恢复" + (v.view ? "截图" : v.kind === "image" ? "原图" : "正文") + "，理由和项目原文件保留。"].join("") : "取消选用后，快照和历史决定仍会保留。";
     if (raw.revision !== undefined) {
       if (blocked || revision !== raw.revision) throw conflict("选用或引用状态已变化，请重新核对。");
       const ids = [v.blob, v.thumbnail].filter((item): item is string => !!item);
-      if (clean) { delete v.blob; delete v.thumbnail; v.removed = true; }
+      if (clean) { delete v.blob; delete v.thumbnail; delete v.draftTaskIds; v.removed = true; }
       else v.selected = false;
       this.save(task.id, rows);
       if (clean) await this.host.data.cleanLater(ids);
@@ -260,7 +330,7 @@ export class Outcomes {
     const attachments = [...original];
     if (snap.image) attachments.push(snap.image);
     if (attachments.length > 10) throw conflict("图片超过单次 10 张限制，请拆分后继续。");
-    const decisions = rows.filter(r => r.workspaceId === project.id && r.path === v.path && r.decision === "reject" && r.reason);
+    const decisions = rows.filter(r => r.workspaceId === project.id && r.path === v.path && r.worktreeCwd === v.worktreeCwd && r.decision === "reject" && r.reason);
     const text = [
       "【选用成果】" + basename(v.path) + " · " + task.title + " · " + project.name,
       "版本 " + v.id + " · " + v.at + (v.resultId ? " · 原交付 " + v.resultId : ""),

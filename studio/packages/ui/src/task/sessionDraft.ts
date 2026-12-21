@@ -1,5 +1,6 @@
 import type { MentionPick } from "../attach/mentions.js";
 import { readStoredJson, writeStoredJson } from "../lib/stored.js";
+import { hasOutcomePins, savedOutcomeDraft } from "../bots/outcomeDraftPins.js";
 
 // What is being written in a session's composer, kept per session across switching sessions and restarts (2026-10-15:
 // a restart emptied the box). One map in storage; an emptied box drops its entry, and only the most recent drafts stay.
@@ -12,6 +13,15 @@ type Drafts = Record<string, { text: string; at: number; goal?: boolean; goalBud
 function readAll(): Drafts {
   const v = readStoredJson(KEY);
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Drafts) : {};
+}
+
+/** For legacy snapshots without insertion ids, prove absence without sending any draft text to the Host. */
+export function noLocalOutcomeDraft(versionId: string, image?: string) {
+  try {
+    const drafts = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Drafts;
+    return !!drafts && typeof drafts === "object" && !Array.isArray(drafts) && Object.values(drafts).every(d =>
+      typeof d?.text === "string" && !d.text.includes("snapshot/" + versionId) && (!image || !d.text.includes("restored-" + image)));
+  } catch { return false; }
 }
 
 /** Routing can change the model and cost. Restore only a saved ID, never guess by the display name. */
@@ -50,11 +60,19 @@ export function writeSessionDraft(sessionId: string | null | undefined, text: st
     const bots = picks ? [...picks].flatMap(([name, p]): [string, string][] => p.kind === "bot" && text.includes(`@${name}`) ? [[name, p.id]] : []) : [];
     if (text.trim() || goal) all[sessionId] = { text, at: now, ...(routing.length ? { routing } : {}), ...(bots.length ? { bots } : {}), ...(goal ? { goal, goalBudget } : {}) };
     else if (sessionId in all) delete all[sessionId];
-    else return;
-    const kept = Object.entries(all)
-      .sort((a, b) => b[1].at - a[1].at)
-      .slice(0, MAX);
+    else {
+      // An active composer can receive and erase a reference before the first debounced save.
+      if (hasOutcomePins()) savedOutcomeDraft(sessionId, "");
+      return;
+    }
+    const sorted = Object.entries(all).sort((a, b) => b[1].at - a[1].at);
+    const kept = sorted.slice(0, MAX);
     writeStoredJson(KEY, Object.fromEntries(kept));
+    if (!hasOutcomePins()) return;
+    // A failed localStorage write leaves the old draft live. Never release its files in that case.
+    const saved = readAll();
+    if ((saved[sessionId]?.text ?? "") === (text.trim() || goal ? text : "")) savedOutcomeDraft(sessionId, text);
+    for (const [id] of sorted.slice(MAX)) if (!saved[id]) savedOutcomeDraft(id, "");
   } catch {
     // an entry from an older version that does not sort: not kept this time
   }

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { OutcomeGroup, OutcomePreview, Session, SessionItem, StateSnapshot, StudioBot, Task, Workspace } from "@amo-studio/protocol";
 import { launchStudio, screenshot } from "../support/studio.js";
+import { submitLegacyCommission } from "../support/legacy-commission.js";
 
 test("三个同名任务从查看器选用同路径的不同图片，项目中仍有三份独立原图与缩略图", async () => {
   const studio = await launchStudio();
@@ -71,8 +72,9 @@ test("交付消息打开当时的正文，工位区分源文件、交付和选�
     await expect(page.getByRole("textbox", { name: "输入消息", exact: true })).toBeVisible();
     const payload = { summary: "[设计说明](guide.md)", verification: "已检查正文", acceptanceChecks: [{ criterion: "说明", status: "verified", detail: "可打开" }] };
     const { taskId } = await studio.api<{ taskId: string }>("POST", "/api/bots/" + bot.id + "/work/start", {
-      workspaceId: project.id, title: "设计说明", text: "[[mcp: task_submit_result " + JSON.stringify(payload) + "]]", operationId: "test-outcome",
+      workspaceId: project.id, title: "设计说明", text: "整理设计说明。", operationId: "test-outcome",
     });
+    await submitLegacyCommission(studio, taskId, payload);
     const report = page.getByRole("region", { name: "工作汇报" });
     await expect(report.getByText("用这版")).toBeVisible({ timeout: 15000 });
     writeFileSync(path, "# 当前的说明");
