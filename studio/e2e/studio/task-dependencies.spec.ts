@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { CanvasDoc, Task, Topic, Workspace } from "@amo-studio/protocol";
+import { seedLegacyDependency } from "../support/canvas-history.js";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
 // 任务依赖 (2026-11-17, plans/done/task-dependencies.md): a task whose prerequisite is not finished says so on its card and its
@@ -8,7 +9,7 @@ import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 let studio: Studio | undefined;
 test.afterEach(async () => { await studio?.close(); studio = undefined; });
 
-test("a task waiting for its prerequisite says so, and starts by hand only once confirmed", async () => {
+test("a historical prerequisite stays visible, and the dependent starts by hand only once confirmed", async () => {
   studio = await launchStudio();
   const { page, app } = studio;
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("task-deps") });
@@ -19,7 +20,9 @@ test("a task waiting for its prerequisite says so, and starts by hand only once 
   for (const task of [prerequisite, dependent]) await studio.api("PUT", `/api/tasks/${task.id}/canvas`, { onCanvas: true });
   const doc = await studio.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
   const positions = [{ x: 80, y: 80 }, { x: 420, y: 80 }];
-  await studio.api("PUT", `/api/topics/${topic.id}/canvas`, { ...doc, nodes: doc.nodes.map((n) => ({ ...n, pos: positions[[prerequisite, dependent].findIndex((t) => n.kind === "task" && n.taskId === t.id)] ?? n.pos })), edges: [{ id: "ui-before-config", kind: "depends", from: prerequisite.id, to: dependent.id }] });
+  const saved = await studio.api<CanvasDoc>("PUT", `/api/topics/${topic.id}/canvas`, { ...doc, nodes: doc.nodes.map((n) => ({ ...n, pos: positions[[prerequisite, dependent].findIndex((t) => n.kind === "task" && n.taskId === t.id)] ?? n.pos })) });
+  const legacy = { id: "ui-before-config", kind: "depends" as const, from: prerequisite.id, to: dependent.id };
+  expect((await seedLegacyDependency(studio, saved, legacy)).edges).toEqual([legacy]);
 
   // The board: only the dependent waits.
   const card = (task: Task) => page.locator(`[data-testid="task-card"][data-task-id="${task.id}"]`);

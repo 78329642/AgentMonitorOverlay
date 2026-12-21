@@ -8,26 +8,29 @@ let studio: Studio | undefined;
 test.afterEach(async () => { await studio?.close(); studio = undefined; });
 
 const line = (id: string, from: string, to: string, label?: string): CanvasLink => ({ id, from, to, fromSide: "right", toSide: "left", ...(label ? { label } : {}) });
+const fitCanvas = (page: Page) => page.getByTestId("canvas-viewport").getByRole("button", { name: "全部", exact: true }).click();
+const canvasCard = (page: Page, nodeId: string) => page.getByTestId("canvas-card").and(page.locator(`[data-node-id="${nodeId}"]`));
 
-async function seed(titles = ["甲：方案", "乙：实现", "丙：验收"]) {
+async function seed(titles = ["甲：方案", "乙：实现", "丙：验收"], managed = false) {
   studio = await launchStudio();
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("canvas-relations") });
   const topic = await studio.api<Topic>("POST", "/api/topics", { title: "连线纠错验收" });
+  const lead = managed ? (await studio.api<{ task: Task }>("POST", "/api/tasks", { title: "依赖验收主控", lead: true, leadMode: "local", leadWorktree: false, workspaceId: ws.id, topicId: topic.id })).task : undefined;
   const tasks: Task[] = [];
   for (const title of titles) {
-    const { task } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title, workspaceId: ws.id, topicId: topic.id });
+    const { task } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title, managerTaskId: lead?.id, workspaceId: ws.id, topicId: topic.id });
     tasks.push(task);
     await studio.api("PUT", `/api/tasks/${task.id}/canvas`, { onCanvas: true });
   }
   const canvas = () => studio!.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
   const base = await canvas();
   const positions = [{ x: 80, y: 80 }, { x: 450, y: 80 }, { x: 270, y: 330 }, { x: 700, y: 330 }];
-  await studio.api("PUT", `/api/topics/${topic.id}/canvas`, { ...base, nodes: base.nodes.map((n, i) => ({ ...n, pos: positions[i] ?? { x: 80 + i * 260, y: 500 } })) });
-  const card = (index: number) => studio!.page.getByTestId("canvas-card").filter({ hasText: titles[index]! });
+  const saved = await studio.api<CanvasDoc>("PUT", `/api/topics/${topic.id}/canvas`, { ...base, nodes: base.nodes.filter((n) => n.kind !== "task" || n.taskId !== lead?.id).map((n, i) => ({ ...n, pos: positions[i] ?? { x: 80 + i * 260, y: 500 } })) });
+  const card = (index: number) => canvasCard(studio!.page, saved.nodes.find((n) => n.kind === "task" && n.taskId === tasks[index]!.id)!.id);
   const open = async () => {
     await studio!.page.getByRole("button", { name: "画布", exact: true }).click();
     await expect(studio!.page.getByTestId("canvas-card")).toHaveCount(tasks.length);
-    await studio!.page.getByRole("button", { name: "全部", exact: true }).click();
+    await fitCanvas(studio!.page);
   };
   return { ws, topic, tasks, canvas, card, open };
 }
@@ -35,10 +38,10 @@ async function seed(titles = ["甲：方案", "乙：实现", "丙：验收"]) {
 async function connect(page: Page, from: Locator, to: Locator, side = "right", toSide = "left") {
   await page.keyboard.press("Escape");
   await from.hover();
-  const h = (await from.locator(`[data-testid="canvas-handle"][data-side="${side}"]`).boundingBox())!;
-  const t = (await to.locator(`[data-testid="canvas-handle"][data-side="${toSide}"]`).boundingBox())!;
-  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+  await from.getByTestId("canvas-handle").and(from.locator(`[data-side="${side}"]`)).hover();
   await page.mouse.down();
+  await expect(page.getByTestId("canvas-link-drawing")).toHaveCount(1);
+  const t = (await to.getByTestId("canvas-handle").and(to.locator(`[data-side="${toSide}"]`)).boundingBox())!;
   await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2, { steps: 12 });
   await page.mouse.up();
 }
@@ -46,11 +49,15 @@ async function connect(page: Page, from: Locator, to: Locator, side = "right", t
 async function rightClickLine(page: Page, hit: Locator) {
   const at = await hit.evaluate((el) => {
     const p = el as SVGGeometryElement;
-    const point = p.getPointAtLength(p.getTotalLength() / 2);
     const matrix = p.getScreenCTM()!;
-    return { x: point.x * matrix.a + matrix.e, y: point.y * matrix.d + matrix.f };
+    for (const fraction of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
+      const point = p.getPointAtLength(p.getTotalLength() * fraction).matrixTransform(matrix);
+      if (document.elementFromPoint(point.x, point.y) === p) return { x: point.x, y: point.y };
+    }
+    return null;
   });
-  await page.mouse.click(at.x, at.y, { button: "right" });
+  expect(at, "an unobstructed point on the requested connector").not.toBeNull();
+  await page.mouse.click(at!.x, at!.y, { button: "right" });
   await expect(page.getByTestId("canvas-menu")).toBeVisible();
 }
 
@@ -98,7 +105,7 @@ test("ordinary lines: real drags reject cross-side duplicates, self links and cy
 });
 
 test("dependencies: details allow a diamond; reverse and direct API reject cycles atomically", async () => {
-  const { topic, tasks, canvas, card, open } = await seed(["甲：策划", "乙：程序", "丙：美术", "丁：集成"]);
+  const { topic, tasks, canvas, card, open } = await seed(["甲：策划", "乙：程序", "丙：美术", "丁：集成"], true);
   const { page, app } = studio!;
   const doc = await canvas();
   const edge = (id: string, from: number, to: number) => ({ id, kind: "depends" as const, from: tasks[from]!.id, to: tasks[to]!.id });
@@ -129,7 +136,8 @@ test("dependencies: details allow a diamond; reverse and direct API reject cycle
   await card(3).click();
   await expect.poll(async () => (await canvas()).edges.length).toBe(5);
   await page.keyboard.press("Escape");
-  await rightClickLine(page, page.getByTestId("canvas-edge-hit").last());
+  const directEdge = (await canvas()).edges.find((item) => item.from === tasks[0]!.id && item.to === tasks[3]!.id)!;
+  await rightClickLine(page, page.getByTestId("canvas-edge-hit").and(page.locator(`[data-line-selection="edge:${directEdge.id}"]`)));
   await page.getByTestId("canvas-menu").getByRole("menuitem", { name: "反过来", exact: true }).click();
   await expect(page.getByTestId("canvas-notice")).toContainText("循环");
   const before = await canvas();
@@ -141,6 +149,9 @@ test("dependencies: details allow a diamond; reverse and direct API reject cycle
   await expect(page.getByTestId("canvas-edge")).toHaveCount(5);
   await page.getByRole("button", { name: "关闭提示", exact: true }).click();
   await screenshot(app, "studio", "canvas-relations-dependency-only", page);
+  await card(3).click();
+  await page.getByRole("button", { name: "移除前置任务 丙：美术", exact: true }).click();
+  await expect.poll(async () => (await canvas()).edges.length).toBe(4);
 });
 
 test("legacy dirty board: readable and movable; locatable repairs preserve distinct labels until explicitly removed", async () => {
@@ -148,7 +159,11 @@ test("legacy dirty board: readable and movable; locatable repairs preserve disti
   const { topic, tasks } = seeded;
   const doc = await seeded.canvas();
   const [a, b, c] = doc.nodes.map((n) => n.id);
-  const dirty: CanvasDoc = { ...doc, links: [line("legacy-one", a!, b!, "策划说明必须保留"), { ...line("legacy-two", a!, b!, "程序补充也必须保留"), fromSide: "top" }, line("legacy-bc", b!, c!), line("legacy-ca", c!, a!)] };
+  const dirty: CanvasDoc = {
+    ...doc,
+    edges: [{ id: "legacy-execution", kind: "depends", from: tasks[0]!.id, to: tasks[2]!.id }],
+    links: [line("legacy-one", a!, b!, "策划说明必须保留"), { ...line("legacy-two", a!, b!, "程序补充也必须保留"), fromSide: "top" }, line("legacy-bc", b!, c!), line("legacy-ca", c!, a!)],
+  };
   const root = studio!.root;
   await studio!.close({ keepData: true });
   studio = undefined;
@@ -159,7 +174,7 @@ test("legacy dirty board: readable and movable; locatable repairs preserve disti
   const { page, app } = studio;
   const canvas = () => studio!.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
   await page.getByRole("button", { name: "画布", exact: true }).click();
-  await page.getByRole("button", { name: "全部", exact: true }).click();
+  await fitCanvas(page);
   await expect(page.getByTestId("canvas-link")).toHaveCount(4);
   const repair = page.locator("details").filter({ has: page.locator("summary", { hasText: "连线需要检查" }) });
   await repair.locator("summary").click();
@@ -168,7 +183,7 @@ test("legacy dirty board: readable and movable; locatable repairs preserve disti
   await repair.getByRole("button", { name: "定位", exact: true }).first().click();
   await expect(page.getByTestId("canvas-detail")).toContainText(tasks[0]!.title);
   await page.keyboard.press("Escape");
-  const card = page.getByTestId("canvas-card").filter({ hasText: tasks[0]!.title });
+  const card = canvasCard(page, a!);
   const box = (await card.boundingBox())!;
   await page.mouse.move(box.x + 35, box.y + 20);
   await page.mouse.down();
@@ -176,8 +191,10 @@ test("legacy dirty board: readable and movable; locatable repairs preserve disti
   await page.mouse.up();
   await expect.poll(async () => (await canvas()).version).toBeGreaterThan(dirty.version);
   expect((await canvas()).links).toEqual(dirty.links);
-  await page.getByTestId("canvas-detail-close").click();
-  await page.getByRole("button", { name: "全部", exact: true }).click();
+  expect((await canvas()).edges).toEqual(dirty.edges);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("canvas-detail")).toHaveCount(0);
+  await fitCanvas(page);
   await screenshot(app, "studio", "canvas-relations-legacy-repair", page);
   await repair.locator("[data-relation-id='legacy-two']").first().scrollIntoViewIfNeeded();
   await screenshot(app, "studio", "canvas-relations-legacy-labels", page);
@@ -190,6 +207,14 @@ test("legacy dirty board: readable and movable; locatable repairs preserve disti
   await cycleRow.getByRole("button", { name: "删除此线", exact: true }).click();
   await expect.poll(async () => (await canvas()).links?.length).toBe(2);
   await expect(repair).toHaveCount(0);
+  await expect(page.getByTestId("canvas-edge")).toHaveCount(1);
+  await page.getByRole("button", { name: "隐藏状态热力小图" }).click();
+  await expect(page.getByTestId("canvas-minimap")).toHaveCount(0);
+  await canvasCard(page, c!).click();
+  const details = page.getByTestId("canvas-detail");
+  await expect(details.getByLabel("添加前置任务")).toHaveCount(0);
+  await details.getByRole("button", { name: `移除前置任务 ${tasks[0]!.title}`, exact: true }).click();
+  await expect.poll(async () => (await canvas()).edges).toEqual([]);
 });
 
 test("management layout: hierarchy stays aligned and centered with distinct orthogonal management paths", async () => {
@@ -202,16 +227,21 @@ test("management layout: hierarchy stays aligned and centered with distinct orth
   const left = await make("玩法主控", true, root.id);
   const right = await make("表现主控", true, root.id);
   const leaves = [await make("关卡执行", false, left.id), await make("角色执行", false, left.id), await make("视听执行", false, right.id)];
-  for (const task of [root, left, right, ...leaves]) await studio.api("PUT", `/api/tasks/${task.id}/canvas`, { onCanvas: true });
+  const independent = await make("独立任务");
+  for (const task of [root, left, right, ...leaves, independent]) await studio.api("PUT", `/api/tasks/${task.id}/canvas`, { onCanvas: true });
+  const canvas = () => studio!.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
+  const independentPos = (doc: CanvasDoc) => doc.nodes.find((node) => node.kind === "task" && node.taskId === independent.id)!.pos;
+  const before = independentPos(await canvas());
   await page.getByRole("button", { name: "画布", exact: true }).click();
-  await expect(page.getByTestId("canvas-card")).toHaveCount(6);
+  await expect(page.getByTestId("canvas-card")).toHaveCount(7);
   await page.getByRole("button", { name: "按管理层级排列", exact: true }).click();
   await expect.poll(async () => {
     const d = await studio!.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
     const pos = (task: Task) => d.nodes.find((n) => n.kind === "task" && n.taskId === task.id)!.pos;
     return pos(root).y < pos(left).y && pos(left).y === pos(right).y && leaves.every((t) => pos(t).y > pos(left).y);
   }).toBe(true);
-  await page.getByRole("button", { name: "全部", exact: true }).click();
+  expect(independentPos(await canvas())).toEqual(before);
+  await fitCanvas(page);
   await expect(page.getByTestId("canvas-management-line")).toHaveCount(5);
   for (const route of await page.getByTestId("canvas-management-line").all()) await expect(route).toHaveAttribute("d", /^M.*L/);
   const boxes = await page.getByTestId("canvas-card").evaluateAll((cards) => cards.map((card) => {

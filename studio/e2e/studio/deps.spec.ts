@@ -14,13 +14,16 @@ test("dependencies from the sidebar and notes on the canvas", async () => {
   const { page } = studio;
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
   const topic = await studio.api<Topic>("POST", "/api/topics", { title: "画布" });
+  const { task: lead } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title: "导入主控", lead: true, leadMode: "local", leadWorktree: false, workspaceId: ws.id, topicId: topic.id });
   const ids: Record<string, string> = {};
   for (const title of ["拆表", "改导入", "跑校验"]) {
-    const { task } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title, workspaceId: ws.id, topicId: topic.id, firstSession: { profileId: "codex-mock" } });
+    const { task } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title, managerTaskId: lead.id, workspaceId: ws.id, topicId: topic.id, firstSession: { profileId: "codex-mock" } });
     ids[title] = task.id;
     await studio.api("PUT", `/api/tasks/${task.id}/canvas`, { onCanvas: true }); // shown on the canvas (S11-A: not automatic)
   }
   const canvas = () => studio!.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
+  const docWithLead = await canvas();
+  await studio.api("PUT", `/api/topics/${topic.id}/canvas`, { ...docWithLead, nodes: docWithLead.nodes.filter((node) => node.kind !== "task" || node.taskId !== lead.id) });
 
   await page.getByRole("button", { name: "画布", exact: true }).click();
   await page.getByRole("button", { name: "复位" }).click();
@@ -44,7 +47,9 @@ test("dependencies from the sidebar and notes on the canvas", async () => {
 
   // 拆表 cannot depend on either of the others: that would form a cycle.
   await page.getByTestId("canvas-card").filter({ hasText: "拆表" }).click();
-  await expect(details).toContainText("没有可以设为前置的任务");
+  await details.getByLabel("添加前置任务").selectOption({ label: "跑校验" });
+  await details.getByRole("button", { name: "添加", exact: true }).click();
+  await expect(page.getByTestId("canvas-notice")).toContainText("循环");
 
   // Remove one dependency.
   await page.getByTestId("canvas-card").filter({ hasText: "跑校验" }).click();

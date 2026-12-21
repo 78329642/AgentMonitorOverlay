@@ -267,7 +267,7 @@ test("canvas: tasks appear, cards move and persist, pan and zoom", async () => {
 
   // A task created elsewhere is not placed by itself (S11-A); shown while the canvas is open, it appears. Double-click
   // opens it.
-  const { task: late } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title: "新来的任务", workspaceId: ws.id, topicId: topic.id, firstSession: { profileId: "codex-mock" } });
+  const { task: late } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title: "新来的任务", workspaceId: ws.id, topicId: topic.id, column: "todo" });
   await expect(cards).toHaveCount(2);
   await studio.api("PUT", `/api/tasks/${late.id}/canvas`, { onCanvas: true });
   await expect(cards).toHaveCount(3);
@@ -349,14 +349,15 @@ test("an archived task keeps its card on the canvas, greyed and marked 已归档
   const { page, app } = studio;
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
   const topic = await studio.api<Topic>("POST", "/api/topics", { title: "画布" });
+  const { task: lead } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title: "归档验收主控", lead: true, leadMode: "local", leadWorktree: false, workspaceId: ws.id, topicId: topic.id });
   const ids: string[] = [];
   for (const title of ["拆掉旧的掉落表", "改导入流程"]) {
-    const { task } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title, workspaceId: ws.id, topicId: topic.id });
+    const { task } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title, managerTaskId: lead.id, workspaceId: ws.id, topicId: topic.id });
     await studio.api("PUT", `/api/tasks/${task.id}/canvas`, { onCanvas: true });
     ids.push(task.id);
   }
   const doc = await studio.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
-  await studio.api("PUT", `/api/topics/${topic.id}/canvas`, { ...doc, edges: [{ id: "e-dep", kind: "depends", from: ids[0], to: ids[1] }] });
+  await studio.api("PUT", `/api/topics/${topic.id}/canvas`, { ...doc, nodes: doc.nodes.filter((node) => node.kind !== "task" || node.taskId !== lead.id), edges: [{ id: "e-dep", kind: "depends", from: ids[0], to: ids[1] }] });
   await studio.api("POST", `/api/tasks/${ids[0]}/archive`);
 
   await page.getByRole("navigation", { name: "视图" }).getByRole("button", { name: "画布", exact: true }).click();

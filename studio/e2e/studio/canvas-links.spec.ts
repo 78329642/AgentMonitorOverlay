@@ -60,8 +60,9 @@ test("canvas lines: click and marquee highlight ordinary links and dependencies;
   const { page } = studio;
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("lines") });
   const topic = await studio.api<Topic>("POST", "/api/topics", { title: "选中连线" });
+  const { task: lead } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title: "连线主控", lead: true, leadMode: "local", leadWorktree: false, workspaceId: ws.id, topicId: topic.id });
   const tasks: Task[] = [];
-  for (const title of ["开始", "处理", "验收"]) tasks.push((await studio.api<{ task: Task }>("POST", "/api/tasks", { title, workspaceId: ws.id, topicId: topic.id })).task);
+  for (const title of ["开始", "处理", "验收"]) tasks.push((await studio.api<{ task: Task }>("POST", "/api/tasks", { title, managerTaskId: title === "开始" ? undefined : lead.id, workspaceId: ws.id, topicId: topic.id })).task);
   const canvas = () => studio!.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
   const empty = await canvas();
   await studio.api("PUT", `/api/topics/${topic.id}/canvas`, { ...empty,
@@ -174,14 +175,13 @@ test("dragging empty canvas moves the grid too; 连线 between cards with a labe
     made.push(task);
   }
   const canvas = () => studio!.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
+  const doc = await canvas();
+  const positions = [{ x: 120, y: 240 }, { x: 470, y: 335 }];
+  await studio.api("PUT", `/api/topics/${topic.id}/canvas`, { ...doc, nodes: doc.nodes.map((node, i) => ({ ...node, pos: positions[i]! })) });
   await page.getByRole("button", { name: "画布", exact: true }).click();
   await page.getByRole("button", { name: "复位" }).click();
   const card = (title: string) => page.getByTestId("canvas-card").filter({ hasText: title });
   await expect(card("装甲车")).toBeVisible();
-
-  // The cards apart, so a line has room between them.
-  const tank = (await card("装甲车").boundingBox())!;
-  await dragBy(page, { x: tank.x + 40, y: tank.y + 20 }, 340, 160);
 
   // Empty space: the grid moves with the cards (a camera move), not under them.
   const viewport = page.getByTestId("canvas-viewport");
@@ -197,9 +197,8 @@ test("dragging empty canvas moves the grid too; 连线 between cards with a labe
   await damage.hover();
   const handle = damage.locator('[data-testid="canvas-handle"][data-side="right"]');
   await expect(handle).toHaveCSS("opacity", "1");
-  const h = (await handle.boundingBox())!;
+  await handle.hover();
   const t = (await card("装甲车").boundingBox())!;
-  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
   await page.mouse.down();
   await page.mouse.move(t.x + 60, t.y + 30, { steps: 8 });
   await expect(page.getByTestId("canvas-link-drawing")).toHaveCount(1);

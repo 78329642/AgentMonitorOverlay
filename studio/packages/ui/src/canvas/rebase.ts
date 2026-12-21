@@ -41,9 +41,13 @@ export function rebaseCanvas(base: CanvasDoc, intended: CanvasDoc, latest: Canva
   const groups = merge(base.groups, intended.groups, latest.groups);
   const nodes = merge(base.nodes, intended.nodes, latest.nodes);
   const edges = merge(base.edges, intended.edges, latest.edges);
-  const links = merge(base.links ?? [], intended.links ?? [], latest.links ?? []);
-  const groupIds = new Set(groups.map((group) => group.id));
   const nodeIds = new Set(nodes.map((node) => node.id));
+  const intendedNodeIds = new Set(intended.nodes.map((node) => node.id));
+  const removedNodeIds = new Set(base.nodes.filter((node) => !intendedNodeIds.has(node.id) && !nodeIds.has(node.id)).map((node) => node.id));
+  // Removing a card also removes its known visual links. The merge still protects links added or edited by another window.
+  const intendedLinks = (intended.links ?? []).filter((link) => !removedNodeIds.has(link.from) && !removedNodeIds.has(link.to));
+  const links = merge(base.links ?? [], intendedLinks, latest.links ?? []);
+  const groupIds = new Set(groups.map((group) => group.id));
   const latestGroupIds = new Set(latest.groups.map((group) => group.id));
   const latestNodeIds = new Set(latest.nodes.map((node) => node.id));
   const oldUngrouped = new Map(latest.nodes.filter((node) => node.groupId && !latestGroupIds.has(node.groupId)).map((node) => [node.id, node.groupId]));

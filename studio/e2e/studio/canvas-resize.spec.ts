@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { CARD_H_DESC, LAYOUT } from "@amo-studio/protocol";
 import type { CanvasDoc, CanvasNode, StateSnapshot, Task, Topic, Workspace } from "@amo-studio/protocol";
+import { seedLegacyDependency } from "../support/canvas-history.js";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
 // 2026-10-29 (the user): groups and every kind of card take the size they are dragged to, kept across a reopen; a small
@@ -46,7 +48,7 @@ async function setup(s: Studio) {
   await s.api("PATCH", `/api/tasks/${task.id}`, { description: "先看现在的导入在哪一步失败，重试几次，日志写到哪里；再决定要不要拆成两个任务，各自有自己的说明和验收。" });
   const canvas = () => s.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
   const empty = await canvas();
-  await s.api("PUT", `/api/topics/${topic.id}/canvas`, {
+  const saved = await s.api<CanvasDoc>("PUT", `/api/topics/${topic.id}/canvas`, {
     ...empty,
     groups: [{ id: "g1", title: "导入", workspaceId: null, rect: { x: 20, y: 50, w: 600, h: 360 } }],
     nodes: [
@@ -56,8 +58,8 @@ async function setup(s: Studio) {
       { id: "n-item", kind: "item", num: 1, title: "重试次数写死在代码里", body: "现在是 3 次，配置里改不了；要么挪到设置，要么写清楚为什么是 3。", status: "todo", sessionId: null, groupId: "g1", pos: { x: 300, y: 270 } },
       { id: "n-after", kind: "task", taskId: after.id, groupId: null, pos: { x: 40, y: 470 } },
     ],
-    edges: [{ id: "e1", kind: "depends", from: task.id, to: after.id }],
   });
+  await seedLegacyDependency(s, saved, { id: "e1", kind: "depends", from: task.id, to: after.id });
   return { topic, task, after, elsewhere, canvas };
 }
 
@@ -139,7 +141,7 @@ test("canvas selection is distinct in both themes; Delete removes mixed selected
   await expect.poll(async () => (await canvas()).nodes).toEqual([]);
   expect((await studio.api<StateSnapshot>("GET", "/api/state")).tasks).toEqual(tasksBefore);
   // Even an empty group requires confirmation when removed with Delete.
-  await page.getByTestId("canvas-group").locator(".canvas-group-bar").click();
+  await page.getByTestId("canvas-group").locator(".group-title").click();
   await page.keyboard.press("Delete");
   const groupConfirm = page.getByTestId("delete-group-confirm");
   await expect(groupConfirm).toBeVisible();
@@ -166,19 +168,20 @@ test("canvas sizes: a group and each kind of card keep the size they are dragged
   await drag(page, screen(r.x + r.w - 46, r.y + r.h - 16), screen(r.x + r.w + 14, r.y + r.h + 24));
   await expect.poll(async () => (await canvas()).groups[0]!.rect).toEqual({ ...r, w: r.w + 20, h: r.h + 30 });
 
-  // A task card from its bottom-right corner (220×102 with its description): wider and taller, then as small as it goes —
+  // A task card from its bottom-right corner: wider and taller, then as small as it goes —
   // the description gives way, the title keeps an ellipsis, nothing spills.
   const handle = (id: string) => card(id).getByTestId("canvas-card-resize");
+  await expect(card("n-task")).toHaveCSS("height", `${CARD_H_DESC}px`);
   await card("n-task").hover();
   await expect(handle("n-task")).toBeVisible();
   let box = (await handle("n-task").boundingBox())!;
   await drag(page, { x: box.x + 6, y: box.y + 6 }, { x: box.x + 86, y: box.y + 56 });
-  await expect.poll(async () => nodeOf(await canvas(), "n-task").size).toEqual({ w: 300, h: 152 });
+  await expect.poll(async () => nodeOf(await canvas(), "n-task").size).toEqual({ w: 300, h: CARD_H_DESC + 50 });
   await expect(card("n-task").getByTestId("canvas-card-desc")).toBeVisible();
   expect(await fitsInside(card("n-task"))).toBe(true);
   box = (await handle("n-task").boundingBox())!;
   await drag(page, { x: box.x + 6, y: box.y + 6 }, { x: box.x - 300, y: box.y - 300 });
-  await expect.poll(async () => nodeOf(await canvas(), "n-task").size).toEqual({ w: 140, h: 66 });
+  await expect.poll(async () => nodeOf(await canvas(), "n-task").size).toEqual({ w: 140, h: LAYOUT.card.h });
   await expect(card("n-task").getByTestId("canvas-card-desc")).toHaveCount(0);
   expect(await fitsInside(card("n-task"))).toBe(true);
   // Its place and its group did not change.
@@ -198,7 +201,7 @@ test("canvas sizes: a group and each kind of card keep the size they are dragged
   await card("n-ref").hover();
   box = (await handle("n-ref").boundingBox())!;
   await drag(page, { x: box.x + 6, y: box.y + 6 }, { x: box.x - 44, y: box.y + 36 });
-  await expect.poll(async () => nodeOf(await canvas(), "n-ref").size).toEqual({ w: 170, h: 96 });
+  await expect.poll(async () => nodeOf(await canvas(), "n-ref").size).toEqual({ w: 170, h: LAYOUT.card.h + 30 });
   expect(await fitsInside(card("n-ref"))).toBe(true);
   await page.keyboard.press("Escape");
   await card("n-item").hover();
@@ -212,7 +215,7 @@ test("canvas sizes: a group and each kind of card keep the size they are dragged
   await card("n-task").hover();
   box = (await handle("n-task").boundingBox())!;
   await drag(page, { x: box.x + 6, y: box.y + 6 }, { x: box.x + 46, y: box.y + 26 });
-  await expect.poll(async () => nodeOf(await canvas(), "n-task").size).toEqual({ w: 180, h: 86 });
+  await expect.poll(async () => nodeOf(await canvas(), "n-task").size).toEqual({ w: 180, h: LAYOUT.card.h + 20 });
   expect(await fitsInside(card("n-task"))).toBe(true);
   const saved = await canvas();
 
@@ -220,8 +223,9 @@ test("canvas sizes: a group and each kind of card keep the size they are dragged
   await page.reload();
   screen = await openCanvas(page);
   await expect(card("n-task")).toHaveCSS("width", "180px");
-  await expect(card("n-task")).toHaveCSS("height", "86px");
+  await expect(card("n-task")).toHaveCSS("height", `${LAYOUT.card.h + 20}px`);
   await expect(card("n-ref")).toHaveCSS("width", "170px");
+  await expect(card("n-ref")).toHaveCSS("height", `${LAYOUT.card.h + 30}px`);
   await expect(card("n-item")).toHaveCSS("height", "94px");
   await expect(page.getByTestId("canvas-group")).toHaveCSS("width", `${r.w + 20}px`);
   expect((await canvas()).nodes).toEqual(saved.nodes);
@@ -243,10 +247,17 @@ test("canvas: deleting a group asks whether its cards go too; a task's card only
   studio = await launchStudio();
   const { page } = studio;
   const { topic, task, after, elsewhere, canvas } = await setup(studio);
-  await openCanvas(page);
+  const screen = await openCanvas(page);
   const group = page.getByTestId("canvas-group");
   const dialog = page.getByTestId("delete-group-confirm");
   const before = await canvas();
+  // Pan the header below the radar so the group controls remain reachable at narrow viewport widths.
+  const pan = screen(40, 435);
+  await page.mouse.move(pan.x, pan.y);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(pan.x, pan.y + 110, { steps: 6 });
+  await page.mouse.up({ button: "middle" });
+  await expect(page.getByTestId("canvas-world")).toHaveAttribute("style", /translate\(0px, 110px\)/);
 
   // The × asks; left unticked, only the group goes and its four cards stay where they are.
   await group.hover();
@@ -270,7 +281,7 @@ test("canvas: deleting a group asks whether its cards go too; a task's card only
   const now = await canvas();
   await studio.api("PUT", `/api/topics/${topic.id}/canvas`, { ...now, groups: before.groups, nodes: before.nodes });
   await expect(group).toHaveCount(1);
-  await group.locator(".canvas-group-bar").click({ button: "right" });
+  await group.locator(".group-title").click({ button: "right" });
   await page.getByTestId("menu-delete-group").click();
   await expect(dialog).toBeVisible();
   await page.getByTestId("delete-group-cards").check();
@@ -287,7 +298,7 @@ test("canvas: deleting a group asks whether its cards go too; a task's card only
   await dialog.getByRole("button", { name: "取消" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(group).toHaveCount(1);
-  await group.locator(".canvas-group-bar").click({ button: "right" });
+  await group.locator(".group-title").click({ button: "right" });
   await page.getByTestId("menu-delete-group").click();
   await page.getByTestId("delete-group-cards").check();
   await dialog.getByTestId("confirm-action").click();

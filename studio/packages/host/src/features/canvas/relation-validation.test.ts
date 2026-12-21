@@ -30,13 +30,13 @@ beforeEach(() => {
   const workspace = store.addWorkspace({ name: "测试项目", path: root });
   topicId = service.topics.createTopic({ title: "连线校验" }).id;
   const lead = store.createTask({ title: "主控甲", workspaceId: workspace.id, topicId, lead: true });
-  tasks = [lead, store.createTask({ title: "执行乙", workspaceId: workspace.id, topicId, managerTaskId: lead.id }), store.createTask({ title: "执行丙", workspaceId: workspace.id, topicId, managerTaskId: lead.id }), store.createTask({ title: "独立丁", workspaceId: workspace.id, topicId })];
+  tasks = [lead, ...["执行乙", "执行丙", "执行丁"].map((title) => store.createTask({ title, workspaceId: workspace.id, topicId, managerTaskId: lead.id })), ...["独立戊", "独立己"].map((title) => store.createTask({ title, workspaceId: workspace.id, topicId }))];
   const session = { parentId: null, kind: "main" as const, runtime: "codex" as const, profileId: "test", workspaceId: workspace.id, title: "", status: "idle" as const, writer: "workbench" as const, runtimeRef: null };
   topicSessionId = store.createSession({ ...session, taskId: null, topicId }).id;
   leadSessionId = bindLeadFixture(service, store.createSession({ ...session, taskId: lead.id, topicId: null })).id;
   service.canvases.saveCanvas(topicId, {
     ...emptyCanvas(topicId),
-    nodes: tasks.map((task, i) => ({ id: ["a", "b", "c", "d"][i]!, kind: "task", taskId: task.id, groupId: null, pos: { x: i * 300, y: 40 } })),
+    nodes: tasks.map((task, i) => ({ id: "abcdef"[i]!, kind: "task", taskId: task.id, groupId: null, pos: { x: i * 300, y: 40 } })),
   });
 });
 
@@ -73,10 +73,41 @@ describe("canvas relationship validation at Host boundaries", () => {
 
   it("keeps ordinary annotations and dependency graphs separate and accepts dependency joins", () => {
     const links = [ordinary("ab", "a", "b"), ordinary("bc", "b", "c")];
-    const edges = [dependency("db-a", 1, 0), dependency("db-c", 1, 2), dependency("da-d", 0, 3), dependency("dc-d", 2, 3)];
+    const edges = [dependency("db-a", 1, 0), dependency("db-c", 1, 2), dependency("dc-d", 2, 3), dependency("dd-a", 3, 0)];
     const next = service.canvases.saveCanvas(topicId, { ...current(), links, edges });
     expect(next.links).toEqual(links);
     expect(next.edges).toEqual(edges);
+  });
+
+  it("rejects new manual dependencies involving independent tasks or crossing management trees without saving", async () => {
+    const before = current();
+    const otherLead = store.createTask({ title: "另一位主控", workspaceId: tasks[0]!.workspaceId, topicId, lead: true });
+    const crossTree = { ...dependency("cross-tree", 1, 3), to: otherLead.id };
+    for (const edge of [dependency("independent", 4, 5), dependency("independent-first", 4, 1), dependency("independent-last", 1, 4), crossTree]) {
+      expect(() => service.canvases.saveCanvas(topicId, { ...before, edges: [edge] })).toThrow(/同一棵主控管理树/);
+      const depend = canvasTools(toolContext(service, { sessionId: topicSessionId })).find((tool) => tool.name === "canvas_depend")!;
+      expect(await depend.run({ fromTaskId: edge.from, toTaskId: edge.to })).toHaveProperty("isError", true);
+      expect(current()).toEqual(before);
+    }
+    const reference = ordinary("reference", "e", "f");
+    expect(saveLinks([reference]).links).toEqual([reference]);
+    await service.tasks.patchTask(tasks[4]!.id, { column: "done" });
+    await service.taskPlans.startReady();
+    expect(store.getTask(tasks[4]!.id)?.column).toBe("done");
+    expect(store.getTask(tasks[5]!.id)?.column).toBe("todo");
+    expect(store.listSessions({ taskId: tasks[5]!.id })).toEqual([]);
+  });
+
+  it("preserves stored independent dependencies while moving cards or adding reference lines and allows explicit removal", () => {
+    const legacy = dependency("legacy", 4, 5);
+    store.putCanvas({ ...current(), edges: [legacy] });
+    service.canvases.canvasMove(topicId, { target: "e", x: 42, y: 80 });
+    const before = saveLinks([ordinary("annotation", "e", "f")]);
+    expect(before.edges).toEqual([legacy]);
+    expect(() => service.canvases.saveCanvas(topicId, { ...before, edges: [{ ...legacy, from: legacy.to, to: legacy.from }] })).toThrow(/同一棵主控管理树/);
+    expect(() => service.canvases.saveCanvas(topicId, { ...before, edges: [{ ...legacy, id: "copy" }] })).toThrow(/同一棵主控管理树/);
+    expect(current()).toEqual(before);
+    expect(service.canvases.saveCanvas(topicId, { ...before, edges: [] }).edges).toEqual([]);
   });
 
   it("does not expose the removed collaboration tool or route and rejects old collaboration writes atomically", () => {
@@ -118,7 +149,7 @@ describe("canvas relationship validation at Host boundaries", () => {
       expect(await depend.run({ fromTaskId: tasks[from!]!.id, toTaskId: tasks[to!]!.id })).toHaveProperty("isError", true);
       expect(current()).toEqual(before);
     }
-    expect(await depend.run({ fromTaskId: tasks[0]!.id, toTaskId: tasks[3]!.id })).not.toHaveProperty("isError", true);
+    expect(await depend.run({ fromTaskId: tasks[3]!.id, toTaskId: tasks[0]!.id })).not.toHaveProperty("isError", true);
     expect(await depend.run({ fromTaskId: tasks[1]!.id, toTaskId: tasks[0]!.id })).not.toHaveProperty("isError", true);
   });
 
@@ -175,7 +206,7 @@ describe("canvas relationship validation at Host boundaries", () => {
   });
 
   it("preserves version conflicts and management boundaries while repairing old lines", () => {
-    store.putCanvas({ ...current(), links: [ordinary("bd", "b", "d"), ordinary("duplicate", "b", "d")] });
+    store.putCanvas({ ...current(), links: [ordinary("be", "b", "e"), ordinary("duplicate", "b", "e")] });
     const before = current();
     expect(() => service.canvases.saveCanvas(topicId, { ...before, version: before.version - 1, links: [] })).toThrow(/version|changed elsewhere/);
     expect(() => service.canvases.saveCanvas(topicId, { ...before, links: [before.links![0]!] }, leadSessionId)).toThrow(/管理范围/);

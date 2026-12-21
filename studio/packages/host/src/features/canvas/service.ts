@@ -113,6 +113,7 @@ export class CanvasFeature extends Feature {
     }
     this.checkManagementScope(topicId, current, doc, actorSessionId);
     if (JSON.stringify(current.edges) !== JSON.stringify(doc.edges)) {
+      checkWaitGraph(known, current.edges, known, doc.edges);
       if (!authorizedDispatch) {
         const previous = new Map(current.edges.map((edge) => [edge.id, edge]));
         for (const edge of doc.edges) {
@@ -124,7 +125,6 @@ export class CanvasFeature extends Feature {
           }
         }
       }
-      checkWaitGraph(known, current.edges, known, doc.edges);
     }
     // A legacy missing card is repaired by the Host, outside the actor's requested edit and authorization scope.
     return this.persistCanvas(current, fillFormalCards(doc, required), actorSessionId);
@@ -222,7 +222,8 @@ export class CanvasFeature extends Feature {
     const from = this.requireTask(String(fromTaskId));
     const to = this.requireTask(String(toTaskId));
     if (!from.topicId || from.topicId !== to.topicId) throw new HostError("bad_request", "dependencies connect two tasks of the same topic");
-    this.mutateCanvas(from.topicId, (doc) => addDependency(doc, from.id, to.id, newId("e")), actorSessionId);
+    // Host dispatch flows call this without an actor after recording their own authorization.
+    this.mutateCanvas(from.topicId, (doc) => addDependency(doc, from.id, to.id, newId("e")), actorSessionId, !actorSessionId);
     return { from: from.id, to: to.id };
   }
 
@@ -378,7 +379,7 @@ export class CanvasFeature extends Feature {
   }
 
   /** Applies a change to the latest canvas and saves it (one synchronous read-modify-write, so no version race here). */
-  mutateCanvas(topicId: Id, change: (doc: CanvasDoc) => CanvasDoc, actorSessionId?: Id): CanvasDoc {
+  mutateCanvas(topicId: Id, change: (doc: CanvasDoc) => CanvasDoc, actorSessionId?: Id, authorizedDispatch = false): CanvasDoc {
     const current = this.canvas(topicId);
     let next: CanvasDoc;
     try {
@@ -387,7 +388,7 @@ export class CanvasFeature extends Feature {
       if (err instanceof CanvasLayoutError) throw new HostError("bad_request", err.message);
       throw err;
     }
-    return this.saveCanvas(topicId, { ...next, version: current.version }, actorSessionId);
+    return this.validateAndSaveCanvas(topicId, { ...next, version: current.version }, actorSessionId, authorizedDispatch);
   }
 
   /** Validate the complete prospective write before persisting: moving a group must not move another team's cards. */

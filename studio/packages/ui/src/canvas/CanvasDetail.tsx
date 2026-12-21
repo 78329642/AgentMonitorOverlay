@@ -15,6 +15,7 @@ export interface DetailProps {
   doc: CanvasDoc;
   selection: NonNullable<CanvasSelection>;
   tasks: readonly Task[];
+  dependencyCandidates: readonly Task[];
   /** Every task and topic, for reference cards. */
   allTasks?: readonly Task[];
   topics?: readonly Topic[];
@@ -96,7 +97,7 @@ export function CanvasDetail({ anchor, avoid, area, hidden, onClose, stacked, fo
   );
 }
 
-function DetailContent({ link, doc, selection, tasks, allTasks = tasks, topics = [], sessions, workspaces, onChange, onEdit, onClearSelection, onDeleteGroup, onOpenTask, onLocateTask, keepTaskCard, onFold, folded, renderWorkflow, onDescribe, newId, renderItem }: DetailProps) {
+function DetailContent({ link, doc, selection, tasks, dependencyCandidates, allTasks = tasks, topics = [], sessions, workspaces, onChange, onEdit, onClearSelection, onDeleteGroup, onOpenTask, onLocateTask, keepTaskCard, onFold, folded, renderWorkflow, onDescribe, newId, renderItem }: DetailProps) {
   const [contextTaskId, setContextTaskId] = useState<Id>();
   if (selection.kind === "group") {
     const group = doc.groups.find((g) => g.id === selection.id);
@@ -229,7 +230,6 @@ function DetailContent({ link, doc, selection, tasks, allTasks = tasks, topics =
   const title = (id: Id) => allTasks.find((t) => t.id === id)?.title || "未命名任务";
   const before = doc.edges.filter((e) => e.to === task.id);
   // Keep the entry visible; the same save guard explains duplicates and the exact cycle path.
-  const candidates = tasks.filter((t) => t.id !== task.id);
 
   return (
     <div className="side-section" role="group" aria-label="任务详情">
@@ -260,8 +260,8 @@ function DetailContent({ link, doc, selection, tasks, allTasks = tasks, topics =
       >
         从画布上拿掉（任务不变）
       </DeleteButton>}
-      <span className="side-subheading">前置任务</span>
-      {before.length === 0 && <span className="side-note">没有前置任务。</span>}
+      {(before.length > 0 || dependencyCandidates.length > 0) && <span className="side-subheading">前置任务</span>}
+      {before.length === 0 && dependencyCandidates.length > 0 && <span className="side-note">没有前置任务。</span>}
       {before.map((e) => (
         <div key={e.id} className="dep-row" data-testid="dependency">
           {onLocateTask ? <button type="button" className="link-btn name" onClick={() => onLocateTask(e.from)}>{title(e.from)}</button> : <span className="name">{title(e.from)}</span>}
@@ -270,13 +270,14 @@ function DetailContent({ link, doc, selection, tasks, allTasks = tasks, topics =
           </button>
         </div>
       ))}
-      <AddDependency
-        candidates={candidates}
+      {dependencyCandidates.length > 0 && <AddDependency
+        key={task.id}
+        candidates={dependencyCandidates}
         onAdd={(from) => {
           const edge: CanvasEdge = { id: newId("e"), kind: "depends", from, to: task.id };
           onChange({ ...doc, edges: [...doc.edges, edge] });
         }}
-      />
+      />}
     </div>
   );
 }
@@ -297,7 +298,6 @@ function TaskDescription({ task, onDescribe }: { task: Task; onDescribe?: ((task
 
 function AddDependency({ candidates, onAdd }: { candidates: readonly Task[]; onAdd(taskId: Id): void }) {
   const [value, setValue] = useState("");
-  if (!candidates.length) return <span className="side-note">专题里没有其他任务可设为前置。</span>;
   return (
     <div className="dep-add">
       <select value={value} onChange={(e) => setValue(e.target.value)} aria-label="添加前置任务">

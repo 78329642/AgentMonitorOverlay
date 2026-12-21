@@ -142,7 +142,7 @@ test("the canvas sidebar: 侧栏 shows and hides it and is kept; its width is dr
 test("the 详情框: beside the selected card, follows a pan, closed by Esc, × or a click on the empty canvas; its actions work", async () => {
   studio = await launchStudio();
   const { page } = studio;
-  const { canvas, split, imp, check } = await setup(studio);
+  const { canvas, split } = await setup(studio);
   await openCanvas(page);
   const detail = page.getByTestId("canvas-detail");
   await expect(detail).toHaveCount(0);
@@ -156,7 +156,7 @@ test("the 详情框: beside the selected card, follows a pan, closed by Esc, × 
 
   // A middle-button pan keeps the selection; the box moves with the card.
   const v = (await page.getByTestId("canvas-viewport").boundingBox())!;
-  await drag(page, { x: v.x + v.width - 120, y: v.y + v.height - 120 }, { x: v.x + v.width - 60, y: v.y + v.height - 90 }, "middle");
+  await drag(page, { x: v.x + 18, y: v.y + 180 }, { x: v.x + 78, y: v.y + 210 }, "middle");
   await expect(detail).toBeVisible();
   const moved = (await detail.boundingBox())!;
   const movedCard = (await card(page, "n-imp").boundingBox())!;
@@ -171,7 +171,7 @@ test("the 详情框: beside the selected card, follows a pan, closed by Esc, × 
   await expect(detail).toContainText("跑校验");
 
   // A click on the empty canvas closes it; so do Esc and ×.
-  await page.mouse.click(v.x + v.width - 80, v.y + v.height - 160);
+  await page.mouse.click(v.x + 18, v.y + 200);
   await expect(detail).toHaveCount(0);
   await card(page, "n-check").click();
   await expect(detail).toBeVisible();
@@ -181,15 +181,9 @@ test("the 详情框: beside the selected card, follows a pan, closed by Esc, × 
   await detail.getByTestId("canvas-detail-close").click();
   await expect(detail).toHaveCount(0);
 
-  // 前置任务: added and removed from the box.
+  // Independent cards do not offer execution dependencies.
   await card(page, "n-check").click();
-  await detail.getByLabel("添加前置任务").selectOption({ label: "改导入" });
-  await detail.getByRole("button", { name: "添加", exact: true }).click();
-  await expect(detail.getByTestId("dependency")).toHaveText(/改导入/);
-  await expect.poll(async () => (await canvas()).edges.map((e) => [e.from, e.to])).toEqual([[imp.id, check.id]]);
-  await expect(page.getByTestId("canvas-edge")).toHaveCount(1);
-  await detail.getByRole("button", { name: "移除前置任务 改导入" }).click();
-  await expect.poll(async () => (await canvas()).edges.length).toBe(0);
+  await expect(detail.getByLabel("添加前置任务")).toHaveCount(0);
 
   // 添加说明 opens the description dialog; its Esc closes the dialog only, the box stays.
   await detail.getByRole("button", { name: "添加说明" }).click();
@@ -232,7 +226,7 @@ test("the 详情框: beside the selected card, follows a pan, closed by Esc, × 
   await theme(page, "dark");
   await screenshot(studio.app, "studio", "canvas-detail-group-dark", page);
   await theme(page, "light");
-  await page.mouse.click(v.x + v.width - 80, v.y + v.height - 160);
+  await page.getByTestId("canvas-viewport").click({ position: { x: 18, y: 200 } });
   await expect(detail).toHaveCount(0);
   await expect.poll(async () => (await canvas()).groups[0]!.title).toBe("导入流程");
   await expect(group).toContainText("导入流程");

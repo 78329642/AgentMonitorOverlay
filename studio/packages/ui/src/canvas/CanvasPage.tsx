@@ -625,6 +625,10 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const selectedLead = selectedTask?.botLead;
   const pendingLegacyUpgrade = !selectedTask?.lead && selectedLead?.kind === "legacy" && selectedLead.state === "needs-bot" ? selectedLead : undefined;
   const rootByTask = useMemo(() => workflowRoots(tasks), [tasks]);
+  const canLinkTasks = (from: Id, to: Id) => {
+    const root = rootByTask.get(from);
+    return from !== to && !!root && root === rootByTask.get(to);
+  };
   const selectedRoot = selectedNode?.kind === "task" && selectedTask ? rootByTask.get(selectedTask.id) : null;
   const branch = selectedRoot && selectedTask && !foldedBranches.has(selectedTask.id) ? {
     rootId: selectedRoot, parentId: selectedTask.lead ? selectedTask.id : selectedTask.managerTaskId ?? selectedRoot,
@@ -633,6 +637,8 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const attentionFromNavigation = focusTask?.id === selectedTask?.id ? focusTask?.attention : undefined;
   const selectedTree = useMemo(() => selectedTask?.lead ? taskManagement(allTasks, selectedTask.id) : null, [allTasks, selectedTask]);
   const selectedScope = selectedTree && new Set([selectedTask!.id, ...selectedTree.descendants.map((t) => t.id)]);
+  const layoutTaskIds = new Set([...rootByTask].flatMap(([id, root]) => root && (!selectedScope || selectedScope.has(id)) ? [id] : []));
+  const canArrangeManagement = doc?.nodes.some((node) => node.kind === "task" && !node.groupId && layoutTaskIds.has(node.taskId));
   const collapsedTree = allLevels ? null : selectedTree;
   const collapsedManagerId = allLevels ? undefined : selectedTask?.id;
   const hiddenTasks = useMemo(() => {
@@ -856,7 +862,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const link2 = (toTaskId: Id) => {
     const from = linkFrom;
     setLinkFrom(null);
-    if (!doc || !from) return;
+    if (!doc || !from || !canLinkTasks(from, toTaskId)) return;
     persist({ ...doc, edges: [...doc.edges, { id: newCanvasId("e"), kind: "depends", from, to: toTaskId }] });
   };
 
@@ -993,7 +999,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
       ...(!task.remote ? [statusOf(task), SEP] : []),
       item(task.description ? "编辑说明…" : "添加说明…", () => setDescribing(task.id), { testId: "menu-describe" }),
       item("打开任务", () => onOpenTask(task.id)),
-      item("连依赖：选它之后的任务…", () => setLinkFrom(task.id), { hint: "再点一张任务卡片：那个任务要等这个做完才开始", testId: "menu-link" }),
+      ...(doc?.nodes.some((candidate) => candidate.kind === "task" && canLinkTasks(task.id, candidate.taskId)) ? [item("连依赖：选它之后的任务…", () => setLinkFrom(task.id), { hint: "再点一张同一管理树的任务卡片：那个任务要等这个做完才开始", testId: "menu-link" })] : []),
       ...(botsEnabled && !task.lead && !task.remote ? [item(task.holderBot ? "更换负责机器人…" : "交给机器人…", () => setHolderOf(task.id), { disabled: !!holderSwitchBlock(task) || (!!task.holderSwitch && task.holderSwitch.state !== "failed"), hint: holderSwitchBlock(task) ?? (task.holderSwitch && task.holderSwitch.state !== "failed" ? "这张卡正在更换负责机器人，到任务页可以取消" : undefined), testId: "menu-holder" })] : []),
       ...groupItems(node),
       centreItem(node),
@@ -1069,7 +1075,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
 
   const edgeMenu = (e: ReactMouseEvent, edgeId: Id, from: Id, to: Id) => {
     openMenu(e, "依赖", [
-      item("反过来", () => edit((d) => reverseEdge(d, edgeId)), { hint: `改成「${anyTaskById.get(to)?.title || "任务"}」先做` }),
+      ...(canLinkTasks(to, from) ? [item("反过来", () => edit((d) => reverseEdge(d, edgeId)), { hint: `改成「${anyTaskById.get(to)?.title || "任务"}」先做` })] : []),
       item("删除依赖", () => edit((d) => removeEdge(d, edgeId)), { danger: true }),
     ]);
   };
@@ -1602,11 +1608,11 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
                 waitingOn={taskFlow.rows.get(task.id)?.waitingForWorktree?.length ? "等待接入前置改动" : (prerequisites?.[task.id]?.length ? `等待「${anyTaskById.get(prerequisites[task.id]![0]!)?.title || "前置任务"}」${prerequisites[task.id]!.length > 1 ? `等 ${prerequisites[task.id]!.length} 项` : ""}` : undefined)}
                 selected={selected}
                 flag={flags.get(task.id) ?? flags.get(node.id)}
-                linking={!!linkFrom && linkFrom !== task.id && !task.archivedAt}
+                linking={!!linkFrom && canLinkTasks(linkFrom, task.id)}
                 handles={handlesOf(node.id)}
                 onOpen={() => onOpenTask(task.id)}
                 onMouseDown={(e) => {
-                  if (linkFrom && e.button === 0 && !task.archivedAt) {
+                  if (linkFrom && e.button === 0 && canLinkTasks(linkFrom, task.id)) {
                     e.preventDefault();
                     e.stopPropagation();
                     return link2(task.id);
@@ -1710,7 +1716,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
           <button type="button" className="btn-ghost small" onClick={() => newNote()} disabled={!doc}>
             + 便签
           </button>
-          <button type="button" className="btn-ghost small" title="排列选中管理树（未选中时排列全部未分组任务）：主控在上、子树居中；保留手工分组和归属" onClick={() => { setAllLevels(true); edit((d) => arrangeManagement(d, allTasks, nodeSize, selectedScope ?? undefined)); setSelection(null); }} disabled={!doc}>按管理层级排列</button>
+          <button type="button" className="btn-ghost small" title="排列选中的管理树，未选中时排列画布上的管理树。主控在上，子树居中。" onClick={() => { setAllLevels(true); edit((d) => arrangeManagement(d, allTasks, nodeSize, layoutTaskIds)); setSelection(null); }} disabled={!canArrangeManagement}>按管理层级排列</button>
           {window.amo?.openCanvasMini && (
             <button type="button" className="btn-ghost small" onClick={() => void window.amo?.openCanvasMini?.({ topicId: topic.id })} title="在一个置顶的小窗里看这张画布，做别的事时也能看到问题和进度" data-testid="canvas-open-mini">
               小窗
@@ -1729,7 +1735,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
 
         {linkFrom && (
           <div className="canvas-linking" role="status" data-testid="canvas-linking" onMouseDown={(e) => e.stopPropagation()}>
-            点另一张任务卡片：它要等「{anyTaskById.get(linkFrom)?.title || "这个任务"}」做完才开始
+            点同一管理树里的另一张任务卡片：它要等「{anyTaskById.get(linkFrom)?.title || "这个任务"}」做完才开始
             <button type="button" className="link-btn" onClick={() => setLinkFrom(null)}>
               取消（Esc）
             </button>
@@ -1825,6 +1831,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
             doc={shown}
             selection={selection}
             tasks={tasks}
+            dependencyCandidates={selectedTask ? tasks.filter((task) => canLinkTasks(task.id, selectedTask.id)) : []}
             allTasks={allTasks}
             topics={topics}
             sessions={sessions}
