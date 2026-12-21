@@ -27,6 +27,7 @@ const PROFILES: ModelProfile[] = [
   { id: "p-gpt", label: "GPT", runtime: "codex", provider: "amo-gpt", model: "gpt-model" },
   { id: "p-fast", label: "Fast", runtime: "codex", provider: "openai", model: null },
   { id: "p-plain", label: "Plain", runtime: "codex", provider: "amo-plain", model: null },
+  { id: "p-offline", label: "Offline", runtime: "codex", provider: "amo-offline", model: null, unavailable: "离线" },
 ];
 
 let root: string;
@@ -159,7 +160,31 @@ describe("session_start (开会话)", () => {
     expect(service.sessions.peerRoutes(caller.id).group?.id).toBe("g1");
   });
 
-  it("requires a model route with an active group and never appoints a Bot or permits a manual override", async () => {
+  it("starts a named channel or model outside the default group without changing subsequent routing", async () => {
+    service.config.updateSettings({ routingConfig: routing, modelPrefs: { "p-fast": { model: "fake-slow", fast: true } } });
+    const peer = await service.sessions.startPeer(caller.id, { text: "独立评估", model: " gpt ", report: true });
+    expect(peer).toMatchObject({ profileId: "p-gpt", startedBy: caller.id, reportTo: caller.id });
+    const specific = await service.sessions.startPeer(caller.id, { text: "复核", model: "p-fast/fake-model", effort: "high", fast: false });
+    expect(specific).toMatchObject({ profileId: "p-fast", options: { model: "fake-model", effort: "high", fast: false } });
+    await expect(service.sessions.startPeer(caller.id, { text: "x", model: "Plain/retired" })).rejects.toThrow(/没有型号/);
+    await expect(service.sessions.startPeer(caller.id, { text: "x", model: "Offline" })).rejects.toThrow(/当前不可用.*离线/);
+    await expect(service.sessions.startPeer(caller.id, { text: "x", model: "GPT", permission: "full" })).rejects.toThrow(/不能比你宽/);
+    expect((await service.sessions.startPeer(caller.id, { text: "按组复核", route: "review" })).profileId).toBe("p-plain");
+  });
+
+  it("uses a named model independently of a mentioned group even if the group was removed", async () => {
+    service.config.updateSettings({ routingConfig: routing });
+    store.appendItem({ type: "user", id: "mention", text: marked, sessionId: caller.id, createdAt: new Date().toISOString() });
+    const direct = await service.sessions.startPeer(caller.id, { text: "单独核查", model: "Plain" });
+    expect(direct.profileId).toBe("p-plain");
+    expect(direct.options.fast).toBeUndefined();
+    expect(direct.options.effort).toBeUndefined();
+    expect(service.sessions.peerRoutes(caller.id).group?.id).toBe("g2");
+    service.config.updateSettings({ routingConfig: { ...routing, groups: routing.groups.slice(0, 1) } });
+    expect((await service.sessions.startPeer(caller.id, { text: "独立评估", model: "GPT" })).profileId).toBe("p-gpt");
+  });
+
+  it("requires a route unless a model is named, never mixes both or appoints a Bot", async () => {
     const bot = service.bots.save({ name: "画师", purpose: "画图", memory: "", workspaceId: null, profileId: "p-plain", model: null, enabled: true });
     service.config.updateSettings({ routingConfig: { ...routing, groups: [{ ...routing.groups[0]!, botRoutes: [{ behaviorId: "b2", botId: bot.id }] }] } });
     expect(service.sessions.peerRoutes(caller.id).routes).toContainEqual(expect.objectContaining({ route: "art", available: false }));
@@ -167,6 +192,10 @@ describe("session_start (开会话)", () => {
       await expect(service.sessions.startPeer(caller.id, { text: "x", route: "review", ...args })).rejects.toThrow(/不要指定/);
     }
     await expect(service.sessions.startPeer(caller.id, { text: "x" })).rejects.toThrow(/须指定 route/);
+    await expect(service.sessions.startPeer(caller.id, { text: "x", model: "  " })).rejects.toThrow(/须指定 route/);
+    for (const args of [{ effort: "high" }, { fast: false }]) {
+      await expect(service.sessions.startPeer(caller.id, { text: "x", ...args })).rejects.toThrow(/不要指定/);
+    }
     await expect(service.sessions.startPeer(caller.id, { text: "x", route: "typo" })).rejects.toThrow(/不包含路线/);
     await expect(service.sessions.startPeer(caller.id, { text: "x", route: "art" })).rejects.toThrow(/Bot 持卡/);
     expect(store.listSessions({ taskId: task.id })).toHaveLength(1);

@@ -76,7 +76,7 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
     if (holder) lines.push(`- 持卡人：${holder.name}（Bot）。` + (chatOnly ? "" : "提交交付时可在 task_submit_result 的 lessons 里附上这次学到的：project 写只适用于这个工程的（路径、命令、约定、坑），验收后记进你在这个工程的笔记；general 写跨工程都成立的，等人确认后才进记忆。没有就不填，交付里已写的不必重复。"));
     const root = managementRoot(service.store.listTasks(), f.task.id);
     if (!root && isPlaneBotWorker(service.store, f.task.id)) lines.push("- 工单执行任务：完成后调用 task_submit_result 提交摘要和验证证据，等待用户在 Studio 验收。验收通过后由 Studio 提交原单验收。");
-    else if (chatOnly) lines.push("- 这张任务已关闭交付与验收。请直接在对话中回复成果和验证情况，无需提交验收。");
+    else if (chatOnly) lines.push("- 这是独立普通任务，直接在原会话回复成果和验证情况，由用户查看后移到完成。不要调用 task_submit_result。");
     else if (!root && independentBotWork(f.task)) lines.push("- 这是机器人独立执行的任务。完成后用 task_submit_result 提交结果、验证证据和逐项检查，等用户验收。不要自己通过或改成已完成。");
     if (root) {
       lines.push(`- 统一沟通入口：${taskName(root)}（${root.id}）。业务问题用 decision_request 交直属主控，只有总主控向人提问；命令授权和工具原生问答照常。`);
@@ -170,7 +170,7 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
     else {
       const config = service.config.routingConfig();
       const group = config.groups.find((g) => g.id === config.defaultGroupId);
-      lines.push(`- AMO 子会话：开会话前用 session_routes 查询本条消息的派工组、行为和模型。@派工组 只对本条消息生效，未指定时${group ? `用默认组「${group.name}」` : "当前没有默认组"}。有组时 session_start 填 route，未匹配用 fallback，由组选择模型、强度和 Fast；交给 Bot 的行为仅供主控派发任务卡。无组时可用 task_plan_models 查型号，直接指定 model、effort、fast。`);
+      lines.push(`- AMO 子会话：用户明确要求用某个渠道或型号开子对话（如「开个 Claude 子对话探讨」）时，直接用 session_start 填 model，不填 route。即使派工组里没有该模型也可开，必要时用 task_plan_models 查可用渠道和型号。仅提及模型不算指定。未点名时先查 session_routes。@派工组 只对本条消息生效，未指定时${group ? `用默认组「${group.name}」` : "当前没有默认组"}。有组时填 route，未匹配用 fallback，由组选择模型、强度和 Fast。交给 Bot 的行为仅供主控派发任务卡。无组时可自选 model、effort、fast。`);
     }
   }
   const marks = ws && !isCommon(ws) ? service.store.listFileMarks(ws.id).length : 0;

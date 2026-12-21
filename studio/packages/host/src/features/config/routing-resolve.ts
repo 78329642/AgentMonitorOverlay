@@ -218,7 +218,7 @@ export function sessionRoutes(service: RoutingHostLike, sessionId: Id, sharedUni
       return { ...info, available: false, reason: err.message };
     }
   });
-  return { group: { id: group.id, name: group.name }, routes, note: "按顺序匹配行为，session_start 填 route。available 表示渠道可用，型号、强度和 Fast 在启动时校验。null 沿用渠道或型号默认值，用 task_plan_models 带 profileId 作为 profile 查询。" };
+  return { group: { id: group.id, name: group.name }, routes, note: "用户点名渠道或型号时可选组外模型，session_start 直接填 model，不填 route。否则按顺序匹配行为填 route。available 表示渠道可用，型号、强度和 Fast 在启动时校验。null 沿用渠道或型号默认值，用 task_plan_models 带 profileId 作为 profile 查询。" };
 }
 
 /** Format concise, mutually-exclusive route instructions for a lead's role card. */

@@ -75,8 +75,11 @@ export function withoutRoutingBrief(text: string): string {
   return text.includes("@派工组·") && text.includes(marker) ? text.slice(0, text.indexOf(marker)) : text;
 }
 
+const routingBrief = "先用 session_routes 查组再用 session_start 填 route 的规则仅适用于自动派工。用户点名渠道或型号时跳过查组，直接用 session_start 填 model，不填 route。";
+const legacyRoutingBrief = "先用 session_routes 查询本组的行为和模型，开 AMO 子会话时用 session_start 填 route。";
+
 export function sessionRoutingRef(tag: string, id: Id): string {
-  return `${SESSION_ROUTING_HEADER} ${JSON.stringify(id)}\n- @${tag}：先用 session_routes 查询本组的行为和模型，开 AMO 子会话时用 session_start 填 route。`;
+  return `${SESSION_ROUTING_HEADER} ${JSON.stringify(id)}\n- @${tag}：${routingBrief}`;
 }
 
 /** Match a complete reference, not a quoted or truncated session title. The tag keeps its original label after a rename. */
@@ -91,8 +94,12 @@ export function sessionRoutingMention(text: string): { tag: string; id: Id; bloc
   try {
     const id: unknown = JSON.parse(text.slice(at + marker.length, end));
     if (typeof id !== "string" || !id) return undefined;
-    const block = "\n\n" + sessionRoutingRef(tag, id);
-    if (text.startsWith(block, at)) return { tag, id, block };
+    // Queued and recalled messages can still carry the original instructions.
+    const prefix = `${marker}${JSON.stringify(id)}\n- @${tag}：`;
+    for (const brief of [routingBrief, legacyRoutingBrief]) {
+      const block = prefix + brief;
+      if (text.startsWith(block, at)) return { tag, id, block };
+    }
   } catch { /* Malformed text is not a routing choice. */ }
   return undefined;
 }

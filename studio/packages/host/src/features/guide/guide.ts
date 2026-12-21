@@ -29,7 +29,7 @@ const GUIDE: Record<GuideSection, string> = {
   tasks: `# 任务
 
 - board_list：看板上的任务（可按项目、专题、状态筛选）。task_get：一个任务的详情（说明、依赖、分组、进度、会话）。
-- task_set_lead：只有用户本人单独发送「升级主控」等明确指令时，执行任务的根主会话才可升级。开子任务、分工、验收用 session_routes 和 session_start。升级时，填写交接摘要，可为没有专题的任务指定专题名。调用后结束当前轮。Codex 验证原线程切为只读后继续同一对话。其他支持的渠道沿用原模型配置启动只读主控会话。
+- task_set_lead：只有用户本人单独发送「升级主控」等明确指令时，执行任务的根主会话才可升级。开子对话分工、验收用 session_start。升级时，填写交接摘要，可为没有专题的任务指定专题名。调用后结束当前轮。Codex 验证原线程切为只读后继续同一对话。其他支持的渠道沿用原模型配置启动只读主控会话。
 - task_describe：写任务说明（自己的任务，或管理范围内的任务）。说明显示在画布卡片和任务页上，几行讲清楚要做什么、目标和范围。
 - task_update：改任务标题、看板状态（column），或移动到其他专题（topicId，null 移出专题）。主控只能直接管理自身与下辖任务；专题会话可管理本专题任务。执行会话只能管理自己的任务，操作要人批准。不执行任务、不改权限或本地文件。
 - task_management：读取直属与完整下辖树，含去重后的直属主控数和下辖执行数。task_manager_set：设置、转交或解除直属主控（managerTaskId: null）。主控只能将下辖任务转交给自身或下辖主控；首次分配、跨范围转交由用户或专题会话处理。旧任务未分配就保持未分配。同专题、画布位置、普通线和协作都不授予管理权。
@@ -74,7 +74,7 @@ const GUIDE: Record<GuideSection, string> = {
 - decision_request：业务问题先自动交直属主控（给几个选项），只有总主控直接请人拍板。主控用 task_decision_answer 回答，答案自动回原会话。
 - task_workflow：看交付历史和直属待决问题。执行任务做完用 task_submit_result 提交摘要与验证证据，直属主控用 task_review_result 验收或退回；结果和退回意见自动进入对应会话。handoff_submit、普通回复、会话停止都不代替验收。主控须先验收全部直属工作，再提交汇总；总主控最后统一向人交付，保持待审阅，等待用户在 Studio「交付与验收」明确验收或退回，AI 不能自行通过。
 - session_routes：普通任务会话和 AMO 子会话都能查询本条消息的派工组、行为、渠道、型号、思考强度和 Fast。人用 @派工组 指定本条消息使用的组，未指定时用设置中的默认组。派工组不授予任务管理权限。
-- session_start：在自己的任务里再开一个 AMO 会话，text 写够让它独立开工。先用 session_routes 查组，有组时按顺序选行为填 route，未命中用 "fallback"，不要另填 model、effort、fast。交给 Bot 的行为只供主控派发执行卡。没有组时可用 task_plan_models 查询渠道和型号，自选 model（渠道名或渠道/型号）、effort、fast，Claude Fast 额外计费，仅在人明确要求时开启。workspace 可指定项目，permission 可选 read-only、write、full，不能比你自己的权限更宽。需要每轮回复时带 report: true，后续用 session_send 续发，完成后可用 session_archive 归档自己开的会话。给人自己推进的独立会话用 forPerson: true，不带 report。主控不能在本任务里开执行会话。
+- session_start：在自己的任务里再开一个 AMO 会话，text 写够让它独立开工。用户明确指定渠道或型号时，跳过派工组，直接填 model（渠道名、渠道 ID 或渠道/型号），不填 route。可用 task_plan_models 查询组外渠道和型号，指定的模型不可用时说明原因，不擅自改派。用户未点名时先用 session_routes 查组，有组就按顺序选行为填 route，未命中用 "fallback"，不要另填 model、effort、fast。无组时可自行选模型。直接选模型时可带 effort、fast。Claude Fast 额外计费，仅在人明确要求时开启。交给 Bot 的行为只供主控派发执行卡。Bot 持卡时沿用持卡模型和权限。workspace 可指定项目，permission 可选 read-only、write、full，不能比你自己的权限更宽。需要每轮回复时带 report: true，后续用 session_send 续发，完成后可用 session_archive 归档自己开的会话。给人自己推进的独立会话用 forPerson: true，不带 report。主控不能在本任务里开执行会话。
 - 不要直接改别的任务的文件或会话；需要别的任务配合时留言给它（或它的主控）。`,
   lead: `# 主控
 

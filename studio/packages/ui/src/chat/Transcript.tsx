@@ -371,7 +371,7 @@ function RowView({
     return <ProcessGroup members={row.members} closed={row.closed} view={view} flat={flat || (view === "detailed" && !row.closed)} onJump={onJump} />;
   }
   if (row.plan) return <ExecutionPlanCard plan={row.plan} running={running} showSteps={plannedWork} recordedAt={row.item.createdAt} />;
-  if (row.item.type === "delegation") return <DelegationRow itemId={row.item.id} onOpen={onJump} />;
+  if (row.item.type === "delegation") return <DelegationRow itemId={row.item.id} onOpen={onJump} renderDelivery={(item) => <DeliveryLine item={item} report />} />;
   return <StandaloneItem item={row.item} busy={busy} highlights={highlights} onApprove={onApprove} />;
 }
 
@@ -523,7 +523,7 @@ function UserBubble({ item }: { item: Extract<SessionItem, { type: "user" }> }) 
  * 立即发送 (2026-11-02): a message sent while the model worked and not read yet (Claude: after its next tool call or at
  * the turn's end; Codex: at its next step), or one whose process went before reading it.
  */
-function DeliveryLine({ item }: { item: Extract<SessionItem, { type: "user" }> }) {
+function DeliveryLine({ item, report = false }: { item: Extract<SessionItem, { type: "user" }>; report?: boolean }) {
   const { id: itemId, delivery, deliveryReason: reason, fromPerson, afterTurn } = item;
   const { onDelivery, givingWay, waitsForSubagents } = useContext(DeliveryContext);
   const [asked, setAsked] = useState(false);
@@ -551,7 +551,7 @@ function DeliveryLine({ item }: { item: Extract<SessionItem, { type: "user" }> }
   return (
     <div className={`msg-delivery ${delivery}${interrupting ? " interrupting" : ""}`} data-testid="msg-delivery" data-delivery={interrupting ? "interrupting" : delivery}>
       <span className="msg-delivery-state" title={title}>
-        {expired ? "已过期 · 保留历史" : interrupting ? "◐ 正在打断当前这一步，停下后马上发出…" : held ? (asked ? "◐ 正在送进去…" : "◐ 等这一轮结束后送进去") : forSubagents ? "◐ 等子 agent 跑完后送到" : waiting ? "◐ 等待送达" : "! 没送到"}
+        {expired ? "已过期 · 保留历史" : interrupting ? "◐ 正在打断当前这一步，停下后马上发出…" : held ? (asked ? "◐ 正在送进去…" : report ? "主会话本轮结束后自动送达" : "◐ 等这一轮结束后送进去") : forSubagents ? "◐ 等子 agent 跑完后送到" : waiting ? "◐ 等待送达" : "! 没送到"}
       </span>
       {reason && <span className="dim">{reason}</span>}
       {onDelivery && !interrupting && !expired && (

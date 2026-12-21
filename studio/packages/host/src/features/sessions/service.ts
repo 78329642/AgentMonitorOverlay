@@ -852,7 +852,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
 
   /**
    * 开会话 (session_start, 2026-10-22): a session of a task starts another main session in the same task, at once (the
-   * person chose not to be asked: they watch the task, and can stop it). Model lanes come from the message's group or the default group. With
+   * person chose not to be asked: they watch the task, and can stop it). Only automatic dispatch uses the message's group or the default group. With
    * `report`, each of the new session's turns that ends goes back into the caller's conversation (watchReports).
    * 2026-10-22 (the person's wish, after a task in the common space sent its sessions into the wrong folder):
    * `workspace` runs it in another project (by name, id or path) while it stays the task's; `permission` (read-only /
@@ -870,15 +870,18 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     const title = input.title === undefined || input.title === null || input.title === "" ? null : boundedText(input.title, "title", MAX_SESSION_TITLE_CHARS);
     if (input.fast !== undefined && input.fast !== null && typeof input.fast !== "boolean") throw new HostError("bad_request", "fast must be true or false");
     if (input.effort !== undefined && input.effort !== null && input.effort !== "" && typeof input.effort !== "string") throw new HostError("bad_request", "effort must be text, e.g. high");
-    if ("setup" in input) throw new HostError("bad_request", "旧子会话设定已停用。请用 session_routes 查询派工组，再用 route 开会话。");
+    if ("setup" in input) throw new HostError("bad_request", "旧子会话设定已停用。用户点名模型时直接填 model，否则用 session_routes 查询派工组。");
     if (input.route !== undefined && typeof input.route !== "string") throw new HostError("bad_request", "route 须填写行为标识或 fallback。");
     // The task executor locks all sessions to its own model. Never claim a model lane was applied to a held card.
     const holder = taskExecutor(this.store, task.id);
     if (holder && input.route) throw new HostError("bad_request", "本卡由 Bot 持有，须沿用持卡模型，不能按 route 改派。");
-    const group = holder ? null : sessionRoutingGroup(this.store, from.id);
+    const explicitModel = typeof input.model === "string" ? input.model.trim() : "";
+    if (explicitModel && input.route) throw new HostError("bad_request", "用户点名模型时只填 model，不要指定 route。按组派工时只填 route。");
+    // An explicit model is independent of even a deleted @派工组. Keep the selection intact for other peers.
+    const group = holder || explicitModel ? null : sessionRoutingGroup(this.store, from.id);
     if (!group && input.route) throw new HostError("bad_request", "没有指定或默认派工组，请先 @派工组 或去掉 route 直接指定模型。");
-    if (group && (input.model || input.effort || typeof input.fast === "boolean")) {
-      throw new HostError("bad_request", `已启用派工组「${group.name}」，请用 session_routes 查询并填写 route，不要指定 model、effort 或 fast。`);
+    if (group && (input.effort || typeof input.fast === "boolean")) {
+      throw new HostError("bad_request", `按派工组「${group.name}」派工时请填 route，不要指定 effort 或 fast。用户点名模型时请填 model 并省略 route。`);
     }
     const routed = group ? resolveRouteAssignment(this.host, group, input.route, { sharedUnity: planeSharedUnityWorker(this.store, task.id), strict: true }) : null;
     if (routed?.botId) throw new HostError("bad_request", "这条路线仅用于主控派发 Bot 持卡任务。子会话请选择模型路线或明确填写 fallback。");
@@ -887,8 +890,8 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     }
     const picked: { profileId: Id; model?: string } = routed
       ? await this.modelByRef(routed.model ? `${routed.profileId}/${routed.model}` : routed.profileId, { pinDefault: true, defaultProfileId: routed.profileId })
-      : typeof input.model === "string" && input.model.trim()
-        ? await this.modelByRef(input.model.trim())
+      : explicitModel
+        ? await this.modelByRef(explicitModel, { pinDefault: true })
         : { profileId: from.profileId };
     // For the person (2026-10-26: 「本 task 里另起一个 session，我来处理」 came out as one hung under its starter, which
     // Focus leaves to the starter): a session of the task like one they opened, not reporting back.
@@ -897,6 +900,10 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     const report = input.report === true;
     const workspace = input.workspace === undefined || input.workspace === null || input.workspace === "" ? this.requireLiveWorkspace(task.workspaceId) : this.workspaceByRef(input.workspace);
     const profileId = picked.profileId;
+    if (explicitModel) {
+      const profile = this.requireProfile(profileId);
+      if (profile.unavailable) throw new HostError("bad_request", `指定的渠道「${profile.label}」当前不可用：${profile.unavailable}`);
+    }
     const options: SessionOptions = picked.model ? { model: picked.model } : {};
     let level: PermissionLevel | null = null;
     if (input.permission !== undefined && input.permission !== null && input.permission !== "") {

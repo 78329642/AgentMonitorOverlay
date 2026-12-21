@@ -1,9 +1,9 @@
-import { createContext, useContext, useId, useRef, useState } from "react";
+import { createContext, useContext, useId, useRef, useState, type ReactNode } from "react";
 import type { ModelProfile } from "@amo-studio/protocol";
-import { sessionModelName, storedChoices } from "../lib/choices.js";
+import { effortLabel, sessionModel, sessionModelName, storedChoices } from "../lib/choices.js";
 import { IconChevronDown, IconChevronRight, IconChevronUp } from "./icons.js";
 import { Mark } from "./pickers.js";
-import type { DelegatedSession, DelegationSummary } from "./delegations.js";
+import { reportText, type DelegatedSession, type DelegationSummary } from "./delegations.js";
 import "./delegations.css";
 
 export const DelegationRows = createContext<{ rows: ReadonlyMap<string, DelegatedSession>; profiles: readonly ModelProfile[] }>({ rows: new Map(), profiles: [] });
@@ -12,10 +12,15 @@ const expandedRows = new Set<string>();
 function Identity({ row, profiles }: { row: DelegatedSession; profiles: readonly ModelProfile[] }) {
   const profile = profiles.find((candidate) => candidate.id === (row.session?.profileId ?? row.item.profileId));
   const title = row.session?.title || row.item.title || "未命名子会话";
-  const model = row.session?.options.model ? sessionModelName(storedChoices(row.session.profileId), row.session.options) : undefined;
+  const choices = row.session ? storedChoices(row.session.profileId) : null;
+  const model = row.session && sessionModelName(choices, row.session.options);
+  const selected = choices && row.session && sessionModel(choices, row.session.options);
+  const effort = row.session?.options.effort ?? selected?.defaultEffort;
+  const strength = !row.session ? "思考强度未知" : selected && !selected.efforts.length ? "不支持思考强度" : effort ? `思考强度 ${effortLabel(effort)}` : "默认思考强度";
+  const name = model || profile?.label || "子会话";
   return <>
     <span className="delegation-model-mark" aria-hidden="true"><Mark profile={profile} small /></span>
-    <span className="delegation-name" title={`${model || profile?.label || "子会话"} · ${title}`}><strong>{model || profile?.label || "子会话"}</strong><span> · {title}</span></span>
+    <span className="delegation-name" title={`${name} · ${strength} · ${title}`}><strong>{name}</strong><span> · {strength} · {title}</span></span>
   </>;
 }
 
@@ -23,10 +28,11 @@ function Status({ row }: { row: DelegatedSession }) {
   return <span className="delegation-state" data-tone={row.tone}>{row.status}</span>;
 }
 
-export function DelegationRow({ itemId, onOpen }: { itemId: string; onOpen(id: string): void }) {
+export function DelegationRow({ itemId, onOpen, renderDelivery }: { itemId: string; onOpen(id: string): void; renderDelivery(item: DelegatedSession["reports"][number]): ReactNode }) {
   const { rows, profiles } = useContext(DelegationRows);
   const row = rows.get(itemId);
   if (!row) return null;
+  const openChild = row.session && <button type="button" onClick={() => onOpen(row.item.childSessionId)}>打开子会话</button>;
   return <details className="delegation-row" data-item-id={itemId} data-testid="delegation-row" open={expandedRows.has(itemId)} onToggle={(event) => {
     if (event.currentTarget.open) {
       expandedRows.add(itemId);
@@ -36,17 +42,21 @@ export function DelegationRow({ itemId, onOpen }: { itemId: string; onOpen(id: s
     <summary className="delegation-entry" aria-label="展开或收起子会话详情">
       {row.session ? <button type="button" className="delegation-open" title="进入子会话" onClick={() => onOpen(row.item.childSessionId)}>
         <Identity row={row} profiles={profiles} />
-        <Status row={row} />
-      </button> : <>
-        <Identity row={row} profiles={profiles} />
-        <Status row={row} />
-      </>}
+      </button> : <Identity row={row} profiles={profiles} />}
+      <Status row={row} />
       <span className="delegation-chevron" aria-hidden="true"><IconChevronRight /></span>
     </summary>
     <div className="delegation-details">
       {row.item.preview && <p>{row.item.preview}</p>}
-      {row.report && <p>{row.report}</p>}
-      {row.session && <button type="button" onClick={() => onOpen(row.item.childSessionId)}>打开子会话</button>}
+      {row.reports.map((report, index) => <div className="delegation-report" data-item-id={report.id} key={report.id}>
+        <strong>回传结果{row.reports.length > 1 && ` · ${index + 1}`}</strong>
+        <p>{reportText(report)}</p>
+        <div className="delegation-actions">
+          {report.delivery && renderDelivery(report)}
+          {index === row.reports.length - 1 && openChild}
+        </div>
+      </div>)}
+      {!row.reports.length && openChild}
     </div>
   </details>;
 }
@@ -73,7 +83,7 @@ export function DelegationDock({ summary, profiles, onOpen }: { summary: Delegat
           <Identity row={row} profiles={profiles} /><Status row={row} />
           <span className="delegation-chevron" aria-hidden="true"><IconChevronRight /></span>
         </button>
-        {row.tone === "attention" && row.session && row.status !== "待回传" && <button className="delegation-review" type="button" onClick={() => onOpen(row.item.childSessionId)}>{row.status === "待你回答" ? "查看问题" : row.status === "待你审阅" ? "查看审阅" : "查看确认"}</button>}
+        {row.session && (row.session.status === "awaiting-answer" || row.session.status === "awaiting-review" || row.session.status === "awaiting-approval") && <button className="delegation-review" type="button" onClick={() => onOpen(row.item.childSessionId)}>{row.session.status === "awaiting-answer" ? "查看问题" : row.session.status === "awaiting-review" ? "查看审阅" : "查看确认"}</button>}
       </div>)}
     </div>
   </div>;

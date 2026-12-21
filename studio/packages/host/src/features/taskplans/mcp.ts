@@ -11,7 +11,7 @@ export function taskPlansTools({ service, caller }: ToolContext): AmoTool[] {
     {
       name: "task_plan_models",
       title: "查询派工可用模型",
-      description: "List available execution channels and the model IDs, reasoning efforts and execution permissions of one channel. Without profile, query the current channel when available. Use the returned values with task_plan_propose or, when session_routes reports no group, session_start. With a group, use route instead of manual overrides.",
+      description: "List available execution channels and the model IDs, reasoning efforts and execution permissions of one channel. Without profile, query the current channel when available. Use these values with session_start when the person specifies a channel or model (even outside the group), or when no group is active. For task_plan_propose with an active lead group, use route.",
       inputSchema: { profile: z.string().trim().min(1).optional().describe("Channel ID or name from channels. Omit for the current channel.") },
       readOnly: true, autoApprove: true,
       run: async (args) => {
