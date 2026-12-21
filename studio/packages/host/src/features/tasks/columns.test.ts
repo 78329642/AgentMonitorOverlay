@@ -89,12 +89,16 @@ describe("主控等待下辖任务返回", () => {
     const main = await startLeadFixture(service, top, "p-ds", "[[slow]]");
     service.sessions.inbox.pause(main.id);
     const execution = await service.tasks.addSession(worker.id, { profileId: "p-ds", text: "已结束本轮" });
-    await until(() => column(worker) === "review");
+    await until(() => status(execution.id) === "idle" || status(execution.id) === "completed");
+    await pause(250);
+    expect(column(worker)).toBe("doing");
     await service.sessions.interrupt(main.id);
     await pause(250);
     expect(column(top)).toBe("doing");
     service.orchestration.submit(execution.id, "完成实现", "测试通过", { acceptanceChecks: [{ criterion: "完成实现", status: "verified", detail: "测试通过" }] });
-    await until(() => column(top) === "review");
+    expect(column(worker)).toBe("review");
+    await pause(250);
+    expect(column(top)).toBe("doing");
   });
 
   it("waits for every descendant, reopens on return, and settles again after resubmission", async () => {
@@ -113,17 +117,22 @@ describe("主控等待下辖任务返回", () => {
     expect(column(top)).toBe("doing");
     expect(column(domain)).toBe("doing");
     const result = service.orchestration.submit(execution.id, "完成实现", "测试通过", { acceptanceChecks: [{ criterion: "完成实现", status: "verified", detail: "测试通过" }] });
-    await until(() => column(domain) === "review");
+    await pause(250);
+    expect(column(domain)).toBe("doing");
     expect(column(top)).toBe("doing");
     service.orchestration.review(coordinator.id, result.id, true, "验收通过");
     const summary = service.orchestration.submit(coordinator.id, "汇总完成", "下级已验收", { acceptanceChecks: [{ criterion: "汇总完成", status: "verified", detail: "下级已验收" }] });
-    await until(() => column(top) === "review");
+    expect(column(domain)).toBe("review");
+    await pause(250);
+    expect(column(top)).toBe("doing");
     service.orchestration.review(main.id, summary.id, false, "补充验证");
     expect(column(top)).toBe("doing");
     await pause(250);
     expect(column(top)).toBe("doing");
     service.orchestration.submit(coordinator.id, "补充后汇总", "补充验证通过", { acceptanceChecks: [{ criterion: "补充后汇总", status: "verified", detail: "补充验证通过" }] });
-    await until(() => column(top) === "review");
+    expect(column(domain)).toBe("review");
+    await pause(250);
+    expect(column(top)).toBe("doing");
   });
 
   it("repairs an existing review lead on startup and blocks premature manual review", () => {
@@ -138,12 +147,20 @@ describe("主控等待下辖任务返回", () => {
   it("rechecks the last child's state during settling and reopens on a new pending session start", async () => {
     const top = lead();
     const worker = child(top);
-    service.tasks.updateTask(worker.id, { column: "done" });
+    const main = await startLeadFixture(service, top, "p-ds");
+    const execution = await service.tasks.addSession(worker.id, { profileId: "p-ds" });
+    holdNotices();
+    const complete = () => {
+      const result = service.orchestration.submit(execution.id, "完成实现", "已核对", { acceptanceChecks: [{ criterion: "状态", status: "verified", detail: "已核对" }] });
+      service.orchestration.review(main.id, result.id, true, "直属主控已验收");
+    };
+    complete();
     service.tasks.updateTask(worker.id, { column: "doing" });
     await pause(250);
     expect(column(top)).toBe("doing");
-    service.tasks.updateTask(worker.id, { column: "done" });
-    await until(() => column(top) === "review");
+    complete();
+    service.orchestration.submit(main.id, "总结果", "已核对", { acceptanceChecks: [{ criterion: "下级验收", status: "verified", detail: "已核对" }] });
+    expect(column(top)).toBe("review");
     let finish!: () => void;
     const starting = service.tasks.trackSessionStart(worker.id, () => new Promise<void>((resolve) => { finish = resolve; }));
     expect(column(top)).toBe("doing");
@@ -151,7 +168,9 @@ describe("主控等待下辖任务返回", () => {
     expect(column(top)).toBe("doing");
     finish();
     await starting;
-    await until(() => column(top) === "review");
+    await pause(250);
+    expect(column(top)).toBe("doing");
+    expect(service.orchestration.results(top.id).at(-1)?.state).toBe("returned");
   });
 
   it("rechecks both managers on transfer, ignores other trees, and releases archived work", async () => {
@@ -270,7 +289,8 @@ describe("放进待办 (2026-11-05)", () => {
     service.botLeads.control(taskId, { action: "resume", operationId: "start-lead", expectedTerm: term });
     await until(() => store.getTask(taskId)?.column === "doing" && service.botLeads.currentTerm(taskId)?.runState === "running");
     await service.sessions.interrupt(service.botLeads.currentTerm(taskId)!.sessionId!);
-    await until(() => store.getTask(taskId)?.column === "review");
+    await pause(250);
+    expect(store.getTask(taskId)?.column).toBe("doing");
   });
 
   it("keeps the first sentence on the task (the title from its first line) until it is cleared", async () => {
@@ -306,7 +326,7 @@ describe("放进待办 (2026-11-05)", () => {
 });
 
 describe("进行中 ⇄ 待审阅", () => {
-  it("reopens a completed task when the person sends another message, then moves it to 待审阅 when the turn ends", async () => {
+  it("an explicit work turn reopens a completed task but interrupting it never requests review", async () => {
     const task = store.createTask({ title: "继续已完成任务", workspaceId: alpha.id, column: "doing" });
     const s = await service.tasks.addSession(task.id, { profileId: "p-ds" });
     await service.sessions.sendMessage(s.id, "第一轮");
@@ -317,7 +337,8 @@ describe("进行中 ⇄ 待审阅", () => {
     await until(() => status(s.id) === "running");
     expect(column(task)).toBe("doing");
     await service.sessions.interrupt(s.id);
-    await until(() => column(task) === "review");
+    await pause(250);
+    expect(column(task)).toBe("doing");
   });
 
   it("goes to 待审阅 once the turn is over, and back to 进行中 when the person talks to it again", async () => {
@@ -328,12 +349,16 @@ describe("进行中 ⇄ 待审阅", () => {
     await pause(250);
     expect(column(task)).toBe("doing");
     await service.sessions.interrupt(s.id);
-    await until(() => column(task) === "review");
+    await pause(250);
+    expect(column(task)).toBe("doing");
 
+    await service.sessions.sendMessage(s.id, "修复完成");
+    await until(() => column(task) === "review");
     await service.sessions.sendMessage(s.id, "[[slow]]");
     await until(() => column(task) === "doing");
     await service.sessions.interrupt(s.id);
-    await until(() => column(task) === "review");
+    await pause(250);
+    expect(column(task)).toBe("doing");
   });
 
   it("stays 进行中 while another session of the task still works", async () => {
@@ -347,7 +372,8 @@ describe("进行中 ⇄ 待审阅", () => {
     await pause(300);
     expect(column(task)).toBe("doing");
     await service.sessions.interrupt(a.id);
-    await until(() => column(task) === "review");
+    await pause(250);
+    expect(column(task)).toBe("doing");
   });
 
   it("leaves 待办 and the scheduler's task alone, and a card the person moved until a session starts or stops", async () => {
@@ -410,6 +436,7 @@ describe("进行中 ⇄ 待审阅", () => {
     expect(column(task)).toBe("doing");
 
     await service.sessions.interrupt(s.id);
-    await until(() => column(task) === "review");
+    await pause(250);
+    expect(column(task)).toBe("doing");
   });
 });

@@ -20,7 +20,8 @@ test("human-accepted root survives ordinary follow-up and real board dragging, b
   await page.getByTestId("task-management-toggle").click();
   const result = page.getByTestId("workflow-result").last();
   await result.locator("summary").first().click();
-  await page.getByRole("button", { name: "验收通过", exact: true }).click();
+  await page.locator(".workflow-heading").getByText("验收交付").click();
+  await page.getByTestId("root-delivery-modal-accept").click();
   await expect(result).toHaveAttribute("data-state", "accepted");
   const accepted = (await workflow()).results.at(-1)!;
   expect(accepted.reviewedBy).toBe("user");
@@ -43,7 +44,7 @@ test("human-accepted root survives ordinary follow-up and real board dragging, b
   await card.dragTo(page.getByTestId("column-review"));
   await expect.poll(column).toBe("review");
   expect((await workflow()).results.at(-1)).toEqual(accepted);
-  expect(await studio.api("POST", `/api/tasks/${task.id}/workflow/submit`, { sessionId: session.id, summary: accepted.summary, verification: accepted.verification })).toEqual(accepted);
+  expect(await studio.api("POST", `/api/tasks/${task.id}/workflow/submit`, { sessionId: session.id, summary: accepted.summary, verification: accepted.verification, acceptanceChecks: accepted.acceptanceChecks })).toEqual(accepted);
   await card.dragTo(page.getByTestId("column-done"));
   await expect(page.getByTestId("column-done").locator(`[data-task-id="${task.id}"]`)).toBeVisible();
   expect(await column()).toBe("done");

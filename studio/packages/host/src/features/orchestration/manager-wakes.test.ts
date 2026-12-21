@@ -51,7 +51,7 @@ it("a child's mail to its direct manager goes into the manager's conversation as
 it("mail to a task that does not manage the sender still waits for the person", async () => {
   const peer = store.createTask({ title: "平级", workspaceId: workspace.id });
   const reply = await tool(worker, "mailbox_send").run({ toTaskId: peer.id, text: "顺便说一下" });
-  expect(JSON.parse((reply.content[0] as { text: string }).text)).not.toHaveProperty("note");
+  expect(JSON.parse((reply.content[0] as { text: string }).text)).toMatchObject({ note: expect.stringContaining("已留言，未启动") });
   expect(service.collab.mail({ taskId: peer.id })).toEqual([expect.objectContaining({ state: "unread" })]);
 });
 

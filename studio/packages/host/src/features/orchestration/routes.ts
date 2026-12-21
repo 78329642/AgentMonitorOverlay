@@ -44,13 +44,7 @@ export function orchestrationRoutes(service: HostService): Route[] {
       const input = obj(body);
       if (typeof input.accept !== "boolean") throw new HostError("bad_request", "accept 必须是布尔值。");
       if (input.contextExplanation !== undefined && typeof input.contextExplanation !== "string") throw new HostError("bad_request", "contextExplanation 必须是文字。");
-      if (input.accept) {
-        const gate = service.orchestration.rootReviewGate(params.id!);
-        if (gate && JSON.stringify(input.continuationIds ?? []) !== JSON.stringify(gate.continuationIds ?? [])) {
-          throw new HostError("conflict", "确认后要启动的任务已变化，请刷新并核对最新列表。");
-        }
-      }
-      return service.orchestration.reviewByUser(params.id!, String(input.resultId ?? ""), input.accept, input.review, input.contextExplanation as string | undefined);
+      return service.orchestration.reviewByUser(params.id!, String(input.resultId ?? ""), input.accept, input.review, input.contextExplanation as string | undefined, undefined, input.continuationIds);
     }),
     route("POST /api/tasks/:id/workflow/retry-notice", async ({ params, body }) => { await service.orchestration.retry(params.id!, String(obj(body).noticeId ?? "")); return { ok: true }; }),
     route("POST /api/tasks/:id/workflow/submit", ({ params, body }) => { const input = obj(body); return service.orchestration.submit(own(params.id!, input), input.summary, input.verification, input as SubmissionInput); }),

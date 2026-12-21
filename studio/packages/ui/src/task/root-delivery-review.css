@@ -131,35 +131,6 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.root-delivery-return-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border: 1px solid var(--danger-soft-border);
-  border-radius: var(--r-btn);
-  background: var(--danger-soft-bg);
-  color: var(--danger-soft-text);
-  font-size: 12px;
-  font-weight: 600;
-  height: var(--ctl-s);
-  padding: 0 10px;
-  cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
-}
-.root-delivery-return-btn:hover:not(:disabled) {
-  background: var(--danger-soft-hover);
-  border-color: var(--error);
-}
-.root-delivery-return-btn:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-.root-delivery-return-btn:disabled {
-  opacity: 0.48;
-  cursor: not-allowed;
-}
-
 /* Inline quick-reject drawer inside the notice bar */
 .root-delivery-quick-reject {
   display: flex;
@@ -231,27 +202,7 @@
   width: 100%;
   margin-bottom: 3px;
 }
-.task-delivery-switch {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  min-height: 34px;
-  cursor: pointer;
-}
-.task-delivery-switch .settings-switch:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-.task-delivery-off {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding-inline: 10px;
-}
-.task-delivery-version, .task-hub-gov-delivery strong, .task-delivery-off > span { white-space: nowrap; }
+.task-delivery-version, .task-hub-gov-delivery strong { white-space: nowrap; }
 .task-hub-gov-delivery {
   display: flex;
   align-items: center;
@@ -461,6 +412,7 @@
   max-height: calc(100vh - 80px);
   overflow: auto;
 }
+.modal-backdrop.root-review-artifact-backdrop { z-index: 3020; padding: 20px; align-items: center; }
 .root-review-artifact-modal iframe { width: 100%; height: 60vh; border: 1px solid var(--border); }
 .root-review-artifact-modal img { max-width: 100%; }
 .delivery-gaps summary { cursor: pointer; font-weight: 600; }
@@ -475,9 +427,9 @@
 @media (prefers-reduced-motion: reduce) {
   .root-delivery-notice,
   :is(.root-delivery-notice, .worker-root-delivery-notice) .link-btn,
-  .root-delivery-return-btn,
   .task-hub-review-chip,
   .task-hub-gov-delivery {
     transition: none;
   }
 }
+.ordinary-complete-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 10px; color: var(--text-dim); font-size: 12px; }

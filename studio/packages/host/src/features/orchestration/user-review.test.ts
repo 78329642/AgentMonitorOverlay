@@ -132,6 +132,7 @@ it("rejects a stale parent even if its child was replaced with another accepted 
   service.sessions.inbox.pause(worker.id);
   const input = api.submit(worker.id, "实现完成", "通过", { acceptanceChecks: [{ criterion: "功能", status: "verified", detail: "测试通过" }] });
   expect(() => submit()).toThrow(/先验收/);
+  expect(() => service.tasks.updateTask(child.id, { column: "done" })).toThrow(/直属主控/);
   const accepted = api.review(session.id, input.id, true, "已核对");
   expect(accepted.reviewedByBot?.id).toBe(service.botLeads.currentTerm(root.id)!.botId);
   const final = submit();
@@ -320,6 +321,26 @@ it("guards the real human API with the REST credential and validates requests wi
   const response = await request("test-person-token", body);
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ state: "accepted", reviewedBy: "user" });
+  expect(store.getTask(root.id)?.column).toBe("done");
+});
+
+it("ties approval to the displayed set of authorized continuations across REST and device actions", async () => {
+  const report = submit();
+  let next = [{ id: "rule-a", title: "同步资源" }];
+  service.orchestration.continuations = () => next;
+  http = await startHostServer({ service, token: "test-person-token", port: 0 });
+  const endpoint = `${http.url}/api/tasks/${root.id}/workflow`;
+  const headers = { authorization: "Bearer test-person-token", "content-type": "application/json" };
+  const view = await (await fetch(endpoint, { headers })).json();
+  expect(view.rootReviewGate).toMatchObject({ resultId: report.id, nextTasks: [{ taskId: root.id, title: "同步资源" }], continuationIds: ["rule-a"] });
+  const accept = (ids: string[]) => fetch(endpoint + "/user-review", { method: "POST", headers,
+    body: JSON.stringify({ resultId: report.id, accept: true, review: "用户通过", continuationIds: ids }) });
+  next = [{ id: "rule-b", title: "重新生成" }];
+  expect(() => service.orchestration.reviewByUser(root.id, report.id, true, "用户通过")).toThrow(/核对最新列表/);
+  expect((await accept(view.rootReviewGate.continuationIds)).status).toBe(409);
+  expect(store.getTask(root.id)?.column).toBe("review");
+  expect((await accept(["rule-b"])).status).toBe(200);
+  expect((await accept(["rule-b"])).status).toBe(200);
   expect(store.getTask(root.id)?.column).toBe("done");
 });
 

@@ -381,7 +381,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, botsEnabl
           </div>
         );
       })}
-      {reviewTask && <BoardDelivery key={reviewTask.id} link={link} task={reviewTask} tasks={tasks} onOpen={onOpen} onClose={() => setReviewId(undefined)} />}
+      {reviewTask && <BoardDelivery key={reviewTask.id} profiles={profiles} workspaces={workspaces} link={link} task={reviewTask} tasks={tasks} onOpen={onOpen} onClose={() => setReviewId(undefined)} />}
       {activeLeadSummary && leadModal && (
         <LeadCommandModal
           key={`${activeLeadSummary.root.id}:${leadModal.seq}`}
@@ -399,10 +399,10 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, botsEnabl
   );
 }
 
-function BoardDelivery({ link, task, tasks, onOpen, onClose }: Pick<BoardProps, "link" | "tasks" | "onOpen"> & { task: Task; onClose(): void }) {
+function BoardDelivery({ link, task, tasks, profiles, workspaces, onOpen, onClose }: Pick<BoardProps, "link" | "tasks" | "onOpen" | "profiles" | "workspaces"> & { task: Task; onClose(): void }) {
   useMarkReviewSeen(task);
   const delivery = useRootDelivery(link, task, tasks, true, true);
-  return <RootDeliveryReviewDialog link={link} task={task} tasks={tasks} delivery={delivery} onClose={onClose}
+  return <RootDeliveryReviewDialog link={link} task={task} tasks={tasks} delivery={delivery} workspaceName={workspaces.find(w => w.id === task.workspaceId)?.name} profiles={profiles} onClose={onClose}
     onOpenTask={id => { const target = tasks.find(t => t.id === id); if (target) onOpen(target); }} />;
 }
 

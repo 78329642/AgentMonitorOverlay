@@ -764,10 +764,16 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
   }
 
   /** Human-only REST entry; the MCP credential cannot reach REST and no AI tool exposes this operation. */
-  reviewByUser(taskId: Id, resultId: Id, accept: boolean, reviewIn: unknown, contextExplanation?: string, reviewImages?: TaskResult["reviewImages"]): TaskResult {
+  reviewByUser(taskId: Id, resultId: Id, accept: boolean, reviewIn: unknown, contextExplanation?: string, reviewImages?: TaskResult["reviewImages"], continuationIds?: unknown): TaskResult {
     const task = this.requireTask(taskId);
     if (task.archivedAt || task.remote || !this.humanReviewable(task)) throw new HostError("bad_request", "用户可验收总主控、机器人独立任务和独立工单。受管任务由直属主控验收。");
     if (task.topicId) this.requireLiveTopic(task.topicId);
+    // Device actions use this same entry point. A client without the current preview must not launch hidden work.
+    if (accept && task.column === "review" && this.f.tasks.deliveryMode(task) && this.results(taskId).at(-1)?.state === "submitted") {
+      const expected = this.continuations(taskId).map(row => row.id);
+      const seen = continuationIds ?? [];
+      if (!Array.isArray(seen) || !sameIds(expected, seen)) throw new HostError("conflict", "确认后要启动的任务已变化，请在 Studio 核对最新列表。");
+    }
     return this.reviewResult(task, null, resultId, accept, requiredText(reviewIn, "验收结论或退回原因"), contextExplanation, undefined, reviewImages);
   }
 

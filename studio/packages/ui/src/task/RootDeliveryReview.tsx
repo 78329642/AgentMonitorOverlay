@@ -66,7 +66,7 @@ export function deriveRootDelivery(task: Task, tasks: readonly Task[], workflow:
   const isRoot = root.id === task.id;
   const rootResults = workflow.results.filter((result) => result.taskId === root.id && !result.managerTaskId);
   const latestRootResult = rootResults.at(-1) ?? null;
-  const pendingReview = latestRootResult && latestRootResult.state === "submitted" && !latestRootResult.withdrawn && !root.archivedAt && !root.remote ? latestRootResult : null;
+  const pendingReview = latestRootResult && root.column === "review" && latestRootResult.state === "submitted" && !latestRootResult.withdrawn && !root.archivedAt && !root.remote ? latestRootResult : null;
   const tree = isRoot ? taskManagement(tasks, root.id, { includeCompletedArchives: true }) : null;
   const byOwner = new Map(workflow.results.map(r => [r.taskId, r]));
   const childLatest = tree
@@ -96,7 +96,9 @@ export function useRootDelivery(link: HostLink, task: Task, tasks: readonly Task
       : Promise.resolve(EMPTY_WORKFLOW),
     initial: EMPTY_WORKFLOW,
     reset: true,
-    reloadOn: (event) => !!rootId && (event.type === "task.upserted" || event.type === "decision.upserted" || event.type === "task.note.added" || (event.type === "item.updated" && event.item.type === "user")),
+    reloadOn: (event) => !!rootId && (event.type === "task.upserted" || event.type === "decision.upserted" || event.type === "task.note.added" ||
+      event.type === "bots.changed" || event.type === "bot-lead.changed" || (event.type === "session.upserted" && event.session.taskId === rootId) ||
+      (event.type === "item.updated" && event.item.type === "user")),
     reloadDelay: 60,
     onError: (err) => setError(err instanceof Error ? err.message : String(err)),
   }, [link, rootId]);
@@ -395,7 +397,7 @@ export function RootDeliveryReviewDialog({
     badge={version > 0 ? `${task.lead ? "总主控交付" : "任务交付"} · 第 ${version} 版` : undefined}
     subtitle={<span className="root-review-author">
       <span>{workspaceName || "项目 " + task.workspaceId}</span>
-      {shown && <><DeliveryAuthor result={shown} identity={identity} /><time dateTime={shown.createdAt}>{new Date(shown.createdAt).toLocaleString("zh-CN")} 提交</time></>}
+      {shown && <><span>提交者 <DeliveryAuthor result={shown} identity={identity} /></span><time dateTime={shown.createdAt}>{new Date(shown.createdAt).toLocaleString("zh-CN")} 提交</time></>}
     </span>}
     awaitingReview={!!report && !blockers.length} status={status} statusTone={tone}
     hasDelivery={!!shown} splitDelivery={!!shown}
@@ -425,7 +427,7 @@ export function RootDeliveryReviewDialog({
       {shown ? <>
         <DeliveryMain key={shown.id} result={shown} delivery={delivery} current={!!report} blockers={blockers} link={link} identity={identity} tasks={tasks}
           onSource={() => selectTab("source")} onDiagnostics={() => selectTab("diagnostics")} onOpenTask={openTask} />
-        <DeliverySource result={shown} delivery={delivery} current={!!report} />
+        <DeliverySource result={shown} delivery={delivery} current={!!report} tasks={tasks} />
         <section data-review-pane="diagnostics" className="root-review-pane">
           <div className="root-review-card"><h3>验证记录</h3>{shown.verification ? <Markdown source={shown.verification} /> : <p className="side-note">本版未填写验证记录。</p>}</div>
           {!!checks?.length && <div className="root-review-card"><AcceptanceChecks key={shown.id} checks={checks} collapsible /></div>}
@@ -469,7 +471,7 @@ function RootReviewDecision({ link, report, delivery, version, blockers, gate, t
   const nextTasks = gate?.nextTasks;
   const canAccept = !blockers.length && (!delivery.mismatch || !!explanation.trim());
   async function submit(accept: boolean) {
-    if (inFlight.current || !reviewableDelivery(delivery, report.id) || (accept ? !canAccept : !review.trim())) return;
+    if (inFlight.current || delivery.error || !reviewableDelivery(delivery, report.id) || (accept ? !canAccept : !review.trim())) return;
     inFlight.current = true;
     setPending(true);
     setError("");
@@ -493,9 +495,9 @@ function RootReviewDecision({ link, report, delivery, version, blockers, gate, t
     }
   }
   return <div className="root-review-decision">
-    {delivery.mismatch && !returning && <label className="root-review-field">
+    {delivery.mismatch && !returning && !blockers.length && <label className="root-review-field">
       <strong>共同需求版本存在差异 · {delivery.mismatch}</strong>
-      <textarea className="field" rows={2} maxLength={20_000} disabled={pending} value={explanation} onChange={e => setExplanation(e.target.value)} placeholder="如仍可确认，请填写差异处理说明" />
+      <textarea className="field" rows={2} maxLength={10_000} disabled={pending} value={explanation} onChange={e => setExplanation(e.target.value)} placeholder="如仍可确认，请填写差异处理说明" />
     </label>}
     {returning ? <label className="root-review-field" htmlFor={reviewId}>
       <span>第 {version} 版修改要求</span>
@@ -514,9 +516,9 @@ function RootReviewDecision({ link, report, delivery, version, blockers, gate, t
       <span className="side-note">{returning ? "意见会送回原任务，修改后需提交新版本。" : blockers.length ? "处理验收障碍后方可确认。" : `仅确认第 ${version} 版${gate && !nextTasks?.length ? " · 无后续自动开工" : ""}`}</span>
       {returning ? <>
         <button type="button" className="btn-ghost small" disabled={pending} onClick={() => { setReturning(false); setReview(""); setError(""); requestAnimationFrame(() => returnRef.current?.focus()); }}>取消</button>
-        <button type="button" className="btn-danger small" disabled={pending || !review.trim()} data-testid="root-delivery-modal-return" onClick={() => void submit(false)}>退回修改</button>
+        <button type="button" className="btn-danger small" disabled={pending || !!delivery.error || !review.trim()} data-testid="root-delivery-modal-return" onClick={() => void submit(false)}>退回修改</button>
       </> : <>
-        <button type="button" className="btn-ghost small" ref={returnRef} disabled={pending}
+        <button type="button" className="btn-ghost small" ref={returnRef} disabled={pending || !!delivery.error}
           onClick={() => { setReturning(true); setReview(""); setError(""); }}>继续修改</button>
         <button type="button" className="btn-primary small" disabled={pending || !canAccept} data-testid="root-delivery-modal-accept" onClick={() => void submit(true)}>确认完成</button>
       </>}

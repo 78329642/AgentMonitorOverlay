@@ -113,7 +113,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
         return;
       }
       if (moving) this.sessionStarted(s.taskId);
-      else this.sessionStopped(s.taskId);
+      else this.sessionStopped(s.taskId, s.id);
     });
   }
 
@@ -170,14 +170,23 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     if (this.followsSessions(taskId, "review") || this.followsSessions(taskId, "done")) this.updateTask(taskId, { column: "doing" });
   }
 
-  private sessionStopped(taskId: Id): void {
+  private sessionStopped(taskId: Id, endedSessionId?: Id): void {
     clearTimeout(this.settling.get(taskId));
     const timer = setTimeout(() => {
       this.settling.delete(taskId);
       try {
         if (!this.followsSessions(taskId, "doing")) return;
         const current = this.store.getTask(taskId);
-        if (current && independentBotReview(current) && this.latestDelivery(taskId)?.state !== "submitted") return;
+        if (!current) return;
+        // Stopping, including Codex returning to idle after interrupt, does not announce work as ready.
+        // Managed tasks enter review through submit(), never by the end-of-turn timer.
+        if (this.deliveryMode(current) || current.managerTaskId && !planeManagedScope(this.store, taskId)) return;
+        if (!current.lead && !current.managerTaskId && !current.botId && !isPlaneBotWorker(this.store, taskId)) {
+          const stopped = endedSessionId ? this.store.getSession(endedSessionId) : this.store.listSessions({ taskId })
+            .filter(s => !s.archivedAt && !s.holderRetired).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+          const last = stopped && this.store.findItems(stopped.id, "turn", {}, { newest: true, limit: 1 })[0];
+          if (stopped?.status === "interrupted" || stopped?.status === "error" || (last?.type === "turn" && last.state !== "completed")) return;
+        }
         if (this.hasStartingSession(taskId) || this.store.listSessions({ taskId }).some(sessionMoving) || hasPendingBotReply(this.store, taskId) || this.hasPendingManagedWork(taskId) || this.planeRootNeedsDelivery(taskId)) return;
         this.updateTask(taskId, { column: "review" });
       } catch {
@@ -561,6 +570,14 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     }
     if (!plane && typeof patch.managerTaskId === "string" && planeManagedScope(this.store, patch.managerTaskId)) throw new HostError("conflict", "猩球工单的执行任务须由主控按批准计划派工。");
     const assignments = new BotLeadStore(this.store);
+    // Device and chat actions call updateTask directly. A column change must not stand in for a manager's review.
+    if (patch.column === "done" && current.column !== "done" && (current.managerTaskId || patch.managerTaskId)) {
+      const approved = this.latestDelivery(id);
+      if (!current.managerTaskId || approved?.state !== "accepted" || approved.reviewedBy !== "manager" ||
+          approved.managerTaskId !== current.managerTaskId || patch.managerTaskId !== undefined && patch.managerTaskId !== current.managerTaskId) {
+        throw new HostError("conflict", "下辖任务请交直属主控验收，通过后会自动完成。");
+      }
+    }
     if (patch.column === "done" && independentBotReview(current)) {
       const result = this.latestDelivery(id);
       if (result?.state !== "manual" && (result?.state !== "accepted" || result.reviewedBy !== "user")) throw new HostError("conflict", "请先验收这份机器人交付，不能通过移动卡片代替验收。");

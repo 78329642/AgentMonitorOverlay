@@ -64,6 +64,7 @@ import { PINNED_KEY } from "../focus/pins.js";
 import { readStored, writeStored } from "../lib/stored.js";
 import { readSessionDraft, writeSessionDraft } from "./sessionDraft.js";
 import { TaskOutcomes } from "../bots/OutcomeLibrary.js";
+import { clearPendingOutcomeDraft, movePendingOutcomeDraft, pendingOutcomeDraft } from "../bots/outcomeDraft.js";
 import { restoreMessageDraft } from "../attach/useAttachments.js";
 import { TaskManagement } from "./TaskManagement.js";
 import { Team } from "../bots/Team.js";
@@ -258,6 +259,8 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const lastDeliveryTaskId = useRef(task.id);
   const rootDelivery = useRootDelivery(link, task, tasks, !copy && !inBotWorkspace && !planeBotJob, deliveryReviewOpen);
   const rootDeliveryPending = rootDelivery.isRoot && !!rootDelivery.pendingReview && !planeBotJob;
+  const closedOrdinary = task.column === "done" && !task.lead && !task.managerTaskId && !task.finalDelivery &&
+    !task.botId && !task.remote && !task.archivedAt && !copy && !inBotWorkspace && !planeBotJob && !session?.botLeadTerm;
   const rootDeliveryBadge = rootResultStatusBadge(rootDelivery.latestRootResult);
   const deliveryTarget = taskInfoSurface(task, "交付与验收", [rootDelivery.version > 0 && `第 ${rootDelivery.version} 版交付`, rootDeliveryBadge.text].filter(Boolean).join(" · "), "松手引用交付状态 · 不验收");
   const manager = tasks.find(t => t.id === task.managerTaskId);
@@ -304,7 +307,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   };
   // Active Plane Bot tasks show their local description from the original-work-item menu.
   const showDescriptionTab = !planeBotJob || !!task.archivedAt;
-  const showOutcomesTab = !copy && !task.archivedAt && !task.botId && workspaces.some(w => w.id === task.workspaceId && !w.archivedAt && w.builtin !== "common");
+  const showOutcomesTab = !copy && !task.archivedAt && !task.botId && workspaces.some(w => w.id === task.workspaceId && !w.archivedAt);
   // Paused robots may still have reminders to cancel. Keep the tab available even when the last one is paused.
   const showLeadTab = !copy && (localLead || !!task.botLead || (!inBotWorkspace && (!!task.capabilityBots?.length || !!task.botParticipation?.length || (botsEnabled && (!!executor || !!task.holderSwitch || bots.length > 0)))));
   const botTabLabel = localLead && !task.botLead ? "主控" : "机器人";
@@ -433,6 +436,10 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
         }
       }
       setSelected(s.id);
+      if (!copy && s.workspaceId === task.workspaceId) {
+        try { movePendingOutcomeDraft(task.workspaceId, task.id, s.id); }
+        catch { setToast({ text: "会话已创建。成果引用仍保留在任务草稿。", error: true }); }
+      }
     });
   };
   const restore = (id: string) => run(() => call(link, "POST /api/sessions/:id/unarchive", { id }), () => setSelected(id));
@@ -563,7 +570,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
     if (!session) return false;
     try {
       const referred = annotationRefs.list.map((a) => a.id);
-      const post = (restartClaudeRef?: string) => call(link, "POST /api/sessions/:id/messages", { id: session.id }, { text, ...(session.botLeadTerm ? { purpose: "work" } : {}), ...(attachments.length ? { attachments } : {}), ...(referred.length ? { annotations: referred } : {}), ...(now ? { now: true } : {}), ...(afterTurn ? { afterTurn: true } : {}), ...(restartClaudeRef ? { restartClaudeRef } : {}) });
+      const post = (restartClaudeRef?: string) => call(link, "POST /api/sessions/:id/messages", { id: session.id }, { text, ...(session.botLeadTerm ? { purpose: "work" } : closedOrdinary ? { purpose: "inquiry" } : {}), ...(attachments.length ? { attachments } : {}), ...(referred.length ? { annotations: referred } : {}), ...(now ? { now: true } : {}), ...(afterTurn ? { afterTurn: true } : {}), ...(restartClaudeRef ? { restartClaudeRef } : {}) });
       try {
         await post();
       } catch (err) {
@@ -574,7 +581,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
       annotationRefs.sent();
       if (rootDeliveryPending && !session.botLeadTerm) {
         setSentPulseKey((n) => n + 1);
-        setToast({ text: `普通对话已发送：第 ${rootDelivery.version} 版最终交付仍为「待审阅」，如需返工请点「退回修改」。` });
+        setToast({ text: `普通对话已发送：第 ${rootDelivery.version} 版最终交付仍为「待审阅」，如需返工请点「继续修改」。` });
       }
       return true;
     } catch (err) {
@@ -660,6 +667,8 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
           task={task}
           tasks={tasks}
           delivery={rootDelivery}
+          workspaceName={workspaces.find(w => w.id === task.workspaceId)?.name}
+          profiles={profiles}
           onOpenTask={(id) => openTask(id)}
           onOpenManagement={() => setManagementOpen(true)}
           onClose={() => setDeliveryReviewOpen(false)}
@@ -736,7 +745,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
 
       {describing && <DescriptionDialog link={link} task={task} onClose={() => setDescribing(false)} />}
       {managedDescription && <DescriptionDialog link={link} task={managedDescription} onClose={() => setManagedDescription(null)} />}
-      {managementOpen && <div className="task-management-panel"><TaskManagement link={link} task={task} tasks={tasks} onOpenTask={(id) => onOpenTask ? onOpenTask(id) : void window.amo?.openInWorkbench?.({ taskId: id })} onDescribe={(id) => setManagedDescription(tasks.find((t) => t.id === id) ?? null)} /></div>}
+      {managementOpen && <div className="task-management-panel"><TaskManagement link={link} task={task} tasks={tasks} onReview={rootDelivery.isRoot && !planeBotJob ? () => setDeliveryReviewOpen(true) : undefined} onOpenTask={(id) => onOpenTask ? onOpenTask(id) : void window.amo?.openInWorkbench?.({ taskId: id })} onDescribe={(id) => setManagedDescription(tasks.find((t) => t.id === id) ?? null)} /></div>}
       {todoBind && <TodoBindDialog view={todoBind.view} target={todoBind.target} onClose={() => setTodoBind(null)} />}
       <PlanBanner link={link} plans={plans} tasks={tasks} workspaces={workspaces} profiles={profiles} />
       <RelayBanner link={link} relays={relays} tasks={tasks} />
@@ -803,6 +812,13 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
           )}
           {session && <SessionBanners session={session} taskArchived={!!task.archivedAt} busy={busy} onRestore={() => void restore(session.id)} onReclaim={() => void reclaim(session.id)} />}
           {session && session.cwd && !copy && <WorktreeBar link={link} session={session} onArchiveSession={() => void archive(session.id)} />}
+          {!session && !copy && pendingOutcomeDraft(task.workspaceId, task.id) && <div className="task-outcome-pending" role="status">
+            任务草稿已引用成果。新建会话后可在输入框查看和编辑。
+            <button type="button" className="link-btn" onClick={() => {
+              const cleared = clearPendingOutcomeDraft(task.workspaceId, task.id);
+              setToast({ text: cleared ? "已清空任务草稿" : "无法清空任务草稿，请检查本地存储。", error: !cleared });
+            }}>清空任务草稿</button>
+          </div>}
           <FileLinks link={link} workspaceId={session?.workspaceId ?? task.workspaceId} sessionId={session?.id ?? null} cwd={session?.cwd} onPreview={setPreview} onError={showError} {...(copy ? { remoteTask: task.id } : {})}>
             <ForkFromReply.Provider value={openReplyFork}>
             <Thread
@@ -862,7 +878,10 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
               annotationRefs={annotationRefs}
               decisions={session ? decisions.filter((d) => d.sessionId === session.id) : []}
               composerNotice={
-                teamTasksEnabled && botsEnabled && ownerBot && !copy
+                closedOrdinary ? <div className="ordinary-complete-notice">
+                  <span>任务已完成，可以继续追问。</span>
+                  <button type="button" className="link-btn" disabled={busy} onClick={() => void setColumn("doing")}>继续修改</button>
+                </div> : teamTasksEnabled && botsEnabled && ownerBot && !copy
                   ? <PlaneBotConversation key={ownerBot.id} link={link} bot={ownerBot} session={session} sessions={own} tasks={tasks} onOpen={(id, sessionId) => onOpenTask?.(id, sessionId)} />
                   : <RootDeliveryNotice link={link} delivery={rootDelivery} hidden={deliveryReviewOpen || managementOpen} pulseKey={sentPulseKey} defaultQuickReject={jumpQuickReject} onOpenModal={() => setDeliveryReviewOpen(true)} onJumpRoot={(id) => openTask(id)} />
               }
@@ -1252,7 +1271,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
             {showOutcomesTab && <div id="task-sidebar-outcomes" className="task-sidebar-body" hidden={activeSidebarView !== "outcomes"}>
               {activeSidebarView === "outcomes" && <TaskOutcomes key={task.workspaceId} link={link} task={task} workspaceId={task.workspaceId} workspaces={workspaces}
                 onOpenTask={(id, sessionId) => {
-                  if (id === task.id) { if (sessionId) setSelected(sessionId); }
+                  if (id === task.id) { if (sessionId) setSelected(sessionId); else setSidebar(false); }
                   else onOpenTask?.(id, sessionId);
                 }}/>}
             </div>}

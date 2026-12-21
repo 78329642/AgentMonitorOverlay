@@ -7,7 +7,7 @@ let studio: Studio | undefined;
 test.afterEach(async () => { await studio?.close(); studio = undefined; });
 const settled = async (taskId: string) => expect.poll(async () => (await studio!.api<StateSnapshot>("GET", "/api/state")).sessions.filter((s) => s.taskId === taskId).every((s) => /idle|completed|interrupted/.test(s.status)), { timeout: 30_000 }).toBe(true);
 
-test("local lead delivery mode keeps the report on manual completion and strict drops open review", async () => {
+test("local lead uses the team review dialog, including board drops and read-only reopened history", async () => {
   studio = await launchStudio();
   const own = studio, { page, app } = own;
   const ws = await project(own, "local-delivery-mode");
@@ -38,50 +38,43 @@ test("local lead delivery mode keeps the report on manual completion and strict 
     const box = (await done.boundingBox())!;
     await card.dragTo(done, { targetPosition: { x: box.width / 2, y: box.height - 20 } });
   };
-  await expect(card).toContainText("可直接完成");
+  await expect(card).toContainText("验收交付");
   for (const close of (await page.locator(".toast-close").all()).reverse()) await close.click({ timeout: 1000 }).catch(() => undefined);
   await screenshot(app, "studio", "local-delivery-board", page);
-  await card.getByText("查看交付报告").click();
+  await card.getByText("验收交付").click();
   const modal = page.getByTestId("root-delivery-review-dialog");
   await expect(modal).toContainText(report.summary);
-  await expect(modal.getByRole("button", { name: "交付模式" })).toHaveAttribute("aria-pressed", "true");
+  await expect(modal.getByRole("button", { name: /交付模式|严格验收|手动完成/ })).toHaveCount(0);
+  await expect(modal.getByRole("tab")).toHaveCount(3);
+  await expect(modal.getByText(worker.task.title, { exact: false }).first()).toBeAttached();
+  expect(report.includedResultIds).toEqual([child.id]);
   await screenshot(app, "studio", "local-delivery-report", page);
-  await modal.getByRole("button", { name: "严格验收" }).click();
-  await expect(card).toContainText("需正式验收");
-  await modal.getByText("关闭", { exact: true }).click();
+  await modal.getByRole("tab", { name: /查代码/ }).click();
+  await screenshot(app, "studio", "local-delivery-code", page);
+  await modal.getByRole("tab", { name: /诊断与日志/ }).click();
+  await expect(modal.locator('[data-review-pane="diagnostics"]').getByText(report.verification, { exact: false }).first()).toBeVisible();
+  await screenshot(app, "studio", "local-delivery-diagnostics", page);
+  await modal.getByRole("button", { name: "关闭", exact: true }).click();
   await drag();
   await expect(modal).toContainText(report.summary);
   await expect(modal.getByTestId("root-delivery-manual")).toHaveCount(0);
   expect((await latest())?.state).toBe("submitted");
-  await modal.getByRole("button", { name: "交付模式" }).click();
-  await expect(card).toContainText("可直接完成");
-  await modal.getByText("关闭", { exact: true }).click();
-  await drag();
-  await expect(done.locator(card)).toContainText("用户手动完成");
-  expect(await latest()).toMatchObject({ state: "manual", summary: report.summary, verification: report.verification });
-  expect((await latest())?.userReview).toBeUndefined();
-  await expect(page.locator(".toast-error")).toHaveCount(0);
+  await modal.getByRole("button", { name: "确认完成" }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(done.getByTestId("task-card").filter({hasText: root.task.title})).toBeVisible();
+  expect(await latest()).toMatchObject({ state: "accepted", reviewedBy: "user", verification: report.verification });
   await screenshot(app, "studio", "local-delivery-done", page);
-  await card.getByText(root.task.title, { exact: false }).first().click();
-  await expect(page.getByTestId("task-delivery-review-open")).toContainText("用户手动完成");
-  await page.getByTestId("task-delivery-review-open").click();
-  await expect(modal).toContainText(report.verification);
-  await expect(modal.getByTestId("root-delivery-modal-accept")).toHaveCount(0);
-  await modal.getByText("关闭", { exact: true }).click();
-  await own.api("PATCH", `/api/tasks/${root.task.id}`, { column: "doing" });
-  const next = await submit(root);
-  await own.api("POST", endpoint + "/user-review", { resultId: next.id, accept: true, review: "已核对上次交付" });
   for (const column of ["doing", "review"]) await own.api("PATCH", `/api/tasks/${root.task.id}`, { column });
-  await page.getByRole("button", { name: "返回看板", exact: true }).click();
   await expect(card).toContainText("任务已重开");
   await card.getByText("查看上次交付").click();
-  await expect(modal).toContainText("已核对上次交付");
-  await expect(modal).toContainText("任务重开后尚未重新交付");
+  await expect(modal).toContainText("任务已重开");
+  await expect(modal.getByTestId("root-delivery-modal-accept")).toHaveCount(0);
   await screenshot(app, "studio", "local-delivery-reopened", page);
-  await modal.getByText("关闭", { exact: true }).click();
+  await modal.getByRole("button", { name: "关闭", exact: true }).click();
   await drag();
-  await expect(done.locator(card)).toContainText("用户手动完成");
-  expect((await own.api<TaskWorkflow>("GET", endpoint)).results.find(r => r.id === next.id)).toMatchObject({ state: "manual", userReview: { state: "accepted", review: "已核对上次交付" } });
+  await expect(modal).toBeVisible();
+  await expect(modal.getByTestId("root-delivery-modal-accept")).toHaveCount(0);
+  expect(await latest()).toMatchObject({ state: "returned", userReview: { state: "accepted" } });
 });
 
 test("per-criterion evidence belongs to the delivery being reviewed after a return", async () => {
@@ -94,7 +87,7 @@ test("per-criterion evidence belongs to the delivery being reviewed after a retu
     { criterion: "连击期间锁定倍率", status: "verified", detail: "回放中连续点击三次，倍率始终为 2 倍。" },
     { criterion: "结算结束后恢复切档", status: "unverified", detail: "当前回放在结算前结束。" },
     { criterion: "手机触屏可以切档", status: "needs-human", detail: "请在手机上结束一轮连击，轻点倍率按钮，观察是否切到下一档。" },
-    { criterion: "按钮显示当前倍率", status: "failed", detail: "回放中切到 3 倍后，按钮仍显示 2 倍。" },
+    { criterion: "按钮显示当前倍率", status: "unverified", detail: "按钮文字尚未核对。" },
   ] };
   const { task, session } = await own.api<{ task: Task; session: Session }>("POST", "/api/tasks", {
     title, workspaceId: ws.id, topicId: topic.id, lead: true, leadMode: "local", firstSession: { profileId: "codex-mock", text: `[[mcp: task_submit_result ${JSON.stringify(first)}]]` },
@@ -102,22 +95,24 @@ test("per-criterion evidence belongs to the delivery being reviewed after a retu
   const v1 = await resultIn(own, task.id, "submitted", 30_000);
   expect(v1.acceptanceChecks).toEqual(first.acceptanceChecks);
   await settled(task.id);
-  await page.getByTestId(`scope-topic-${topic.title}`).click();
-  await page.getByRole("button", { name: "画布", exact: true }).click();
-  await page.getByTestId("canvas-card").and(page.getByRole("button", { name: title, exact: true })).click();
-  const detail = page.getByTestId("canvas-detail");
-  const openEvidence = () => detail.getByRole("button", { name: "待你验收 · 查看证据", exact: true }).click();
+  await page.getByTestId("scope-all").click();
+  await page.getByTestId("task-card").filter({ hasText: title }).first().click();
+  const detail = page.getByTestId("root-delivery-review-dialog");
+  const openEvidence = async () => {
+    await page.getByTestId("task-delivery-review-open").click();
+    await detail.getByRole("tab", { name: /诊断与日志/ }).click();
+  };
   await openEvidence();
-  const checks = detail.getByRole("region", { name: "完成条件" });
+  const checks = detail.locator('[data-review-pane="diagnostics"] .acceptance-checks').first();
   for (const check of first.acceptanceChecks) {
-    const row = checks.locator(`[data-status="${check.status}"]`);
-    await expect(row.getByText(check.criterion, { exact: true })).toBeVisible();
-    await expect(row.getByText(check.detail, { exact: true })).toBeVisible();
+    const row = checks.locator("details.acceptance-check").filter({ hasText: check.criterion });
+    await row.locator("summary").click();
+    await expect(row).toContainText(check.detail);
   }
-  await checks.evaluate((element) => element.scrollIntoView({ block: "center" }));
   await screenshot(app, "studio", "delivery-acceptance-checks", page);
+  await detail.getByRole("button", { name: "继续修改" }).click();
   const reason = "请修复倍率文字，并补测结算结束后的切档。";
-  await detail.getByLabel("验收意见或退回原因").fill(reason);
+  await detail.getByTestId("root-delivery-modal-reason").fill(reason);
   await detail.getByRole("button", { name: "退回修改", exact: true }).click();
   expect((await resultIn(own, task.id, "returned", 10_000)).id).toBe(v1.id);
   await expect.poll(async () => (await items(own, session.id)).some((item) => item.type === "user" && item.text.includes(reason))).toBe(true);
@@ -129,12 +124,13 @@ test("per-criterion evidence belongs to the delivery being reviewed after a retu
   const v2 = await own.api<TaskResult>("POST", `/api/tasks/${task.id}/workflow/submit`, { sessionId: session.id, summary: "已补测结算后的切档。", verification: "重新运行完整回放。", acceptanceChecks: revised });
   expect(v2.id).not.toBe(v1.id);
   await openEvidence();
-  await expect(detail.getByText(revised[1]!.detail, { exact: true })).toBeVisible();
-  await expect(detail).not.toContainText(first.acceptanceChecks[1]!.detail);
-  await expect(detail).not.toContainText(first.acceptanceChecks[3]!.detail);
-  await expect(detail.getByText(revised[2]!.detail, { exact: true })).toBeVisible();
-  await detail.getByLabel("验收意见或退回原因").fill("已在手机检查触屏切档。");
-  await detail.getByRole("button", { name: "验收通过", exact: true }).click();
+  await expect(checks).toContainText(revised[1]!.detail);
+  await expect(checks).not.toContainText(first.acceptanceChecks[1]!.detail);
+  await expect(checks).not.toContainText(first.acceptanceChecks[3]!.detail);
+  await expect(checks).toContainText(revised[2]!.detail);
+  await detail.locator(".root-review-opinion summary").click();
+  await detail.getByTestId("root-delivery-modal-reason").fill("已在手机检查触屏切档。");
+  await detail.getByRole("button", { name: "确认完成", exact: true }).click();
   expect((await resultIn(own, task.id, "accepted", 10_000)).id).toBe(v2.id);
   const history = (await workflow(own, task.id)).results;
   expect(history.find((result) => result.id === v1.id)).toMatchObject({ state: "returned", acceptanceChecks: first.acceptanceChecks });
@@ -158,16 +154,18 @@ test("root final delivery waits for explicit user return and acceptance with mat
   let result = page.getByTestId("workflow-result").last();
   await expect(result).toContainText("待用户审核");
   await result.locator("summary").first().click();
-  await expect(page.getByTestId("workflow-user-review")).toBeVisible();
+  await page.locator(".workflow-heading").getByText("验收交付").click();
+  const dialog = page.getByTestId("root-delivery-review-dialog");
+  await dialog.getByRole("button", { name: "继续修改" }).click();
   await expect(page.getByRole("button", { name: "退回修改", exact: true })).toBeDisabled();
   for (const theme of ["dark", "light"]) {
     await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
-    await page.getByTestId("workflow-user-review").scrollIntoViewIfNeeded();
+    await dialog.getByTestId("root-delivery-modal-return").scrollIntoViewIfNeeded();
     await screenshot(app, "studio", `user-review-pending-${theme}`, page);
   }
   // Generic board movement cannot masquerade as explicit acceptance.
   await expect(studio.api("PATCH", `/api/tasks/${created.task.id}`, { column: "done" })).rejects.toThrow(/交付与验收/);
-  await page.getByLabel("验收意见或退回原因", { exact: true }).fill("请补充第二次投币的验证记录。");
+  await dialog.getByTestId("root-delivery-modal-reason").fill("请补充第二次投币的验证记录。");
   await page.getByRole("button", { name: "退回修改", exact: true }).click();
   await expect(result).toHaveAttribute("data-state", "returned");
   await expect(result).toContainText("请补充第二次投币");
@@ -182,7 +180,8 @@ test("root final delivery waits for explicit user return and acceptance with mat
   result = page.getByTestId("workflow-result").last();
   await expect(result).toHaveAttribute("data-state", "submitted");
   await result.locator("summary").first().click();
-  await page.getByRole("button", { name: "验收通过", exact: true }).click();
+  await page.locator(".workflow-heading").getByText("验收交付").click();
+  await dialog.getByRole("button", { name: "确认完成", exact: true }).click();
   await expect(result).toHaveAttribute("data-state", "accepted");
   await expect(result).toContainText("用户已验收");
   await expect(page.getByTestId("workflow-user-review")).toHaveCount(0);
@@ -350,6 +349,7 @@ test("root delivery notice, compact/rail fallbacks, worker cross-notice, quick r
   await page.getByTestId("root-delivery-open-modal").click();
   const dialog = page.getByTestId("root-delivery-review-dialog");
   await expect(dialog).toBeVisible();
+  await dialog.getByRole("tab", { name: /诊断与日志/ }).click();
   const gaps = dialog.getByTestId("delivery-gaps");
   await expect(gaps).toContainText("1 项未验证");
   await expect(gaps).toContainText("1 项需人工复核");
@@ -361,6 +361,7 @@ test("root delivery notice, compact/rail fallbacks, worker cross-notice, quick r
     await screenshot(app, "studio", `delivery-gaps-${theme}`, page);
   }
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+  await dialog.locator(".root-review-opinion summary").click();
   await dialog.getByTestId("root-delivery-modal-reason").fill("第 7 关节奏合适，验收通过。");
   await dialog.getByTestId("root-delivery-modal-accept").click();
   await expect(dialog).toHaveCount(0);

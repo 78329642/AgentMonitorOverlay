@@ -61,6 +61,8 @@ describe("root acceptance gates", () => {
     const delivery = makeDelivery(root, [root, child], [pending, submission]);
     expect(rootAcceptanceBlockers(delivery)).toEqual(["主控 · 真机未通过", "执行 · 尚未由直属主控验收"]);
     expect(rootAcceptanceBlockers(makeDelivery(root, [root], [makeResult({ acceptanceChecks: submission.acceptanceChecks?.slice(1) })]))).toEqual([]);
+    const missing = makeResult({ acceptanceChecks: [{ criterion: "编译", status: "verified", detail: " " }] });
+    expect(rootAcceptanceBlockers(makeDelivery(root, [root], [missing]))).toEqual(["主控 · 编译缺少核验说明"]);
   });
 
   it("applies Host gates and continuations only to the version on screen", () => {
@@ -74,6 +76,8 @@ describe("root acceptance gates", () => {
     expect(rootReviewGate(delivery, "v2")).toEqual(rootReviewGateFixture);
     expect(rootAcceptanceBlockers(delivery)).toEqual(["缺少必测证据"]);
     expect(rootAcceptanceBlockers(makeDelivery(root, [root], [old], { rootReviewGate: rootReviewGateFixture }))).toEqual([]);
+    const reopened = { ...root, column: "doing" as const };
+    expect(reviewableDelivery(makeDelivery(reopened, [reopened], [old, current]), "v2")).toBeNull();
   });
 });
 
