@@ -22,7 +22,7 @@ test("已有主控验收后 Git 持卡机器人仅在无远端的测试仓库提
     git("config","user.name","Fixture");git("config","user.email","fixture@example.invalid");
     git("config","commit.gpgsign","false");
     const topic=await studio.api<Topic>("POST","/api/topics",{title:"本地提交验证",workspaceIds:[ws.id]});
-    const fix=await createBot(studio,ws,"修复员"), push=await createBot(studio,ws,"提交员"), pub=await createBot(studio,ws,"发布员");
+    await createBot(studio,ws,"修复员");await createBot(studio,ws,"提交员");
     const {task:lead,session:manager}=await studio.api<{task:Task;session:Session}>("POST","/api/tasks",{
       title:"只读验收",workspaceId:ws.id,topicId:topic.id,lead:true,leadMode:"local",leadWorktree:false,firstSession:{profileId:"codex-mock",text:"等待验收"}
     });
@@ -32,9 +32,14 @@ test("已有主控验收后 Git 持卡机器人仅在无远端的测试仓库提
     };
     await idle(manager.id);
     const endpoint="/api/sessions/"+manager.id+"/release-plan";
-    const input={operation:crypto.randomUUID(),request:"修复测试文件",managerId:lead.id,members:{fix:fix.id,git:push.id,publish:pub.id},paths:["sample.txt"],commit:true,push:false,releases:[],notes:""};
-    const preview=await studio.api<ReleaseProgress>("POST",endpoint,{action:"preview",input});
-    const start=await studio.api<ReleaseProgress>("POST",endpoint,{action:"confirm",input,preview:preview.preview});
+    await page.getByTestId("scope-topic-"+topic.title).click();
+    await page.getByTestId("task-card").filter({hasText:lead.title}).click();
+    const input=page.getByRole("textbox",{name:"输入消息"});
+    await input.fill("@修复员 修复 sample.txt 并验证，然后 @提交员 提交");
+    await input.press("Enter");
+    await expect(page.getByRole("region",{name:"协作进度"})).toContainText("仅本地提交",{timeout:15000});
+    const start=await studio.api<ReleaseProgress>("POST",endpoint,{action:"status"});
+    expect(start.managerId).toBe(lead.id);
     expect(start.error).toBeUndefined();
     const [a,b]=start.stages;
     expect(start.stages).toHaveLength(2);
@@ -54,11 +59,13 @@ test("已有主控验收后 Git 持卡机器人仅在无远端的测试仓库提
     expect(status.sha).toBe(git("rev-parse","HEAD"));
     expect(status.pushed).toBeUndefined();
     expect(git("rev-list","--count","HEAD")).toBe("2");
-    await page.getByTestId("scope-topic-"+topic.title).click();
-    await page.getByTestId("task-card").filter({hasText:lead.title}).click();
-    await page.locator(".release-entry").click();
-    await expect(page.locator(".release-plan")).toContainText("提交员");
-    await page.locator(".release-plan summary").filter({hasText:"本人确认的授权范围"}).click();
+    const card=page.getByRole("region",{name:"协作进度"});
+    await expect(card.locator("[aria-current=step]")).toContainText("提交员");
+    await expect(card.locator(".collaboration-count")).toHaveText("已验收 1/2");
+    await expect(card.locator(".collaboration-step").first()).toHaveAttribute("data-tone","done");
+    await expect(card.getByText("核对并恢复")).toHaveCount(0);
+    await card.getByText("原要求与授权记录").click();
+    await expect(card).toContainText(status.sha!);
     await screenshot(app,"studio","release-local-commit",page);
   } finally { await studio.close(); }
 });

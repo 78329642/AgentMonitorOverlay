@@ -6,6 +6,7 @@ import { BOT_GROUP_ASK_TOOL, BOT_SUGGEST_TOOL, BOT_TASK_GET_TOOL, BOT_TOPIC_PROP
 import { planeBotChatTools } from "../teamtasks/plane-bot-chat.js";
 import { answer, write, writeAsync, type AmoTool, type ToolContext } from "../../mcp/tool-kit.js";
 import { assertBotTaskEnabled, isBotHome, isBotTask } from "./data.js";
+import { proposalSchema } from "./release-plan.js";
 import { workSearchKey } from "./work.js";
 
 export function botsTools({ service, caller, model }: ToolContext): AmoTool[] {
@@ -13,8 +14,15 @@ export function botsTools({ service, caller, model }: ToolContext): AmoTool[] {
   const operationId = z.string().min(1).max(80).regex(/^[\w-]+$/u);
   const botId = z.string().min(1).max(80);
   const text = z.string().min(1).max(20_000);
-  return [...(session?.kind==="main" && session.taskId && service.store.getTask(session.taskId)?.holderBot ? [{
-    name: "release_step", title: "执行本人确认的发布步骤", readOnly:false, autoApprove:true,
+  const conversation=!session || session.kind==="main" && session.taskId && service.bots.localPeerTask(session.taskId) &&
+    (!isBotTask(service.store,session.taskId) || isBotHome(service.store,session.id) || !service.store.findItems(session.id,"user",{},{limit:1})[0]?.id.startsWith("bot-request:"));
+  return [...(conversation ? [{
+    name:"bot_collaborate", title:"按用户分工安排机器人接力", readOnly:false, autoApprove:true,
+    description:"For a direct user request for sequential Bot deliverables, schedule ONE sequence here instead of bot_ask, messaging peers or executing it yourself. Use exact bot names without @. Ordinary work: jobs in dependency order, with instruction and write (only for necessary project edits). For a repair followed by Git or release, omit jobs. Verify the exact tracked paths named by the person, set fix, paths, git only for commit, push only for same-branch push, publish for release Bot, releases with explicit product, version, promote only for formal release, and public notes. Never infer extra grants. Clarify missing decisions in chat. Use the people and order in the latest direct message. Sending is authorization for those steps. Host dispatches after this turn ends. Report the receipt, end the turn and never ask for a second confirmation.",
+    inputSchema:proposalSchema.shape,
+    run:args=>writeAsync(caller,c=>service.releasePlans.propose(c.sessionId,args)),
+  } satisfies AmoTool] : []),...(session?.kind==="main" && session.taskId && service.store.getTask(session.taskId)?.holderBot ? [{
+    name: "release_step", title: "执行本人指定的发布步骤", readOnly:false, autoApprove:true,
     description: "Only on the assigned Git or release card, execute its current person-confirmed operation. Host checks the assigned session, grant, accepted inputs and actual repository before writing. Never substitute shell commands.",
     inputSchema: { operation:z.string().uuid() },
     run: args => writeAsync(caller,c=>service.releasePlans.step(c.sessionId,String(args.operation))),

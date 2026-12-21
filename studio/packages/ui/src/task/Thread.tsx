@@ -1,5 +1,5 @@
 import { Playbooks } from "../bots/Playbooks.js";
-import { acceptsBotMessages, sessionRoutingMention } from "@amo-studio/protocol";
+import { coordinatedMessage, directCollaboration, acceptsBotMessages, sessionRoutingMention } from "@amo-studio/protocol";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type SetStateAction } from "react";
 import { draftRoutingPicks, readComposerDraft, writeSessionDraft } from "./sessionDraft.js";
 import type { EarlierItems } from "../host/useSessionItems.js";
@@ -35,7 +35,7 @@ import { inputHistory, rememberInput, repeatedReferences, type BotRouting } from
 import { QUICK_COMMIT, splitMentionRefs, type MentionPick } from "../attach/mentions.js";
 import { RecipientNotice, sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
 import { readStoredJson, writeStored, writeStoredJson } from "../lib/stored.js";
-import { ReleasePlan } from "../bots/ReleasePlan.js";
+import { useChatCollaboration } from "../bots/ReleasePlan.js";
 import { AttachLink } from "../attach/MessageAttachments.js";
 import { MentionList, useComposerMentions } from "../attach/useMentions.js";
 import { FileSelector } from "../attach/FileSelector.js";
@@ -660,6 +660,14 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   currentComposer.current = composer;
   useEffect(() => () => { currentComposer.current = null; }, []);
 
+  const collaborationSession=task && session?.kind==="main" && leadDirectory && !remote && !readOnly && session.writer==="workbench" ? session : undefined;
+  const collaboration=useChatCollaboration(leadDirectory,collaborationSession,items.at(-1)?.id,onError);
+  const chatMode=!!collaborationSession && !isRevising && !goalMode && !assignment.active && !preview.prepared;
+  const chain=chatMode && canMentionBot && coordinatedMessage(draft);
+  const standalone=chatMode && attach.empty && !referring && !mentions.routing(draft).length;
+  const direct=chain && standalone && !generating ? directCollaboration(draft,availableBots,task?.lead ? undefined : task?.holderBot?.id) : undefined;
+  const reply=standalone && collaboration.command(draft.trim());
+
   async function send(action: "send" | "opposite" | "now" = "send") {
     const text = draft.trim();
     if (!canSend) return;
@@ -713,7 +721,28 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     const converted = canOpenTicket && !isRevising ? ticketDraftText(text) : null;
     if (converted) { openTicket({ text: converted }, draft); return; }
     const { recipients, delegated } = botTargets;
-    if (recipients.length && sessionId && !remote) {
+    if ((direct || reply) && sessionId) {
+      if (sendingBot || collaboration.busy) return;
+      if (botTargets.input.botMentions.length!==recipients.length) return onError?.("机器人已改名或不可用，请核对分工。");
+      setSendingBot(true);
+      try {
+        const key=JSON.stringify([sessionId,text,direct && direct.members]);
+        if (botSend.current?.key!==key) botSend.current={key,id:crypto.randomUUID()};
+        const ok=await collaboration.send(reply || {action:"chat",text,operation:botSend.current.id,members:direct!.members});
+        if (!ok) return;
+        botSend.current=undefined;
+        rememberInput(sessionId,draft,picks,{at,previous,sent:text});
+        if (currentComposer.current?.id===sessionId && currentComposer.current.text===draft) {
+          mentions.clearPicks();
+          setDraft("");
+          jumpToEnd();
+        }
+      } finally { setSendingBot(false); }
+      return;
+    }
+    if (chain && botTargets.input.botMentions.length!==recipients.length) return onError?.("请核对已改名或不可用的机器人。");
+    // Keep a dependency chain in one user turn. Splitting it here could start Git and publishing before review.
+    if (!chain && recipients.length && sessionId && !remote) {
       if (sendingBot) return;
       if (botTargets.dispatch?.error) { onError?.(botTargets.dispatch.error); return; }
       if (botTargets.input.botMentions.length !== recipients.length) {
@@ -991,6 +1020,7 @@ ${d}` : restored));
               </TranscriptSkills.Provider>
               </TranscriptBots.Provider>
             </AttachLink.Provider>
+            {collaboration.card}
           </div>
           {bar && !bubble && (
             <SelectionBar
@@ -1114,12 +1144,10 @@ ${d}` : restored));
             {commitPick?.kind === "commit" && <div className="goal-tag-row" data-testid="commit-scope">
               {commitPick.push ? "快速提交 · 提交、合并并推送" : "快速提交 · 提交、合并，不推送"}
             </div>}
-            {!isRevising && !goalMode && canMentionBot && <RecipientNotice text={draft} bots={availableBots} bound={botTargets.input.botMentions} pick={mentions.dropBot?.pick} disabled={!canSend || sendingBot} plain={() => void send()} />}
-            {task && session?.kind==="main" && leadDirectory && !remote && !isRevising && !goalMode && <ReleasePlan key={session.id} session={session} task={task} directory={leadDirectory} draft={draft} selected={botTargets.recipients}
-              onConfirmed={()=>{ if (currentComposer.current?.id===session.id && currentComposer.current.text===draft) { mentions.clearPicks();setDraft(""); } }}/>}
-            {botTargets.preview}
+            {!isRevising && !goalMode && canMentionBot && !chain && <RecipientNotice text={draft} bots={availableBots} bound={botTargets.input.botMentions} pick={mentions.dropBot?.pick} disabled={!canSend || sendingBot} plain={() => void send()} />}
+            {chain ? <div className="composer-notice coordinated-message" role="status">{direct?.jobs ? "发送后按顺序派卡 · 全部只读" : direct ? "发送后按顺序派卡 · 修复与验证 → "+(direct.push?"提交并推送同名分支":"仅本地提交")+direct.releases.map(r=>" → 公开发布 "+r.product+" "+r.version+(r.promote?" 正式版":" 测试版")).join("") : "发送后自动安排接力，前一步验收后再启动下一步。"}</div> : botTargets.preview}
             {preview.notice(previewAssignment)}
-            {!preview.prepared && !!botTargets.recipients.length && leadDirectory && !remote && <button type="button" className="link-btn" title="为每位机器人建独立任务，或追加到原卡。仅发文字消息可直接点发送。" disabled={!canSend || sendingBot} onClick={previewAssignment}>预览交办</button>}
+            {!chain && !preview.prepared && !!botTargets.recipients.length && leadDirectory && !remote && <button type="button" className="link-btn" title="为每位机器人建独立任务，或追加到原卡。仅发文字消息可直接点发送。" disabled={!canSend || sendingBot} onClick={previewAssignment}>预览交办</button>}
             <div className="chat-input">
               {botTargets.menu}
               <AttachmentInput

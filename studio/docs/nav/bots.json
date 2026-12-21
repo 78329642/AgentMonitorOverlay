@@ -3,15 +3,18 @@
   "topics": [
     {
       "id": "studio.releaseDelegation",
-      "label": "原会话安排发布协作",
-      "aliases": ["安排协作", "跨机器人发版", "收件人绑定", "原卡续办", "release_step"],
+      "label": "在对话中安排机器人接力与发布协作",
+      "aliases": ["安排协作", "bot_collaborate", "发送即派卡", "协作进度", "跨机器人发版", "收件人绑定", "原卡续办", "release_step"],
       "category": "host",
-      "purpose": "对话框核对收件人，用户确认修复、提交、推送与逐端发布范围。主控按依赖派卡，原持卡会话收到验收后的续办，Host 保存回执。",
+      "purpose": "输入框保留接力要求整段，发送即安排，AI 整理的分工按本人原话复核后自动派卡。主控按依赖派卡，原持卡会话收到验收后的续办，Host 保存回执。",
       "steps": ["收件人核对同时检查任务草稿和机器人新聊天。", "权限和恢复同时检查来源、持卡人、前置验收编号、差异、远端提交与逐端附件。验收只用本地替身。"],
       "anchors": [
         { "label": "收件人和逐人回执", "path": "studio/packages/ui/src/attach/useBotRecipients.tsx", "anchor": "export function RecipientNotice" },
-        { "label": "预览和查看进度", "path": "studio/packages/ui/src/bots/ReleasePlan.tsx", "anchor": "export function ReleasePlan" },
-        { "label": "本人确认、派卡与原卡续办", "path": "studio/packages/host/src/features/bots/release-plan.ts", "anchor": "export class ReleasePlans" },
+        { "label": "接力分流与完整指令", "path": "studio/packages/protocol/src/chat-collaboration.ts", "anchor": "export function directCollaboration" },
+        { "label": "对话内协作进度", "path": "studio/packages/ui/src/bots/ReleasePlan.tsx", "anchor": "export function useChatCollaboration" },
+        { "label": "协作状态与当前步骤", "path": "studio/packages/ui/src/bots/collaborationStatus.ts", "anchor": "export function collaborationStatus" },
+        { "label": "AI 安排接力", "path": "studio/packages/host/src/features/bots/mcp.ts", "anchor": "bot_collaborate" },
+        { "label": "本人要求、自动派卡与原卡续办", "path": "studio/packages/host/src/features/bots/release-plan.ts", "anchor": "export class ReleasePlans" },
         { "label": "外部操作与回读", "path": "studio/packages/host/src/features/bots/release-operations.ts", "anchor": "export async function executeGit" }
       ],
       "related": ["studio.bots", "studio.managedWorkflow"],

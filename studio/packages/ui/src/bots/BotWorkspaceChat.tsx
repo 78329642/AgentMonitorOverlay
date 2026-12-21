@@ -1,4 +1,5 @@
 import { Playbooks } from "./Playbooks.js";
+import { coordinatedMessage } from "@amo-studio/protocol";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { openWorkAccess } from "./botSurface.js";
@@ -123,6 +124,7 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
     bots: availableBots, picks: { value: picks, set: savePicks },
     onFile: (path) => attach.addFiles([path]), onMark: (ref) => attach.addRefs([ref]), onFind: setFinding, inlineFiles: true,
   });
+  const chain=!assignment.active && coordinatedMessage(text);
   const targets = useBotRecipients(link, availableBots, mentions.bots(text), sending, { destinationsKey, draft: text });
   const preview = useAssignmentPreview(scope, targets, text, attach.images, mentions.preview, setError, [assignment.active, assignment.target, workspaceId]);
   const slash = useSlashCommands({ link, session: null, draft: { profileId: bot.profileId, workspaceId: bot.workspaceId }, text, setText: writeDraft,
@@ -162,11 +164,11 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
     }
     const converted = ticketDraftText(text);
     if (converted) { setTicket({ text: converted, clearDraft: text }); return; }
-    const { recipients } = targets;
+    const recipients = chain ? [] : targets.recipients;
     if (recipients.length && !attach.empty) return preview.open();
     const request = targets.requestText(text);
     if (recipients.length && !request) { setError("请输入要交给 Bot 的事。"); return; }
-    if (recipients.length !== targets.input.botMentions.length) { setError("提及的 Bot 已不可用，请移除后重试。"); return; }
+    if (targets.recipients.length !== targets.input.botMentions.length) { setError("提及的 Bot 已不可用，请移除后重试。"); return; }
     inFlight.current = true;
     setSending(true);
     setError("");
@@ -227,7 +229,7 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
         }}>
         {preview.notice()}
         <div className="chat-input">
-          <RecipientNotice text={text} bots={availableBots} bound={targets.input.botMentions} pick={mentions.dropBot?.pick} disabled={!canSend} plain={() => void send()} />
+          {chain ? <div className="composer-notice coordinated-message" role="status">发送后自动安排接力，前一步验收后再启动下一步。</div> : <RecipientNotice text={text} bots={availableBots} bound={targets.input.botMentions} pick={mentions.dropBot?.pick} disabled={!canSend} plain={() => void send()} />}
           {targets.menu}
           <AttachmentInput ref={field} attach={attach} aria-label="聊天消息" placeholder={blocked || (assignment.active ? "输入任务要求，发送后创建任务" : `给 ${bot.name} 发消息`)} rows={2}
             disabled={disabled} value={text} onChange={writeDraft} onSelect={(selection) => { mentions.track(selection); slash.track(selection); }}
@@ -251,10 +253,10 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
               references={{ field, mentions, ...(workspaceId ? { find: () => setFinding("") } : {}) }} />
             {assignment.tag}
             {!disabled && <Playbooks link={link} botId={bot.id} workspaceId={workspaceId ?? undefined}/>}
-            {!preview.prepared && !!targets.recipients.length && <button type="button" className="link-btn" title="为每位机器人建独立任务，或追加到原卡。仅发文字消息可直接点发送。" disabled={!canSend} onClick={preview.open}>预览交办</button>}
+            {!chain && !preview.prepared && !!targets.recipients.length && <button type="button" className="link-btn" title="为每位机器人建独立任务，或追加到原卡。仅发文字消息可直接点发送。" disabled={!canSend} onClick={preview.open}>预览交办</button>}
           </div>
           <div className="chat-send-actions">
-            <span className="composer-hint">{sending ? "正在发送…" : attach.uploading ? "图片上传中…" : attach.failed ? "请移除上传失败的图片" : preview.prepared ? "发送交办" : targets.recipients.length ? "仅发送给提及的 Bot" : ""}</span>
+            <span className="composer-hint">{sending ? "正在发送…" : attach.uploading ? "图片上传中…" : attach.failed ? "请移除上传失败的图片" : preview.prepared ? "发送交办" : !chain && targets.recipients.length ? "仅发送给提及的 Bot" : ""}</span>
             <button type="submit" className="round-btn send" aria-label={preview.prepared ? "发送交办" : assignment.active ? "发送并创建任务" : "发送消息"} title={preview.prepared ? "发送交办" : assignment.blocked ? "请先选择专题或项目" : assignment.active ? "发送并创建任务" : "发送消息"} disabled={!canSend || preview.changed}><IconArrowUp /></button>
           </div>
         </div>

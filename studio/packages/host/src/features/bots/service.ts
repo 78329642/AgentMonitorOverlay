@@ -1199,7 +1199,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     const title = text.split(/\r?\n/, 1)[0]!.slice(0, 100);
     if (!source.title && !previous) await this.f.sessions.renameSession(source.id, title);
     const targets = bots.map((bot, i) => `「${bot.name}」的 mentionId 为 ${bots.length === 1 ? id : `${id}:${i + 1}`}`).join("；");
-    const message = `${text}\n\n【AMO Bot 提及】${targets}。用户要求联系时，分别调用 bot_ask，text 写清给该 Bot 的问题和必要背景。仅讨论 Bot 时直接回答。派发完本次需要联系的所有 Bot 后结束本轮，各自的回信会陆续送达。`;
+    const message = `${text}\n\n【AMO Bot 提及】${targets}。若本人要求多位机器人接力交付，用 bot_collaborate 按顺序直接派卡，勿并发询问或自行执行。用户仅要求联系时，分别调用 bot_ask，text 写清给该 Bot 的问题和必要背景。仅讨论 Bot 时直接回答。派发完本次需要联系的所有 Bot 后结束本轮，各自的回信会陆续送达。`;
     this.f.sessions.inbox.resume(source.id);
     await this.f.sessions.inbox.put(source.id, message, undefined, itemId, { fromPerson: true, purpose: "work", botLetter: binding });
     return { ok: true as const };

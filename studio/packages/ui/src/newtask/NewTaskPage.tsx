@@ -1,4 +1,4 @@
-import { acceptsBotMessages } from "@amo-studio/protocol";
+import { coordinatedMessage, acceptsBotMessages } from "@amo-studio/protocol";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { readWorkflowPrefs, recommendedWorktreePermission } from "../lib/workflowPrefs.js";
 import { showToast } from "../lib/toast.js";
@@ -18,6 +18,7 @@ import { FastToggle, Mark, nextEffort, pickLabel, RISKY_PERMISSIONS } from "../c
 import { EffortPicker, useUltraGuard, withEffort } from "../chat/EffortPicker.js";
 import { DSH_FULL_ACCESS, SandboxHint } from "../settings/SandboxHint.js";
 import { draftText, LOCAL_LEAD_MODEL_REQUIRED, submitDraft, supportsLocalLead, useTaskDraft, type CreateTaskFromDraft, type TaskDraft, type WorktreeChoice } from "./draft.js";
+import { writeSessionDraft } from "../task/sessionDraft.js";
 import { rememberInput } from "../task/inputHistory.js";
 import { Modal } from "../lib/Modal.js";
 import { ModelDrawer, tilePicks } from "./ModelRow.js";
@@ -307,8 +308,9 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     const routingIssue = mentions.routingError(draft.text);
     if (routingIssue || (draft.goal && mentions.routing(draft.text).length)) return setError(routingIssue ?? "目标模式不支持指定子会话派工组。");
     const { recipients, delegated } = targets;
+    const chain = !file && canMentionCapability && !draft.goal && coordinatedMessage(draft.text);
     if (recipients.length) {
-      if (targets.dispatch?.error) return setError(targets.dispatch.error);
+      if (!chain && targets.dispatch?.error) return setError(targets.dispatch.error);
       if (file || !canMentionCapability) return setError("给机器人发消息需要直接开始普通任务。");
       if (targets.input.botMentions.length !== recipients.length) return setError("机器人已改名或不可用，请重新选择。");
       if (!attach.empty || mentions.routing(draft.text).length) return setError("给机器人发消息只支持文字，请将附件或派工组提及另发。");
@@ -337,8 +339,16 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
       // 草稿会跨页面复用，点击位置只属于本次打开的专题。
       const center = scope.kind === "topic" && scope.id === draft.topicId ? canvasCenter : undefined;
       const at = Date.now();
-      const created = await submitDraft(link, { ...rest, title: title || (recipients.length ? draft.text.trim().slice(0, 60) : ""), text: recipients.length ? "" : text, localLead, canvasCenter: center }, file, images, resume?.id, runtime, worktree, dialog?.create);
-      if (created.session && recipients.length) {
+      const created = await submitDraft(link, { ...rest, title: title || (chain || recipients.length ? draft.text.trim().slice(0, 60) : ""), text: chain || recipients.length ? "" : text, localLead, canvasCenter: center }, file, chain ? [] : images, resume?.id, runtime, worktree, dialog?.create);
+      if (created.session && chain) {
+        try {
+          await call(link,"POST /api/sessions/:id/messages",{id:created.session.id},{text,attachments:images});
+          rememberInput(created.session.id,draft.text,new Map(Object.entries(draft.refs ?? {})),{at,sent:text});
+        } catch (err) {
+          writeSessionDraft(created.session.id,draft.text);
+          showToast({text:"已创建任务，接力要求未送达，文字已保留在原会话。"+String(err)});
+        }
+      } else if (created.session && recipients.length) {
         const sourceSessionId = created.session.id;
         const id = crypto.randomUUID();
         rememberInput(sourceSessionId, draft.text, new Map(Object.entries(draft.refs ?? {})), { at, routing: { recipients, delegated } });
@@ -655,7 +665,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               {attach.images.length > 0 && <span>目标暂不支持图片，可以引用文件。</span>}
             </div>}
             {targets.menu}
-            {targets.preview}
+            {canMentionCapability && coordinatedMessage(draft.text) ? <div className="composer-notice coordinated-message">发送后自动安排接力，前一步验收后再启动下一步。</div> : targets.preview}
             <AttachmentInput
               {...targets.input}
               dropBot={busy ? undefined : mentions.dropBot}
