@@ -27,6 +27,8 @@
 
 ## 还开着的事
 
+- [主控与执行卡协作](plans/done/managed-execution.md)的原项目 Editor 排队、同卡只读助手和交付回报检查待空闲时由人重启后试用。尚未做真实 Unity 并发验证和同题同配置的耗时对照。
+
 - [机器人作为长期 AI 员工](plans/bot-employee.md)的[机器人入口](plans/bot-module-review.md)已合并为聊天、工作和档案。任务只显示负责和协作，工作清单只列负责，Focus 合并提醒。可独立交办、授权验收后开工和给主控追加要求。主聊天直接开工默认关闭。[桌面增强八期](plans/done/amo-bot-design.md)已实现。真实模型改稿、人工验收和长期协作仍待试用，跨主控排期留待后续。
 
 - 画布审阅的「就这条展开聊」有一个原有问题。总主控的讨论会话以专题为归属（`taskId: null`），但 `CanvasPage.tsx` 的 `discuss` 只打开有任务号的会话。需要补齐只读专题会话的展示与继续讨论，保留主控权限边界。`e2e/studio/review-canvas.spec.ts` 还沿用旧的来源卡和讨论归属断言。见 `packages/host/src/features/canvasreview/service.ts`。
