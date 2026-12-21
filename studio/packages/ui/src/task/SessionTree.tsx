@@ -19,7 +19,15 @@ import { dutyOfSession, useDuty } from "../duty/duty.js";
 import { executionHolder } from "./holder.js";
 import { sessionSurface } from "../board/botMaterials.js";
 
-const KIND = { main: "会话", fork: "分支", sub: "子 agent" } as const;
+const KIND = { main: "会话", fork: "分支", sub: "SubAgent" } as const;
+const DELEGATED_LABEL = "子对话（委派会话）";
+// Only a delegated main session can appear under another session. Keep the host's order within each group.
+const CHILD_GROUPS = [
+  { kind: "main", label: "子对话" },
+  { kind: "sub", label: KIND.sub },
+  { kind: "fork", label: KIND.fork },
+] as const;
+const groupKey = (parent: string, kind: Session["kind"]) => `${parent}:${kind}`;
 
 /**
  * 委派 (2026-10-22): a main session another session of the task started (session_start). The list shows it under that
@@ -31,7 +39,7 @@ const delegatedBy = (s: Session, all: readonly Session[]): Session | undefined =
 /** The session a row hangs under in the list: its parent, or the one that started it. */
 const listParent = (s: Session): string | null => s.parentId ?? s.startedBy ?? null;
 
-const kindText = (s: Session, all: readonly Session[]): string => (delegatedBy(s, all) ? "委派会话" : s.kind === "main" ? "" : KIND[s.kind]);
+const kindText = (s: Session, all: readonly Session[]): string => (delegatedBy(s, all) ? DELEGATED_LABEL : s.kind === "main" ? "" : KIND[s.kind]);
 
 interface SessionTreeProps {
   task: Task;
@@ -138,7 +146,11 @@ export function SessionTree({ link, task, sessions, workspaces, profiles, select
     for (let s = live.find((x) => x.id === selected); s && !seen.has(s.id); s = live.find((x) => x.id === listParent(s!))) {
       seen.add(s.id);
       const up = listParent(s);
-      if (up && folded.has(up)) folded.toggle(up);
+      if (up) {
+        const group = groupKey(up, s.kind);
+        if (folded.has(up)) folded.toggle(up);
+        if (folded.has(group)) folded.toggle(group);
+      }
     }
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -293,6 +305,12 @@ export const TREE_FOLDED_KEY = "amo.sessionTreeFolded";
 /** Everything that hangs under a session, at any depth. */
 const below = (node: SessionNode): Session[] => node.children.flatMap((c) => [c.session, ...below(c)]);
 
+function foldedWarning(hidden: readonly Session[]) {
+  if (hidden.some((s) => needsPerson(s.status) || s.status === "error")) return "待处理";
+  if (hidden.some((s) => s.status === "interrupted")) return "已中断";
+  return null;
+}
+
 const TREE_ICON: Record<Session["kind"], JSX.Element> = {
   main: (
     <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
@@ -367,10 +385,9 @@ function TreeLevel({
         const hidden = below(node);
         const open = !folded.has(s.id);
         // Folded, it still says when something under it needs the person.
-        const alert = !open && hidden.some((x) => needsPerson(x.status) || x.status === "error");
-        const cut = !open && !alert && hidden.some((x) => x.status === "interrupted");
+        const warning = open ? null : foldedWarning(hidden);
         const starter = delegatedBy(s, all);
-        const kind = starter ? "委派会话" : KIND[s.kind];
+        const kind = starter ? DELEGATED_LABEL : KIND[s.kind];
         const project = elsewhere(s);
         return (
           <div key={s.id} className="tree-node" role="none">
@@ -439,9 +456,9 @@ function TreeLevel({
                   className="tree-fold"
                   aria-expanded={open}
                   aria-label={open ? `收起下面的 ${hidden.length} 个会话` : `展开下面的 ${hidden.length} 个会话`}
-                  title={open ? "收起下面的子 agent、分支和委派会话" : alert ? "下面有会话等你处理，展开看" : cut ? "下面有会话被中断了，展开看" : "展开下面的子 agent、分支和委派会话"}
-                  data-alert={alert || undefined}
-                  data-cut={cut || undefined}
+                  title={open ? "收起下级会话" : warning ? `有会话${warning}，展开查看` : "展开下级会话"}
+                  data-alert={warning === "待处理" || undefined}
+                  data-cut={warning === "已中断" || undefined}
                   onClick={() => folded.toggle(s.id)}
                   data-testid="session-fold"
                 >
@@ -451,7 +468,25 @@ function TreeLevel({
             </div>
             {open && node.children.length > 0 && (
               <div className={depth + 1 >= MAX_INDENT ? "tree-children flat" : "tree-children"} role="group">
-                <TreeLevel nodes={node.children} all={all} elsewhere={elsewhere} depth={depth + 1} parentProfile={s.profileId} selected={selected} unread={unread} profileOf={profileOf} onSelect={onSelect} modelOf={modelOf} folded={folded} />
+                {CHILD_GROUPS.map(({ kind, label }) => {
+                  const children = node.children.filter((child) => child.session.kind === kind);
+                  if (!children.length) return null;
+                  const rows = <TreeLevel key={kind} nodes={children} all={all} elsewhere={elsewhere} depth={depth + 1} parentProfile={s.profileId} selected={selected} unread={unread} profileOf={profileOf} onSelect={onSelect} modelOf={modelOf} folded={folded} />;
+                  if (kind === "fork" && children.length === node.children.length) return rows;
+                  const key = groupKey(s.id, kind);
+                  const collapsed = folded.has(key);
+                  const notice = collapsed && foldedWarning(children.flatMap((child) => [child.session, ...below(child)]));
+                  return (
+                    <div key={kind} className="tree-section" data-group={kind}>
+                      <button type="button" className="tree-section-toggle" aria-expanded={!collapsed} onClick={() => folded.toggle(key)}>
+                        <span aria-hidden="true">{collapsed ? "▸" : "▾"}</span>
+                        {label} {children.length}
+                        {notice && <span style={{ color: notice === "待处理" ? "var(--attention)" : "var(--error-text)" }}>{notice}</span>}
+                      </button>
+                      {!collapsed && rows}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -471,9 +506,9 @@ function SessionDetail({ session: s, all, project, model, letters }: { session: 
   const delegated = below.filter((x) => delegatedBy(x, all));
   const starter = delegatedBy(s, all);
   const parts = [
-    subs.length ? `${subs.length} 个子 agent${subs.some((x) => x.status === "running") ? `（${subs.filter((x) => x.status === "running").length} 个在运行）` : ""}` : "",
+    subs.length ? `${subs.length} 个 SubAgent${subs.some((x) => x.status === "running") ? `（${subs.filter((x) => x.status === "running").length} 个在运行）` : ""}` : "",
     forks.length ? `${forks.length} 个分支` : "",
-    delegated.length ? `${delegated.length} 个委派会话` : "",
+    delegated.length ? `${delegated.length} 个子对话` : "",
     below.some((x) => needsPerson(x.status)) ? `${below.filter((x) => needsPerson(x.status)).length} 个等你处理` : "",
   ].filter(Boolean);
   return (

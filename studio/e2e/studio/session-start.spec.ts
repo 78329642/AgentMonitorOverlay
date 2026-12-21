@@ -61,6 +61,49 @@ for (const [profileId, other] of [["claude-mock", "codex-mock"], ["codex-mock", 
   });
 }
 
+test("session tree groups interleaved child conversations and SubAgents and folds them independently", async () => {
+  studio = await launchStudio({
+    claudeMockScript: (request) => defaultClaudeScript(request.lastUserText === "核对自动开卡流程" ? { ...request, lastUserText: "[[spawn: metrics: check metrics]]" } : request),
+  });
+  const { page, app } = studio;
+  const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
+  const { session } = await studio.api<{ session: Session }>("POST", "/api/tasks", {
+    title: "检查自动开卡",
+    workspaceId: ws.id,
+    firstSession: { profileId: "claude-mock", text: "核对自动开卡流程", options: { permission: "bypassPermissions" } },
+  });
+  await page.getByTestId("task-card").filter({ hasText: "检查自动开卡" }).click();
+  const waitForTurn = async (count: number) => {
+    await expect.poll(async () => (await studio!.api<SessionItem[]>("GET", `/api/sessions/${session.id}/items`)).filter(item => item.type === "turn" && item.state === "completed").length, { timeout: 30_000 }).toBe(count);
+  };
+  await waitForTurn(1);
+  await studio.api("POST", `/api/sessions/${session.id}/messages`, { text: '[[mcp: session_start {"text":"核对开卡条件","title":"独立评审 · 自动开卡","model":"codex-mock"}]]' });
+  await waitForTurn(2);
+  await studio.api("POST", `/api/sessions/${session.id}/messages`, { text: "[[spawn: dispatchprefs: check preferences]]" });
+  await waitForTurn(3);
+
+  const tree = page.getByRole("tree", { name: "会话树" });
+  const chats = tree.getByRole("button", { name: "子对话 1" });
+  const agents = tree.getByRole("button", { name: "SubAgent 2" });
+  const rows = tree.locator(".tree-row.child");
+  await expect(rows.locator(".srow-title")).toHaveText(["独立评审 · 自动开卡", /metrics/, /dispatchprefs/]);
+  await expect(chats).toBeVisible();
+  await expect(agents).toBeVisible();
+  await screenshot(app, "studio", "session-tree-groups", page);
+  await chats.click();
+  await expect(rows).toHaveCount(2);
+  await expect(tree.locator('[data-kind="sub"]')).toHaveCount(2);
+  await agents.click();
+  await expect(rows).toHaveCount(0);
+  await page.reload();
+  await expect(chats).toHaveAttribute("aria-expanded", "false");
+  await expect(agents).toHaveAttribute("aria-expanded", "false");
+  await page.getByTestId("msg-subagent").first().getByRole("button", { name: "查看" }).click();
+  await expect(agents).toHaveAttribute("aria-expanded", "true");
+  await expect(chats).toHaveAttribute("aria-expanded", "false");
+  await expect(tree.locator('[data-kind="sub"][aria-current="true"]')).toHaveCount(1);
+});
+
 test("a report queued during the caller's turn can be sent directly from its delegation", async () => {
   studio = await launchStudio({
     transcriptView: "compact",
