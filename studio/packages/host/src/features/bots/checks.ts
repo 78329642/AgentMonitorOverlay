@@ -78,7 +78,7 @@ export class BotChecks {
             return other && !other.archivedAt && !other.remote && other.workspaceId === project.id && (!other.topicId || !this.store.getTopic(other.topicId)?.archivedAt);
           });
           if (e.related && related?.length !== e.related.length) continue;
-          rows.push({ ...e, related, title: task.title, project: project.name, bot: bot.name, owner: task.holderBot?.name ?? bot.name, impact });
+          rows.push({ ...e, related, title: task.title, project: project.name, bot: bot.name, owner: task.holderBot?.name ?? "", impact });
         }
       } catch { /* Scope changes immediately hide historical text too. */ }
     }
@@ -93,7 +93,12 @@ export class BotChecks {
     const enabled = this.store.getKv(daily + botId)?.value === "1";
     const rules = (doc?.rules ?? []).filter(r => r.botId === botId && r.workspaceId === project?.id).map(({ trigger, mode, enabled, instruction }) => ({ trigger, mode, enabled, instruction }));
     const events = this.rows(botId, taskId).filter(e => taskId || !e.resolvedAt || enabled && new Date(e.resolvedAt).toDateString() === new Date().toDateString());
-    return { daily: enabled, rules, events, revision: fingerprint([botId, taskId, enabled, doc]) };
+    const scheduled = taskId ? [] : [...this.active].flatMap(key => this.read(key).rules.flatMap(rule => {
+      if (!rule.enabled || rule.botId !== botId) return [];
+      const scope = this.valid(key, rule);
+      return scope ? [{ taskId: key, title: scope.task.title, project: scope.project.name, trigger: rule.trigger, mode: rule.mode }] : [];
+    }));
+    return { daily: enabled, rules, events, ...(scheduled.length ? { scheduled } : {}), revision: fingerprint([botId, taskId, enabled, doc]) };
   }
   change(raw: Input) {
     const board = this.board(raw);
@@ -264,7 +269,7 @@ export class BotChecks {
       const name = CHECK_TRIGGERS[r.trigger];
       const mode = r.mode;
       const proposal = mode === "propose" ? "核对「" + task.title + "」的" + name + "，逐项说明原因、建议和可复核依据，不修改原任务或代为验收。" : r.instruction;
-      e = { ...signal, id: randomUUID(), taskId, workspaceId: project.id, title: task.title, project: project.name, owner: task.holderBot?.name ?? bot.name,
+      e = { ...signal, id: randomUUID(), taskId, workspaceId: project.id, title: task.title, project: project.name, owner: task.holderBot?.name ?? "",
         botId: bot.id, bot: bot.name, trigger: r.trigger, mode, version: r.version, impact: [], proposal };
       doc.events.unshift(e);
       changed = true;

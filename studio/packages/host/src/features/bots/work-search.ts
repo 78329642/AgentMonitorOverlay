@@ -97,7 +97,7 @@ export function workSearch(host: FeatureHost<"bots" | "orchestration">, raw: Rec
   }
   if (!q.kind || q.kind === "经验") for (const b of bots) {
     for (const w of projects) if (!w.builtin && botCanSeeProject(b, w)) {
-      for (const rule of host.playbooks.searchRules(b.id, w.id)) record({ kind: "经验", id: [b.id,w.id,rule.id].join("/"), project: w.name,
+      for (const rule of host.practices.searchRules(b.id, w.id)) record({ kind: "经验", id: [b.id,w.id,rule.id].join("/"), project: w.name,
         title: b.name + " · " + rule.source, version: "v" + (rule.history.length+1) + (rule.enabled ? " · 启用" : " · 停用"), at: rule.at }, rule.text);
     }
     for (const l of host.bots.previewLessons(b.id)) {

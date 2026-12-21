@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { BOT_ITEM_LINK_LIMIT, BOT_ITEM_OPTION_LIMIT, BOT_SUGGESTION_LINK_LIMIT, BOT_TOPIC_PROPOSAL_GOAL_MAX, BOT_TOPIC_PROPOSAL_SPLIT_MAX, splitAnnotationRefs, splitRoleUpdate, type BotItem } from "@amo-studio/protocol";
+import { BOT_ITEM_LINK_LIMIT, ownsBotWork, BOT_ITEM_OPTION_LIMIT, BOT_SUGGESTION_LINK_LIMIT, BOT_TOPIC_PROPOSAL_GOAL_MAX, BOT_TOPIC_PROPOSAL_SPLIT_MAX, splitAnnotationRefs, splitRoleUpdate, type BotItem } from "@amo-studio/protocol";
 import { HostError } from "../../core/shared.js";
 import { BOT_GROUP_ASK_TOOL, BOT_SUGGEST_TOOL, BOT_TASK_GET_TOOL, BOT_TOPIC_PROPOSE_TOOL, BOT_WORK_ITEM_REASSIGN_TOOL } from "../../mcp/names.js";
 import { planeBotChatTools } from "../teamtasks/plane-bot-chat.js";
@@ -120,10 +120,12 @@ export function botsTools({ service, caller, model }: ToolContext): AmoTool[] {
     inputSchema: { search: z.string().max(200).optional(), workspaceId: z.string().min(1).max(200).optional(), taskId: z.string().min(1).max(200).optional(), offset: z.number().int().min(0).optional(), team: z.boolean().optional() },
     run: (args) => answer(() => {
       const { bot, message } = service.bots.work.caller(caller?.sessionId ?? "");
-      if (args.team) return { team: service.bots.work.brief(bot.id, args.workspaceId as string | undefined), scope: "当前可见项目的机器人工作，同一任务只计一次。待继续表示当前没有运行中的会话。" };
+      if (args.team) return { team: service.bots.work.brief(bot.id, args.workspaceId as string | undefined), scope: "当前可见项目中机器人负责的工作，同一任务只计一次。待继续表示当前没有运行中的会话。" };
       const board = service.bots.work.board(bot.id, { search: args.search as string | undefined, workspaceId: args.workspaceId as string | undefined,
         taskId: args.taskId as string | undefined, offset: args.offset as number | undefined });
-      const { projects, topics, cards, load, nextOffset } = board;
+      const { projects, topics, load, nextOffset } = board;
+      const listing = !args.workspaceId && args.search === undefined && !args.taskId;
+      const cards = listing ? board.cards.filter(ownsBotWork) : board.cards;
       const startProjectId = !message.images ? service.bots.work.directTarget(bot, message.text) : undefined;
       const query = workSearchKey(String(args.search ?? ""));
       const matched = projects.filter(p => (!args.workspaceId || p.id === args.workspaceId) &&
@@ -133,10 +135,13 @@ export function botsTools({ service, caller, model }: ToolContext): AmoTool[] {
         defaultProject: projects.find(p => p.id === bot.workspaceId)?.id, startProjectId, canStartIndependently: !!startProjectId,
         ...(projects.length === 0 ? { notice: "没有可见的本机项目，请检查档案中的工作范围和项目可接卡名单。" } : {}),
         ...(args.workspaceId || args.search !== undefined || args.taskId ? {} : { load }), nextOffset,
+        ...(listing ? { reminders: board.cards.filter(c => c.follow && !c.follow.delivery && c.follow.state !== "stopped").map(c => ({
+          taskId: c.taskId, title: c.title, id: c.follow!.id, when: c.follow!.when, state: c.follow!.state, report: c.follow!.report,
+        })) } : {}),
         cards: cards.map(({ follow, sourceSessionId, sourceItemId, executionSessionId, ...card }) => ({ ...card, ...(follow ? { follow: { id: follow.id, when: follow.when, state: follow.state, report: follow.report } } : {}) })) };
     }),
   } satisfies AmoTool, {
-    name: "bot_work_follow", title: "跟进原任务", readOnly: false, autoApprove: true,
+    name: "bot_work_follow", title: "设置任务提醒", readOnly: false, autoApprove: true,
     description: "From a direct request in your local home chat, follow a visible task found with bot_work_find. Trigger once on review, formal acceptance (accepted), board completion (done) or a change of status. For a particular milestone choose that child card. Optional item is your open item number. Stop by followId only when the person cancels the reminder. This never pauses the task or starts another task.",
     inputSchema: { taskId: z.string().min(1).max(200).optional(), when: z.enum(["review", "accepted", "done", "change"]).optional(),
       item: z.number().int().positive().optional(), stopFollowId: z.string().min(1).max(200).optional() },

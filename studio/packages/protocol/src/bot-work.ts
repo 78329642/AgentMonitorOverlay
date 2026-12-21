@@ -4,8 +4,13 @@ import type { BotCheckRoutes } from "./bot-checks.js";
 import type { WorkSearchRoutes } from "./work-search.js";
 import type { TeamRoutes } from "./bot-team.js";
 
-export const BOT_WORK_ROLES = { lead: "带队", execute: "执行", member: "参与", follow: "跟进" } as const;
+export const BOT_WORK_ROLES = { lead: "负责", execute: "负责", member: "协作", follow: "提醒" } as const;
 export type BotWorkRole = keyof typeof BOT_WORK_ROLES;
+
+// Keep the delivery and subscription facts on the wire. Only an actual assignment owns work.
+export function ownsBotWork(card: Pick<BotWorkCard, "roles">) {
+  return card.roles.includes("lead") || card.roles.includes("execute");
+}
 
 /** A local execution with a Bot can submit to the person without creating a management tree. */
 export function independentBotWork(task: Task): boolean {
@@ -27,8 +32,8 @@ export const TEAM_WORK_LABELS = { needs: "需要你", running: "执行中", wait
 export type TeamWorkState = keyof typeof TEAM_WORK_LABELS;
 export type TeamWorkRow = { taskId: Id; title: string; owner?: string; state: TeamWorkState; updatedAt: Timestamp };
 
-/** One row per task, even with joint participants, multiple sessions or several employees tracking it. */
-export function teamWork(tasks: readonly Task[], sessions: readonly Session[], decisions: readonly DecisionRequest[], reviewIds: ReadonlySet<Id>, followed: ReadonlySet<Id>) {
+/** The team workload contains assigned tasks only. Search and subscriptions still cover other visible tasks. */
+export function teamWork(tasks: readonly Task[], sessions: readonly Session[], decisions: readonly DecisionRequest[], reviewIds: ReadonlySet<Id>) {
   const live = new Set<Id>();
   const running = new Set<Id>();
   const help = new Set<Id>();
@@ -45,7 +50,7 @@ export function teamWork(tasks: readonly Task[], sessions: readonly Session[], d
   }
   const groups: Record<TeamWorkState, TeamWorkRow[]> = { needs: [], running: [], waiting: [], pending: [], stopped: [], done: [] };
   for (const t of tasks) {
-    if (t.archivedAt || t.remote || t.botId || !t.holderBot && !t.capabilityBots?.length && !followed.has(t.id)) continue;
+    if (t.archivedAt || t.remote || t.botId || !t.holderBot) continue;
     const state: TeamWorkState = (help.has(t.id) || reviewIds.has(t.id)) ? "needs" : running.has(t.id) ? "running" :
       t.column === "done" ? "done" : t.column === "todo" ? "pending" : t.lead || t.column === "review" ? "waiting" : "stopped";
     const update = latest.get(t.id);
@@ -68,13 +73,11 @@ export function botWorkLoads(tasks: readonly Task[], sessions: readonly Session[
     if (t.archivedAt || t.remote || t.botId) continue;
     const state = states.get(t.id) ?? (t.column === "todo" ? "pending" : t.column === "review" ? "waiting" : undefined);
     if (!state) continue;
-    const members = new Set((t.capabilityBots ?? []).map(m => m.id));
-    if (t.holderBot) members.add(t.holderBot.id);
-    for (const id of members) {
-      const load = loads.get(id) ?? { running: 0, waiting: 0, pending: 0 };
-      load[state]++;
-      loads.set(id, load);
-    }
+    if (!t.holderBot) continue;
+    const id = t.holderBot.id;
+    const load = loads.get(id) ?? { running: 0, waiting: 0, pending: 0 };
+    load[state]++;
+    loads.set(id, load);
   }
   return loads;
 }
@@ -128,7 +131,13 @@ export interface BotWorkCard {
 export type BotWorkBrief = Pick<BotWorkCard, "taskId" | "title" | "project" | "roles" | "activity" | "status" | "updatedAt" |
   "runningSince" | "acceptedAt" | "checklist" | "plan" | "progress" | "origin" | "inactiveDays"> & { unread?: boolean; issue?: string };
 
+/** Minimal notification identity for Focus, never the private instructions or a transcript. */
+export interface BotReminder { id: Id; taskId: Id; workspaceId: Id; botId: Id; when: BotFollowWhen }
 export interface BotFollow {
+  /** Built-in delivery receipt, separate from explicitly requested reminders. */
+  delivery?: boolean;
+  /** Scope or permissions changed. The reminder ended without running any authorised follow-up. */
+  invalid?: boolean;
   id: Id;
   taskId: Id;
   workspaceId: Id;
@@ -229,10 +238,33 @@ export interface BotAssignmentPreview {
   receipt?: BotWorkStartReceipt;
 }
 
+export interface BotHomeWorkDraft {
+  sessionId: Id;
+  text: string;
+  workspaceId?: Id;
+  operationId: Id;
+}
+
+export interface BotHomeWorkPreview {
+  kind: "chat" | "project" | "existing" | "suggest" | "execute" | "lead";
+  project?: { id: Id; name: string };
+  title?: string;
+  confirmation?: boolean;
+  revision?: string;
+  candidates?: Array<{ taskId: Id; title: string; canAppend: boolean }>;
+  receipt?: BotWorkStartReceipt;
+}
+
 export interface BotWorkRoutes extends BotCheckRoutes, WorkSearchRoutes, TeamRoutes {
+  "PUT /api/bots/:id/home-work/mode": { req: { sessionId: Id; mode: import("./bots.js").BotHomeWorkMode }; res: import("./bots.js").StudioBot };
+  "POST /api/bots/:id/home-work/preview": { req: BotHomeWorkDraft; res: BotHomeWorkPreview };
+  "POST /api/bots/:id/home-work/dispatch": { req: BotHomeWorkDraft & {
+    revision: string; action: "execute" | "lead" | "append"; confirm?: boolean; taskId?: Id;
+  }; res: BotWorkStartReceipt };
   "POST /api/bots/:id/work/preview": { req: BotAssignment; res: BotAssignmentPreview };
   "POST /api/bots/:id/work/dispatch": { req: BotAssignment & { revision: string; appendTo?: Id }; res: BotWorkStartReceipt };
   "GET /api/bots/:id/work/:taskId/original": { req: void; res: { text: string; attachments: Id[]; missingImages?: number[] } };
+  "GET /api/bot-reminders": { req: void; res: BotReminder[] };
   "GET /api/bots/:id/work": { req: void; res: BotWorkBoard };
   "POST /api/bots/:id/work/follow": { req: { taskId: Id; when: BotFollowWhen; sessionId?: Id; itemId?: Id; afterAcceptance?: string }; res: BotFollow };
   "POST /api/bots/:id/work/:followId/action": { req: { action: "stop" | "seen" }; res: BotFollow };

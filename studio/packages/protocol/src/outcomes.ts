@@ -68,7 +68,41 @@ export interface OutcomePlan {
   excluded: string[];
 }
 export interface OutcomeReceipt { taskId: string; status: string }
+
+export const OUTCOME_LIBRARY_KINDS = ["文档", "原型", "图片", "代码记录", "链接", "结论", "交付"] as const;
+export type OutcomeLibraryKind = typeof OUTCOME_LIBRARY_KINDS[number];
+export interface OutcomeLibraryScope { workspaceId: string; taskId?: string }
+export interface OutcomeLibraryQuery extends OutcomeLibraryScope { text?: string; kind?: OutcomeLibraryKind; offset?: number }
+export interface OutcomeLibraryEntry {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  sessionId?: string;
+  title: string;
+  kind: OutcomeLibraryKind;
+  at: string;
+  version: string;
+  path?: string;
+}
+export interface OutcomeLibrarySelection { workspaceId: string; taskId: string; entryId: string }
+export interface OutcomeLibraryPreview {
+  entry: OutcomeLibraryEntry;
+  revision: string;
+  text?: string;
+  image?: string;
+  html?: string;
+  file?: string;
+  url?: string;
+}
+export interface OutcomeDraftTarget { taskId: string; taskTitle: string; sessionId: string; sessionTitle: string }
+
 export interface OutcomeRoutes {
+  "POST /api/outcomes/library": { req: OutcomeLibraryQuery; res: { entries: OutcomeLibraryEntry[]; total: number } };
+  "POST /api/outcomes/library/preview": { req: OutcomeLibrarySelection; res: OutcomeLibraryPreview };
+  "POST /api/outcomes/library/targets": { req: OutcomeLibrarySelection; res: OutcomeDraftTarget[] };
+  "POST /api/outcomes/library/reference": { req: OutcomeLibrarySelection & { targetSessionId: string; revision: string };
+    res: { sessionId: string; taskId: string; text: string; image?: string; file?: string; url?: string } };
+  "POST /api/outcomes/library/conclusion": { req: OutcomeLibraryScope & { taskId: string; title: string; text: string }; res: OutcomeLibraryEntry };
   "POST /api/outcomes/list": { req: { workspaceId?: string; botId?: string; taskId?: string; resultId?: string }; res: OutcomeGroup[] };
   "POST /api/outcomes/preview": { req: OutcomeSource; res: OutcomePreview };
   "POST /api/outcomes/choose": { req: OutcomeChoice; res: OutcomeVersion };

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
-import { BOT_ITEM_STATUS_LABEL, BOT_SUGGESTION_LINK_LIMIT, BOT_SUGGESTION_OPEN_LIMIT, GORILLA_SOURCE_PREFIX, botItemClosed, botCanSeeProject, type BotItem, type BotSuggestion, type BotWorkCard, type Id, type StudioBot } from "@amo-studio/protocol";
+import { BOT_ITEM_STATUS_LABEL, BOT_SUGGESTION_LINK_LIMIT, BOT_SUGGESTION_OPEN_LIMIT, GORILLA_SOURCE_PREFIX, botItemClosed, botCanSeeProject, ownsBotWork, type BotItem, type BotSuggestion, type BotWorkCard, type Id, type StudioBot } from "@amo-studio/protocol";
 import { HostError } from "../../core/shared.js";
 import type { Store } from "../../store/store.js";
 
@@ -169,7 +169,7 @@ export async function patrolClues(store: Store, bot: StudioBot, known: { open: s
     WHERE j.bot_id = ? AND j.source GLOB ? AND j.archived_at IS NULL AND j.declined_at IS NULL AND (j.error IS NOT NULL OR t.column_name = 'review')
     ORDER BY j.rowid DESC LIMIT 10`).all(bot.id, `${GORILLA_SOURCE_PREFIX}*`) as { item_data: string; error: string | null; task_id: string | null; column_name: string | null }[];
   if (project) {
-    const inactive = known.work?.filter(c => c.workspaceId === project.id && c.inactiveDays && c.roles.some(r => r !== "follow"));
+    const inactive = known.work?.filter(c => c.workspaceId === project.id && c.inactiveDays && ownsBotWork(c));
     if (inactive?.length) sections.push(`长期没有更新的任务，请核对等待条件，已有同类建议时不要重复提交。\n${inactive.slice(0, 8).map(c => `- ${clue(c.title)} · ${c.status} · ${c.inactiveDays} 天没有更新`).join("\n")}`);
     sections.push(`默认项目「${clue(project.name)}」（${clue(project.path, 300)}）未提交的改动：\n${await gitStatus(project.path)}`);
     // Only the Bot's own project: tasks of other projects are not for it to read unless the person names them. A ticket's task is listed with the ticket below.

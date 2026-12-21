@@ -143,6 +143,10 @@ describe("AMO MCP", () => {
       const start = (await client.listTools()).tools.find(t => t.name === "session_start")!;
       expect(start.inputSchema.properties).toHaveProperty("route");
       expect(start.inputSchema.properties).not.toHaveProperty("setup");
+      const direct = await call(client, "session_start", { model: "DS", text: "独立核查", permission: "read-only", report: true });
+      expect(direct.data).toMatchObject({ permission: "read-only", report: true });
+      expect(direct.data).not.toHaveProperty("route");
+      expect(store.getSession(direct.data.sessionId)).toMatchObject({ taskId: own.id, profileId: "p-ds", startedBy: session.id, reportTo: session.id });
       expect((await call(client, "session_routes")).data).toMatchObject({ group: { id: "daily" }, routes: [{ route: "review", model: "ds-model" }, { route: "fallback" }] });
       const peer = await call(client, "session_start", { route: "review", text: "复核结果", permission: "read-only" });
       expect(peer.data).toMatchObject({ route: "review", model: "DS/ds-model", permission: "read-only" });

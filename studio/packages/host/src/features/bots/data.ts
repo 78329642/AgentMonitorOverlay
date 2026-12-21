@@ -191,9 +191,7 @@ export function botInstructions(bot: { name: string; purpose: string; memory?: s
  * Bot 持卡 step 5b (2026-12-11): a held card's instructions carry the holding Bot's 工程笔记 for the card's project (that
  * one only). Read when the session starts and on each turn, so a note written meanwhile reaches it like a memory change.
  */
-export function withProjectNote(store: Store, botId: Id, workspaceId: Id, instructions: string, taskId?: Id): string {
-  // A workflow already carries its reviewed lines in the first message. Do not re-inject skipped rules.
-  if (taskId && store.getKv("playbook.run:" + taskId)) return instructions;
+export function withProjectNote(store: Store, botId: Id, workspaceId: Id, instructions: string): string {
   const note = projectNoteText(store, botId, workspaceId);
   return note ? `${instructions}
 
@@ -204,7 +202,7 @@ ${note}` : instructions;
 export function botTaskInstructions(store: Store, taskId: Id | null): string | undefined {
   const executor = taskExecutor(store, taskId);
   const task = executor && store.getTask(taskId!);
-  if (executor && !task?.lead) return task ? withProjectNote(store, executor.bot.id, task.workspaceId, executor.prompt, task.id) : executor.prompt;
+  if (executor && !task?.lead) return task ? withProjectNote(store, executor.bot.id, task.workspaceId, executor.prompt) : executor.prompt;
   const row = taskId && store.db.prepare("SELECT id, data FROM studio_bots WHERE task_id = ?").get(taskId) as { id: string; data: string } | undefined;
   if (!row) return;
   const data = JSON.parse(row.data) as BotInput & { deletedAt?: string };

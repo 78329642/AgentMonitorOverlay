@@ -88,6 +88,7 @@ function botPreferences(value: unknown, previous?: BotPreferences): BotPreferenc
   const data = value as Partial<BotPreferences> | null;
   if (!data || typeof data.allowGroupAsk !== "boolean" || (data.inactiveDays !== 5 && data.inactiveDays !== 7 && data.inactiveDays !== 14)
       || (data.directWork !== undefined && typeof data.directWork !== "boolean")
+      || (data.homeWorkMode !== undefined && !["chat", "execute", "lead"].includes(data.homeWorkMode))
       || (data.autonomousWork !== undefined && typeof data.autonomousWork !== "boolean")
       || (data.workProjectIds !== undefined && data.workProjectIds !== null && (!Array.isArray(data.workProjectIds) || data.workProjectIds.length > 500 || data.workProjectIds.some(id => typeof id !== "string" || !id || id.length > 200)))
       || (data.receiveMessages !== undefined && typeof data.receiveMessages !== "boolean")
@@ -99,6 +100,7 @@ function botPreferences(value: unknown, previous?: BotPreferences): BotPreferenc
   const receiveMessages = data.receiveMessages ?? previous?.receiveMessages;
   const autonomousWork = data.autonomousWork ?? previous?.autonomousWork;
   const directWork = data.directWork ?? previous?.directWork;
+  const homeWorkMode = data.homeWorkMode ?? previous?.homeWorkMode;
   const workProjectIds = data.workProjectIds === undefined ? previous?.workProjectIds : data.workProjectIds;
   const allowPlaneIntake = data.allowPlaneIntake ?? previous?.allowPlaneIntake;
   const planeConcurrency = data.planeConcurrency === undefined ? previous?.planeConcurrency : data.planeConcurrency;
@@ -109,6 +111,7 @@ function botPreferences(value: unknown, previous?: BotPreferences): BotPreferenc
     ...(receiveMessages !== undefined ? { receiveMessages } : {}),
     ...(autonomousWork !== undefined ? { autonomousWork } : {}),
     ...(directWork !== undefined ? { directWork } : {}),
+    ...(homeWorkMode !== undefined ? { homeWorkMode } : {}),
     ...(workProjectIds ? { workProjectIds: [...new Set(workProjectIds)] } : {}),
     ...(allowPlaneIntake !== undefined ? { allowPlaneIntake } : {}),
     ...(planeConcurrency !== undefined ? { planeConcurrency } : {}),
@@ -591,6 +594,18 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     });
   }
 
+  setHomeWorkMode(id: Id, input: Record<string, unknown>) {
+    return this.serial(id, async () => {
+      const bot = this.bot(id);
+      const mode = input.mode;
+      const session = bot.homeSessionId && this.store.getSession(bot.homeSessionId);
+      if (!session || input.sessionId !== session.id || !homeModel(this.store, session) || !this.localPeerTask(session.taskId))
+        throw new HostError("read_only", "请在本机当前机器人主聊天切换模式。");
+      if (mode !== "chat" && mode !== "execute" && mode !== "lead") throw new HostError("bad_request", "主聊天模式无效。");
+      return this.save({ changes: { preferences: { ...DEFAULT_BOT_PREFERENCES, ...bot.preferences, homeWorkMode: mode } } }, id);
+    });
+  }
+
   save(input: Record<string, unknown>, id?: Id): StudioBot {
     if (!id) assertBotsEnabled(this.store);
     const previous = id ? this.bot(id) : undefined;
@@ -635,7 +650,13 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     }
     const avatar = raw.avatar === undefined ? previous?.avatar ?? null : botAvatar(raw.avatar);
     const skills = raw.skills === undefined ? previous?.skills : botSkillRefs(raw.skills);
-    const preferences = botPreferences(raw.preferences, previous?.preferences);
+    let preferences = botPreferences(raw.preferences, previous?.preferences);
+    if (!previous && !preferences?.homeWorkMode && preferences?.directWork === undefined)
+      preferences = { ...DEFAULT_BOT_PREFERENCES, ...preferences, homeWorkMode: "execute" };
+    // Existing settings can still explicitly authorize the original direct-work path.
+    if (previous && !(fields.preferences as BotPreferences | undefined)?.homeWorkMode &&
+        preferences?.directWork !== previous.preferences?.directWork && preferences?.directWork)
+      delete preferences.homeWorkMode;
     // A named assignment needs no default. Changing the fallback, channel or permission still requires a fresh grant.
     if (preferences?.directWork && (preferences.workProjectIds?.length === 0 ||
         previous && (previous.workspaceId !== workspaceId || previous.profileId !== profileId || previous.permission !== permission))) {
@@ -784,7 +805,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     const task = this.store.getTask(taskId);
     if (task?.lead) return undefined;
     const executor = taskExecutor(this.store, taskId);
-    if (executor) return { instructions: task ? withProjectNote(this.store, executor.bot.id, task.workspaceId, executor.prompt, task.id) : executor.prompt, skills: executor.skills ?? [] };
+    if (executor) return { instructions: task ? withProjectNote(this.store, executor.bot.id, task.workspaceId, executor.prompt) : executor.prompt, skills: executor.skills ?? [] };
     const row = this.store.db.prepare(`SELECT * FROM studio_bots WHERE task_id = ? AND ${activeBot}`).get(taskId) as unknown as BotRow | undefined;
     if (!row) return undefined;
     const bot = this.readBot(row);

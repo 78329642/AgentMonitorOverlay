@@ -49,11 +49,11 @@ it("does not reintroduce disabled or corrected rules or preferences from a later
   const scope = { botId: bot.id, workspaceId: project("游戏").id };
   const task = card(scope.workspaceId, "界面检查");
   host.bots.acceptedLessons(task, result(task.id, { project: "先画草图" }));
-  const first = host.playbooks.library(scope);
+  const first = host.practices.library(scope);
   const id = first.rules[0]!.id;
-  const edit = host.playbooks.practice({ ...scope, id, revision: first.revision, enabled: true, text: "先做原型" });
-  const disabled = host.playbooks.practice({ ...scope, id, revision: edit.revision, enabled: false, text: "先做原型" });
-  host.playbooks.practice({ ...scope, revision: disabled.revision, personal: true, enabled: true, text: "我喜欢纯色" });
+  const edit = host.practices.practice({ ...scope, id, revision: first.revision, enabled: true, text: "先做原型" });
+  const disabled = host.practices.practice({ ...scope, id, revision: edit.revision, enabled: false, text: "先做原型" });
+  host.practices.practice({ ...scope, revision: disabled.revision, personal: true, enabled: true, text: "我喜欢纯色" });
   host.bots.acceptedLessons(task, result(task.id, { project: "先画草图\n先做原型\n我喜欢纯色\n检查底部" }));
   const note = host.bots.projectNote(bot.id, scope.workspaceId).text;
   expect(note).toContain("检查底部");

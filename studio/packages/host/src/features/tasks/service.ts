@@ -44,7 +44,8 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     if (!kind) return;
     const key = DELIVERY_MODE_PREFIX + task.id;
     const saved = this.store.getKv(key)?.value;
-    const mode = saved === kind + ":strict" ? "strict" : saved === kind + ":delivery" || kind === "local" ? "delivery" : "strict";
+    // Only old standalone commissions can retain their explicitly selected manual closing policy.
+    const mode = kind === "independent" && saved === "independent:delivery" ? "delivery" : "strict";
     return { key, kind, mode } as const;
   }
   readonly leadPromotion = new TaskLeadPromotion(this.host);

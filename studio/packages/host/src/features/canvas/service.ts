@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { newCanvasRelationIssues, canvasRelationMessage, canvasRelationDiagnostic } from "@amo-studio/protocol";
+import { newCanvasRelationIssues, canvasRelationMessage, canvasRelationDiagnostic, managementRoot } from "@amo-studio/protocol";
 import type { BotLeadTerm, BotLeadTermRef, CanvasDoc, CanvasNode, Id, Point, Task } from "@amo-studio/protocol";
 import { addDependency, addGroupAuto, CANVAS_COLORS, CanvasLayoutError, canvasGroupAt, canvasNodeExtent as nodeExtent, canvasOutline, emptyCanvas, isCanvasColor, pruneLinks, isCommon, LAYOUT, placeTask, refsToCard, removeTask, taskCardSize, taskManagement, unplaceTask, validateCanvas } from "@amo-studio/protocol";
 import { newId } from "../../store/store.js";
@@ -83,6 +83,10 @@ export class CanvasFeature extends Feature {
   }
 
   saveCanvas(topicId: Id, input: unknown, actorSessionId?: Id): CanvasDoc {
+    return this.validateAndSaveCanvas(topicId, input, actorSessionId);
+  }
+
+  private validateAndSaveCanvas(topicId: Id, input: unknown, actorSessionId?: Id, authorizedDispatch = false): CanvasDoc {
     let doc = input as CanvasDoc;
     if (!doc || typeof doc !== "object" || !recordArray(doc.groups) || !recordArray(doc.nodes) || !recordArray(doc.edges)) {
       throw new HostError("bad_request", "canvas needs groups, nodes and edges arrays");
@@ -108,7 +112,20 @@ export class CanvasFeature extends Feature {
       throw new HostError("bad_request", errors.slice(0, 5).map((error) => messages.get(error) ?? error).join("; "));
     }
     this.checkManagementScope(topicId, current, doc, actorSessionId);
-    if (JSON.stringify(current.edges) !== JSON.stringify(doc.edges)) checkWaitGraph(known, current.edges, known, doc.edges);
+    if (JSON.stringify(current.edges) !== JSON.stringify(doc.edges)) {
+      if (!authorizedDispatch) {
+        const previous = new Map(current.edges.map((edge) => [edge.id, edge]));
+        for (const edge of doc.edges) {
+          const old = previous.get(edge.id);
+          if (old?.kind === edge.kind && old.from === edge.from && old.to === edge.to) continue;
+          const root = managementRoot(known, edge.from);
+          if (!root || root.id !== managementRoot(known, edge.to)?.id) {
+            throw new HostError("bad_request", "只能在同一棵主控管理树内新建或调整执行依赖。");
+          }
+        }
+      }
+      checkWaitGraph(known, current.edges, known, doc.edges);
+    }
     // A legacy missing card is repaired by the Host, outside the actor's requested edit and authorization scope.
     return this.persistCanvas(current, fillFormalCards(doc, required), actorSessionId);
   }

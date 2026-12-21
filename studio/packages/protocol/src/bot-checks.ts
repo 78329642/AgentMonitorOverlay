@@ -15,6 +15,8 @@ export interface WorkCheck {
 }
 export interface CheckBoard {
   rules: CheckRule[]; events: WorkCheck[]; daily: boolean; revision: string;
+  /** Accessible active rules are listed even before their first event. */
+  scheduled?: { taskId: string; title: string; project: string; trigger: CheckTrigger; mode: CheckMode }[];
 }
 export interface CheckScope { botId: string; taskId?: string }
 export type CheckChange = CheckScope & { revision: string } & (

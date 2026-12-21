@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { acceptsBotMessages, topicWorkspaceIds, type BotAssignment, type BotAssignmentCandidate, type BotAssignmentPreview, type ModelProfile } from "@amo-studio/protocol";
+import { acceptsBotMessages, TASK_DESCRIPTION_MAX, topicWorkspaceIds, type BotAssignment, type BotAssignmentCandidate, type BotAssignmentPreview, type BotHomeWorkDraft, type BotHomeWorkPreview, type BotLeadAppointmentInput, type BotLeadOperationReceipt, type ModelProfile } from "@amo-studio/protocol";
 import { assignmentData, assignmentFingerprint, validateMaterials } from "./assignment.js";
-import { BOT_FOLLOW_WHEN, DEFAULT_BOT_PREFERENCES, activeWorkSession, botCanSeeProject, botItemClosed, hasFormalReview, splitAnnotationRefs, splitRoleUpdate, teamWork,
-  independentBotWork, readExecutionPlan, type BotWorkCommission, type BotWorkStartReceipt, type BotWorkStartState, type BotWorkRetryReceipt, type SessionItem, type BotFollow, type BotInput, type BotWorkBoard, type BotWorkBrief, type BotWorkCard, type BotWorkRole, type BotWorkStart,
+import { BOT_FOLLOW_WHEN, DEFAULT_BOT_PREFERENCES, activeWorkSession, botCanSeeProject, botItemClosed, hasFormalReview, ownsBotWork, splitAnnotationRefs, splitRoleUpdate, teamWork,
+  independentBotWork, readExecutionPlan, type BotWorkCommission, type BotWorkStartReceipt, type BotWorkStartState, type BotWorkRetryReceipt, type SessionItem, type BotReminder, type BotFollow, type BotInput, type BotWorkBoard, type BotWorkBrief, type BotWorkCard, type BotWorkRole, type BotWorkStart,
   type Id, type Session, type StudioBot, type Task, type TaskResult, type Workspace } from "@amo-studio/protocol";
 import { boundedText, HostError } from "../../core/shared.js";
 import { mentionedWorkspaces } from "../../core/workspace-mentions.js";
@@ -10,6 +10,7 @@ import { BotLeadStore } from "../../store/bot-leads.js";
 import { BOT_COMMISSION_PREFIX } from "../../store/kv-keys.js";
 import type { Store } from "../../store/store.js";
 import { botsEnabled, homeModel } from "./data.js";
+import { hasHomeProjectReference, homeIntent, targetHomeProject } from "./home-intent.js";
 import type { BotsFeature } from "./service.js";
 
 const prefix = "bots.work:";
@@ -31,9 +32,11 @@ type Start = Pick<BotWorkStart, "operationId" | "sessionId" | "sourceItemId" | "
   startedAt?: string; deliveredAt?: string;
   failedAt?: string; error?: string;
 };
-type Follow = BotFollow & { baseline: string; grant?: string; delivery?: boolean; invalid?: boolean };
+type Follow = BotFollow & { baseline: string; grant?: string };
 type Supplement = { operationId: Id; fingerprint: string; taskId: Id; destination: Id; previousInput?: Id; state: "unknown" | "started" | "delivered" };
-type Saved = { follows: Follow[]; starts: Start[]; supplements?: Supplement[] };
+type HomeGrant = { workspaceId: Id; kind: "execute" | "lead"; scope: string };
+type HomeReceipt = { operationId: Id; binding: string; sessionId: Id; taskId: Id; kind: "execute" | "lead"; sourceItemId?: Id };
+type Saved = { follows: Follow[]; starts: Start[]; supplements?: Supplement[]; homeGrants?: HomeGrant[]; homeReceipts?: HomeReceipt[] };
 type Principal = Pick<StudioBot, "id" | "taskId" | "homeSessionId" | "preferences" | "workspaceId" | "profileId" | "permission" | "enabled">;
 type Callbacks = {
   notify(item: SessionItem): void;
@@ -51,6 +54,9 @@ type Callbacks = {
 function grant(bot: Principal, path: string) {
   return createHash("sha256").update(JSON.stringify([bot.profileId, bot.permission ?? null, path])).digest("hex");
 }
+const homeMode = (bot: Principal) => bot.preferences?.homeWorkMode ?? (bot.preferences?.directWork ? "execute" : "chat");
+const homeScope = (bot: Principal, workspace: Workspace) => assignmentFingerprint([grant(bot, workspace.path), workspace.id, bot.workspaceId]);
+const homeItem = "bot-home-work:";
 function rootFor(task: Task, visible: Map<Id, Task>) {
   const visited = new Set<Id>();
   let root: Task | undefined = task;
@@ -67,7 +73,7 @@ export function directWorkMessage(store: Store, sessionId: Id) {
   if (!chat?.taskId || !homeModel(store, chat) || store.getTask(chat.taskId)?.archivedAt) return;
   const item = store.findItems(sessionId, "user", {}, { newest: true, limit: 1 })[0];
   if (item?.type !== "user" || !item.fromPerson || item.delivery || item.botLetter || item.relayFromSessionId || item.answersDecisionId ||
-    item.queuedFromDevice || item.id.startsWith("bot-request:") || item.delegationReport || item.queueCancelled) return;
+    item.queuedFromDevice || item.id.startsWith("bot-request:") || item.id.startsWith(homeItem) || item.delegationReport || item.queueCancelled) return;
   const body = splitAnnotationRefs(splitRoleUpdate(item.text).text).text.trim();
   if (body) return { id: item.id, text: body, images: !!item.images?.length };
 }
@@ -106,13 +112,14 @@ function reached(f: Follow, card: BotWorkCard) {
   }
 }
 
-function publicFollow({ baseline, grant: savedGrant, delivery, invalid, ...follow }: Follow): BotFollow {
+function publicFollow({ baseline, grant: savedGrant, ...follow }: Follow): BotFollow {
   return follow;
 }
 
 /** Work is a projection. Only commitments and their delivery receipts live here, never a second task status. */
 export class BotWork {
   private readonly subscribed = new Map<Id, Set<Id>>();
+  private readonly unreadReminders = new Set<Id>();
   private readonly pending = new Set<Id>();
   private scheduled = false;
   constructor(private readonly bots: BotsFeature, private readonly cb: Callbacks) {}
@@ -130,15 +137,24 @@ export class BotWork {
 
   private index(id: Id, data: Saved) {
     const tasks = new Set(data.follows.filter(f => f.state === "watching" || f.delivery && f.state === "notified").map(f => f.taskId));
+    if (data.follows.some(f => f.state === "notified" && !f.seen && !f.invalid && !f.delivery)) this.unreadReminders.add(id);
+    else this.unreadReminders.delete(id);
     if (tasks.size) this.subscribed.set(id, tasks);
     else this.subscribed.delete(id);
   }
 
   /** Invalidate write grants synchronously. A revoke and a later re-grant can occur before the queued event check. */
   scopeChanged(bot: Principal, project?: Workspace) {
-    if (!this.subscribed.has(bot.id)) return;
     const saved = this.read(bot.id);
     let changed = false;
+    if (saved.homeGrants?.length) {
+      const kept = saved.homeGrants.filter(g => {
+        if (project && project.id !== g.workspaceId) return true;
+        const current = project ?? this.store.getWorkspace(g.workspaceId);
+        return homeMode(bot) !== "chat" && !!current && botCanSeeProject(bot, current) && g.scope === homeScope(bot, current);
+      });
+      if (kept.length !== saved.homeGrants.length) { saved.homeGrants = kept; changed = true; }
+    }
     for (const f of saved.follows) {
       if (f.state !== "watching" || project && f.workspaceId !== project.id) continue;
       const current = project ?? this.store.getWorkspace(f.workspaceId);
@@ -152,7 +168,7 @@ export class BotWork {
   }
 
   projectChanged(project: Workspace) {
-    for (const id of this.subscribed.keys()) {
+    for (const { id } of this.bots.list()) {
       try { this.scopeChanged(this.principal(id), project); }
       catch (error) { this.cb.log(`Cannot verify Bot work scope for ${id}: ${String(error)}`); }
     }
@@ -203,6 +219,7 @@ export class BotWork {
   clear(id: Id) {
     this.store.deleteKv(prefix + id);
     this.subscribed.delete(id);
+    this.unreadReminders.delete(id);
     this.pending.delete(id);
   }
 
@@ -246,24 +263,161 @@ export class BotWork {
 
   /** Resolve before filtering by access so a restricted name cannot redirect work to the default. */
   directTarget(bot: Principal, request: string) {
-    if (!bot.preferences?.directWork) return;
+    if (!bot.preferences?.directWork || bot.preferences.homeWorkMode) return;
     const projects = this.store.listWorkspaces().filter(w => !w.builtin);
-    const named = mentionedWorkspaces(projects, request, true);
-    if (named.length > 1) return;
-    // An unknown project name or stale ID is not permission to use the default.
-    if (!named.length && /\bws-[\w-]+|(?:项目|工程)\s*[:：]|(?:在|给|为)\s*(?!默认|当前|这个)[^\s，。！？]{1,80}?\s*(?:项目|工程)/iu.test(request)) return;
-    const target = named[0] ?? projects.find(w => w.id === bot.workspaceId);
+    const target = targetHomeProject(projects, request) ?? (!mentionedWorkspaces(projects, request, true).length && !hasHomeProjectReference(request)
+      ? projects.find(w => w.id === bot.workspaceId) : undefined);
     return target && botCanSeeProject(bot, target) ? target.id : undefined;
   }
 
   private assertDirectWork(bot: Principal, data: BotWorkStart) {
     if (!data.sourceItemId) return;
-    if (!bot.preferences?.directWork) throw new HostError("read_only", "请在档案中开启「主聊天直接开工」，或在工作页手动交办任务。");
+    if (!bot.preferences?.directWork || bot.preferences.homeWorkMode) throw new HostError("read_only", "请在主聊天输入框确认开工，或在工作页手动交办任务。");
     const message = data.sessionId && data.sessionId === bot.homeSessionId && directWorkMessage(this.store, data.sessionId);
     if (!message || message.id !== data.sourceItemId || message.text !== data.text || message.images)
       throw new HostError("read_only", "主聊天委托已变化，请核对本人最新一条文字消息。");
     if (this.directTarget(bot, message.text) !== data.workspaceId)
       throw new HostError("read_only", "无法确认目标项目。请在同一条委托中写明一个可见项目的全名或编号，同名时请使用编号。未指定时只能用可见的默认项目。");
+    const intent = homeIntent(message.text, this.store.getWorkspace(data.workspaceId));
+    if (intent.kind !== "execute" || this.homeMatches(data.workspaceId, message.text, intent.title).length)
+      throw new HostError("read_only", "这条消息没有明确委托新的独立工作，请先核对原任务或在输入框确认交办。");
+  }
+
+  private homeDraft(raw: Record<string, unknown>): BotHomeWorkDraft {
+    return { sessionId: boundedText(raw.sessionId, "主聊天编号", 200), text: boundedText(raw.text, "聊天消息", 20_000),
+      operationId: boundedText(raw.operationId, "操作编号", 160),
+      ...(raw.workspaceId ? { workspaceId: boundedText(raw.workspaceId, "项目编号", 200) } : {}) };
+  }
+
+  private homeBot(id: Id, sessionId: Id) {
+    const bot = this.bots.bot(id);
+    this.assertActive(bot);
+    const session = this.store.getSession(sessionId);
+    if (!session || session.id !== bot.homeSessionId || !homeModel(this.store, session) || !this.bots.localPeerTask(session.taskId))
+      throw new HostError("read_only", "请从本机当前机器人主聊天交办。");
+    return bot;
+  }
+
+  private homeMatches(workspaceId: Id, request: string, title?: string, exclude?: Id) {
+    const wanted = title && normal(title);
+    const normalized = normal(request);
+    return this.store.listTasks().filter(task => {
+      if (task.id === exclude || task.botId || task.remote || task.archivedAt || task.workspaceId !== workspaceId ||
+        task.topicId && this.store.getTopic(task.topicId)?.archivedAt) return false;
+      const key = normal(task.title);
+      return request.includes(task.id) || key === wanted || key.length >= 4 && normalized.includes(key) && (!!wanted || key.length >= 5);
+    });
+  }
+
+  private homeOperation(id: Id, operationId: Id) {
+    return homeItem + assignmentFingerprint([id, operationId]);
+  }
+
+  homePreview(id: Id, raw: Record<string, unknown>): BotHomeWorkPreview {
+    return this.planHomeWork(id, this.homeDraft(raw));
+  }
+
+  private planHomeWork(id: Id, draft: BotHomeWorkDraft, exclude?: Id): BotHomeWorkPreview {
+    const bot = this.homeBot(id, draft.sessionId);
+    const mode = homeMode(bot);
+    const saved = this.read(id);
+    const previous = saved.homeReceipts?.find(entry => entry.operationId === draft.operationId);
+    if (previous) {
+      if (previous.binding !== assignmentFingerprint(draft)) throw new HostError("conflict", "操作编号已用于其他要求。");
+      const task = this.store.getTask(previous.taskId);
+      if (!task || task.archivedAt || task.remote) throw missing();
+      this.project(bot, task.workspaceId);
+      const original = saved.starts.find(s => s.taskId === task.id);
+      return { kind: previous.kind, receipt: { taskId: task.id, repeated: true, ...(original ? this.stateOf(original) : { state: "carded" }) } };
+    }
+    if (mode === "chat") return { kind: "chat" };
+    const projects = this.store.listWorkspaces().filter(w => !w.builtin);
+    const workspace = targetHomeProject(projects, draft.text, draft.workspaceId) ??
+      (!draft.workspaceId && !mentionedWorkspaces(projects, draft.text, true).length && !hasHomeProjectReference(draft.text)
+        ? projects.find(w => w.id === bot.workspaceId) : undefined);
+    const possiblyNamed = targetHomeProject(projects, draft.text) ?? mentionedWorkspaces(projects, draft.text, true)[0];
+    const intent = homeIntent(draft.text, workspace ?? possiblyNamed);
+    if (intent.kind === "chat") return { kind: "chat" };
+    if (!workspace || !botCanSeeProject(bot, workspace)) return { kind: "project" };
+    const project = { id: workspace.id, name: workspace.name };
+    const matches = this.homeMatches(workspace.id, draft.text, intent.title, exclude);
+    const scope = homeScope(bot, workspace);
+    const revision = (choice: string, basis: unknown) => assignmentFingerprint([id, draft, project, mode, scope, choice,
+      bot.profileId, bot.model, bot.effort, bot.fast, bot.routingGroupId, basis]);
+    if (intent.kind === "existing" || matches.length) {
+      const candidates = matches.map(task => {
+        const assignment = { operationId: this.homeOperation(id, draft.operationId), workspaceId: workspace.id,
+          text: draft.text, title: task.title, attachments: [] };
+        const target = this.candidate(bot, task, assignment).target;
+        return { taskId: task.id, title: task.title, canAppend: !!target && acceptsBotMessages(bot), binding: target?.revision };
+      });
+      return { kind: "existing", project, revision: revision("existing", candidates),
+        candidates: candidates.slice(0, 12).map(({ binding, ...candidate }) => candidate) };
+    }
+    const kind = intent.kind === "lead" && mode === "execute" ? "suggest" : intent.kind;
+    const confirmation = kind !== "suggest" && !saved.homeGrants?.some(g => g.workspaceId === workspace.id && g.kind === kind && g.scope === scope);
+    return { kind, project, title: intent.title, confirmation, revision: revision(kind, [intent.title, confirmation]) };
+  }
+
+  dispatchHome(id: Id, raw: Record<string, unknown>, appoint: (input: BotLeadAppointmentInput, record: (receipt: BotLeadOperationReceipt) => void) => BotLeadOperationReceipt) {
+    const draft = this.homeDraft(raw);
+    const operationId = this.homeOperation(id, draft.operationId);
+    return this.serial(operationId, async (): Promise<BotWorkStartReceipt> => {
+      const plan = this.planHomeWork(id, draft);
+      if (plan.receipt) return plan.receipt;
+      const action = raw.action;
+      const allowed = plan.kind === action && (action === "execute" || action === "lead") ||
+        plan.kind === "suggest" && (action === "execute" || action === "lead") || plan.kind === "existing" && action === "append";
+      if (!allowed || !plan.project || raw.revision !== plan.revision || plan.confirmation && raw.confirm !== true)
+        throw new HostError("conflict", "发送后果或授权已变化，请重新核对主聊天草稿。");
+      const projectId = plan.project.id;
+      const initialScope = homeScope(this.homeBot(id, draft.sessionId), this.project(this.principal(id), projectId));
+      if (action === "append") {
+        const candidate = plan.candidates?.find(row => row.taskId === raw.taskId && row.canAppend);
+        if (!candidate) throw new HostError("conflict", "原任务不能接收追加，请打开原卡核对。");
+        const assignment = { operationId, workspaceId: projectId, title: candidate.title, text: draft.text, attachments: [] };
+        const preview = this.preview(id, assignment);
+        return this.dispatch(id, { ...assignment, revision: preview.revision, appendTo: candidate.taskId });
+      }
+      const recheck = (exclude?: Id) => {
+        if (this.planHomeWork(id, draft, exclude).revision !== plan.revision)
+          throw new HostError("conflict", "工作范围或同名任务已变化，请重新核对草稿。");
+      };
+      if (!plan.title || (action !== "execute" && action !== "lead")) throw new HostError("conflict", "工作内容已变化。");
+      let source: SessionItem | undefined;
+      const record = (taskId: Id) => {
+        const bot = this.homeBot(id, draft.sessionId);
+        const workspace = this.project(bot, projectId);
+        const saved = this.read(id);
+        if (plan.confirmation) {
+          const grants = (saved.homeGrants ??= []);
+          grants.push({ workspaceId: projectId, kind: action, scope: homeScope(bot, workspace) });
+        }
+        (saved.homeReceipts ??= []).push({ kind: action, operationId: draft.operationId, binding: assignmentFingerprint(draft),
+          taskId, sessionId: draft.sessionId, ...(source ? { sourceItemId: source.id } : {}) });
+        this.save(id, saved);
+      };
+      if (action === "execute") {
+        return this.start(id, { ...draft, operationId, title: plan.title, workspaceId: projectId }, undefined, () => recheck(), task => { recheck(task.id); record(task.id); },
+          () => {
+            const bot = this.homeBot(id, draft.sessionId);
+            const workspace = this.project(bot, projectId);
+            if (homeMode(bot) === "chat" || homeScope(bot, workspace) !== initialScope ||
+              plan.kind !== "suggest" && !this.read(id).homeGrants?.some(g => g.kind === action && g.workspaceId === projectId && g.scope === initialScope))
+              throw new HostError("read_only", "自动开工授权已撤销，请核对原任务。");
+          });
+      }
+      recheck();
+      const receipt = appoint({ intent: "create", operationId, source: { kind: "manual" }, sourceUse: "new-goal",
+        botId: id, workspaceId: projectId, topic: { topicTitle: plan.title }, title: plan.title,
+        description: draft.text.slice(0, TASK_DESCRIPTION_MAX), firstMessage: draft.text, start: true }, result => {
+        source = this.store.appendItem({ type: "user", id: homeItem + result.taskId, sessionId: draft.sessionId,
+          text: draft.text, fromPerson: true, createdAt: date() });
+        record(result.taskId);
+        this.cb.notify(source);
+      });
+      return { taskId: receipt.taskId, repeated: false, state: "carded", status: "已建主控任务，正在安排启动。" };
+    });
   }
 
   /** The same task relationships as the personal work list, without loading every task and session per event. */
@@ -276,6 +430,32 @@ export class BotWork {
 
   watchedTaskIds() {
     return [...new Set([...this.subscribed.values()].flatMap(ids => [...ids]))];
+  }
+
+  /** Focus reads explicitly requested notifications only. Delivery updates already have their own rows. */
+  reminders(): BotReminder[] {
+    if (!this.unreadReminders.size || !botsEnabled(this.store)) return [];
+    const rows: BotReminder[] = [];
+    const projects = new Map(this.store.listWorkspaces().map(w => [w.id, w]));
+    for (const botId of this.unreadReminders) {
+      let bot: Principal;
+      try { bot = this.principal(botId); }
+      catch (err) {
+        if (!(err instanceof HostError && err.code === "not_found")) throw err;
+        continue;
+      }
+      if (!bot.enabled || (bot.taskId && this.store.getTask(bot.taskId)?.archivedAt)) continue;
+      for (const f of this.read(botId).follows) {
+        if (f.state !== "notified" || f.seen || f.invalid || f.delivery) continue;
+        const project = projects.get(f.workspaceId);
+        if (!project || !botCanSeeProject(bot, project)) continue;
+        const task = this.store.getTask(f.taskId);
+        if (!task || task.remote || task.botId || task.archivedAt || task.workspaceId !== f.workspaceId ||
+          task.topicId && this.store.getTopic(task.topicId)?.archivedAt) continue;
+        rows.push({ id: f.id, when: f.when, taskId: task.id, workspaceId: project.id, botId });
+      }
+    }
+    return rows;
   }
 
   followingCounts() {
@@ -292,11 +472,10 @@ export class BotWork {
     const bot = this.principal(id);
     const allowed = new Set(this.store.listWorkspaces().filter(w => (!workspaceId || w.id === workspaceId) && botCanSeeProject(bot, w)).map(w => w.id));
     const topics = new Set(this.store.listTopics().filter(t => !t.archivedAt).map(t => t.id));
-    const followed = new Set(this.read(id).follows.filter(f => f.state === "watching" && allowed.has(f.workspaceId)).map(f => f.taskId));
     const tasks = this.store.listTasks().filter(t => !t.archivedAt && !t.remote && !t.botId && allowed.has(t.workspaceId) && (!t.topicId || topics.has(t.topicId)) &&
-      (t.holderBot || t.capabilityBots?.length || followed.has(t.id)));
+      t.holderBot);
     const review = new Set(tasks.filter(t => !t.managerTaskId && hasFormalReview(t) && t.column === "review" && this.cb.latest(t.id)?.state === "submitted").map(t => t.id));
-    const groups = teamWork(tasks, this.store.sessionsForTasks(tasks.map(t => t.id)), this.store.listDecisions({ state: "open" }), review, followed);
+    const groups = teamWork(tasks, this.store.sessionsForTasks(tasks.map(t => t.id)), this.store.listDecisions({ state: "open" }), review);
     return Object.fromEntries(Object.entries(groups).map(([key, rows]) => [key, { count: rows.length, recent: rows.slice(0, 8) }]));
   }
 
@@ -371,6 +550,7 @@ export class BotWork {
   private card(bot: Principal, task: Task, project: string, data: Saved, tasks: Task[], visible: Map<Id, Task>, sessions: Session[], topic?: string): BotWorkCard {
     const manager = task.managerTaskId && visible.get(task.managerTaskId);
     const origin = data.starts.find(r => r.taskId === task.id && r.workspaceId === task.workspaceId);
+    const homeLead = task.lead && data.homeReceipts?.find(r => r.taskId === task.id && r.kind === "lead");
     const watch = data.follows.find(f => f.taskId === task.id && f.workspaceId === task.workspaceId && f.state !== "stopped");
     const roles: BotWorkRole[] = [];
     if (task.holderBot?.id === bot.id) roles.push(task.lead ? "lead" : "execute");
@@ -423,6 +603,7 @@ export class BotWork {
       ...(result && result.state !== "manual" && (state.activity === "accepted" || state.activity === "returned" || state.activity === "review" && result.state === "submitted") ?
         { evidence: { id: result.id, state: result.state, summary: text(result.summary, 220), verification: text(result.verification, 220) } } : {}),
       ...(origin ? { origin: origin.autonomous ? "autonomous" : "assigned", sourceSessionId: origin.sessionId, sourceItemId: origin.sourceItemId }
+        : homeLead ? { origin: "lead", sourceSessionId: homeLead.sessionId, sourceItemId: homeLead.sourceItemId }
         : task.holderSource === "intake" || task.holderSource === "lead" ? { origin: task.holderSource } : {}),
       ...(commission ? { commission } : {}),
       ...(watch ? { follow: { ...publicFollow(watch),
@@ -490,7 +671,7 @@ export class BotWork {
         // Child visibility depends on this particular employee's scope. Only share facts of the same task.
         const { taskId, title, project, activity, status, updatedAt, runningSince, acceptedAt, checklist, decision, latestNote } = unique.get(c.taskId)!;
         const days = Math.floor((now - Date.parse(updatedAt)) / 86_400_000);
-        const stale = (activity === "idle" || activity === "waiting" || activity === "pending") && days >= (bot.preferences?.inactiveDays ?? DEFAULT_BOT_PREFERENCES.inactiveDays);
+        const stale = ownsBotWork(c) && (activity === "idle" || activity === "waiting" || activity === "pending") && days >= (bot.preferences?.inactiveDays ?? DEFAULT_BOT_PREFERENCES.inactiveDays);
         return { taskId, title, project, activity, status, updatedAt, runningSince, acceptedAt, progress: c.progress, checklist, roles: c.roles, origin: c.origin,
           plan: unique.get(c.taskId)!.plan, unread: c.follow?.state === "notified" && !c.follow.seen, inactiveDays: stale ? days : undefined,
           issue: decision?.question ?? latestNote?.text.slice(0, 90) };
@@ -517,7 +698,9 @@ export class BotWork {
     });
     const related = new Set(saved.follows.filter(f => f.state !== "stopped" && (!options.onlyWatches || f.state === "watching" || f.delivery) &&
       visible.get(f.taskId)?.workspaceId === f.workspaceId).map(f => f.taskId));
-    const unavailable = saved.follows.filter(f => (f.state === "watching" || f.invalid && !f.seen) && !related.has(f.taskId)).map(f => ({ id: f.id, reason: "原任务已归档、移出范围或不可用，已停止自动处理。" }));
+    const unavailable = saved.follows.filter(f => (f.state === "watching" || f.invalid && !f.seen) && !related.has(f.taskId)).map(f => ({
+      id: f.id, reason: f.invalid ? "原任务或工作范围已变化，提醒已失效。" : "原任务暂不可见，提醒仍在等待。可在这里移除。"
+    }));
     if (!options.onlyWatches) {
       for (const t of visible.values()) if (t.holderBot?.id === id || t.capabilityBots?.some(b => b.id === id)) related.add(t.id);
       for (const start of saved.starts) if (visible.get(start.taskId)?.workspaceId === start.workspaceId) related.add(start.taskId);
@@ -540,12 +723,14 @@ export class BotWork {
     this.addProgress(cards, groups);
     const now = Date.now();
     for (const card of cards) {
+      // Explicit lookups still report age. Only an owner gets inactivity warnings on their own board.
+      if (!options.taskId && !searching && !ownsBotWork(card)) continue;
       if (card.activity !== "idle" && card.activity !== "waiting" && card.activity !== "pending") continue;
       const days = Math.floor((now - Date.parse(card.updatedAt)) / 86_400_000);
       if (days >= (bot.preferences?.inactiveDays ?? DEFAULT_BOT_PREFERENCES.inactiveDays)) card.inactiveDays = days;
     }
     if (!searching) cards.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    const assigned = cards.filter(c => c.roles.some(role => role !== "follow"));
+    const assigned = cards.filter(ownsBotWork);
     return { projects, topics, cards, unavailable, load: { running: assigned.filter(c => c.activity === "running").length,
       waiting: assigned.filter(c => c.activity === "waiting" || c.activity === "review").length, pending: assigned.filter(c => c.activity === "pending").length },
       ...(searching && matches.length > offset + cards.length ? { nextOffset: offset + cards.length } : {}) };
@@ -795,17 +980,18 @@ export class BotWork {
         if (assignmentFingerprint(currentFiles) !== assignmentFingerprint(files)) throw new HostError("conflict", "材料已变化，请重新核对。");
         this.assertDirectWork(current, data);
         this.checkTopic(data, task.id);
-        onCreated?.(task);
         if (saved.starts.some(s => s.operationId === data.operationId)) throw new HostError("conflict", "这项工作已经登记，请从工作台打开。");
         // A manual assignment belongs in the transcript without sending another model input or copying private material.
         if (!continuation && requestedSession && !data.sourceItemId) {
-          notice = this.store.appendItem({ type: "notice", id: "bot-assignment:" + task.id, sessionId: requestedSession, level: "info", message: "已创建机器人任务", createdAt: date() });
+          notice = data.operationId.startsWith(homeItem)
+            ? this.store.appendItem({ type: "user", id: homeItem + task.id, sessionId: requestedSession, text: data.text, fromPerson: true, createdAt: date() })
+            : this.store.appendItem({ type: "notice", id: "bot-assignment:" + task.id, sessionId: requestedSession, level: "info", message: "已创建机器人任务", createdAt: date() });
         }
         saved.starts.unshift({ taskId: task.id, workspaceId: workspace.id, sessionId, sourceItemId: data.sourceItemId ?? notice?.id, operationId: data.operationId, autonomous: !!continuation, fingerprint,
           title: data.title, text: data.text, ...(data.attachments ? { attachments: data.attachments } : {}), ...(data.topicId ? { topicId: data.topicId } : {}), createdAt: date(),
           ...(basis?.evidence ? { sourceTaskId: basis.taskId, resultId: basis.evidence.id } : {}) });
-        // A direct assignment includes a promise to tell the person when the original card is ready to inspect.
-        this.store.setKv(BOT_COMMISSION_PREFIX + task.id, "1");
+        // New commissions report back on the original card. "1" and "chat" remain the legacy review contract.
+        this.store.setKv(BOT_COMMISSION_PREFIX + task.id, "ordinary");
         saved.follows.unshift({ id: randomUUID(), workspaceId: task.workspaceId, taskId: task.id, sessionId, sourceItemId: data.sourceItemId,
           when: "review", state: "watching", baseline: "", delivery: true, createdAt: date() });
         if (continuation) {
@@ -821,6 +1007,7 @@ export class BotWork {
         }
         taskId = task.id;
         this.save(id, saved);
+        onCreated?.(task);
       }, beforeDispatch).catch(error => {
         if (!taskId || !this.store.getTask(taskId)) throw error;
         startupFailed = true;
@@ -964,6 +1151,7 @@ export class BotWork {
   }
 
   recover() {
+    this.unreadReminders.clear();
     for (const { key } of this.store.listKv(prefix)) {
       const id = key.slice(prefix.length);
       try {
@@ -997,6 +1185,29 @@ export class BotWork {
     });
   }
 
+  /** Reuse the active grant and scope checks. Never include a passive reminder in the approval preview. */
+  afterAcceptancePreview(taskId: Id) {
+    const task = this.store.getTask(taskId);
+    const preview: { id: Id; title: string }[] = [];
+    if (!task || !hasFormalReview(task)) return preview;
+    for (const [id, ids] of this.subscribed) {
+      if (!ids.has(taskId)) continue;
+      for (const f of this.read(id).follows) {
+        if (f.taskId !== taskId || f.state !== "watching" || !f.afterAcceptance || f.invalid || f.workspaceId !== task.workspaceId) continue;
+        try {
+          const bot = this.principal(id);
+          this.assertActive(bot);
+          if (bot.preferences?.autonomousWork === false || grant(bot, this.project(bot, f.workspaceId).path) !== f.grant) continue;
+          if (f.itemId && !this.bots.items.list(id).some(item => item.id === f.itemId && !botItemClosed(item.status))) continue;
+          preview.push({ id: f.id, title: text(f.afterAcceptance, 80) });
+        } catch (error) {
+          if (!(error instanceof HostError)) throw error;
+        }
+      }
+    }
+    return preview.sort((a, b) => a.id.localeCompare(b.id));
+  }
+
   private check(id: Id) {
     const bot = this.principal(id);
     const paused = !botsEnabled(this.store) || !bot.enabled || bot.taskId && this.store.getTask(bot.taskId)?.archivedAt;
@@ -1019,6 +1230,9 @@ export class BotWork {
         continue;
       }
       if (paused) continue;
+      // A new independent assignment has one ordinary reply receipt, never a formal acceptance.
+      const ordinary = follow.delivery && !card.formalReview && this.store.getKv(BOT_COMMISSION_PREFIX + card.taskId)?.value === "ordinary";
+      if (ordinary && follow.state === "notified" && card.activity === "review") continue;
       if (follow.delivery && follow.state === "notified") {
         // An old review banner must disappear on a return or acceptance. A resubmission gets its own receipt.
         if (card.activity === "review" && card.evidence?.state === "submitted" && follow.baseline !== card.evidence.id) {
@@ -1049,8 +1263,7 @@ export class BotWork {
         this.record(id, follow.id, `${card.status}，请打开原任务查看原因。`);
         continue;
       }
-      // A normal end-of-turn move into 待审阅 is not a new delivery to the commissioning Bot.
-      if ((follow.delivery && !card.formalReview) || !reached(follow, card)) continue;
+      if ((follow.delivery && !card.formalReview && !ordinary) || !reached(follow, card)) continue;
       if (follow.afterAcceptance) {
         if (bot.preferences?.autonomousWork === false) continue;
         void this.start(id, { workspaceId: follow.workspaceId, title: text(follow.afterAcceptance, 80), text: follow.afterAcceptance,

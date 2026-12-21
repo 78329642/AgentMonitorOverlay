@@ -10,13 +10,13 @@ export function tasksTools({ service, caller, model, ownTask, inOwnTopic }: Tool
   return [
     ...taskGitTools(service, caller),
     {
-      name: "task_set_lead", title: "将本任务升级为主控", description: "Only upgrade when the person explicitly commands 升级主控 in their latest standalone message. For subtasks, delegation or review use session_routes and session_start. Include the objective, current evidence and work to coordinate. Optional routingGroup picks a configured lead routing group by name or id (defaults to the global default group when omitted). Finish the current turn after calling. Once the original work is settled, Codex keeps the original conversation after switching it to verified read-only permissions. Other supported runtimes start a read-only lead session on the same task using the caller's model profile.",
+      name: "task_set_lead", title: "将本任务升级为主控", description: "Only upgrade when the person explicitly commands 升级主控 in their latest standalone message. For subtasks, delegation or review use session_start. Include the objective, current evidence and work to coordinate. Optional routingGroup picks a configured lead routing group by name or id (defaults to the global default group when omitted). Finish the current turn after calling. Once the original work is settled, Codex keeps the original conversation after switching it to verified read-only permissions. Other supported runtimes start a read-only lead session on the same task using the caller's model profile.",
       inputSchema: { summary: z.string().min(1).max(20_000), topicTitle: z.string().min(1).max(100).optional(), routingGroup: z.string().min(1).max(100).optional() }, readOnly: false, autoApprove: true,
       run: (args) => write(caller, (c) => {
         const latest = service.store.findItems(c.sessionId, "user", {}, { newest: true, limit: 1 })[0];
         // 只接受本人单独发出的指令，避免引用、否定、排队消息或其他会话的回报触发只读切换。
         if (latest?.type !== "user" || !latest.fromPerson || latest.delivery || latest.queueCancelled || !/^(?:请|帮我|请帮我)?(?:把(?:当前|这个|本)任务)?升级(?:为|成)?主控[。！!]*$/u.test(latest.text.trim())) {
-          throw new HostError("bad_request", "只有用户本人单独发送「升级主控」才能升级。分工、子任务和验收请保持执行角色，使用 session_routes 和 session_start。");
+          throw new HostError("bad_request", "只有用户本人单独发送「升级主控」才能升级。分工、子任务和验收请保持执行角色，用 session_start 开子会话。");
         }
         return service.botLeads.requestUpgrade(c.sessionId, args.summary, args.topicTitle, args.routingGroup);
       }),

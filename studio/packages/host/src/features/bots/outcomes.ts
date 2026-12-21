@@ -63,7 +63,7 @@ export class Outcomes {
   }
   searchable(taskId: string, workspaceId: string, visible: (botId:string) => boolean) {
     return this.read(taskId).filter(v => v.workspaceId === workspaceId && !v.removed && (!v.holderId || visible(v.holderId)))
-      .map(v => ({path:v.path,version:describe(v)}));
+      .map(v => ({path:v.path,sessionId:v.sessionId,version:describe(v)}));
   }
   private context(taskId: string) {
     const task = this.store.getTask(taskId);

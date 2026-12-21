@@ -50,7 +50,7 @@ export * from "./bot-team.js";
 export * from "./outcomes.js";
 export * from "./review-board.js";
 export * from "./bot-checks.js";
-export * from "./playbooks.js";
+export * from "./practices.js";
 export * from "./bot-mentions.js";
 export * from "./release-delegation.js";
 export * from "./chat-collaboration.js";

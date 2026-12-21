@@ -23,7 +23,8 @@ import { PromptTemplatesFeature } from "./features/prompttemplates/service.js";
 import { McpFeature } from "./features/mcp/service.js";
 import { AttachmentsFeature } from "./features/attachments/service.js";
 import { Outcomes } from "./features/bots/outcomes.js";
-import { Playbooks } from "./features/bots/playbooks.js";
+import { OutcomeLibrary } from "./features/bots/outcome-library.js";
+import { BotPractices } from "./features/bots/practices.js";
 import { BotChecks } from "./features/bots/checks.js";
 import { ReleasePlans } from "./features/bots/release-plan.js";
 import { ScratchpadFeature } from "./features/scratchpad/service.js";
@@ -128,7 +129,8 @@ export class HostService extends EventEmitter<HostServiceEvents> {
   readonly duty: DutyFeature = new DutyFeature(this);
   readonly bots: BotsFeature = new BotsFeature(this);
   readonly outcomes: Outcomes = new Outcomes(this);
-  readonly playbooks: Playbooks = new Playbooks(this);
+  readonly outcomeLibrary: OutcomeLibrary = new OutcomeLibrary(this);
+  readonly practices: BotPractices = new BotPractices(this);
   readonly checks: BotChecks = new BotChecks(this);
   readonly releasePlans: ReleasePlans = new ReleasePlans(this);
   readonly botLeads: BotLeadsFeature = new BotLeadsFeature(this);
@@ -288,6 +290,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     this.orchestration.lessonsAccepted = (task, result) => this.bots.acceptedLessons(task, result);
     this.orchestration.deliveryFiled = (task, result) => this.outcomes.captureDelivery(task, result);
     this.orchestration.deliveryReviewed = (task, result) => this.bots.stats.record(task, result);
+    this.orchestration.continuations = taskId => this.bots.work.afterAcceptancePreview(taskId);
     this.orchestration.validateChecker = task => this.taskPlans.validateChecker(task);
     this.teamTasks.planeBots.reclaimExecution = (scope, result, eligible) => this.taskPlans.worktrees.reclaimPlaneExecution(scope, result, eligible);
     this.teamTasks.planeBots.restoreExecution = (scope, result) => this.taskPlans.worktrees.restorePlaneExecution(scope, result);

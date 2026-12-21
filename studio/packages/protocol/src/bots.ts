@@ -2,7 +2,7 @@ import type { Id, Session, Task, Timestamp } from "./entities.js";
 import type { BotLeadOperationReceipt } from "./bot-leads.js";
 import type { BotWorkRoutes } from "./bot-work.js";
 import type { OutcomeRoutes } from "./outcomes.js";
-import type { PlaybookRoutes } from "./playbooks.js";
+import type { PracticeRoutes } from "./practices.js";
 
 export interface BotInput {
   name: string;
@@ -36,6 +36,8 @@ export interface BotPreferences {
   autonomousWork?: boolean;
   /** Local home chat may start work in an explicitly named eligible project, or the eligible default if unnamed. */
   directWork?: boolean;
+  /** Absent on existing bots: preserve their previous direct-work setting. */
+  homeWorkMode?: BotHomeWorkMode;
   /** Incoming mentions, group messages and Bot questions. Defaults to true. */
   receiveMessages?: boolean;
   allowGroupAsk: boolean;
@@ -50,6 +52,9 @@ export interface BotPreferences {
   inactiveDays: 5 | 7 | 14;
   notifications: { approval: boolean; completed: boolean; failed: boolean };
 }
+
+export const BOT_HOME_WORK_MODES = ["chat", "execute", "lead"] as const;
+export type BotHomeWorkMode = typeof BOT_HOME_WORK_MODES[number];
 
 export const DEFAULT_PLANE_BOT_CONCURRENCY = 2;
 
@@ -403,7 +408,7 @@ export interface BotTopicProposal {
 }
 
 import type { ReleaseDelegationRoutes } from "./release-delegation.js";
-export interface BotRoutes extends BotWorkRoutes, OutcomeRoutes, PlaybookRoutes, ReleaseDelegationRoutes {
+export interface BotRoutes extends BotWorkRoutes, OutcomeRoutes, PracticeRoutes, ReleaseDelegationRoutes {
   /** Proposals filed in one Bot chat, newest first; open ones past their time read as expired. */
   "GET /api/sessions/:id/bot-topic-proposals": { req: void; res: BotTopicProposal[] };
   /** accept builds the topic and appoints the Bot as its root lead (same proposal: the same topic); decline sets it aside. */
