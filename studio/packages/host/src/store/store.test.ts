@@ -30,7 +30,8 @@ function makeStore(path = ":memory:"): Store {
 }
 
 function removeBotReplyAttentionSchema(store: Store): void {
-  store.db.exec("ALTER TABLE sessions DROP COLUMN previous_attention_at; ALTER TABLE sessions DROP COLUMN reply_reported;");
+  // These fixtures replay migrations 62 and 63. Keeping the v63 table would add effort twice.
+  store.db.exec("DROP TABLE tm_preferences; ALTER TABLE sessions DROP COLUMN previous_attention_at; ALTER TABLE sessions DROP COLUMN reply_reported;");
 }
 
 function removePlaneManagedSchema(store: Store): void {
