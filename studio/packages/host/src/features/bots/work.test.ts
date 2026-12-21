@@ -43,8 +43,8 @@ function fixture() {
 }
 
 it("opens one ordinary card after first-project confirmation and links its original chat message", async () => {
-  const { host, work, bot, store, project } = fixture();
-  expect(bot.preferences?.homeWorkMode).toBe("execute");
+  const { host, work, bot, store, project, root } = fixture();
+  expect(bot.preferences).not.toHaveProperty("homeWorkMode");
   const chat = await host.bots.home(bot.id);
   const input = { sessionId: chat.id, operationId: "first", text: "请修复登录按钮" };
   const plan = work.homePreview(bot.id, input);
@@ -60,17 +60,35 @@ it("opens one ordinary card after first-project confirmation and links its origi
   expect(retry).toMatchObject({ repeated: true, taskId: first.taskId });
   const card = store.getTask(first.taskId)!;
   expect(card.holderBot?.id).toBe(bot.id);
-  expect(card.lead).toBe(false);
+  expect(card.lead).toBeFalsy();
+  expect(card.commissionedReviewDisabled).toBe(true);
   expect(store.listSessions({ taskId: card.id })).toHaveLength(1);
   const linked = work.board(bot.id).cards.find(row => row.taskId === card.id)!;
   expect(linked.sourceSessionId).toBe(chat.id);
-  expect(store.getItem(linked.sourceItemId!)).toMatchObject({ type: "user", text: input.text });
+  expect(store.getItem(linked.sourceItemId!)).toMatchObject({ type: "notice", message: input.text });
   const next = { ...input, operationId: "next", text: "请实现订单导出" };
   expect(work.homePreview(bot.id, next)).toMatchObject({ kind: "execute", confirmation: false });
-  await host.bots.setHomeWorkMode(bot.id, { sessionId: chat.id, mode: "chat" });
-  expect(work.homePreview(bot.id, next).kind).toBe("chat");
-  await host.bots.setHomeWorkMode(bot.id, { sessionId: chat.id, mode: "execute" });
+  mkdirSync(join(root, "second"));
+  const other = host.projects.addWorkspace({ name: "Second", path: join(root, "second") });
+  expect(work.homePreview(bot.id, { ...next, workspaceId: other.id })).toMatchObject({ kind: "execute", confirmation: true });
+  const old = work.homePreview(bot.id, next);
+  expect(work.homeGrants(bot.id)).toEqual([{ workspaceId: project.id, kind: "execute" }]);
+  host.bots.save({ changes: { preferences: { ...bot.preferences!, workProjectIds: [other.id] } } }, bot.id);
+  await expect(work.dispatchHome(bot.id, { ...next, revision: old.revision, action: "execute" }, () => { throw new Error("revoked"); })).rejects.toThrow("授权");
+  host.bots.save({ changes: { preferences: { ...bot.preferences!, workProjectIds: null } } }, bot.id);
   expect(work.homePreview(bot.id, next)).toMatchObject({ kind: "execute", confirmation: true });
+  expect(work.homeGrants(bot.id)).toEqual([]);
+});
+
+it.each(["chat", "execute", "lead"])("infers the request for a bot with obsolete mode %s without granting permission", async mode => {
+  const { host, work, bot, store } = fixture();
+  const chat = await host.bots.home(bot.id);
+  store.db.prepare("UPDATE studio_bots SET data=json_set(data,'$.preferences.homeWorkMode',?) WHERE id=?").run(mode, bot.id);
+  const preview = (text: string) => work.homePreview(bot.id, { sessionId: chat.id, operationId: "example", text });
+  expect(preview("这个报错是什么意思？").kind).toBe("chat");
+  expect(preview("请修复登录按钮")).toMatchObject({ kind: "execute", confirmation: true });
+  expect(preview("请开发一套完整的商城系统")).toMatchObject({ kind: "lead", confirmation: true });
+  expect(work.homeGrants(bot.id)).toEqual([]);
 });
 
 it("separately confirms autonomous lead work, creating a new management root with a chat link", async () => {
@@ -83,11 +101,11 @@ it("separately confirms autonomous lead work, creating a new management root wit
     record(result);
     return result;
   });
-  expect(work.homePreview(bot.id, request).kind).toBe("suggest");
+  expect(work.homePreview(bot.id, request).kind).toBe("lead");
   await work.dispatchHome(bot.id, { ...ordinary, action: "execute", confirm: true, revision: work.homePreview(bot.id, ordinary).revision }, appoint);
-  await host.bots.setHomeWorkMode(bot.id, { sessionId: chat.id, mode: "lead" });
   const plan = work.homePreview(bot.id, request);
   expect(plan).toMatchObject({ kind: "lead", confirmation: true });
+  await expect(work.dispatchHome(bot.id, { ...request, action: "execute", revision: plan.revision, confirm: true }, appoint)).rejects.toThrow("授权");
   await expect(work.dispatchHome(bot.id, { ...request, action: "lead", revision: plan.revision }, appoint)).rejects.toThrow("授权");
   const receipt = await work.dispatchHome(bot.id, { ...request, action: "lead", revision: plan.revision, confirm: true }, appoint);
   const task = store.getTask(receipt.taskId)!;
@@ -95,8 +113,14 @@ it("separately confirms autonomous lead work, creating a new management root wit
   expect(host.botLeads.currentTerm(task.id)?.botId).toBe(bot.id);
   const row = work.board(bot.id).cards.find(card => card.taskId === task.id)!;
   expect(row.sourceSessionId).toBe(chat.id);
-  expect(store.getItem(row.sourceItemId!)).toMatchObject({ type: "user", text: request.text });
-  expect(work.homePreview(bot.id, { ...request, operationId: "another", text: "请开发一套完整的仓储系统" })).toMatchObject({ kind: "lead", confirmation: false });
+  expect(store.getItem(row.sourceItemId!)).toMatchObject({ type: "notice", message: request.text });
+  const nextLead = { ...request, operationId: "another", text: "请开发一套完整的仓储系统" };
+  const prior = work.homePreview(bot.id, nextLead);
+  expect(prior).toMatchObject({ kind: "lead", confirmation: false });
+  work.revokeHomeGrant(bot.id, { workspaceId: task.workspaceId, kind: "lead" });
+  expect(work.homePreview(bot.id, nextLead)).toMatchObject({ kind: "lead", confirmation: true });
+  await expect(work.dispatchHome(bot.id, { ...nextLead, action: "lead", revision: prior.revision }, appoint)).rejects.toThrow("授权");
+  expect(work.homePreview(bot.id, { ...ordinary, operationId: "query", text: "请修复任务图标" })).toMatchObject({ kind: "execute", confirmation: false });
   await host.botLeads.flush();
 });
 
@@ -105,7 +129,7 @@ it("rejects ambiguous project, existing tasks, conversational intent and non-hom
   const chat = await host.bots.home(bot.id);
   const draft = { sessionId: chat.id, operationId: "preview" };
   const preview = (text: string) => work.homePreview(bot.id, { ...draft, text });
-  for (const text of ["帮我看看商城修复到哪了", "不要建卡，只讨论商城系统怎么做", "你能修复登录按钮吗？", "请提醒我修复订单"]) {
+  for (const text of ["帮我看下排行榜改到哪了", "只聊报表设计，不要创建任务", "你能修复登录按钮吗？", "请提醒我修复订单"]) {
     expect(preview(text).kind, text).toBe("chat");
   }
   expect(preview("请在 Unknown 项目修复订单").kind).toBe("project");
@@ -113,12 +137,44 @@ it("rejects ambiguous project, existing tasks, conversational intent and non-hom
   const other = host.projects.addWorkspace({ name: "Other", path: join(root, "other") });
   setWorkspaceAllowedBots(store, other.id, ["someone-else"]);
   expect(preview("请在 Other 项目修复订单").kind).toBe("project");
+  expect(preview("请修复订单，参考 Other 的校验规则").kind).toBe("project");
   expect(preview("请继续 " + task.id + "，补充边界测试")).toMatchObject({ kind: "existing", candidates: [{ taskId: task.id }] });
   expect(preview("请修改背包 UI")).toMatchObject({ kind: "existing", candidates: [{ taskId: task.id }] });
-  const chat2 = await host.bots.newChat(bot.id, {});
+  const chat2 = await host.bots.newChat(bot.id, { id: "chat-2", text: "你好" });
   expect(() => work.homePreview(bot.id, { ...draft, sessionId: chat2.id, text: "请修复订单" })).toThrow("当前机器人主聊天");
   setWorkspaceAllowedBots(store, project.id, ["someone-else"]);
   expect(preview("请修复订单").kind).toBe("project");
+});
+
+it("appends a home commission to the explicitly chosen original card once", async () => {
+  const { host, work, bot, store, project } = fixture();
+  const chat = await host.bots.home(bot.id);
+  const { taskId } = await work.start(bot.id, { title: "结算修复", text: "核对结算逻辑", workspaceId: project.id, operationId: "original" });
+  const session = store.listSessions({ taskId })[0]!;
+  const draft = { sessionId: chat.id, operationId: "append-home", text: `继续 ${taskId}，补充边界测试` };
+  const plan = work.homePreview(bot.id, draft);
+  expect(plan).toMatchObject({ kind: "existing", candidates: [{ taskId, canAppend: true }] });
+  const input = { ...draft, revision: plan.revision, action: "append", taskId };
+  const neverLead = () => { throw new Error("must not appoint a lead"); };
+  await expect(work.dispatchHome(bot.id, { ...input, action: "lead" }, neverLead)).rejects.toThrow("重新核对");
+  expect(await work.dispatchHome(bot.id, input, neverLead)).toMatchObject({ taskId, repeated: false });
+  expect(await work.dispatchHome(bot.id, input, neverLead)).toMatchObject({ taskId, repeated: true });
+  await expect.poll(() => store.findItems(session.id, "user", {}).length).toBe(2);
+  expect(store.listTasks().filter(row => row.title === "结算修复")).toHaveLength(1);
+});
+
+it("project-scoped search cannot leak another project's session in a shared topic", () => {
+  const { host, store, project, root, bot } = fixture();
+  const other = store.addWorkspace({ path: join(root, "other"), name: "other" });
+  const topic = store.createTopic({ title: "共同专题", workspaceIds: [project.id, other.id] });
+  const session = store.createSession({ taskId: null, topicId: topic.id, parentId: null, kind: "main", profileId: bot.profileId,
+    runtime: "codex", runtimeRef: null, workspaceId: other.id, title: "另外一个项目", status: "idle", writer: "workbench" });
+  const text = "仅属于第二个工程的结论";
+  store.appendItem({ type: "user", id: "topic-message", sessionId: session.id, text, createdAt: session.createdAt });
+  const query = { text, open: "item/topic-message" };
+  expect(workSearch(host, { ...query, workspaceId: other.id }).source?.detail).toContain(text);
+  expect(workSearch(host, { ...query, workspaceId: project.id })).toMatchObject({ hits: [], total: 0 });
+  expect(workSearch(host, { ...query, workspaceId: project.id }).source).toBeUndefined();
 });
 
 it("search resolves a past requirement to selected F and newer delivery separately, hiding every hit and jump on revocation", async () => {
@@ -208,7 +264,9 @@ it("keeps three like-named image results separate and never changes a choice on 
   const cards = Array.from({ length: 3 }, () => store.createTask({ title: "同名图片", workspaceId: project.id, column: "doing" }));
   const deliver = (task: Task, id: string) => {
     writeFileSync(file, Buffer.from(id));
-    api.captureDelivery(task, { id, taskId: task.id, managerTaskId: null, sessionId: "sender", summary: "[设计](screen.png)", verification: "已核对", state: "submitted", createdAt: task.createdAt, updatedAt: task.updatedAt });
+    const sender = store.createSession({ taskId: task.id, topicId: null, parentId: null, kind: "main", profileId: "work-mock",
+      runtime: "codex", runtimeRef: null, workspaceId: project.id, title: "设计", status: "completed", writer: "workbench" });
+    api.captureDelivery(task, { id, taskId: task.id, managerTaskId: null, sessionId: sender.id, summary: "[设计](screen.png)", verification: "已核对", state: "submitted", createdAt: task.createdAt, updatedAt: task.updatedAt });
   };
   for (const [i, task] of cards.entries()) deliver(task, "version-" + i);
   const groups = api.list({ workspaceId: project.id });
@@ -457,6 +515,7 @@ it("does not start on drag, stale acceptance, or while autonomous work is off, t
   const { bot, host, store, work, task, move, submit, formal } = fixture();
   formal();
   const f = work.follow(bot.id, { taskId: task.id, when: "accepted", afterAcceptance: "补充升级说明" });
+  expect(work.afterAcceptancePreview(task.id)).toEqual([{ id: f.id, title: "补充升级说明" }]);
   move("done"); await Promise.resolve();
   expect(work.board(bot.id).cards[0]?.follow?.state).toBe("watching");
   host.bots.currentWorkAccepted = () => false;
@@ -509,6 +568,7 @@ it("requires an explicit eligible target without a default and accepts a project
   await expect(start("ambiguous", "请在 jellybean 项目整理接口")).rejects.toThrow("同名");
   const result = await start("explicit", "请在项目 " + project.id + " 整理接口");
   expect(store.listSessions({ taskId: result.taskId })[0]?.workspaceId).toBe(project.id);
+  await expect(start("chat-only", "请在项目 " + project.id + " 修复结算\n\n（仅聊天，不要建卡。）")).rejects.toThrow("没有明确委托");
   expect(host.bots.bot(bot.id).workspaceId).toBeNull();
 });
 
@@ -518,7 +578,8 @@ it("keeps a single active subscription per bot and task while a delivery receipt
   const receipt = work.board(bot.id).cards.find(c => c.taskId === taskId)?.follow;
   expect(receipt).toMatchObject({ state: "watching", delivery: true });
   expect(work.follow(bot.id, {taskId, when:"review"}).id).toBe(receipt!.id);
-  expect(() => work.follow(bot.id, {taskId, when:"accepted"})).toThrow("已在跟进");
+  expect(() => work.follow(bot.id, {taskId, when:"change"})).toThrow("已在跟进");
+  expect(() => work.follow(bot.id, {taskId, when:"accepted"})).toThrow("普通任务没有正式验收");
   expect(work.followingCounts()[bot.id]).toBeUndefined();
 });
 
@@ -562,9 +623,11 @@ it("reports a new commission as an ordinary task once and never grants acceptanc
   expect(roleCard(host, session.id)).toContain("独立普通任务");
   expect(() => host.orchestration.setCommissionedReview(taskId, true)).toThrow("普通任务");
   expect(() => host.orchestration.submit(session.id, "摘要", "已核对")).toThrow(/关闭交付与验收|普通任务/);
+  store.appendItem({ type: "turn", state: "completed", sessionId: session.id, id: "reply-turn", turnId: "reply", startedAt: session.createdAt, createdAt: session.createdAt });
+  store.appendItem({ type: "agent", markdown: "重复注册了回调。", sessionId: session.id, id: "ordinary-reply", streaming: false, createdAt: session.createdAt });
   host.tasks.patchTask(taskId, { column: "review" });
   await Promise.resolve();
-  expect(work.board(bot.id).cards[0]).toMatchObject({ status: "待审阅", formalReview: false, follow: { state: "notified" } });
+  expect(work.board(bot.id).cards[0]).toMatchObject({ status: "待审阅", formalReview: false, replyPreview: "重复注册了回调。", follow: { state: "notified" } });
   expect(() => work.follow(bot.id, { taskId, when: "accepted", afterAcceptance: "执行下一项" })).toThrow();
   host.tasks.patchTask(taskId, { column: "done" });
   await Promise.resolve();

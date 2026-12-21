@@ -213,7 +213,6 @@ export function BotWorkspace({ bot, context, selectedSession, children }: {
             <button type="button" onClick={() => openWorkAccess(bot.id)} title="工作范围与自主工作">{workspace?.name ?? "工作范围"} · {work.board?.projects.length ?? "—"} 个可见项目</button>
             <button type="button" onClick={() => openStation(bot.id, "设置")} title="机器人设置中的执行权限">权限 · {permission ? permissionLabels[permission] ?? "自定义" : "待核对"}</button>
             {bot.preferences?.autonomousWork !== false && <button type="button" onClick={() => openWorkAccess(bot.id)}>自主工作已开</button>}
-            {bot.preferences?.directWork && <button type="button" onClick={() => openWorkAccess(bot.id)}>主聊天直接开工</button>}
             {inspection && <button type="button" onClick={() => openStation(bot.id, "自动化")}>巡视{bot.preferences?.autonomousWork === false ? "已暂停" : "已开"} · {patrols.length} 项</button>}
             {memory?.enabled && <button type="button" onClick={() => openStation(bot.id, "自动化")}>记忆整理已开</button>}
             {teamTasksEnabled && bot.preferences?.allowPlaneIntake !== false && <button type="button" onClick={() => openStation(bot.id, "接收与接单")}>允许接单</button>}

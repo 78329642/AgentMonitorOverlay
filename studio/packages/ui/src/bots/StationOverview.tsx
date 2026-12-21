@@ -26,9 +26,9 @@ import type { StationDetail } from "./BotSettingsSections.js";
 import { materialCount } from "./StationMaterials.js";
 import { useDeliverySummary, useStationRequests } from "./stationData.js";
 
-function StationReview({ link, task, tasks, onTask, close }: Pick<BotActionProps, "link" | "tasks" | "onTask"> & { task: Task; close(): void }) {
+function StationReview({ link, task, tasks, onTask, close, context }: Pick<BotActionProps, "link" | "tasks" | "onTask" | "context"> & { task: Task; close(): void }) {
   const delivery = useRootDelivery(link, task, tasks, true, true);
-  return <RootDeliveryReviewDialog link={link} task={task} tasks={tasks} delivery={delivery} onOpenTask={onTask}
+  return <RootDeliveryReviewDialog link={link} task={task} tasks={tasks} delivery={delivery} workspaceName={context.state.workspaces.find(w => w.id === task.workspaceId)?.name} profiles={context.state.profiles} onOpenTask={onTask}
     onOpenManagement={() => onTask(task.id)} onClose={close}/>;
 }
 
@@ -136,7 +136,7 @@ export function StationOverview(props: StationProps & { embedded: boolean; share
   const tidy = duties?.find(d => d.action.kind === "bot" && d.action.job === "memory");
   const long = isLongPurpose(bot.purpose);
   return <div className="station-dialog-overview">
-    {reviewTask && <StationReview link={link} task={reviewTask} tasks={tasks} onTask={onTask} close={() => { setReview(undefined); work.reload(); }}/>}
+    {reviewTask && <StationReview context={context} link={link} task={reviewTask} tasks={tasks} onTask={onTask} close={() => { setReview(undefined); work.reload(); }}/>}
     <div className="columns">
       <div className="entries">
         <section>

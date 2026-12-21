@@ -49,6 +49,8 @@ export function workSearch(host: FeatureHost<"bots" | "orchestration">, raw: Rec
     if (s.archivedAt || s.runtime === "remote") continue;
     const t = s.taskId ? tasks.get(s.taskId) : undefined;
     const topic = !s.taskId && !q.botId && s.topicId ? store.getTopic(s.topicId) : undefined;
+    // A topic may span multiple projects. Its membership alone does not scope a session's messages or edits.
+    if (topic && q.workspaceId && (s.workspaceId !== q.workspaceId || !topic.workspaceIds.includes(s.workspaceId))) continue;
     if (t ? t.workspaceId !== s.workspaceId : !topic || topic.archivedAt || !topic.workspaceIds.length ||
         !topic.workspaceIds.some(id => allowed.has(id)) || topic.workspaceIds.some(id => !store.getWorkspace(id) || store.getWorkspace(id)?.archivedAt)) continue;
     const common = { taskId:t?.id, topicId:topic?.id, sessionId:s.id, title:(t?.title ?? topic?.title) + " · " + s.title,

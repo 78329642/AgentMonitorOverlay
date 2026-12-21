@@ -116,6 +116,8 @@ export interface BotWorkCard {
   /** Session-local steps, never a delivery or acceptance count. */
   plan?: { completed: number; total: number; current?: string };
   latestNote?: { text: string; createdAt: Timestamp };
+  /** Short excerpt of a completed independent assignment for its owner. Never an acceptance record. */
+  replyPreview?: string;
   decision?: { id: Id; question: string; recipient: "person" | "lead" | "requester" };
   evidence?: { id: Id; state: "submitted" | "accepted" | "returned"; summary: string; verification: string };
   origin?: "assigned" | "autonomous" | "lead" | "intake";
@@ -246,7 +248,7 @@ export interface BotHomeWorkDraft {
 }
 
 export interface BotHomeWorkPreview {
-  kind: "chat" | "project" | "existing" | "suggest" | "execute" | "lead";
+  kind: "chat" | "project" | "existing" | "execute" | "lead";
   project?: { id: Id; name: string };
   title?: string;
   confirmation?: boolean;
@@ -256,7 +258,8 @@ export interface BotHomeWorkPreview {
 }
 
 export interface BotWorkRoutes extends BotCheckRoutes, WorkSearchRoutes, TeamRoutes {
-  "PUT /api/bots/:id/home-work/mode": { req: { sessionId: Id; mode: import("./bots.js").BotHomeWorkMode }; res: import("./bots.js").StudioBot };
+  "GET /api/bots/:id/home-work/grants": { req: void; res: { workspaceId: Id; kind: "execute" | "lead" }[] };
+  "POST /api/bots/:id/home-work/revoke": { req: { workspaceId: Id; kind: "execute" | "lead" }; res: { ok: true } };
   "POST /api/bots/:id/home-work/preview": { req: BotHomeWorkDraft; res: BotHomeWorkPreview };
   "POST /api/bots/:id/home-work/dispatch": { req: BotHomeWorkDraft & {
     revision: string; action: "execute" | "lead" | "append"; confirm?: boolean; taskId?: Id;

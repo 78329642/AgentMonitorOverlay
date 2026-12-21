@@ -93,9 +93,7 @@ function OverviewRow({ label, value, open }: { label: string; value: ReactNode; 
 
 function workAccess(id: string, draft: BotInput, state: StateSnapshot) {
   const projects = state.workspaces.filter(w => botCanSeeProject({ id, preferences: draft.preferences }, w));
-  const direct = draft.preferences?.directWork && projects.length > 0;
-  return [`可见 ${projects.length} 个项目`, draft.preferences?.autonomousWork === false ? "自主工作关闭" : "自主工作开启",
-    direct ? "直接开工" : "手动交办"].join(" · ");
+  return [`可见 ${projects.length} 个项目`, draft.preferences?.autonomousWork === false ? "自主工作关闭" : "自主工作开启"].join(" · ");
 }
 
 export function useModelSummary(link: HostLink, draft: BotInput, profile: StateSnapshot["profiles"][number] | undefined) {
@@ -272,7 +270,6 @@ export function BotWorkspaceSettingsOverview({ surface, supportsPlane, botId, li
   const summary = useModelSummary(link, draft, profile);
   const active = enabled && draft.enabled;
   const visible = state.workspaces.filter(w => botCanSeeProject({ id: botId, preferences }, w));
-  const direct = preferences.directWork && visible.length > 0;
   const skills = draft.skills?.filter(skill => !shared?.some(item => item.id === skill.id)) ?? [];
   const notificationCount = Object.values(preferences.notifications).filter(Boolean).length;
   const match = (...terms: string[]) => terms.join(" ").toLowerCase().includes(search);
@@ -387,8 +384,7 @@ export function BotWorkspaceSettingsOverview({ surface, supportsPlane, botId, li
       !visible.length && <p key="empty" className="settings-hint">还没有可见项目。</p>,
       <button key="scope" type="button" className="link-btn" onClick={() => open("scope")}>调整范围</button>,
     ])}
-    {card(1, "自动工作", [autoWork, patrol, scheduleRow("memory"),
-      <button key="direct" type="button" className="link-btn" onClick={() => open("scope")}>主聊天直接开工 · {direct ? "已开启" : "已关闭"}</button>])}
+    {card(1, "自动工作", [autoWork, patrol, scheduleRow("memory")])}
   </> : page === "团队工单" ? card(5, "接单配置", [orders, count, connectors]) : null;
   return <div className="bot-workspace-settings-list">
     <StationProfile team={surface.team} draft={draft} model={model} modelSummary={summary.content} open={open} enabled={enabled} online={surface.online} count={skills.length}

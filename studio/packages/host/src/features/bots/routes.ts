@@ -21,6 +21,7 @@ export function botsRoutes(host: HostService): Route[] {
     route("POST /api/outcomes/library/preview", ({ body }) => host.outcomeLibrary.preview(obj(body))),
     route("POST /api/outcomes/library/targets", ({ body }) => host.outcomeLibrary.targets(obj(body))),
     route("POST /api/outcomes/library/reference", ({ body }) => host.outcomeLibrary.reference(obj(body))),
+    route("POST /api/outcomes/library/finish-draft", ({ body }) => host.outcomes.finishDraftVersion(obj(body))),
     route("POST /api/outcomes/library/conclusion", ({ body }) => host.outcomeLibrary.saveConclusion(obj(body))),
     route("POST /api/outcomes/preview", ({ body }) => host.outcomes.preview(obj(body))),
     route("POST /api/outcomes/choose", ({ body }) => host.outcomes.choose(obj(body))),
@@ -36,7 +37,8 @@ export function botsRoutes(host: HostService): Route[] {
     route("GET /api/bots/:id/work/:taskId/original", ({ params }) => host.bots.work.original(params.id!, params.taskId!)),
     route("POST /api/bots/:id/work/preview", ({ params, body }) => host.bots.work.preview(params.id!, obj(body))),
     route("POST /api/bots/:id/home-work/preview", ({ params, body }) => host.bots.work.homePreview(params.id!, obj(body))),
-    route("PUT /api/bots/:id/home-work/mode", ({ params, body }) => host.bots.setHomeWorkMode(params.id!, obj(body))),
+    route("GET /api/bots/:id/home-work/grants", ({ params }) => host.bots.work.homeGrants(params.id!)),
+    route("POST /api/bots/:id/home-work/revoke", ({ params, body }) => host.bots.work.revokeHomeGrant(params.id!, obj(body))),
     route("POST /api/bots/:id/home-work/dispatch", ({ params, body }) => host.bots.work.dispatchHome(params.id!, obj(body), (input, record) =>
       host.transaction(() => {
         const receipt = host.botLeads.appoint(input);

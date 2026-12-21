@@ -1,7 +1,5 @@
-.bot-home-work-bar {
-  display: flex; align-items: center; gap: 7px 10px; flex-wrap: wrap; margin: 5px 9px; color: var(--text-dim); font-size: 12px;
-}
-.bot-home-work-bar select, .bot-home-work-dialog select {
+.bot-home-work-hint { display: block; margin: 4px 9px; color: var(--attention); font-size: 12px; }
+.bot-home-work-dialog select {
   padding: 4px 7px; max-width: min(220px, 100%); border: 1px solid var(--border); border-radius: 6px;
   background: var(--panel-raised); color: var(--text); font: inherit;
 }

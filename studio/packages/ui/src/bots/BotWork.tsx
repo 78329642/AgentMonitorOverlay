@@ -190,6 +190,7 @@ export function BotWorkList(props: Props & { station?: boolean; directory: LeadD
           <span>已核对 {card.checklist.completed}/{card.checklist.total} 项</span>
           {card.checklist.next && <p>下一项 · {card.checklist.next}</p>}
         </div>}
+        {card.replyPreview && <p>原任务回复<br/>{card.replyPreview}</p>}
         {card.latestNote && <p>进度记录 · {relativeTime(card.latestNote.createdAt)}<br/>{card.latestNote.text}</p>}
         {card.prerequisite && <p>前置交付 · <button type="button" className="link-btn" onClick={() => onOpen(card.prerequisite!.taskId)}>{card.prerequisite.title}</button>
           {!card.prerequisite.current && <strong> · 验收依据已变化，请复核</strong>}</p>}

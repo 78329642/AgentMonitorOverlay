@@ -26,6 +26,7 @@
 .assignment-materials button:enabled:hover { background: var(--border-strong); }
 .assignment-images > img, .assignment-matches > div > img { width: 58px; height: 42px; object-fit: contain; background: var(--chip); border-radius: 5px; }
 .assignment-ready { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; padding: 7px 10px; background: var(--chip); border-radius: 8px; font-size: 12px; }
+.assignment-ready b { min-width: 0; overflow-wrap: anywhere; }
 .assignment-ready > span { min-width: 0; max-width: min(100%, 280px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .assignment-ready .bot-avatar { margin-right: 5px; }
 .assignment-ready small { color: var(--text-dim); font-size: inherit; }

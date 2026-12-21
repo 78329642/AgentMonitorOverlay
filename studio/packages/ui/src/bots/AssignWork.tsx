@@ -1,7 +1,8 @@
 import { useContext, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, SquarePlus, X } from "lucide-react";
+import { Check, ChevronDown, ClipboardList, SquarePlus, X } from "lucide-react";
 import { topicWorkspaceIds, type StudioBot } from "@amo-studio/protocol";
+import { IconArrowUp } from "../chat/icons.js";
 import { call } from "../host/client.js";
 import { showToast } from "../lib/toast.js";
 import { WorkThread } from "./WorkThread.js";
@@ -168,16 +169,31 @@ export function useAssignWork(focus: () => void) {
     target, clear: () => { setSelection(undefined); work?.reload(); } };
 }
 
-export function DispatchBar({ bot, assignment, recipients, attachments }: {
-  bot: StudioBot; assignment: ReturnType<typeof useAssignWork>; recipients: number; attachments: boolean;
+export function DispatchBar({ bot, assignment }: {
+  bot: StudioBot; assignment: ReturnType<typeof useAssignWork>;
 }) {
   const work = useContext(WorkThread);
-  if (!work?.enabled || work.botId !== bot.id) return null;
-  if (recipients) return <div className="bot-dispatch-bar" role="status">
-    {attachments || assignment.active ? `先预览交办给 ${recipients} 位机器人，确认后再建任务或追加要求。` : `发消息给 ${recipients} 位机器人，分别收到回复。`}
-  </div>;
-  if (assignment.active) return <div className="bot-dispatch-bar" role="status">
+  if (!assignment.active || !work?.enabled || work.botId !== bot.id) return null;
+  return <div className="bot-dispatch-bar" role="status">
     {assignment.target ? "发送后创建一项任务，由当前机器人负责。" : "选择任务所在的项目或专题。"}
   </div>;
-  return null;
+}
+
+/** The primary button always takes the same route as Enter, including the preview and draft checks. */
+export function DispatchActions({ recipients, requiresPreview, prepared, disabled, label, title, onPreview, onSend }: {
+  recipients: number; requiresPreview: boolean; prepared: boolean; disabled: boolean;
+  label: string; title?: string; onPreview(): void; onSend?: () => void;
+}) {
+  const primary = prepared ? "发送交办" : recipients > 0 && requiresPreview ? "预览交办" : undefined;
+  return <>
+    {!prepared && recipients > 1 && <span className="dispatch-count" role="status">{requiresPreview ? "交给" : "分别发给"} {recipients} 位</span>}
+    {!primary && recipients > 0 && <button type="button" className="dispatch-preview" disabled={disabled} onClick={onPreview}
+      title="核对要求后，为每位机器人新建任务或追加到原任务。">
+      <ClipboardList size={15} aria-hidden="true" />预览交办
+    </button>}
+    <button type={onSend ? "button" : "submit"} className={primary ? "round-btn send dispatch-primary" : "round-btn send"}
+      disabled={disabled} onClick={onSend} aria-label={primary ?? label} title={disabled ? title : primary ?? title}>
+      {primary ?? <IconArrowUp />}
+    </button>
+  </>;
 }

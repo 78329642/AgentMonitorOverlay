@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import type { CheckBoard, StudioBot, Workspace, WorkCheck } from "@amo-studio/protocol";
 import { launchStudio, screenshot } from "../support/studio.js";
 import { resultIn } from "../support/bot-lead-local.js";
+import { submitLegacyCommission } from "../support/legacy-commission.js";
 
 test("工作卡与 Focus 合并同一版检查，补证据与已读不替代验收，摘要可单独关闭", async () => {
   const studio = await launchStudio();
@@ -17,8 +18,9 @@ test("工作卡与 Focus 合并同一版检查，补证据与已读不替代验�
       { criterion: "打开动画", status: "failed", detail: "第二次打开卡顿" },
     ] };
     const { taskId } = await studio.api<{ taskId: string }>("POST", "/api/bots/" + bot.id + "/work/start", {
-      workspaceId: project.id, title: "背包界面联调", text: "[[mcp: task_submit_result " + JSON.stringify(payload) + "]]", operationId: "check-test",
+      workspaceId: project.id, title: "背包界面联调", text: "联调背包界面。", operationId: "check-test",
     });
+    await submitLegacyCommission(studio, taskId, payload);
     const result = await resultIn(studio, taskId, "submitted", 30000);
     await page.getByTestId("bot-tab-home").click();
     const work = page.getByRole("region", { name: "机器人工作清单" });

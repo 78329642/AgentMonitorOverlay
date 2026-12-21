@@ -2,7 +2,7 @@ import { coordinatedMessage } from "@amo-studio/protocol";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { openWorkAccess } from "./botSurface.js";
-import { DispatchBar, useAssignWork } from "./AssignWork.js";
+import { DispatchActions, DispatchBar, useAssignWork } from "./AssignWork.js";
 import { AssignmentPreview, useAssignmentPreview } from "./AssignmentPreview.js";
 import { WorkThread } from "./WorkThread.js";
 import { isCommon, projectWorkspaces, type BotRecipient, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
@@ -16,7 +16,7 @@ import type { MentionPick } from "../attach/mentions.js";
 import { resourceMessage } from "../attach/inlineResources.js";
 import type { ResourceInputHandle } from "../attach/ResourceInput.js";
 import { useAttachments } from "../attach/useAttachments.js";
-import { IconArrowUp, IconChevronDown } from "../chat/icons.js";
+import { IconChevronDown } from "../chat/icons.js";
 import { SlashMenu, useSlashCommands } from "../chat/cli/SlashMenu.js";
 import { chatEnterAction, useEnterMode, useNewlineShortcut } from "../chat/inputPrefs.js";
 import { call, type HostLink } from "../host/client.js";
@@ -45,8 +45,6 @@ function readPicks(key: string): ReadonlyMap<string, MentionPick> {
 
 export function BotChatEmpty({ bot }: { bot: StudioBot }) {
   const work = useContext(WorkThread);
-  const direct = bot.preferences?.homeWorkMode ? bot.preferences.homeWorkMode !== "chat" : bot.preferences?.directWork;
-  const project = work?.projects?.find(p => p.id === bot.workspaceId);
   const [expanded, setExpanded] = useState(false);
   const purpose = bot.purpose.trim();
   const long = isLongPurpose(purpose);
@@ -61,13 +59,12 @@ export function BotChatEmpty({ bot }: { bot: StudioBot }) {
     {showFull && <section className="bot-chat-purpose" aria-label="完整职责说明"><Markdown source={purpose} /></section>}
     {work?.enabled && work.projects && work.sessionId === bot.homeSessionId && <section className="bot-welcome-work" aria-label="主聊天工作入口">
       {work.projects.length ? <>
-        <p>{direct ? `明确交办时可自动建卡，输入框会显示发送后果。${project ? `未指定项目时使用「${project.name}」。` : ""}` :
-          "直接发消息和我讨论，或点输入框的「＋」，选择「创建任务」或「让它带队」。"}</p>
+        <p>直接说想问什么，或把工作交给我。继续之前的工作时，可以提到原任务的名字。</p>
         <div>
           <button type="button" onClick={() => work.start("find")}><Search/>查找任务</button>
         </div>
       </> : <p>还没有可见项目。可以先聊天，或设置我能参与的项目。</p>}
-      <button type="button" className="welcome-scope" onClick={() => openWorkAccess(bot.id)}><SlidersHorizontal/>{direct && work.projects.length ? "调整工作范围" : "设置工作范围与直接开工"}</button>
+      <button type="button" className="welcome-scope" onClick={() => openWorkAccess(bot.id)}><SlidersHorizontal/>查看工作范围</button>
     </section>}
   </div>;
 }
@@ -125,6 +122,7 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
   });
   const chain=!assignment.active && coordinatedMessage(text);
   const targets = useBotRecipients(link, availableBots, mentions.bots(text), sending, { destinationsKey, draft: text });
+  const dispatchCount = targets.recipients.length && !chain && (assignment.active || !ticketDraftText(text)) ? targets.recipients.length : 0;
   const preview = useAssignmentPreview(scope, targets, text, attach.images, mentions.preview, setError, [assignment.active, assignment.target, workspaceId]);
   const slash = useSlashCommands({ link, session: null, draft: { profileId: bot.profileId, workspaceId: bot.workspaceId }, text, setText: writeDraft,
     actions: disabled ? [] : [{ name: "开工单", description: "让它带队，创建本地工单", select: () => setTicket({ clearDraft: /^\s*\/开?工?单?\s*$/u.test(text) ? text : undefined }) }, ...(assignWork ? [assignWork] : []), ...mentions.actions],
@@ -227,7 +225,7 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
           if (!disabled && !event.defaultPrevented) attach.onDrop(event);
         }}>
         {preview.notice()}
-        {!chain && !preview.prepared && <DispatchBar bot={bot} assignment={assignment} recipients={targets.recipients.length} attachments={!attach.empty} />}
+        {!chain && !preview.prepared && !targets.recipients.length && <DispatchBar bot={bot} assignment={assignment} />}
         <div className="chat-input">
           {chain ? <div className="composer-notice coordinated-message" role="status">发送后自动安排接力，前一步验收后再启动下一步。</div> : <RecipientNotice text={text} bots={availableBots} bound={targets.input.botMentions} pick={mentions.dropBot?.pick} disabled={!canSend} plain={() => void send()} />}
           {targets.menu}
@@ -252,11 +250,12 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
             <ComposerAddMenu attach={attach} fileInputId="bot-chat-attach-input" disabled={disabled} goal={{ detail: "当前会话暂不支持" }} onOpenTicket={() => setTicket({})} assignWork={assignWork}
               references={{ field, mentions, ...(workspaceId ? { find: () => setFinding("") } : {}) }} />
             {assignment.tag}
-            {!chain && !preview.prepared && !!targets.recipients.length && <button type="button" className="link-btn" title="为每位机器人建独立任务，或追加到原卡。仅发文字消息可直接点发送。" disabled={!canSend} onClick={preview.open}>预览交办</button>}
           </div>
           <div className="chat-send-actions">
-            <span className="composer-hint">{sending ? "正在发送…" : attach.uploading ? "图片上传中…" : attach.failed ? "请移除上传失败的图片" : preview.prepared ? "发送交办" : !chain && targets.recipients.length && !attach.empty ? "先预览交办" : ""}</span>
-            <button type="submit" className="round-btn send" aria-label={preview.prepared ? "发送交办" : assignment.active ? "发送并创建任务" : "发送消息"} title={preview.prepared ? "发送交办" : assignment.blocked ? "请先选择专题或项目" : assignment.active ? "发送并创建任务" : "发送消息"} disabled={!canSend || preview.changed}><IconArrowUp /></button>
+            <span className="composer-hint">{sending ? "正在发送…" : attach.uploading ? "图片上传中…" : attach.failed ? "请移除上传失败的图片" : ""}</span>
+            <DispatchActions recipients={dispatchCount} requiresPreview={assignment.active || !attach.empty} prepared={preview.prepared}
+              onPreview={preview.open} disabled={!canSend || preview.changed || (dispatchCount > 0 && !targets.requestText(text))}
+              label={assignment.active ? "发送并创建任务" : "发送消息"} title={assignment.blocked ? "请先选择专题或项目" : assignment.active ? "发送并创建任务" : "发送消息"} />
           </div>
         </div>
       </div>

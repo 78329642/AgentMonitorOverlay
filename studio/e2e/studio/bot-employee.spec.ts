@@ -2,7 +2,8 @@ import { test, expect } from "@playwright/test";
 import { defaultScript } from "@amo-studio/testkit";
 import type { BotWorkBoard, StudioBot, Task, Workspace } from "@amo-studio/protocol";
 import { launchStudio, screenshot } from "../support/studio.js";
-import { appointment, firstSession, resultIn, workbench } from "../support/bot-lead-local.js";
+import { appointment, firstSession, resultIn, submitMessage, workbench } from "../support/bot-lead-local.js";
+import { submitLegacyCommission } from "../support/legacy-commission.js";
 
 test("personal work links the original card and creates a topic task only on send", async () => {
   const studio = await launchStudio();
@@ -170,78 +171,32 @@ test("a new chat blocks unassigned messages and can create a project task withou
   } finally { await studio.close(); }
 });
 
-test("an independent task can turn delivery off, complete in chat and restore review", async () => {
+test("a new commissioned task has no formal review switch and can move directly to done", async () => {
   const studio = await launchStudio();
-  const { page, app } = studio;
+  const { page } = studio;
   try {
     const project = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Jellybean") });
-    const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "小陈", purpose: "整理验收说明", memory: "", profileId: "codex-mock", workspaceId: project.id, enabled: true });
+    const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "小陈", purpose: "核对文件清单", memory: "", profileId: "codex-mock", workspaceId: project.id, enabled: true });
     await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
     await expect(page.getByRole("textbox", { name: "输入消息" })).toBeVisible();
-    const payload = { summary: "验收说明已整理", verification: "核对三条记录", acceptanceChecks: [{ criterion: "记录齐全", status: "verified", detail: "已逐条核对" }] };
     const { taskId } = await studio.api<{ taskId: string }>("POST", `/api/bots/${bot.id}/work/start`, {
-      workspaceId: project.id, title: "整理验收说明", text: `[[mcp: task_submit_result ${JSON.stringify(payload)}]]`, operationId: "review-switch",
+      workspaceId: project.id, title: "核对文件清单", text: "检查三个文件的名称。", operationId: "ordinary-commission",
     });
-    const first = await resultIn(studio, taskId, "submitted", 30000);
-    await page.getByRole("region", { name: "工作汇报" }).getByRole("button", { name: /整理验收说明/ }).click();
-    const toggle = page.getByRole("switch", { name: "交付与验收" });
-    const review = page.getByTestId("task-delivery-review-open");
-    await expect(toggle).toBeChecked();
-    await expect(review).toContainText("待你审核");
-    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
-    await screenshot(app, "studio", "task-delivery-on", page);
-    await toggle.press("Space");
-    const confirmation = page.getByTestId("withdraw-delivery");
-    await expect(confirmation).toBeVisible();
-    await screenshot(app, "studio", "task-delivery-withdraw", page);
-    await page.keyboard.press("Escape");
-    await expect(confirmation).toHaveCount(0);
-    await expect(toggle).toBeChecked();
-    await toggle.click();
-    await confirmation.getByTestId("confirm-action").click();
-    await expect(toggle).not.toBeChecked();
-    await expect(review).toHaveCount(0);
-    await expect(page.getByTestId("root-delivery-notice")).toHaveCount(0);
-    await expect(page.getByTestId("bots-nav")).not.toContainText(/等你验收|待验收/);
-    await expect(page.getByTestId("task-status")).toContainText("进行中");
-    expect((await resultIn(studio, taskId, "returned", 5000)).id).toBe(first.id);
-    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
-    await screenshot(app, "studio", "task-delivery-off", page);
+    await expect.poll(async () => (await studio.api<BotWorkBoard>("GET", `/api/bots/${bot.id}/work`)).cards.find(c => c.taskId === taskId)?.column).toBe("review");
+    await page.getByRole("region", { name: "工作汇报" }).getByRole("button", { name: /核对文件清单/ }).click();
+    await expect(page.getByTestId("task-status")).toContainText("待审阅");
+    await expect(page.getByRole("switch", { name: "交付与验收" })).toHaveCount(0);
+    await expect(page.getByTestId("task-delivery-review-open")).toHaveCount(0);
+    await expect(page.getByTestId("root-delivery-open-modal")).toHaveCount(0);
     await page.getByTestId("task-status").click();
     await page.getByTestId("status-done").click();
     await expect(page.getByTestId("task-status")).toContainText("完成");
-    await page.getByTestId("task-status").click();
-    await page.getByTestId("status-doing").click();
-    await expect(page.getByTestId("task-status")).toContainText("进行中");
-    await expect(toggle).toBeEnabled();
-    await toggle.press("Space");
-    await expect(toggle).toBeChecked();
-    await expect(review).toContainText("第 1 版");
-    await expect(review).toContainText("已撤回");
-    await review.click();
-    await expect(page.getByText("核对三条记录", { exact: true }).first()).toBeVisible();
-    await expect(page.getByTestId("root-delivery-modal-accept")).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    const handle = page.getByRole("separator", { name: "调整右侧任务中枢宽度" });
-    const box = (await handle.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + 100, box.y + box.height / 2);
-    await page.mouse.up();
-    await expect(handle).toHaveAttribute("aria-valuenow", "272");
-    expect(await page.locator(".task-delivery-row").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await screenshot(app, "studio", "task-delivery-narrow", page);
-    await toggle.click();
-    await expect(toggle).not.toBeChecked();
-    await expect(confirmation).toHaveCount(0);
-    await page.reload();
-    await expect(toggle).toBeVisible();
-    await expect(toggle).not.toBeChecked();
-    await expect(review).toHaveCount(0);
+    const workflow = await studio.api<{ results: unknown[] }>("GET", `/api/tasks/${taskId}/workflow`);
+    expect(workflow.results).toEqual([]);
   } finally { await studio.close(); }
 });
 
-test("a commissioned bot submits one real mock delivery and follows the accepted version", async () => {
+test("a legacy commissioned bot submits one real mock delivery and follows the accepted version", async () => {
   const studio = await launchStudio();
   const { page, app } = studio;
   try {
@@ -255,8 +210,9 @@ test("a commissioned bot submits one real mock delivery and follows the accepted
     await expect(page.getByRole("textbox", { name: "输入消息" })).toBeVisible();
     const payload = { summary: "客户端联调完成", verification: "3 份旧存档通过", acceptanceChecks: [{ criterion: "打开背包", status: "verified", detail: "逐个打开旧存档检查" }] };
     const { taskId } = await studio.api<{ taskId: string }>("POST", `/api/bots/${bot.id}/work/start`, {
-      workspaceId: project.id, title: "背包联调", text: `[[mcp: task_submit_result ${JSON.stringify(payload)}]]`, operationId: "test-delivery",
+      workspaceId: project.id, title: "背包联调", text: "核对背包联调记录。", operationId: "test-delivery",
     });
+    await submitLegacyCommission(studio, taskId, payload);
     await studio.api("POST", `/api/bots/${monitor.id}/work/follow`, { taskId, when: "accepted" });
     await resultIn(studio, taskId, "submitted", 30000);
     const report = page.getByRole("region", { name: "工作汇报" });
@@ -277,10 +233,12 @@ test("a commissioned bot submits one real mock delivery and follows the accepted
     await waiting.getByRole("button").click();
     await expect.poll(() => studio.api("GET", "/api/bot-reminders")).toEqual([]);
     await expect(waiting).toHaveCount(1);
-    await page.getByTestId("root-delivery-open-modal").click({timeout: 12000});
-    await expect(page.getByText("3 份旧存档通过", { exact: true }).first()).toBeVisible();
+    await page.getByRole("button", { name: "验收交付", exact: true }).click({ timeout: 12000 });
+    const delivery = page.getByRole("dialog", { name: "交付与验收" });
+    await delivery.getByRole("tab", { name: /诊断与日志/ }).click();
+    await expect(delivery.getByText("3 份旧存档通过", { exact: true })).toBeVisible();
     await screenshot(app, "studio", "bot-employee-delivery", page);
-    await page.getByTestId("root-delivery-modal-accept").click();
+    await delivery.getByRole("button", { name: "确认完成", exact: true }).click();
     await resultIn(studio, taskId, "accepted", 15000);
     await expect(waiting).toHaveCount(0);
     await page.keyboard.press("Escape");
@@ -320,9 +278,11 @@ test("the station's work scope switches preserve other bot settings and limit th
     await page.getByRole("button", { name: "取消创建任务" }).click();
     await expect(page.locator(".assign-chip")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "发送并创建任务" })).toHaveCount(0);
-    await welcome.getByText("设置工作范围与直接开工").click();
-    await expect(page.getByRole("switch", { name: "主聊天直接开工" })).toBeVisible();
+    await welcome.getByRole("button", { name: "查看工作范围" }).click();
+    await expect(page.getByLabel("只允许选中的项目")).toBeVisible();
+    await expect(page.getByRole("switch", { name: "主聊天直接开工" })).toHaveCount(0);
     await page.keyboard.press("Escape");
+    await expect(page.getByLabel("主聊天模式", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "机器人设置", exact: true }).click();
     const scope = page.getByRole("button", { name: "工作范围与自主工作" });
     await scope.click();
@@ -330,9 +290,8 @@ test("the station's work scope switches preserve other bot settings and limit th
     await page.getByLabel("只允许选中的项目").check();
     await expect.poll(async () => (await load()).projects.map(p => p.name)).toEqual(["Jellybean"]);
     await page.getByRole("switch", { name: "允许自主工作" }).uncheck();
-    await page.getByRole("switch", { name: "主聊天直接开工" }).check();
     await expect.poll(async () => (await studio.api<StudioBot[]>("GET", "/api/bots")).find(b => b.id === bot.id)?.preferences)
-      .toMatchObject({ workProjectIds: [first.id], directWork: true, autonomousWork: false });
+      .toMatchObject({ workProjectIds: [first.id], autonomousWork: false });
     await screenshot(app, "studio", "bot-employee-access", page);
     await page.getByLabel("只允许选中的项目").uncheck();
     await expect.poll(async () => (await load()).projects.length).toBe(2);
@@ -349,7 +308,7 @@ test("a watcher sends a supplement to the incumbent lead, sees the real receipt 
     const follow = await create("小白");
     const { receipt } = await appointment(studio, { source: { kind: "manual" }, intent: "create", operationId: "employee-lead",
       title: "背包重构", workspaceId: p.id, topic: { topicTitle: "客户端" }, botId: lead.id, useWorktree: false, firstMessage: "核对现有范围，先等我补充" });
-    await firstSession(studio, receipt.taskId);
+    const leadSession = await firstSession(studio, receipt.taskId);
     await studio.api("POST", `/api/bots/${follow.id}/work/follow`, { taskId: receipt.taskId, when: "accepted" });
     await studio.api("POST", `/api/tasks/${receipt.taskId}/notes`, { text: "客户端正在核对兼容范围" });
     await page.getByTestId("bots-nav").getByRole("button", { name: follow.name, exact: true }).click();
@@ -372,6 +331,19 @@ test("a watcher sends a supplement to the incumbent lead, sees the real receipt 
     await page.locator(".employee-team summary").click();
     await expect(page.locator(".employee-team").getByText("背包重构")).toHaveCount(1);
     await screenshot(app, "studio", "bot-employee-team", page);
+    const payload = { summary: "重构范围核对完毕", verification: "旧存档约束已核对",
+      acceptanceChecks: [{ criterion: "旧存档兼容", status: "verified", detail: "已核对客户端验收条件" }] };
+    await submitMessage(studio, leadSession.id, `[[mcp: task_submit_result ${JSON.stringify(payload)}]]`);
+    await resultIn(studio, receipt.taskId, "submitted", 25000);
+    await page.getByRole("button", { name: "看板", exact: true }).click();
+    await page.getByTestId("scope-all").click();
+    const card = page.getByTestId("task-card").filter({ hasText: "背包重构" });
+    await card.getByText("验收交付", { exact: true }).click();
+    const review = page.getByRole("dialog", { name: "交付与验收" });
+    await expect(review).toContainText("总主控交付 · 第 1 版");
+    for (const tab of [/看效果/, /查代码/, /诊断与日志/]) await expect(review.getByRole("tab", { name: tab })).toBeVisible();
+    await expect(review.getByRole("button", { name: "继续修改", exact: true })).toBeEnabled();
+    await expect(review.getByRole("button", { name: "确认完成", exact: true })).toBeEnabled();
   } finally { await studio.close(); }
 });
 
@@ -385,7 +357,8 @@ test("a preauthorised follow-up starts only once after a formal acceptance and r
     const assistant = await create("小白");
     const payload = { summary: "接口验收材料", verification: "协议已核对", acceptanceChecks: [{ criterion: "协议", status: "verified", detail: "消息字段齐全" }] };
     const { taskId } = await studio.api<{ taskId: string }>("POST", `/api/bots/${bot.id}/work/start`, {
-      workspaceId: project.id, title: "联调接口", text: `[[mcp: task_submit_result ${JSON.stringify(payload)}]]`, operationId: "prerequisite" });
+      workspaceId: project.id, title: "联调接口", text: "核对客户端协议。", operationId: "prerequisite" });
+    await submitLegacyCommission(studio, taskId, payload);
     const result = await resultIn(studio, taskId, "submitted", 25000);
     await page.getByTestId("bots-nav").getByRole("button", { name: assistant.name, exact: true }).click();
     await page.getByTestId("bot-tab-home").click();
@@ -441,7 +414,7 @@ test("a preauthorised follow-up starts only once after a formal acceptance and r
 test("a real local home turn can discover and follow by name, then assign while the original chat stays open", async () => {
   let projectId = "";
   let original = "";
-  const request = "请在 Jellybean 项目独立整理客户端发布步骤";
+  const request = "请在 Jellybean 项目独立整理发布步骤";
   const outputs: string[] = [];
   const studio = await launchStudio({ mockScript: req => {
     if (req.afterToolOutput) {
@@ -451,8 +424,6 @@ test("a real local home turn can discover and follow by name, then assign while 
     const tool = (name: string, args: unknown) => defaultScript({ ...req, lastUserText: `[[mcp: ${name} ${JSON.stringify(args)}]]` });
     if (req.lastUserText.includes("看看背包联调")) return tool("bot_work_find", { search: "背包联调" });
     if (req.lastUserText.includes("这张卡变动时告诉我")) return tool("bot_work_follow", { taskId: original, when: "change" });
-    if (req.lastUserText.includes(request) && req.tools.some(name => name.endsWith("bot_work_start")))
-      return tool("bot_work_start", { workspaceId: projectId, title: "整理发布步骤", request });
     return { kind: "text", text: "```amo-plan\n✓ 核对发布分支\n→ 整理发布步骤\n○ 确认回退方案\n```" };
   } });
   const { page } = studio;
@@ -470,15 +441,21 @@ test("a real local home turn can discover and follow by name, then assign while 
       await expect(page.getByText("本轮工具结果已收到", { exact: true })).toHaveCount(n, { timeout: 15000 });
     };
     const cards = async () => (await studio.api<BotWorkBoard>("GET", `/api/bots/${bot.id}/work`)).cards;
-    await expect(page.getByRole("region", { name: "主聊天工作入口" })).toContainText("未指定项目时使用「HomeProject」");
+    await expect(page.getByRole("region", { name: "主聊天工作入口" })).toContainText("直接说想问什么");
+    await expect(page.locator(".bot-home-work-bar")).toHaveCount(0);
     await screenshot(studio.app, "studio", "bot-employee-direct-work", page);
     await send("帮我看看背包联调", 1);
     expect(outputs[0]).toContain(original);
     expect(await cards()).toHaveLength(0);
     await send("这张卡变动时告诉我", 2);
     expect(await cards()).toMatchObject([{ taskId: original, follow: { state: "watching" } }]);
-    await send(request, 3);
-    expect(outputs[2]).toContain("taskId");
+    await input.fill(request);
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    const confirmation = page.getByRole("dialog", { name: "确认建普通任务并开工？" });
+    await expect(confirmation).toContainText("开工项目 Jellybean");
+    await expect(confirmation).toContainText(request);
+    await confirmation.getByRole("button", { name: "确认建卡并开工" }).click();
+    await expect.poll(async () => (await cards()).filter(c => c.origin === "assigned").length).toBe(1);
     const assigned = (await cards()).filter(c => c.origin === "assigned");
     expect(assigned).toHaveLength(1);
     expect(assigned[0]?.sourceItemId).toBeTruthy();
@@ -497,6 +474,8 @@ test("a real local home turn can discover and follow by name, then assign while 
     await expect(input).toBeEditable();
     await assignment.scrollIntoViewIfNeeded();
     await screenshot(studio.app, "studio", "bot-employee-chat", page);
+    await expect.poll(async () => (await cards()).find(c => c.taskId === assigned[0]!.taskId)?.column).toBe("review");
+    await studio.api("PATCH", `/api/tasks/${assigned[0]!.taskId}`, { column: "doing" });
     await input.fill("不要覆盖这条草稿");
     await assignment.getByRole("button", { name: "追加要求" }).click();
     await assignment.getByRole("textbox").fill("补充检查发布版本");
@@ -526,7 +505,7 @@ test("running independent work shows a real clock and stops without interrupting
     const { taskId } = await studio.api<{ taskId: string }>("POST", `/api/bots/${bot.id}/work/start`, {
       workspaceId: project.id, title: "背包系统 · 旧存档兼容", text: "验证存档", operationId: "active-work",
     });
-    await studio.api("POST", `/api/bots/${other.id}/work/follow`, { taskId, when: "accepted" });
+    await studio.api("POST", `/api/bots/${other.id}/work/follow`, { taskId, when: "review" });
     await studio.api("POST", `/api/tasks/${taskId}/notes`, { text: "已核对背包字段，接下来验证旧版存档。" });
     const row = nav.locator(".bot-nav-item").filter({ has: page.getByRole("button", { name: bot.name, exact: true }) });
     await expect(row.locator(".bot-nav-work")).toContainText("刚开始", { timeout: 12000 });
@@ -535,7 +514,7 @@ test("running independent work shows a real clock and stops without interrupting
     await expect(list.getByText("已核对背包字段，接下来验证旧版存档。")).toBeVisible();
     await list.getByText("背包系统 · 旧存档兼容").click();
     await screenshot(app, "studio", "bot-employee-running", page);
-    await list.getByText("停止本轮").click();
+    await list.getByText("停止执行", { exact: true }).click();
     await list.getByRole("button", { name: "确认", exact: true }).click();
     await expect(list.locator(".employee-row")).toContainText("已中断");
     await expect(draft).toHaveText("下一件事先讨论登录流程");

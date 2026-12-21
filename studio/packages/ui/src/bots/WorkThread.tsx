@@ -182,11 +182,14 @@ export function TurnWork({ inputs }: { inputs: readonly SessionItem[] }) {
   const cards = details.cards.filter(c => c.sourceSessionId === details.sessionId && c.sourceItemId && sources.has(c.sourceItemId) ||
     c.follow?.sessionId === details.sessionId && c.follow?.sourceItemId && sources.has(c.follow.sourceItemId) && c.follow.state !== "stopped");
   return <>{cards.map(card => {
-    const note = card.decision?.question ?? card.evidence?.summary ?? card.latestNote?.text;
+    const source = inputs.find(item => item.id === card.sourceItemId);
+    const request = source?.type === "notice" && source.message !== "已创建机器人任务" ? source.message : undefined;
+    const note = card.decision?.question ?? card.evidence?.summary ?? card.replyPreview ?? card.latestNote?.text;
     const status = watching(card) && card.follow?.state === "watching" ? "已设提醒" : commissionText(card) ?? card.status;
     return <article key={card.taskId} className="turn-work-card" data-activity={card.activity} aria-label={`工作卡 · ${card.title}`}>
       <header><BriefcaseBusiness size={15}/><b>{card.title}</b><strong>{status}</strong></header>
       <small>{card.project} · {roleText(card) || "提醒"}{ownsBotWork(card) && card.activity === "running" && card.plan?.current && <> · 正在做「{card.plan.current}」</>} <RunClock card={card} /></small>
+      {request && <p>{request}</p>}
       <OriginalWork card={card} details={details} />
       <WorkProgress card={card} />
       {note && <p>{note}</p>}

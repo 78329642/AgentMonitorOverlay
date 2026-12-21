@@ -139,6 +139,32 @@ export function BotWorkspaceSettings({ surface, link, state, bot, initialSection
     onManage={() => window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: "bots" }))} />;
 }
 
+/** Show existing grants only. The action itself is inferred from the message, never configured here. */
+function HomeWorkGrants({ link, id, state }: { link: HostLink; id: string; state: StateSnapshot }) {
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const [grants, , reload] = useLiveResource<{ workspaceId: string; kind: "execute" | "lead" }[]>({
+    initial: [], reset: true,
+    load: () => call(link, "GET /api/bots/:id/home-work/grants", { id }),
+    reloadOn: event => event.type === "bots.changed" || event.type === "workspace.upserted",
+    onError: err => setError(err instanceof Error ? err.message : String(err)),
+  }, [link.url, link.token, id]);
+  if (!grants.length && !error) return null;
+  return <div className="employee-visible">
+    <strong>已授权的主聊天工作</strong>
+    {grants.map(grant => {
+      const label = (state.workspaces.find(w => w.id === grant.workspaceId)?.name ?? "原项目") + " · " + (grant.kind === "lead" ? "带队" : "独立开工");
+      return <div key={grant.workspaceId + grant.kind}>{label}　<button className="link-btn" type="button" disabled={pending}
+        aria-label={"撤销授权 " + label} onClick={() => {
+          setPending(true); setError("");
+          void call(link, "POST /api/bots/:id/home-work/revoke", { id }, grant).then(() => reload())
+            .catch(err => setError(err instanceof Error ? err.message : String(err))).finally(() => setPending(false));
+        }}>撤销授权</button></div>;
+    })}
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </div>;
+}
+
 function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled, confirmReset, shared, onOpenChat, onDelete, onManage, workspace }: {
   bot: StudioBot; initialSection: BotSettingsTab; link: HostLink; state: StateSnapshot; enabled: boolean; confirmReset: boolean; shared?: BotSkillRef[];
   onOpenChat?(session: Session): void; onDelete(): void; onManage(): void;
@@ -336,9 +362,9 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
           </div>
           <BotPreference label="允许自主工作" hint="按已设置的巡视计划工作，也可在前置任务验收后执行你授权的工作。关闭后保留提醒、私聊、记忆整理和已开始的工作。"
             checked={preferences.autonomousWork !== false} disabled={busy} onChange={autonomousWork => change("preferences", { ...preferences, autonomousWork })} />
-          <BotPreference label="主聊天直接开工" hint="在本机主聊天用文字交办新任务。写明可见项目的全名或编号，机器人就会在该项目原目录建卡执行。关闭后仍可手动交办。"
-            checked={!!preferences.directWork} disabled={busy || !preferences.directWork && !visibleProjects.length}
-            onChange={directWork => change("preferences", { ...preferences, directWork })} />
+          {section === "access" && <HomeWorkGrants link={link} id={id} state={state}/>}
+          {preferences.directWork && !("homeWorkMode" in preferences) && <button type="button" className="link-btn" disabled={busy}
+            onClick={() => change("preferences", { ...preferences, directWork: false })}>撤销旧版主聊天开工授权</button>}
           <small className="settings-hint">{!visibleProjects.length ? "请先选择可见项目。" : directProject ? `未指定项目时使用「${directProject.name}」。` :
             "没有可用的默认项目，每次交办都要写明项目。"} <button type="button" className="link-btn" onClick={() => workspace ? openDetail("project") : openSection("runtime")}>运行配置</button></small>
         </section>}

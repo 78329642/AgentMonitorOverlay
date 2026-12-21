@@ -34,10 +34,8 @@ export interface BotPreferences {
   workProjectIds?: Id[] | null;
   /** Pause self-initiated patrols and deferred work independently of chat and external messages. */
   autonomousWork?: boolean;
-  /** Local home chat may start work in an explicitly named eligible project, or the eligible default if unnamed. */
+  /** Compatibility with previously granted direct bot_work_start access. Does not select how to handle a draft. */
   directWork?: boolean;
-  /** Absent on existing bots: preserve their previous direct-work setting. */
-  homeWorkMode?: BotHomeWorkMode;
   /** Incoming mentions, group messages and Bot questions. Defaults to true. */
   receiveMessages?: boolean;
   allowGroupAsk: boolean;
@@ -52,9 +50,6 @@ export interface BotPreferences {
   inactiveDays: 5 | 7 | 14;
   notifications: { approval: boolean; completed: boolean; failed: boolean };
 }
-
-export const BOT_HOME_WORK_MODES = ["chat", "execute", "lead"] as const;
-export type BotHomeWorkMode = typeof BOT_HOME_WORK_MODES[number];
 
 export const DEFAULT_PLANE_BOT_CONCURRENCY = 2;
 

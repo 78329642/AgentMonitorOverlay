@@ -73,15 +73,15 @@ beforeAll(async () => {
   store.appendItem({ id: "i1", sessionId: main.id, createdAt: new Date().toISOString(), type: "agent", markdown: "x".repeat(400), streaming: false });
   configSessionId = store.createSession({ taskId: configTask.id, topicId: null, parentId: null, kind: "main", runtime: "codex", profileId: "p-ds", workspaceId: beta.id, title: "", status: "idle", writer: "workbench", runtimeRef: "t3" }).id;
   const canvas = service.canvases.canvas(topicId);
-  service.canvases.saveCanvas(topicId, {
+  const saved = service.canvases.saveCanvas(topicId, {
     ...canvas,
     groups: [{ id: "g1", title: "导入", workspaceId: alpha.id, rect: { x: 0, y: 0, w: 400, h: 300 } }],
     nodes: [
       { id: "n1", kind: "task", taskId: importTask.id, groupId: "g1", pos: { x: 10, y: 40 } },
       { id: "n2", kind: "task", taskId: configTask.id, groupId: null, pos: { x: 600, y: 40 } },
     ],
-    edges: [{ id: "e1", kind: "depends", from: configTask.id, to: importTask.id }],
   });
+  store.putCanvas({ ...saved, edges: [{ id: "e1", kind: "depends", from: configTask.id, to: importTask.id }] });
 });
 
 afterAll(async () => {
@@ -667,10 +667,15 @@ describe("AMO MCP", () => {
     const client = await connect(MCP_TOKEN, identities.tokenFor(mainSessionId));
     const made = (await call(client, "canvas_group_create", { title: "配置", workspace: "beta" })).data as { groupId: string };
     expect((await call(client, "canvas_group_create", { title: "x", workspace: "nope" })).isError).toBe(true);
-    // configTask already depends on nothing; importTask depends on configTask (seeded), so the reverse would cycle.
-    expect((await call(client, "canvas_depend", { fromTaskId: importTask.id, toTaskId: configTask.id })).content[0]!.text).toContain("依赖会形成循环");
+    // Reversing the historical prerequisite by adding the opposite edge would create a cycle.
+    const previous = service.canvases.canvas(topicId);
+    const cycle = await call(client, "canvas_depend", { fromTaskId: importTask.id, toTaskId: configTask.id });
+    expect(cycle.isError).toBe(true);
+    expect(cycle.content[0]!.text).toContain("依赖会形成循环");
+    expect(service.canvases.canvas(topicId)).toEqual(previous);
     expect((await call(client, "canvas_place", { taskId: configTask.id, groupId: made.groupId })).data).toMatchObject({ groupId: made.groupId });
     const canvas = service.canvases.canvas(topicId);
+    expect(canvas.edges).toEqual(previous.edges);
     expect(canvas.groups.find((g) => g.id === made.groupId)).toMatchObject({ title: "配置", workspaceId: expect.any(String) });
     expect(canvas.nodes.find((n) => n.kind === "task" && n.taskId === configTask.id)).toMatchObject({ groupId: made.groupId });
     await client.close();
