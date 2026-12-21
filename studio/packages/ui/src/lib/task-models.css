@@ -1,4 +1,4 @@
-.task-models { display: flex; align-items: center; gap: 4px; flex: none; min-width: 0; max-width: 100%; height: 20px; overflow: hidden; font-size: 11px; line-height: 18px; }
+.task-models { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; max-width: 100%; height: 20px; overflow: hidden; font-size: 11px; line-height: 18px; white-space: nowrap; }
 .task-model-badge { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 20px; padding: 1px 6px 1px 2px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-header); color: var(--text-dim); overflow: hidden; }
 .task-model-badge .mark.small { width: 14px; height: 14px; font-size: 9px; }
 .task-model-letter { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; border-radius: 50%; color: #fff; background: #708090; font: 600 10px/1 sans-serif; }
@@ -6,4 +6,20 @@
 .task-model-badge[data-runtime="codex"] .task-model-letter { background: #249c80; }
 .task-model-badge[data-runtime="dsh"] .task-model-letter { background: #5276ce; }
 .task-model-badge[data-runtime="pi"] .task-model-letter { background: #9864ba; }
-.task-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-model-name, .task-model-channel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.task-model-channel { max-width: 8em; }
+.task-model-name { color: var(--text); }
+.task-model-effort, .task-model-fast { flex: none; }
+.task-model-fast { display: inline-flex; align-items: center; gap: 1px; }
+.task-model-fast[data-fast="开"] { color: var(--primary); }
+.task-model-fast[data-fast="开"] svg { fill: currentColor; }
+.thread-head.bot-chat-head .bot-chat-model { min-width: 0; max-width: 65%; }
+.bot-chat-model .task-model-badge { background: transparent; border: none; padding: 0; }
+@container task-model (width < 225px) {
+  .task-model-badge { gap: 2px; padding: 0 3px 0 1px; border: none; }
+  .task-model-effort > span { display: none; }
+}
+@container task-model (width < 175px) {
+  .task-model-badge { font-size: 10px; }
+  .task-model-channel { flex-shrink: .6; }
+}

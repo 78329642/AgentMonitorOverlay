@@ -11,7 +11,9 @@ import { rememberSession } from "../shell/lastPlace.js";
 import { navHistory } from "../shell/navHistory.js";
 import { shortModel } from "../lib/profiles.js";
 import { StartingCover } from "../lib/StartingCover.js";
-import { effortLabel, sessionModel, sessionModelName, useProfileChoices } from "../lib/choices.js";
+import { sessionModelName, useProfileChoices } from "../lib/choices.js";
+import { modelBadge, taskModelSource } from "../lib/task-models.js";
+import { TaskModelPill } from "../lib/TaskModels.js";
 import { ForkFromReply } from "../chat/Transcript.js";
 import { ForkDialog } from "./ForkDialog.js";
 import { SessionTree } from "./SessionTree.js";
@@ -24,7 +26,6 @@ import { useBots } from "../bots/roster.js";
 import { BotTopicProposalCards } from "../bots/BotTopicProposalCards.js";
 import { flash } from "./ReplyNav.js";
 import { annotationRange, flashAnnotation, flashRange, highlightsSupported, scrollToBox } from "../review/highlights.js";
-import { Mark } from "../chat/pickers.js";
 import { REVEAL_ITEM_EVENT, type DeliveryAction } from "../chat/Transcript.js";
 import { useSettings } from "../settings/useSettings.js";
 import { showToast } from "../lib/toast.js";
@@ -203,17 +204,13 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const annotationRefs = useAnnotationRefs(session?.id ?? null, annotations);
   // The model by name ("GPT-6.1 Sol", "Opus 5.5"), also when it is the profile's default.
   const { choices: sessionChoices } = useProfileChoices(link, session?.profileId);
+  const sessionBadge = session && modelBadge(session, profiles, sessionChoices);
+  const holderSource = !task.remote && (task.holderBot || task.lead) ? taskModelSource(own, task.plannedModel) : undefined;
+  const sameChannel = holderSource?.profileId === session?.profileId;
+  const { choices: holderChoices } = useProfileChoices(link, sameChannel ? null : holderSource?.profileId);
+  const holderBadge = holderSource && modelBadge(holderSource, profiles, sameChannel ? sessionChoices : holderChoices);
   const modelText = session ? sessionModelName(sessionChoices, session.options) : null;
   const profile = (id: string) => profiles.find((p) => p.id === id);
-  const activeSessionModel = session && sessionChoices ? sessionModel(sessionChoices, session.options) : undefined;
-  const sessionProfile = session ? profile(session.profileId) : undefined;
-  const chatModelLabel = session ? (modelText ?? (shortModel(sessionProfile) || null)) : null;
-  const chatEffortId = session
-    ? activeSessionModel
-      ? (activeSessionModel.efforts.length > 0 ? (session.options.effort ?? activeSessionModel.defaultEffort ?? null) : null)
-      : (session.options.effort ?? null)
-    : null;
-  const chatEffortLabel = chatEffortId ? effortLabel(chatEffortId) : null;
   const copy = copyStatus(task);
   const [planeBotJob, setPlaneBotJob] = usePlaneBotJob(link, teamTasksEnabled && !copy ? task.id : null);
   const localSessionId = copy ? null : session?.id ?? null;
@@ -773,18 +770,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                 <BotAvatar name={chatBot.name} avatar={chatBot.avatar} size={20} />
                 <span className="bot-chat-name">{chatBot.name}{ticketChatTitle && ` · ${ticketChatTitle}`}</span>
               </span>
-              {(chatModelLabel || chatEffortLabel) && (
-                <span
-                  className="bot-chat-model"
-                  data-testid="bot-chat-model"
-                  title={[sessionProfile?.label, chatModelLabel && chatModelLabel !== sessionProfile?.label ? chatModelLabel : null, chatEffortLabel && `思考强度 ${chatEffortLabel}`].filter(Boolean).join(" · ")}
-                >
-                  <Mark profile={sessionProfile} small />
-                  {chatModelLabel && <span className="bot-chat-model-name">{chatModelLabel}</span>}
-                  {chatModelLabel && chatEffortLabel && <span className="bot-chat-model-sep" aria-hidden="true">·</span>}
-                  {chatEffortLabel && <span className="bot-chat-effort">{chatEffortLabel}</span>}
-                </span>
-              )}
+              {sessionBadge && <span className="bot-chat-model" data-testid="bot-chat-model"><TaskModelPill model={sessionBadge} /></span>}
             </div>
           ) : session && (
             <SessionHead
@@ -799,6 +785,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
               } : {})}
               topicId={task.topicId}
               model={[shortModel(profile(session.profileId)), modelText].filter(Boolean).join(" · ")}
+              badge={sessionBadge ?? undefined}
               workdir={workdir}
               busy={busy}
               {...(!task.archivedAt ? { tracked: focusPins.has(task.id), onTrack: () => focusPins.toggle(task.id) } : {})}
@@ -980,9 +967,9 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                   )}
                   {!copy && ((botsEnabled && ((task.lead && task.botLead?.kind === "appointed") || !!executor || !!task.holderSwitch)) || (!!task.holderReason && !task.holderBot && !task.lead)) && (
                     <span className="task-hub-holder-row">
-                      {botsEnabled && task.lead && <LeadHolderTag directory={directory} task={task} />}
+                      {botsEnabled && task.lead && <LeadHolderTag directory={directory} task={task} model={holderBadge} />}
                       <RouteDeclineMark task={task} />
-                      {botsEnabled && <HolderTag link={link} task={task} tasks={tasks} bots={bots} profiles={profiles} running={own.some((s) => !s.archivedAt && s.status === "running")} onError={showError} />}
+                      {botsEnabled && <HolderTag link={link} task={task} tasks={tasks} bots={bots} profiles={profiles} model={holderBadge} running={own.some((s) => !s.archivedAt && s.status === "running")} onError={showError} />}
                     </span>
                   )}
                 </h1>
@@ -1248,6 +1235,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
             {showLeadTab && <div id="task-sidebar-lead" className="task-sidebar-body" hidden={activeSidebarView !== "lead"}>
               <TaskBotPanel
                 link={link}
+                model={holderBadge}
                 task={task}
                 sessions={sessions}
                 tasks={tasks}

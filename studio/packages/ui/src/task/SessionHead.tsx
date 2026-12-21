@@ -3,6 +3,7 @@ import type { ModelProfile, Session } from "@amo-studio/protocol";
 import { HostApiError, type HostLink } from "../host/client.js";
 import { openMarks } from "../marks/open.js";
 import { CopyId } from "../lib/CopyId.js";
+import type { TaskModelBadge } from "../lib/task-models.js";
 import { openInEditor, revealInExplorer } from "../lib/openin.js";
 import { useVsCode } from "../files/FileLinks.js";
 import { Mark } from "../chat/pickers.js";
@@ -32,6 +33,7 @@ export function SessionHead({
   profiles,
   topicId,
   model,
+  badge,
   workdir,
   busy,
   tracked,
@@ -55,6 +57,7 @@ export function SessionHead({
   topicId?: string | null;
   /** The model as shown ("Opus 5.5 · 高"). */
   model: string;
+  badge?: TaskModelBadge;
   /** The folder the session works in. */
   workdir: string | undefined;
   busy: boolean;
@@ -119,8 +122,10 @@ export function SessionHead({
           onSave={onRename}
         />
       </span>
-      <span className="thread-model" data-testid="thread-model">
-        {model}
+      <span className="thread-model" title={badge?.title}>
+        {badge && !(onSelectSession && switchableSessions.length) && <Mark profile={badge.profile} small />}
+        <span data-testid="thread-model">{model}</span>
+        {badge && <> · 思考 {badge.effort} · Fast {badge.fast}</>}
       </span>
       <CopyId id={session.id} label="会话" className="thread-id" testId="session-id" />
       {session.cwd && !remote && <span className="thread-model" title={session.cwd} data-testid="session-worktree">独立工作目录</span>}

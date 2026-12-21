@@ -11,7 +11,9 @@ import { ReplaceLeadDialog } from "../bots/LeadLifecycle.js";
 import type { LeadDirectory } from "../bots/LeadAppointment.js";
 import { shortModel } from "../lib/profiles.js";
 import { effortLabel } from "../lib/choices.js";
-import { botResponsibleTasks, executionHolder, holderCandidateBlock, holderModel, holderRecordText, holderSourceLabel, holderSourceTitle, holderSwitchBlock } from "./holder.js";
+import { TaskModelPill } from "../lib/TaskModels.js";
+import type { TaskModelBadge } from "../lib/task-models.js";
+import { botResponsibleTasks, executionHolder, holderCandidateBlock, holderRecordText, holderSourceLabel, holderSourceTitle, holderSwitchBlock } from "./holder.js";
 import "../bots/lead-appointment.css";
 import "./holder.css";
 
@@ -28,7 +30,7 @@ export function RouteDeclineMark({ task }: { task: Task }) {
 }
 
 /** The holder as one line: on canvas cards (read-only) and inside the task page's tag. Null without a Bot or a switch. */
-export function HolderBadge({ task, bots, profiles, size = 16 }: { task: Task; bots: readonly StudioBot[]; profiles: readonly ModelProfile[]; size?: number }) {
+export function HolderBadge({ task, model, profiles, size = 16 }: { task: Task; model?: TaskModelBadge; profiles: readonly ModelProfile[]; size?: number }) {
   const holder = executionHolder(task);
   const pending = task.holderSwitch;
   if (pending && pending.state !== "failed") {
@@ -42,18 +44,13 @@ export function HolderBadge({ task, bots, profiles, size = 16 }: { task: Task; b
   if (!holder) return null;
   const profile = (id: string) => profiles.find((p) => p.id === id);
   const override = task.modelOverride;
-  const model = holderModel(task, bots, profiles);
-  const bot = bots.find(b => b.id === holder.id);
-  const selectedProfile = profile(override?.to.profileId ?? bot?.profileId ?? holder.profileId);
-  const effort = override?.to.effort === undefined ? bot?.effort : override.to.effort;
-  const effortText = effort ? effortLabel(effort) : "默认";
   const strength = (effort?: string | null) => effort === undefined ? "" : ` · 思考强度 ${effort ? effortLabel(effort) : "默认"}`;
   const by = holderSourceLabel(task);
   return <span className="holder-badge" data-testid="holder-badge" data-state={pending?.state === "failed" ? "failed" : undefined}>
     <BotAvatar name={holder.name} avatar={holder.avatar} size={size} />
     <span className="holder-name" title={holder.name}>{holder.name}</span>
-    {model && <><Mark profile={selectedProfile} small/><span className="holder-model" title={`${model} · 思考 ${effortText}`}>{model}</span><span>思考 {effortText}</span></>}
-    {override && <span className="holder-mark" data-testid="holder-override" title={`人工调整了这张卡的型号或思考强度\n原来：${override.from.model ?? shortModel(profile(override.from.profileId))}${strength(override.from.effort)}\n现在：${model}${strength(override.to.effort)}`}>人工改</span>}
+    <TaskModelPill model={model} />
+    {override && <span className="holder-mark" data-testid="holder-override" title={`人工调整了这张卡的型号或思考强度\n原来 · ${override.from.model ?? shortModel(profile(override.from.profileId))}${strength(override.from.effort)}\n调整后 · ${override.to.model ?? shortModel(profile(override.to.profileId))}${strength(override.to.effort)}`}>人工改</span>}
     {by && <span className="holder-mark" data-testid="holder-source" title={holderSourceTitle(by, task.holderReason)}>{by}</span>}
     {!by && task.holderReason && <span className="holder-mark" title={`换人理由：${task.holderReason}`}>理由</span>}
     {pending?.state === "failed" && <span className="holder-mark" data-state="failed" title={pending.error ?? "更换负责机器人没有完成"}>切换失败</span>}
@@ -61,7 +58,7 @@ export function HolderBadge({ task, bots, profiles, size = 16 }: { task: Task; b
 }
 
 /** The task page's holder tag: the badge with its menu (更换负责机器人… / 改由模型执行, or 取消切换 while one waits). */
-export function HolderTag({ link, task, tasks, bots, profiles, running = false, onError }: { link: HostLink; task: Task; tasks: readonly Task[]; bots: readonly StudioBot[]; profiles: readonly ModelProfile[]; running?: boolean; onError(text: string): void }) {
+export function HolderTag({ link, task, tasks, bots, profiles, model, running = false, onError }: { link: HostLink; task: Task; tasks: readonly Task[]; bots: readonly StudioBot[]; profiles: readonly ModelProfile[]; model?: TaskModelBadge; running?: boolean; onError(text: string): void }) {
   const [menu, setMenu] = useState<{ x: number; y: number; trigger: HTMLElement }>();
   const [dialog, setDialog] = useState<{ off: boolean }>();
   const [busy, setBusy] = useState(false);
@@ -88,7 +85,7 @@ export function HolderTag({ link, task, tasks, bots, profiles, running = false, 
         const box = e.currentTarget.getBoundingClientRect();
         setMenu(menu ? undefined : { x: box.right, y: box.bottom + 4, trigger: e.currentTarget });
       }}>
-      <HolderBadge task={task} bots={bots} profiles={profiles} size={18} />
+      <HolderBadge task={task} model={model} profiles={profiles} size={18} />
       <span className="holder-caret" aria-hidden="true">▾</span>
     </button>
     {menu && createPortal(<ActionMenu label="负责机器人" testId="holder-menu" at={menu} trigger={menu.trigger} focus alignEnd groups={actions} onClose={() => setMenu(undefined)} />, document.body)}
@@ -99,7 +96,7 @@ export function HolderTag({ link, task, tasks, bots, profiles, running = false, 
  * A lead card's holder is its current term: the header tag shows that Bot, and switching it is the existing
  * 更换负责机器人 (a lead hand-over), not a new flow.
  */
-export function LeadHolderTag({ directory, task }: { directory: LeadDirectory; task: Task }) {
+export function LeadHolderTag({ directory, task, model }: { directory: LeadDirectory; task: Task; model?: TaskModelBadge }) {
   const [open, setOpen] = useState(false);
   const projected = task.botLead?.kind === "appointed" ? task.botLead : undefined;
   if (!projected) return null;
@@ -110,6 +107,7 @@ export function LeadHolderTag({ directory, task }: { directory: LeadDirectory; t
       <span className="holder-badge" data-testid="holder-badge">
         <BotAvatar name={term.name} avatar={term.avatar} size={18} />
         <span className="holder-name" title={term.name}>{term.name}</span>
+        <TaskModelPill model={model} />
         {term.reason && <span className="holder-mark" title={`换人理由：${term.reason}`}>理由</span>}
       </span>
       {can && <span className="holder-caret" aria-hidden="true">▾</span>}

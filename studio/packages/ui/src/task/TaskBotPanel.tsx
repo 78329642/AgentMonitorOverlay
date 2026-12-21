@@ -13,12 +13,11 @@ import { leadRunLabel, localLeadSession } from "../bots/LeadWorkflow.js";
 import { IconClock, IconPause, IconPeople, IconPlus } from "../chat/icons.js";
 import { ActionMenu } from "../lib/ActionMenu.js";
 import { Modal } from "../lib/Modal.js";
-import { effortLabel } from "../lib/choices.js";
-import { Mark } from "../chat/pickers.js";
-import { shortModel } from "../lib/profiles.js";
+import { TaskModelPill } from "../lib/TaskModels.js";
+import type { TaskModelBadge } from "../lib/task-models.js";
 import { COLUMN_NAMES, SESSION_LOOK } from "../lib/status.js";
 import { HolderSwitchDialog } from "./HolderTag.js";
-import { botResponsibleTasks, executionHolder, holderModel, holderOriginSummary, holderSwitchBlock, projectRecord } from "./holder.js";
+import { botResponsibleTasks, executionHolder, holderOriginSummary, holderSwitchBlock, projectRecord } from "./holder.js";
 import "./task-bot-panel.css";
 
 const BLOCKER = {
@@ -89,7 +88,7 @@ function MemberInfo({ bot, name, onOpen }: {
  * browsing another session, and (3) the reverse list of all live tasks held by that Bot.
  */
 export function TaskBotPanel({
-  link, task, sessions, tasks, workspaces, profiles, bots, directory, botsEnabled = true, currentSessionId,
+  link, task, sessions, tasks, workspaces, profiles, bots, model, directory, botsEnabled = true, currentSessionId,
   onSelectSession, onOpenTask, onOpenBot, onAppendWork, onChooseUpgrade, onRepair, onError,
 }: {
   link: HostLink;
@@ -98,6 +97,7 @@ export function TaskBotPanel({
   tasks: readonly Task[];
   workspaces: readonly Workspace[];
   profiles: readonly ModelProfile[];
+  model?: TaskModelBadge;
   bots: readonly StudioBot[];
   directory?: LeadDirectory;
   botsEnabled?: boolean;
@@ -340,11 +340,7 @@ export function TaskBotPanel({
   };
 
   // Render carried context & continuity section (shared by lead Bot & execution Bot)
-  const renderContextSection = (bot: StudioBot | undefined, fallbackModel: string) => {
-    const choice = task.modelOverride?.to;
-    const profile = profiles.find(p => p.id === (activeSession?.profileId ?? choice?.profileId ?? bot?.profileId ?? task.holderBot?.profileId));
-    const modelText = activeSession ? activeSession.options?.model || shortModel(profile) : fallbackModel;
-    const effort = activeSession ? activeSession.options?.effort : choice ? choice.effort : bot?.effort;
+  const renderContextSection = (bot: StudioBot | undefined) => {
     const skills = bot?.skills ?? [];
     const recentSessions = own.slice(0, 3);
     return (
@@ -354,12 +350,11 @@ export function TaskBotPanel({
           <span className="side-note" style={{ fontSize: 11 }}>跨轮保留</span>
         </div>
         <div className="tbp-section-body">
-          {modelText && (
+          {model && (
             <div className="tbp-carry-row">
-              <span className="tbp-carry-k">运行模型</span>
+              <span className="tbp-carry-k">{activeSession ? "运行模型" : "模型配置"}</span>
               <span className="tbp-carry-v">
-                <Mark profile={profile} small/><span className="mono" title={modelText}>{modelText}</span>
-                <span className="tbp-effort">思考 {effort ? effortLabel(effort) : "默认"}</span>
+                <TaskModelPill model={model} />
                 {task.modelOverride
                   ? <span className="tbp-pill" data-tone="attention" title="人调整了这张卡的模型，仍由当前机器人负责">人工改</span>
                   : null}
@@ -442,9 +437,6 @@ export function TaskBotPanel({
     const directDoing = directTasks.filter((t) => t.column === "doing").length;
     const directTodo = directTasks.length - directDone - directReview - directDoing;
     const hasActiveChildren = directTasks.some((t) => t.column !== "done");
-    const leadModel = activeBot
-      ? (activeBot.model ?? shortModel(profiles.find((p) => p.id === activeBot.profileId)))
-      : localSession ? shortModel(profiles.find((p) => p.id === localSession.profileId)) : "";
 
     return (
       <section className="tbp" aria-label="主控运行状态" data-testid="task-bot-panel">
@@ -637,7 +629,7 @@ export function TaskBotPanel({
         {error && <span className="form-error" role="alert">{error}</span>}
         {roster}
         {reminder}
-        {renderContextSection(activeBot, leadModel)}
+        {renderContextSection(activeBot)}
         {term && renderHeldTasksSection(term.botId, term.name)}
 
         {menu && hasMenu && createPortal(
@@ -671,7 +663,6 @@ export function TaskBotPanel({
 
   if (execHolder || pendingSwitch) {
     const origin = holderOriginSummary(task);
-    const modelText = holderModel(task, bots, profiles);
     const isPending = !!pendingSwitch && pendingSwitch.state !== "failed";
     const isFailed = pendingSwitch?.state === "failed";
     const liveSes = own.find((s) => !s.archivedAt);
@@ -810,7 +801,7 @@ export function TaskBotPanel({
         {error && <span className="form-error" role="alert">{error}</span>}
         {roster}
         {reminder}
-        {renderContextSection(activeBot, modelText)}
+        {renderContextSection(activeBot)}
         {execHolder && renderHeldTasksSection(execHolder.id, execHolder.name)}
 
         {menu && hasMenu && createPortal(

@@ -1,6 +1,5 @@
 import type { BotDeliveryStat, ModelProfile, StudioBot, Task, TaskHolderBot } from "@amo-studio/protocol";
 import { botProfiles } from "../bots/roster.js";
-import { shortModel } from "../lib/profiles.js";
 
 // Bot 持卡 step 2 (2026-12-11, plans/bot-card-holder.md): what the card shows of its holder and who may take it over.
 // Lead cards keep their own term display and 更换机器人 (LeadWorkflow); these helpers are for execution cards only.
@@ -8,17 +7,6 @@ import { shortModel } from "../lib/profiles.js";
 /** The Bot holding an execution card. A lead card's holderBot is its term, which the lead views show themselves. */
 export function executionHolder(task: Task | undefined): TaskHolderBot | undefined {
   return task && !task.lead && !task.remote ? task.holderBot : undefined;
-}
-
-/** The model the card runs: the person's change when there is one, else the holder Bot's own. */
-export function holderModel(task: Task, bots: readonly StudioBot[], profiles: readonly ModelProfile[]): string {
-  const profile = (id: string) => profiles.find((p) => p.id === id);
-  const override = task.modelOverride?.to;
-  if (override) return override.model ?? shortModel(profile(override.profileId));
-  const holder = task.holderBot;
-  if (!holder) return "";
-  const bot = bots.find((b) => b.id === holder.id);
-  return bot?.model ?? shortModel(profile(bot?.profileId ?? holder.profileId));
 }
 
 /**

@@ -17,7 +17,7 @@ import { useBoardSelection } from "./useBoardSelection.js";
 import { useMarkReviewSeen, useReviewUnseen } from "./reviewSeen.js";
 import { TaskRunner } from "./TaskRunner.js";
 import { useChoicesFor } from "../lib/choices.js";
-import { taskModelSessions } from "../lib/task-models.js";
+import { taskModelSource } from "../lib/task-models.js";
 import { TaskModels } from "../lib/TaskModels.js";
 import { Mark } from "../chat/pickers.js";
 import { boardCardSessions, boardProgressLook, boardSessionCapsules, boardStatusSummary } from "./cardSessions.js";
@@ -170,7 +170,13 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, botsEnabl
     return !collapsedGroups.has(topicGroupKey(task.column, topicId));
   }) : boardVisible;
   const choiceTasks = activeLeadSummary ? [...shown, ...activeLeadSummary.items.map((i) => i.task)] : shown;
-  const choices = useChoicesFor(link, choiceTasks.filter((t) => !t.remote).flatMap((t) => taskModelSessions(taskSessions(t, sessions)).map((s) => s.profileId)));
+  const choices = useChoicesFor(link, choiceTasks.filter((t) => !t.remote).flatMap((t) => {
+    const own = taskSessions(t, sessions);
+    const visible = boardCardSessions(own);
+    if (visible.length) return visible.map(s => s.profileId);
+    const source = taskModelSource(own, t.plannedModel);
+    return source ? [source.profileId] : [];
+  }));
   const [dragging, setDragging] = useState<readonly Task[]>([]);
   const [reviewId, setReviewId] = useState<string>();
   const reviewTask = tasks.find(t => t.id === reviewId && !t.archivedAt && !t.remote && t.finalDelivery);
@@ -538,7 +544,7 @@ function TaskCard({
   const team = cardBots(task, botsById);
   const panelId = useId();
   const inlineModel = team && !leadSummary && !isMulti;
-  const model = !isMulti && <TaskModels sessions={sessions} profiles={profiles} choices={choices} />;
+  const model = <TaskModels sessions={sessions} profiles={profiles} choices={choices} planned={task.plannedModel} />;
   // 名单和指挥舱有各自的按钮，避免把按钮嵌进整张卡的打开按钮。
   const pendingReport = task.column === "review" && (task.finalDelivery?.pendingId || task.finalDelivery?.reopenedId);
   const Card = leadSummary || team || pendingReport ? "div" : "button";
@@ -651,10 +657,11 @@ function TaskCard({
         <span className="spacer" />
         <span>{relativeTime(task.updatedAt)}</span>
       </span>
-      {isMulti && multiCapsules ? (
+      {!inlineModel && model}
+      {isMulti && multiCapsules && (
         <span className="card-sessions" data-testid="card-sessions" aria-label={`${orderedSessions.length} 个会话`}>
           {multiCapsules.visible.map((c) => (
-            <span key={c.id} className="card-session-capsule" data-testid="card-session-capsule" data-status={c.tone} data-runtime={c.runtime} title={c.tooltip}>
+            <span key={c.id} className="card-session-capsule" data-testid="card-session-capsule" data-status={c.tone} data-runtime={c.runtime} title={c.tooltip} aria-label={c.tooltip}>
               <span className={`dot${c.status === "running" ? " is-running" : ""}`} style={{ background: c.look.dot }} aria-hidden="true" />
               {c.profile ? <Mark profile={c.profile} small /> : <span className="task-model-letter" aria-hidden="true">{c.letter}</span>}
             </span>
@@ -665,7 +672,7 @@ function TaskCard({
             </span>
           )}
         </span>
-      ) : !inlineModel && model}
+      )}
       {leadSummary && (
         <>
           <LeadSegBar counts={leadSummary.counts} height={6} />

@@ -1,5 +1,5 @@
 import type { ModelProfile, ProfileChoices, Session, SessionStatus, TaskColumn } from "@amo-studio/protocol";
-import { sessionModelName } from "../lib/choices.js";
+import { modelBadge } from "../lib/task-models.js";
 import { SESSION_LOOK, type StatusLook } from "../lib/status.js";
 
 // 等机器人或其他任务时会话可以暂时空闲，卡片仍显示任务进度，不启动运行计时。
@@ -92,10 +92,7 @@ export function boardSessionCapsules(
   maxVisible = 5,
 ): BoardSessionCapsules {
   const all: BoardSessionCapsule[] = orderedSessions.map((session) => {
-    const offered = choices.get(session.profileId) ?? null;
-    const profile = profiles.find((p) => p.id === session.profileId) ?? null;
-    const channel = profile?.label ?? "未知渠道";
-    const model = sessionModelName(offered, session.options) ?? channel;
+    const badge = modelBadge(session, profiles, choices.get(session.profileId));
     const look = SESSION_LOOK[session.status];
     const title = session.title || "未命名会话";
     return {
@@ -106,14 +103,14 @@ export function boardSessionCapsules(
       look,
       runtime: session.runtime,
       letter: RUNTIME_LETTERS[session.runtime],
-      profile,
-      model,
-      channel,
-      tooltip: `${look.label} · ${model}\n${title}`,
+      profile: badge.profile ?? null,
+      model: badge.name,
+      channel: badge.channel,
+      tooltip: `${look.label} · ${badge.name}\n${title}\n${badge.title}`,
     };
   });
   const visible = all.slice(0, maxVisible);
   const overflow = all.slice(maxVisible);
-  const overflowTooltip = overflow.map((c) => `${c.look.label} · ${c.model} · ${c.title}`).join("\n");
+  const overflowTooltip = overflow.map(c => c.tooltip).join("\n\n");
   return { visible, overflow, overflowTooltip };
 }

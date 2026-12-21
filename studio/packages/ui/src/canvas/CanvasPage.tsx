@@ -18,7 +18,7 @@ import { useCanvas } from "./useCanvas.js";
 import { RefPicker, type RefChoice } from "./RefPicker.js";
 import { CARD_H, CARD_MIN, CARD_W, managementHeight, NOTE_H, NOTE_MIN, NOTE_W, NoteCard, RefCard, refCardSize, TaskCard, taskCardSize } from "./cards.js";
 import { useChoicesFor } from "../lib/choices.js";
-import { taskModelSessions } from "../lib/task-models.js";
+import { taskModelSource } from "../lib/task-models.js";
 import { DeleteGroupDialog } from "./DeleteGroupDialog.js";
 import { DeleteSelectionDialog, type CanvasDeletion } from "./DeleteSelectionDialog.js";
 import { canvasLinePolylines, polylineIntersectsRect } from "./selection.js";
@@ -341,7 +341,10 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const cardTaskById = new Map([...allTasks.filter((t) => t.archivedAt && t.topicId === topic.id), ...tasks].map((t) => [t.id, t]));
   const anyTaskById = useMemo(() => new Map(allTasks.map((t) => [t.id, t])), [allTasks]);
   const modelTaskIds = new Set((doc?.nodes ?? []).flatMap((n) => (n.kind === "task" || n.kind === "ref") && anyTaskById.has(n.taskId) && !anyTaskById.get(n.taskId)?.remote ? [n.taskId] : []));
-  const modelChoices = useChoicesFor(link, [...modelTaskIds].flatMap((id) => taskModelSessions(sessionsByTask.get(id) ?? []).map((s) => s.profileId)));
+  const modelChoices = useChoicesFor(link, [...modelTaskIds].flatMap((id) => {
+    const source = taskModelSource(sessionsByTask.get(id) ?? [], anyTaskById.get(id)?.plannedModel);
+    return source ? [source.profileId] : [];
+  }));
   const nodeSize = useCallback((n: CanvasNode) => n.kind === "task" ? taskCardSize(n, anyTaskById.get(n.taskId)) : n.kind === "ref" ? refCardSize(n, anyTaskById.get(n.taskId)) : n.size ?? (n.kind === "note" ? { w: NOTE_W, h: NOTE_H } : ITEM_CARD), [anyTaskById]);
   const rectOf = useCallback((n: CanvasNode) => ({ ...n.pos, ...(n.kind === "note" && !n.size ? { w: NOTE_W, h: noteHeights.get(n.id) ?? NOTE_H } : nodeSize(n)) }), [nodeSize, noteHeights]);
   const minSize = (n: CanvasNode) => (n.kind === "note" ? NOTE_MIN : n.kind === "item" ? ITEM_MIN : n.kind === "task" ? { ...CARD_MIN, h: CARD_MIN.h + managementHeight(anyTaskById.get(n.taskId)) } : CARD_MIN);
@@ -1620,7 +1623,6 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
                   startDrag(e, "node", node.id);
                 }}
                 onContextMenu={(e) => taskMenu(e, node, task)}
-                bots={bots}
               />
             );
           })}

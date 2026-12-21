@@ -85,7 +85,11 @@ describe("board multi-session capsules", () => {
     expect(res.visible[0]).toMatchObject({ letter: "C", tone: "attention", model: "Claude-4.5" });
     expect(res.visible[0]!.tooltip).toContain("待批准 · Claude-4.5");
     expect(res.visible[0]!.tooltip).toContain("审批权限");
+    expect(res.visible[0]!.tooltip).toContain("渠道 · Claude");
+    expect(res.visible[0]!.tooltip).toContain("思考 · 不支持");
+    expect(res.visible[0]!.tooltip).toContain("不支持 Fast");
     expect(res.overflowTooltip).toContain("归档准备");
+    expect(res.overflowTooltip).toContain("不支持 Fast");
     expect(capsuleTone("interrupted")).toBe("error");
   });
 });

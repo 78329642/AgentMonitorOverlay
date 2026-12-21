@@ -206,7 +206,7 @@ export function LeadCommandModal({ summary, sourceRect = null, profiles, choices
           <div className="lead-exec-callout dep">等待前置：{waiting.join("、")}</div>
         )}
         <div className="lead-exec-foot">
-          <TaskModels sessions={item.sessions} profiles={profiles} choices={item.task.remote ? new Map() : choices} />
+          <TaskModels sessions={item.sessions} profiles={profiles} choices={item.task.remote ? new Map() : choices} planned={item.task.plannedModel} />
           <span className="lead-exec-time">{relativeTime(item.task.updatedAt)}</span>
         </div>
       </button>
