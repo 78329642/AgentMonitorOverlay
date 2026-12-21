@@ -2,7 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { isCommon, projectWorkspaces, type DshStatus, type FolderAccessStatus, type Id, type ModelProfile, type Workspace } from "@amo-studio/protocol";
 import { dshDesktopIn } from "@amo-studio/locate";
-import { DSH_ACCOUNT_OPTIONS_KEY, DSH_AUTH_KEY, DSH_CHECK_KEY, DSH_DESKTOP_PATH_KEY, DSH_KEY_CREDENTIAL, DSH_OPTIONS_KEY, DSH_PATH_KEY, DSH_SOURCE_KEY, describeDsh, dshStatus, readDshSource } from "../../runtime/dsh/install.js";
+import { DSH_ACCOUNT_OPTIONS_KEY, DSH_AUTH_KEY, DSH_CHECK_KEY, DSH_DESKTOP_PATH_KEY, DSH_KEY_CREDENTIAL, DSH_OPTIONS_KEY, DSH_PATH_KEY, DSH_SOURCE_KEY, describeDsh, dshStatus, probeDesktopDshVersion, readDshDesktopPath, readDshSource } from "../../runtime/dsh/install.js";
 import { checkDeepSeekKey } from "../../runtime/deepseek/api.js";
 import { DEEPSEEK_MAX_OUTPUT_MAX, DEEPSEEK_MAX_OUTPUT_MIN, setDeepSeekMaxOutput } from "../../runtime/deepseek/settings.js";
 import type { DshRuntime } from "../../runtime/dsh/dsh-runtime.js";
@@ -14,7 +14,8 @@ import { Feature } from "../../core/feature.js";
  * (2026-10-26), or a source clone (where it is, what version and commit it has, whether it is built) — and 「检查」.
  */
 export class DshFeature extends Feature {
-  status(): DshStatus {
+  async status(): Promise<DshStatus> {
+    if (readDshSource(this.store) !== "api") await probeDesktopDshVersion(process.env, readDshDesktopPath(this.store));
     return dshStatus(this.store, process.env, this.keySaved());
   }
 
@@ -34,7 +35,7 @@ export class DshFeature extends Feature {
    * built-in DeepSeek signs in: "account" in the desktop app, or "key"), and/or `maxOutputTokens` (API 直连 一轮回复最多输出
    * 多少 token, null: the default; 2026-11-30 the person: 撞到上限要能自己调).
    */
-  update(body: { source?: unknown; path?: unknown; desktopPath?: unknown; auth?: unknown; maxOutputTokens?: unknown }): DshStatus {
+  async update(body: { source?: unknown; path?: unknown; desktopPath?: unknown; auth?: unknown; maxOutputTokens?: unknown }): Promise<DshStatus> {
     // API 直连的「单次回复上限」独立于 DSH 那几项：单独改它时只存这一个值（2026-11-30）。
     if (body.maxOutputTokens !== undefined) {
       this.setMaxOutputTokens(body.maxOutputTokens);
@@ -82,14 +83,14 @@ export class DshFeature extends Feature {
   }
 
   /** Sets the clone's folder (null clears it). The DSH profile shows in the pickers once the clone is built. */
-  setPath(value: unknown): DshStatus {
+  async setPath(value: unknown): Promise<DshStatus> {
     if (value === null || value === "") {
       this.store.setKv(DSH_PATH_KEY, "");
     } else {
       if (typeof value !== "string" || value.length > 1000) throw new HostError("bad_request", "path must be a folder path or null");
       const path = resolve(value.trim());
       if (!existsSync(path) || !statSync(path).isDirectory()) throw new HostError("bad_request", `找不到文件夹 ${path}`);
-      if (!describeDsh(path)) throw new HostError("bad_request", `${path} 不是 DSH 源码克隆（里面没有 apps/cli）`);
+      if (!describeDsh(path, false)) throw new HostError("bad_request", `${path} 不是 DSH 源码克隆（里面没有 apps/cli）`);
       this.store.setKv(DSH_PATH_KEY, path);
     }
     // Models of another clone may differ: the next 「检查」 or session tells them again.

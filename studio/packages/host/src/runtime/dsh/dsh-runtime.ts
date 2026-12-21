@@ -37,6 +37,9 @@ import {
   dshAccountFile,
   dshAccountSignedIn,
   readDshAuth,
+  readDshDesktopPath,
+  readDshSource,
+  probeDesktopDshVersion,
   resolveDsh,
   type DshPermissionMode,
 } from "./install.js";
@@ -813,7 +816,8 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
    * The result (and the models DSH offers) is kept.
    */
   async check(): Promise<DshCheck> {
-    const resolved = this.options.agent ? null : resolveDsh(this.store);
+    if (!this.options.agent && readDshSource(this.store) === "auto") await probeDesktopDshVersion(process.env, readDshDesktopPath(this.store));
+    const resolved = this.options.agent ? null : resolveDsh(this.store, process.env, { git: true });
     const launch = resolved && !("error" in resolved) ? resolved : null;
     const at = this.now().toISOString();
     const result = (ok: boolean, message: string): DshCheck => {

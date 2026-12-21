@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -88,7 +88,7 @@ export interface DshInstall {
 }
 
 /** What is in the folder: is it a DSH clone, is it built, which version and commit. Null when it is not a clone. */
-export function describeDsh(path: string): DshInstall | null {
+export function describeDsh(path: string, readCommit = true): DshInstall | null {
   const pkg = join(path, ...DSH_CLI_PACKAGE);
   if (!existsSync(pkg)) return null;
   let version: string | null = null;
@@ -99,11 +99,13 @@ export function describeDsh(path: string): DshInstall | null {
   }
   let commit: string | null = null;
   let commitDate: string | null = null;
-  try {
-    const out = execFileSync("git", ["-C", path, "log", "-1", "--format=%h %cs"], { encoding: "utf8", windowsHide: true, timeout: 10_000, stdio: ["ignore", "pipe", "ignore"] }).trim();
-    [commit = null, commitDate = null] = out.split(" ") as [string?, string?];
-  } catch {
-    // Not a git checkout (a copied folder): no commit to show.
+  if (readCommit) {
+    try {
+      const out = execFileSync("git", ["-C", path, "log", "-1", "--format=%h %cs"], { encoding: "utf8", windowsHide: true, timeout: 10_000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+      [commit = null, commitDate = null] = out.split(" ") as [string?, string?];
+    } catch {
+      // Not a git checkout (a copied folder): no commit to show.
+    }
   }
   const bin = join(path, ...DSH_BIN);
   return { path, bin, built: existsSync(bin), version, commit, commitDate };
@@ -186,33 +188,57 @@ export interface DshDesktop {
 }
 
 /** The version the app last said, by its exe's time (an update replaces the exe). */
-const desktopVersions = new Map<string, { mtime: number; version: string | null }>();
+interface DesktopBuild {
+  mtime: number;
+  version: string | null;
+  probe?: Promise<void>;
+}
+const desktopVersions = new Map<string, DesktopBuild>();
 
-/**
- * The installed desktop app, or null: in the folder the person chose (`chosen`), the usual one, or where the registry
- * says (2026-11-02). Its version is asked once per installed build (a second or two).
- */
-export function findDesktopDsh(env: NodeJS.ProcessEnv = process.env, chosen: string | null = null): DshDesktop | null {
+function desktopBuild(env: NodeJS.ProcessEnv, chosen: string | null) {
   const app = locateDshDesktop(env, chosen);
   if (!app) return null;
-  const { dir, exe, cli, from } = app;
   let mtime: number;
   try {
-    mtime = statSync(exe).mtimeMs;
+    mtime = statSync(app.exe).mtimeMs;
   } catch {
     return null;
   }
-  const known = desktopVersions.get(exe);
-  let version = known?.mtime === mtime ? known.version : null;
-  if (known?.mtime !== mtime) {
-    try {
-      version = execFileSync(exe, [...DESKTOP_ARGS, cli, "--version"], { encoding: "utf8", windowsHide: true, timeout: 30_000, env: { ...env, ELECTRON_RUN_AS_NODE: "1" }, stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
-    } catch {
-      version = null;
-    }
-    desktopVersions.set(exe, { mtime, version });
+  // A late callback from an older build must only update its own entry.
+  let build = desktopVersions.get(app.exe);
+  if (build?.mtime !== mtime) {
+    build = { mtime, version: null };
+    desktopVersions.set(app.exe, build);
   }
-  return { dir, exe, cli, version, from };
+  return { app, build };
+}
+
+/** Startup only needs the installation. Waiting for --version can exceed the shell's 20 s deadline. */
+export function findDesktopDsh(env: NodeJS.ProcessEnv = process.env, chosen: string | null = null): DshDesktop | null {
+  const found = desktopBuild(env, chosen);
+  return found ? { ...found.app, version: found.build.version } : null;
+}
+
+/**
+ * Asks the desktop app for its version, once per installed build, without blocking the event loop. Waits at most
+ * `waitMs` so a status request still answers while a slow app reports its version; the answer is cached for later.
+ */
+export async function probeDesktopDshVersion(env: NodeJS.ProcessEnv = process.env, chosen: string | null = null, waitMs = 1500): Promise<void> {
+  const found = desktopBuild(env, chosen);
+  if (!found) return;
+  const { app, build } = found;
+  build.probe ??= new Promise<void>((resolve) => {
+    execFile(app.exe, [...DESKTOP_ARGS, app.cli, "--version"], { encoding: "utf8", windowsHide: true, timeout: 30_000, env: { ...env, ELECTRON_RUN_AS_NODE: "1" }, killSignal: "SIGKILL" }, (error, stdout) => {
+      if (!error) build.version = stdout.trim() || null;
+      resolve();
+    });
+  }).catch(() => undefined); // Even a synchronous spawn failure only leaves the version unknown.
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([build.probe, new Promise<void>((resolve) => { timer = setTimeout(resolve, waitMs); })]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ---- which one runs -----------------------------------------------------------------------------------------------
@@ -230,8 +256,8 @@ export interface DshLaunch {
   commit: string | null;
 }
 
-/** What DeepSeek · DSH sessions run on, or why they cannot. */
-export function resolveDsh(kv: KvStore, env: NodeJS.ProcessEnv = process.env): DshLaunch | { error: string } {
+/** Only the explicit model check needs the clone's commit. Startup and sessions must not wait on git. */
+export function resolveDsh(kv: KvStore, env: NodeJS.ProcessEnv = process.env, options: { git?: boolean } = {}): DshLaunch | { error: string } {
   // Existing DSH sessions and third-party DSH channels still need their original engine after selecting API direct.
   const source = readDshSource(kv) === "clone" ? "clone" : "auto";
   if (source === "auto") {
@@ -247,7 +273,7 @@ export function resolveDsh(kv: KvStore, env: NodeJS.ProcessEnv = process.env): D
           : "还没有设置 DSH 源码位置（设置 → 模型 → DeepSeek Harness）",
     };
   }
-  const install = describeDsh(path);
+  const install = describeDsh(path, options.git ?? false);
   if (!install) return { error: `${path} 不是 DSH 源码克隆（没有 apps/cli）` };
   if (!install.built) return { error: `DSH 还没有构建：在 ${path} 运行 pnpm install 和 pnpm run build:artifacts` };
   const node = resolveNode(env);
