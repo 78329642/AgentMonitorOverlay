@@ -23,6 +23,8 @@ const TASK_SELECT = `SELECT t.*, b.id AS bot_id, CASE WHEN json_valid(executor.v
   CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.reason') END AS executor_reason,
   CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.generation') END AS executor_generation,
   CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.modelOverride') END AS executor_model_override,
+  CASE WHEN t.lead = 1 AND json_valid(lead_term.snapshot) THEN json_extract(lead_term.snapshot, '$.profileId', '$.options.model', '$.options.effort', '$.options.fast')
+    WHEN t.lead = 0 AND json_valid(executor.value) THEN json_extract(executor.value, '$.profileId', '$.options.model', '$.options.effort', '$.options.fast') END AS holder_options,
   lead_term.bot_id AS lead_term_bot_id, lead_term.generation AS lead_term_generation,
   CASE WHEN json_valid(lead_term.snapshot) THEN json_extract(lead_term.snapshot, '$.name') END AS lead_term_name,
   CASE WHEN json_valid(lead_term.snapshot) THEN json_extract(lead_term.snapshot, '$.avatar') END AS lead_term_avatar,
@@ -290,6 +292,8 @@ export class Store extends DocumentStore {
       if (routingGroupId) this.setKv(`task.routing-group:${id}`, routingGroupId);
       else this.deleteKv(`task.routing-group:${id}`);
     }
+    // The projected holder model depends on the role and is omitted for archived and remote cards.
+    if (task.holderBot && (next.lead !== task.lead || next.archivedAt !== task.archivedAt || next.remote !== task.remote)) return this.getTask(id)!;
     return next;
   }
 

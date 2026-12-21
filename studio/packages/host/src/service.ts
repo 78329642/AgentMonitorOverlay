@@ -352,7 +352,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     return {
       workspaces: this.store.listWorkspaces(),
       topics: this.store.listTopics(),
-      tasks: this.botLeads.projectTasks(this.sharedContext.projectTasks(this.store.listTasks(), sessions)),
+      tasks: this.botLeads.projectTasks(this.sharedContext.projectTasks(this.taskPlans.projectPendingModels(this.store.listTasks()), sessions)),
       sessions,
       profiles: this.allProfiles(),
       eventSeq: this.store.lastEventSeq(),
@@ -451,7 +451,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
   }
 
   publish(event: HostEventInput): HostEvent {
-    if (event.type === "task.upserted") event = { ...event, task: this.botLeads.projectTask(this.sharedContext.projectTask(event.task)) };
+    if (event.type === "task.upserted") event = { ...event, task: this.botLeads.projectTask(this.sharedContext.projectTask(this.taskPlans.projectPendingModel(event.task))) };
     const persisted = this.store.appendEvent(event);
     if (this.transactionEvents) this.transactionEvents.push(persisted);
     else this.emit("event", persisted);

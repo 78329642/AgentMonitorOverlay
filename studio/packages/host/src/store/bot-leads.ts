@@ -154,11 +154,12 @@ export class BotLeadStore {
       WHERE id = ? AND launch_session_id = ? AND ended_at IS NULL AND run_state = 'starting'`).run(sessionId, termId, sessionId).changes === 1;
   }
 
-  setRunState(termId: Id, state: BotLeadTerm["runState"], reason?: string): void {
+  setRunState(termId: Id, state: BotLeadTerm["runState"], reason?: string, snapshot?: BotLeadConfigSnapshot): void {
     this.store.db.prepare(`UPDATE studio_bot_lead_terms SET run_state = ?, reason = ?,
+      snapshot = COALESCE(?, snapshot),
       session_id = CASE WHEN ? = 'pending' THEN NULL ELSE session_id END,
       launch_session_id = CASE WHEN ? = 'pending' THEN NULL ELSE launch_session_id END
-      WHERE id = ? AND ended_at IS NULL`).run(state, reason ?? null, state, state, termId);
+      WHERE id = ? AND ended_at IS NULL`).run(state, reason ?? null, snapshot ? JSON.stringify(snapshot) : null, state, state, termId);
   }
 
   operation(id: Id): LeadOperation | null {

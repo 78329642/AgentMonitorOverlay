@@ -481,7 +481,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
   }
 
   /** The same task creation rules, without a runtime await: plans can file their whole split atomically. */
-  createTaskRecord(input: Omit<NewTaskInput, "firstSession">, link?: (task: Task) => void, planePlanHash?: string): Task {
+  createTaskRecord(input: Omit<NewTaskInput, "firstSession">, link?: (task: Task) => void, planePlanHash?: string, queuedModel?: Task["plannedModel"]): Task {
     if (input.leadMode !== undefined && (input.leadMode !== "local" || input.lead !== true)) throw new HostError("bad_request", "主控任务设置无效。");
     const localLead = input.leadMode === "local";
     if (input.lead === true && !localLead && !link) appointmentRequired();
@@ -524,7 +524,8 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       else if (center) this.store.setKv(canvasCenterKey(created.id), JSON.stringify({ x: center.x, y: center.y }));
       return this.store.getTask(created.id)!;
     }) : create();
-    this.publish({ type: "task.upserted", task });
+    // The queue is committed after all dependency ids are known. Include its model on the first board event.
+    this.publish({ type: "task.upserted", task: queuedModel && !task.holderBot ? { ...task, plannedModel: queuedModel } : task });
     return task;
   }
 

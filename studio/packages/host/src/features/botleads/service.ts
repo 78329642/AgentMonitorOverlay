@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { promisify } from "node:util";
-import { reopenedCompletion } from "@amo-studio/protocol";
+import { reopenedCompletion, type ModelPrefs } from "@amo-studio/protocol";
 import { botWorkLoads, independentBotReview, inTurn, isCommon, readOnlyBotPermission, supportsLeadRuntime, topicWorkspaceIds, type BotInput, type BotLeadConfigSnapshot, type BotLeadHandoffBlocker, type BotLeadOperationReceipt, type BotLeadOperationView, type BotLeadSource, type BotLeadTaskState, type BotLeadTaskView, type BotLeadTerm, type BotLeadTermRef, type BotTopicProposal, type Id, type Session, type SessionOptions, type Task, type TaskHolderView, TASK_PLAN_EXECUTION_PERMISSIONS } from "@amo-studio/protocol";
 import { appointmentRequired, assertManagementSession, assertDistinctLeadChain, hasLeadAppointment, isLocalLeadSession, leadBotUnavailable, leadScopeIssue } from "../../core/bot-lead-access.js";
 import { forEachDispatch } from "../../core/dispatch-queue.js";
 import { Feature } from "../../core/feature.js";
+import { applyModelPrefs, fillDefaults, readModelPrefs } from "../../core/model-prefs.js";
 import { HostError, boundedText, handoffReference, textPreview } from "../../core/shared.js";
 import type { SessionRuntimeApi } from "../../runtime/runtime.js";
 import { BotLeadStore, botRequestSourceKey, botWorkerOperationId, leadFingerprint, leadSessionShape, leadTermSummary, matchesLeadTerm, type LeadDelivery, type LeadOperation, type LeadUpgrade } from "../../store/bot-leads.js";
@@ -27,6 +28,9 @@ import { resolveProjectBranch, switchProjectBranch } from "../sessions/fork-work
 
 const git = promisify(execFile);
 const deliveryId = () => newId("lead-input");
+
+// Appointments are synchronous transactions. Freeze only the relevant preferences until we can check the CLI catalog.
+type AppointmentSnapshot = BotLeadConfigSnapshot & { pendingDefaults?: Pick<ModelPrefs, "model" | "effort" | "fast" | "hidden" | "order"> };
 
 export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | "tasks" | "topics" | "taskPlans"> {
   openingRoleCard?: (task: Task, term: BotLeadTerm) => string;
@@ -796,13 +800,14 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
         const plane = term.source.kind === "plane" ? planeManagedScope(this.store, task.id) : undefined;
         const planId = term.source.kind === "task-plan" ? term.source.planId : undefined;
         this.host.dispatchTiming.log("lead-checkout-ready", { taskId: task.id, termId: term.termId, planId, appointedAt: term.startedAt, approvedAt: plane?.approved_at, hasWorktree: !!checkout, elapsedMs: Math.round(performance.now() - treeStart) });
+        const snapshot = await this.startSnapshot(term.snapshot);
         const session = await this.runtime.startSession({ taskId: task.id, topicId: null, workspace: this.project(task.workspaceId), ...(checkout ? { cwd: checkout.cwd } : {}),
-          profileId: term.snapshot.profileId, options: term.snapshot.options, title: task.title, leadSessionId: id,
+          profileId: snapshot.profileId, options: snapshot.options, title: task.title, leadSessionId: id,
           developerInstructions: this.instructions(task, term, !!checkout), beforeStart: () => {
             const current = this.currentTerm(task.id);
             if (!current || !matchesLeadTerm(current, term) || current.state !== "active" || current.runState !== "pending" || this.unavailable(current) ||
                 this.records.launch(term.termId).sessionId !== id) throw new HostError("conflict", "主控启动已被暂停或替代。");
-            this.setState(current, "starting");
+            this.setState(current, "starting", undefined, snapshot !== term.snapshot ? snapshot : undefined);
           } });
         const current = this.currentTerm(term.taskId);
         const stillCurrent = current && matchesLeadTerm(current, term);
@@ -1049,14 +1054,30 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     });
   }
 
-  private botSnapshot(id: Id): BotLeadConfigSnapshot {
+  private botSnapshot(id: Id): AppointmentSnapshot {
     const reason = leadBotUnavailable(this.store, id);
     if (reason) throw new HostError("read_only", reason);
     const bot = this.f.bots.bot(id);
     const runtime = this.profile(bot.profileId);
+    const { model, effort, fast, hidden, order } = readModelPrefs(this.store)[bot.profileId] ?? {};
+    const needsDefaults = (!bot.model && (model || hidden?.length)) || (!bot.effort && effort) || (bot.fast == null && fast === true);
     return { name: bot.name, avatar: bot.avatar, purpose: bot.purpose, profileId: bot.profileId,
+      ...(needsDefaults ? { pendingDefaults: { model, effort, fast, hidden, order } } : {}),
       runtime, skills: this.f.bots.configuredSkills(bot.skills), options: { permission: readOnlyBotPermission(runtime),
         ...(bot.model ? { model: bot.model } : {}), ...(bot.effort ? { effort: bot.effort } : {}), ...(bot.fast != null ? { fast: bot.fast } : {}) } };
+  }
+
+  private async startSnapshot(snapshot: AppointmentSnapshot): Promise<BotLeadConfigSnapshot> {
+    if (!snapshot.pendingDefaults) return snapshot;
+    const { pendingDefaults, ...pinned } = snapshot;
+    try {
+      const choices = applyModelPrefs(await this.runtime.choices(snapshot.profileId), pendingDefaults);
+      const options = fillDefaults(snapshot.options, choices, pendingDefaults);
+      return { ...pinned, options: { ...options, permission: snapshot.options.permission } };
+    } catch {
+      // Match TasksFeature.withDefaults on discovery failure. Do not re-read live settings on retries.
+      return pinned;
+    }
   }
 
   choices(sessionId: Id) {
@@ -1281,9 +1302,9 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     this.host.transaction(() => { if (this.records.bindSession(term.termId, session.id)) this.changed(term.taskId); });
   }
 
-  private setState(term: BotLeadTerm, state: BotLeadTerm["runState"], reason?: string): void {
+  private setState(term: BotLeadTerm, state: BotLeadTerm["runState"], reason?: string, snapshot?: BotLeadConfigSnapshot): void {
     if (term.runState === state && term.reason === reason) return;
-    this.host.transaction(() => { this.records.setRunState(term.termId, state, reason); this.changed(term.taskId); });
+    this.host.transaction(() => { this.records.setRunState(term.termId, state, reason, snapshot); this.changed(term.taskId); });
   }
 
   private changed(taskId: Id): void {

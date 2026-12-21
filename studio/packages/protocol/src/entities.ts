@@ -81,6 +81,8 @@ export interface Task {
   executorBot?: TaskHolderBot;
   /** The Bot holding this card: a lead card's current term, otherwise its executor record. Absent: no Bot holds it. */
   holderBot?: TaskHolderBot;
+  /** Local launch snapshot for a holder or queued dispatch. A live session's own settings take precedence. */
+  plannedModel?: { profileId: Id; options: Pick<SessionOptions, "model" | "effort" | "fast"> };
   /** How the holder got the card; absent with holderBot absent. Older executor records read as "person". */
   holderSource?: TaskHolderSource;
   /** Why a lead picked another holder than the route's; shown on the card. */

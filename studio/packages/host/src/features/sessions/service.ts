@@ -140,8 +140,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
       else if (p.fast === null) delete next.fast;
       else throw new HostError("bad_request", "fast must be true, false or null");
     }
-    // A Fast or permission edit may repeat the model fields, including defaults filled in when the session started.
-    const changedModel = next.model !== s.options.model || next.effort !== s.options.effort;
+    const changedModel = next.model !== s.options.model || next.effort !== s.options.effort || next.fast !== s.options.fast;
     // While awaiting a cross-runtime handoff, the target runtime has not started yet; save options directly.
     if (s.pendingHandoff && !s.runtimeRef && !s.botLeadTerm && !(s.taskId && this.store.getTask(s.taskId)?.lead)) {
       const updated = this.store.updateSession(sessionId, { options: next });
@@ -156,7 +155,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     });
   }
 
-  /** A held card's main session got a new model or effort: the card keeps it, marked 人工改 (Bot 持卡 step 2). */
+  /** A held card keeps the person's choice. Only a model or effort change gets the 人工改 label. */
   private rememberHolderModel(session: Session, previous: SessionOptions): void {
     if (!session.taskId || session.parentId || isManagedPeer(this.store, session) || this.store.getTask(session.taskId)?.lead) return;
     if (!recordModelOverride(this.store, session.taskId, session.options, previous)) return;
@@ -1176,7 +1175,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
   }
 
   /** The model a session of `profileId` would run (the chosen one, else the profile's default), as its CLI lists it. */
-  private async modelOption(profileId: Id, chosen: string | undefined): Promise<ModelOption | undefined> {
+  async modelOption(profileId: Id, chosen: string | undefined): Promise<ModelOption | undefined> {
     const choices = await this.f.config.choices(profileId).catch(() => null);
     if (!choices?.models.length) return undefined;
     const model = chosen ?? fillDefaults({}, choices, readModelPrefs(this.store)[profileId]).model;

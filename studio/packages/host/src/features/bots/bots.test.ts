@@ -884,6 +884,26 @@ it("keeps a held card's manual override until both model and effort have been re
   expect(override()).toBeUndefined();
 });
 
+it("keeps a held card's Fast choice across sessions without pinning inherited model fields or changing its Bot", async () => {
+  const { host, store } = start();
+  const bot = host.bots.save({ ...input, fast: true, permission: "read-only" });
+  const { task, session } = await host.tasks.createTask({ executorBotId: bot.id, firstSession: { profileId: "mock", text: "审核" } });
+  store.updateSession(session!.id, { options: { ...session!.options, model: "fake-model", effort: "high" } });
+  await host.sessions.updateSessionOptions(session!.id, { fast: false, permission: "full-auto" });
+  expect(taskExecutor(store, task.id)!.options).toEqual({ fast: false, permission: "read-only" });
+  expect(store.getTask(task.id)?.modelOverride).toBeUndefined();
+  const next = await host.tasks.addSession(task.id, { profileId: "mock" });
+  expect(next.options).toMatchObject({ fast: false, permission: "read-only" });
+  await host.sessions.updateSessionOptions(next.id, { fast: true, model: "fake-model", effort: "low" });
+  expect(taskExecutor(store, task.id)!.options).toMatchObject({ model: "fake-model", effort: "low", fast: true });
+  const override = store.getTask(task.id)?.modelOverride;
+  expect(override?.to.model).toBe("fake-model");
+  await host.sessions.updateSessionOptions(next.id, { fast: null });
+  expect(taskExecutor(store, task.id)!.options).not.toHaveProperty("fast");
+  expect(store.getTask(task.id)?.modelOverride).toEqual(override);
+  expect(host.bots.bot(bot.id).fast).toBe(true);
+});
+
 it("ignores unrelated option edits and preserves the original model on a legacy override", async () => {
   const { host, store } = start();
   const bot = host.bots.save(input);

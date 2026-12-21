@@ -47,18 +47,28 @@ export function saveTaskExecutor(store: Store, taskId: Id, executor: TaskExecuto
 }
 
 /**
- * The person changed a held card's model or effort in a session (Bot 持卡 step 2, decision 2, 2026-12-11): same channel,
+ * The person changed a held card's model, effort or Fast in a session (Bot 持卡 step 2, decision 2, 2026-12-11): same channel,
  * so the Bot keeps the card. Later sessions use the new choice; modelOverride keeps the Bot's own model for 人工改 and
  * goes away when both model and effort are back to their original settings. Returns whether the record changed.
  */
 export function recordModelOverride(store: Store, taskId: Id, options: SessionOptions, previous?: SessionOptions): boolean {
   const executor = taskExecutor(store, taskId);
   if (!executor) return false;
+  const baseline = previous ?? executor.options;
+  const fastChanged = options.fast !== baseline.fast && options.fast !== executor.options.fast;
+  if (fastChanged) {
+    if (options.fast === undefined) delete executor.options.fast;
+    else executor.options.fast = options.fast;
+  }
+  // A Fast-only edit can repeat model and effort filled from the profile. Don't pin them or mark a manual model edit.
   const model = options.model ?? null;
   const effort = options.effort;
-  if ((executor.options.model ?? null) === model && executor.options.effort === effort) return false;
+  if ((options.model === baseline.model && effort === baseline.effort) ||
+      (executor.options.model === options.model && executor.options.effort === effort)) {
+    if (fastChanged) saveTaskExecutor(store, taskId, executor);
+    return fastChanged;
+  }
   // The first session may have inherited channel defaults. Legacy overrides only kept the original model.
-  const baseline = previous ?? executor.options;
   const original = executor.modelOverride?.from;
   const from = original
     ? { ...original, effort: original.effort === undefined ? executor.options.effort ?? null : original.effort }
