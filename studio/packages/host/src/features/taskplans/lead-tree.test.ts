@@ -66,7 +66,7 @@ it("runs the top lead and every card it dispatches in one checkout, with no inte
 
   await vi.waitFor(() => expect(store.getSession(source.id)?.status).toBe("idle"));
   // A branch of the card stays in the tree as well: it offers no checkout of its own and refuses one.
-  expect(await service.sessions.forkOptions(source.id)).toEqual({ git: null });
+  expect(await service.sessions.forkOptions(source.id)).toEqual({ git: null, permissionLocked: true });
   const [done] = store.findItems(source.id, "turn", {}, { newest: true, limit: 1 });
   await expect(service.sessions.fork(source.id, undefined, { newWorktree: true, turnItemId: done!.id })).rejects.toThrow(/在总主控的执行树里工作，分支会话也留在这棵树里/);
   const result = service.orchestration.submit(source.id, "已实现", "单测通过", { acceptanceChecks: [{ criterion: "完成任务要求", status: "verified", detail: "测试验证通过" }] });
@@ -180,7 +180,7 @@ it("gives a new local top lead its tree when it is created, its session starts t
   const inPlacePlan = await service.taskPlans.propose(inPlace.id, { summary: "原目录派一张", tasks: [{ title: "原目录卡" }] });
   const inPlaceCard = store.listSessions({ taskId: inPlacePlan.created![0]!.taskId })[0]!;
   await vi.waitFor(() => expect(store.getSession(inPlaceCard.id)?.status).toBe("idle"));
-  expect(await service.sessions.forkOptions(inPlaceCard.id)).toEqual({ git: null });
+  expect(await service.sessions.forkOptions(inPlaceCard.id)).toEqual({ git: null, permissionLocked: true });
   const [inPlaceTurn] = store.findItems(inPlaceCard.id, "turn", {}, { newest: true, limit: 1 });
   await expect(service.sessions.fork(inPlaceCard.id, undefined, { newWorktree: true, turnItemId: inPlaceTurn!.id })).rejects.toThrow(/选择了不用工作树，分支会话也在原项目目录/);
   // The lead created before the tree existed keeps working where it was (decision C: no migration).

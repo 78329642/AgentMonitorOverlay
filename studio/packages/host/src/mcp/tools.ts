@@ -8,6 +8,7 @@ import { currentMessagePurpose } from "../runtime/message-purpose.js";
 import { isBotTask } from "../features/bots/data.js";
 import { planeSelfTestOwner } from "../store/plane-bot.js";
 import { isLocalLeadSession } from "../core/bot-lead-access.js";
+import { isManagedPeer } from "../store/task-execution-permission.js";
 
 // The AMO MCP tools, defined once: the Host serves them over HTTP at /mcp (Codex sessions), and Claude sessions get the
 // same tools in-process through the SDK, so no token has to reach the Claude CLI.
@@ -60,11 +61,14 @@ export function amoToolsFor(service: HostService, caller: McpCaller | null, botO
   const bot = botOnly || isBotCaller(service, caller);
   const session = caller && service.store.getSession(caller.sessionId);
   if (session && planeSelfTestOwner(service.store, session.taskId)) return [];
+  const peer = !!session && isManagedPeer(service.store, session);
+  const worker = !!session?.taskId && !!service.store.getTask(session.taskId)?.managerTaskId;
   const leadTask = !!session && !!(session.botLeadTerm || session.taskId && service.store.getTask(session.taskId)?.lead);
   // Claude registers its SDK tool list before a new user message clears the pause. Invocation still checks the pause.
   const lead = !!(session?.runtime === "claude" && isLocalLeadSession(service.store, session, { allowPaused: true })) || isLeadCaller(service, caller);
   const tools = FEATURES.filter((f) => !off.has(f.name) && (!bot || f.name === "bots")).flatMap((f) => f.tools?.(ctx) ?? [])
     .filter((t) => t.name === "bot_collaborate" || botConversationTool(t.name) === bot || !!session?.botLeadTerm && isBotPeerTool(t.name))
+    .filter((t) => (!peer || t.readOnly) && !(worker && !leadTask && t.name === "task_message"))
     .filter((t) => t.readOnly || (leadTask ? lead && leadMayUse(t) && t.name !== "task_set_lead" : !lead || leadMayUse(t)))
     // These tools check the local scope themselves, without disclosing a remote copy's metadata.
     .map((t) => keepLeadReadOnly(service, caller, t.name === BOT_TASK_GET_TOOL || isBotWorkTool(t.name) ? t : keepOffRemoteCopies(service, t), lead));
@@ -97,6 +101,7 @@ function keepLeadReadOnly(service: HostService, caller: McpCaller | null, tool: 
       if (caller) {
         if (!tool.readOnly && currentMessagePurpose(service.store, caller.sessionId) === "inquiry") return fail("本轮是只读询问，不能修改任务、提交交付或执行其他写操作；需要继续工作时由主控明确派工。");
         const session = service.store.getSession(caller.sessionId);
+        if (!tool.readOnly && session && isManagedPeer(service.store, session)) return fail("受管协作会话只负责只读核查，请在回复中把结论和证据交给发起者。");
         if (session && planeSelfTestOwner(service.store, session.taskId)) return fail("Plane 自测会话只在隔离验收目录运行测试。");
         const task = session?.taskId ? service.store.getTask(session.taskId) : null;
         if (!tool.readOnly && tool.name !== "task_set_lead" && task && service.tasks.leadPromotion.pendingLocal(task.id)?.state === "switching") {

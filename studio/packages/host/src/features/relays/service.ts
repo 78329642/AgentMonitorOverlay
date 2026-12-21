@@ -1,5 +1,6 @@
 import { RELAY_TEXT_MAX, type Id, type Relay, type Session, type SessionItem, type Task, type TaskResult } from "@amo-studio/protocol";
 import { newId } from "../../store/store.js";
+import { executionOwner } from "../../store/execution-owner.js";
 import { planeManagedScope, usesPlaneSharedCheckout } from "../../store/plane-bot.js";
 import { HostError, sessionMoving } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
@@ -154,8 +155,7 @@ export class RelaysFeature extends Feature<"collab" | "sessions" | "sharedContex
     if (previous.every((id) => next.includes(id))) return undefined;
     this.assertDirectManager(fromSessionId, target.id);
     if (this.f.tasks.hasStartingSession(target.id)) throw new HostError("conflict", "任务已有会话正在启动，请等其安定后再重开。");
-    const previousSession = this.liveSessions(target.id).filter((s) => s.kind === "main" && !s.parentId)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    const previousSession = executionOwner(this.store, target.id);
     if (!previousSession) return undefined; // With no active conversation the normal first-start path already freezes the current basis.
     this.assertSettled(target.id, previousSession);
     return { bindingId: binding.id, previousSessionId: previousSession.id, previous, next };

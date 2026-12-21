@@ -22,7 +22,8 @@ import { keptInPlace, leadPolicyRoot, usesLeadTree } from "../../store/lead-tree
 import { assertBotTaskEnabled, homeModel, isBotHome, isBotTask, recordModelOverride, taskExecutor } from "../bots/data.js";
 import { hasLeadAppointment } from "../../core/bot-lead-access.js";
 import { dispatchPermissionId, supportsDispatchPermission } from "../../runtime/choices.js";
-import { taskExecutionNetworkAccess, taskExecutionPermission } from "../../store/task-execution-permission.js";
+import { isManagedPeer, taskExecutionNetworkAccess, taskExecutionPermission } from "../../store/task-execution-permission.js";
+import { executionOwner } from "../../store/execution-owner.js";
 import type { TaskPlanExecutionPermission } from "@amo-studio/protocol";
 
 /** Most images one message can carry. */
@@ -130,7 +131,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
       if (value) next[key] = value;
       else delete next[key];
     }
-    const granted = s.taskId && !this.store.getTask(s.taskId)?.lead ? taskExecutionPermission(this.store, s.taskId) : undefined;
+    const granted = isManagedPeer(this.store, s) ? "read-only" : s.taskId && !this.store.getTask(s.taskId)?.lead ? taskExecutionPermission(this.store, s.taskId) : undefined;
     if (granted && next.permission !== dispatchPermissionId(s.runtime, granted)) {
       throw new HostError("bad_request", "此执行卡的权限由主控派工指定。");
     }
@@ -157,7 +158,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
 
   /** A held card's main session got a new model or effort: the card keeps it, marked 人工改 (Bot 持卡 step 2). */
   private rememberHolderModel(session: Session, previous: SessionOptions): void {
-    if (!session.taskId || session.parentId || this.store.getTask(session.taskId)?.lead) return;
+    if (!session.taskId || session.parentId || isManagedPeer(this.store, session) || this.store.getTask(session.taskId)?.lead) return;
     if (!recordModelOverride(this.store, session.taskId, session.options, previous)) return;
     const task = this.store.getTask(session.taskId);
     if (task) this.publish({ type: "task.upserted", task });
@@ -457,6 +458,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
 
   async fork(sessionId: Id, profileId?: Id, target?: Omit<SessionForkRequest, "profileId"> & { turnItemId: Id }): Promise<Session> {
     const s = this.requireSession(sessionId);
+    if (isManagedPeer(this.store, s)) throw new HostError("read_only", "受管协作子会话不能创建分支，请由本卡负责会话另开只读协作。");
     assertBotTaskEnabled(this.store, s.taskId);
     if (s.archivedAt) throw new HostError("read_only", "archived sessions cannot be forked");
     if (profileId && profileId !== s.profileId && taskExecutor(this.store, s.taskId)) throw new HostError("bad_request", "机器人任务的分支须沿用原会话的模型渠道。");
@@ -632,10 +634,11 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     const prefs = readModelPrefs(this.store)[target.id];
     const filled = homeOptions ? { ...baseOptions, ...homeOptions } : targetChoices ? fillDefaults(baseOptions, targetChoices, prefs) : baseOptions;
     const granted = s.taskId && !this.store.getTask(s.taskId)?.lead ? taskExecutionPermission(this.store, s.taskId) : undefined;
+    const scope = isManagedPeer(this.store, s) ? "read-only" : granted;
     // Pin the effective permission on the session so the target runtime receives the exact mode the UI displays
     // (2026-12-07: leaving permission undefined made the UI show defaultPermission like 完全访问 while the runtime fell back to ask/default).
-    const resolvedPermission = granted
-      ? await this.resolveDispatchPermission(target.id, granted)
+    const resolvedPermission = scope
+      ? await this.resolveDispatchPermission(target.id, scope)
       : filled.permission ?? (targetChoices?.defaultPermission || undefined);
     const current = this.requireSession(sessionId);
     if (current.archivedAt || busy(current) || current.profileId !== s.profileId || current.runtimeRef !== s.runtimeRef || current.pendingHandoff?.fromRuntimeRef !== s.pendingHandoff?.fromRuntimeRef
@@ -761,6 +764,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
    */
   async terminal(sessionId: Id, launch: boolean): Promise<TerminalAttach> {
     const s = this.requireSession(sessionId);
+    if (isManagedPeer(this.store, s)) throw new HostError("read_only", "受管协作子会话只读，不能交给终端。");
     if (hasLeadAppointment(this.store, s.taskId)) throw new HostError("read_only", "任命主控会话不能交给终端。");
     if (isBotTask(this.store, s.taskId)) throw new HostError("read_only", "Bot 聊天由 Studio 管理，不能交给终端。");
     if (taskExecutor(this.store, s.taskId)) throw new HostError("read_only", "机器人任务的会话由 Studio 管理，不能交给终端。");
@@ -846,7 +850,8 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
   peerRoutes(sessionId: Id) {
     const session = this.requireSession(sessionId);
     if (!session.taskId || session.kind === "sub" || this.requireTask(session.taskId).lead) throw new HostError("read_only", "只有普通任务会话和 AMO 子会话可以按派工组开子会话。");
-    if (taskExecutor(this.store, session.taskId)) return { group: null, routes: [], note: "本卡由 Bot 持有，session_start 沿用持卡模型和权限，不填 route。" };
+    if (isManagedPeer(this.store, session)) throw new HostError("read_only", "受管协作子会话不能再开会话，请交给本卡负责会话。");
+    if (taskExecutor(this.store, session.taskId)) return { group: null, routes: [], note: this.requireTask(session.taskId).managerTaskId ? "本卡由 Bot 持有，协作子会话沿用持卡模型，权限只读，自动回报，不填 route。" : "本卡由 Bot 持有，session_start 沿用持卡模型和权限，不填 route。" };
     return sessionRoutes(this.host, session.id, planeSharedUnityWorker(this.store, session.taskId));
   }
 
@@ -865,6 +870,12 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     if (!from.taskId) throw new HostError("bad_request", "你是专题会话，没有自己的任务：开任务要用 task_plan_propose 提案。");
     const task = this.requireTask(from.taskId);
     if (task.lead) throw new HostError("read_only", "主控的本地文件只读：请用 task_plan_propose 分配独立的执行任务，不能在主控任务里开执行会话。");
+    if (isManagedPeer(this.store, from)) throw new HostError("read_only", "受管协作子会话不能再开会话，请交给本卡负责会话。");
+    const managedPeer = task.managerTaskId && input.forPerson !== true ? { startedBy: from.id, reportTo: from.id } : undefined;
+    const checkOwner = () => {
+      if (managedPeer && executionOwner(this.store, task.id)?.id !== from.id) throw new HostError("read_only", "只有本卡负责会话能开只读协作子会话。");
+    };
+    checkOwner();
     if (task.archivedAt) throw new HostError("read_only", "这个任务已归档，不能再开会话");
     const text = boundedText(input.text, "text", MAX_SESSION_TEXT_CHARS);
     const title = input.title === undefined || input.title === null || input.title === "" ? null : boundedText(input.title, "title", MAX_SESSION_TITLE_CHARS);
@@ -897,7 +908,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     // Focus leaves to the starter): a session of the task like one they opened, not reporting back.
     const forPerson = input.forPerson === true;
     if (forPerson && input.report === true) throw new HostError("bad_request", "forPerson 的会话是给人自己推进的，结果不回到你这里：去掉 report");
-    const report = input.report === true;
+    const report = !!managedPeer || input.report === true;
     const workspace = input.workspace === undefined || input.workspace === null || input.workspace === "" ? this.requireLiveWorkspace(task.workspaceId) : this.workspaceByRef(input.workspace);
     const profileId = picked.profileId;
     if (explicitModel) {
@@ -910,7 +921,9 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
       level = PERMISSION_LEVELS.find((l) => l === input.permission) ?? null;
       if (!level) throw new HostError("bad_request", `permission must be one of: ${PERMISSION_LEVELS.join(", ")}`);
     }
-    const permission = await this.peerPermission(from, profileId, level);
+    if (managedPeer && level && level !== "read-only") throw new HostError("read_only", "受管协作子会话只读，写入和交付由本卡负责会话完成。请省略 permission 或填写 read-only。");
+    if (managedPeer && workspace.id !== task.workspaceId) throw new HostError("read_only", "受管协作子会话须使用本卡项目。");
+    const permission = await this.peerPermission(from, profileId, managedPeer ? "read-only" : level);
     if (permission) options.permission = permission;
     const effort = routed ? routed.effort : typeof input.effort === "string" ? input.effort.trim() : undefined;
     if (effort) options.effort = await this.effortFor(profileId, picked.model, effort);
@@ -920,7 +933,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
       if (runs?.fast) options.fast = fast;
       else if (fast) throw new HostError("bad_request", `${this.requireProfile(profileId).label}（${runs?.label ?? picked.model ?? "默认型号"}）没有 Fast：${routed ? "请在派工组中关闭 Fast" : "去掉 fast 再开"}`);
     }
-    if (holder && options.permission && holder.options.permission && options.permission !== holder.options.permission) {
+    if (holder && !managedPeer && options.permission && holder.options.permission && options.permission !== holder.options.permission) {
       throw new HostError("bad_request", "子会话须沿用持卡机器人的权限，不能覆盖 permission。");
     }
     const elsewhere = workspace.id !== task.workspaceId;
@@ -932,19 +945,23 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
       "",
       forPerson
         ? `（这个会话是同一任务里的另一个会话（${from.id}）替人通过 AMO Studio 开的，之后听人的。要告诉那个会话什么，用 mailbox_send 给会话 ${from.id}。）`
+        : managedPeer ? "本次协作只读。每轮回复会自动交给发起者，请在回复中给出结论和证据，由本卡负责会话统一修改和交付。"
         : report
           ? `（这个会话是同一任务里的另一个会话（${from.id}）通过 AMO Studio 开的。每一轮做完后，你最后的回复会自动转给它（被人停下或出错时也会告诉它）；中途要告诉它什么，用 mailbox_send 给会话 ${from.id}。）`
           : `（这个会话是同一任务里的另一个会话（${from.id}）通过 AMO Studio 开的。要告诉它什么，用 mailbox_send 给会话 ${from.id}。）`,
     ].join("\n");
-    const started = await this.f.tasks.startSession({ taskId: task.id, topicId: null }, workspace, { profileId, text: message, options }, undefined, () => {
+    // Link a managed helper at creation. Its first turn may call tools or report before startSession resolves.
+    const started = await this.f.tasks.startSession({ taskId: task.id, topicId: null, managedPeer }, workspace, { profileId, text: message, options }, undefined, () => {
       const current = this.requireTask(task.id);
+      if (current.managerTaskId !== task.managerTaskId) throw new HostError("conflict", "会话启动前任务管理关系已变更，请重试。");
+      checkOwner();
       if (current.holderGeneration !== task.holderGeneration || current.holderBot?.id !== task.holderBot?.id) throw new HostError("conflict", "会话启动前持卡人已更换，请重新核对。");
       if (current.lead || this.requireSession(from.id).archivedAt) throw new HostError("read_only", "会话启动前任务已升级为主控或发起会话已归档。");
     });
     // 委派 (10-22): the session list shows it under the caller; otherwise it is a main session like any other. One for
     // the person stands on its own, beside the caller.
-    if (!forPerson) this.store.setSessionStartedBy(started.id, from.id);
-    const session = report ? this.store.setSessionReportTo(started.id, from.id) : this.store.getSession(started.id)!;
+    if (!forPerson && !managedPeer) this.store.setSessionStartedBy(started.id, from.id);
+    const session = report && !managedPeer ? this.store.setSessionReportTo(started.id, from.id) : this.store.getSession(started.id)!;
     this.publish({ type: "session.upserted", session });
     if (!forPerson) {
       const item = this.store.appendItem({
@@ -993,6 +1010,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
 
   private assertWorktreeSwitch(sessionId: Id, request: WorktreeSwitch): Workspace {
     const from = this.requireSession(sessionId);
+    if (isManagedPeer(this.store, from)) throw new HostError("read_only", "受管协作子会话须沿用本卡的工作目录。");
     const { taskId } = request;
     if (from.taskId !== taskId || from.runtimeRef !== request.runtimeRef || from.profileId !== request.profileId || from.workspaceId !== request.workspaceId || from.cwd !== request.cwd) {
       throw new HostError("conflict", "会话渠道或工作目录已变化，请重新选择起始分支。");

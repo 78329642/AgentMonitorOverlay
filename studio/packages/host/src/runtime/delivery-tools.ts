@@ -4,18 +4,23 @@ import { MCP_SESSION_HEADER } from "../mcp/identity.js";
 import { CONTEXT_BINDING_PREFIX, CONTEXT_PREREQUISITES_PREFIX } from "../store/kv-keys.js";
 import { isPlaneBotWorker, planeSelfTestOwner } from "../store/plane-bot.js";
 import type { Store } from "../store/store.js";
+import { isManagedPeer } from "../store/task-execution-permission.js";
 
 export function requiredDeliveryTools(store: Store, session: Session, purpose: MessagePurpose = "work"): string[] {
   if (purpose === "inquiry" || purpose === "notification" || session.kind === "sub" || !session.taskId) return [];
   const task = store.getTask(session.taskId);
   if (!task || task.lead || task.archivedAt || task.remote || planeSelfTestOwner(store, task.id)) return [];
   if (!task.managerTaskId && !isPlaneBotWorker(store, task.id)) return [];
-  const tools = ["task_get", "task_submit_result"];
+  const peer = isManagedPeer(store, session);
+  const tools = peer ? ["task_get"] : ["task_get", "task_submit_result"];
   const bindingRaw = store.getKv(CONTEXT_BINDING_PREFIX + task.id);
   if (bindingRaw) {
     try {
       const binding = JSON.parse(bindingRaw.value) as { invalidatedAt?: string | null } | null;
-      if (binding && typeof binding === "object" && !binding.invalidatedAt) tools.push("context_get", "context_adopt");
+      if (binding && typeof binding === "object" && !binding.invalidatedAt) {
+        tools.push("context_get");
+        if (!peer) tools.push("context_adopt");
+      }
     } catch { /* ignore malformed binding cache */ }
   }
   const prerequisites = store.getKv(CONTEXT_PREREQUISITES_PREFIX + task.id);

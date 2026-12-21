@@ -20,6 +20,7 @@ import { setTaskOwnership, taskOwnership } from "../../store/task-ownership.js";
 import { workspaceBotRefusal } from "../../store/workspace-bots.js";
 import { findOverlappingPaths, normalizeOwnedPaths, plannedPhase, validateTaskOwnership, type ActiveWriteTask } from "./ownership.js";
 import type { AcceptedPrerequisiteCheck } from "../sharedcontext/service.js";
+import { workerItemIndex } from "../teamtasks/dispatch-facts.js";
 
 const SUMMARY_MAX = 2000;
 const FIRST_MESSAGE_MAX = 20_000;
@@ -802,7 +803,8 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
         this.setPending({ ...entry, starting: true });
         this.f.tasks.updateTask(taskId, { column: "doing" });
       });
-      const text = this.withPrerequisiteDeliveries(taskId, entry.text, results);
+      const index = !task.lead && entry.rootTaskId && this.host.teamTasksEnabled() ? workerItemIndex(this.store, taskId, entry.rootTaskId) : "";
+      const text = this.withPrerequisiteDeliveries(taskId, index ? `${entry.text}\n\n${index}` : entry.text, results);
       dispatchText = text;
       dispatchSessionId = prior?.id;
       const beforeDispatch = () => {

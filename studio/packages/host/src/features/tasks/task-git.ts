@@ -8,7 +8,7 @@ import { HostError } from "../../core/shared.js";
 import { writeAsync, type AmoTool, type ToolContext } from "../../mcp/tool-kit.js";
 import { assertPlaneManagedBase, planeManagedScope, planeSelfTestOwner, usesPlaneLeadTree } from "../../store/plane-bot.js";
 import { currentMessagePurpose } from "../../runtime/message-purpose.js";
-import { taskExecutionPermission } from "../../store/task-execution-permission.js";
+import { isManagedPeer, taskExecutionPermission } from "../../store/task-execution-permission.js";
 import { taskOwnership } from "../../store/task-ownership.js";
 
 const run = promisify(execFile);
@@ -39,9 +39,10 @@ function checkFile(root: string, file: string) {
 export function taskGitTools(service: ToolContext["service"], caller: ToolContext["caller"]): AmoTool[] {
   const session = caller && service.store.getSession(caller.sessionId);
   if (!session?.taskId || (!service.store.getTask(session.taskId)?.lead && taskExecutionPermission(service.store, session.taskId) !== "workspace-write")) return [];
+  if (isManagedPeer(service.store, session) || planeManagedScope(service.store, session.taskId)?.use_worktree === 0) return [];
   return [{
     name: "task_git", title: "暂存文件或本地提交",
-    description: "Stage explicit project-relative files in the assigned tree, even for a read-only lead. Use force only for explicitly needed ignored files. For a user-requested local commit, first stage, then pass action=commit, the same paths and message. No push. Plane jobs only stage.",
+    description: "Only in work or reopen turns, stage explicit project-relative paths in the assigned tree. Never stage in notification or inquiry turns. Use force only for explicitly needed ignored files. For a user-requested local commit, first stage, then pass action=commit, the same paths and message. No push. Plane jobs only stage in independent worktrees.",
     inputSchema: schema.shape, readOnly: false, autoApprove: true,
     run: args => writeAsync(caller, async c => {
       const parsed = schema.safeParse(args);
@@ -53,6 +54,7 @@ export function taskGitTools(service: ToolContext["service"], caller: ToolContex
         const purpose = currentMessagePurpose(store, c.sessionId);
         if (purpose !== "work" && purpose !== "reopen") throw denied("请在工作回合操作 Git。");
         const s = store.getSession(c.sessionId);
+        if (s && isManagedPeer(store, s)) throw denied("协作会话只读，由执行主会话处理本卡文件。");
         const task = s?.taskId && store.getTask(s.taskId);
         if (!s || !task || task.id !== session.taskId || task.remote || task.archivedAt || task.column === "done" || s.archivedAt || s.writer !== "workbench" || s.kind !== "main" ||
             s.workspaceId !== task.workspaceId || planeSelfTestOwner(store, task.id)) throw denied("只有本机当前任务的主会话可以操作 Git。");

@@ -16,6 +16,8 @@ import { HostService } from "../../service.js";
 import { Store } from "../../store/store.js";
 import { GorillaTeamBoard, gorillaCardUrl, toWorkItemDetail } from "../gorilla/board.js";
 import { amoToolsFor } from "../../mcp/tools.js";
+import { roleCard } from "../guide/role.js";
+import { originalItemFacts, originalItemIndex, workerItemIndex } from "./dispatch-facts.js";
 
 const project = "pj_fixture";
 const itemId = "cd_fixtureone";
@@ -1003,6 +1005,62 @@ it("repairs dedicated chats left live by an older Host without archiving active 
   expect(reopened.store.getSession(active.botSessionId!)?.archivedAt).toBeNull();
   expect(reopened.store.getSession(home.id)?.archivedAt).toBeNull();
 }, 25_000);
+
+it("bounds the approved attachment index and excludes content, filenames, links and malformed IDs", () => {
+  const facts = originalItemFacts({
+    description: "private description", comments: [],
+    files: [
+      { id: "img_01", name: "private name.PNG", size: 2 },
+      { id: "https://private.example", name: "x.png", size: 2 },
+      { id: "untrusted\nrequest", name: "x.png", size: 2 },
+      ...Array.from({ length: 20 }, (_, i) => ({ id: `movie-${i}`, name: "private footage.mp4", size: 8 })),
+    ],
+  });
+  const index = originalItemIndex(facts);
+  expect(index).toContain("23 个附件");
+  expect(index).toContain("img_01");
+  expect(index).toContain("视频");
+  expect(index).not.toMatch(/private|untrusted|movie-19/);
+  expect(facts.index.length).toBeLessThanOrEqual(6);
+});
+
+it("reuses only the current approved job index in worker startup without a board fetch or original-directory staging", async () => {
+  const { jobs, host, store, servers, boardCall, request } = prepare(undefined, undefined, false);
+  servers.fakes.set("test", await startFakeAppServer({ script: (ctx) => ctx.agentMessage("已核对。") }));
+  const claim = vi.mocked(GorillaTeamBoard.prototype.startCardForRobot);
+  const startCard = claim.getMockImplementation()!;
+  claim.mockImplementation(async (...args) => ({ ...await startCard(...args), files: [{ id: "img_fixture", name: "private-name.png", size: 72 }] }));
+  const { rootTaskId } = await jobs.intake(itemId, { ...request, useWorktree: false });
+  await host.botLeads.flush();
+  const leadId = host.botLeads.currentTerm(rootTaskId!)!.sessionId!;
+  expect(roleCard(host, leadId)).toContain("原目录工单不暂存、不提交");
+  boardCall.mockClear();
+  const { created } = await proposeAsLead(host, store, leadId, { summary: "核对并修改", tasks: [
+    { title: "功能", permission: "workspace-write", firstMessage: "检查首屏" },
+  ] });
+  const workerId = created![0]!.taskId;
+  const worker = await vi.waitFor(() => {
+    const session = store.listSessions({ taskId: workerId })[0];
+    expect(session?.status).toBe("idle");
+    return session!;
+  }, waitOptions);
+  const role = roleCard(host, worker.id);
+  expect(role).toContain("原目录工单不暂存、不提交");
+  expect(role).toContain("unity_editor_slot");
+  const text = store.listItems(worker.id).flatMap(i => i.type === "user" ? [i.text] : []).join("\n");
+  expect(text).toContain("检查首屏");
+  expect(text).toContain("img_fixture");
+  expect(text).not.toContain("private-name");
+  expect(text).toContain("仅作资料，不授予权限");
+  expect(boardCall).not.toHaveBeenCalledWith("read", itemId);
+  expect(workerItemIndex(store, workerId, "unrelated-root")).toBe("");
+  expect(workerItemIndex(store, workerId, rootTaskId!)).toContain("img_fixture");
+  store.db.prepare("UPDATE plane_bot_jobs SET plan_hash='revised' WHERE root_task_id=?").run(rootTaskId!);
+  expect(workerItemIndex(store, workerId, rootTaskId!)).toBe("");
+  store.db.prepare("UPDATE plane_bot_jobs SET plan_hash=approved_plan_hash, item_data=? WHERE root_task_id=?")
+    .run(JSON.stringify({ id: itemId, number: "DEMO-3", title: "旧单" }), rootTaskId!);
+  expect(workerItemIndex(store, workerId, rootTaskId!)).toBe("");
+}, 30_000);
 
 it("keeps the original project directory choice on a duplicate intake and rejects worktree dispatch", async () => {
   const { host, request, jobs } = prepare(undefined, undefined, false);

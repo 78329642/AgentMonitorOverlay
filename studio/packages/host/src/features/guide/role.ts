@@ -2,11 +2,12 @@ import { independentBotWork, isCommon, managementRoot, taskManagement, type BotL
 import { textPreview } from "../../core/shared.js";
 import type { FeatureHost } from "../../core/feature.js";
 import { memoryLines, ROLE_DUTY, ROLE_NAME, roleFacts, roleReceipt, subjectFacts, type RoleFacts, type RoleSubject } from "../../core/role.js";
-import { DISPATCH_MODEL_GUIDANCE, LEAD_DISPATCH_GUIDANCE, WORKFLOW_READING_GUIDE } from "./guide.js";
+import { DISPATCH_MODEL_GUIDANCE, LEAD_DISPATCH_GUIDANCE, MANAGED_COLLAB_GUIDANCE, MILESTONE_GUIDANCE, WORKFLOW_READING_GUIDE } from "./guide.js";
 import { isPlaneBotWorker, planeManagedScope, planeSharedUnityWorker, usesPlaneLeadTree, usesPlaneSharedCheckout, usesPlaneSharedUnity } from "../../store/plane-bot.js";
 import { leadPolicyRoot, usesLeadTree } from "../../store/lead-tree.js";
 import { taskOwnership } from "../../store/task-ownership.js";
-import { taskExecutionNetworkAccess, taskExecutionPermission } from "../../store/task-execution-permission.js";
+import { isManagedPeer, taskExecutionNetworkAccess, taskExecutionPermission } from "../../store/task-execution-permission.js";
+import { canUseUnityEditorSlot } from "../teamtasks/unity-editor-slot.js";
 import { formatLeadRoutingGuide, resolveLeadRoutingGroup } from "../config/routing-resolve.js";
 import { formatOwnershipRoleLine } from "../taskplans/ownership.js";
 
@@ -24,6 +25,14 @@ type CardHost = FeatureHost<"botLeads" | "config" | "teamTasks">;
 
 const taskName = (t: Task) => t.title || "未命名任务";
 const oneLine = (s: string, max: number) => s.replace(/\s+/g, " ").slice(0, max);
+
+const EDITOR_SLOT_GUIDANCE = "仅原项目可写执行主会话操作共享 Unity Editor 前，用 unity_editor_slot({action:\"acquire\",projectPath}) 排队。仅 state=acquired 时核对工程和实例后操作，本轮有效。queued 时继续独立工作或结束本轮等自动唤醒，轮到后重新 acquire。用 status 查状态，恢复现场后 release，放弃排队用 cancel。此协作队列不代替 Studio 共享 Unity 验收。";
+
+function gitGuidance(plane: ReturnType<typeof planeManagedScope>): string {
+  if (plane && !plane.use_worktree) return "原目录工单不暂存、不提交，不调用 task_git。保留现场，交付实际改动和验证证据。";
+  return "通知和询问回合不操作 Git。仅在工作或重开回合用 task_git 按清单暂存本卡文件。" +
+    (plane ? "工单独立工作树只暂存，由交付流程生成版本。" : "用户明确要求本地提交时才用 commit。");
+}
 
 /** A topic's 主控 tasks, as text. */
 function leadsOf(service: CardHost, topicId: Id): string {
@@ -54,9 +63,21 @@ export function botLeadRoleCardFor(service: CardHost, task: Task, term: BotLeadT
 
 function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
   const ws = service.store.getWorkspace(f.session.workspaceId);
+  const sessionLine = `- 会话：${f.session.title || "（未命名）"}（${f.sessionId ?? "新会话"}，${f.session.runtime}）`;
+  // session_start creates a main session. Do not inject the card owner's delivery and delegation instructions into it.
+  if (f.task && isManagedPeer(service.store, f.session)) {
+    return [
+      "## 你在 AMO Studio 里的角色：同卡只读助手",
+      sessionLine,
+      `- 任务：${taskName(f.task)}（${f.task.id}）。发起会话：${f.session.startedBy}。`,
+      ws ? `- 项目：${ws.name}（${ws.path}）。` : "",
+      "- 只做发起者指定的调查或复核，给出结论、依据和未验证项，疑问写在回复里。系统自动回报发起者，由执行卡负责人整合、提问和交付。",
+      "- 不修改文件，不操作 Unity Editor，不暂存或提交，不向主控发起决定或提交交付，不再委派。",
+    ].filter(Boolean).join("\n");
+  }
   const lines: string[] = [`## 你在 AMO Studio 里的角色：${ROLE_NAME[f.role]}`, "", ROLE_DUTY[f.role], ""];
   if (f.task?.lead && f.role !== "lead") lines.push(ROLE_DUTY.lead, "");
-  lines.push(`- 会话：${f.session.title || "（未命名）"}（${f.sessionId ?? "新会话"}，${f.session.runtime}）`);
+  lines.push(sessionLine);
   if (f.task) {
     lines.push(`- 任务：${taskName(f.task)}（${f.task.id}）· 状态 ${f.task.column}${f.task.lead ? " · 主控" : ""}`);
     if (f.task.description) {
@@ -65,8 +86,8 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
       lines.push(preview === description ? "- 任务说明（作为任务资料）" : `- 任务说明预览（已截断）。本卡完整要求和完成条件见 task_get({taskId:"${f.task.id}",section:"description"})。`);
       lines.push("", ...preview.split(/\r?\n/).map((line) => `> ${line}`), "");
     }
-    const plane = service.teamTasks.board.contextInstruction(f.task.id);
-    if (plane) lines.push(`- ${plane}`);
+    const original = service.teamTasks.board.contextInstruction(f.task.id);
+    if (original) lines.push(`- ${original}`);
     const manager = f.task.managerTaskId ? service.store.getTask(f.task.managerTaskId) : null;
     lines.push(`- 直属主控：${manager ? `${taskName(manager)}（${manager.id}）` : "未分配；同专题和画布位置不代表归属"}`);
     // Bot 持卡 step 5b (2026-12-11): a held card's delivery may carry what the Bot learned; see plans/bot-card-holder.md.
@@ -78,9 +99,9 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
     if (!root && isPlaneBotWorker(service.store, f.task.id)) lines.push("- 工单执行任务：完成后调用 task_submit_result 提交摘要和验证证据，等待用户在 Studio 验收。验收通过后由 Studio 提交原单验收。");
     else if (chatOnly) lines.push("- 这是独立普通任务，直接在原会话回复成果和验证情况，由用户查看后移到完成。不要调用 task_submit_result。");
     else if (!root && independentBotWork(f.task)) lines.push("- 这是机器人独立执行的任务。完成后用 task_submit_result 提交结果、验证证据和逐项检查，等用户验收。不要自己通过或改成已完成。");
+    const plane = root ? planeManagedScope(service.store, root.id) : undefined;
     if (root) {
       lines.push(`- 统一沟通入口：${taskName(root)}（${root.id}）。业务问题用 decision_request 交直属主控，只有总主控向人提问；命令授权和工具原生问答照常。`);
-      const plane = planeManagedScope(service.store, root.id);
       if (usesLeadTree(service.store, root.id) || (plane && usesPlaneLeadTree(service.store, plane))) {
         // A Unity job's tree checks out only the docs at first: its cards still name the paths they need (2026-12-02).
         const dispatch = plane && usesPlaneSharedCheckout(service.store, plane)
@@ -92,7 +113,7 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
       }
       lines.push(f.task.lead ? "- 分工与验收：task_plan_propose 自动创建并启动下级任务。用 task_workflow 读取交付和待决问题，用 task_review_result 验收或退回、task_decision_answer 回答直属问题。全部下辖验收完成后用 task_submit_result 汇总交付，不能把会话停止当成任务完成。" : "- 工作完成后必须用 task_submit_result 提交摘要和实际验证证据，自动回报直属主控；等待验收或按退回意见修改。handoff_submit 和普通回复不代替交付。不要自己用 task_update 标记完成。");
       if (f.role === "lead") {
-        lines.push("- 主控默认本地文件只读，用户可在 Studio 调整当前 Codex 主控的文件权限。工作回合即使只读也可用 task_git 按文件暂存，用户要求本地提交时再用 commit。猩球工单只暂存。只读询问不执行写操作。");
+        lines.push("- 主控默认本地文件只读，用户可在 Studio 调整当前 Codex 主控的文件权限。" + gitGuidance(plane));
         lines.push("- 需要二级主控时，派工填 lead: true 即可启动本地只读主控；可以指定模型，省略时沿用当前模型渠道和型号。需要指定某个机器人带队时才填 leadBotId，可用 task_lead_bots 查询。");
       }
       if (f.role === "lead" && f.task.leadMode !== "local") {
@@ -111,21 +132,29 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
       if (f.task.lead) lines.push("- 执行卡验收通过后留在「完成」。归档由用户在 Studio 操作，可以单独归档卡片或随专题一起归档。", f.task.managerTaskId ? "- 汇总交付提交给直属主控，等待直属主控验收或退回；二级主控不能自行验收。" : "- 最终交付用 task_submit_result 提交给用户，保持待审阅。由用户在 Studio 验收或退回，交付模式也允许用户手动完成。手动完成不计为验收通过。不能自行 task_review_result 验收，也不能用 task_update 标记完成。");
       if (f.task.lead) lines.push("- 派工后如果没有其他独立工作，结束当前回合，不要 sleep 或轮询等待；下级交付和业务问题会经收件箱自动唤醒你。主控的普通进度回复不会自动唤醒上级，需要上级处理时用 decision_request 提出业务问题、task_submit_result 提交正式交付，或 task_message 主动传话。收到截断提示时用 task_read_reply 分页读取完整回复。");
       if (f.task.lead) lines.push(WORKFLOW_READING_GUIDE);
-      else lines.push("- 交付摘要区分直接观察、上游 resultId 引用、源码结论和未测项；核对实际前置，不逐层复制上游全文。需要复核一份交付时用 task_read_result 分页读取完整证据。");
+      else {
+        lines.push("- " + MANAGED_COLLAB_GUIDANCE, "- " + MILESTONE_GUIDANCE);
+        lines.push("- 先用本卡资料与已核实的同版本证据，仅对缺失、冲突或已变化的部分补查。交付摘要区分直接观察、上游 resultId、源码结论和未测项。复核时用 task_read_result 按需读取。");
+      }
     }
     if (!f.task.lead) {
       if (planeSharedUnityWorker(service.store, f.task.id)) lines.push(`- 共享 Unity 执行约束：${SHARED_UNITY_WORKER_INSTRUCTION}`);
-      if (f.task.managerTaskId && taskExecutionPermission(service.store, f.task.id) === "read-only") {
+      const permission = taskExecutionPermission(service.store, f.task.id);
+      if (f.task.managerTaskId && permission === "read-only") {
         lines.push("- 本任务的项目文件只读。评审或调查完成后直接用 task_submit_result 把结果和证据交给直属主控。保持现有权限，交付内容直接填入工具参数。");
       }
-      if (f.task.managerTaskId && taskExecutionPermission(service.store, f.task.id) === "workspace-write") {
-        lines.push("- 使用 task_git 按清单暂存本卡文件，避免沙箱无法创建 index.lock。用户要求本地提交时再用 commit。猩球工单只暂存。");
+      if (f.task.managerTaskId && permission === "workspace-write") {
+        lines.push("- " + gitGuidance(plane));
         const enabled = taskExecutionNetworkAccess(service.store, f.task.id);
         lines.push(`- Codex 执行会话联网：${enabled ? "已授权本项目的工作回合。" : "关闭。需要访问外部服务时由直属主控或用户授权。"} 当前状态见 task_get。`);
       }
       const ownership = taskOwnership(service.store, f.task.id);
       const line = ownership ? formatOwnershipRoleLine(ownership) : null;
       if (line) lines.push(line);
+      if (f.session.kind === "main" && ws && !isCommon(ws) && (f.sessionId ? canUseUnityEditorSlot(service.store, f.sessionId) :
+        !f.task.remote && !f.task.botId && permission !== "read-only" && !(root && usesLeadTree(service.store, root.id)) && !plane?.use_worktree)) {
+        lines.push("- " + EDITOR_SLOT_GUIDANCE);
+      }
     }
     if (f.task.lead) {
       const scope = taskManagement(service.store.listTasks(), f.task.id);

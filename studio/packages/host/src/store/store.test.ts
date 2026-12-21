@@ -110,6 +110,16 @@ function seed(store: Store) {
 const GOAL: SessionGoal = { threadId: "thread-goal", objective: "Complete the assigned task", status: "active", tokenBudget: 50000, tokensUsed: 1234, timeUsedSeconds: 42, createdAt: 1794825600, updatedAt: 1794825642 };
 
 describe("Store", () => {
+  it("persists the assistant owner and reply target on the initial session insert", () => {
+    const path = tempDbPath(), store = makeStore(path);
+    const { main } = seed(store);
+    const peer = store.createSession({ taskId: main.taskId, topicId: null, workspaceId: main.workspaceId, parentId: null, kind: "main",
+      runtime: main.runtime, profileId: main.profileId, status: "idle", writer: "workbench", title: "核查", runtimeRef: null,
+      startedBy: main.id, reportTo: main.id, options: { permission: "read-only" } });
+    open.pop()!.close();
+    expect(makeStore(path).getSession(peer.id)).toMatchObject({ startedBy: main.id, reportTo: main.id, options: { permission: "read-only" } });
+  });
+
   it("applies migrations once", () => {
     const path = tempDbPath();
     expect(makeStore(path).schemaVersion()).toBe(MIGRATIONS.length);

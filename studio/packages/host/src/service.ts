@@ -248,6 +248,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
       this.bots.validatePeerMessage(item);
       this.orchestration.validateMessage(item);
       this.teamTasks.planeBots.validateContinuation(item);
+      this.teamTasks.editorSlots.validateMessage(item);
       this.relays.validateMessage(item);
     };
     this.sessions.watchReports();
@@ -262,6 +263,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     this.worktrees.startAutoCleanup();
     this.teamTasks.planeBots.watch();
     this.teamTasks.planeQuestions.watch();
+    this.teamTasks.editorSlots.watch();
     this.teamTasks.loadReplies();
     this.teamTasks.planeAutoIntake.watch();
     this.taskPlans.watch();

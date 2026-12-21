@@ -5,16 +5,19 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sessionRoutingRef, type ModelProfile, type Session, type Task, type Workspace } from "@amo-studio/protocol";
 import { removeTempDir } from "@amo-studio/testkit";
+import { startHostServer, type HostServer } from "../../http/server.js";
 import { amoToolsFor } from "../../mcp/tools.js";
 import { CLAUDE_PERMISSIONS } from "../../runtime/choices.js";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
 import { CodexRpcClient } from "../../runtime/codex/rpc-client.js";
 import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
 import { McpIdentities } from "../../mcp/identity.js";
+import { saveTaskExecutor, taskExecutor } from "../bots/data.js";
 import { roleCard, roleCardFor } from "../guide/role.js";
 import { HostService } from "../../service.js";
 import { enableLeadTree } from "../../store/lead-tree.js";
 import { Store } from "../../store/store.js";
+import { isManagedPeer, setTaskExecutionPermission } from "../../store/task-execution-permission.js";
 import { SESSION_WORKTREE_SWITCH_PREFIX } from "../../store/kv-keys.js";
 import { recordedWorktrees, sessionWorktreeInstructions } from "../worktrees/registry.js";
 import { peerPermission } from "./service.js";
@@ -34,6 +37,8 @@ let root: string;
 let store: Store;
 let servers: FakeServers;
 let service: HostService;
+let http: HostServer | undefined;
+let identities: McpIdentities;
 let alpha: Workspace;
 let task: Task;
 let caller: Session;
@@ -41,9 +46,10 @@ let caller: Session;
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), "amo-studio-test-peer-"));
   store = new Store(join(root, "studio.db"));
-  servers = new FakeServers(PROFILES);
+  servers = new FakeServers(PROFILES, { mcp: () => http ? { url: `${http.url}/mcp`, token: "model" } : null });
+  identities = new McpIdentities(store);
   // Role cards wired as host-process does: a worktree switch must keep the card in the thread's instructions.
-  const runtime = new CodexRuntime({ store, servers, profiles: PROFILES, identities: new McpIdentities(store),
+  const runtime = new CodexRuntime({ store, servers, profiles: PROFILES, identities,
     roleInstructions: (draft) => roleCardFor(service, { ...draft, kind: "main", runtime: "codex" }) });
   service = new HostService(store, runtime, PROFILES, { commonDir: join(root, "common") });
   mkdirSync(join(root, "alpha"));
@@ -54,6 +60,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await http?.close();
+  http = undefined;
   await servers.close();
   store.close();
   removeTempDir(root);
@@ -66,6 +74,100 @@ const until = async (pred: () => boolean) => {
 const userTexts = (sessionId: string) => store.listItems(sessionId).flatMap((i) => (i.type === "user" ? [i.text] : []));
 
 describe("session_start (开会话)", () => {
+  it("starts a managed assistant read-only before its first turn and reports to the executor on every turn", async () => {
+    http = await startHostServer({ service, token: "ui", mcpToken: "model", mcpIdentities: identities, port: 0 });
+    const lead = store.createTask({ title: "主控", workspaceId: alpha.id, lead: true });
+    const card = store.createTask({ title: "实现", workspaceId: alpha.id, managerTaskId: lead.id });
+    setTaskExecutionPermission(store, card.id, "workspace-write");
+    const owner = await service.tasks.addSession(card.id, { profileId: "p-ds" });
+    const tool = amoToolsFor(service, { sessionId: owner.id }).find(t => t.name === "session_start")!;
+    const reply = await tool.run({ text: "独立核对", model: "gpt", report: false });
+    expect(reply.isError, reply.content[0]!.text).not.toBe(true);
+    const result = JSON.parse(reply.content[0]!.text);
+    expect(result).toMatchObject({ report: true, permission: "read-only" });
+    const helper = store.getSession(result.sessionId)!;
+    expect(helper).toMatchObject({ startedBy: owner.id, reportTo: owner.id, options: { permission: "read-only" } });
+    expect(userTexts(helper.id)[0]).not.toContain("mailbox_send");
+    expect(isManagedPeer(store, helper)).toBe(true);
+    const fake = servers.fakes.get("p-gpt")!;
+    expect(fake.calls.find(x => x.method === "thread/start")!.params).toMatchObject({
+      approvalPolicy: "never", sandbox: "read-only", developerInstructions: expect.stringContaining("同卡只读助手"),
+    });
+    const reports = () => userTexts(owner.id).filter(t => t.includes(helper.id) && t.includes("这一轮做完了"));
+    await until(() => reports().length === 1);
+    expect(() => service.sessions.updateSessionOptions(helper.id, { permission: "workspace-write" })).toThrow();
+    await service.sessions.updateSessionOptions(helper.id, { model: helper.options.model });
+    await service.sessions.sendPeer(owner.id, { sessionId: helper.id, text: "继续核对" });
+    await until(() => reports().length === 2);
+    const turns = fake.calls.filter(x => x.method === "turn/start");
+    expect(turns).toHaveLength(2);
+    for (const turn of turns) expect(turn.params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "readOnly", networkAccess: false } });
+    expect(store.getSession(owner.id)?.options.permission).toBe("workspace-write");
+    await expect(service.sessions.startPeer(helper.id, { text: "继续分工", forPerson: true })).rejects.toThrow(/不能再开/);
+    await expect(service.sessions.fork(helper.id)).rejects.toThrow(/不能创建分支/);
+    await expect(service.sessions.terminal(helper.id, false)).rejects.toThrow(/不能交给终端/);
+    await until(() => store.getSession(owner.id)?.status === "idle");
+    const switched = await service.sessions.switchProfile(helper.id, { profileId: "p-plain" });
+    expect(switched.options.permission).toBe("read-only");
+    expect((await service.sessions.switchProfile(helper.id, { profileId: "p-gpt" })).options.permission).toBe("read-only");
+  });
+
+  it("keeps the managed Bot holder's model without inheriting its file permission", async () => {
+    http = await startHostServer({ service, token: "ui", mcpToken: "model", mcpIdentities: identities, port: 0 });
+    const lead = store.createTask({ title: "主管", workspaceId: alpha.id, lead: true });
+    const card = store.createTask({ title: "持卡执行", workspaceId: alpha.id, managerTaskId: lead.id });
+    const bot = service.bots.save({ name: "执行", profileId: "p-ds", purpose: "实现", memory: "", workspaceId: alpha.id, enabled: true });
+    setTaskExecutionPermission(store, card.id, "workspace-write");
+    saveTaskExecutor(store, card.id, { bot: { id: bot.id, name: bot.name, profileId: bot.profileId }, source: "lead", generation: 1, profileId: bot.profileId, options: { model: "ds-model", permission: "workspace-write" }, prompt: "执行", skills: [] });
+    const owner = await service.tasks.addSession(card.id, { profileId: "p-ds" });
+    const helper = await service.sessions.startPeer(owner.id, { text: "核对" });
+    expect(helper).toMatchObject({ profileId: "p-ds", options: { model: "ds-model", permission: "read-only" }, reportTo: owner.id });
+    await until(() => userTexts(owner.id).some(text => text.includes(helper.id)) && store.getSession(owner.id)?.status === "idle");
+    await service.sessions.updateSessionOptions(helper.id, { model: "other-model" });
+    expect(taskExecutor(store, card.id)?.options).toMatchObject({ model: "ds-model", permission: "workspace-write" });
+  });
+
+  it("reserves managed delegation to the owner and leaves the person's independent session alone", async () => {
+    http = await startHostServer({ service, token: "ui", mcpToken: "model", mcpIdentities: identities, port: 0 });
+    const lead = store.createTask({ title: "主控", workspaceId: alpha.id, lead: true });
+    const card = store.createTask({ title: "执行", workspaceId: alpha.id, managerTaskId: lead.id });
+    setTaskExecutionPermission(store, card.id, "workspace-write");
+    const owner = await service.tasks.addSession(card.id, { profileId: "p-ds" });
+    for (const permission of ["write", "full"]) await expect(service.sessions.startPeer(owner.id, { text: "想修改文件", permission })).rejects.toThrow(/协作子会话只读/);
+    expect(store.listSessions({ taskId: card.id })).toHaveLength(1);
+    const person = await service.sessions.startPeer(owner.id, { text: "给我单独开一个", forPerson: true });
+    expect(person.startedBy).toBeFalsy();
+    expect(person.reportTo).toBeFalsy();
+    expect(person.options.permission).toBe("workspace-write");
+    await expect(service.sessions.startPeer(person.id, { text: "再派" })).rejects.toThrow(/负责会话/);
+    await until(() => store.getSession(person.id)?.status === "idle");
+  });
+
+  it("allows the owner to submit only after both concurrent assistants' actual inbox reports arrive", async () => {
+    http = await startHostServer({ service, token: "ui", mcpToken: "model", mcpIdentities: identities, port: 0 });
+    const lead = store.createTask({ title: "主控", workspaceId: alpha.id, lead: true });
+    const card = store.createTask({ title: "运行中", workspaceId: alpha.id, managerTaskId: lead.id });
+    setTaskExecutionPermission(store, card.id, "workspace-write");
+    const owner = await service.tasks.addSession(card.id, { profileId: "p-ds" });
+    service.sessions.inbox.pause(owner.id);
+    const submit = amoToolsFor(service, { sessionId: owner.id }).find(t => t.name === "task_submit_result")!;
+    const deliver = () => submit.run({ summary: "已整合两份报告", verification: "逐条复核", acceptanceChecks: [{ criterion: "已核实", status: "verified", detail: "两项均通过" }] });
+    const peers = await Promise.all(["模型", "权限"].map(text => service.sessions.startPeer(owner.id, { text, model: "gpt" })));
+    for (const peer of peers) expect(amoToolsFor(service, { sessionId: peer.id }).every(t => t.readOnly)).toBe(true);
+    const reports = () => store.findItems(owner.id, "user", {}).filter(item => item.type === "user" && item.delegationReport);
+    await until(() => reports().length === 2 && peers.every(peer => store.getSession(peer.id)?.status === "idle"));
+    expect(reports().every(item => item.type === "user" && item.delivery === "held")).toBe(true);
+    const early = await deliver();
+    expect(early.isError).toBe(true);
+    expect(early.content[0]!.text).toMatch(/尚未送达/);
+    expect(service.orchestration.results(card.id)).toHaveLength(0);
+    service.sessions.inbox.resume(owner.id);
+    await until(() => reports().length === 2 && reports().every(item => item.type === "user" && !item.delivery) && store.getSession(owner.id)?.status === "idle");
+    const delivered = await deliver();
+    expect(delivered.isError, delivered.content[0]!.text).not.toBe(true);
+    expect(service.orchestration.results(card.id)).toMatchObject([{ sessionId: owner.id, state: "submitted" }]);
+  }, 15_000);
+
   it("starts a main session in the caller's task, marked as from it, on the caller's model unless named", async () => {
     const s = await service.sessions.startPeer(caller.id, { text: "只改数值表，别动界面", title: "改数值" });
     expect(s).toMatchObject({ taskId: task.id, kind: "main", parentId: null, startedBy: caller.id, profileId: "p-ds", title: "改数值" });

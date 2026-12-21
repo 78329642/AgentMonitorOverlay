@@ -11,6 +11,7 @@ import { fillDefaults, readModelPrefs } from "../../core/model-prefs.js";
 import { assertBotTaskEnabled, botInstructions, botPermission, enabledExecutorBot, hasPendingBotReply, isBotTask, saveTaskExecutor, taskExecutor, type TaskExecutor } from "../bots/data.js";
 import { readBotFiles } from "../bots/files.js";
 import { holderSwitch } from "../../store/holder-switch.js";
+import { executionOwner } from "../../store/execution-owner.js";
 import { configuredBotSkills } from "../bots/skills.js";
 import { assertPlaneManagedBase, isPlaneBotWorker, planeBotWorkerSession, planeBotWorkspaceId, planeManagedMemberVersion, planeManagedScope, planeSelfTestTask, planeTicketChatForRoot } from "../../store/plane-bot.js";
 import { CODEX_PROMOTED_THREAD_PREFIX } from "../../store/kv-keys.js";
@@ -29,6 +30,8 @@ import { workspaceBotRefusal } from "../../store/workspace-bots.js";
 import { DELIVERY_MODE_PREFIX, TASK_CAPABILITIES_PREFIX } from "../../store/kv-keys.js";
 
 const canvasCenterKey = (taskId: Id) => `task.canvas-center:${taskId}`;
+
+type SessionOwner = { taskId: Id | null; topicId: Id | null; managedPeer?: { startedBy: Id; reportTo: Id } };
 
 /** Tasks: creating, renaming, moving, archiving, their sessions; bringing older data into structure v2. */
 export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessions"> {
@@ -912,7 +915,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     for (const s of sessions.filter((x) => !x.parentId && x.archivedAt && x.archivedAt >= since)) await this.wrap(() => this.runtime.unarchive(s.id));
   }
 
-  async startSession(owner: { taskId: Id | null; topicId: Id | null }, workspace: Workspace, input: NewSessionInput, cwd?: string, beforeDispatch?: () => void, confirmedEarly?: readonly Id[]): Promise<Session> {
+  async startSession(owner: SessionOwner, workspace: Workspace, input: NewSessionInput, cwd?: string, beforeDispatch?: () => void, confirmedEarly?: readonly Id[]): Promise<Session> {
     const task = owner.taskId ? this.requireTask(owner.taskId) : undefined;
     const localLead = task?.leadMode === "local";
     if (localLead) {
@@ -1034,7 +1037,8 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
         const session = this.store.listSessions({ taskId }).find((candidate) => isLocalLeadSession(this.store, candidate, { allowPaused: true }));
         return session ?? this.addSession(taskId, { profileId });
       }
-      const session = this.store.listSessions({ taskId }).filter((s) => s.kind === "main" && !s.archivedAt && s.writer !== "archived").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      const session = task.managerTaskId && !task.lead ? executionOwner(this.store, taskId)
+        : this.store.listSessions({ taskId }).filter((s) => s.kind === "main" && !s.archivedAt && s.writer !== "archived").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
       return session ?? this.addSession(taskId, { profileId });
     })().finally(() => this.mainSessionStarts.delete(taskId));
     this.mainSessionStarts.set(taskId, pending);
@@ -1047,7 +1051,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
   /** A top lead that has not run yet moved to another project: decides its own project's place there again (2026-12-02). */
   moveLeadHome?: (rootId: Id) => void;
 
-  private async startPreparedSession({ commitResume, ...owner }: { taskId: Id | null; topicId: Id | null; commitResume?: (write: (taskId: Id) => Session) => Session }, workspace: Workspace, input: NewSessionInput, cwd?: string, beforeDispatch?: () => void, confirmedEarly?: readonly Id[]): Promise<Session> {
+  private async startPreparedSession({ commitResume, ...owner }: SessionOwner & { commitResume?: (write: (taskId: Id) => Session) => Session }, workspace: Workspace, input: NewSessionInput, cwd?: string, beforeDispatch?: () => void, confirmedEarly?: readonly Id[]): Promise<Session> {
     const purpose = publicMessagePurpose(input.purpose);
     const original = owner.taskId ? this.requireTask(owner.taskId) : undefined;
     const executor = taskExecutor(this.store, owner.taskId);
@@ -1079,12 +1083,13 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       beforeDispatch?.();
     };
     check();
-    const grant = taskExecutionPermission(this.store, owner.taskId);
+    const grant = owner.managedPeer ? "read-only" : taskExecutionPermission(this.store, owner.taskId);
     if (grant && input.resumeFrom) throw new HostError("bad_request", "主控已指定执行卡权限，请在当前卡新建会话。");
     const requested = executor ? { ...executor.options } : sessionOptions(input.options);
     if (grant && !original?.lead) {
       const permission = await this.f.sessions.resolveDispatchPermission(input.profileId, grant);
-      if (requested.permission && requested.permission !== permission) throw new HostError("bad_request", "此执行卡的权限由主控派工指定。");
+      // A helper keeps the holder's model, never the holder's write grant.
+      if (!owner.managedPeer && requested.permission && requested.permission !== permission) throw new HostError("bad_request", "此执行卡的权限由主控派工指定。");
       requested.permission = permission;
     }
     const options = await this.withDefaults(input.profileId, requested);

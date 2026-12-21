@@ -16,6 +16,7 @@ import { guideText, WORKFLOW_READING_GUIDE } from "../guide/guide.js";
 import { queueMessagePurpose } from "../../runtime/message-purpose.js";
 import { saveTaskExecutor } from "../bots/data.js";
 import { setTaskExecutionPermission } from "../../store/task-execution-permission.js";
+import { requiredDeliveryTools } from "../../runtime/delivery-tools.js";
 
 const profiles: ModelProfile[] = [{ id: "test", label: "测试", runtime: "codex", provider: null, model: "test-model" }];
 let folder: string, store: Store, servers: FakeServers, service: HostService, workspaceId: string, topicId: string;
@@ -48,6 +49,74 @@ function setTerms(terms: Map<string, BotLeadTerm>): void {
 }
 
 const summaryInputs = { waitingFor: () => [], waitingForWorktree: () => [] };
+
+describe("managed execution with read-only assistants", () => {
+  function setup() {
+    const send = delivery();
+    const lead = task("主控", true), card = task("制作", false, lead.id);
+    const manager = session(lead), owner = session(card), other = session(card);
+    setTaskExecutionPermission(store, card.id, "workspace-write");
+    const old = amoToolsFor(service, { sessionId: other.id });
+    store.setSessionStartedBy(other.id, owner.id);
+    const peer = store.setSessionReportTo(other.id, owner.id);
+    const submit = (id = owner.id) => service.orchestration.submit(id, "交付", "已核对", { acceptanceChecks: [{ criterion: "检查", status: "verified", detail: "通过" }] });
+    function finish(turnId: string, held = false, at = new Date().toISOString()) {
+      store.appendItem({ id: "turn-" + turnId, type: "turn", turnId, sessionId: peer.id, state: "completed", createdAt: at, startedAt: at, endedAt: at });
+      store.setKv("report-turn:" + peer.id, "turn-" + turnId);
+      const report = store.appendItem({ id: "i-delegation-report-" + peer.id + "-" + turnId, sessionId: owner.id,
+        type: "user", text: "已核对", createdAt: at, ...(held ? { delivery: "held" as const } : {}),
+        delegationReport: { childSessionId: peer.id, turnId, outcome: "completed" } });
+      if (report.type !== "user") throw new Error("missing report");
+      return report;
+    }
+    return { send, card, manager, owner, old, peer, submit, finish };
+  }
+
+  it("blocks direct, stale and freshly listed write tools, keeping the original executor as the relay target", async () => {
+    const { card, owner, peer, old, submit } = setup();
+    const tools = amoToolsFor(service, { sessionId: peer.id });
+    expect(tools.some(t => t.name === "task_get")).toBe(true);
+    expect(tools.filter(t => !t.readOnly)).toHaveLength(0);
+    expect(requiredDeliveryTools(store, peer)).toEqual(["task_get"]);
+    expect(old.some(t => t.name === "task_message")).toBe(false);
+    for (const name of ["task_git", "task_submit_result", "decision_request"]) {
+      const response = await old.find(t => t.name === name)!.run({});
+      expect(response.isError).toBe(true);
+      expect(JSON.stringify(response.content)).toContain("只读核查");
+    }
+    expect(() => submit(peer.id)).toThrow(/协作会话/);
+    expect(() => service.collab.requestDecisionFromSession(peer.id, "需要确认", [])).toThrow(/统一提问/);
+    expect(service.orchestration.teamSession(card.id)).toBe(owner.id);
+    expect((await service.tasks.ensureMainSession(card.id, "test")).id).toBe(owner.id);
+    expect(service.orchestration.results(card.id)).toHaveLength(0);
+  });
+
+  it("does not let the first reply reserve a submission or notify a second manager", () => {
+    const { owner, peer, manager, send, finish, submit } = setup();
+    store.updateSession(peer.id, { status: "running" });
+    expect(() => submit()).toThrow(/仍有工作/);
+    const report = finish("t1", true);
+    service.publish({ type: "session.upserted", session: store.updateSession(peer.id, { status: "idle" }) });
+    expect(send.mock.calls.some(([id]) => id === manager.id)).toBe(false);
+    expect(() => submit()).toThrow(/回报尚未送达/);
+    const { delivery: _, ...delivered } = report;
+    store.replaceItem(delivered);
+    const result = submit();
+    expect(result.sessionId).toBe(owner.id);
+    expect(result.assistantReportIds).toEqual([report.id]);
+    expect(() => service.orchestration.review(manager.id, result.id, true, "通过")).not.toThrow();
+  });
+
+  it("rejects changed evidence at acceptance, then allows return and resubmission", () => {
+    const { manager, finish, submit } = setup();
+    finish("t1");
+    const result = submit();
+    finish("t2", false, result.createdAt); // Same-millisecond replies cannot pass on the timestamp alone.
+    expect(() => service.orchestration.review(manager.id, result.id, true, "通过")).toThrow(/有新回报/);
+    service.orchestration.review(manager.id, result.id, false, "重新核对");
+    expect(submit().id).not.toBe(result.id);
+  });
+});
 
 function recheckFixture() {
   const put = delivery(), api = service.orchestration;

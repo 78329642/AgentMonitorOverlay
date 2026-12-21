@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { TEAM_CONTEXT_SECTIONS, PLANE_UNITY_BUILD_TARGETS, type PlaneUnityBuildTarget } from "@amo-studio/protocol";
 import { HostError } from "../../core/shared.js";
-import { fail, json, type AmoTool, type ToolContext } from "../../mcp/tool-kit.js";
+import { fail, json, write, type AmoTool, type ToolContext } from "../../mcp/tool-kit.js";
+import { canUseUnityEditorSlot } from "./unity-editor-slot.js";
 
 export function teamTasksTools({ caller, service }: ToolContext): AmoTool[] {
   const boardEnabled = service.teamTasksEnabled();
@@ -64,6 +65,22 @@ export function teamTasksTools({ caller, service }: ToolContext): AmoTool[] {
       }
     },
   }] : [];
+  if (caller && canUseUnityEditorSlot(service.store, caller.sessionId)) {
+    const slot = z.object({
+      action: z.enum(["acquire", "status", "release", "cancel"]),
+      projectPath: z.string().trim().min(1).max(1024).optional().describe("Unity project folder under the registered project. Defaults to the project root or its same-named subfolder."),
+    }).strict();
+    ordinary.push({
+      name: "unity_editor_slot", title: "协调原项目 Unity Editor 占用",
+      description: "Cooperative queue for a shared local Unity Editor. Call acquire before using it. Only acquired permits use this turn. If queued continue independent work or end the turn; on notification acquire again. Restore state and release before ending, or cancel if no longer needed. Does not provide permission to change a user's game or replace formal verification.",
+      inputSchema: slot.shape, readOnly: false, autoApprove: true,
+      run: args => write(caller, c => {
+        const parsed = slot.safeParse(args);
+        if (!parsed.success) throw new HostError("bad_request", "请使用 acquire、status、release 或 cancel。");
+        return service.teamTasks.editorSlots.request(c.sessionId, parsed.data.action, parsed.data.projectPath);
+      }),
+    });
+  }
   if (!boardEnabled) return ordinary;
   return [
     ...ordinary,

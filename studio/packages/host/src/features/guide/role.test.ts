@@ -11,6 +11,7 @@ import { McpIdentities } from "../../mcp/identity.js";
 import { amoToolsFor } from "../../mcp/tools.js";
 import { isLocalLeadSession } from "../../core/bot-lead-access.js";
 import { managesTask } from "../../core/role.js";
+import { setTaskExecutionPermission } from "../../store/task-execution-permission.js";
 import { botSessionPrompt, botSessionPromptKey } from "../bots/data.js";
 import { SHARED_WORKTREE_INSTRUCTIONS } from "../worktrees/registry.js";
 import { HostService } from "../../service.js";
@@ -73,6 +74,28 @@ const reference = (topicId: string, taskId: string) =>
   store.putCanvas({ ...emptyCanvas(topicId), nodes: [{ id: `r-${taskId}`, kind: "ref", taskId, groupId: null, pos: { x: 0, y: 0 } }] });
 
 describe("role card (2026-10-17)", () => {
+  it("gives only the managed owner delivery instructions, including before the peer has a stored session", () => {
+    const lead = store.createTask({ title: "主控", workspaceId: alpha.id, topicId: topic.id, lead: true, leadMode: "local" });
+    const child = store.createTask({ title: "实现", workspaceId: alpha.id, topicId: topic.id, managerTaskId: lead.id });
+    const draft = { taskId: child.id, workspaceId: alpha.id, topicId: null, kind: "main", runtime: "codex" } as const;
+    setTaskExecutionPermission(store, child.id, "workspace-write");
+    const owner = roleCardFor(service, draft);
+    expect(owner).toContain("通知和询问回合不操作 Git");
+    expect(owner).toContain("执行卡不能用 task_message 上报");
+    expect(owner).toContain("自检通过留证后直接继续");
+    expect(owner).toContain("仍由主控先验收该阶段");
+    expect(owner).toContain("unity_editor_slot");
+    const peer = roleCardFor(service, { ...draft, startedBy: "session-owner" });
+    expect(peer).toContain("同卡只读助手");
+    expect(peer).toContain("session-owner");
+    expect(peer).not.toMatch(/task_submit_result|task_git|decision_request|session_start|unity_editor_slot/);
+    const session = store.createSession({ ...draft, profileId: "p-ds", parentId: null, writer: "workbench", title: "只读复核", status: "idle", runtimeRef: null });
+    store.setSessionStartedBy(session.id, "session-owner");
+    expect(roleCard(service, session.id)).toContain(`（${session.id}，codex）`);
+    setTaskExecutionPermission(store, child.id, "read-only");
+    expect(roleCardFor(service, draft)).not.toMatch(/task_git|unity_editor_slot/);
+  });
+
   it("sends sparse checkout instructions with the native thread even when Goal supplies the first input", async () => {
     const git = (...args: string[]) => execFileSync("git", args, { cwd: alpha.path, windowsHide: true, stdio: "ignore" });
     git("init");

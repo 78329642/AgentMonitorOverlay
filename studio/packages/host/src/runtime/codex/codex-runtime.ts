@@ -6,7 +6,7 @@ import { AMO_MCP_SERVER_NAME, inTurn, type ApprovalDecision, type Attachment, ty
 import { manualLeadPermission } from "../../store/bot-leads.js";
 import { isPlaneBotWorker, planeManagedWorktreeWorker, planeSelfTestOwner, planeSharedUnityWorker } from "../../store/plane-bot.js";
 import { SHARED_UNITY_WORKER_INSTRUCTION } from "../../features/guide/role.js";
-import { taskExecutionNetworkAccess, taskExecutionPermission } from "../../store/task-execution-permission.js";
+import { isManagedPeer, taskExecutionNetworkAccess, taskExecutionPermission } from "../../store/task-execution-permission.js";
 import { CODEX_PROMOTED_THREAD_PREFIX, SESSION_WORKTREE_SWITCH_PREFIX } from "../../store/kv-keys.js";
 import type { Store } from "../../store/store.js";
 import { codexThreadParams, profileGone, type CodexConfig } from "../profiles.js";
@@ -85,7 +85,7 @@ export interface CodexRuntimeOptions {
    * its place from the first turn, as a Claude one does from its MCP server's instructions. `roleGiven` notes that the
    * session was told (later changes then come with its next message).
    */
-  roleInstructions?: (draft: { taskId: Id | null; topicId: Id | null; workspaceId: Id }) => string | undefined;
+  roleInstructions?: (draft: { taskId: Id | null; topicId: Id | null; workspaceId: Id; startedBy?: Id }) => string | undefined;
   roleGiven?: (sessionId: Id) => void;
 }
 
@@ -230,7 +230,7 @@ export class CodexRuntime extends RuntimeBase {
     const bot = isBotTask(this.store, input.taskId);
     const token = planeSelfTestOwner(this.store, input.taskId) ? undefined : this.options.identities?.issue(bot);
     const options = newChatOptions(this.store, input.taskId, profile.id, "codex", input.options);
-    const role = token && !bot && !input.leadSessionId ? this.options.roleInstructions?.({ taskId: input.taskId, topicId: input.topicId, workspaceId: input.workspace.id }) : undefined;
+    const role = token && !bot && !input.leadSessionId ? this.options.roleInstructions?.({ taskId: input.taskId, topicId: input.topicId, workspaceId: input.workspace.id, ...input.managedPeer }) : undefined;
     const executor = !input.leadSessionId && taskExecutor(this.store, input.taskId);
     const persona = input.developerInstructions ?? (executor ? [role, executor.prompt].filter(Boolean).join("\n\n") : role ?? botTaskInstructions(this.store, input.taskId));
     const unityWorker = planeSharedUnityWorker(this.store, input.taskId);
@@ -238,7 +238,7 @@ export class CodexRuntime extends RuntimeBase {
     const developerInstructions = [persona, input.supplementalInstructions, unityInstructions].filter(Boolean).join("\n\n");
     const cwd = input.cwd ?? input.workspace.path;
     const params = this.threadParams(profile, token, cwd);
-    const lead = await this.leadConfig(handle, input.taskId, cwd, input.workspace.id);
+    const lead = await this.leadConfig(handle, input.taskId, cwd, input.workspace.id, false, !!input.managedPeer);
     const permissions = this.permissions(options, input.taskId);
     input.beforeStart?.();
     const started = await handle.client.request("thread/start", {
@@ -264,6 +264,7 @@ export class CodexRuntime extends RuntimeBase {
     }
     const session = recovered ?? this.findByThread(started.thread.id) ?? this.createSession({
       id: input.leadSessionId ?? input.chatSessionId,
+      ...input.managedPeer,
       taskId: input.taskId,
       topicId: input.topicId,
       parentId: null,
@@ -376,7 +377,7 @@ export class CodexRuntime extends RuntimeBase {
   private startInstructions(session: Session): string | undefined {
     const bot = isBotTask(this.store, session.taskId);
     const role = this.options.identities && !bot && !planeSelfTestOwner(this.store, session.taskId)
-      ? this.options.roleInstructions?.({ taskId: session.taskId, topicId: session.topicId, workspaceId: session.workspaceId }) : undefined;
+      ? this.options.roleInstructions?.({ taskId: session.taskId, topicId: session.topicId, workspaceId: session.workspaceId, startedBy: session.startedBy }) : undefined;
     const executor = taskExecutor(this.store, session.taskId);
     const persona = executor ? [role, executor.prompt].filter(Boolean).join("\n\n") : role ?? botTaskInstructions(this.store, session.taskId);
     const unity = planeSharedUnityWorker(this.store, session.taskId) && !persona?.includes(SHARED_UNITY_WORKER_INSTRUCTION) ? SHARED_UNITY_WORKER_INSTRUCTION : "";
@@ -478,10 +479,10 @@ export class CodexRuntime extends RuntimeBase {
       if (!workspace) throw new Error(`workspace ${session.workspaceId} not found`);
       const bot = isBotTask(this.store, session.taskId);
       const token = planeSelfTestOwner(this.store, session.taskId) ? undefined : this.options.identities?.issue(bot);
-      const role = token && !bot ? this.options.roleInstructions?.({ taskId: session.taskId, topicId: session.topicId, workspaceId: workspace.id }) : undefined;
+      const role = token && !bot ? this.options.roleInstructions?.({ taskId: session.taskId, topicId: session.topicId, workspaceId: workspace.id, startedBy: session.startedBy }) : undefined;
       const cwd = session.cwd ?? workspace.path;
       const params = this.threadParams(profile, token, cwd);
-      const lead = await this.leadConfig(handle, session.taskId, cwd, session.workspaceId);
+      const lead = await this.leadConfig(handle, session.taskId, cwd, session.workspaceId, false, isManagedPeer(this.store, session));
       const permissions = this.permissions(session.options, session.taskId);
       options.beforeDispatch?.();
       if (this.writable(sessionId).profileId !== session.profileId) throw Object.assign(new Error("模型渠道已变化，请重新发送。"), { code: "conflict" });
@@ -731,7 +732,7 @@ export class CodexRuntime extends RuntimeBase {
     const options: SessionOptions = { ...defaults, model: model?.id ?? target.model ?? undefined, permission: source.options.permission ?? CODEX_DEFAULT_PERMISSION, mcp: source.options.mcp };
     const cwd = source.cwd ?? this.store.getWorkspace(source.workspaceId)?.path;
     if (!cwd) throw new Error("找不到会话所属的项目目录。");
-    const lead = await this.leadConfig(handle, source.taskId, cwd, source.workspaceId);
+    const lead = await this.leadConfig(handle, source.taskId, cwd, source.workspaceId, false, isManagedPeer(this.store, source));
     const permissions = this.permissions(options, source.taskId);
     const token = planeSelfTestOwner(this.store, source.taskId) ? undefined : this.options.identities?.tokenFor(source.id);
     const params = this.threadParams(target, token, cwd);
@@ -1968,10 +1969,10 @@ export class CodexRuntime extends RuntimeBase {
   }
 
   /** MCP servers run outside the command sandbox: a read-only lead must not inherit their write tools. */
-  private async leadConfig(handle: CodexServerHandle, taskId: Id | null, cwd: string | undefined, workspaceId: Id, promoting = false): Promise<{ config?: CodexConfig; policyKey?: string }> {
+  private async leadConfig(handle: CodexServerHandle, taskId: Id | null, cwd: string | undefined, workspaceId: Id, promoting = false, managedPeer = false): Promise<{ config?: CodexConfig; policyKey?: string }> {
     const bot = isBotTask(this.store, taskId);
     const selfTest = planeSelfTestOwner(this.store, taskId);
-    const worktreeWorker = !!taskExecutionPermission(this.store, taskId) || planeManagedWorktreeWorker(this.store, taskId);
+    const worktreeWorker = managedPeer || !!taskExecutionPermission(this.store, taskId) || planeManagedWorktreeWorker(this.store, taskId);
     const lead = promoting || this.leadTask(taskId);
     const executor = !!taskExecutor(this.store, taskId);
     const restricted = selfTest || bot || lead || worktreeWorker || executor;
@@ -1988,7 +1989,7 @@ export class CodexRuntime extends RuntimeBase {
       return amo && typeof amo === "object" && !Array.isArray(amo) ? { config: { "mcp_servers.amo.enabled": true } } : {};
     }
     const policyKey = this.threadPolicyKey(taskId, workspaceId, promoting);
-    const networkAccess = !selfTest && !lead && taskExecutionNetworkAccess(this.store, taskId, workspaceId);
+    const networkAccess = !managedPeer && !selfTest && !lead && taskExecutionNetworkAccess(this.store, taskId, workspaceId);
     const read = await handle.client.request("config/read", { includeLayers: false, ...(cwd ? { cwd } : {}) }) as codex.v2.ConfigReadResponse;
     if (!read.config || typeof read.config !== "object") throw new Error("无法读取 Codex 配置，不能安全启动受限会话。");
     const config: CodexConfig = {};
@@ -2015,7 +2016,7 @@ export class CodexRuntime extends RuntimeBase {
       if (!selfTest && amo && typeof amo === "object" && !Array.isArray(amo)) {
         if (this.options.identities) config["mcp_servers.amo.enabled"] = true;
         if (lead) for (const name of LEAD_MANAGEMENT_TOOLS) config[`mcp_servers.amo.tools.${name}.approval_mode`] = "approve";
-        if (worktreeWorker && taskExecutionPermission(this.store, taskId) === "workspace-write") config["mcp_servers.amo.tools.task_git.approval_mode"] = "approve";
+        if (!managedPeer && worktreeWorker && taskExecutionPermission(this.store, taskId) === "workspace-write") config["mcp_servers.amo.tools.task_git.approval_mode"] = "approve";
       }
       for (const name of Object.keys(servers)) {
         if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error("Codex MCP 服务名无法安全隔离，不能启动只读主控。");
@@ -2028,7 +2029,7 @@ export class CodexRuntime extends RuntimeBase {
   private async resumeConfig(handle: CodexServerHandle, session: Session): Promise<{ config: CodexConfig; policyKey?: string; cwd?: string; developerInstructions?: string }> {
     this.requireLeadThread(session);
     const cwd = session.cwd ?? this.store.getWorkspace(session.workspaceId)?.path;
-    const lead = await this.leadConfig(handle, session.taskId, cwd, session.workspaceId);
+    const lead = await this.leadConfig(handle, session.taskId, cwd, session.workspaceId, false, isManagedPeer(this.store, session));
     const savedPrompt = botSessionPrompt(this.store, session.id);
     const hasBot = session.botLeadTerm || isBotTask(this.store, session.taskId) || (!!taskExecutor(this.store, session.taskId) && !this.leadTask(session.taskId));
     const prompt = hasBot ? withBotContextGuidance(savedPrompt ?? this.startInstructions(session)) : savedPrompt;

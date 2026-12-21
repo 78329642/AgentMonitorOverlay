@@ -44,7 +44,7 @@ import { ClaudeAccounts } from "./accounts.js";
 import { ClaudeWake } from "./wake-control.js";
 import { adoptedKey, isCompactSummary, listOutsideSessions, previewOutsideSession, sameFolder } from "./outside.js";
 import { leadReadOnlyHooks, leadToolAllowed, LEAD_READ_ONLY_REASON } from "./lead-policy.js";
-import { taskExecutionPermission } from "../../store/task-execution-permission.js";
+import { isManagedPeer, taskExecutionPermission } from "../../store/task-execution-permission.js";
 import { isBotTask, botSessionPrompt, botTaskInstructions, isReadOnlyTask, newChatOptions, taskExecutor, updatedChatOptions, withBotContextGuidance } from "../../features/bots/data.js";
 import { currentMessagePurpose, isBotConversationInput, queueMessagePurpose } from "../message-purpose.js";
 import { claudeSkillPaths } from "./skill-paths.js";
@@ -262,6 +262,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     // Studio picks the Claude session id up front (SDK option `sessionId`), so the session is addressable at once.
     const session = this.createSession({
       id: input.leadSessionId ?? input.chatSessionId,
+      ...input.managedPeer,
       taskId: input.taskId,
       topicId: input.topicId,
       parentId: null,
@@ -983,7 +984,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     const ref = restart ? randomUUID() : original;
     const bot = isBotTask(this.store, session.taskId);
     const executor = !session.botLeadTerm && taskExecutor(this.store, session.taskId);
-    const isolated = bot || !!executor || !!taskExecutionPermission(this.store, session.taskId);
+    const isolated = bot || !!executor || !!taskExecutionPermission(this.store, session.taskId) || isManagedPeer(this.store, session);
     const project = bot ? null : executor ? botProjectInstructions(cwd) : agentsMdInstructions(cwd);
     const withRole = !bot && !!this.options.roleInstructions;
     // Some CLIs resume with the transcript's original system append, so only stable guidance belongs here.
@@ -1308,8 +1309,9 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
 
   /** The session's MCP servers now. `native`: it runs in the person's own config dir (the default account's). */
   private mcpPlan(sessionId: Id, home: ClaudeHome): McpLaunch {
-    const taskId = this.requireSession(sessionId).taskId;
-    if (isBotTask(this.store, taskId) || taskExecutor(this.store, taskId) || taskExecutionPermission(this.store, taskId)) return { explicit: {}, deny: [], enableJson: [], strict: true };
+    const session = this.requireSession(sessionId);
+    const taskId = session.taskId;
+    if (isBotTask(this.store, taskId) || taskExecutor(this.store, taskId) || taskExecutionPermission(this.store, taskId) || isManagedPeer(this.store, session)) return { explicit: {}, deny: [], enableJson: [], strict: true };
     const native = home.login === "local" && sameDir(home.dir, this.local.dir);
     return this.options.mcp?.launch(sessionId, native) ?? { explicit: {}, deny: [], enableJson: [], strict: home.login === "local" };
   }

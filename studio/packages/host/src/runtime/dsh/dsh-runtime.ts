@@ -436,6 +436,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       initialModel = selectedModel(created.configOptions);
       session = this.createSession({
         id: input.leadSessionId ?? input.chatSessionId,
+        ...input.managedPeer,
         taskId: input.taskId,
         topicId: input.topicId,
         parentId: null,

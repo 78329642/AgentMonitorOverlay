@@ -38,6 +38,8 @@ export interface TaskResultLessons {
 
 /** A submitted delivery is separate from a session ending and from a manager accepting it. */
 export interface TaskResult {
+  /** Latest delivered report from each same-card assistant when the executor submitted. No reply text is copied. */
+  assistantReportIds?: Id[];
   /** Local lead only. Frozen, sorted set of the accepted descendants' result ids at submission. */
   includedResultIds?: Id[];
   /** Captured at submission/review. Older records cannot infer either value from current settings. */

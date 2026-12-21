@@ -8,6 +8,8 @@ import { recordResult } from "../../store/topic-memory.js";
 import { newId, type Store } from "../../store/store.js";
 import { BOT_COMMISSION_PREFIX, TASK_PARTICIPATION_PREFIX } from "../../store/kv-keys.js";
 import { taskDispatchRoute } from "../../store/task-dispatch-route.js";
+import { executionOwner } from "../../store/execution-owner.js";
+import { isManagedPeer } from "../../store/task-execution-permission.js";
 import { assertPlaneManagedBase, inPlaneBotWorktree, isPlaneBotWorker, planeBotWorkspaceId, planeManagedMemberVersion, planeManagedScope, usesPlaneSharedCheckout, usesPlaneSharedTree } from "../../store/plane-bot.js";
 import { currentMessagePurpose, keepsAcceptance } from "../../runtime/message-purpose.js";
 import { parseAcceptanceChecks } from "./acceptance-checks.js";
@@ -430,6 +432,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
 
   private own(sessionId: Id, allowPlaneWorker = false): { session: Session; task: Task } {
     const session = this.requireSession(sessionId);
+    if (isManagedPeer(this.store, session)) throw new HostError("read_only", "协作会话只回报发起者，由执行主会话统一提问和交付。");
     const task = session.taskId ? this.requireTask(session.taskId) : null;
     if (allowPlaneWorker && task && independentBotWork(task) && task.commissionedReviewDisabled && !isPlaneBotWorker(this.store, task.id)) {
       throw new HostError("conflict", "这张任务已关闭交付与验收，请直接在对话中回复成果和验证情况。");
@@ -471,6 +474,10 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
     if (task?.lead) return task.leadMode === "local"
       ? this.store.listSessions({ taskId }).find((session) => isLocalLeadSession(this.store, session, options))
       : undefined;
+    if (task?.managerTaskId) {
+      const owner = executionOwner(this.store, taskId);
+      return owner && usable(owner) ? owner : undefined;
+    }
     return this.store.listSessions({ taskId }).filter((s) => usable(s) && !s.botLeadTerm).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
   }
 
@@ -524,6 +531,30 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
     if (this.hasOpenWork(taskId, caller)) throw new HostError("conflict", "执行任务仍在工作，请等本轮结束后再验收。");
   }
 
+  /** report-turn marks enqueue, not delivery. A held report hasn't reached the executor yet. */
+  private pendingPeer(owner: Session, collected?: Id[], submitted?: TaskResult): string | undefined {
+    for (const s of this.store.listSessions({ taskId: owner.taskId! })) {
+      if (s.startedBy !== owner.id || s.archivedAt || s.holderRetired) continue;
+      const name = s.title || s.id;
+      if (sessionMoving(s) || this.runtime.hasPendingDispatch?.(s.id) || this.f.sessions.inbox.isDispatching(s.id) ||
+        this.store.findItems(s.id, "background", { state: "running" }, { limit: 1 }).length ||
+        this.store.findItems(s.id, "user", { delivery: "held" }, { limit: 1 }).length) return `协作会话「${name}」仍有工作，请先结束本轮，等回报后整合。`;
+      if (s.reportTo !== owner.id) continue; // Older delegations could opt out of reporting.
+      const [turn] = this.store.findItems(s.id, "turn", {}, { newest: true, limit: 1 });
+      if (turn?.type !== "turn" || turn.state === "running") return `协作会话「${name}」还没有完成记录，请核对启动状态，取消的协作可归档。`;
+      // Look up the exact receipt first. Context rebasing can expire and replace that inbox item.
+      const original = this.store.getItem(`i-delegation-report-${s.id}-${turn.turnId}`);
+      const report = original?.type === "user" && original.delivery !== "expired" ? original
+        : this.store.findItems(owner.id, "user", { "delegationReport.childSessionId": s.id, "delegationReport.turnId": turn.turnId }, { newest: true, limit: 1 })[0];
+      if (report?.type !== "user" || report.sessionId !== owner.id || report.delegationReport?.childSessionId !== s.id ||
+          report.delegationReport.turnId !== turn.turnId || report.delivery) return `协作会话「${name}」的最新回报尚未送达。请先结束本轮，等回报后再整合。投递失败请核对收件箱。`;
+      if (submitted && (submitted.assistantReportIds ? !submitted.assistantReportIds.includes(report.id) : report.createdAt > submitted.createdAt)) {
+        return `协作会话「${name}」在提交后有新回报，请退回并核对后重新交付。`;
+      }
+      collected?.push(report.id);
+    }
+  }
+
   submit(sessionId: Id, summaryIn: unknown, verificationIn: unknown, input?: SubmissionInput): TaskResult {
     const { session, task } = this.own(sessionId, true);
     if (session.holderRetired || task.holderSwitch) throw new HostError("conflict", "当前会话已经交接或正在更换负责人，请由现任执行者交付。");
@@ -539,6 +570,13 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
     const result = this.host.transaction(() => {
       const { task: current, session: source } = this.own(sessionId, true);
       const currentTerm = this.managementSession(source, current, term ?? undefined);
+      const assistantReportIds: Id[] = [];
+      if (current.managerTaskId && !current.lead) {
+        if (executionOwner(this.store, current.id)?.id !== source.id) throw new HostError("read_only", "只有当前执行主会话可以交付本卡，请把结论交给它统一整合。");
+        if (this.f.tasks.hasStartingSession(current.id)) throw new HostError("conflict", "本卡还有会话正在启动，请等启动完成后再交付。");
+        const pending = this.pendingPeer(source, assistantReportIds);
+        if (pending) throw new HostError("conflict", pending);
+      }
       const planeWorkspace = planeBotWorkspaceId(this.store, current.id);
       if (planeWorkspace && !inPlaneBotWorktree(source, current.id, planeWorkspace)) throw new HostError("conflict", "请在执行任务的独立工作树会话中提交交付。");
       const plane = planeManagedScope(this.store, current.id);
@@ -608,6 +646,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
         next.recheckOf = { checkId: previous.id, targetResultId };
       }
       if (localLead) next.includedResultIds = included;
+      if (assistantReportIds.length) next.assistantReportIds = assistantReportIds;
       next.effort = source.options.effort ?? null;
       if (participatingBots.length) {
         const owner = submittedByLead ?? holder;
@@ -749,6 +788,13 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
   }
 
   private assertAcceptance(task: Task, result: TaskResult, callerSessionId?: Id): void {
+    if (task.managerTaskId && !task.lead) {
+      const source = this.store.getSession(result.sessionId);
+      if (source) {
+        const pending = this.pendingPeer(source, undefined, result);
+        if (pending) throw new HostError("conflict", pending);
+      }
+    }
     const planeWorkspace = planeBotWorkspaceId(this.store, task.id);
     if (planeWorkspace && !inPlaneBotWorktree(this.store.getSession(result.sessionId), task.id, planeWorkspace)) throw new HostError("conflict", "这份交付未关联独立工作树，请退回后从执行工作树重新提交。");
     const plane = planeManagedScope(this.store, task.id);
@@ -1167,12 +1213,15 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
     if (!session.taskId || session.kind !== "main" || session.archivedAt || session.runtime === "remote" || !["idle", "completed", "error", "interrupted"].includes(session.status)) return;
     const task = this.store.getTask(session.taskId);
     if (!task?.managerTaskId || !managementRoot(this.store.listTasks(), task.id)) return;
+    // An assistant reports to its own executor. Waking the lead as well duplicates work and sends follow-ups to the wrong session.
+    if (isManagedPeer(this.store, session)) return;
     if (task.lead && (task.leadMode === "local" || session.botLeadTerm || this.currentTerm?.(task.id)) && this.targetSession(task.id, { allowPaused: true })?.id !== session.id) return;
     const [turn] = this.store.findItems(session.id, "turn", {}, { newest: true, limit: 1 });
     if (turn?.type !== "turn" || turn.state === "running") return;
     // Coordinators routinely finish a turn to wait for their children. Only explicit deliveries/questions
     // need the parent's attention; reporting this progress automatically creates empty polling turns.
     if (task.lead && turn.state === "completed") return;
+    if (!task.lead && turn.state === "completed" && this.pendingPeer(session)) return;
     if (turn.state === "completed" && this.reportedDecision(task, turn)) return;
     // A question of the child's still waits for this manager: that decision is what it acts on, and a status repeating it
     // only woke the Free 主控 again (2026-11-17).

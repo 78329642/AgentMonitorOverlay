@@ -1,7 +1,7 @@
 import { defaultBotPermission, readOnlyBotPermission, supportsReadOnlyBotRuntime, type BotInput, type BotSkillRef, type Id, type Session, type SessionOptions, type TaskHolderBot, type TaskHolderSource, type TaskModelOverride } from "@amo-studio/protocol";
 import type { Store } from "../../store/store.js";
 import { TASK_EXECUTOR_PREFIX } from "../../store/kv-keys.js";
-import { taskExecutionPermission } from "../../store/task-execution-permission.js";
+import { isManagedPeer, taskExecutionPermission } from "../../store/task-execution-permission.js";
 import { HostError } from "../../core/shared.js";
 import { ANTIGRAVITY_PERMISSIONS, claudePermissions, codexPermissions, DEEPSEEK_PERMISSIONS, dispatchPermissionId, DSH_PERMISSIONS, PI_PERMISSIONS } from "../../runtime/choices.js";
 import { replaceWorktreeInstructions, sessionWorktreeInstructions, SPARSE_RULE } from "../worktrees/registry.js";
@@ -125,7 +125,8 @@ export function hasPendingBotReply(store: Store, taskId: Id): boolean {
 export function newChatOptions(store: Store, taskId: Id | null, profileId: Id, runtime: string, options: SessionOptions = {}): SessionOptions {
   if (!taskId) return options;
   const fallback = defaultBotPermission(runtime);
-  if (store.getTask(taskId)?.lead) return { ...options, permission: readOnlyBotPermission(runtime) };
+  const task = store.getTask(taskId);
+  if (task?.lead || (task?.managerTaskId && options.permission === readOnlyBotPermission(runtime))) return { ...options, permission: readOnlyBotPermission(runtime) };
   const grant = taskExecutionPermission(store, taskId);
   if (grant) return { ...options, permission: dispatchPermissionId(runtime, grant) };
   const executor = taskExecutor(store, taskId);
@@ -155,7 +156,7 @@ export function codexHomeChange(store: Store, session: Session) {
 export function updatedChatOptions(store: Store, session: Session, options: SessionOptions): SessionOptions {
   if (!session.taskId) return options;
   const fallback = defaultBotPermission(session.runtime);
-  if (store.getTask(session.taskId)?.lead) return { ...options, permission: readOnlyBotPermission(session.runtime) };
+  if (store.getTask(session.taskId)?.lead || isManagedPeer(store, session)) return { ...options, permission: readOnlyBotPermission(session.runtime) };
   const grant = taskExecutionPermission(store, session.taskId);
   if (grant) return { ...options, permission: dispatchPermissionId(session.runtime, grant) };
   return isBotTask(store, session.taskId) || taskExecutor(store, session.taskId) ? { ...options, permission: session.options.permission ?? fallback } : options;
@@ -163,7 +164,8 @@ export function updatedChatOptions(store: Store, session: Session, options: Sess
 
 export function isReadOnlyTask(store: Store, taskId: Id | null, runtime: string, options: SessionOptions): boolean {
   if (!taskId) return false;
-  if (store.getTask(taskId)?.lead) return true;
+  const task = store.getTask(taskId);
+  if (task?.lead || (task?.managerTaskId && options.permission === readOnlyBotPermission(runtime))) return true;
   if (taskExecutionPermission(store, taskId) === "read-only") return true;
   if (!supportsReadOnlyBotRuntime(runtime)) return false;
   return (options.permission ?? defaultBotPermission(runtime)) === readOnlyBotPermission(runtime) && !!(isBotTask(store, taskId) || taskExecutor(store, taskId));

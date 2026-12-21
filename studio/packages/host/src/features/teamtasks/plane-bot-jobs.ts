@@ -11,6 +11,8 @@ import { git, parseNameStatus } from "../gitreview/git.js";
 import { GORILLA_SUMMARY_LIMIT, type GorillaCardDetail } from "../gorilla/board.js";
 import { forkGitOptions, resolveLocalBranch, resolveProjectBranch, switchProjectBranch } from "../sessions/fork-worktree.js";
 import { approvedPlanReference, type TeamBoardHost } from "./board.js";
+import { MILESTONE_GUIDANCE } from "../guide/guide.js";
+import { originalItemFacts, originalItemIndex } from "./dispatch-facts.js";
 import type { PlaneBotFeedback } from "./plane-bot-feedback.js";
 import type { PlaneOriginalReview, PlaneOriginalReviewAction, PlaneUnityBotReport, PlaneUnityBuildTarget, PlaneUnityReviewInput, PlaneUnityRun, TaskAcceptanceCheck } from "@amo-studio/protocol";
 import { PlaneOriginalReviews } from "./plane-original-review.js";
@@ -55,7 +57,7 @@ const INTAKE_RETRIES_KEY = "plane-bot.intake-retries";
 const TICKET_CHAT_ARCHIVE_REPAIR_KEY = "plane-bot.ticket-chat-archive-repaired";
 const INTAKE_RETRY_DELAYS = [2_000, 8_000] as const;
 const GORILLA_JOB_SOURCES = GORILLA_SOURCE_PREFIX + "*";
-const DELIVERY_INSTRUCTION = "提问后结束本轮，等答复送回当前会话再继续。交付时向用户说明本轮改动、可直接验收的工程目录和验证步骤，退回后沿原单修改。";
+const DELIVERY_INSTRUCTION = "提问后继续不受影响的工作，只有确需等待时才结束本轮。交付时向用户说明本轮改动、可直接验收的工程目录和验证步骤，退回后沿原单修改。";
 const REQUESTER_QUESTION_INSTRUCTION = "只有原单本身没写清的事才用 decision_request 的 audience: \"plane-requester\" 提交可以公开在原单的问题和选项，比如需求有歧义、缺规格、缺 Figma 文件链接或素材。Studio 会在原单评论并按接单设置决定向谁提问，符合范围的回复会自动送回当前会话；detail 留在 Studio。原单已经给了、只是要在这台电脑上操作的事，用默认的本地 decision_request 问用户。一次只在原单问一个问题。" + DELIVERY_INSTRUCTION;
 const writebackRetryKey = (taskId: string) => `plane-bot.writeback-retry:${taskId}`;
 const writebackAttemptKey = (taskId: string) => `plane-bot.writeback-attempt:${taskId}`;
@@ -69,12 +71,12 @@ const UNITY_CANDIDATE_INSTRUCTION = "共享 Unity 的直属执行交付先验收
 const UNITY_REWORK_INSTRUCTION = "验收失败先读日志和 NUnit，区分环境拦截、编译或夹具错误与生产行为失败。用 report 填写实际返工文件的仓库相对路径 repairPaths；确需新建的文件放进 newRepairPaths。路径须以失败时的冻结提交为依据。若已报告的路径有误，用 correct-repair-paths 和失败 runId 更正，Host 会恢复符合条件的误退候选。再用 task_message(purpose=reopen) 派原执行卡修复。变更诊断文字或无关文件不会让候选重新排队。仍在排队或运行时只用 purpose=inquiry 核对事实，等 Host 通知再继续。";
 const LEAD_SUMMARY_INSTRUCTION = "直属交付验收完后，由你正式调用 task_submit_result，并以工具返回的交付编号为准。使用工具的对象参数，复用已读取的结构化检查条目。若调用脚本语法或参数校验失败，在本轮修正并重试，常规技术错误不用请用户回复。用户负责最终验收。";
 const LEAD_DISPATCH_INSTRUCTION = "用户已批准以机器人带队执行。请在本轮调用 task_plan_propose 派出至少一个计划范围内的执行任务，再按工作流验收和提交；同一主干链路和共用文件由一张主实现卡收口负责，不横切碎卡，验证失败或工具异常优先回原卡修复而非另开补丁卡。制定计划时不能创建任务的限制只适用于审批前的分析回合。只读的业务工作仍由只读取证任务完成；若原单明确限制执行阶段派工，请通过 decision_request 说明冲突。";
-const LEAD_ACCEPTANCE_INSTRUCTION = "从原单和用户已确认的要求列出可观察的完成条件（含必须复用的工程入口与画面/交互对照要求），派工时把对应条件写入执行任务；涉及界面或完整玩法时先验收正式入口首屏对齐，再继续完整逻辑与动效。按条件核对下级证据，失败或漏测的优先退回原执行卡修复补齐。汇总时用 task_submit_result 的 acceptanceChecks 逐项写明证据、未验证原因或需人验证的具体操作。";
+const LEAD_ACCEPTANCE_INSTRUCTION = "从原单和用户已确认的要求列出可观察的完成条件（含必须复用的工程入口与画面/交互对照要求），派工时把对应条件、已核实的入口和相关附件编号写入执行任务。" + MILESTONE_GUIDANCE + "按条件核对下级证据，失败或漏测的优先退回原执行卡修复补齐。汇总时用 task_submit_result 的 acceptanceChecks 逐项写明证据、未验证原因或需人验证的具体操作。";
 const SELF_TEST_DECLARATION = "能在隔离项目自动复验的功能，每条另起一行写「功能检查：」后接 JSON，字段为 command（实际断言业务结果的单条命令）、cwd（相对项目目录，默认 .）、expected（功能预期），可加 outputIncludes（通过时必有的实际输出）。命令须在断言失败时退出非零。版本、路径和环境探测不要写入功能检查。";
 const SHARED_UNITY_INSTRUCTION = "本单从复现、批准后修改到返工都复用同一张执行卡和同一棵稀疏工作树。按派工组或用户要求选择可用模型。需确认时在原卡暂停并等待，再向原卡传话继续；只读取证可由同一张卡的会话完成。用 execution.sparsePaths 声明必要路径。交付时写清已做的静态检查及需要 Unity 实测的步骤，先提交本版供 Studio 准备验收提交。完整工程启动、Play Mode 和录像使用工单的「共享 Unity 验收」；执行会话不要另行 clone、建 worktree、复制完整工程或启动另一个 Unity Editor。";
 const BOT_UNITY_TREE = "由总主控第一次派执行卡时用 execution.sparsePaths 初始化本单的共享执行树，后续子卡沿用。";
 const BOT_UNITY_LEAD_TREE = "本单的共享执行树开工时已建好，只检出了说明文件。执行卡要读写还没检出的路径时，派卡用 execution: { kind: \"worktree\", baseCommit: 批准基准, sparsePaths: [...] } 声明这些路径，Host 在这棵树里追加检出（不另建工作树），后续子卡沿用；需要的路径都已检出时省略 execution。";
-const BOT_UNITY_INSTRUCTION = "修改同一组文件的子卡按依赖顺序安排。主干界面与玩法收口在同一张主实现卡连续推进，先验正式入口同分辨率首屏对齐，再展开完整玩法与动效，最终由同一负责人把整局操作、同分辨率画面对照和实际复用入口收在同一份交付里；共享工作树和 Unity 实测通过依赖顺序或共享验收队列串行，不并行抢占。先固定按序编号的完成条件，执行卡和最终 acceptanceChecks 沿用同一顺序。为 UI 或动画安排一个加载真实示例场景的 PlayMode 测试，直接断言画面对象的值、可见性和时间或位置。Studio 共享 Unity 验收直接在当前用户的共享全量验收树以 -batchmode -runTests -testPlatform PlayMode 启动 Unity.exe，仅额外注入 AMO_UNITY_EVIDENCE_DIR、AMO_UNITY_RUN_ID、AMO_UNITY_COMMIT，不提供独立 Windows 用户、系统断网或外部启动脚本包装器；测试必须在 C# 夹具内自包含完成网络/登录离线拦截及 PlayerPrefs 备份还原（或使用测试隔离键），禁止编写或要求外部启动器、独立 Windows 账号或自定义环境标记，也不要为此向用户提问。在 60 Hz 模拟中每四帧取样，在 AMO_UNITY_EVIDENCE_DIR 下保存 frames/frame-0000.png 起的连续帧和 frame-index.tsv（index、unityFrame、seconds）。游戏画面就绪时输出一次 AMO_UNITY_RUN_READY，按序输出 AMO_UNITY_CHECK 单行 JSON（index 从 1 开始，passed 为布尔，observed 写实际读到的值），最后输出一次 AMO_UNITY_RUN_COMPLETE。最终交付填写 unityPlayModeTest 为执行卡确认的完整测试方法名（命名空间.类.方法）。Studio 冻结候选后直接排队。沿用 Editor 静态入口时等通知调用 team_unity_verification start。让出回合等待，收到结果后用 status 核对候选提交、运行 ID、逐项结果和失败原因；需看详细报错时直接用 action=log 读取 editor.log 或 tests.xml，再用 report 写报告。业务失败在原树修复，环境阻塞先查日志。由用户做最终验收。";
+const BOT_UNITY_INSTRUCTION = "修改同一组文件的子卡按依赖顺序安排。主干界面与玩法收口在同一张主实现卡连续推进，正式入口同分辨率首屏对齐列为首项检查，最终由同一负责人把整局操作、同分辨率画面对照和实际复用入口收在同一份交付里；共享工作树和 Unity 实测通过依赖顺序或共享验收队列串行，不并行抢占。先固定按序编号的完成条件，执行卡和最终 acceptanceChecks 沿用同一顺序。为 UI 或动画安排一个加载真实示例场景的 PlayMode 测试，直接断言画面对象的值、可见性和时间或位置。Studio 共享 Unity 验收直接在当前用户的共享全量验收树以 -batchmode -runTests -testPlatform PlayMode 启动 Unity.exe，仅额外注入 AMO_UNITY_EVIDENCE_DIR、AMO_UNITY_RUN_ID、AMO_UNITY_COMMIT，不提供独立 Windows 用户、系统断网或外部启动脚本包装器；测试必须在 C# 夹具内自包含完成网络/登录离线拦截及 PlayerPrefs 备份还原（或使用测试隔离键），禁止编写或要求外部启动器、独立 Windows 账号或自定义环境标记，也不要为此向用户提问。在 60 Hz 模拟中每四帧取样，在 AMO_UNITY_EVIDENCE_DIR 下保存 frames/frame-0000.png 起的连续帧和 frame-index.tsv（index、unityFrame、seconds）。游戏画面就绪时输出一次 AMO_UNITY_RUN_READY，按序输出 AMO_UNITY_CHECK 单行 JSON（index 从 1 开始，passed 为布尔，observed 写实际读到的值），最后输出一次 AMO_UNITY_RUN_COMPLETE。最终交付填写 unityPlayModeTest 为执行卡确认的完整测试方法名（命名空间.类.方法）。Studio 冻结候选后直接排队。沿用 Editor 静态入口时等通知调用 team_unity_verification start。让出回合等待，收到结果后用 status 核对候选提交、运行 ID、逐项结果和失败原因；需看详细报错时直接用 action=log 读取 editor.log 或 tests.xml，再用 report 写报告。业务失败在原树修复，环境阻塞先查日志。由用户做最终验收。";
 type UnityRepairPaths = { repairPaths?: string[]; newRepairPaths?: string[] };
 type BotReportReceipt = PlaneUnityBotReport & UnityRepairPaths & {
   runId: string; documentDigest: string; acceptanceChecks?: TaskAcceptanceCheck[]; failureSignature?: string; planHash?: string;
@@ -130,7 +132,7 @@ const projectPathBlockedMessage = (path: string) => `Git 基准里的「${path}�
 function planeExecutionInstruction(job: JobRow, leadTree = false, unity = false): string {
   return job.use_worktree
     ? (leadTree ? planeLeadTree(unity) : "执行任务使用批准基准上的独立工作树，汇总时列出前置改动的接入情况。") + "验证记录写明实际环境、运行的提交及未提交文件、操作、预期、实际结果和未测原因，附上已有的截图、视频或测试记录。若批准计划要求检查原项目当前未提交的改动，独立工作树只包含基准提交，不能反映原项目的暂存、未暂存和未跟踪文件。派工时明确让执行者从上述批准的原项目目录只读取证（例如 git --no-optional-locks -C <原项目目录> status、diff），并在验证证据中记录实际取证目录及基准；不要复制、提交或修改原项目的改动。"
-    : "接单时已选定直接在项目目录执行。派工使用 execution: { kind: \"project\" } 或省略 execution。执行者开工前核对现有改动，保留已有修改，交付时列出本单实际修改和验证。涉及同一文件的任务应串行执行。";
+    : "接单时已选定直接在项目目录执行。派工使用 execution: { kind: \"project\" } 或省略 execution。执行者开工前核对现有改动，保留已有修改，交付时列出本单实际修改和验证。此工单不暂存、不提交，不要求执行卡操作 Git 索引。涉及同一文件的任务应串行执行。需操作原项目共享 Unity Editor 时，由可写执行卡负责人用 unity_editor_slot 排队并独占实测。";
 }
 
 // A new analysis can return the same words, so bind the decision to this request and baseline.
@@ -1424,6 +1426,7 @@ export class PlaneBotJobs {
         throw new HostError("conflict", "这张 猩球原单已有专属主控，请用发起接单的账号打开。");
       }
       const at = new Date().toISOString();
+      const dispatchFacts = originalItemFacts(liveItem);
       const text = [
         claimedItem ? "【猩球机器人接单】用户已将本单交给你负责。根据原单制定计划并通过 task_plan_propose 派工，跟进、验证并汇总下级交付。" : `【用户批准的 工单计划】${approvedPlanReference(job.plan_hash!)}`,
         claimedItem ? REQUESTER_QUESTION_INSTRUCTION : LEAD_DISPATCH_INSTRUCTION,
@@ -1436,6 +1439,7 @@ export class PlaneBotJobs {
         sharedUnity ? (!oldScope || usesPlaneSharedCheckout(this.store, oldScope) ? botUnityInstruction(leadTree) : SHARED_UNITY_INSTRUCTION)
           : job.use_worktree ? `若计划没有指定自动复验，汇总交付时在验证记录中补充。 ${SELF_TEST_DECLARATION}` : "",
         `【猩球原单资料】${liveItem.number} · ${textPreview(liveItem.title)}\n${liveItem.url}\n${claimedItem ? approvedPlanReference(job.plan_hash!) : "原单正文及评论见 team_task_get。"}`,
+        originalItemIndex(dispatchFacts),
       ].join("\n\n");
       let rootTaskId = current.root_task_id, topicId = target.topicId;
       const operationId = `plane-plan:${job.id}:${job.plan_hash}`;
@@ -1462,8 +1466,8 @@ export class PlaneBotJobs {
       }
       this.store.db.prepare(`INSERT INTO plane_bot_approvals (job_id, plan_hash, operation_id, plan, base_commit, workspace_id, project_path, target, approved_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(job.id, job.plan_hash, execution.operationId, job.plan, job.base_commit, workspace.id, workspace.path, targetJson, at);
-      this.store.db.prepare("UPDATE plane_bot_jobs SET root_task_id = ?, topic_id = ?, approved_plan_hash = ?, approved_at = ?, error = NULL WHERE id = ?")
-        .run(rootTaskId, topicId ?? null, job.plan_hash, at, job.id);
+      this.store.db.prepare("UPDATE plane_bot_jobs SET root_task_id = ?, topic_id = ?, approved_plan_hash = ?, approved_at = ?, item_data = ?, error = NULL WHERE id = ?")
+        .run(rootTaskId, topicId ?? null, job.plan_hash, at, JSON.stringify({ ...JSON.parse(current.item_data), dispatchFacts }), job.id);
       const reviewScope = this.originalScope(this.job(job.id));
       if (reviewScope) this.originalReviews.remember(reviewScope, current.start_branch ?? undefined);
       if (claimedItem) this.store.db.prepare("DELETE FROM plane_bot_run_queue WHERE job_id = ?").run(job.id);
