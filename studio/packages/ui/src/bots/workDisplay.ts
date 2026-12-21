@@ -1,47 +1,45 @@
-import type { BotWorkBrief, BotWorkCard } from "@amo-studio/protocol";
+import { ownsBotWork, type BotWorkBrief, type BotWorkCard } from "@amo-studio/protocol";
 import type { BotNavStatus } from "./botNavStatus.js";
 
-export const watching = (card: BotWorkBrief) => card.roles.length > 0 && card.roles.every(r => r === "follow");
+export const watching = (card: BotWorkBrief) => !ownsBotWork(card) && card.roles.includes("follow");
 export const finished = (card: BotWorkBrief) => card.activity === "accepted" || card.activity === "done";
 export const unreadReport = (card: BotWorkCard) => card.follow?.state === "notified" && !card.follow.seen;
 export const personal = (card: BotWorkBrief) => ["等你处理", "等你决定", "等你验收"].includes(card.status);
-export const problem = (card: BotWorkBrief) => !watching(card) && (card.activity === "error" || card.activity === "returned" || !!card.inactiveDays);
+export const problem = (card: BotWorkBrief) => ownsBotWork(card) && (card.activity === "error" || card.activity === "returned" || !!card.inactiveDays);
 
-export const workSections = ["需要你", "执行中", "等待中", "待继续", "正在跟进", "新汇报", "最近结束"] as const;
-export function workGroup(card: BotWorkCard): typeof workSections[number] {
-  if (card.roles.length && (personal(card) || card.prerequisite?.current === false)) return "需要你";
-  if (unreadReport(card)) return "新汇报";
-  if (!card.roles.length || finished(card) || watching(card) && card.follow?.state === "notified") return "最近结束";
-  if (watching(card)) return "正在跟进";
+export const workSections = ["需要你", "执行中", "待开始", "等待中", "待继续", "最近结束"] as const;
+export function workGroup(card: BotWorkCard): typeof workSections[number] | undefined {
+  if (!ownsBotWork(card)) return;
+  if (personal(card) || card.prerequisite?.current === false) return "需要你";
+  if (finished(card)) return "最近结束";
   if (card.activity === "running") return "执行中";
-  if (problem(card) || card.activity === "idle" || card.activity === "paused") return "待继续";
+  if (card.activity === "pending") return "待开始";
+  if (card.activity === "error" || card.activity === "returned" || card.activity === "idle" || card.activity === "paused") return "待继续";
   return "等待中";
 }
 
 function priority(card: BotWorkBrief) {
   return personal(card) ? 0 : problem(card) ? 1 : card.unread ? 2 : finished(card) ? 7 :
-    watching(card) ? 6 : card.activity === "running" ? 3 : card.activity === "idle" ? 5 : 4;
+    card.activity === "running" ? 3 : card.activity === "idle" ? 5 : 4;
 }
 
 export function currentWork(cards: readonly BotWorkBrief[] = []) {
-  return cards.slice().sort((a, b) => priority(a) - priority(b) || b.updatedAt.localeCompare(a.updatedAt))[0];
+  return cards.filter(ownsBotWork).sort((a, b) => priority(a) - priority(b) || b.updatedAt.localeCompare(a.updatedAt))[0];
 }
 
 export function directoryStatus(base: BotNavStatus, card?: BotWorkBrief): BotNavStatus {
-  if (!card || ["help", "review", "archivable", "paused"].includes(base)) return base;
+  if (!card || !ownsBotWork(card) || ["help", "review", "archivable", "paused"].includes(base)) return base;
   if (personal(card)) return card.status === "等你验收" ? "review" : "help";
   if (problem(card)) return "help";
   if (card.unread && base === "idle") return "unread";
   if (base !== "idle" || finished(card)) return base;
-  return watching(card) ? "waiting" : card.activity === "running" ? "working" : card.activity === "pending" ? "queued" : "waiting";
+  return card.activity === "running" ? "working" : card.activity === "pending" ? "queued" : "waiting";
 }
 
 export function roleText(card: BotWorkBrief) {
-  if (card.origin === "autonomous") return "自主开工";
-  if (card.roles.includes("lead")) return "带队";
-  if (card.roles.includes("member")) return "参与";
-  if (watching(card)) return "跟进";
-  return card.origin === "lead" ? "主控派工" : card.origin === "assigned" ? "你交办的" : card.origin === "intake" ? "接单" : "执行";
+  if (ownsBotWork(card)) return "负责";
+  if (card.roles.includes("member")) return "协作";
+  return "";
 }
 
 export function progressOf(card: BotWorkBrief) {
@@ -51,7 +49,7 @@ export function progressOf(card: BotWorkBrief) {
 }
 
 export function runningTime(card: BotWorkBrief, now: number) {
-  if (card.activity !== "running" || !card.runningSince || watching(card)) return "";
+  if (card.activity !== "running" || !card.runningSince || !ownsBotWork(card)) return "";
   const minutes = Math.floor((now - Date.parse(card.runningSince)) / 60000);
   if (!Number.isFinite(minutes) || minutes < 0) return "";
   return minutes === 0 ? "刚开始" : minutes < 60 ? `运行 ${minutes} 分钟` : `运行 ${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`;
@@ -69,8 +67,7 @@ export function stepText(card: BotWorkBrief) {
 export function uniqueWork(work: Record<string, BotWorkBrief[]> = {}) {
   const rows = new Map<string, BotWorkBrief>();
   for (const card of Object.values(work).flat()) {
-    const old = rows.get(card.taskId);
-    if (!old || watching(old) && !watching(card) || card.roles.some(r => r === "lead" || r === "execute")) rows.set(card.taskId, card);
+    if (ownsBotWork(card)) rows.set(card.taskId, card);
   }
   return [...rows.values()].sort((a,b) => b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -79,12 +76,16 @@ export function uniqueWork(work: Record<string, BotWorkBrief[]> = {}) {
 export function workAlerts(work: Record<string, BotWorkBrief[]>) {
   const alerts = new Map<string, { card: BotWorkBrief; ids: string[]; label: string; key: string }>();
   for (const [id, cards] of Object.entries(work)) for (const card of cards) {
-    const key = ["等你验收", "等你决定", "等你处理"].includes(card.status) ? card.status :
+    const key = !ownsBotWork(card) ? (card.unread ? "收到提醒" : "") : ["等你验收", "等你决定", "等你处理"].includes(card.status) ? card.status :
       card.activity === "returned" ? "已退回" : card.inactiveDays ? "长时间没有更新" :
-      card.unread && card.activity !== "error" ? "跟进有新汇报" : "";
+      card.unread && card.activity !== "error" ? "收到提醒" : "";
     if (!key) continue;
     const old = alerts.get(card.taskId);
-    if (old) { old.ids.push(id); continue; }
+    if (old) {
+      old.ids.push(id);
+      if (old.key === "收到提醒" && key !== old.key) Object.assign(old, { card, key, label: key });
+      continue;
+    }
     alerts.set(card.taskId, { card, ids: [id], key, label: key });
   }
   return [...alerts.values()];

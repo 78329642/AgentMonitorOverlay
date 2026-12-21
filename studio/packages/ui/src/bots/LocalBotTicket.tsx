@@ -130,7 +130,7 @@ export function LocalBotTicket({ directory, bot, workspaceId, seed, onClose, onC
           if (delta) { event.preventDefault(); move(offset.x + delta[0]!, offset.y + delta[1]!); }
           if (event.key === "Home") { event.preventDefault(); setOffset({ x: 0, y: 0 }); }
         }}>
-        <span className="local-bot-ticket-dots" aria-hidden="true" /><h2 id={heading}>创建本地工单</h2>
+        <span className="local-bot-ticket-dots" aria-hidden="true" /><h2 id={heading}>让它带队 · 创建本地工单</h2>
       </div>
       <button className="btn-ghost small" type="button" disabled={busy} aria-label="关闭窗口" onClick={onClose}><ComposerToolIcon name="close" size={14} /></button>
     </header>
@@ -139,7 +139,7 @@ export function LocalBotTicket({ directory, bot, workspaceId, seed, onClose, onC
       <footer className="lead-actions plane-intake-footer"><button className="btn-ghost small" type="button" onClick={onClose}>返回聊天</button><button className="btn-primary small" type="button" onClick={() => { onClose(); directory.onTask(receipt.taskId); }}>打开工单</button></footer>
     </> : <>
       <div className="plane-intake-layout">
-        <aside className="plane-intake-aside"><div className="plane-intake-ticket bot-identity"><BotAvatar name={bot.name} avatar={bot.avatar} size={34} /><div><strong>{bot.name}</strong><div className="side-note">当前聊天机器人</div></div></div>
+        <aside className="plane-intake-aside"><div className="plane-intake-ticket bot-identity"><BotAvatar name={bot.name} avatar={bot.avatar} size={34} /><div><strong>{bot.name}</strong><div className="side-note">负责统筹 · 主控任务</div></div></div>
           <nav className="plane-intake-steps" aria-label="创建步骤">
             <button type="button" className="plane-intake-step" data-active={step === "content"} disabled={busy} onClick={() => setStep("content")}><span className="plane-intake-step-num" aria-hidden="true">01</span><span className="plane-intake-step-copy"><strong>工单内容</strong><small>{title.trim() || "待填写"}</small></span></button>
             <button type="button" className="plane-intake-step" data-active={step === "project"} disabled={busy || !title.trim() || !!editIssue} onClick={showProject}><span className="plane-intake-step-num" aria-hidden="true">02</span><span className="plane-intake-step-copy"><strong>项目与执行</strong><small>{project?.name ?? "待选择"}</small></span></button>
@@ -183,7 +183,7 @@ export function LocalBotTicket({ directory, bot, workspaceId, seed, onClose, onC
         </section>
       </div>
       <footer className="lead-actions plane-intake-footer">
-        <span className="plane-intake-summary"><span className="plane-intake-summary-pill">{bot.name}</span>{project && <span className="plane-intake-summary-pill" data-filled="true">{project.name}</span>}{step === "project" && branch && <span className="plane-intake-summary-pill" title={branch}>{branch}</span>}</span>
+        <span className="plane-intake-summary"><span className="plane-intake-summary-pill"><BotAvatar name={bot.name} avatar={bot.avatar} size={16}/> {bot.name}</span>{project && <span className="plane-intake-summary-pill" data-filled="true">{project.name}</span>}{step === "project" && branch && <span className="plane-intake-summary-pill" title={branch}>{branch}</span>}</span>
         {step === "project" && <button type="button" className="btn-ghost small" disabled={busy} onClick={() => setStep("content")}>上一步</button>}
         <button type="button" className="btn-ghost small" disabled={busy} onClick={onClose}>取消</button>
         {step === "content" ? <button type="button" className="btn-primary small" disabled={!title.trim() || !!editIssue} onClick={showProject}>下一步</button> : <>

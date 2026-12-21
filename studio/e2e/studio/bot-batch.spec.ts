@@ -35,7 +35,7 @@ test("16 a lead and its descendant require an explicit choice before either rost
     const worker = await create("检查按钮", { managerTaskId: lead.id });
     await page.getByTestId("board-fold-leads").uncheck();
     const panel = await collect(studio, bot.name, worker, lead);
-    const join = panel.getByRole("button", { name: "加入任务", exact: true });
+    const join = panel.getByRole("button", { name: "添加协作", exact: true });
     const confirm = panel.getByRole("button", { name: /确认加入/ });
     const rosters = async () => {
       const state = await studio.api<StateSnapshot>("GET", "/api/state");

@@ -1,9 +1,8 @@
-import { Playbooks } from "./Playbooks.js";
 import { coordinatedMessage } from "@amo-studio/protocol";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { openWorkAccess } from "./botSurface.js";
-import { useAssignWork } from "./AssignWork.js";
+import { DispatchBar, useAssignWork } from "./AssignWork.js";
 import { AssignmentPreview, useAssignmentPreview } from "./AssignmentPreview.js";
 import { WorkThread } from "./WorkThread.js";
 import { isCommon, projectWorkspaces, type BotRecipient, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
@@ -46,7 +45,7 @@ function readPicks(key: string): ReadonlyMap<string, MentionPick> {
 
 export function BotChatEmpty({ bot }: { bot: StudioBot }) {
   const work = useContext(WorkThread);
-  const direct = bot.preferences?.directWork;
+  const direct = bot.preferences?.homeWorkMode ? bot.preferences.homeWorkMode !== "chat" : bot.preferences?.directWork;
   const project = work?.projects?.find(p => p.id === bot.workspaceId);
   const [expanded, setExpanded] = useState(false);
   const purpose = bot.purpose.trim();
@@ -62,10 +61,10 @@ export function BotChatEmpty({ bot }: { bot: StudioBot }) {
     {showFull && <section className="bot-chat-purpose" aria-label="完整职责说明"><Markdown source={purpose} /></section>}
     {work?.enabled && work.projects && work.sessionId === bot.homeSessionId && <section className="bot-welcome-work" aria-label="主聊天工作入口">
       {work.projects.length ? <>
-        <p>{direct ? `写明项目全名或编号和工作要求，我会建卡执行，在这里汇报进度。${project ? `未指定项目时使用「${project.name}」。` : ""}` :
-          "可以直接问我项目进度，或让我盯着一项任务。要独立开工，在输入框键入 / 或点击 +，选择「创建任务」。"}</p>
+        <p>{direct ? `明确交办时可自动建卡，输入框会显示发送后果。${project ? `未指定项目时使用「${project.name}」。` : ""}` :
+          "直接发消息和我讨论，或点输入框的「＋」，选择「创建任务」或「让它带队」。"}</p>
         <div>
-          <button type="button" onClick={() => work.start("find")}><Search/>查找并跟进</button>
+          <button type="button" onClick={() => work.start("find")}><Search/>查找任务</button>
         </div>
       </> : <p>还没有可见项目。可以先聊天，或设置我能参与的项目。</p>}
       <button type="button" className="welcome-scope" onClick={() => openWorkAccess(bot.id)}><SlidersHorizontal/>{direct && work.projects.length ? "调整工作范围" : "设置工作范围与直接开工"}</button>
@@ -128,7 +127,7 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
   const targets = useBotRecipients(link, availableBots, mentions.bots(text), sending, { destinationsKey, draft: text });
   const preview = useAssignmentPreview(scope, targets, text, attach.images, mentions.preview, setError, [assignment.active, assignment.target, workspaceId]);
   const slash = useSlashCommands({ link, session: null, draft: { profileId: bot.profileId, workspaceId: bot.workspaceId }, text, setText: writeDraft,
-    actions: disabled ? [] : [{ name: "开工单", description: "创建本地工单", select: () => setTicket({ clearDraft: /^\s*\/开?工?单?\s*$/u.test(text) ? text : undefined }) }, ...(assignWork ? [assignWork] : []), ...mentions.actions],
+    actions: disabled ? [] : [{ name: "开工单", description: "让它带队，创建本地工单", select: () => setTicket({ clearDraft: /^\s*\/开?工?单?\s*$/u.test(text) ? text : undefined }) }, ...(assignWork ? [assignWork] : []), ...mentions.actions],
     onComplete: (caret) => requestAnimationFrame(() => field.current?.setSelectionRange(caret, caret)) });
 
   useEffect(() => {
@@ -228,6 +227,7 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
           if (!disabled && !event.defaultPrevented) attach.onDrop(event);
         }}>
         {preview.notice()}
+        {!chain && !preview.prepared && <DispatchBar bot={bot} assignment={assignment} recipients={targets.recipients.length} attachments={!attach.empty} />}
         <div className="chat-input">
           {chain ? <div className="composer-notice coordinated-message" role="status">发送后自动安排接力，前一步验收后再启动下一步。</div> : <RecipientNotice text={text} bots={availableBots} bound={targets.input.botMentions} pick={mentions.dropBot?.pick} disabled={!canSend} plain={() => void send()} />}
           {targets.menu}
@@ -252,11 +252,10 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
             <ComposerAddMenu attach={attach} fileInputId="bot-chat-attach-input" disabled={disabled} goal={{ detail: "当前会话暂不支持" }} onOpenTicket={() => setTicket({})} assignWork={assignWork}
               references={{ field, mentions, ...(workspaceId ? { find: () => setFinding("") } : {}) }} />
             {assignment.tag}
-            {!disabled && <Playbooks link={link} botId={bot.id} workspaceId={workspaceId ?? undefined}/>}
             {!chain && !preview.prepared && !!targets.recipients.length && <button type="button" className="link-btn" title="为每位机器人建独立任务，或追加到原卡。仅发文字消息可直接点发送。" disabled={!canSend} onClick={preview.open}>预览交办</button>}
           </div>
           <div className="chat-send-actions">
-            <span className="composer-hint">{sending ? "正在发送…" : attach.uploading ? "图片上传中…" : attach.failed ? "请移除上传失败的图片" : preview.prepared ? "发送交办" : !chain && targets.recipients.length ? "仅发送给提及的 Bot" : ""}</span>
+            <span className="composer-hint">{sending ? "正在发送…" : attach.uploading ? "图片上传中…" : attach.failed ? "请移除上传失败的图片" : preview.prepared ? "发送交办" : !chain && targets.recipients.length && !attach.empty ? "先预览交办" : ""}</span>
             <button type="submit" className="round-btn send" aria-label={preview.prepared ? "发送交办" : assignment.active ? "发送并创建任务" : "发送消息"} title={preview.prepared ? "发送交办" : assignment.blocked ? "请先选择专题或项目" : assignment.active ? "发送并创建任务" : "发送消息"} disabled={!canSend || preview.changed}><IconArrowUp /></button>
           </div>
         </div>

@@ -30,3 +30,4 @@
 .assign-chip svg { flex: none; }
 .assign-chip [aria-expanded=true] svg:last-child { transform: rotate(180deg); }
 .assign-chip span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bot-dispatch-bar { margin: 0 0 6px; font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }

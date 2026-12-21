@@ -150,13 +150,13 @@ test("08 · 专题驻守说明触发条件并可在画布直接停止", async ()
     await expect(pick).toContainText("新增本地任务");
     await expect(pick).toContainText("待批准、等你回答、待审阅");
     await expect(pick).toContainText("不会自动接单");
-    await expect(pick).toContainText("停止驻守");
+    await expect(pick).toContainText("关闭提醒");
     await screenshot(studio.app, "studio", "bot-targets-watch", page);
     await pick.getByTestId("bot-watch-pick").click();
     await nav.click();
     await page.getByRole("button", { name: "画布", exact: true }).click();
     const strip = page.getByTestId("bot-watch-strip");
-    await strip.getByRole("button", { name: "停止驻守" }).click();
+    await strip.getByRole("button", { name: "关闭专题提醒" }).click();
     await expect(strip).toBeHidden();
     expect(await studio.api("GET", "/api/bot-requests")).toEqual([]);
   } finally { await studio.close(); }

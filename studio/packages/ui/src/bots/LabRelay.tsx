@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { acceptsBotMessages, type BotRequest, type ModelProfile, type Session, type StudioBot } from "@amo-studio/protocol";
+import { Mark } from "../chat/pickers.js";
+import { effortLabel } from "../lib/choices.js";
 import { call, type HostLink } from "../host/client.js";
 import { BotAvatar } from "./BotAvatar.js";
 import { BOT_REQUEST_STATUS } from "./BotRequests.js";
@@ -17,8 +19,8 @@ type Props = {
 type Letter = { id: string; botId: string; name: string; text: string; reply?: BotRequest; error?: string };
 const failure = (e: unknown) => e instanceof Error ? e.message : String(e);
 
-// 邀请草稿仅在本窗口内保留，切换工位时按机器人隔离。
-type Draft = { id: string; recipients: string[]; names: string; taskId: string; text: string };
+// 消息草稿仅在本窗口内保留，切换工位时按机器人隔离。
+type Draft = { id: string; recipients: string[]; taskId: string; text: string };
 const invitations = new Map<string, Draft[]>();
 export function LabRelay({ bot, onManage, members, bots, profiles, link, onChat, onBusy, live }: Props) {
   const groups = useBotGroups(link).filter(g => g.memberIds.includes(bot.id));
@@ -91,10 +93,10 @@ export function LabRelay({ bot, onManage, members, bots, profiles, link, onChat,
     {!live && <p role="alert" className="form-error">工作台正在重新连接。</p>}
     {error && <p role="alert" className="form-error">{error}</p>}
     {letters.length ? <>
-      <div className="duo-row"><strong>已邀请 {letters.length} 位机器人</strong>
+      <div className="duo-row"><strong>已发起 {letters.length} 条消息</strong>
         <small>关闭面板不停止已发送的请求</small></div>
       {letters.map(item => <article className="duo-turn" key={item.id}>
-        <div className="duo-row"><b>{item.name}</b>
+        <div className="duo-row"><BotAvatar name={item.name} avatar={bots.find(b => b.id === item.botId)?.avatar} size={20}/><b>{item.name}</b>
           <small role="status">{item.reply ? BOT_REQUEST_STATUS[item.reply.status] : item.error ? "未能确认" : "正在发送"}</small></div>
         {item.error && <p className="form-error">{item.error}</p>}
         {item.reply?.result && <div className="duo-result">{item.reply.result}</div>}
@@ -109,63 +111,62 @@ export function LabRelay({ bot, onManage, members, bots, profiles, link, onChat,
       </div>
     </> : <>
       <div className="station-invite">
-        <div><strong>邀请协作 <button type="button" className="link-btn" disabled={busy} onClick={onManage}>管理群组</button></strong>
-          <label>邀请对象
-            <select className="field" disabled={busy} value={selected.length === 1 ? selected[0] : ""} onChange={e => {
-              const value = e.target.value;
-              const group = groups.find(g => "group-" + g.id === value);
-              select(group ? group.memberIds.filter(id => id !== bot.id) : value ? [value] : []);
+        <div><strong>分别发消息 <button type="button" className="link-btn" disabled={busy} onClick={onManage}>管理群组</button></strong>
+          {!!groups.length && <label>按群组选择收件人
+            <select className="field" disabled={busy} value="" onChange={e => {
+              const group = groups.find(g => g.id === e.target.value);
+              if (group) select(group.memberIds.filter(id => id !== bot.id));
             }}>
-              <option value="">{selected.length ? "已选 " + selected.length + " 位成员" : "选择搭档或群组"}</option>
-              {options.map(({bot: peer}) => <option key={peer.id} value={peer.id}>{peer.name}</option>)}
-              {groups.map(g => <option key={g.id} value={"group-" + g.id}>群组 · {g.name}</option>)}
+              <option value="">选择群组后可逐个调整</option>
+              {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
-          </label>
+          </label>}
           <label>关联工作
             <select className="field" value={taskId} disabled={busy} onChange={e => setTaskId(e.target.value)}>
               <option value="">只讨论问题</option>
               {board?.cards.map(card => <option key={card.taskId} value={card.taskId}>{card.title}</option>)}
             </select>
           </label>
-          <label>协作内容<textarea className="field" rows={3} value={text} disabled={busy}
+          <label>消息内容<textarea className="field" rows={3} value={text} disabled={busy}
             placeholder={task?.title || "希望搭档帮忙解决什么？"} onChange={e => setText(e.target.value)} /></label>
         </div>
-        <div><strong>可邀请的搭档 · 已选 {to.length} 位</strong>
+        <div><strong>收件人 · 已选 {to.length} 位</strong>
           {!options.length && <p>暂无可以接收消息的其他机器人。</p>}
-          <div className="duo-roster">{options.map(({ bot: peer, model }) => {
+          <div className="duo-roster">{options.map(({ bot: peer, model, profile }) => {
             const checked = selected.includes(peer.id);
             return <label className="duo-row" key={peer.id}>
               <input type="checkbox" checked={checked} aria-label={peer.name} disabled={busy}
                 onChange={() => select(checked ? selected.filter(id => id !== peer.id) : [...selected, peer.id])} />
               <BotAvatar name={peer.name} avatar={peer.avatar} size={28} />
-              <div className="duo-bio"><b>{peer.name} · {model}</b><p title={peer.purpose}>{peer.purpose}</p></div>
+              <div className="duo-bio"><b>{peer.name}</b><p><Mark profile={profile} small/> {model} · 思考 {peer.effort ? effortLabel(peer.effort) : "默认"}</p><p title={peer.purpose}>{peer.purpose}</p></div>
             </label>;
           })}</div>
-          <strong>邀请草稿</strong>
-          {!drafts.length && <p>尚未保存邀请。保存草稿不会发送消息。</p>}
+          <strong>消息草稿</strong>
+          {!drafts.length && <p>尚未保存消息。保存草稿不会发送消息。</p>}
           {drafts.map(d => <div className="station-draft" key={d.id}>
             <button className="station-row" type="button" disabled={busy} onClick={() => { select(d.recipients); setTaskId(d.taskId); setText(d.text); }}>
-              <span>{d.names} · {d.text.slice(0,70)}</span><small>载入草稿</small></button>
+              <span>{d.recipients.length} 位收件人 · {d.text.slice(0,70)}</span><small>载入草稿</small></button>
             <button type="button" className="link-btn" onClick={() => { const next = drafts.filter(x => x !== d); invitations.set(bot.id,next); setDrafts(next); }}>移除</button>
           </div>)}
         </div>
       </div>
       {to.length !== selected.length && <p className="form-error">有成员已无法接收消息。<button type="button" className="link-btn" onClick={() => select(to.map(row => row.bot.id))}>移除不可用成员</button></p>}
       {message.length > 20000 && <p className="form-error">请将发送内容精简至 20,000 字以内。</p>}
-      <details><summary>预览邀请 · 查看发送全文</summary>
-        <p>收件人　{to.map(row => row.bot.name).join("、") || "尚未选择"}</p>
+      <details><summary>预览消息全文</summary>
+        <div className="duo-row">收件人 {!to.length && "尚未选择"}{to.map(({ bot: peer }) =>
+          <span key={peer.id}><BotAvatar name={peer.name} avatar={peer.avatar} size={16}/> {peer.name}</span>)}</div>
         <div className="duo-result">{message}</div>
       </details>
       <div className="duo-row duo-footer">
-        <p>每位成员将收到独立聊天邀请，关联工作只附标题，不改变任务分工。</p>
+        <p>每位收件人都会在新聊天里单独回复。只附任务标题，不改变任务分工。</p>
         <button type="button" className="btn-ghost small" disabled={busy || !to.length || !text.trim()} onClick={() => {
-          const next = [{ id: crypto.randomUUID(), recipients: selected, names: to.map(t => t.bot.name).join("、"), taskId, text }, ...drafts];
+          const next = [{ id: crypto.randomUUID(), recipients: selected, taskId, text }, ...drafts];
           invitations.set(bot.id,next);
           setDrafts(next);
         }}>保存草稿</button>
         <button type="button" className="btn-primary" disabled={!ready} onClick={() => {
           if (ready) send(to.map(({ bot: peer }) => ({ id: crypto.randomUUID(), botId: peer.id, name: peer.name, text: message })));
-        }}>确认邀请</button>
+        }}>分别发送给 {to.length} 位</button>
       </div>
     </>}
   </div>;

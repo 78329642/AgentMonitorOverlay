@@ -1,3 +1,4 @@
+import { ownsBotWork } from "@amo-studio/protocol";
 import { createContext, useContext, useEffect, useState } from "react";
 import { ArrowUpRight, BriefcaseBusiness } from "lucide-react";
 import type { BotWorkBrief, BotWorkCard, BotWorkProject, Topic, Workspace, Session, SessionItem, Task } from "@amo-studio/protocol";
@@ -18,7 +19,7 @@ export const WorkThread = createContext<Details | null>(null);
 
 export function RunClock({ card }: { card: BotWorkBrief }) {
   const [now, setNow] = useState(Date.now);
-  const live = card.activity === "running" && !!card.runningSince && !watching(card);
+  const live = card.activity === "running" && !!card.runningSince && ownsBotWork(card);
   useEffect(() => {
     if (!live) return;
     setNow(Date.now());
@@ -53,7 +54,7 @@ export function WorkControls({ card, details }: { card: BotWorkCard; details: De
   useEffect(() => { setMode(undefined); setText(""); setError(""); }, [target]);
   if (!details.enabled || !task || task.archivedAt || finished(card) || !target) return null;
   const stop = !!control || direct?.status === "running";
-  const label = control ? control.runState === "paused" ? "恢复主控" : "暂停主控" : "停止本轮";
+  const label = control ? control.runState === "paused" ? "恢复主控" : "暂停主控" : "停止执行";
   async function send() {
     if (busy || !mode) return;
     setBusy(true); setError("");
@@ -85,7 +86,7 @@ export function WorkControls({ card, details }: { card: BotWorkCard; details: De
     </> : <>
       {mode === "edit" ? <textarea autoFocus className="field" aria-label="追加要求" value={text} maxLength={20000} rows={2}
         placeholder="直接发到这项工作，继续执行" disabled={busy} onChange={e => setText(e.target.value)} /> :
-        <span>{control ? `确认${label}？` : `会话「${direct?.title || card.title}」(${direct?.id}) · 停止当前执行回合，保留任务和已有改动。`}</span>}
+        <span>{control ? `确认${label}？` : `会话「${direct?.title || card.title}」将停止当前回合，保留任务和已有改动。已发生的外部操作需要另行处理。`}</span>}
       <button type="button" className="link-btn" disabled={busy || (mode === "edit" ? !text.trim() : !stop)} onClick={() => void send()}>{mode === "edit" ? "发送到原任务" : "确认"}</button>
       <button type="button" className="link-btn" disabled={busy} onClick={() => { setMode(undefined); setError(""); }}>取消</button>
       {error && <span className="form-error" role="alert">{error}</span>}
@@ -182,10 +183,10 @@ export function TurnWork({ inputs }: { inputs: readonly SessionItem[] }) {
     c.follow?.sessionId === details.sessionId && c.follow?.sourceItemId && sources.has(c.follow.sourceItemId) && c.follow.state !== "stopped");
   return <>{cards.map(card => {
     const note = card.decision?.question ?? card.evidence?.summary ?? card.latestNote?.text;
-    const status = watching(card) && card.follow?.state === "watching" ? "跟进中" : commissionText(card) ?? card.status;
+    const status = watching(card) && card.follow?.state === "watching" ? "已设提醒" : commissionText(card) ?? card.status;
     return <article key={card.taskId} className="turn-work-card" data-activity={card.activity} aria-label={`工作卡 · ${card.title}`}>
       <header><BriefcaseBusiness size={15}/><b>{card.title}</b><strong>{status}</strong></header>
-      <small>{card.project} · {roleText(card)}{card.activity === "running" && card.plan?.current && <> · 正在做「{card.plan.current}」</>} <RunClock card={card} /></small>
+      <small>{card.project} · {roleText(card) || "提醒"}{ownsBotWork(card) && card.activity === "running" && card.plan?.current && <> · 正在做「{card.plan.current}」</>} <RunClock card={card} /></small>
       <OriginalWork card={card} details={details} />
       <WorkProgress card={card} />
       {note && <p>{note}</p>}

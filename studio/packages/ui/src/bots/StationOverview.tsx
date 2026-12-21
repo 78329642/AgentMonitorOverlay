@@ -1,5 +1,4 @@
-import { Playbooks } from "./Playbooks.js";
-import { botItemClosed, BOT_ITEM_STATUS_LABEL, independentBotReview, type Task, type StudioBot } from "@amo-studio/protocol";
+import { botItemClosed, ownsBotWork, independentBotReview, type Task, type StudioBot } from "@amo-studio/protocol";
 import { DecisionCard, useOpenDecisions } from "../collab/DecisionPanel.js";
 import { RootDeliveryReviewDialog, useRootDelivery } from "../task/RootDeliveryReview.js";
 import { useState } from "react";
@@ -8,12 +7,12 @@ import { Markdown } from "../lib/markdown.js";
 import { isLongPurpose, summarizePurpose } from "./purpose.js";
 import { call } from "../host/client.js";
 import "./stationDialogOverview.css";
-import { ChevronRight, CircleCheck, FolderOpen, FileText, NotebookText, Users, BookOpen, MessageSquare, CalendarClock, ListChecks, History, MessagesSquare, Pencil } from "lucide-react";
+import { ChevronRight, CircleCheck, FolderOpen, FileText, NotebookText, BookOpen, MessageSquare, CalendarClock, ListChecks, History, MessagesSquare, Pencil } from "lucide-react";
 import { useDuty } from "../duty/duty.js";
 import { SESSION_LOOK } from "../lib/status.js";
 import { useBotWork, workGroup } from "./BotWork.js";
 import { commissionText, CommissionRetry, WorkControls } from "./WorkThread.js";
-import { finished } from "./workDisplay.js";
+import { workSections } from "./workDisplay.js";
 import { scheduleText } from "../settings/DutyPage.js";
 import { BotJobSummary, usePlaneJobs } from "../teamtasks/PlaneBotJobs.js";
 import type { BotActionProps } from "./BotActions.js";
@@ -126,38 +125,40 @@ export function StationOverview(props: StationProps & { embedded: boolean; share
   const [review, setReview] = useState<string>();
   const reviewTask = tasks.find(t => t.id === review && !t.remote && !t.archivedAt && !t.managerTaskId &&
     (t.lead || independentBotReview(t)) && work.board?.cards.some(c => c.taskId === t.id && c.status === "等你验收"));
-  const recent = (work.board?.cards ?? []).filter(t => !jobs.visible.some(j => j.taskId === t.taskId || j.rootTaskId === t.taskId))
+  const recent = (work.board?.cards ?? []).filter(t => ownsBotWork(t) && !jobs.visible.some(j => j.taskId === t.taskId || j.rootTaskId === t.taskId))
     .sort((a, b) => Number(workGroup(b) === "需要你") - Number(workGroup(a) === "需要你") || b.updatedAt.localeCompare(a.updatedAt));
   const chats = sessions.filter(s => bot.taskId && s.taskId === bot.taskId && !s.archivedAt && s.kind === "main" && !s.parentId &&
     !jobs.visible.some(j => j.botSessionId === s.id)).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt));
   const jobSummary = context.teamTasksEnabled && <BotJobSummary source={jobs} workspaces={workspaces} onOpen={key => go("团队工单",key)} onSetup={() => go("接收与接单")} />;
   const details = { link, tasks, sessions, workspaces, topics: context.state.topics, botId: bot.id, cards: recent,
     enabled: bot.enabled && context.online !== false, reload: work.reload, open: onTask, show: onTask, start: () => go("待办与任务") };
-  const groups: Record<"正在做" | "等你处理" | "最近交付", typeof recent> = { 正在做: [], 等你处理: [], 最近交付: [] };
-  for (const card of recent) {
-    const group = finished(card) || card.activity === "review" ? "最近交付" :
-      !commissionText(card) && (card.activity === "running" || card.activity === "pending") && workGroup(card) !== "需要你" ? "正在做" : "等你处理";
-    groups[group].push(card);
-  }
+  const groups = workSections.map(group => ({ group, cards: recent.filter(card => workGroup(card) === group) }));
   const tidy = duties?.find(d => d.action.kind === "bot" && d.action.job === "memory");
-  const partners = props.bots.filter(b => b.id !== bot.id && b.enabled && b.preferences?.receiveMessages !== false);
   const long = isLongPurpose(bot.purpose);
   return <div className="station-dialog-overview">
     {reviewTask && <StationReview link={link} task={reviewTask} tasks={tasks} onTask={onTask} close={() => { setReview(undefined); work.reload(); }}/>}
     <div className="columns">
       <div className="entries">
+        <section>
+          <div className="pair"><h3><MessagesSquare/>最近聊天</h3>
+            {!embedded && <StationChatButton {...props}/>}
+            <button type="button" disabled={!bot.enabled || !props.live} onClick={newChat}><Pencil/>新聊天</button>
+          </div>
+          {chats.slice(0,4).map(chat => <Entry key={chat.id} title={botChatName(chat,bot.homeSessionId)} icon={MessageSquare} status={SESSION_LOOK[chat.status].label}
+            time={chat.updatedAt} open={() => onChat(bot,chat)} />)}
+          {!chats.length && <div className="nil">暂无聊天</div>}
+        </section>
         <section className="work-preview">
           <div className="pair"><h3><ListChecks/>工作清单</h3><button type="button" onClick={() => go("待办与任务")}>全部工作 <ChevronRight/></button></div>
           <div className="meters">
-            <button type="button" onClick={() => go("待办与任务")}><b>{pending?.length ?? "—"}</b>待办事项</button>
-            <button type="button" onClick={() => go("团队工单")}><b>{jobs.jobs ? jobs.visible.filter(j => j.state !== "archived").length : "—"}</b>团队工单</button>
-            <button type="button" onClick={() => go("请求记录")}><b>{requests.filter(r => r.status === "completed").length}</b>已完成请求</button>
+            {["待开始", "执行中", "需要你"].map(label => <button key={label} type="button" onClick={() => go("待办与任务")}>
+              <b>{work.board ? groups.find(g => g.group === label)?.cards.length : "—"}</b>{label}</button>)}
           </div>
           {bot.preferences?.allowPlaneIntake === false && <div className="nil">已暂停接收新团队工单，已有工作继续执行。</div>}
           {work.error && <div role="alert" className="form-error">{work.error}</div>}
-          {Object.entries(groups).map(([group, cards]) => <div key={group} className="station-work-group">
-            <b>{group} · {cards.length + (group === "等你处理" ? pending?.length ?? 0 : 0)}</b>
-            {cards.slice(0, group === "正在做" ? undefined : 3).map(card => {
+          {groups.filter(g => g.cards.length).map(({ group, cards }) => <div key={group} className="station-work-group">
+            <b>{group} · {cards.length}</b>
+            {cards.slice(0, group === "执行中" ? undefined : 3).map(card => {
               const issue = commissionText(card);
               const status = issue ?? card.decision?.question ?? card.plan?.current ?? card.checklist?.next ?? card.evidence?.summary ?? card.latestNote?.text;
               const question = card.decision?.recipient === "person" && context.online !== false ? decisions.find(d =>
@@ -165,7 +166,7 @@ export function StationOverview(props: StationProps & { embedded: boolean; share
               const canReview = context.online !== false && card.status === "等你验收" && tasks.some(t => t.id === card.taskId &&
                 !t.remote && !t.archivedAt && !t.managerTaskId && (t.lead || independentBotReview(t)));
               const action = canReview ? "查看并验收" :
-                group === "最近交付" ? "查看成果" : card.activity === "waiting" ? "查看等待原因" : "打开";
+                group === "最近结束" ? "查看成果" : card.activity === "waiting" ? "查看等待原因" : "打开";
               return <div className="station-work-row" key={card.taskId}>
                 <button type="button" onClick={() => onTask(card.taskId)} className="link-btn" aria-label={card.title}>{card.title}</button>
                 <small>{card.project} · {card.owner && <BotAvatar name={card.owner} avatar={props.bots.find(b => b.id === card.ownerId)?.avatar} size={18}/>} {card.owner ?? "未指定负责人"} · {card.status}</small>
@@ -177,16 +178,14 @@ export function StationOverview(props: StationProps & { embedded: boolean; share
                 {question && answer === question.id && <DecisionCard key={question.id} link={link} decision={question}/>}
               </div>;
             })}
-            {group === "等你处理" && pending?.slice(0,3).map(row => <Entry key={row.id} title={row.title} icon={ListChecks}
-              status={BOT_ITEM_STATUS_LABEL[row.status]} time={row.updatedAt} open={() => go("待办与任务")} />)}
           </div>)}
-          {!pending?.length && !recent.length && <Entry icon={Pencil} title="添加待办" status="在工作清单中安排下一件事" open={() => go("待办与任务")}/>}
+          {!recent.length && !work.error && work.board && <div className="nil">暂时没有负责的任务。</div>}
+          {!!pending?.length && <button type="button" className="link-btn" onClick={() => go("待办与任务")}>查看备忘和问题 · {pending.length}</button>}
         </section>
         <section aria-label="交付记录">
           <div className="pair">
             <h3><CircleCheck/>交付记录</h3>
             <Outcomes link={link} botId={bot.id}/>
-            <Playbooks link={link} botId={bot.id} label="复用流程"/>
           </div>
           <div className="delivery-counts">
             <span>验收通过 {stats?.accepted ?? "—"} 次</span>
@@ -194,15 +193,6 @@ export function StationOverview(props: StationProps & { embedded: boolean; share
           </div>
         </section>
         {jobSummary}
-        <section>
-          <div className="pair"><h3><MessagesSquare/>最近聊天</h3>
-            {!embedded && <StationChatButton {...props}/>}
-            <button type="button" disabled={!bot.enabled || !props.live} onClick={newChat}><Pencil/>新聊天</button>
-          </div>
-          {chats.slice(0,4).map(chat => <Entry key={chat.id} title={botChatName(chat,bot.homeSessionId)} icon={MessageSquare} status={SESSION_LOOK[chat.status].label}
-            time={chat.updatedAt} open={() => onChat(bot,chat)} />)}
-          {!chats.length && <div className="nil">暂无聊天</div>}
-        </section>
         <section>
           <div className="pair"><h3><History/>请求记录</h3><button type="button" aria-label="查看所有请求记录" onClick={() => go("请求记录")}>全部请求 <ChevronRight/></button></div>
           {requests.slice(0,4).map(row => <Entry key={row.id} title={row.text} status={requestLabels[row.status]} time={row.createdAt}
@@ -221,11 +211,10 @@ export function StationOverview(props: StationProps & { embedded: boolean; share
           <Entry icon={CalendarClock} title="自动整理" status={tidy?.enabled ? scheduleText(tidy.schedule) : tidy ? "已关闭" : "未设置"} open={() => go("自动化")}/>
         </section>
         <section>
-          <div className="pair"><h3><Users/>协作与资料</h3><button type="button" onClick={() => go("组队")}>群组 <ChevronRight/></button></div>
-          <Entry icon={Users} title="邀请协作" status={partners.map(b => b.name).join("、") || "暂无可邀请的搭档"} open={() => go("协作交接")}/>
+          <h3><FolderOpen/>资料</h3>
           <Entry icon={FolderOpen} title="资料目录" status="职责、记忆和每日记录" open={() => go("资料目录")}/>
           <div className="station-tools">
-            <BotDesktop compact link={link} bot={bot} onClose={onClose} onCollect={() => go("资料收集")}/>
+            <BotDesktop compact link={link} state={context.state} bot={bot} onClose={onClose} onCollect={() => go("资料收集")}/>
             <small>{materialCount(bot.id)} 项暂存资料</small>
           </div>
         </section>

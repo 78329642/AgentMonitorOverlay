@@ -95,7 +95,8 @@ function category(status: Status): Category {
   switch (status) {
     case "idle": return "空闲";
     case "paused": return "已暂停";
-    case "working": case "queued": case "waiting": return "进行中";
+    case "queued": return "空闲";
+    case "working": case "waiting": return "进行中";
     default: return "待处理";
   }
 }
@@ -107,6 +108,7 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
   const onGroup = (groupId: string) => setView({ kind: "bots", groupId });
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState<StationPage>("概览");
+  const [report, setReport] = useState<{ botId: string; taskId: string }>();
   const bots = useBots(link);
   const groups = useBotGroups(link);
   const { detail, statusDetails, ticketsByTask, unseenReplies } = useBotActivity();
@@ -121,7 +123,7 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
   const groupHits = new Set(teams.filter(({ group }) => normalize(group.name).includes(term)).flatMap(({ group }) => group.memberIds));
   const all = bots.map(bot => {
     const primary = statusDetails.get(bot.id)?.primary ?? "idle";
-    const unread = detail.workUpdates?.[bot.id] || bot.homeSessionId && unseenReplies.has(bot.homeSessionId);
+    const unread = bot.homeSessionId && unseenReplies.has(bot.homeSessionId);
     const status: Status = !bot.enabled ? "paused" : directoryStatus(primary !== "idle" ? primary : unread ? "unread" : "idle",
       online === false ? undefined : currentWork(detail.work?.[bot.id]));
     const tickets = bot.taskId ? ticketsByTask.get(bot.taskId) ?? [] : [];
@@ -157,7 +159,7 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
       </div>
       <div className="bot-team-scroll" ref={rail}>
         <button type="button" className="team-home" aria-current={!active ? "page" : undefined} disabled={busy}
-          onClick={() => { setPage("概览"); setView({ kind: "bots" }); }}><LayoutGrid/>团队总览</button>
+          onClick={() => { setReport(undefined); setPage("概览"); setView({ kind: "bots" }); }}><LayoutGrid/>团队总览</button>
         <section className="bot-team-directory" aria-label="机器人列表">
           <header><h3>成员 <span>{shown.length}</span></h3>
             <label className="bot-team-filter" data-active={filter !== "全部"}>
@@ -172,11 +174,11 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
               {...(bot.enabled && !busy ? botSource(bot) : {})}
               {...botSurface(() => ({ kind: "partner", key: bot.id, title: bot.name, text: "", hint: "松手与「" + bot.name + "」组队", memberIds: [bot.id], disabled: !bot.enabled || busy }))}
               aria-describedby={`team-status-${bot.id}`} title={`${bot.name} · ${model}\n${summarizePurpose(bot.purpose,bot.name)}`}
-              onClick={() => { if (active?.bot.id !== bot.id) setView({kind:"bots", botId:bot.id}); }}>
+              onClick={() => { if (active?.bot.id !== bot.id) { setReport(undefined); setView({kind:"bots", botId:bot.id}); } }}>
               <BotAvatar name={bot.name} avatar={bot.avatar} size={44} />
               <span className="bot-team-copy"><strong>{bot.name}</strong>
                 <span className="bot-team-state" id={`team-status-${bot.id}`} data-category={category}>
-                  <i />{statusLabels[status]}{!!detail.workUpdates?.[bot.id] && <small>· {detail.workUpdates[bot.id]} 条汇报</small>}{!!tickets.length && <small>· {tickets.length} 张工单</small>}
+                  <i />{statusLabels[status]}{!!detail.workUpdates?.[bot.id] && <small>· {detail.workUpdates[bot.id]} 条未读通知</small>}{!!tickets.length && <small>· {tickets.length} 张工单</small>}
                 </span>
               </span>
             </button>)}
@@ -206,12 +208,13 @@ function BotTeamOverview({ context, botId }: { context: ViewContext; botId?: str
     {active ? <section className="bot-team-station station-dialog" aria-label={`机器人工位 · ${active.bot.name}`} data-testid="team-station">
       <LabPanel key={active.bot.id} bot={active.bot} bots={bots} context={context} link={link} live={online !== false}
         tasks={state.tasks} sessions={state.sessions} workspaces={state.workspaces} profiles={state.profiles}
-        embedded={{ model: active.model, status: statusLabels[active.status], page, setPage }} busy={busy} onBusy={setBusy} onClose={() => setPage("概览")}
+        embedded={{ model: active.model, status: statusLabels[active.status], page, report: report?.botId === active.bot.id ? report : undefined,
+          setPage: next => { setReport(undefined); setPage(next); } }} busy={busy} onBusy={setBusy} onClose={() => setPage("概览")}
         onChat={(bot,session) => setView(botConversationView(bot,session))} onGroup={onGroup}
         onTask={(taskId, sessionId) => setView({ kind: "task", taskId, sessionId, nav: Date.now() })}
         onCanvas={(topicId, taskId, attention) => setView(leadCanvasView(topicId, taskId, attention, { kind:"bots", botId: active.bot.id }))} />
     </section> : <TeamDashboard all={all} shown={shown} context={context}
-      onMember={(id, work) => { setPage(work ? "待办与任务" : "概览"); setView({ kind: "bots", botId: id }); }} />}
+      onMember={(id, work, taskId) => { setReport(taskId ? { botId: id, taskId } : undefined); setPage(work ? "待办与任务" : "概览"); setView({ kind: "bots", botId: id }); }} />}
     {editing && <BotGroupDialog link={link} bots={bots} group={editing === "new" ? undefined : editing}
       onClose={() => setEditing(undefined)} onSaved={saved => { setEditing(undefined); if (editing === "new") onGroup(saved.id); }} />}
   </section>;

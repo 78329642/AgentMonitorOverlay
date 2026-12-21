@@ -193,7 +193,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
         setError("有其他专题或未归专题的草稿，已原样保留。请先处理草稿，再从画布拖入机器人。");
       } else if (draft.goal || !botsEnabled || (project?.allowedBotIds && !project.allowedBotIds.includes(participant.id))) {
         if (fresh) update(patch);
-        setError(draft.goal ? "Goal 草稿不能添加参与机器人。" : `当前项目不可用「${participant.name}」，请更换项目或机器人。`);
+        setError(draft.goal ? "Goal 草稿不能添加协作机器人。" : `当前项目不可用「${participant.name}」，请更换项目或机器人。`);
       } else if (!capabilities.some(ref => ref.id === participant.id)) {
         update({ ...patch, capabilityBots: [...capabilities, participant] });
       }
@@ -304,7 +304,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
 
   async function submitTask(draft: TaskDraft, file: boolean) {
     if (localLead && localLeadUnavailable) return setError(localLeadUnavailable);
-    if (capabilities.some(ref => !eligible.some(bot => bot.id === ref.id))) return setError("有参与机器人在当前项目不可用，请移除后再开始。");
+    if (capabilities.some(ref => !eligible.some(bot => bot.id === ref.id))) return setError("有协作机器人在当前项目不可用，请移除后再开始。");
     const routingIssue = mentions.routingError(draft.text);
     if (routingIssue || (draft.goal && mentions.routing(draft.text).length)) return setError(routingIssue ?? "目标模式不支持指定子会话派工组。");
     const { recipients, delegated } = targets;
@@ -474,7 +474,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               <h1 className="draft-ask">要推进什么？</h1>
               <div className="draft-head-actions">
                 {subscription && (
-                  <button type="button" className="btn-ghost small draft-resume-btn" disabled={hasCapabilities} onClick={() => setPickingResume(true)} title={hasCapabilities ? "移除参与机器人后可接续已有会话" : "把终端或 Claude 桌面版里开的 Claude 会话接过来，在这里接着做"} data-testid="draft-resume-open">
+                  <button type="button" className="btn-ghost small draft-resume-btn" disabled={hasCapabilities} onClick={() => setPickingResume(true)} title={hasCapabilities ? "移除协作机器人后可接续已有会话" : "把终端或 Claude 桌面版里开的 Claude 会话接过来，在这里接着做"} data-testid="draft-resume-open">
                     <IconRotateCcw />
                     <span>接续已有会话…</span>
                   </button>
@@ -674,7 +674,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               value={draft.text}
               rows={3}
               aria-label="第一句话"
-              placeholder={draft.goal ? "描述要完成的目标，含引用最多 4000 字。开始后会持续执行。" : resume ? "接过来后先说的话，可以不写。打 @ 引用项目、任务或文件。" : `比如：导入器遇到网络错误直接崩，给 fetch 加上失败重试，最多 3 次。打 @ ${canMentionCapability ? "给机器人发消息、加入机器人，或" : ""}引用项目、任务或文件。`}
+              placeholder={draft.goal ? "描述要完成的目标，含引用最多 4000 字。开始后会持续执行。" : resume ? "接过来后先说的话，可以不写。打 @ 引用项目、任务或文件。" : `比如：导入器遇到网络错误直接崩，给 fetch 加上失败重试，最多 3 次。打 @ ${canMentionCapability ? "给机器人发消息、添加协作，或" : ""}引用项目、任务或文件。`}
               onChange={(text) => {
                 update({ text });
               }}
@@ -731,7 +731,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
             <div className="cbar draft-foot">
               <div className="draft-foot-left draft-tools">
                 <ComposerAddMenu attach={attach} fileInputId="draft-attach-input" disabled={busy} goal={{
-                  detail: hasCapabilities ? "移除参与机器人后可开启" : resume ? "接续后可在会话内开启" : draft.goal ? "已开启，点击关闭" : supportsGoal(runtime) ? "把第一句话作为持续目标" : "当前模型暂不支持",
+                  detail: hasCapabilities ? "移除协作机器人后可开启" : resume ? "接续后可在会话内开启" : draft.goal ? "已开启，点击关闭" : supportsGoal(runtime) ? "把第一句话作为持续目标" : "当前模型暂不支持",
                   action: goalDisabled ? undefined : () => {
                     toggleGoal();
                     setDrawer(false);

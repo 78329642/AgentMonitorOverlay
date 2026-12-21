@@ -83,7 +83,8 @@ test("交付消息打开当时的正文，工位区分源文件、交付和选�
     await expect(modal).toContainText("已选用");
     expect((await studio.api<StateSnapshot>("GET", "/api/state")).tasks.find(t => t.id === taskId)?.column).toBe("review");
     await modal.getByText("关闭").click();
-    await page.getByRole("complementary", { name: bot.name + " 的 Bot 侧栏" }).getByRole("button", { name: "打开工位" }).click();
+    await page.getByRole("complementary", { name: bot.name + " 的 Bot 侧栏" }).getByRole("button", { name: "Bot 更多操作" }).click();
+    await page.getByRole("menuitem", { name: "打开工位" }).click();
     await page.getByTestId("bot-action").getByRole("button", { name: "最近成果" }).click();
     await expect(modal.getByRole("button", { name: /最新交付/ })).toBeEnabled();
     await screenshot(app, "studio", "bot-outcome-station", page);

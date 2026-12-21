@@ -187,7 +187,7 @@ test("14/16/21 collect unique cards and preview multi-member join with a restric
     await screenshot(studio.app, "studio", "bot-flight-pack", page);
     await page.keyboard.up("Shift"); await page.mouse.up();
     await expect(panel.locator(".bot-brief-doc")).toHaveCount(2);
-    await panel.getByRole("button", { name: "加入任务", exact: true }).click();
+    await panel.getByRole("button", { name: "添加协作", exact: true }).click();
     await expect(panel.getByText("项目未开放给该机器人")).toHaveCount(2);
     await panel.getByRole("button", { name: "确认加入 · 2" }).click();
     await expect(panel).toContainText("已加入 2 项");

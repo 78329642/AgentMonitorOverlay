@@ -119,12 +119,13 @@ test("team overview searches groups and members, edits membership and keeps the 
     await expect(page.getByTestId("bots-nav")).toBeHidden();
     await expect(page.getByTestId("bot-action")).toHaveCount(0);
     await screenshot(app, "studio", "bot-team-overview-dark", page);
+    await station.getByRole("button", {name:"档案", exact:true}).click();
     await station.getByRole("button", {name:"成长", exact:true}).click();
     await members.getByRole("button", { name: "小紫", exact: true }).click();
     await expect(station.getByRole("heading", {name:"小紫", exact:true})).toBeVisible();
     await expect(station.locator(".bot-astro")).toBeVisible();
     await screenshot(app, "studio", "bot-team-growth-dark", page);
-    await station.getByRole("button", {name:"概览", exact:true}).click();
+    await station.getByRole("button", {name:"聊天", exact:true}).click();
     await expect(station.getByText("QA-1")).toBeVisible();
     await expect(station.getByText("QA-0")).toHaveCount(0);
     await members.getByRole("button", {name:"薄荷", exact:true}).hover();
@@ -135,7 +136,7 @@ test("team overview searches groups and members, edits membership and keeps the 
     await expect(duo.getByTestId("lab-relay")).toBeVisible();
     await expect(duo.getByLabel("小紫", { exact: true })).toBeChecked();
     await expect(duo.getByLabel("薄荷", { exact: true })).toHaveCount(0);
-    await expect(duo.getByRole("button", { name: "确认邀请", exact: true })).toBeDisabled();
+    await expect(duo.getByRole("button", { name: "分别发送给 1 位", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(duo).toHaveCount(0);
     await expect(station.getByText("QA-1")).toBeVisible();
@@ -352,6 +353,7 @@ test("opens a homepage ticket in the station and preserves the conversation and 
     await page.route(`**/api/team-board/bots/${bot.id}/jobs*`, (route) => route.fulfill({ json: route.request().url().includes("unfinished=1") ? [] : jobs }));
     await page.getByTestId("bots-nav").getByRole("button", { name: "交付机器人", exact: true }).click();
     const panel = page.getByRole("complementary", { name: "交付机器人 的 Bot 侧栏" });
+    await panel.getByTestId("bot-tab-home").click();
     const homeJobs = panel.getByRole("region", { name: "团队工单" });
     await expect(homeJobs.locator(".station-job")).toHaveCount(3);
     await expect(homeJobs.locator(".station-job").first()).toContainText("NONE-11");
@@ -413,14 +415,15 @@ test("opens a homepage ticket in the station and preserves the conversation and 
     await expect(tickets.getByRole("heading", { name: "执行工单 1", exact: true })).toBeFocused();
     await screenshot(app, "studio", "station-jobs-split", page);
     await page.keyboard.press("Escape");
-    await panel.getByRole("button", { name: "打开工位" }).click();
+    await panel.getByRole("button", { name: "Bot 更多操作" }).click();
+    await page.getByRole("menuitem", { name: "打开工位" }).click();
     await expect(station.locator(".station-job")).toHaveCount(3);
     await screenshot(app, "studio", "station-overview-tickets", page);
     await station.locator(".station-job").first().click();
     await expect(tickets.getByRole("heading", { name: review.item.title })).toBeVisible();
     await page.keyboard.press("Escape");
     await panel.getByTestId("bot-tab-memory").click();
-    await panel.getByRole("button", { name: /星盘/ }).click();
+    await panel.getByRole("button", { name: "成长与技能" }).click();
     await expect(station.getByTestId("bot-growth")).toBeVisible();
     await page.keyboard.press("Escape");
     await panel.getByRole("button", { name: /自动化/ }).click();
@@ -474,13 +477,13 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await page.keyboard.press("Alt+p");
     await expect(page.getByTestId("options-tray")).toHaveCount(0);
     await expect(page.getByText("开始与 审核员 聊天")).toBeVisible();
-    await expect(panel.getByText("工作清单", { exact: true })).toBeVisible();
-    await expect(tabs.locator("[data-testid^=bot-tab-]")).toHaveText(["工作","聊天","档案","改动"]);
+    await expect(panel.getByTestId("bot-tab-chats")).toHaveAttribute("aria-current","page");
+    await expect(tabs.locator("[data-testid^=bot-tab-]")).toHaveText(["聊天","工作","档案"]);
     await expect(panel.getByRole("button", { name: /自动化/ })).toHaveCount(0);
     await screenshot(app, "studio", "bot-workspace-home-dark", page);
     await panel.getByTestId("bot-tab-memory").click();
-    await expect(panel.getByRole("button", { name: /自动化/ })).toContainText("巡视：未启用");
-    await expect(panel.getByRole("button", { name: /自动化/ })).toContainText("记忆：每天 03:00");
+    await expect(panel.getByRole("button", { name: /自动化/ })).toContainText("巡视未开启");
+    await expect(panel.getByRole("button", { name: /自动化/ })).toContainText("记忆整理 每天 03:00");
     await panel.getByTestId("bot-tab-home").click();
 
     await expect(page.getByRole("button", { name: "让审核员带队" })).toHaveCount(0);
@@ -498,13 +501,13 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await panel.getByRole("button", { name: "Bot 更多操作" }).click();
     const menu = page.getByRole("menu", { name: "Bot 更多操作" });
     await screenshot(app, "studio", "bot-workspace-menu-dark", page);
-    await menu.getByRole("menuitem", { name: "暂停 Bot" }).click();
+    await menu.getByRole("menuitem", { name: "暂停机器人" }).click();
     await expect(row).toContainText("已暂停");
     await panel.getByRole("button", { name: "Bot 更多操作" }).click();
-    await menu.getByRole("menuitem", { name: "继续 Bot" }).click();
+    await menu.getByRole("menuitem", { name: "继续机器人" }).click();
     await expect(row).not.toContainText("已暂停");
 
-    await panel.getByRole("button", { name: "Bot 设置", exact: true }).click();
+    await panel.getByRole("button", { name: "机器人设置", exact: true }).click();
     const station = page.getByTestId("bot-action");
     await expect(station.getByRole("button", { name: "权限", exact: true })).toBeVisible();
     await screenshot(app, "studio", "bot-workspace-settings-dark", page);
@@ -512,7 +515,8 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await expect.poll(async () => (await bots())[0]?.preferences?.inactiveDays).toBe(7);
 
     await expect(station.getByRole("button", { name: "连接器" })).toBeVisible();
-    await station.getByRole("button", { name: "资料与记忆" }).click();
+    await station.getByRole("button", { name: "档案", exact: true }).click();
+    await station.getByRole("button", { name: "资料目录", exact: true }).click();
     const files = station.getByRole("region", { name: "Bot 文件" });
     await files.getByRole("button", { name: "SOUL.md", exact: true }).click();
     await expect(files.getByRole("region", { name: "文件预览" })).toContainText(bot.purpose);
@@ -548,7 +552,7 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await expect(conversationPane.getByText("MOCK: 检查项目的回归用例", { exact: true })).toBeVisible();
     const chatRow = chatList.getByRole("button", { name: /检查项目的回归用例/ });
     await expect(chatRow).toHaveAttribute("aria-current", "true");
-    const search = chatList.getByRole("searchbox", { name: "搜索聊天和工作者" });
+    const search = chatList.getByRole("searchbox", { name: "搜索聊天" });
     await expect(chatList.getByText("MOCK: 检查项目的回归用例", { exact: true })).toHaveCount(0);
     await search.fill("MOCK: 检查项目的回归用例");
     await expect(chatRow).toBeVisible();
@@ -588,8 +592,8 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await screenshot(app, "studio", "bot-workspace-home-light", page);
     await page.setViewportSize({ width: 960, height: 740 });
     await panel.getByTestId("bot-tab-memory").click();
-    await panel.getByRole("button", { name: "资料与记忆" }).click();
-    await expect(files.getByRole("button", { name: "SOUL.md", exact: true })).toBeVisible();
+    await panel.getByText("资料文件", { exact: true }).click();
+    await expect(panel.getByRole("button", { name: "SOUL.md", exact: true })).toBeVisible();
     await screenshot(app, "studio", "bot-workspace-files-narrow", page);
   } finally {
     await studio.close();
@@ -843,7 +847,7 @@ test("shows team activity and opens long Markdown purpose and archived jobs only
     await expect(planeJobs.getByText(/TALUO-43/)).toHaveCount(0);
     await planeJobs.getByRole("button", { name: /已归档工单（5 张）/ }).click();
     await expect(planeJobs.getByText(/TALUO-43/)).toBeVisible();
-    await station.getByRole("button", { name: "概览", exact: true }).click();
+    await station.getByRole("button", { name: "聊天", exact: true }).click();
     await expect(filter).toHaveValue("待处理");
   } finally {
     await studio.close();

@@ -67,7 +67,7 @@ export function BotShare({ bot, runtime, jobs, onClose }: { bot: StudioBot; runt
       {patrol && <PatrolList items={patrols} />}
     </div>
     <p className="settings-hint">分享包和离线链接均含明文资料，请先检查敏感信息。聊天记录、项目绑定、账号和权限留在本机。</p>
-    <p className="settings-hint">接收方在 Bots → 新建 Bot 中选择「导入机器人分享包」或「从链接创建」。</p>
+    <p className="settings-hint">接收方点击机器人列表旁的加号，选择「导入机器人」，粘贴链接或选择分享包。</p>
     {error && <p className="form-error" role="alert">{error}</p>}
     {notice && <p className="bot-share-notice" role="status">{notice}</p>}
     <footer className="bot-dialog-actions">

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useContentFade } from "../shell/motion.js";
-import { independentBotWork, planeTicketChatJobId, sessionRoutingMention, type Id } from "@amo-studio/protocol";
+import { planeTicketChatJobId, sessionRoutingMention, type Id } from "@amo-studio/protocol";
 import { isManagedBy, projectWorkspaces, selectLeadRoutingGroup, supportsLeadRuntime, type Annotation, type BotTopicProposal, type ApprovalDecision, type ChecklistItem, type GorillaBoardReference, type ModelProfile, type Session, type SessionOptions, type Task, type TaskColumn, type TodoView, type Topic, type Workspace } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink, type Passage } from "../host/client.js";
 import { HISTORY_PAGE_SIZE, useReviewItems, useSessionItems } from "../host/useSessionItems.js";
@@ -63,6 +63,7 @@ import { useStoredIds } from "../lib/storedIds.js";
 import { PINNED_KEY } from "../focus/pins.js";
 import { readStored, writeStored } from "../lib/stored.js";
 import { readSessionDraft, writeSessionDraft } from "./sessionDraft.js";
+import { TaskOutcomes } from "../bots/OutcomeLibrary.js";
 import { restoreMessageDraft } from "../attach/useAttachments.js";
 import { TaskManagement } from "./TaskManagement.js";
 import { Team } from "../bots/Team.js";
@@ -71,7 +72,6 @@ import { RootDeliveryNotice, RootDeliveryReviewDialog, consumeJumpToRootDelivery
 import { moveTask } from "./moveTask.js";
 import { usePrerequisites, waitingTitles, WAITING_HINT } from "./prerequisites.js";
 import { ConfirmDialog } from "../lib/ConfirmDialog.js";
-import { SettingSwitch } from "../settings/SettingField.js";
 import { decisionNeedsPerson } from "../focus/managedAttention.js";
 import { useMarkReviewSeen } from "../board/reviewSeen.js";
 import { LocalTeamBoardTask } from "../teamtasks/StudioTeamBoard.js";
@@ -90,7 +90,7 @@ import type { LeadAttentionTarget } from "../bots/lead-navigation.js";
 const SIDEBAR_KEY = "amo.taskSidebar";
 const SIDEBAR_VIEW_KEY = "amo.taskSidebarView";
 const HUB_COMPACT_KEY = "amo.taskHubCompact";
-type SidebarView = "environment" | "activity" | "lead" | "description";
+type SidebarView = "environment" | "activity" | "lead" | "outcomes" | "description";
 /** Whether the embedded session list in the right hub is folded. */
 const SESSIONS_KEY = "amo.sessionsFolded";
 const readFlag = (key: string): boolean => readStored(key) === "1";
@@ -253,27 +253,22 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const [describing, setDescribing] = useState(false);
   const [managementOpen, setManagementOpen] = useState(false);
   const [deliveryReviewOpen, setDeliveryReviewOpen] = useState(false);
-  const [withdrawResultId, setWithdrawResultId] = useState<Id>();
-  const canToggleReview = independentBotWork(task) && !task.archivedAt && !copy && !planeBotJob;
   const [sentPulseKey, setSentPulseKey] = useState(0);
   const [jumpQuickReject, setJumpQuickReject] = useState(() => consumeJumpToRootDelivery(task.id));
   const lastDeliveryTaskId = useRef(task.id);
   const rootDelivery = useRootDelivery(link, task, tasks, !copy && !inBotWorkspace && !planeBotJob, deliveryReviewOpen);
   const rootDeliveryPending = rootDelivery.isRoot && !!rootDelivery.pendingReview && !planeBotJob;
-  const pendingResultId = task.commissionedReview?.resultId ?? rootDelivery.pendingReview?.id;
   const rootDeliveryBadge = rootResultStatusBadge(rootDelivery.latestRootResult);
   const deliveryTarget = taskInfoSurface(task, "交付与验收", [rootDelivery.version > 0 && `第 ${rootDelivery.version} 版交付`, rootDeliveryBadge.text].filter(Boolean).join(" · "), "松手引用交付状态 · 不验收");
   const manager = tasks.find(t => t.id === task.managerTaskId);
   useEffect(() => {
     if (!rootDelivery.isRoot) setDeliveryReviewOpen(false);
-    if (!canToggleReview || task.commissionedReviewDisabled) setWithdrawResultId(undefined);
-  }, [rootDelivery.isRoot, canToggleReview, task.commissionedReviewDisabled]);
+  }, [rootDelivery.isRoot]);
   const management = task.lead && !task.managerTaskId ? "总主控" : manager ? `直属主控 · ${manager.title || "未命名主控"} · ${manager.id}` : task.managerTaskId ? "直属主控 · 暂不可读" : "直属主控 · 未分配";
   useEffect(() => {
     if (lastDeliveryTaskId.current === task.id) return;
     lastDeliveryTaskId.current = task.id;
     setDeliveryReviewOpen(false);
-    setWithdrawResultId(undefined);
     setSentPulseKey(0);
     setJumpQuickReject(consumeJumpToRootDelivery(task.id));
   }, [task.id]);
@@ -301,7 +296,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const sidebarW = useDragWidth("amo.taskSidebarWidth", 324, 272, 540, true);
   const [sidebarView, setSidebarViewState] = useState<SidebarView>(() => {
     const stored = readStored(SIDEBAR_VIEW_KEY);
-    return stored === "activity" || stored === "lead" || stored === "description" ? stored : "environment";
+    return stored === "activity" || stored === "lead" || stored === "outcomes" || stored === "description" ? stored : "environment";
   });
   const setSidebarView = (view: SidebarView) => {
     setSidebarViewState(view);
@@ -309,9 +304,9 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   };
   // Active Plane Bot tasks show their local description from the original-work-item menu.
   const showDescriptionTab = !planeBotJob || !!task.archivedAt;
-  // 2026-12-16: unified「机器人」sidebar tab covers lead cards, Bot-held execution cards, pending switches, and
-  // ordinary cards when at least one enabled Bot exists (hidden when Bots are unused so plain workspaces stay quiet).
-  const showLeadTab = !copy && (localLead || !!task.botLead || (!inBotWorkspace && (!!task.capabilityBots?.length || !!task.botParticipation?.length || (botsEnabled && (!!executor || !!task.holderSwitch || bots.some((bot) => bot.enabled))))));
+  const showOutcomesTab = !copy && !task.archivedAt && !task.botId && workspaces.some(w => w.id === task.workspaceId && !w.archivedAt && w.builtin !== "common");
+  // Paused robots may still have reminders to cancel. Keep the tab available even when the last one is paused.
+  const showLeadTab = !copy && (localLead || !!task.botLead || (!inBotWorkspace && (!!task.capabilityBots?.length || !!task.botParticipation?.length || (botsEnabled && (!!executor || !!task.holderSwitch || bots.length > 0)))));
   const botTabLabel = localLead && !task.botLead ? "主控" : "机器人";
   const botTabDotTone = (task.holderSwitch && task.holderSwitch.state !== "failed") || task.botLead?.kind === "pending-upgrade" || (task.botLead?.kind === "appointed" && task.botLead.term.state === "handing-off")
     ? "attention"
@@ -322,7 +317,8 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
         : executor
           ? "muted"
           : undefined;
-  const activeSidebarView = (sidebarView === "description" && !showDescriptionTab) || (sidebarView === "lead" && !showLeadTab) ? "environment" : sidebarView;
+  const activeSidebarView = (sidebarView === "description" && !showDescriptionTab) || (sidebarView === "lead" && !showLeadTab) ||
+    (sidebarView === "outcomes" && !showOutcomesTab) ? "environment" : sidebarView;
   // A task just made opens with its list hidden (it has one session: nothing to choose between); otherwise the list is
   // as the person last left it. The page is keyed by task, so this is read once per task opened.
   const [sessionsHidden, setSessionsHiddenState] = useState(() => inBotWorkspace || (!justCreated && readFlag(SESSIONS_KEY)));
@@ -369,19 +365,9 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   }
 
   const setColumn = (column: TaskColumn) => {
-    if (column === "done" && task.finalDelivery?.mode === "strict" && (rootDeliveryPending || task.finalDelivery.reopenedId)) return setDeliveryReviewOpen(true);
+    if (column === "done" && task.finalDelivery && (rootDeliveryPending || task.finalDelivery.pendingId || task.finalDelivery.reopenedId)) return setDeliveryReviewOpen(true);
     return run(() => moveTask(link, task, column));
   };
-  function setCommissionedReview(enabled: boolean, confirmedId?: Id) {
-    if (!enabled && pendingResultId && !confirmedId) {
-      setWithdrawResultId(pendingResultId);
-      return;
-    }
-    setWithdrawResultId(undefined);
-    void run(() => call(link, "PATCH /api/tasks/:id/workflow/commissioned-review", { id: task.id }, { enabled, pendingResultId: confirmedId }), () => {
-      showToast({ key: "commissioned-review-" + task.id, text: enabled ? "已开启交付与验收" : "已关闭交付与验收，可手动将任务移到「完成」。" });
-    });
-  }
   /** 转移: into another topic, or out of its topic (null). */
   const setTopic = (topicId: string | null) =>
     topicId === task.topicId ? Promise.resolve() : run(() => call(link, "PATCH /api/tasks/:id", { id: task.id }, { topicId }));
@@ -663,7 +649,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
         <StatusMenu
           at={statusAt}
           value={task.column}
-          {...(rootDeliveryPending ? { extraAction: { label: "去「交付与验收」审核…", onClick: () => setDeliveryReviewOpen(true), testId: "status-open-delivery-review" } } : {})}
+          {...(rootDeliveryPending ? { extraAction: { label: "验收交付…", onClick: () => setDeliveryReviewOpen(true), testId: "status-open-delivery-review" } } : {})}
           onPick={(c) => void setColumn(c)}
           onClose={() => setStatusAt(null)}
         />
@@ -1104,9 +1090,8 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                       )}
                     </div>
                     <div className="task-hub-gov">
-                      {(rootDelivery.isRoot || canToggleReview) && !copy && !planeBotJob && (
+                      {rootDelivery.isRoot && !copy && !planeBotJob && (
                         <div className="task-delivery-row">
-                          {rootDelivery.isRoot ? (
                             <button
                               type="button"
                               className="task-hub-gov-delivery"
@@ -1121,14 +1106,6 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                               </span>
                               <span className="root-delivery-pill" data-tone={rootDeliveryBadge.tone}>{rootDeliveryBadge.text}</span>
                             </button>
-                          ) : (
-                            <span className="task-delivery-off"><strong>交付与验收</strong><span className="dim">已关闭</span></span>
-                          )}
-                          {canToggleReview && (
-                            <label className="task-delivery-switch" title={task.commissionedReviewDisabled ? "开启后，机器人提交成果，由你验收" : "关闭后，机器人直接在对话中回复成果，保留历史交付"}>
-                              <SettingSwitch ariaLabel="交付与验收" testId="task-delivery-switch" disabled={busy} checked={!task.commissionedReviewDisabled} onChange={setCommissionedReview} />
-                            </label>
-                          )}
                         </div>
                       )}
                       <button type="button" className="link-btn" aria-expanded={managementOpen} onClick={() => setManagementOpen(!managementOpen)} data-testid="task-management-toggle"
@@ -1209,6 +1186,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                   {showActivityBadge && <span className="sidebar-count" aria-hidden="true">{sideCount}</span>}
                 </button>
                 {showLeadTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "lead"} aria-controls="task-sidebar-lead" onClick={() => setSidebarView("lead")} data-testid="sidebar-lead">{botTabDotTone && <span className="sidebar-bot-dot" data-tone={botTabDotTone} aria-hidden="true" />}{botTabLabel}</button>}
+                {showOutcomesTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "outcomes"} aria-controls="task-sidebar-outcomes" onClick={() => setSidebarView("outcomes")} data-testid="sidebar-outcomes">成果</button>}
                 {showDescriptionTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "description"} aria-controls="task-sidebar-description" onClick={() => setSidebarView("description")} data-testid="sidebar-description">任务说明</button>}
               </div>
               {inBotWorkspace && <button type="button" className="session-list-fold" aria-label="折叠侧栏" aria-expanded={true} title="折叠侧栏" onClick={() => setSidebar(false)} data-testid="sidebar-collapse">›</button>}
@@ -1271,6 +1249,13 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                 }) : undefined}
               />
             </div>}
+            {showOutcomesTab && <div id="task-sidebar-outcomes" className="task-sidebar-body" hidden={activeSidebarView !== "outcomes"}>
+              {activeSidebarView === "outcomes" && <TaskOutcomes key={task.workspaceId} link={link} task={task} workspaceId={task.workspaceId} workspaces={workspaces}
+                onOpenTask={(id, sessionId) => {
+                  if (id === task.id) { if (sessionId) setSelected(sessionId); }
+                  else onOpenTask?.(id, sessionId);
+                }}/>}
+            </div>}
             {showDescriptionTab && <section id="task-sidebar-description" className="task-sidebar-description" aria-label="任务说明" hidden={activeSidebarView !== "description"}>
               {!task.archivedAt && !copy && <div className="task-sidebar-description-actions">
                 <button type="button" className="btn-ghost small" onClick={() => setDescribing(true)}>{task.description ? "编辑" : "添加说明"}</button>
@@ -1321,12 +1306,6 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
           </div>}
         </div>
       </div>
-      {withdrawResultId && canToggleReview && (
-        <ConfirmDialog title="关闭此任务的交付与验收？" action="关闭并撤回" testId="withdraw-delivery" onCancel={() => setWithdrawResultId(undefined)} onConfirm={() => setCommissionedReview(false, withdrawResultId)}>
-          <p>撤回本次交付，任务回到「进行中」。历史记录会保留。</p>
-          <p className="dim">机器人将在对话中回复成果。重新开启后，需要重新提交才能验收。</p>
-        </ConfirmDialog>
-      )}
       {early && (
         <ConfirmDialog
           title="前置任务还没完成"

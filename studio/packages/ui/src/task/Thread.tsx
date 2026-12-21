@@ -1,7 +1,7 @@
-import { Playbooks } from "../bots/Playbooks.js";
 import { coordinatedMessage, directCollaboration, acceptsBotMessages, sessionRoutingMention } from "@amo-studio/protocol";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type SetStateAction } from "react";
 import { draftRoutingPicks, readComposerDraft, writeSessionDraft } from "./sessionDraft.js";
+import { listenOutcomeDraft } from "../bots/outcomeDraft.js";
 import type { EarlierItems } from "../host/useSessionItems.js";
 import { splitAnnotationRefs, splitHandoffContext, splitRoleUpdate, type Annotation, type ApprovalDecision, type DecisionRequest, type ModelProfile, type Session, type SessionItem, type SessionPreset, type SlashCommand, type RoutingConfig, type Task, type Workspace } from "@amo-studio/protocol";
 import { call, copyText, HostApiError, type HostLink } from "../host/client.js";
@@ -70,7 +70,8 @@ import type { LeadDirectory } from "../bots/LeadAppointment.js";
 import { TranscriptBots } from "../bots/BotAvatar.js";
 import { capabilityChoices } from "../bots/CapabilityChips.js";
 import { BotChatEmpty } from "../bots/BotWorkspaceChat.js";
-import { useAssignWork } from "../bots/AssignWork.js";
+import { DispatchBar, useAssignWork } from "../bots/AssignWork.js";
+import { useHomeWorkComposer } from "../bots/HomeWorkComposer.js";
 import { LocalBotTicket, ticketDraftText, type LocalBotTicketSeed } from "../bots/LocalBotTicket.js";
 import { ContextMenu } from "../lib/ContextMenu.js";
 import type { StudioBot } from "@amo-studio/protocol";
@@ -203,6 +204,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     [sessionId, flushDraft],
   );
   const view = useTranscriptView();
+  useEffect(() => listenOutcomeDraft(sessionId, setDraft), [sessionId, setDraft]);
   const input = useRef<ResourceInputHandle>(null);
   const [picks, setPicks] = useState<ReadonlyMap<string, MentionPick>>(new Map());
   useLayoutEffect(() => {
@@ -342,7 +344,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   // `/` opens commands and skills; `$` completes skill mentions at the caret.
   const assignment = useAssignWork(() => input.current?.focus());
   const assignWork = assignment.action;
-  const ticketActions = localTicketBot && !botBlock && session?.writer === "workbench" ? [{ name: "开工单", description: "创建本地工单", select: () => openTicket({}, /^\s*\/开?工?单?\s*$/u.test(draft) ? draft : undefined) }, ...(assignWork ? [assignWork] : []), ...mentions.actions] : mentions.actions;
+  const ticketActions = localTicketBot && !botBlock && session?.writer === "workbench" ? [{ name: "开工单", description: "让它带队，创建本地工单", select: () => openTicket({}, /^\s*\/开?工?单?\s*$/u.test(draft) ? draft : undefined) }, ...(assignWork ? [assignWork] : []), ...mentions.actions] : mentions.actions;
   const goal = useSessionGoal(link, session);
   const settings = useSettings(link);
   const { choices } = useSessionChoices(link, session, profile);
@@ -667,8 +669,22 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   const standalone=chatMode && attach.empty && !referring && !mentions.routing(draft).length;
   const direct=chain && standalone && !generating ? directCollaboration(draft,availableBots,task?.lead ? undefined : task?.holderBot?.id) : undefined;
   const reply=standalone && collaboration.command(draft.trim());
+  const homeWork = useHomeWorkComposer({
+    link, bot: localTicketBot, sessionId, text: mentions.preview(draft),
+    eligible: !chain && !reply && !goalMode && !isRevising && !assignment.active && !preview.prepared && !referring &&
+      attach.empty && !botTargets.input.botMentions.length && !mentions.routing(draft).length && !draft.trimStart().startsWith("/"),
+    disabled: !canOpenTicket || !!remote || session?.writer !== "workbench",
+    workspaces: leadDirectory?.workspaces ?? [], profiles, onError, onOriginal: leadDirectory?.onTask,
+    onSent: () => {
+      if (currentComposer.current?.id !== sessionId || currentComposer.current.text !== draft) return;
+      if (sessionId) rememberInput(sessionId, draft, picks, { at: Date.now(), sent: draft.trim() });
+      mentions.clearPicks();
+      setDraft("");
+      jumpToEnd();
+    },
+  });
 
-  async function send(action: "send" | "opposite" | "now" = "send") {
+  async function send(action: "send" | "opposite" | "now" = "send", onlyChat = false) {
     const text = draft.trim();
     if (!canSend) return;
     if (preview.prepared) return preview.dispatch();
@@ -792,6 +808,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
       if (!(await runInputCommand(command.command, command.args, draft))) setDraft((d) => (d.trim() ? d : text));
       return;
     }
+    if (!onlyChat && await homeWork.intercept()) return;
     // Clear at once so the next message can be typed while this one is on its way; put it back if sending failed
     // (and nothing new was typed meanwhile). Clearing after the request would wipe what was typed in between.
     const { text: message, ids } = resourceMessage(text ? mentions.expand(text) : "", attach.images);
@@ -1012,7 +1029,7 @@ ${d}` : restored));
                     botRequests.refresh();
                   } : undefined }}>
                     <DelegationRows.Provider value={delegationRows}>
-                      <Transcript earlier={earlier} session={session} items={conversationItems.filter((item) => !(item.type === "user" && (item.queueCancelled || (onDelivery && !readOnly && !blocked && !archived && item.fromPerson && item.afterTurn && item.delivery === "held"))))} annotations={annotations} model={model} busy={busy || !!blocked} view={view} onApprove={onApprove} onJump={openFromTranscript} keepTurn={initialScroll?.key} {...(onDelivery && !readOnly && !blocked ? { onDelivery: deliver } : {})} givingWay={halting === "now"} waitsForSubagents={waitsForSubagents} />
+                      <Transcript earlier={earlier} session={session} items={conversationItems.filter((item) => !(item.type === "user" && (delegations.inlineReportIds.has(item.id) || item.queueCancelled || (onDelivery && !readOnly && !blocked && !archived && item.fromPerson && item.afterTurn && item.delivery === "held"))))} annotations={annotations} model={model} busy={busy || !!blocked} view={view} onApprove={onApprove} onJump={openFromTranscript} keepTurn={initialScroll?.key} {...(onDelivery && !readOnly && !blocked ? { onDelivery: deliver } : {})} givingWay={halting === "now"} waitsForSubagents={waitsForSubagents} />
                     </DelegationRows.Provider>
                   </BotConversation.Provider>
                 </SubagentStatusContext.Provider>
@@ -1147,6 +1164,10 @@ ${d}` : restored));
             {!isRevising && !goalMode && canMentionBot && !chain && <RecipientNotice text={draft} bots={availableBots} bound={botTargets.input.botMentions} pick={mentions.dropBot?.pick} disabled={!canSend || sendingBot} plain={() => void send()} />}
             {chain ? <div className="composer-notice coordinated-message" role="status">{direct?.jobs ? "发送后按顺序派卡 · 全部只读" : direct ? "发送后按顺序派卡 · 修复与验证 → "+(direct.push?"提交并推送同名分支":"仅本地提交")+direct.releases.map(r=>" → 公开发布 "+r.product+" "+r.version+(r.promote?" 正式版":" 测试版")).join("") : "发送后自动安排接力，前一步验收后再启动下一步。"}</div> : botTargets.preview}
             {preview.notice(previewAssignment)}
+            {canOpenTicket && localTicketBot && !chain && !goalMode && !isRevising && !preview.prepared && <DispatchBar bot={localTicketBot} assignment={assignment}
+              recipients={botTargets.recipients.length} attachments={!attach.empty} />}
+            {homeWork.bar}
+            {homeWork.renderDialog(() => { void send("send", true); })}
             {!chain && !preview.prepared && !!botTargets.recipients.length && leadDirectory && !remote && <button type="button" className="link-btn" title="为每位机器人建独立任务，或追加到原卡。仅发文字消息可直接点发送。" disabled={!canSend || sendingBot} onClick={previewAssignment}>预览交办</button>}
             <div className="chat-input">
               {botTargets.menu}
@@ -1239,7 +1260,6 @@ ${d}` : restored));
                 continuous={settings?.modelPrefs?.[session.profileId]?.continuousMode === true}
                 link={link} session={session} attach={attach} composerDisabled={readOnly || assignment.busy} profile={profile} profiles={profiles} presets={presets} disabled={readOnly || isRemote} botChat={botChat} lead={!!task?.lead} lockPermission={lockPermission} onSwitchSession={onJump} onOpenTicket={canOpenTicket ? () => openTicket() : undefined} assignWork={canOpenTicket ? assignWork : undefined} taskTag={assignment.tag} />
               {assignment.dialog}
-              {!isRemote && !readOnly && !blocked && <Playbooks link={link} botId={localTicketBot?.id} workspaceId={session.workspaceId ?? undefined}/>}
               {preview.recipients && leadDirectory && sessionId && <AssignmentPreview key={preview.key} prepared={preview.prepared} onPrepare={preview.prepare} scope={sessionId} link={link} tasks={leadDirectory.tasks} topics={leadDirectory.topics} workspaces={leadDirectory.workspaces}
                 workspaceId={assignment.target?.workspaceId ?? session?.workspaceId ?? undefined} topicId={assignment.target ? assignment.target.topicId : task?.topicId ?? undefined}
                 recipients={preview.recipients} onTask={leadDirectory.onTask} onClose={preview.close}

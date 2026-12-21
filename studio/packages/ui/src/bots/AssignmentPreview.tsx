@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { projectWorkspaces, topicWorkspaceIds, type BotAssignment, type BotAssignmentPreview, type BotWorkStartReceipt, type Task, type Topic, type Workspace } from "@amo-studio/protocol";
+import { botCanSeeProject, projectWorkspaces, topicWorkspaceIds, type BotAssignment, type BotAssignmentPreview, type BotWorkStartReceipt, type StateSnapshot, type StudioBot, type Task, type Topic, type Workspace } from "@amo-studio/protocol";
 import { Modal } from "../lib/Modal.js";
 import { attachmentUrl } from "../lib/attachments.js";
 import { call, type HostLink } from "../host/client.js";
@@ -65,9 +65,26 @@ export function useAssignmentPreview(scope: string | null, targets: ReturnType<t
 type Props = {
   link: HostLink; tasks: readonly Task[]; topics: readonly Topic[]; workspaces: readonly Workspace[];
   scope: string; workspaceId?: string; topicId?: string; recipients: AssignmentRecipient[];
-  prepared: boolean; onPrepare(next: Prepared): void;
   onTask(id: string): void; onClose(): void; onDone(): void;
-};
+} & ({ prepared: boolean; onPrepare(next: Prepared): void; confirmHere?: false } | { confirmHere: true; prepared?: never; onPrepare?: never });
+
+/** Desktop and material drafts have no chat send button. The same preview must still check for duplicates before dispatch. */
+export function QuickAssignment({ bot, link, state, message, scope, onClose, onDone }: {
+  bot: StudioBot; link: HostLink; state: StateSnapshot; message: AssignmentRecipient["message"]; scope: string; onClose(): void; onDone(): void;
+}) {
+  try { assignmentDraft(message); } catch (err) {
+    return <Modal portal label="交办预览" className="assignment-preview" onClose={onClose}>
+      <p role="alert" className="form-error">{reason(err)}</p>
+      <button type="button" className="btn-ghost" onClick={onClose}>返回编辑</button>
+    </Modal>;
+  }
+  const projects = state.workspaces.filter(w => botCanSeeProject(bot, w));
+  const project = projects.find(w => w.id === bot.workspaceId) ?? (projects.length === 1 ? projects[0] : undefined);
+  const topics = state.topics.filter(t => topicWorkspaceIds(t, state.tasks, state.workspaces).some(id => projects.some(p => p.id === id)));
+  return <AssignmentPreview confirmHere scope={scope} link={link} workspaces={projects} tasks={state.tasks} topics={topics}
+    workspaceId={project?.id} recipients={[{ id: bot.id, name: bot.name, avatar: bot.avatar, message }]}
+    onTask={taskId => void window.amo?.openInWorkbench?.({ taskId })} onClose={onClose} onDone={onDone}/>;
+}
 type Check = { data?: BotAssignment; result?: BotAssignmentPreview; error?: string; key?: string };
 type Row = Recipient & { title: string; draft: AssignmentDraft; selected: boolean; appendTo?: string; receipt?: BotWorkStartReceipt; failure?: string };
 // Retain per-recipient edits when visiting the original card. Paths and instructions stay in this renderer.
@@ -177,6 +194,33 @@ export function AssignmentPreview(props: Props) {
   }, [link.url, link.token, props.scope, requests, valid, refresh]);
 
   const pending = rows.filter(r => r.selected && !r.receipt);
+  // A freshly created session can precede its first message. Reuse the operation id to read its receipt, never resend it.
+  const awaiting = JSON.stringify(rows.flatMap(r => r.receipt && (r.receipt.state === "started" || r.receipt.state === "unknown") && checks[r.id]?.data
+    ? [{ id: r.id, taskId: r.receipt.taskId, data: checks[r.id]!.data! }] : []));
+  useEffect(() => {
+    if (busy || awaiting === "[]") return;
+    const waiting: { id: string; taskId: string; data: BotAssignment }[] = JSON.parse(awaiting);
+    const delays = [450, 1200, 3000, 6000];
+    let active = true;
+    let timer: number;
+    function schedule() {
+      const delay = delays.shift();
+      if (!active || !delay) return;
+      timer = window.setTimeout(async () => {
+        for (const { id, taskId, data } of waiting) {
+          if (!active) return;
+          try {
+            const { receipt } = await call(link, "POST /api/bots/:id/work/preview", { id }, data);
+            if (!active || !receipt || receipt.taskId !== taskId) continue;
+            setRows(old => old.map(row => row.id === id && row.receipt?.taskId === taskId ? { ...row, receipt } : row));
+          } catch { /* The last receipt and manual recheck remain available offline. */ }
+        }
+        schedule();
+      }, delay);
+    }
+    schedule();
+    return () => { active = false; clearTimeout(timer); };
+  }, [link.url, link.token, awaiting, busy]);
   function ready(row: Row) {
     const preview = checks[row.id]?.result;
     return !!preview && !preview.receipt && (!preview.candidates.length || preview.candidates.some(c => c.target && c.taskId === row.appendTo));
@@ -208,15 +252,21 @@ export function AssignmentPreview(props: Props) {
     } catch (e) { update(row.id, { failure: reason(e) }); }
     finally { sending.current = false; setBusy(false); }
   }
+  const unconfirmed = props.confirmHere && rows.some(row => row.receipt?.state && row.receipt.state !== "delivered");
   function done() {
+    // Keep the draft and its idempotency key while the task exists but first-message delivery is uncertain.
+    if (unconfirmed) return props.onClose();
     for (const row of rows) if (row.receipt && checks[row.id]?.key) localStorage.removeItem(checks[row.id]!.key!);
     drafts.delete(props.scope);
     props.onDone();
   }
   const count = rows.filter(r => r.receipt).length;
   if (props.prepared) return null;
-  return <Modal portal label="交办预览" className="assignment-preview" backdropClassName="assignment-backdrop" busy={busy} onClose={props.onClose}>
-    <header><strong>{busy ? "正在交办" : count ? "交办结果" : "交办预览"}</strong><span>每位机器人独立建卡、提交成果，也可追加到已有任务。</span></header>
+  return <Modal portal label="交办预览" className="assignment-preview" backdropClassName="assignment-backdrop" busy={busy} onClose={props.confirmHere && count ? done : props.onClose}>
+    <header><strong>{busy ? "正在交办" : count ? "交办结果" : "交办预览"}</strong><span>{props.confirmHere ?
+      unconfirmed ? "已有关联任务，尚未确认送达。可在原任务核对，关闭后保留草稿。" : count ? "已送达，可打开原任务查看进度。" :
+      !projects.length ? "没有可交办的项目，请先调整机器人的工作范围。" : "确认后由机器人负责并开工。同名任务可追加要求。" :
+      "每位机器人独立建卡、提交成果，也可追加到已有任务。"}</span></header>
     <div className="assignment-destination">
       <label>专题<select className="field" disabled={locked} value={topicId} onChange={e => {
         const id = e.target.value, selected = topics.find(t => t.id === id);
@@ -235,7 +285,7 @@ export function AssignmentPreview(props: Props) {
       const receipt = row.receipt;
       const images = row.draft.materials.filter(m => m.kind === "图");
       return <article key={row.id} aria-label={row.name}>
-        <header><label><input type="checkbox" checked={row.selected} disabled={busy || !!receipt} onChange={e => update(row.id, { selected: e.target.checked })}/><BotAvatar name={row.name} avatar={row.avatar} size={28}/>{row.name}</label>
+        <header><label>{!props.confirmHere && <input type="checkbox" checked={row.selected} disabled={busy || !!receipt} onChange={e => update(row.id, { selected: e.target.checked })}/>}<BotAvatar name={row.name} avatar={row.avatar} size={28}/>{row.name}</label>
           <span>{receipt ? receipt.state === "unknown" ? "待核对送达" : receipt.state === "failed" ? "已建卡 · 启动失败" :
             receipt.state === "carded" ? "已建卡 · 未启动" : receipt.state === "started" ? "等待送达" : "已送达" :
             ready(row) ? (row.appendTo ? "追加到原卡" : "新建任务") + " · " + images.length + " 张图、" + (row.draft.materials.length - images.length) + " 份文件" : valid && !check ? "正在核对…" : "待核对"}</span>
@@ -266,9 +316,11 @@ export function AssignmentPreview(props: Props) {
       </article>;
     })}</div>
     <footer>
-      <button type="button" className="btn-ghost small" disabled={busy} onClick={props.onClose}>返回编辑</button>
+      {(!props.confirmHere || !count) && <button type="button" className="btn-ghost small" disabled={busy} onClick={props.onClose}>返回编辑</button>}
       <button type="button" className="btn-ghost small" disabled={busy} onClick={recheck}>重新核对</button>
-      {count > 0 && !pending.length ? <button type="button" className="btn-primary" disabled={busy} onClick={done}>完成交办</button> :
+      {count > 0 && !pending.length ? <button type="button" className="btn-primary" disabled={busy} onClick={done}>{unconfirmed ? "保留草稿并关闭" : "完成交办"}</button> :
+        props.confirmHere ? <button type="button" className="btn-primary" disabled={!canSend || busy} onClick={() => void send()}>
+          {busy ? "交办中…" : pending[0]?.appendTo ? "确认追加" : "确认交办"}</button> :
         <button type="button" className="btn-primary" disabled={!canSend || busy}
           onClick={() => props.onPrepare({ project: choices.find(p => p.id === workspaceId)!.name, rows: pending, send })}>
           {busy ? "交办中…" : count ? `回输入框重试剩余 ${pending.length} 位` : `回输入框发送（${pending.length} 位）`}</button>}

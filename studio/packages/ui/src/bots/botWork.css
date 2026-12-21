@@ -6,6 +6,15 @@
   border: 1px solid var(--border); border-radius: 10px; font-size: 12px;
 }
 .employee-work svg, .employee-report svg { vertical-align: middle; flex: none; }
+.employee-local, .task-reminder[open] { display: grid; min-width: 0; gap: 8px; font-size: var(--fs-cap); padding: 10px; background: var(--chip); border-radius: var(--r-m); }
+.employee-local-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.employee-local-row span { overflow-wrap: anywhere; }
+.employee-local-row button { flex: none; }
+.task-reminder { font-size: var(--fs-cap); color: var(--text-dim); padding: 6px 10px; }
+.task-reminder > summary { cursor: pointer; }
+.task-reminder .employee-actions button { display: inline-flex; gap: 4px; align-items: center; }
+.task-reminder .employee-actions button[aria-pressed="true"] { background: var(--selected); color: var(--primary); }
+.task-reminder > select { width: 100%; }
 .employee-head, .employee-actions, .employee-op, .employee-head h3, .employee-row, .employee-follow, .employee-form label,
 .employee-report, .employee-report button { display: flex; align-items: center; min-width: 0; gap: 6px; }
 .employee-head { justify-content: space-between; flex-wrap: wrap; }

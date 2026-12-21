@@ -1,0 +1,15 @@
+.bot-home-work-bar {
+  display: flex; align-items: center; gap: 7px 10px; flex-wrap: wrap; margin: 5px 9px; color: var(--text-dim); font-size: 12px;
+}
+.bot-home-work-bar select, .bot-home-work-dialog select {
+  padding: 4px 7px; max-width: min(220px, 100%); border: 1px solid var(--border); border-radius: 6px;
+  background: var(--panel-raised); color: var(--text); font: inherit;
+}
+.modal.bot-home-work-dialog { width: min(540px, calc(100vw - 32px)); display: grid; gap: 12px; padding: 20px; }
+.bot-home-work-dialog h2, .bot-home-work-dialog p { margin: 0; }
+.bot-home-work-dialog blockquote {
+  margin: 0; padding: 9px 12px; max-height: 23vh; overflow: auto; border-left: 2px solid var(--primary);
+  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel-raised);
+}
+.bot-home-work-identity, .bot-home-work-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bot-home-work-actions { justify-content: flex-end; }

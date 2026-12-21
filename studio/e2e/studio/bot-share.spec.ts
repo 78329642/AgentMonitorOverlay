@@ -4,10 +4,9 @@ import { join } from "node:path";
 import type { DutyState, StudioBot } from "@amo-studio/protocol";
 import { launchStudio, screenshot } from "../support/studio.js";
 
-async function startImport(page: Page, entry: RegExp) {
-  await page.getByRole("button", { name: "新建 Bot 或群组", exact: true }).click();
-  await page.getByRole("menuitem", { name: "新建 Bot", exact: true }).click();
-  await page.getByRole("menuitem", { name: entry }).click();
+async function startImport(page: Page) {
+  await page.getByRole("button", { name: "新建机器人或群组", exact: true }).click();
+  await page.getByRole("menuitem", { name: "导入机器人…" }).click();
 }
 
 test("Bot share downloads an independent copy and previews an offline link before saving", async () => {
@@ -50,24 +49,41 @@ test("Bot share downloads an independent copy and previews an offline link befor
     await page.route("**/api/bot-skills/catalog", route => route.fulfill({ json: { skills: [
       { name: "review", source: "global", id: "receiver-id", label: "本机", path: "SKILL.md", description: "" },
     ] } }));
-    await startImport(page, /导入机器人分享包/);
-    const file = page.getByLabel("分享包文件");
+    await startImport(page);
+    const file = page.getByLabel("本机文件");
     await file.setInputFiles({ name: "broken.json", mimeType: "application/json", buffer: Buffer.from("{}") });
     await expect(page.getByRole("dialog").getByRole("alert")).toContainText("AMO");
     await file.setInputFiles(path);
-    const draft = page.getByRole("dialog", { name: "新建 Bot" });
+    const draft = page.getByRole("dialog", { name: "新建机器人" });
     await expect(draft.getByLabel("名称")).toHaveValue("发布复核 (2)");
     await expect(draft.getByLabel("记忆")).toHaveValue("");
     await expect(draft.getByLabel("职责")).toHaveValue(original.purpose);
     await draft.getByRole("button", { name: "取消" }).click();
-    await startImport(page, /从链接创建/);
-    await page.getByLabel("Bot 分享链接").fill(copied!);
+    await startImport(page);
+    await page.getByLabel("分享链接").fill(copied!);
     await page.getByRole("dialog").getByRole("button", { name: "继续" }).click();
     await expect(draft.getByLabel("记忆")).toHaveValue("已核对的经验。");
     await expect(draft.getByLabel("职责")).toHaveValue("仅复核发布说明。");
     await expect(draft.getByText(/将添加.*review/)).toBeVisible();
     await expect(draft.getByText(/跳过.*capture/)).toBeVisible();
     expect(await api<StudioBot[]>("GET", "/api/bots")).toHaveLength(1);
+    await draft.getByLabel(/导入 1 项巡视/).check();
+    // A package preview has no source switch. Cancelling and reopening must start a fresh import.
+    await expect(draft.getByLabel("本机文件")).toHaveCount(0);
+    await expect(draft.getByRole("button", {name:"模板",exact:true})).toHaveCount(0);
+    await draft.getByRole("button", {name:"取消"}).click();
+    await startImport(page);
+    await file.setInputFiles({name:"SOUL.md", mimeType:"text/markdown", buffer: Buffer.from("只检查日志。")});
+    await page.getByRole("dialog").getByRole("button", {name:"继续"}).click();
+    await expect(draft.getByLabel("职责")).toHaveValue("只检查日志。");
+    await expect(draft.getByLabel("记忆")).toHaveValue("");
+    await expect(draft.getByText(/将添加.*review/)).toHaveCount(0);
+    await expect(draft.getByLabel(/导入 1 项巡视/)).toHaveCount(0);
+    await draft.getByRole("button", {name:"取消"}).click();
+    await startImport(page);
+    await page.getByLabel("分享链接").fill(copied!);
+    await page.getByRole("dialog").getByRole("button", {name:"继续"}).click();
+    await expect(draft.getByLabel(/导入 1 项巡视/)).not.toBeChecked();
     await draft.getByLabel(/导入 1 项巡视/).check();
     await draft.getByRole("button", { name: "创建", exact: true }).scrollIntoViewIfNeeded();
     await screenshot(app, "studio", "bot-share-import", page);

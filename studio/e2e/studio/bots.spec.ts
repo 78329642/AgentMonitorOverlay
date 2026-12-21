@@ -43,6 +43,51 @@ test("collapsed rail opens bot chats below the merged toolbar", async () => {
   await expect(page.getByTestId("bot-workspace")).toBeVisible();
 });
 
+test("collapsed rail opens Bot actions from avatars, Alt labels and drawer rows", async () => {
+  studio = await launchStudio();
+  const { page, app, api } = studio;
+  for (const name of ["小企鹅", "小助手"]) {
+    await api("POST", "/api/bots", { name, purpose: "侧栏测试", memory: "", profileId: "codex-mock", workspaceId: null, enabled: true });
+  }
+  await page.getByTestId("nav-collapse").click();
+  const rail = page.getByRole("group", { name: "机器人聊天" });
+  const avatar = rail.getByRole("button", { name: "小助手" });
+  const menu = page.getByRole("menu", { name: "Bot 操作" });
+  await avatar.click({ button: "right" });
+  await expect(menu.getByRole("menuitem", { name: "机器人设置…" })).toBeVisible();
+  await expect(page.getByTestId("bot-workspace")).toBeHidden();
+  await screenshot(app, "studio", "bots-rail-context", page);
+  await page.keyboard.press("Escape");
+  await expect(avatar).toBeFocused();
+
+  await page.keyboard.down("Alt");
+  await page.locator(".nav-rail-dock-pill.is-peek").filter({ hasText: "小助手" }).click({ button: "right" });
+  await expect(page.locator(".nav-rail-dock-layer")).toBeHidden();
+  await page.keyboard.up("Alt");
+  await menu.getByRole("menuitem", { name: "重命名" }).click();
+  const rename = page.getByRole("dialog", { name: "重命名 Bot" });
+  await expect(rename.getByLabel("Bot 名称")).toHaveValue("小助手");
+  await rename.getByLabel("Bot 名称").fill("小管家");
+  await rename.getByRole("button", { name: "保存" }).click();
+  const renamed = rail.getByRole("button", { name: "小管家" });
+  await expect(renamed).toBeVisible();
+
+  await page.evaluate(() => {
+    const skin = { id: "test-drawer", base: "black", brand: "#5b7cfa", botStatus: { railName: "drawer" } };
+    localStorage.setItem("amo.skin.custom", JSON.stringify([skin]));
+    localStorage.setItem("amo.skin.active", skin.id);
+    window.dispatchEvent(new StorageEvent("storage", { key: "amo.skin.active" }));
+  });
+  await expect(rail).toHaveAttribute("data-rail-name", "drawer");
+  await renamed.hover();
+  const drawer = page.getByRole("group", { name: "机器人快捷抽屉" });
+  await drawer.getByRole("button", { name: /小管家/ }).click({ button: "right" });
+  await expect(drawer).toBeHidden();
+  await menu.getByRole("menuitem", { name: "暂停 Bot" }).click();
+  await expect(renamed).toHaveAttribute("data-paused", "true");
+  await expect(rail.getByRole("button", { name: "小企鹅" })).not.toHaveAttribute("data-paused", "true");
+});
+
 test("Bot home shows the pending model handoff in the original conversation", async () => {
   const own = studio = await launchStudio();
   const bot = await own.api<StudioBot>("POST", "/api/bots", { name: "模型切换", purpose: "验证交接", memory: "", profileId: "codex-mock", workspaceId: null, enabled: true });
@@ -197,10 +242,8 @@ for (const profileId of ["claude-mock", "dsh-mock"]) {
 }
 
 async function creationMenu(page: Page) {
-  await page.getByRole("button", { name: "新建 Bot 或群组", exact: true }).click();
-  const menu = page.getByRole("menu", { name: "新建 Bot 或群组" });
-  await menu.getByRole("menuitem", { name: "新建 Bot", exact: true }).click();
-  return page.getByRole("menu", { name: "新建 Bot", exact: true });
+  await page.getByRole("button", { name: "新建机器人或群组", exact: true }).click();
+  return page.getByRole("menu", { name: "新建机器人或群组" });
 }
 
 test("reports every manual memory run even when there is still nothing new", async () => {
@@ -415,7 +458,7 @@ test("Bot reception settings show and save message and Plane intake independentl
   const status = settings.getByRole("button", { name: "接收设置", exact: true });
   const tabs = settings.getByRole("navigation", { name: "Bot 设置分区" });
   const reception = tabs.getByRole("button", { name: "接收与接单", exact: true });
-  const messages = settings.getByRole("switch", { name: "接收消息", exact: true });
+  const messages = settings.getByRole("switch", { name: "接收 @、群聊和机器人提问", exact: true });
   const intake = settings.getByRole("switch", { name: "接收 猩球工单", exact: true });
 
   await expect(status).toContainText("消息开启");
@@ -485,13 +528,15 @@ test("Bot reception settings show and save message and Plane intake independentl
   await page.getByRole("button", { name: "返回看板", exact: true }).click();
   await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
   const panel = page.getByRole("complementary", { name: `${bot.name} 的 Bot 侧栏` });
-  await panel.getByRole("button", { name: "Bot 设置", exact: true }).click();
+  await panel.getByRole("button", { name: "机器人设置", exact: true }).click();
   const station = page.getByTestId("bot-action");
   await station.getByRole("button", { name: "接收与接单", exact: true }).click();
   await expect(station.getByRole("switch", { name: "运行机器人" })).toBeChecked();
-  await expect(station.getByRole("switch", { name: "接收消息", exact: true })).toBeChecked();
+  await expect(station.getByRole("switch", { name: "接收 @、群聊和机器人提问", exact: true })).toBeChecked();
   await expect(station.getByRole("switch", { name: "接收 猩球工单", exact: true })).not.toBeChecked();
   await station.getByRole("button", { name: "工作", exact: true }).click();
+  await expect(station.getByRole("button", { name: "团队工单", exact: true })).toHaveCount(0);
+  await studio.api("PUT", "/api/settings", { teamTasksEnabled: true });
   await station.getByRole("button", { name: "团队工单", exact: true }).click();
   const orders = station.getByRole("region", { name: "接单配置" });
   const accept = orders.getByRole("switch", { name: "接收 猩球工单" });
@@ -522,7 +567,7 @@ test("autosave preserves a Bot document updated outside Settings", async () => {
   const file = join(dataDir, "bots", bot.id, "MEMORY.md");
   writeFileSync(file, "外部更新\r\n", "utf8");
   await settings.getByRole("button", { name: "接收设置", exact: true }).click();
-  await settings.getByRole("switch", { name: "接收消息" }).uncheck();
+  await settings.getByRole("switch", { name: "接收 @、群聊和机器人提问" }).uncheck();
   await expect(settings.getByRole("status")).toHaveText("已自动保存");
   expect(readFileSync(file, "utf8")).toBe("外部更新\r\n");
   await settings.getByRole("navigation", { name: "Bot 设置分区" }).getByRole("button", { name: "角色与记忆", exact: true }).click();
@@ -628,7 +673,7 @@ test("creates a Bot from settings and routes a task mention to its own main chat
   const settings = page.getByTestId("studio-bots-settings");
   await settings.getByRole("button", { name: "浏览模板" }).click();
   await page.getByRole("dialog", { name: "Bot 模板" }).getByRole("button", { name: "使用模板" }).click();
-  const create = page.getByRole("dialog", { name: "新建 Bot" });
+  const create = page.getByRole("dialog", { name: "新建机器人" });
   const avatarPreview = create.getByTestId("bot-avatar-preview");
   // 随机预填可能来自原有 SVG 或新增的 WebP 形象。
   await expect(avatarPreview.locator(".bot-avatar img")).toHaveAttribute("src", /\.(svg|webp)$/);
@@ -909,7 +954,7 @@ test("group chat routes its default, explicit mentions and all-member replies in
   const base = { memory: "", profileId: "codex-mock", workspaceId: null, enabled: true };
   const code = await studio.api<StudioBot>("POST", "/api/bots", { ...base, name: "代码审核员", purpose: "检查实现和改动风险。" });
   const regression = await studio.api<StudioBot>("POST", "/api/bots", { ...base, name: "回归审核员", purpose: "检查回归用例和覆盖范围。" });
-  await page.getByRole("button", { name: "新建 Bot 或群组", exact: true }).click();
+  await page.getByRole("button", { name: "新建机器人或群组", exact: true }).click();
   await page.getByRole("menuitem", { name: "新建群组" }).click();
   const create = page.getByRole("dialog", { name: "新建群组" });
   const submit = create.getByRole("button", { name: "创建群组" });
@@ -1074,7 +1119,7 @@ test("Bots allow peer collaboration by default, follow group mentions and receiv
   const settings = dialog.getByTestId("studio-bots-settings");
   await settings.getByRole("group", { name: "Bot 列表" }).getByRole("button", { name: tester.name, exact: true }).click();
   await settings.getByRole("navigation", { name: "Bot 设置分区" }).getByRole("button", { name: "访问与技能", exact: true }).click();
-  const peerSetting = settings.getByRole("switch", { name: "允许 Bot 主动协作" });
+  const peerSetting = settings.getByRole("switch", { name: "允许机器人主动联系同伴" });
   await expect(peerSetting).toBeChecked();
   await peerSetting.uncheck();
   await expect.poll(async () => (await own.api<StudioBot[]>("GET", "/api/bots")).find((bot) => bot.id === tester.id)?.preferences?.allowPeerCollaboration).toBe(false);
@@ -1143,7 +1188,7 @@ test("the group and Bot context menus apply their actions in the sidebar and set
   await expect(renamedGroup.getByRole("img", { name: "未读" })).toHaveCount(0);
 
   await row(code.name).click({ button: "right" });
-  await expect(botActions.getByRole("menuitem", { name: "复制路径" })).toBeEnabled();
+  await expect(botActions.getByRole("menuitem", { name: "复制工作目录" })).toBeEnabled();
   await screenshot(app, "studio", "bots-bot-context", page);
   await botActions.getByRole("menuitem", { name: "重命名" }).click();
   const renameBot = page.getByRole("dialog", { name: "重命名 Bot" });
@@ -1151,7 +1196,7 @@ test("the group and Bot context menus apply their actions in the sidebar and set
   await renameBot.getByRole("button", { name: "保存" }).click();
   const renamedBot = row("首席审核员");
   await renamedBot.click({ button: "right" });
-  await botActions.getByRole("menuitem", { name: /Bot 设置/ }).click();
+  await botActions.getByRole("menuitem", { name: "机器人设置…" }).click();
   await expect(page.getByRole("form", { name: "配置 首席审核员" })).toBeVisible();
   await page.getByRole("button", { name: "关闭设置" }).click();
   await renamedBot.click({ button: "right" });
@@ -1280,8 +1325,8 @@ test("the sidebar creates a blank Bot and previews templates, links and imported
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   let menu = await creationMenu(page);
   await screenshot(app, "studio", "bots-sidebar-create-menu", page);
-  await menu.getByRole("menuitem", { name: "从空白开始" }).click();
-  const blank = page.getByRole("dialog", { name: "新建 Bot" });
+  await menu.getByRole("menuitem", { name: "新建机器人" }).click();
+  const blank = page.getByRole("dialog", { name: "新建机器人" });
   await expect(blank.getByRole("button", { name: "创建", exact: true })).toBeDisabled();
   await blank.getByLabel("名称").fill("文档复核");
   await blank.getByLabel("职责").fill("检查文档与示例的一致性。");
@@ -1305,18 +1350,18 @@ test("the sidebar creates a blank Bot and previews templates, links and imported
   await blank.getByRole("button", { name: "取消" }).click();
 
   menu = await creationMenu(page);
-  await menu.getByRole("menuitem", { name: /从链接创建/ }).click();
-  const share = page.getByRole("dialog", { name: "从链接创建" });
+  await menu.getByRole("menuitem", { name: /导入机器人/ }).click();
+  const share = page.getByRole("dialog", { name: "导入机器人" });
   await expect(share.getByRole("button", { name: "继续" })).toBeDisabled();
   await screenshot(app, "studio", "bots-sidebar-create-link", page);
-  await share.getByLabel("Bot 分享链接").fill("http://127.0.0.1/bots/share/example");
+  await share.getByLabel("分享链接").fill("http://127.0.0.1/bots/share/example");
   await share.getByRole("button", { name: "继续" }).click();
   await expect(share.getByRole("alert")).toContainText("请粘贴 Orca");
   await page.route("**/api/bots/import-link", async (route) => {
     expect(route.request().postDataJSON()).toEqual({ url: "https://app.orca.dev/bots/share/example" });
     await route.fulfill({ json: { name: "共享审核员", purpose: "读取变更记录。", memory: "优先检查回归。" } });
   });
-  await share.getByLabel("Bot 分享链接").fill("https://app.orca.dev/bots/share/example");
+  await share.getByLabel("分享链接").fill("https://app.orca.dev/bots/share/example");
   await share.getByRole("button", { name: "继续" }).click();
   await expect(blank.getByLabel("名称")).toHaveValue("共享审核员");
   await expect(blank.getByLabel("记忆")).toHaveValue("优先检查回归。");
@@ -1324,11 +1369,19 @@ test("the sidebar creates a blank Bot and previews templates, links and imported
   await blank.getByRole("button", { name: "取消" }).click();
 
   menu = await creationMenu(page);
-  await menu.getByRole("menuitem", { name: /从其他应用导入/ }).click();
-  const imported = page.getByRole("dialog", { name: "从其他应用导入" });
-  await imported.getByLabel(/SOUL\.md/).setInputFiles({ name: "SOUL.md", mimeType: "text/markdown", buffer: Buffer.from("复核发布说明。") });
+  await menu.getByRole("menuitem", { name: /导入机器人/ }).click();
+  const imported = page.getByRole("dialog", { name: "导入机器人" });
+  const purpose = { name: "SOUL.md", mimeType: "text/markdown", buffer: Buffer.from("复核发布说明。") };
+  const memory = { name: "记忆.txt", mimeType: "text/plain", buffer: Buffer.from("先核对版本号。") };
+  await imported.getByLabel("本机文件").setInputFiles([memory, purpose]);
+  await expect(imported.getByLabel(memory.name)).toHaveValue("memory");
+  await imported.getByLabel(memory.name).selectOption("purpose");
+  await expect(imported.getByRole("button", { name: "继续" })).toBeDisabled();
+  await imported.getByLabel(memory.name).selectOption("memory");
+  await screenshot(app, "studio", "bot-import-markdown", page);
   await imported.getByRole("button", { name: "继续" }).click();
   await expect(blank.getByLabel("职责")).toHaveValue("复核发布说明。");
+  await expect(blank.getByLabel("记忆")).toHaveValue("先核对版本号。");
   await blank.getByLabel("名称").fill("发布复核");
   await pickMockModel(blank);
   await blank.getByRole("button", { name: "创建", exact: true }).click();
@@ -1450,6 +1503,7 @@ test("a Bot's items show on its home page by what it needs from the person, who 
 
   await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
   const home = page.getByTestId("bot-workspace");
+  await home.getByTestId("bot-tab-home").click();
   const asking = home.getByRole("group", { name: "等你决定", exact: true });
   const working = home.getByRole("group", { name: "进行中", exact: true });
   const waiting = home.getByRole("group", { name: "等外部", exact: true });
@@ -1637,8 +1691,8 @@ test("a Bot's 工程笔记 are written in 角色与记忆, read in 文件, and i
 
   // 文件 lists the notes under projects/, by project name, searchable by content.
   await home.getByTestId("bot-tab-memory").click();
-  await home.getByRole("button", { name: "资料与记忆", exact: true }).click();
-  const files = page.getByTestId("bot-action").getByRole("region", { name: "Bot 文件" });
+  await home.getByText("资料文件", { exact: true }).click();
+  const files = home.getByRole("region", { name: "Bot 文件" });
   await files.getByRole("button", { name: "projects", exact: true }).click();
   await files.getByRole("button", { name: alpha.name, exact: true }).click();
   await expect(files.getByRole("region", { name: "文件预览" })).toContainText("改界面要截图");

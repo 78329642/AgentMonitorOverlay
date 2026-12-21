@@ -28,7 +28,7 @@ export function boardView(panels: readonly BoardPanel[]): ViewDef<"board"> {
             profiles={state.profiles}
             botsEnabled={ctx.botsEnabled}
             scope={scope}
-            onOpen={(task) => setView({ kind: "task", taskId: task.id })}
+            onOpen={(task, sessionId) => setView({ kind: "task", taskId: task.id, ...(sessionId ? { sessionId } : {}) })}
             onOpenCanvas={(task) => { if (task.topicId) setView(leadCanvasView(task.topicId, task.id, undefined, { kind: "board" })); }}
             onNew={() => setView({ kind: "new" })}
             onMove={(task, column) => moveTask(link, task, column)}

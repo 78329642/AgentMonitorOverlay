@@ -48,7 +48,7 @@ test("drag bots to join a task or address separate instructions", async () => {
     await expect(join).toBeHidden();
     await expect(preview).toHaveCount(0);
     await expect(first).not.toHaveCSS("cursor", "none");
-    await expect(page.getByRole("group", { name: "参与机器人" })).toContainText("薄荷");
+    await expect(page.getByRole("group", { name: "协作" })).toContainText("薄荷");
     await bot("小紫").dragTo(first);
     await expect(first.locator(".bot-mention-chip")).toHaveText("小紫");
     await page.keyboard.insertText("检查界面");
@@ -60,7 +60,7 @@ test("drag bots to join a task or address separate instructions", async () => {
     await start(bot("阿橙"));
     await panel.hover();
     await expect(panel).toHaveAttribute("data-bot-over", "join");
-    await expect(preview.locator("small")).toHaveText("松手加入任务");
+    await expect(preview.locator("small")).toHaveText("松手添加协作");
     await screenshot(app, "studio", "bot-drag-join", page);
     await page.mouse.up();
     await expect(panel.getByTestId("task-participant")).toHaveCount(2);

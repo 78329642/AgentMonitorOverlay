@@ -77,7 +77,8 @@ function makePreview(origin: Element, name: string, paused: boolean, canSnip: bo
 
 export function startBotDrag(event: ReactPointerEvent, id: string, name: string, chip?: HTMLElement, sortable = false) {
   if (event.button !== 0 || !event.isPrimary || document.documentElement.hasAttribute("data-drag-bot")) return;
-  if ((event.target as Element).closest("button")?.closest(".tbp-member")) return;
+  const button = (event.target as Element).closest("button");
+  if (button?.closest(".tbp-member") && !button.matches(".tbp-member-open")) return;
   const origin = chip ?? event.currentTarget;
   const source = { id, chip, sortable };
   const { pointerId, clientX, clientY } = event;
@@ -396,7 +397,7 @@ export function startBotDrag(event: ReactPointerEvent, id: string, name: string,
         else flashDropped(target, mode);
       }
       const input = target.hasAttribute("data-bot-input");
-      label(input ? "R2" : "R1", mode === "join" ? "松手加入任务" : mode === "message" ? (chip && target.contains(chip) ? "松手移动标签" : "松手插入标签") : team ? "请使用单个机器人" : input ? "当前无法插入标签" : "已加入或不可用", mode);
+      label(input ? "R2" : "R1", mode === "join" ? "松手添加协作" : mode === "message" ? (chip && target.contains(chip) ? "松手移动标签" : "松手插入标签") : team ? "请使用单个机器人" : input ? "当前无法插入标签" : "已加入或不可用", mode);
       return;
     }
     label("01", paused ? "已暂停 · 可拖动排序" : team ? "拖到任务或资料上" : "摇一摇打开工位", "");

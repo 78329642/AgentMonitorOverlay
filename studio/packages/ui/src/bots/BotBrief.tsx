@@ -8,6 +8,7 @@ import { BotAvatar } from "./BotAvatar.js";
 import { briefLayout, briefRecipients, briefText, estimateBriefTokens, joinCards, joinPairs, reviewBranches, submittedMembers, suggestions, type ClassifiedMaterial } from "./briefContent.js";
 import { type BotAction } from "./botSurface.js";
 import { BotWatch } from "./BotWatch.js";
+import { TaskReminder } from "./TaskReminder.js";
 import { useLab } from "./labFlags.js";
 import "./briefTools.css";
 
@@ -86,7 +87,7 @@ export function BotBrief({ action, sessions, link, live, bots, tasks, workspaces
     ).then(submitted => {
       if (active) setChecked({ branches, submitted });
     }, () => {
-      if (active) setChecked({ branches, error: "未能核对下级交付，请切回「咨询意见」后重新选择「加入任务」。" });
+      if (active) setChecked({ branches, error: "未能核对下级交付，请切回「咨询意见」后重新选择「添加协作」。" });
     });
     return () => { active = false; };
   }, [link, branches]);
@@ -106,6 +107,7 @@ export function BotBrief({ action, sessions, link, live, bots, tasks, workspaces
   const sendWarning = blocked ? "待发送成员已暂停、移除或关闭接收消息，请先核对成员。" : text.length > 20000 ? "消息超过 20,000 字，请精简引用内容。" : "";
   const warning = !live ? "工作台正在重新连接" : rangeWarning || (join ? joinWarning : sendWarning);
   const single = items.length === 1 && recipients.length === 1 && recipients[0];
+  const reminderTask = original.kind === "task" && !multi ? tasks.find(t => t.id === original.taskId) : undefined;
   function changeTab(next: boolean) { setJoin(next); setReports({}); if (!next) setSkipped([]); }
   async function apply() {
     if (sending.current || warning || !live || !items.length) return;
@@ -150,8 +152,8 @@ export function BotBrief({ action, sessions, link, live, bots, tasks, workspaces
         {layout === "task" && <small>{i ? "按标准核对交付" : "单独聊天，不改任务"}</small>}
         {layout === "pro" && choice === i && <Check className="brief-tick" size={16}/>}</button>;
     })}
-    {layout === "task" && cards.length > 0 && <button type="button" className="btn-ghost brief-join" aria-label="加入任务" aria-pressed={join} disabled={locked} onClick={() => changeTab(true)}>
-      <UserPlus size={17}/>加入任务<small>成为任务参与者</small></button>}
+    {layout === "task" && cards.length > 0 && <button type="button" className="btn-ghost brief-join" aria-label="添加协作" aria-pressed={join} disabled={locked} onClick={() => changeTab(true)}>
+      <UserPlus size={17}/>添加协作<small>借用能力，不发消息</small></button>}
   </div>;
   const materials = <BriefMaterials items={items} link={link} tasks={tasks} topic={topic?.rows ?? []} locked={locked || reading || !!readError}
     classify={enabled(63)} meal={enabled(85)} collection={multi ? action.number === "15" ? "画布圈选" : "资料背包" : undefined} onChange={setItems}/>;
@@ -166,10 +168,10 @@ export function BotBrief({ action, sessions, link, live, bots, tasks, workspaces
     {layout === "task" && <>{materials}{picker}</>}
     {multi && cards.length > 0 && <div className="bot-brief-picks">
       <button type="button" className="btn-ghost" aria-pressed={!join} disabled={locked} onClick={() => changeTab(false)}>咨询意见</button>
-      <button type="button" className="btn-ghost" aria-pressed={join} disabled={locked} onClick={() => changeTab(true)}>加入任务</button>
+      <button type="button" className="btn-ghost" aria-pressed={join} disabled={locked} onClick={() => changeTab(true)}>添加协作</button>
     </div>}
     {join ? <>
-      <p>只添加参与成员，下一轮生效。不会转移负责人或启动会话。{items.length > cards.length && "其他资料不参与此操作。"}</p>
+      <p>只借用机器人的职责、经验和技能，下一轮生效。任务归属和模型保持不变。{items.length > cards.length && "其他资料不参与此操作。"}</p>
       <div className="bot-brief-pairs">{pairs.map(({ item, bot, key, reason, selected, conflict }) => <div key={key}>
         <label>{cards.length > 1 && <input type="checkbox" checked={selected} disabled={busy || !!reason}
           onChange={() => setSkipped(old => selected ? [...old, key] : old.filter(k => k !== key))} />}
@@ -183,6 +185,8 @@ export function BotBrief({ action, sessions, link, live, bots, tasks, workspaces
       <div className="brief-work">
         {layout !== "task" && !rangeWarning && materials}
         {single && !multi && (original.kind === "topic" || original.kind === "session") && <BotWatch bot={single} item={original} onClose={onClose} />}
+        {single && reminderTask && <TaskReminder key={reminderTask.id} link={link} bots={[single]} task={reminderTask}
+          workspace={workspaces.find(w => w.id === reminderTask.workspaceId)} disabled={!live || locked}/>}
         <div className="brief-instruction">
           {layout === "pro" && <strong>分析重点</strong>}
           {layout !== "task" && picker}

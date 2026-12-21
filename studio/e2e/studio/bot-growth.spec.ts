@@ -47,7 +47,8 @@ async function growthStudio(studio: Studio) {
   async function open() {
     await row(first.name).dragTo(row(second.name));
     const station = page.getByTestId("bot-action");
-    await expect(station.getByRole("button", { name: "邀请协作", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(station.getByRole("button", { name: "分别发消息", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await station.getByRole("button", { name: "档案", exact: true }).click();
     await station.getByRole("button", { name: "成长", exact: true }).click();
     await expect(panel.getByRole("button", { name: "装备", exact: true })).toHaveAttribute("aria-pressed", "true");
   }

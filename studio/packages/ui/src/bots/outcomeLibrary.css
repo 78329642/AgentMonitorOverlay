@@ -1,0 +1,19 @@
+.project-outcomes-open { display: inline-flex; flex-shrink: 0; align-items: center; gap: 6px; }
+.outcome-library-modal.modal { width: 760px; }
+.outcome-library-project, .outcome-library-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.outcome-library-project .field { flex: 1; min-width: 0; }
+.outcome-library-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.outcome-library-filters input { flex: 1; min-width: 140px; }
+.outcome-library-list { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.outcome-library-list article + article { border-top: 1px solid var(--border); }
+.outcome-library-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; width: 100%; align-items: center; gap: 9px;
+  padding: 10px 8px; text-align: left; border: 0; border-radius: 5px; background: transparent; color: var(--text); cursor: pointer;
+}
+.outcome-library-row:hover { background: var(--chip); }
+.outcome-library-row b, .outcome-library-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outcome-library-row small, .outcome-library-row time { color: var(--text-dim); font-size: 11px; }
+.task-outcomes { display: grid; gap: 10px; min-width: 0; }
+.task-outcomes .outcome-library-row { grid-template-columns: auto minmax(0, 1fr); }
+.task-outcomes .outcome-library-row time { grid-column: 2; }
+.task-outcomes .outcome-library-list { overflow: visible; }

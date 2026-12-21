@@ -41,5 +41,9 @@
 .robot-desktop-files button { font-size: 18px; }
 .robot-desktop-body textarea.field { min-height: 84px; height: auto; padding: 10px; line-height: 1.55; resize: vertical; }
 .robot-desktop-actions, .robot-desktop-answer > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.robot-desktop-actions { flex-wrap: wrap; }
+.robot-desktop-actions > button { flex: 1 0 auto; }
+.robot-desktop-stash { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 10px; background: var(--chip); border-radius: var(--r-m); }
+.robot-desktop-stash > small, .robot-desktop-stash > span { width: 100%; overflow-wrap: anywhere; color: var(--text-dim); }
 .robot-desktop-answer { border-top: 1px solid var(--border); padding-top: 12px; }
 .robot-desktop-answer p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; line-height: 1.55; }

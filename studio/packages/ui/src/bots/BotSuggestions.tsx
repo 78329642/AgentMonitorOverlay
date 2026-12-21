@@ -253,7 +253,7 @@ export function BotSuggestionSection({
 
   const canAdopt = !busy && bot.enabled && online !== false;
 
-  return <details className="bot-workspace-section" open>
+  return <details className="bot-workspace-section" open={rows.length > 0 || undefined}>
     <summary><IconChevronDown />建议{!!rows.length && <span>{rows.length}</span>}</summary>
     {!!rows.length && <div className="bot-suggestion-list" role="list">
       {rows.map((suggestion) => {
@@ -364,7 +364,7 @@ export function BotSuggestionSection({
                 title={!bot.enabled ? "Bot 已暂停" : online === false ? "Host 未连接" : "新建聊天并直接发送建议做法"}
                 onClick={() => void settle(active, "adopt")}
               >
-                {busy === active.id ? "发送中…" : "采纳"}
+                {busy === active.id ? "发送中…" : "发到新聊天"}
               </button>
             </div>
           </footer>

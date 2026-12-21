@@ -10,14 +10,18 @@ import { LabRelay } from "./LabRelay.js";
 import { MemoryAppend } from "./LabTools.js";
 import { LabStatus } from "./LabStatus.js";
 import { materialCount, StationMaterials } from "./StationMaterials.js";
-import { Activity, LayoutGrid, Sprout, Users, Settings2, BookOpen, ListChecks, Pencil, History, Inbox, BriefcaseBusiness } from "lucide-react";
+import { Activity, MessagesSquare, Settings2, BookOpen, ListChecks, Pencil, History, Inbox } from "lucide-react";
 import { OPEN_SETTINGS_EVENT } from "../mcp/shared.js";
 import { useDuty } from "../duty/duty.js";
 import { openGorillaSettings } from "../platforms/gorilla/navigation.js";
 import { PlaneBotJobs } from "../teamtasks/PlaneBotJobs.js";
 import { BotDuo } from "./BotDuo.js";
 import { BotGrowth } from "./BotGrowth.js";
-import { BotHeldCards } from "./BotHeldCards.js";
+import { WorkThread } from "./WorkThread.js";
+import { CollaborationHistory } from "./CollaborationHistory.js";
+import { ProfileSkills } from "./BotSkills.js";
+import { BotLessonSection } from "./BotLessons.js";
+import { PracticeArchive } from "./PracticeArchive.js";
 import { BotItemList, useBotItems } from "./BotItems.js";
 import { BotRequestList } from "./BotRequests.js";
 import { BotShare } from "./BotShare.js";
@@ -33,26 +37,26 @@ import "./station.css";
 
 type Props = BotActionProps & {bot:StudioBot; onClose():void; onBusy(b:boolean):void; busy:boolean; seed?:string; members?:string[]; target?:StationTarget;
   stationHeader?(navigation: ReactNode): ReactNode;
-  embedded?: { model: string; status: string; page: StationPage; setPage(page: StationPage): void };
+  embedded?: { model: string; status: string; report?: { taskId: string }; page: StationPage; setPage(page: StationPage): void };
 };
 
 const tabs = [
-  { name: "概览", icon: LayoutGrid, pages: ["概览"] },
-  { name: "工作", icon: Activity, pages: ["待办与任务","工作状态","团队工单","请求记录","自动化"] },
-  { name: "成长", icon: Sprout, pages: ["成长"] },
-  { name: "资料与记忆", icon: BookOpen, pages: ["资料目录","职责与记忆","资料收集"] },
-  { name: "协作", icon: Users, pages: ["协作概览","协作交接","组队"] },
-  { name: "设置", icon: Settings2, pages: ["设置","接收与接单"] },
+  { name: "聊天", icon: MessagesSquare, pages: ["概览","组队","协作交接","请求记录"] },
+  { name: "工作", icon: Activity, pages: ["待办与任务","工作状态","团队工单"] },
+  { name: "档案", icon: BookOpen, pages: ["个人档案","职责与记忆","资料目录","资料收集","成长"] },
+  { name: "设置", icon: Settings2, pages: ["设置","自动化","接收与接单","协作概览"] },
 ] as const;
 
 // 保留既有路由兼容旧入口，记忆追加和编辑共用一个导航项。
 const pageLabels: Partial<Record<StationPage, string>> = {
+  "概览": "最近聊天",
+  "个人档案": "职责、经验与技能",
   "工作状态": "执行记录",
   "待办与任务": "工作清单",
-  "职责与记忆": "记忆管理",
-  "协作概览": "协作 · 工位快照",
-  "协作交接": "邀请协作",
-  "组队": "群组",
+  "职责与记忆": "编辑职责与记忆",
+  "协作概览": "消息权限",
+  "协作交接": "分别发消息",
+  "组队": "群聊",
   "设置": "机器人配置",
 };
 
@@ -75,6 +79,24 @@ function Requests({ link, bot, context, bots, onCanvas, open }: Props & { open(i
     leadDirectory={{ link, bots, tasks, topics, profiles, workspaces, decisions: context.data.openDecisions, onCanvas, onTask: open }} />
     {!rows.length && <p className="settings-hint">暂无请求记录</p>}
   </section>;
+}
+
+function Profile({ props, edit }: { props: Props; edit(key: "purpose" | "skills"): void }) {
+  const { bot, link, tasks, workspaces, onTask } = props;
+  const work = useBotWork(link, bot.id, props.live);
+  return <div className="station-tasks">
+    <div className="station-task-list">
+      <section><h3>职责</h3><p className="station-purpose">{bot.purpose || "暂无职责说明"}</p>
+        <button type="button" className="link-btn" onClick={() => edit("purpose")}>编辑职责</button></section>
+      <section><h3>技能</h3><ProfileSkills key={bot.id} link={link} bot={bot}/>
+        <button type="button" className="link-btn" onClick={() => edit("skills")}>管理共有和专用技能</button></section>
+    </div>
+    <div className="station-task-list">
+      <section><h3>经验</h3><BotLessonSection link={link} bot={bot} workspaces={workspaces}/>
+        <PracticeArchive link={link} bot={bot} workspaces={props.context.state.workspaces}/></section>
+      <CollaborationHistory bot={bot} work={work} tasks={tasks} open={onTask}/>
+    </div>
+  </div>;
 }
 
 function Tasks(props: Props & { side: ReactNode; go(page: StationPage): void }) {
@@ -100,8 +122,13 @@ function Tasks(props: Props & { side: ReactNode; go(page: StationPage): void }) 
   }
   return <div className="station-tasks">
     <div className="station-task-list">
-      <section>
-        <h3><ListChecks size={18}/>待办事项</h3>
+      <WorkThread.Provider value={{ link, botId: bot.id, tasks, sessions, workspaces, topics: props.context.state.topics, cards: work.board?.cards ?? [],
+        enabled: props.live && bot.enabled, reload: work.reload, open: onTask, show: onTask, start: () => props.go("待办与任务") }}>
+      <BotWorkList station focus={props.embedded?.report} work={work} link={link} bot={bot} items={items ?? []} online={props.context.online} onOpen={onTask}
+        directory={{ link, bots: props.bots, tasks, topics: props.context.state.topics, profiles: props.context.state.profiles, workspaces, onCanvas: props.onCanvas, onTask }} />
+      </WorkThread.Provider>
+      <section><details open={items?.some(item => item.status === "needs_you") || undefined}>
+        <summary><ListChecks size={18}/> 备忘和问题 · {items?.filter(i => !botItemClosed(i.status)).length ?? 0}</summary>
         <form className="station-add" onSubmit={event => { event.preventDefault(); void add(); }}>
           <input className="field" aria-label="新待办" placeholder="输入待办，按回车添加" disabled={adding} maxLength={80} value={title} onChange={e => setTitle(e.target.value)} />
           <button type="submit" className="btn-primary small" disabled={!title.trim() || adding || !props.live}><Pencil size={15}/>添加待办</button>
@@ -114,15 +141,7 @@ function Tasks(props: Props & { side: ReactNode; go(page: StationPage): void }) 
           if (chat) onChat(bot,chat); else showError("这个聊天已经不在了。");
         }}/>
         {filtered && !filtered.length && <p className="settings-hint">此列表暂无待办</p>}
-      </section>
-      <section>
-        <h3><BriefcaseBusiness size={18}/>关联任务 <button className="link-btn" type="button" onClick={() => props.go("请求记录")}>查看请求记录</button></h3>
-        <BotHeldCards link={link} bot={bot} tasks={tasks} workspaces={workspaces} onOpen={onTask} />
-        {work.board?.cards.map(card => <button className="station-row" key={card.taskId} type="button" onClick={() => onTask(card.taskId)}><span>{card.title}</span><small>{card.status}</small></button>)}
-        {!work.board?.cards.length && <p className="settings-hint">暂无关联工作</p>}
-      </section>
-      <BotWorkList station work={work} link={link} bot={bot} items={items ?? []} online={props.context.online} onOpen={onTask}
-        directory={{ link, bots: props.bots, tasks, topics: props.context.state.topics, profiles: props.context.state.profiles, workspaces, onCanvas: props.onCanvas, onTask }} />
+      </details></section>
     </div>
     <div className="station-task-list">{props.side}</div>
   </div>;
@@ -200,6 +219,7 @@ export function LabPanel(props: Props) {
   const content: StationSurface["content"] = (edit, side, shared) => {
     switch (page) {
       case "概览": return <StationOverview {...props} embedded={!!embedded} go={go} edit={edit} shared={shared} newChat={newChat} />;
+      case "个人档案": return <Profile props={props} edit={edit}/>;
       case "工作状态": return <LabStatus {...props} open={s => s.taskId ? open(s.taskId, s.id) : onChat(bot, s)} newChat={newChat} requests={() => go("请求记录")}/>;
       case "团队工单": return <div className="station-orders"><section className="orbit-pane">{context.teamTasksEnabled ? <PlaneBotJobs link={props.link} botId={bot.id} initialJob={choice.jobKey} onOpen={open} onLeave={onClose} station showEmpty /> :
         <><h3><Inbox/>团队工单</h3><p className="settings-hint">未开启团队任务。可以先查看机器人的接单配置。</p>
@@ -214,9 +234,9 @@ export function LabPanel(props: Props) {
     }
   };
   const navigation = <nav aria-label="工位分区" className="station-tabs">{groups.map(({ name, icon: Icon, pages }) =>
-    <button type="button" key={name} disabled={busy} aria-current={active.name===name?"page":undefined} onClick={()=>go(pages[0]!)}><Icon/>{name}</button>
+    <button type="button" key={name} title={name} aria-label={name} disabled={busy} aria-current={active.name===name?"page":undefined} onClick={()=>go(pages[0]!)}><Icon/>{name !== "设置" && name}</button>
   )}</nav>;
-  const subnav = active.pages.length > 1 && <div className="bot-brief-picks lab-tabs">{active.pages.map(name =>
+  const subnav = active.pages.length > 1 && <div className="bot-brief-picks lab-tabs">{active.pages.filter(name => name !== "团队工单" || context.teamTasksEnabled || page === name).map(name =>
     <button className="btn-ghost small" type="button" key={name} disabled={busy} aria-pressed={name===page} onClick={() => go(name)}>{pageLabels[name] ?? name}</button>
   )}</div>;
   const surface: StationSurface = { page, tabs: subnav, go, content, file: documentPath, online: props.live, access: choice.access, collected: materialCount(bot.id),
@@ -226,7 +246,7 @@ export function LabPanel(props: Props) {
     {props.stationHeader ? props.stationHeader(navigation) : navigation}
     {confirmation}
     <div key={page} ref={body} className="lab-content">
-      {page === "成长" ? <BotGrowth {...props} partner={props.bots.find(b => b.id === props.members?.[1])}/> :
+      {page === "成长" ? <>{subnav}<BotGrowth {...props} partner={props.bots.find(b => b.id === props.members?.[1])}/></> :
         page === "职责与记忆" && seed !== undefined ? <>{subnav}<MemoryAppend {...props} seed={seed} /></> :
         <StationSettings key={choice.access ? "access" : page} props={props} surface={surface} access={choice.access}/>}
     </div>

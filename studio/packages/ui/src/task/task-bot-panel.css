@@ -449,6 +449,7 @@
   min-width: 0;
   color: var(--text);
 }
+.tbp-effort { flex: none; white-space: nowrap; }
 .tbp-carry-v .mono {
   font-family: var(--font-code);
   font-size: 11.5px;

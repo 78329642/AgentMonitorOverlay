@@ -24,7 +24,7 @@ async function prepare(studio: Studio) {
   const open = async () => {
     await source.click({button:"right"});
     await page.getByText("机器人工位…",{exact:true}).click();
-    await expect(btn("概览")).toBeVisible();
+    await expect(btn("聊天")).toBeVisible();
   };
   const close = async () => { await page.keyboard.press("Escape"); await expect(panel).toBeHidden(); };
   const requests = () => studio.api<BotRequest[]>("GET","/api/bot-requests");
@@ -37,6 +37,7 @@ test("orbit station uses the same live settings on all pages and draws the curre
   try {
     const { app, page } = studio;
     const project = async (folder: string) => studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace(folder) });
+    await studio.api("PUT", "/api/settings", { teamTasksEnabled: true });
     const base = await project("Garden");
     await project("Orchard");
     await project("Studio");
@@ -76,7 +77,7 @@ test("orbit station uses the same live settings on all pages and draws the curre
     await page.getByText("机器人工位…", { exact: true }).click();
     await btn("最大化").click();
     await expect(panel.locator(".orbit-map [data-orbit=active]")).toHaveCount(2);
-    await expect(panel.locator(".meters")).toContainText("3已完成请求");
+    await expect(panel.locator(".meters")).toHaveText("0待开始0执行中0需要你");
     await expect(panel.locator(".orbit-mini")).toContainText("2 项生效");
     const model = panel.locator(".station-portrait .bot-model-summary");
     await expect(model).toContainText("gpt-6.3-astra");
@@ -88,31 +89,31 @@ test("orbit station uses the same live settings on all pages and draws the curre
     await shot("20");
     await btn("全休眠").click();
     await expect.poll(async () => (await saved())?.skills?.length ?? 0).toBe(0);
-    await btn("概览").click();
+    await btn("聊天").click();
     await expect(panel.locator(".orbit-mini")).toContainText("0 项生效 · 2 项休眠");
     await expect(panel.locator(".orbit-map [data-orbit=dormant]")).toHaveCount(2);
-    await btn("成长").click();
+    await btn("档案").click(); await btn("成长").click();
     await btn("全激活").click();
     await expect.poll(async () => (await saved())?.skills?.length).toBe(2);
-    await btn("概览").click();
+    await btn("聊天").click();
     await expect(panel.locator(".orbit-mini")).toContainText("2 项生效 · 0 项休眠");
-    await btn("成长").click();
+    await btn("档案").click(); await btn("成长").click();
     for (const [i, label] of ["孵化","拜师","家谱"].entries()) {
       await btn(label).click();
       await expect(panel.locator(".bot-growth")).toBeVisible();
       await shot("2" + (i+1));
     }
-    await btn("协作").click();
+    await btn("设置").click(); await btn("消息权限").click();
     await expect(panel.locator(".station-stats")).toContainText("并发上限 2 单");
     await expect(panel.getByText("3 个可见项目")).toBeVisible();
     await shot("40");
-    const receive = panel.getByRole("switch", { name: "接收消息" });
+    const receive = panel.getByRole("switch", { name: "接收 @、群聊和机器人提问" });
     await receive.uncheck();
     await expect.poll(async () => (await saved())?.preferences?.receiveMessages).toBe(false);
     await expect(panel.locator(".station-stats")).toContainText("接收消息已关闭");
     await btn("全部设置").click();
     const search = panel.getByRole("searchbox", { name: "搜索机器人配置" });
-    await search.fill("接收消息");
+    await search.fill("接收 @、群聊和机器人提问");
     await expect(receive).not.toBeChecked();
     await receive.check();
     await expect.poll(async () => (await saved())?.preferences?.receiveMessages).toBe(true);
@@ -121,6 +122,7 @@ test("orbit station uses the same live settings on all pages and draws the curre
     await btn("接收与接单").click();
     await shot("51");
     await btn("工作").click();
+    await panel.locator("summary").filter({ hasText: "备忘和问题" }).click();
     await panel.getByLabel("新待办").fill("核对新版导航");
     await panel.getByLabel("新待办").press("Enter");
     await expect(btn("标完成 #1")).toBeVisible();
@@ -130,11 +132,13 @@ test("orbit station uses the same live settings on all pages and draws the curre
     await expect(btn("重开 #1")).toBeVisible();
     expect(await studio.api("GET", `/api/bots/${other.id}/items`)).toEqual([]);
     for (const [i, label] of ["执行记录","团队工单","请求记录","自动化"].entries()) {
+      if (label === "请求记录") await btn("聊天").click();
+      if (label === "自动化") await btn("设置").click();
       await btn(label).click();
       if (label === "请求记录") await expect(panel.getByTestId("bot-request")).toHaveCount(3);
       await shot("1" + (i+1));
     }
-    await btn("资料与记忆").click();
+    await btn("档案").click(); await btn("资料目录").click();
     await expect(panel.getByRole("region", { name: "文件预览" })).toContainText(common.purpose);
     await shot("30");
     await btn("编辑文件").click();
@@ -153,20 +157,20 @@ test("orbit station uses the same live settings on all pages and draws the curre
     await page.getByRole("alertdialog").getByRole("button", { name: "放弃更改" }).click();
     await expect(panel.getByLabel("资料内容")).toBeVisible();
     await shot("32");
-    await btn("协作").click();
-    await btn("邀请协作").click();
-    await panel.getByLabel("邀请对象").selectOption(other.id);
-    await panel.getByLabel("协作内容").fill("核对页面布局");
+    await btn("聊天").click();
+    await btn("分别发消息").click();
+    await panel.getByLabel(other.name, { exact: true }).check();
+    await panel.getByLabel("消息内容").fill("核对页面布局");
     await btn("保存草稿").click();
     await shot("41");
-    await btn("群组").click();
+    await btn("群聊").click();
     await shot("42");
-    await btn("邀请协作").click();
+    await btn("分别发消息").click();
     await panel.getByRole("button", { name: /载入草稿/ }).click();
-    await expect(panel.getByLabel("协作内容")).toHaveValue("核对页面布局");
+    await expect(panel.getByLabel("消息内容")).toHaveValue("核对页面布局");
     expect(await studio.api<BotRequest[]>("GET", "/api/bot-requests")).toHaveLength(3);
     await btn("还原").click();
-    await btn("协作").click();
+    await btn("设置").click(); await btn("消息权限").click();
     for (const [width, height] of [[1418,940], [960,640], [580,760]] as const) {
       await panel.evaluate((el, [w,h]) => { el.style.width = w + "px"; el.style.height = h + "px"; }, [width,height]);
       const grid = panel.locator(".station-config-grid");
@@ -191,7 +195,7 @@ test("orbit station uses the same live settings on all pages and draws the curre
     }
     await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
     await shot("40-narrow");
-    await btn("概览").click();
+    await btn("聊天").click();
     await shot("00-narrow");
   } finally { await studio.close(); }
 });
@@ -400,7 +404,7 @@ test("station profile opens every editor and keeps unsaved patrol instructions",
     await expect(patrol).toBeChecked();
     await patrol.click();
     await expect(patrol).not.toBeChecked();
-    await btn("资料与记忆").click();
+    await btn("档案").click();
     await btn("资料收集").click();
     await panel.getByLabel("资料内容").fill("需要核对的内容");
     await btn("加入资料收集").click();
@@ -495,11 +499,12 @@ test("merged station entries keep work, history, memory and growth features reac
     const delivery = overview.getByRole("region", { name: "交付记录" });
     await expect(delivery).toContainText("验收通过 0 次");
     await expect(delivery).toContainText("退回修改 0 次");
-    for (const name of ["最近成果", "复用流程"]) await expect(delivery.getByRole("button", { name })).toBeVisible();
+    await expect(btn("最近成果")).toBeVisible();
+    await expect(btn("复用流程")).toHaveCount(0);
     await shot("overview-cards");
 
     await btn("工作").click();
-    for (const label of ["工作清单", "执行记录", "请求记录", "自动化"]) await expect(btn(label)).toBeVisible();
+    for (const label of ["工作清单", "执行记录"]) await expect(btn(label)).toBeVisible();
     await btn("工作清单").click();
     await expect(panel.getByRole("region", { name: "机器人工作清单" })).toBeVisible();
     await shot("merged-work-entries");
@@ -507,21 +512,21 @@ test("merged station entries keep work, history, memory and growth features reac
     await expect(panel.getByTestId("bot-desk")).toBeVisible();
     await expect(panel.getByText(/更多执行详情|工具脚印/)).toHaveCount(0);
     await expect(panel.getByText("暂无关联会话")).toBeVisible();
-    await btn("请求记录").click();
+    await btn("聊天").click(); await btn("请求记录").click();
     await expect(panel.getByText("暂无请求记录")).toBeVisible();
-    await btn("概览").click();
+    await btn("聊天").click();
     await expect(btn("记忆管理")).toBeVisible();
-    await expect(btn("邀请协作")).toBeVisible();
-    await btn("资料与记忆").click();
-    for (const label of ["资料目录", "记忆管理", "资料收集"]) await expect(btn(label)).toBeVisible();
-    await btn("协作").click();
-    for (const label of ["邀请协作", "群组"]) await expect(btn(label)).toBeVisible();
+    await expect(btn("分别发消息")).toBeVisible();
+    await btn("档案").click();
+    for (const label of ["资料目录", "编辑职责与记忆", "资料收集"]) await expect(btn(label)).toBeVisible();
+    await btn("聊天").click();
+    for (const label of ["分别发消息", "群聊"]) await expect(btn(label)).toBeVisible();
     await expect(btn("带我看")).toHaveCount(0);
     await shot("merged-collaboration-entries");
     await btn("设置").click();
-    for (const label of ["机器人配置", "接收与接单"]) await expect(btn(label)).toBeVisible();
+    for (const label of ["机器人配置", "接收与接单", "自动化", "消息权限"]) await expect(btn(label)).toBeVisible();
     await expect(btn("玩法开关")).toHaveCount(0);
-    await btn("成长").click();
+    await btn("档案").click(); await btn("成长").click();
     const growth = panel.getByTestId("bot-growth");
     for (const label of ["装备", "孵化", "拜师", "家谱"]) await expect(growth.getByRole("button", { name: new RegExp(label) })).toBeVisible();
     await expect(panel).not.toContainText(/许愿池|体检|探索地图|合作伙伴/);
@@ -581,40 +586,53 @@ test("retired wish, health, map and tour tools stay out of the station",async()=
     const { page, open, btn, panel, source, shot, requests } = await prepare(s);
     await open();
     await expect(panel).not.toContainText(/许愿池|保存愿望|开始体检|探索地图|带我看|记忆保险箱/);
-    await btn("资料与记忆").click(); await btn("资料收集").click();
+    await btn("档案").click(); await btn("资料收集").click();
     await expect(panel.getByLabel("资料内容")).toBeVisible();
     await panel.getByLabel("资料名称").fill("本地验收笔记");
     await panel.getByLabel("资料内容").fill("先核对暗色主题，再检查键盘焦点。");
     await btn("加入资料收集").click();
     await expect(panel.getByText("本地验收笔记")).toBeVisible();
     await shot("materials");
+    await btn("交办任务").click();
+    const preview = page.getByRole("dialog", { name: "交办预览" });
+    await expect(preview.getByLabel("任务标题")).toHaveValue("先核对暗色主题，再检查键盘焦点。");
+    await expect(preview.getByRole("button", {name:"确认交办"})).toBeEnabled();
+    await preview.getByRole("button", {name:"返回编辑"}).click();
+    await expect(panel.getByText("本地验收笔记")).toBeVisible();
+    expect(await requests()).toHaveLength(0);
     await btn("存入记忆").click();
     await expect(panel.getByLabel("新增记忆")).toHaveValue("先核对暗色主题，再检查键盘焦点。");
     await btn("预览记忆").click();
     await expect(panel.getByText(/保存后的全文/)).toBeVisible();
     await btn("确认追加记忆").click();
     await expect(panel).toContainText("已追加到长期记忆");
-    await btn("资料与记忆").click(); await btn("资料收集").click();
+    await btn("档案").click(); await btn("资料收集").click();
     await btn("带入聊天").click();
     await expect(page.getByRole("textbox", { name: "聊天消息" })).toContainText("先核对暗色主题");
     expect(await requests()).toHaveLength(0);
   } finally { await s.close(); }
 });
 
-test("collaboration invites selected members once and keeps the group view separate",async()=>{
+test("sends individual messages once and keeps the group view separate",async()=>{
   const s = await launchStudio({mockScript:()=>({kind:"text",text:"建议加测键盘焦点。"})});
   try {
     const { open, btn, panel, shot, requests } = await prepare(s);
-    await open(); await btn("协作").click(); await btn("邀请协作").click();
-    await panel.getByLabel("协作内容").fill("请核对登录按钮的键盘焦点。");
+    await open(); await btn("聊天").click(); await btn("分别发消息").click();
+    await panel.getByLabel("消息内容").fill("请核对登录按钮的键盘焦点。");
     await panel.getByLabel("青柠", { exact: true }).check();
+    const selected = panel.locator(".duo-roster label").filter({ hasText: "青柠" });
+    await expect(selected.locator(".mark")).toBeVisible();
+    await expect(selected).toContainText("思考");
+    await panel.getByText("预览消息全文").click();
+    await expect(panel.locator(".lab-relay details")).toContainText("来自「薄荷」的消息");
     await shot("invite"); expect(await requests()).toHaveLength(0);
-    await btn("确认邀请").click();
-    await expect(panel).toContainText("已邀请 1 位机器人");
+    await btn("分别发送给 1 位").click();
+    await expect(panel).toContainText("已发起 1 条消息");
+    await expect(panel.locator(".duo-turn .bot-avatar")).toBeVisible();
     await expect.poll(async () => (await requests()).length).toBe(1);
     await shot("invite-sent");
     await btn("返回草稿").click();
-    await btn("群组").click();
+    await btn("群聊").click();
     await expect(panel.getByLabel("群组名称")).toBeVisible();
     expect(await requests()).toHaveLength(1);
   } finally { await s.close(); }

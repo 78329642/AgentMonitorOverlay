@@ -274,7 +274,7 @@ export function SessionBanners({ session, taskArchived, busy, onRestore, onRecla
           {/* Bot 持卡 step 3 (2026-12-11): a session archived by a holder switch spoke for the old holder; the Host refuses restoring it. */}
           <span className="archived-banner-text">
             <b>已归档 · 只读</b>
-            <span>{session.holderRetired ? `${formatDay(session.archivedAt)} 换持卡人时归档。它是原来持卡人的会话，只能查看，不能恢复。` : `${formatDay(session.archivedAt)} 归档。这个会话只能查看，恢复后才能继续。`}</span>
+            <span>{session.holderRetired ? `${formatDay(session.archivedAt)} 交接时归档。它是原负责机器人的会话，只能查看，不能恢复。` : `${formatDay(session.archivedAt)} 归档。这个会话只能查看，恢复后才能继续。`}</span>
           </span>
           {!session.holderRetired && (
             <button type="button" className="btn-primary small" disabled={busy} onClick={onRestore} data-testid="session-unarchive">

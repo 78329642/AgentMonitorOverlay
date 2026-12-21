@@ -34,7 +34,9 @@
 .team-attention button b { color: var(--text); font-weight: 550; }
 .team-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(282px,100%),1fr)); gap: 14px; }
 .team-person { display: flex; flex-direction: column; min-width: 0; gap: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px 18px 8px; }
-.team-person header > div { flex: 1; min-width: 0; }
+.team-person-open { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; border: none; background: transparent; color: inherit; padding: 0; font: inherit; text-align: left; cursor: pointer; }
+.team-person-open > span:last-child { min-width: 0; }
+.team-person-open:hover b { color: var(--team-accent); }
 .team-person header b { font-size: 15px; margin-bottom: 3px; }
 .team-person .bot-team-state { white-space: nowrap; gap: 5px; }
 .team-person :is(b,small), .team-attention button :is(b,span) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

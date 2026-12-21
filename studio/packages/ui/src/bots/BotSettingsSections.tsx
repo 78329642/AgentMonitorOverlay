@@ -25,7 +25,7 @@ export type BotSettingsTab = typeof botSettingsTabs[number][0];
 export type BotMemoryPage = "purpose" | "memory" | "notes" | "projects";
 
 const notificationLabels = { approval: "需要授权", completed: "收到回复", failed: "回复失败" };
-const permissionLabels: Record<string, string> = {
+export const permissionLabels: Record<string, string> = {
   "read-only": "只读", plan: "只读", "workspace-write": "工作区可写", acceptEdits: "允许编辑",
   "full-access": "完全访问", "full-auto": "完全访问", bypassPermissions: "完全访问",
   ask: "询问审批", sandbox: "沙箱限制", default: "每次询问", auto: "帮我审批", "auto-review": "帮我审批", "on-request": "需要时询问",
@@ -62,7 +62,7 @@ export function BotReceptionSettings({ only, draft, enabled, disabled, supportsP
     {!enabled && <p className="settings-hint">本机的 Bots 已停用，开启后才会应用这里的设置。</p>}
     {(!only || only === "messages" || only === "run") && <section className="bot-settings-card" aria-label="消息">
       <h4>消息与运行</h4>
-      {(!only || only === "messages") && <BotPreference label="接收消息" hint={receptionHints.messages} checked={preferences.receiveMessages !== false} disabled={disabled}
+      {(!only || only === "messages") && <BotPreference label="接收 @、群聊和机器人提问" hint={receptionHints.messages} checked={preferences.receiveMessages !== false} disabled={disabled}
         onChange={(receiveMessages) => change("preferences", { ...preferences, receiveMessages })} />}
       {(!only || only === "run") && <BotPreference label="运行机器人" hint={receptionHints.run} checked={draft.enabled} disabled={disabled}
         onChange={(enabled) => change("enabled", enabled)} />}
@@ -98,7 +98,7 @@ function workAccess(id: string, draft: BotInput, state: StateSnapshot) {
     direct ? "直接开工" : "手动交办"].join(" · ");
 }
 
-function useModelSummary(link: HostLink, draft: BotInput, profile: StateSnapshot["profiles"][number] | undefined) {
+export function useModelSummary(link: HostLink, draft: BotInput, profile: StateSnapshot["profiles"][number] | undefined) {
   const { choices } = useProfileChoices(link, draft.profileId);
   const option = choices && activeModel(choices, { model: draft.model ?? undefined });
   const name = draft.model ?? option?.id ?? profile?.label ?? "请选择模型";
@@ -107,7 +107,7 @@ function useModelSummary(link: HostLink, draft: BotInput, profile: StateSnapshot
   const description = showEffort ? `${name} · 思考 ${level ? effortLabel(level) : "默认"}` : name;
   const content = <span className="bot-model-summary">
     <Mark profile={profile} small /><span>{name}</span>
-    {showEffort && <EffortSummary level={level} available={option?.efforts} isGpt={profile?.runtime === "codex"} />}
+    {showEffort ? <EffortSummary level={level} available={option?.efforts} isGpt={profile?.runtime === "codex"} /> : <small>{option ? "思考强度不支持" : "思考默认"}</small>}
   </span>;
   return { description, content };
 }
@@ -170,7 +170,7 @@ export const stationDetails = {
   skills: ["技能", Puzzle, "access"],
   scope: ["工作范围与自主工作", ShieldCheck, "access"],
   run: ["运行机器人", Power, "reception"],
-  messages: ["接收消息", MessageCircle, "reception"],
+  messages: ["接收 @、群聊和机器人提问", MessageCircle, "reception"],
   orders: ["接收猩球工单", Inbox, "reception"],
   count: ["同时执行工单数", Layers, "reception"],
   ask: ["谁可以提问", Users, "access"],
@@ -324,7 +324,7 @@ export function BotWorkspaceSettingsOverview({ surface, supportsPlane, botId, li
     </select></label>;
   const autoWork = match("访问与协作 自主工作 跟进 直接开工 手动交办") && <div key="auto" className="bot-workspace-settings-schedule">
     <button type="button" className="bot-workspace-settings-row" aria-label="自主工作" aria-haspopup="dialog" onClick={() => open("scope")}>
-      <Activity aria-hidden="true" /><span>自主工作</span><small>{direct ? "直接开工" : "手动交办"}</small><IconChevronRight />
+      <Activity aria-hidden="true" /><span>自主工作</span><small>{preferences.autonomousWork === false ? "已暂停" : "巡视与授权续办"}</small><IconChevronRight />
     </button>
     <input type="checkbox" className="bot-setting-switch" role="switch" aria-label="启用自主工作" checked={preferences.autonomousWork !== false}
       disabled={disabled} onChange={e => change("preferences", { ...preferences, autonomousWork: e.currentTarget.checked })} />
@@ -387,12 +387,13 @@ export function BotWorkspaceSettingsOverview({ surface, supportsPlane, botId, li
       !visible.length && <p key="empty" className="settings-hint">还没有可见项目。</p>,
       <button key="scope" type="button" className="link-btn" onClick={() => open("scope")}>调整范围</button>,
     ])}
-    {card(1, "工作方式", [autoWork, inactivity, patrol])}
+    {card(1, "自动工作", [autoWork, patrol, scheduleRow("memory"),
+      <button key="direct" type="button" className="link-btn" onClick={() => open("scope")}>主聊天直接开工 · {direct ? "已开启" : "已关闭"}</button>])}
   </> : page === "团队工单" ? card(5, "接单配置", [orders, count, connectors]) : null;
   return <div className="bot-workspace-settings-list">
     <StationProfile team={surface.team} draft={draft} model={model} modelSummary={summary.content} open={open} enabled={enabled} online={surface.online} count={skills.length}
       disabled={disabled} change={change}/>
-    {page !== "概览" && <div className="station-subnav">
+    {(tabs || page !== "概览") && <div className="station-subnav">
       {tabs}
       {settings && <label className="orbit-search"><Search size={16}/><input ref={searchBox} type="search" aria-label="搜索机器人配置" placeholder="搜索全部设置" value={query} onChange={e => setQuery(e.currentTarget.value)} /><kbd>/</kbd></label>}
       {collaboration && <button className="link-btn" type="button" onClick={() => go("设置")}>全部设置 <ChevronRight size={16}/></button>}
@@ -677,7 +678,7 @@ function ProjectNoteEditor({ link, botId, workspaceId, notes, workspaces, revisi
         {choices.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
       </select></label>}
     <textarea aria-label="工程笔记内容" data-unsaved={dirty || undefined} id={textId} className="field" value={content} disabled={busy || original === undefined} maxLength={PROJECT_NOTE_MAX}
-      placeholder={workspaceId ? undefined : "这个 Bot 在这个工程里要记住的事。持卡开工时只带卡所属工程的这一份。"} onChange={(event) => setContent(event.target.value)} />
+      placeholder={workspaceId ? undefined : "机器人在这个工程里要记住的事。仅用于这个工程的任务。"} onChange={(event) => setContent(event.target.value)} />
     <p className="settings-hint">{content.length} / {PROJECT_NOTE_MAX} 字。交付验收后，「本工程」经验会追加到这里；满了的经验先放进 Bot 首页的「待确认经验」。</p>
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="settings-row"><button type="button" className="btn-primary small" disabled={busy || original === undefined || (workspaceId ? !dirty : !target || !content.trim())} onClick={save}>保存工程笔记</button></div>

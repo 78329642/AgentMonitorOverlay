@@ -133,6 +133,7 @@ test("进行中的会话可打开 Goal、取消绘图、再把 PNG 随消息发�
   await expect(input).toBeVisible();
   await expect(page.getByRole("button", { name: "打断", exact: true })).toBeVisible();
   await expect(input).toHaveAttribute("data-placeholder", "和 Codex 一起工作");
+  await expect(page.getByRole("button", { name: "流程", exact: true })).toHaveCount(0);
   await screenshot(studio!.app, "studio", "codex-followup-placeholder", page);
   await add(page).click();
   await menu(page).getByRole("menuitem", { name: /目标模式/ }).click();

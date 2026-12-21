@@ -69,9 +69,9 @@ export function BotDuo({ link, bots, groups, initialIds, onGroup, onBusy, onInvi
           <span>{group.name}</span><small>{group.memberIds.length} 人 · 打开</small>
         </button>
         <p>{group.memberIds.map(id => byId.get(id)?.name ?? "已移除").join("、")}</p>
-        {onInvite && <button type="button" className="btn-ghost small" disabled={busy} onClick={() => onInvite(group.memberIds)}>起草邀请</button>}
+        {onInvite && <button type="button" className="btn-ghost small" disabled={busy} onClick={() => onInvite(group.memberIds)}>分别发消息</button>}
       </div>)}
-      {!existing.length && <p className="settings-hint">还没有群组。创建后，可以在这里打开群聊或起草邀请。</p>}
+      {!existing.length && <p className="settings-hint">还没有群组。创建后，可以在这里打开群聊或分别发消息。</p>}
     </section>
   </div>;
 }

@@ -45,7 +45,7 @@ function MaterialPreview({ item, tasks, topic }: Pick<Props, "tasks" | "topic"> 
     return <div className="brief-card">
       {task && <strong>{COLUMN_NAMES[task.column]}</strong>}
       <p>{item.text.replace(/^AMO 任务 [^\n]*\n?/, "") || "暂无任务描述"}</p>
-      {!!names.length && <small>参与机器人　{names.join("、")}</small>}
+      {!!names.length && <small>协作　{names.join("、")}</small>}
     </div>;
   }
   if (item.kind === "file" || item.kind === "error" || item.kind === "commit") {

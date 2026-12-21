@@ -69,7 +69,8 @@ test("工位只回答原请求，并使用原任务的验收入口", async () =>
     await start("选择位置", '[[mcp: decision_request {"question":"保留哪个位置？","options":["顶部","底部"]}]]');
     await start("核对界面", '[[mcp: task_submit_result {"summary":"已对齐三个按钮","verification":"核对截图通过","acceptanceChecks":[{"criterion":"按钮","status":"verified","detail":"已检查"}]}]]');
     await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
-    await page.getByRole("complementary", { name: bot.name + " 的 Bot 侧栏" }).getByRole("button", { name: "打开工位" }).click();
+    await page.getByRole("complementary", { name: bot.name + " 的 Bot 侧栏" }).getByRole("button", { name: "Bot 更多操作" }).click();
+    await page.getByRole("menuitem", { name: "打开工位" }).click();
     const station = page.getByTestId("bot-action");
     await station.getByRole("button", { name: "回答问题" }).click();
     await expect(station.getByTestId("decision-card")).toContainText("保留哪个位置");
@@ -184,7 +185,8 @@ test("图文逐人核对、调整顺序、断线后只补未送达者，同名�
     expect((await studio.api<StateSnapshot>("GET", "/api/state")).tasks.filter(t => t.title === cards[0]!.title)).toHaveLength(1);
     await page.setViewportSize({ width: 1320, height: 900 });
     await nav.getByRole("button", { name: a.name, exact: true }).click();
-    await page.getByRole("complementary", { name: a.name + " 的 Bot 侧栏" }).getByRole("button", { name: "打开工位" }).click();
+    await page.getByRole("complementary", { name: a.name + " 的 Bot 侧栏" }).getByRole("button", { name: "Bot 更多操作" }).click();
+    await page.getByRole("menuitem", { name: "打开工位" }).click();
     const station = page.getByTestId("bot-action");
     await expect(station.locator(".station-work-row")).toContainText(cards[0]!.title);
     await screenshot(app, "studio", "bot-assignment-station", page);

@@ -321,7 +321,7 @@ export function MentionList({ mentions, inline = false }: { mentions: ComposerMe
     <div ref={list} className={inline ? "suggest inline mention-list" : "suggest mention-list"} role="listbox" aria-label="提及" data-testid="suggest">
       {mentions.groups.map((g) => (
         <Fragment key={g.kind}>
-          {g.heading && <div className="suggest-h">{g.kind === "bot" && mentions.capability ? "点击机器人发消息 · 右侧加入任务" : g.heading}</div>}
+          {g.heading && <div className="suggest-h">{g.kind === "bot" && mentions.capability ? "点击发消息 · 右侧添加协作" : g.heading}</div>}
           {g.options.map((o) => {
             const i = index++;
             const option = (
@@ -347,7 +347,7 @@ export function MentionList({ mentions, inline = false }: { mentions: ComposerMe
             const joined = !!mentions.capabilityHint?.(o.id);
             return <div key={o.id} className="bot-mention-actions">
               {option}
-              <button type="button" className="bot-join" disabled={joined} aria-label={joined ? `${o.name}已加入任务` : `加入${o.name}`} title={joined ? "已加入任务" : "加入任务（Alt+Enter）"}
+              <button type="button" className="bot-join" disabled={joined} aria-label={joined ? `${o.name}已协作` : `添加${o.name}协作`} title={joined ? "已添加协作" : "添加协作，借用能力，不发消息（Alt+Enter）"}
                 onMouseDown={e => e.preventDefault()} onClick={() => mentions.choose(o, true)}>
                 {joined ? <UserCheck size={19} strokeWidth={1.8} aria-hidden /> : <UserPlus size={19} strokeWidth={1.8} aria-hidden />}
               </button>

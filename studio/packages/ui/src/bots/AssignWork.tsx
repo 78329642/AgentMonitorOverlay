@@ -1,7 +1,7 @@
 import { useContext, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, SquarePlus, X } from "lucide-react";
-import { topicWorkspaceIds } from "@amo-studio/protocol";
+import { topicWorkspaceIds, type StudioBot } from "@amo-studio/protocol";
 import { call } from "../host/client.js";
 import { showToast } from "../lib/toast.js";
 import { WorkThread } from "./WorkThread.js";
@@ -164,6 +164,20 @@ export function useAssignWork(focus: () => void) {
     <button type="button" disabled={busy} aria-label="取消创建任务" onClick={() => { setSelection(undefined); close(); }}><X size={13}/></button>
   </span>;
   const dialog = open && active && work && <Destination work={work} anchor={anchor} initial={target} close={close} />;
-  return { action: work?.enabled ? { name: "创建任务", description: "选择专题或项目", select } : undefined, tag, dialog, busy, active, blocked: active && (!valid || open), send,
+  return { action: work?.enabled ? { name: "创建任务", description: "交给当前机器人负责", select } : undefined, tag, dialog, busy, active, blocked: active && (!valid || open), send,
     target, clear: () => { setSelection(undefined); work?.reload(); } };
+}
+
+export function DispatchBar({ bot, assignment, recipients, attachments }: {
+  bot: StudioBot; assignment: ReturnType<typeof useAssignWork>; recipients: number; attachments: boolean;
+}) {
+  const work = useContext(WorkThread);
+  if (!work?.enabled || work.botId !== bot.id) return null;
+  if (recipients) return <div className="bot-dispatch-bar" role="status">
+    {attachments || assignment.active ? `先预览交办给 ${recipients} 位机器人，确认后再建任务或追加要求。` : `发消息给 ${recipients} 位机器人，分别收到回复。`}
+  </div>;
+  if (assignment.active) return <div className="bot-dispatch-bar" role="status">
+    {assignment.target ? "发送后创建一项任务，由当前机器人负责。" : "选择任务所在的项目或专题。"}
+  </div>;
+  return null;
 }

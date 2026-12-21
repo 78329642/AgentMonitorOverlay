@@ -1,4 +1,3 @@
-import { Playbooks } from "./Playbooks.js";
 import { VisualReview } from "../gitreview/VisualReview.js";
 import { useEffect, useRef, useState } from "react";
 import type { OutcomeGroup, OutcomePlan, OutcomePreview, OutcomeReceipt, OutcomeSource, OutcomeVersion, OutcomeView, StudioBot, Task } from "@amo-studio/protocol";
@@ -230,7 +229,6 @@ export function Outcomes({ link, viewer, taskId, resultId, workspaceId, botId }:
   return <>
     <button type="button" className="btn-ghost small outcome-open" disabled={busy} onClick={() => void run(open)}>{label}</button>
     {resultId && taskId && <VisualReview link={link} taskId={taskId} resultId={resultId}/>}
-    {resultId && taskId && <Playbooks link={link} taskId={taskId} resultId={resultId}/>}
     {opened && <Modal portal busy={busy || continuing} label={continuing ? "继续修改" : "成果与版本"} backdropClassName="outcomes-layer" className="outcomes-modal" onClose={close}>
       <header><strong>{continuing ? "继续修改" : entry ? "成果与版本" : viewer ? "选择来源任务" : "最近成果"}</strong>
         {!continuing && <button type="button" className="btn-ghost small" disabled={busy} onClick={close}>关闭</button>}</header>

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { BotWorkCard } from "@amo-studio/protocol";
+import { botWorkLoads, type BotWorkCard, type Task, type Session } from "@amo-studio/protocol";
 import { currentWork, directoryStatus, progressOf, runningTime, uniqueWork, workAlerts, workGroup } from "./workDisplay.js";
 
 const running: BotWorkCard = {
@@ -10,12 +10,12 @@ it("keeps one entry for the owner and watchers and never counts a watcher as exe
   const watcher: BotWorkCard = { ...running, roles: ["follow"], follow: { state: "watching", when: "accepted", id: "f", taskId: "task", workspaceId: "p", createdAt: running.updatedAt } };
   expect(uniqueWork({ a: [running], b: [watcher] })).toEqual([running]);
   expect(uniqueWork({ b: [watcher], a: [running] })).toEqual([running]);
-  expect(workGroup(watcher)).toBe("正在跟进");
-  expect(directoryStatus("idle", watcher)).toBe("waiting");
+  expect(workGroup(watcher)).toBeUndefined();
+  expect(directoryStatus("idle", watcher)).toBe("idle");
   expect(workGroup(running)).toBe("执行中");
   expect(workAlerts({ a: [running], b: [watcher] })).toEqual([]);
   const update = { ...watcher, unread: true };
-  expect(workAlerts({ a: [update], b: [update] })).toMatchObject([{ ids: ["a", "b"], label: "跟进有新汇报" }]);
+  expect(workAlerts({ a: [update], b: [update] })).toMatchObject([{ ids: ["a", "b"], label: "收到提醒" }]);
   expect(workAlerts({ a: [{ ...update, unread: false }] })).toEqual([]);
 });
 it("prioritises the person's decisions over ongoing work and distinguishes waiting on a lead", () => {
@@ -39,4 +39,26 @@ it("explains progress only from actual checks, delivery counts or live turns", (
   expect(runningTime({ ...running, activity: "done", runningSince: running.updatedAt }, now)).toBe("");
   expect(progressOf({ ...running, checklist: { total: 3, completed: 1 } })).toEqual({ label: "已核对", done: 1, total: 3 });
   expect(progressOf({ ...running, progress: { total: 5, accepted: 2 } })).toEqual({ label: "已验收", done: 2, total: 5 });
+});
+
+it("counts one executing owner, no borrowed members and no subscriptions, even in combination", () => {
+  const task = { id: "card", column: "doing", capabilityBots: [{ id: "b" }, { id: "c" }] } as Task;
+  const sessions = [{ taskId: task.id, status: "running" }] as Session[];
+  expect(botWorkLoads([task], sessions).size).toBe(0);
+  const owned = { ...task, holderBot: { id: "a", name: "甲", profileId: "test" } };
+  expect([...botWorkLoads([owned], sessions)]).toEqual([["a", { running: 1, waiting: 0, pending: 0 }]]);
+  const member: BotWorkCard = { ...running, roles: ["member"], runningSince: running.updatedAt };
+  const follower: BotWorkCard = { ...member, roles: ["member", "follow"] };
+  for (const c of [member, follower]) {
+    expect(currentWork([c])).toBeUndefined();
+    expect(directoryStatus("idle", c)).toBe("idle");
+    expect(workGroup(c)).toBeUndefined();
+    expect(runningTime(c, Date.now())).toBe("");
+  }
+  expect(uniqueWork({ a: [running], b: [member], c: [follower] })).toEqual([running]);
+  expect(uniqueWork({ b: [member], c: [follower] })).toEqual([]);
+  expect(workAlerts({ b: [{ ...member, status: "等你验收" }] })).toEqual([]);
+  expect(workAlerts({ b: [{ ...follower, unread: true }], a: [{ ...running, status: "等你验收" }] })[0]?.label).toBe("等你验收");
+  expect(workGroup({ ...running, activity: "pending", status: "待开始" })).toBe("待开始");
+  expect(workGroup({ ...running, roles: ["lead"], activity: "waiting", status: "等待进展" })).toBe("等待中");
 });

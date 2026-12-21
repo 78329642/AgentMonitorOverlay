@@ -42,28 +42,22 @@ export function holderSourceTitle(by: NonNullable<ReturnType<typeof holderSource
 
 /** Why this card cannot change holder now (the Host refuses the same), or undefined when it can. */
 export function holderSwitchBlock(task: Task): string | undefined {
-  if (task.archivedAt) return "已归档的卡不能换持卡人。";
-  if (task.remote) return "远程任务的副本不能换持卡人。";
+  if (task.archivedAt) return "已归档的卡不能更换负责机器人。";
+  if (task.remote) return "远程任务的副本不能更换负责机器人。";
   if (task.lead) return "主控卡请用「更换机器人」。";
-  if (task.column === "review" || task.column === "done") return "待验收或已完成的卡不能换持卡人。请先退回或重新开工，再换。";
+  if (task.column === "review" || task.column === "done") return "待验收或已完成的卡不能更换负责机器人。请先退回或重新开工，再换。";
   return undefined;
-}
-
-/** The execution cards a Bot holds and has not finished (not archived, not done), newest first. */
-export function heldTasks(botId: string, tasks: readonly Task[]): Task[] {
-  return tasks.filter((t) => !t.archivedAt && !t.remote && t.column !== "done" && (executionHolder(t)?.id === botId || t.capabilityBots?.some(member => member.id === botId)))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 /**
  * Every live, unfinished card a Bot is continuously responsible for — both lead cards it currently leads and execution
- * cards it holds — newest first. Used by the task sidebar's「机器人」panel so lead and worker duties appear together.
+ * cards it holds — newest first. The sidebar and handover picker must agree even when a Bot also lends capabilities.
  */
 export function botResponsibleTasks(botId: string, tasks: readonly Task[]): Task[] {
   return tasks.filter((t) => {
-    if (t.archivedAt || t.remote || t.column === "done") return false;
-    if (executionHolder(t)?.id === botId || t.capabilityBots?.some(member => member.id === botId)) return true;
-    return !!t.lead && t.botLead?.kind === "appointed" && t.botLead.term.botId === botId;
+    if (t.archivedAt || t.remote || t.botId || t.column === "done") return false;
+    if (t.lead && t.botLead?.kind === "appointed") return t.botLead.term.botId === botId;
+    return t.holderBot?.id === botId;
   }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
@@ -87,20 +81,20 @@ export function projectRecord(rows: readonly BotDeliveryStat[], workspaceId: str
 }
 
 /**
- * 换持卡人's record line for a Bot (step 6, plans/bot-card-holder.md 界面 4): its reviews in this card's project, from
+ * 更换负责机器人's record line for a Bot (step 6, plans/bot-card-holder.md 界面 4): its reviews in this card's project, from
  * the deliveries' own record (交付统计的口径), and the cards it holds now. Lead-term rows count apart from execution work.
  */
 export function holderRecordText(rows: readonly BotDeliveryStat[], workspaceId: string, held: number): string {
   const { accepted, returned } = projectRecord(rows, workspaceId);
   const record = accepted || returned ? `这个工程验收 ${accepted} 次、退回 ${returned} 次` : "这个工程还没有验收记录";
-  return `${record} · 手上 ${held} 张没结束的卡`;
+  return `${record} · 负责 ${held} 项未完成任务`;
 }
 
 /** Why a Bot cannot take this card, or undefined when it can. */
 export function holderCandidateBlock(bot: StudioBot, task: Task, tasks: readonly Task[], profiles: readonly ModelProfile[]): string | undefined {
   if (!bot.enabled) return "已停用";
   if (!botProfiles(profiles).some((p) => p.id === bot.profileId)) return "模型渠道当前不可用";
-  if (bot.id === task.holderBot?.id) return "已经持有这张卡";
+  if (bot.id === task.holderBot?.id) return "已经负责这项任务";
   const manager = task.managerTaskId ? tasks.find((t) => t.id === task.managerTaskId) : undefined;
   if (manager?.botLead?.kind === "appointed" && manager.botLead.term.botId === bot.id) return "是这张卡的直属主控，没法验收自己的交付";
   return undefined;

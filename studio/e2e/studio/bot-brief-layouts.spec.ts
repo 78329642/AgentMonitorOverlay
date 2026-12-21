@@ -29,7 +29,7 @@ test("five brief layouts keep recipient, draft, ordered sources and settings in 
     await page.evaluate(() => document.documentElement.dataset.theme = "dark");
     await source.dragTo(page.getByTestId("task-card").filter({ hasText: first.title }).first());
     await shot("task");
-    await button("加入任务").click();
+    await button("添加协作").click();
     await expect(panel.getByRole("button", { name: /确认加入/ })).toBeVisible();
     await button("独立验收").click();
     await expect(button("请求验收")).toBeEnabled();

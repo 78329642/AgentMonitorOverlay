@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Folder, Monitor, Paperclip } from "lucide-react";
-import { type Session, type StudioBot, withFileRefs } from "@amo-studio/protocol";
-import { useAttachments } from "../attach/useAttachments.js";
+import { type Session, type StateSnapshot, type StudioBot, withFileRefs } from "@amo-studio/protocol";
+import { useAttachments, type ComposerAttachments } from "../attach/useAttachments.js";
+import { resourceMessage, resourceToken } from "../attach/inlineResources.js";
+import { QuickAssignment } from "./AssignmentPreview.js";
 import { call, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
 import { useHostState } from "../host/useHostState.js";
@@ -29,7 +31,7 @@ export async function openBotDesktop(id: string) {
 
 // The sidebar's capture handler imports folders as projects. Leave directories to that path,
 // and intercept only a drop on an actual registered robot, never the rest of the sidebar.
-export function BotDesktopDrop({ link, bots, live }: { link: HostLink; bots: readonly StudioBot[]; live: boolean }) {
+export function BotDesktopDrop({ link, bots, live, state }: { link: HostLink; bots: readonly StudioBot[]; live: boolean; state: StateSnapshot }) {
   const enabled = useLab();
   const [draft, setDraft] = useState<{ botId: string; files: File[] }>();
   useEffect(() => {
@@ -82,19 +84,19 @@ export function BotDesktopDrop({ link, bots, live }: { link: HostLink; bots: rea
   if (!draft || !bot) return null;
   return <Modal portal testId="bot-desktop-drop" className={"bot-action" + (size.customized ? " is-resized" : "")} style={size.style} backdropClassName="bot-action-layer" label="文件提问" onClose={() => setDraft(undefined)}>
     <header className="bot-action-head">
-      <h2>向 {bot.name} 提问</h2>
+      <h2><BotAvatar name={bot.name} avatar={bot.avatar} size={22}/> {bot.name}</h2>
       <div className="bot-action-head-tools">
         <button type="button" className="btn-ghost small" onClick={() => setDraft(undefined)}>关闭</button>
       </div>
     </header>
-    <div className="bot-action-body"><DesktopDraft link={link} bot={bot} live={live} files={draft.files} /></div>
+    <div className="bot-action-body"><DesktopDraft link={link} bot={bot} live={live} state={state} files={draft.files} /></div>
     <button type="button" className="bot-action-grip" aria-label="调整文件提问弹窗大小" title="拖动或按方向键调整大小，双击或按回车恢复默认"
       {...size.grip} onClick={e => { if (e.detail === 0) size.reset(); }} />
   </Modal>;
 }
 
 // Enter through a robot's pocket, or drop a file straight onto its question area.
-export function BotDesktop({ link, bot, onClose, onCollect, compact }: { link: HostLink; bot: StudioBot; onClose: () => void; onCollect(): void; compact?: boolean }) {
+export function BotDesktop({ link, bot, state, onClose, onCollect, compact }: { link: HostLink; bot: StudioBot; state: StateSnapshot; onClose: () => void; onCollect(): void; compact?: boolean }) {
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
   return <section className="robot-desktop-entry">
@@ -104,7 +106,7 @@ export function BotDesktop({ link, bot, onClose, onCollect, compact }: { link: H
       void openBotDesktop(bot.id).then(onClose, reason => { setOpening(false); setError(String(reason)); });
     }}>{compact ? <><Monitor />桌面助手</> : "打开桌面助手"}</button>
     <details><summary><Paperclip /> 拖入文件或粘贴截图</summary>
-      <DesktopDraft bot={bot} link={link} live />
+      <DesktopDraft bot={bot} link={link} live state={state}/>
     </details>
     {error && <div className="form-error" role="alert">{error}</div>}
   </section>;
@@ -127,7 +129,7 @@ export function BotDesktopApp() {
   if (!bot || settings?.botsEnabled === false) return <WindowPlaceholder title="桌面助手" maximize={false}>
     {host.kind === "offline" ? host.reason : host.kind === "connecting" ? "正在连接工作台…" : settings?.botsEnabled === false ? "已关闭机器人功能" : "正在查找机器人，请确认它仍在侧栏中。"}
   </WindowPlaceholder>;
-  return <DesktopDraft key={draftKey} bot={bot} link={link} live={host.kind === "ready" && host.live} desktop sessions={host.kind === "ready" ? host.state.sessions : []} />;
+  return <DesktopDraft key={draftKey} bot={bot} link={link} live={host.kind === "ready" && host.live} desktop state={host.kind === "ready" ? host.state : undefined} />;
 }
 
 export type BeginPreparation = () => { current(): boolean; finish(): void } | undefined;
@@ -136,7 +138,7 @@ function videoFile(file: File) {
   return file.type.startsWith("video/") || /\.(mov|webm|mp4|mkv|avi|m4v|flv|wmv|mpeg|mpg|ogv|m2ts|3gp)$/i.test(file.name);
 }
 
-function DesktopDraft({ bot, link, live, desktop, sessions, files }: { bot: StudioBot; link: HostLink; live: boolean; desktop?: boolean; sessions?: readonly Session[]; files?: File[] }) {
+function DesktopDraft({ bot, link, live, desktop, state, files }: { bot: StudioBot; link: HostLink; live: boolean; desktop?: boolean; state?: StateSnapshot; files?: File[] }) {
   const attach = useAttachments(link);
   const enabled = useLab();
   const [outside,setOutside] = useState<OutsideDrop>();
@@ -196,14 +198,16 @@ function DesktopDraft({ bot, link, live, desktop, sessions, files }: { bot: Stud
   }, [files, accept]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [assignment, setAssignment] = useState<ReturnType<typeof resourceMessage>>();
+  const [saved, setSaved] = useState<{ text: string; attachments: ComposerAttachments }>();
   // A successful send clears its own draft. Keep any new captures for the next one.
   useEffect(()=>{
-    if (sending || !screenshots.length) return;
+    if (sending || assignment || !screenshots.length) return;
     attach.addImages(screenshots);
     setScreenshots([]);
     setDraft(old=>old.trim() ? old : "请分析截图中的内容，指出问题并给出处理建议。");
     field.current?.focus();
-  },[sending,screenshots,attach.addImages]);
+  },[sending,assignment,screenshots,attach.addImages]);
   const inFlight = useRef(false);
   // Encoding and local file reads precede useAttachments.uploading. Hold the same
   // draft until the file reaches that hook, including the gap before React renders.
@@ -224,7 +228,7 @@ function DesktopDraft({ bot, link, live, desktop, sessions, files }: { bot: Stud
   };
   const attempt = useRef<{ id: string; key: string } | null>(null);
   const [sent, setSent] = useState<Session>();
-  const chat = sessions?.find(s => s.id === sent?.id) ?? sent;
+  const chat = state?.sessions.find(s => s.id === sent?.id) ?? sent;
   const [reply] = useLiveResource({
     initial: "", reset: true,
     load: desktop && sent ? async () => {
@@ -242,9 +246,21 @@ function DesktopDraft({ bot, link, live, desktop, sessions, files }: { bot: Stud
   const field = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const blocked = !bot.enabled ? "机器人已暂停" : !live ? "工作台连接中断" : "";
-  const busy = !!blocked || sending;
+  const busy = !!blocked || sending || !!assignment;
   const text = withFileRefs(draft.trim(), attach.files.map(attach.refOf));
   const canSend = !busy && !processing && !screenshots.length && !!draft.trim() && !attach.failed && !attach.uploading && text.length <= 20000;
+  const canStore = !busy && !processing && !screenshots.length && !attach.failed && !attach.uploading && (!!draft.trim() || !attach.empty);
+  function preview() {
+    if (!canSend || inFlight.current || preparing.current) return;
+    try {
+      // Generate resource markers only from the visible file list, not tokens pasted into the text box.
+      const refs = [...attach.images.map(({ key, name }) => resourceToken({ kind: "image", key, name })),
+        ...attach.files.map(path => resourceToken({ kind: "file", ref: attach.refOf(path) }))];
+      const message = resourceMessage(refs.join("\n"), attach.images);
+      setAssignment({ ...message, text: [draft.trim(), message.text].filter(Boolean).join("\n") });
+      setError("");
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+  }
   useEffect(() => {
     if (!desktop) return;
     const resized = () => setFolded(innerHeight < 150);
@@ -336,8 +352,27 @@ function DesktopDraft({ bot, link, live, desktop, sessions, files }: { bot: Stud
       <div className="robot-desktop-actions">
         <input hidden ref={file} type="file" multiple disabled={busy} onChange={e => { accept([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ""; }} />
         <button type="button" className="btn-ghost" disabled={busy} onClick={() => file.current?.click()}>添加文件</button>
+        <button type="button" className="btn-ghost" title="文字和附件只保留在当前窗口，关闭窗口后清空" disabled={!canStore || !!saved} onClick={() => {
+          if (!canStore || preparing.current || inFlight.current) return;
+          setSaved({ text: draft, attachments: attach.take() }); setDraft(""); setError("");
+        }}>暂存草稿</button>
+        <button type="button" className="btn-ghost" disabled={!canSend || !state} onClick={preview}>交办任务</button>
         <button type="button" className="btn-primary" disabled={!canSend} onClick={() => void send()}>{sending ? "正在发送…" : processing ? "正在准备素材…" : "发送到新聊天"}</button>
       </div>
+      <small className="settings-hint">发送只打开新聊天。交办会先预览，确认后才开工。</small>
+      {saved && <div className="robot-desktop-stash">
+        <small>当前窗口暂存 · {saved.attachments.images.length} 张图 · {saved.attachments.files.length} 个文件 · 关闭后清空</small>
+        <span>{saved.text.slice(0, 80)}</span>
+        <button className="link-btn" type="button" disabled={busy || processing || !!draft || !attach.empty} onClick={() => {
+          attach.restore(saved.attachments); setDraft(saved.text); setSaved(undefined); setError("");
+        }}>恢复草稿</button>
+        <button type="button" className="link-btn" disabled={busy} onClick={() => { attach.release(saved.attachments); setSaved(undefined); }}>移除暂存</button>
+      </div>}
+      {assignment && state && <QuickAssignment bot={bot} link={link} state={state} message={assignment} scope={"desktop:" + bot.id}
+        onClose={() => setAssignment(undefined)} onDone={() => {
+          setAssignment(undefined); setDraft(""); attach.reset(); attempt.current = null; setError("");
+        }}/>}
+      {assignment && !state && <button className="link-btn" type="button" onClick={() => setAssignment(undefined)}>返回编辑</button>}
       {attach.notice && <div role="status">{attach.notice}</div>}
       {(blocked || error || text.length > 20000) && <div role="alert" className="form-error">{blocked || error || "消息连同路径不能超过 20,000 字。"}</div>}
       {chat && <section className="robot-desktop-answer" aria-label="上次提问">

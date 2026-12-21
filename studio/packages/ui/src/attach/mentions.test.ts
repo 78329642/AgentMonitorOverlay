@@ -119,6 +119,9 @@ describe("派工组和快捷指令", () => {
     expect(sessionRoutingMention(sent.slice(0, 60))).toBeUndefined();
     expect(splitMentionRefs(sent).text).toBe(text);
     expect(splitMentionRefs(sent).names.get("派工组·开发 协作")).toContain("session_routes");
+    expect(splitMentionRefs(sent).names.get("派工组·开发 协作")).toContain("直接用 session_start 填 model");
+    const oldBlock = '\n\n子会话派工组（仅本条消息） "g2"\n- @派工组·开发 协作：先用 session_routes 查询本组的行为和模型，开 AMO 子会话时用 session_start 填 route。';
+    expect(sessionRoutingMention(text + oldBlock)).toEqual({ id: "g2", tag: "派工组·开发 协作", block: oldBlock });
     expect(withMentionRefs("去掉了", picked)).toBe("去掉了");
     expect(sessionRoutingMention(text)).toBeUndefined();
     expect(routingMentionError(routingMentions(text, picked), routingConfig)).toBeNull();

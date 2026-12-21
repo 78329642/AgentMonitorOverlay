@@ -13,7 +13,8 @@ import "./context.css";
 const RESULT_LABEL = { submitted: "待主控验收", accepted: "已验收", returned: "已退回", manual: "用户手动完成" } as const;
 
 /** The board remains inspectable while the manager handles routine decisions and verifies deliveries. */
-export function TaskWorkflow({ link, task, tasks, onOpenTask, planeBot = false, separatePlaneReview = false, waitingForBot = false, reviewTarget, unityRun, splitDelivery = false, originalReview, onJobChange, onOpenDiagnostics }: {
+export function TaskWorkflow({ link, task, tasks, onOpenTask, onReview, planeBot = false, separatePlaneReview = false, waitingForBot = false, reviewTarget, unityRun, splitDelivery = false, originalReview, onJobChange, onOpenDiagnostics }: {
+  onReview?(): void;
   link: HostLink; task: Task; tasks: readonly Task[]; onOpenTask(id: Id): void; planeBot?: boolean | "manual"; separatePlaneReview?: boolean; waitingForBot?: boolean; reviewTarget?: HTMLElement | null; unityRun?: PlaneUnityRun; splitDelivery?: boolean;
   originalReview?: OriginalReviewState; onJobChange?(job: PlaneBotJob): void; onOpenDiagnostics?(): void;
 }) {
@@ -43,7 +44,6 @@ export function TaskWorkflow({ link, task, tasks, onOpenTask, planeBot = false, 
   const reviewHint = visibleResults[0] && pendingBot(visibleResults[0]) ? "" : separatePlaneReview ? "单独验收只更新工单状态。要交付代码，请使用「接入并推送后通过」。" : planeBot === "manual"
     ? visibleResults[0]?.state === "submitted" ? "请在工程中验收。通过后原单将移到 Done，并通知发起人。" : ""
     : planeBot ? "验收通过后，Studio 会将交付摘要和验证记录写回 猩球原单。"
-    : task.finalDelivery?.mode === "delivery" ? "你可以验收或退回交付，也可以在看板上手动完成并保留报告。"
     : task.managerTaskId ? "这项交付由直属主控验收或退回。" : "请核对交付后验收或退回，验收通过后任务完成。";
   const noticeHistory = !!workflow.deliveryNotices?.length && <details className="workflow-notice-history" data-testid="workflow-delivery-history"><summary>管理通知 · {workflow.deliveryNotices.filter((n) => n.state === "waiting").length} 条等待发送 · 查看历史</summary>{workflow.deliveryNotices.map((notice) => <div key={notice.id} className="workflow-text" data-testid="workflow-notice" data-state={notice.state}><strong>{{ waiting: "等待发送", delivered: "已送入会话", expired: "已过期", failed: "发送失败" }[notice.state]}</strong><p>{notice.detail}</p>{notice.replacesNoticeId && <span className="dim">已按当前要求重新生成，原通知保留在历史中。</span>}</div>)}</details>;
   const current = visibleResults[0];
@@ -69,7 +69,9 @@ export function TaskWorkflow({ link, task, tasks, onOpenTask, planeBot = false, 
   );
 
   return <><section className="task-workflow" data-testid="task-workflow" aria-label="交付与验收" data-review-pane={splitDelivery ? "runtime" : undefined}>
-    {!planeBot && <div className="workflow-heading"><strong>交付与验收</strong><span className="dim">{workflow.results.filter((r) => r.state === "submitted").length} 项待验收 · {workflow.decisions.length} 个问题待主控处理</span></div>}
+    {!planeBot && <div className="workflow-heading"><strong>交付与验收</strong><span className="dim">{workflow.results.filter((r) => r.state === "submitted" && r.managerTaskId).length} 项待直属主控验收 · {workflow.decisions.length} 个问题待主控处理</span>
+      {onReview && !task.managerTaskId && <button type="button" className="link-btn" onClick={onReview}>{task.finalDelivery?.pendingId ? "验收交付" : "查看交付"}</button>}
+    </div>}
     {!reviewInSidebar && !splitDelivery && reviewHint && <span className="side-note">{reviewHint}</span>}
     {error && <span className="error" role="alert">交付状态读取失败：{error}</span>}
     {retryError && <span className="error" role="alert">通知重试失败：{retryError}</span>}
@@ -78,7 +80,7 @@ export function TaskWorkflow({ link, task, tasks, onOpenTask, planeBot = false, 
     {!error && visibleResults.length === 0 && <span className="side-note" data-testid="workflow-empty">{planeBot ? task.lead ? "主控还未提交最终交付。" : "执行任务还未提交交付。" : "还没有提交结果。主控会在这里收齐各负责人的交付。"}</span>}
     {runtimeResults.map((result, index) => { const view = contexts[result.taskId]; const binding = view?.binding; const mismatch = result.contextMismatch || (binding && (!view.validBinding ? "原共同需求归属已失效。" : result.contextBasis?.contextId !== binding.contextId || result.contextBasis?.version !== binding.version ? "实际交付依据与当前任务要求不同。" : ""));
       const inSidebar = index === 0 && reviewInSidebar && reviewTarget;
-      const review = canUserReview(result) && <UserReview key={result.id} link={link} result={result} mismatch={!!mismatch} planeBot={planeBot} waitingForBot={pendingBot(result)} hint={inSidebar ? reviewHint : undefined} unified={splitDelivery} originalReview={splitDelivery ? originalReview : undefined} onJobChange={onJobChange} />;
+      const review = planeBot && canUserReview(result) && <UserReview key={result.id} link={link} result={result} mismatch={!!mismatch} planeBot={planeBot} waitingForBot={pendingBot(result)} hint={inSidebar ? reviewHint : undefined} unified={splitDelivery} originalReview={splitDelivery ? originalReview : undefined} onJobChange={onJobChange} />;
       const failedUnityRun = unityRun?.resultId === result.id && unityRun.state === "failed";
       const checks = (failedUnityRun ? undefined : result.planeBotVerification?.acceptanceChecks) ?? result.acceptanceChecks;
       const splitEvidence = !!(result.verification.trim() || (!splitDelivery && result.worktrees?.length) || (unityRun?.resultId === result.id && (unityRun.video || unityRun.evidenceFiles?.length)));

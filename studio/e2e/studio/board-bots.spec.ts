@@ -38,13 +38,13 @@ test("board cards distinguish the current lead or executor from participating bo
     await expect(bots(receipt.taskId)).toHaveText("薄荷");
     await expect(bots(worker.id)).toHaveText("小紫");
     await expect(bots(shared.id)).toHaveText("薄荷+2");
-    await expect(bots(receipt.taskId).locator(".card-bot-role svg")).toHaveClass(/lucide-crown/);
+    await expect(bots(receipt.taskId).locator(".card-bot-role svg")).toHaveClass(/lucide-zap/);
     await expect(bots(worker.id).locator(".card-bot-role svg")).toHaveClass(/lucide-zap/);
     await expect(bots(shared.id).locator(".card-bot-role svg")).toHaveClass(/lucide-users/);
     await expect(helpers(shared.id)).toHaveCount(0);
-    await expect(bots(shared.id)).toHaveAccessibleName(/参与机器人：薄荷、小紫、多语言界面与排版检查员/);
+    await expect(bots(shared.id)).toHaveAccessibleName(/协作：薄荷、小紫、多语言界面与排版检查员/);
     await bots(shared.id).press("Enter");
-    await expect(roster.locator(".card-bot-row")).toHaveText(["薄荷参与", "小紫参与", "多语言界面与排版检查员参与"]);
+    await expect(roster.locator(".card-bot-row")).toHaveText(["薄荷协作", "小紫协作", "多语言界面与排版检查员协作"]);
     await page.keyboard.press("Escape");
     await expect(roster).toHaveCount(0);
     await page.getByTestId("column-todo").locator(".column-head").click();
@@ -64,7 +64,7 @@ test("board cards distinguish the current lead or executor from participating bo
     expect(badge.x).toBeGreaterThan(title.x + title.width);
     expect(Math.abs(badge.y - title.y)).toBeLessThan(5);
     await bots(receipt.taskId).hover();
-    await expect(roster.locator(".card-bot-row")).toHaveText(["薄荷主控", "小紫参与", "多语言界面与排版检查员参与"]);
+    await expect(roster.locator(".card-bot-row")).toHaveText(["薄荷负责", "小紫协作", "多语言界面与排版检查员协作"]);
     await roster.hover();
     // 停留时间超过离开按钮后的收起延迟，确保鼠标可以进入浮层阅读。
     await page.waitForTimeout(350);
@@ -90,7 +90,7 @@ test("board cards distinguish the current lead or executor from participating bo
     expect(await ownerFits()).toBe(true);
     expect(await page.getByTestId("task-card").evaluateAll(cards => cards.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
     await helpers(worker.id).hover();
-    await expect(roster.locator(".card-bot-row")).toHaveText(["小紫执行", "多语言界面与排版检查员参与", "薄荷参与", "橘子参与"]);
+    await expect(roster.locator(".card-bot-row")).toHaveText(["小紫负责", "多语言界面与排版检查员协作", "薄荷协作", "橘子协作"]);
     await expect(roster).toBeInViewport({ ratio: 1 });
     await helpers(worker.id).click();
     await expect(roster).toBeVisible();

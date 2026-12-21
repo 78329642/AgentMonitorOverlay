@@ -44,6 +44,7 @@ async function exerciseRecovery(repair: boolean) {
     await page.getByRole("button", { name: "发送并创建任务" }).click();
     // The card is filed, the first session fails: the work list shows the real state.
     await expect.poll(async () => (await readBoard()).cards.some(c => c.title === commissionTitle), { timeout: 15_000 }).toBe(true);
+    await page.getByTestId("bot-tab-home").click();
     const work = page.getByRole("region", { name: "机器人工作清单" });
     await expect(work.getByText(commissionTitle, { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(work.getByText("启动失败", { exact: true }).first()).toBeVisible();
@@ -75,6 +76,7 @@ async function exerciseRecovery(repair: boolean) {
     const bot = (await studio2.api<StudioBot[]>("GET", "/api/bots"))[0]!;
     const readBoard = () => studio2.api<BotWorkBoard>("GET", `/api/bots/${bot.id}/work`);
     await page2.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
+    await page2.getByTestId("bot-tab-home").click();
     const work = page2.getByRole("region", { name: "机器人工作清单" });
     await expect(work.getByText(commissionTitle, { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(work.getByText("启动失败", { exact: true }).first()).toBeVisible();

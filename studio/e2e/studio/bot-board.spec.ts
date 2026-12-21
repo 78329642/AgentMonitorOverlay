@@ -92,7 +92,7 @@ test("bot surfaces distinguish topic, task card, note and canvas and never dispa
     await expect(panel).toContainText("画布便签");
     await expect(page.locator(".canvas-bot-hint")).toBeHidden();
     expect((await state()).tasks.find(t => t.id === task.id)?.capabilityBots ?? []).toEqual([]);
-    await panel.getByRole("button", { name: "加入任务", exact: true }).click();
+    await panel.getByRole("button", { name: "添加协作", exact: true }).click();
     await expect(panel).toContainText("其他资料不参与此操作");
     await panel.getByRole("button", { name: "确认加入 · 1" }).click();
     await expect(panel).toContainText("已加入 1 项");
@@ -113,7 +113,7 @@ test("bot on canvas starts a draft at the scaled drop point and respects project
     await studio.api("PATCH", `/api/workspaces/${project.id}`, { allowedBotIds: [other.id] });
     await open();
     await draft();
-    const participants = page.getByRole("group", { name: "参与机器人" });
+    const participants = page.getByRole("group", { name: "协作" });
     await expect(participants).toBeHidden();
     await expect(page.getByRole("alert").filter({ hasText: "当前项目不可用" })).toBeVisible();
     await studio.api("PATCH", `/api/workspaces/${project.id}`, { allowedBotIds: [bot.id] });
@@ -155,6 +155,6 @@ test("dropping into another topic leaves the existing draft untouched", async ()
     await expect(page.getByRole("alert").filter({ hasText: "已原样保留" })).toBeVisible();
     await expect(page.getByLabel("第一句话")).toHaveText("保留的草稿内容");
     await expect(page.getByTestId("draft-topic-pick")).toContainText("不选");
-    await expect(page.getByRole("group", { name: "参与机器人" })).toBeHidden();
+    await expect(page.getByRole("group", { name: "协作" })).toBeHidden();
   } finally { await studio.close(); }
 });

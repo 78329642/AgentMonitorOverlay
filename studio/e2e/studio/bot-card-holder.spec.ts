@@ -47,13 +47,13 @@ test("switches a Bot-held card from the task header and archives the old holder'
   await studio.api("PATCH", `/api/sessions/${old.id}/options`, { effort: old.options.effort ?? null });
   await expect(tag.getByTestId("holder-override")).toHaveCount(0);
   await tag.click();
-  await page.getByTestId("holder-menu").getByRole("menuitem", { name: "换持卡人…" }).click();
+  await page.getByTestId("holder-menu").getByRole("menuitem", { name: "更换负责机器人…" }).click();
   const dialog = page.getByTestId("holder-dialog");
   await dialog.getByRole("radio", { name: new RegExp(second.name) }).check();
   await dialog.getByLabel("换人理由（选填，显示在卡上）").fill("乙更熟登录模块");
   await dialog.getByLabel("交接备注（选填，写进新会话的第一句话）").fill("已看完前两个文件");
   await capture(studio, info, "bot-holder-switch-dialog");
-  await dialog.getByRole("button", { name: "换", exact: true }).click();
+  await dialog.getByRole("button", { name: "确认交接", exact: true }).click();
   await expect(dialog).toHaveCount(0);
 
   await expect.poll(async () => (await holder(task.id)).holderBot?.name, { timeout: 25_000 }).toBe(second.name);
@@ -70,7 +70,7 @@ test("switches a Bot-held card from the task header and archives the old holder'
   // Step 3: the old holder's session is shown read-only with no way back.
   await page.getByTestId("archived-toggle").click();
   const row = page.getByTestId("archived-row");
-  await expect(row).toContainText("换持卡人时归档");
+  await expect(row).toContainText("交接时归档");
   await row.hover(); // the row's actions only show on hover
   await expect(row.getByRole("button", { name: "恢复", exact: true })).toHaveCount(0);
   await row.getByRole("button", { name: "查看", exact: true }).click();
@@ -269,9 +269,7 @@ test("a project's 可接卡 Bot list is set in 编辑项目 and refuses a dispat
   await expect(section.getByRole("checkbox", { name: new RegExp(outside.name) })).not.toBeChecked();
 });
 
-// Bot 持卡 step 6 (2026-12-11): the Bot's home lists the cards it holds, by project with the project's review counts, and
-// 换持卡人 shows each candidate's record in this project and how many cards it holds now.
-test("a Bot's home lists the cards it holds, and 换持卡人 shows each Bot's record", async ({}, info) => {
+test("a Bot lists only its own work and shows project records on handover", async ({}, info) => {
   studio = await launchStudio();
   const { page } = studio;
   const ws = await project(studio, "held-project");
@@ -292,30 +290,28 @@ test("a Bot's home lists the cards it holds, and 换持卡人 shows each Bot's r
 
   await page.getByTestId("bots-nav").getByRole("button", { name: first.name, exact: true }).click();
   const home = page.getByTestId("bot-workspace");
-  const section = home.locator("details").filter({ has: page.locator("summary", { hasText: "持有的卡" }) });
-  await section.locator("summary").click();
-  await expect(section.locator("summary")).toContainText("1");
-  const group = section.getByRole("region", { name: `持有的卡：${ws.name}` });
-  await expect(group).toContainText("验收 2 · 退回 1");
-  await expect(group.getByTestId("bot-held-card")).toContainText(task.title);
-  await expect(group.getByTestId("bot-held-card")).toContainText("进行中");
+  const list = home.getByRole("region", { name: "机器人工作清单" });
+  await home.getByTestId("bot-tab-home").click();
+  await expect(list.locator(".employee-row")).toHaveCount(1);
+  await expect(list.locator(".employee-row")).toContainText(task.title);
+  await expect(list.locator(".employee-row")).toContainText(ws.name);
   await capture(studio, info, "bot-held-cards");
-  // The other Bot holds nothing: no section.
   await page.getByTestId("bots-nav").getByRole("button", { name: second.name, exact: true }).click();
-  await expect(home.locator("summary", { hasText: "持有的卡" })).toHaveCount(0);
-
+  await home.getByTestId("bot-tab-home").click();
+  await expect(list).toContainText("暂时没有负责的任务");
   await page.getByTestId("bots-nav").getByRole("button", { name: first.name, exact: true }).click();
-  await section.locator("summary").click();
-  await group.getByTestId("bot-held-card").click();
+  await home.getByTestId("bot-tab-home").click();
+  await list.locator(".employee-row").click();
+  await list.getByText("打开原任务").click();
   const tag = page.getByTestId("holder-tag");
   await expect(tag).toContainText(first.name);
   await tag.click();
-  await page.getByTestId("holder-menu").getByRole("menuitem", { name: "换持卡人…" }).click();
+  await page.getByTestId("holder-menu").getByRole("menuitem", { name: "更换负责机器人…" }).click();
   const dialog = page.getByTestId("holder-dialog");
   await expect(dialog.getByRole("radio", { name: new RegExp(second.name) })).toBeVisible();
   const records = dialog.getByTestId("holder-record");
-  await expect(records.filter({ hasText: "这个工程还没有验收记录 · 手上 0 张没结束的卡" })).toHaveCount(1);
-  await expect(records.filter({ hasText: "这个工程验收 2 次、退回 1 次 · 手上 1 张没结束的卡" })).toHaveCount(1);
+  await expect(records.filter({ hasText: "这个工程还没有验收记录 · 负责 0 项未完成任务" })).toHaveCount(1);
+  await expect(records.filter({ hasText: "这个工程验收 2 次、退回 1 次 · 负责 1 项未完成任务" })).toHaveCount(1);
   await capture(studio, info, "bot-holder-switch-record");
 });
 
@@ -409,6 +405,7 @@ test("task sidebar 机器人 tab shows persistent holder Bot, reverse held tasks
   const { task: plainCard } = await studio.api<{ task: Task }>("POST", "/api/tasks", {
     title: "普通未指派任务", workspaceId: ws.id,
   });
+  await studio.api("PATCH", `/api/tasks/${plainCard.id}/capabilities`, { add: uiBot.id });
 
   await page.getByTestId("task-card").filter({ hasText: firstCard.title }).click();
   const expand = page.getByTestId("sidebar-expand");
@@ -418,14 +415,17 @@ test("task sidebar 机器人 tab shows persistent holder Bot, reverse held tasks
 
   const panel = page.getByTestId("task-bot-panel");
   await expect(panel).toContainText(uiBot.name);
-  await expect(panel).toContainText("持续持卡 · 执行者");
+  await expect(panel).toContainText("负责");
   await expect(panel).toContainText("侧栏项目");
   // Already viewing the active execution session: no redundant return strip.
   await expect(page.getByTestId("task-bot-return")).toHaveCount(0);
   const held = page.getByTestId("task-bot-held-tasks");
-  await expect(held).toContainText(`${uiBot.name} 持有的任务`);
+  await expect(held).toContainText(`${uiBot.name} 负责的任务`);
   await expect(held).toContainText(firstCard.title);
   await expect(held).toContainText(secondCard.title);
+  await expect(held.locator(".tbp-count")).toHaveText("2");
+  await expect(held).not.toContainText(plainCard.title);
+  await studio.api("PATCH", `/api/tasks/${plainCard.id}/capabilities`, { remove: uiBot.id });
   await capture(studio, info, "task-bot-sidebar-worker");
   await held.scrollIntoViewIfNeeded();
   await capture(studio, info, "task-bot-sidebar-held-list");
@@ -439,9 +439,26 @@ test("task sidebar 机器人 tab shows persistent holder Bot, reverse held tasks
   await page.getByTestId("task-card").filter({ hasText: plainCard.title }).click();
   if (await expand.isVisible()) await expand.click();
   await page.getByTestId("sidebar-lead").click();
-  await expect(panel).toContainText("暂无参与机器人");
+  await expect(panel).toContainText("添加协作，借用机器人的职责、经验和技能");
   await capture(studio, info, "task-bot-sidebar-unassigned");
-  await panel.getByRole("button", { name: new RegExp(uiBot.name) }).click();
+  await panel.getByRole("button", { name: /添加协作/ }).click();
+  await panel.getByRole("button", { name: "添加" + uiBot.name + "协作" }).click();
   await expect(panel.getByTestId("task-participant")).toContainText(uiBot.name);
-  await expect(panel).toContainText("待参与");
+  await expect(panel.getByTestId("task-participant")).toContainText("协作");
+  await expect(page.getByTestId("holder-tag")).toHaveCount(0);
+  await panel.getByText("更多操作", { exact: true }).click();
+  await panel.getByRole("button", { name: "交给机器人…" }).click();
+  const dialog = page.getByTestId("holder-dialog");
+  await dialog.getByRole("radio", { name: new RegExp(uiBot.name) }).check();
+  await expect(dialog).toContainText("使用所选机器人的模型");
+  await expect(dialog.getByText(/换人理由/)).toHaveCount(0);
+  await expect(dialog.getByTestId("holder-record")).toContainText("负责 2 项未完成任务");
+  await capture(studio, info, "bot-simple-handover");
+  await dialog.getByRole("button", { name: "确认交办" }).click();
+  await expect(page.getByTestId("holder-tag")).toContainText(uiBot.name);
+  await expect(panel.getByTestId("task-participant")).toHaveCount(0);
+  await expect(panel.getByTestId("task-participants")).toHaveCount(0);
+  await expect(panel).toContainText("负责");
+  await expect(held.locator(".tbp-count")).toHaveText("3");
+  await expect(held.locator(".tbp-held-row").filter({ hasText: plainCard.title })).toHaveCount(1);
 });

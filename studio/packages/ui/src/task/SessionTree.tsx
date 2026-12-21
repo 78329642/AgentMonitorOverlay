@@ -250,7 +250,7 @@ export function SessionTree({ link, task, sessions, workspaces, profiles, select
                     </span>
                     <span className="srow-meta">
                       <Mark profile={p} small />
-                      <span className="srow-meta-text">{[meta, s.holderRetired ? "换持卡人时归档" : "已归档"].filter(Boolean).join(" · ")}</span>
+                      <span className="srow-meta-text">{[meta, s.holderRetired ? "交接时归档" : "已归档"].filter(Boolean).join(" · ")}</span>
                     </span>
                   </button>
                   <span className="srow-actions">

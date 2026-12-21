@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent } from "react";
-import { Crown, Users, Zap } from "lucide-react";
+import { Users, Zap } from "lucide-react";
 import { TASK_COLUMNS, taskProject, type ModelProfile, type ProfileChoices, type Session, type StudioBot, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
 import { HostApiError, type HostLink } from "../host/client.js";
 import { copyStatus, type CopyStatus } from "../remote/remote.js";
@@ -7,6 +7,7 @@ import { COLUMN_NAMES, relativeTime, SESSION_LOOK, taskSessions, taskStatus } fr
 import { ArchiveIcon } from "../task/Archived.js";
 import { ArchivedTasks } from "./ArchivedTasks.js";
 import { Outcomes } from "../bots/Outcomes.js";
+import { ProjectOutcomes } from "../bots/OutcomeLibrary.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
 import { useBots } from "../bots/roster.js";
 import { KindIcon } from "./KindIcon.js";
@@ -65,7 +66,7 @@ interface BoardProps {
   topics: readonly Topic[];
   profiles: readonly ModelProfile[];
   scope: Scope;
-  onOpen(task: Task): void;
+  onOpen(task: Task, sessionId?: string): void;
   onOpenCanvas?(task: Task): void;
   onNew?(): void;
   /** A card dropped on another column (the person moves cards; agents never do). */
@@ -179,7 +180,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, botsEnabl
   const moveCards = (cards: readonly Task[], column: TaskColumn) => {
     if (!onMove || !cards.length) return;
     if (column === "done") {
-      const strict = cards.filter(t => t.finalDelivery?.mode === "strict" && (t.finalDelivery.pendingId || t.finalDelivery.reopenedId));
+      const strict = cards.filter(t => t.finalDelivery && (t.finalDelivery.pendingId || t.finalDelivery.reopenedId));
       if (strict.length) {
         if (cards.length === 1) return setReviewId(strict[0]!.id);
         showToast({ key: "board-strict-review", text: `${strict.length} 项交付需要逐项验收，已保留在待审阅。` });
@@ -228,7 +229,6 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, botsEnabl
       selected={selection.selected.has(task.id)}
       leadSummary={leadSummary}
       onReview={() => setReviewId(task.id)}
-      onComplete={() => moveCards([task], "done")}
       onOpenLeadModal={(sourceRect) => openLeadModal(task.id, sourceRect)}
       onOpen={(t, event) => {
         if (event.ctrlKey || event.metaKey || event.shiftKey) {
@@ -280,6 +280,8 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, botsEnabl
       {showTools && (
         <div className="board-tools">
           {scope.kind === "workspace" && <Outcomes key={scope.id} link={link} workspaceId={scope.id}/>}
+          {scope.kind === "workspace" && <ProjectOutcomes key={"outcomes/" + scope.id} link={link} workspaceId={scope.id} workspaces={workspaces}
+            onOpenTask={(id, sessionId) => { const task = tasks.find(t => t.id === id); if (task) onOpen(task, sessionId); }}/>}
           {hasFoldableLeads && (
             <label className="board-toggle" title="把二级主控和执行卡收拢到总主控卡里。点击卡片进入总主控任务，点击「打开指挥舱」查看下辖卡。">
               <input type="checkbox" checked={foldLeads} onChange={(e) => setFoldLeadTrees(e.target.checked)} data-testid="board-fold-leads" />
@@ -412,8 +414,8 @@ function cardBots(task: Task, botsById: ReadonlyMap<string, StudioBot>) {
   const members: Pick<StudioBot, "id" | "name" | "avatar">[] = task.capabilityBots?.filter(ref => ref.id !== holder?.id).map(ref => botsById.get(ref.id) ?? ref) ?? [];
   const primary = owner ?? members[0];
   if (!primary) return null;
-  const role = !owner ? "参与" : task.lead ? "主控" : "执行";
-  const detail = [owner && `${role}机器人：${owner.name}`, members.length > 0 && `参与机器人：${members.map(bot => bot.name).join("、")}`].filter(Boolean).join("\n");
+  const role = owner ? "负责" : "协作";
+  const detail = [owner && `${role}：${owner.name}`, members.length > 0 && `协作：${members.map(bot => bot.name).join("、")}`].filter(Boolean).join("\n");
   return { owner, primary, role, members, detail } as const;
 }
 
@@ -428,7 +430,7 @@ function rosterTrigger(panelId: string) {
 }
 
 function BotRoleIcon({ role }: { role: CardTeam["role"] }) {
-  const Icon = role === "主控" ? Crown : role === "执行" ? Zap : Users;
+  const Icon = role === "负责" ? Zap : Users;
   return <span className="card-bot-role" data-role={role} aria-hidden="true"><Icon size={13} strokeWidth={2.2} /></span>;
 }
 
@@ -446,7 +448,7 @@ function CardBots({ team, panelId }: { team: CardTeam; panelId: string }) {
     <span id={panelId} popover="auto" className="card-bot-list" role="region" aria-label="任务机器人"
       onToggle={event => setOpen(event.newState === "open")} onClick={event => event.stopPropagation()}>
       {open && (owner ? [owner, ...members] : members).map(bot => {
-        const memberRole = bot.id === primary.id ? role : "参与";
+        const memberRole = bot.id === primary.id ? role : "协作";
         return <span key={bot.id} className="card-bot-row">
           <BotAvatar name={bot.name} avatar={bot.avatar} size={24} />
           <span>{bot.name}</span>
@@ -478,7 +480,6 @@ function TaskCard({
   waitingOn = [],
   leadSummary = null,
   onReview,
-  onComplete,
   onOpenLeadModal,
 }: {
   task: Task;
@@ -504,7 +505,6 @@ function TaskCard({
   /** Aggregated management-tree summary when this card is a root lead with folded descendants (2026-12-14). */
   leadSummary?: RootLeadSummary | null;
   onReview(): void;
-  onComplete(): void;
   onOpenLeadModal(sourceRect: RectBox | null): void;
 }) {
   const status = taskStatus(sessions);
@@ -699,10 +699,7 @@ function TaskCard({
         </>
       )}
       {pendingReport && <span className="card-delivery-actions" onClick={event => event.stopPropagation()}>
-        <button type="button" className="link-btn" onClick={onReview}>{task.finalDelivery?.reopenedId ? "查看上次交付" : "查看交付报告"}</button>
-        {task.finalDelivery?.mode === "delivery"
-          ? <button type="button" className="btn-ghost small" disabled={!draggable} title="保留报告，不计入验收通过" onClick={onComplete}>手动完成</button>
-          : <span className="dim">需正式验收</span>}
+        <button type="button" className="link-btn" onClick={onReview}>{task.finalDelivery?.reopenedId ? "查看上次交付" : "验收交付"}</button>
       </span>}
       {task.finalDelivery?.manual && !leadSummary && <span className="dim">用户手动完成</span>}
       <span className="card-footer">
@@ -718,8 +715,8 @@ function TaskCard({
         )}
         {team?.owner && team.members.length > 0 && (
           <button type="button" className="card-participants" data-testid="card-participants" {...rosterTrigger(panelId)}
-            aria-label={`查看 ${team.members.length} 位参与机器人`}>
-            <BotRoleIcon role="参与" />
+            aria-label={`查看 ${team.members.length} 位协作机器人`}>
+            <BotRoleIcon role="协作" />
             <span className="card-bot-stack">
               {team.members.slice(0, 3).map(bot => <BotAvatar key={bot.id} name={bot.name} avatar={bot.avatar} size={19} />)}
               {team.members.length > 3 && <span className="card-bot-more">+{team.members.length - 3}</span>}

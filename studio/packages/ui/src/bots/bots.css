@@ -411,6 +411,10 @@ button.bot-settings-summary-row:hover { color: var(--primary); }
 .bot-skill-count { border-radius: var(--r-m); min-width: 19px; padding: 0 4px; text-align: center; background: var(--panel-raised); color: var(--text-dim); font-size: var(--fs-cap); font-variant-numeric: tabular-nums; }
 .bot-skill-list, .bot-skill-choice-group { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-m); overflow: clip; }
 .bot-skill-list.inherited { background: var(--panel-raised); }
+.bot-profile-skills { color: var(--text-dim); font-size: var(--fs-cap); margin: 6px 0 9px; }
+.bot-profile-skills summary { cursor: pointer; padding: 4px 0; }
+.bot-profile-skills > div { display: grid; min-width: 0; gap: 6px; margin: 5px 0; line-height: 1.5; }
+.bot-profile-skills b { color: var(--text); font-weight: 600; }
 .bot-skill-row { display: flex; align-items: center; gap: 8px; padding: 7px 9px; }
 .bot-skill-row + .bot-skill-row, .bot-skill-choice + .bot-skill-choice { border-top: 1px solid var(--border); }
 .bot-skill-icon { display: grid; place-items: center; width: 29px; height: 29px; flex: none; border-radius: var(--r-m); background: var(--selected); color: var(--primary); }

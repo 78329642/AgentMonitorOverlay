@@ -76,10 +76,10 @@ export function BotsPage({ link, state, settings, startBotId, onOpenChat }: { li
   return <div className="bots-settings" data-testid="studio-bots-settings" data-editing={!!editing}>
     <div className="bot-settings-rail" role="group" aria-label="Bot 列表">
       <div className="bot-settings-create">
-        <button type="button" className="btn-primary" disabled={!enabled} onClick={() => setCreation("blank")}><IconPlus /> 新建 Bot</button>
+        <button type="button" className="btn-primary" disabled={!enabled} onClick={() => setCreation("blank")}><IconPlus /> 新建机器人</button>
         <div className="bot-settings-create-links">
           <button type="button" className="link-btn" disabled={!enabled} onClick={() => setCreation("templates")}>浏览模板</button>
-          <button type="button" className="link-btn" disabled={!enabled} onClick={() => setCreation("link")}>从链接创建</button>
+          <button type="button" className="link-btn" disabled={!enabled} onClick={() => setCreation("import")}>导入机器人</button>
         </div>
       </div>
       <div className="bot-settings-directory">
@@ -316,7 +316,7 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
       {(!workspace || section === "access") && <div className="bot-settings-details" hidden={section !== "access"}>
         {(!detail || detail === "scope") && <section className="bot-settings-card">
           <h4>工作范围</h4>
-          <p className="settings-hint">可查找、跟进和交办的项目共 {visibleProjects.length} 个。项目的可接卡名单始终生效，文件读写沿用运行配置。</p>
+          <p className="settings-hint">共 {visibleProjects.length} 个项目可查找任务、设置提醒和交办。项目允许使用的机器人名单始终生效。文件读写权限在运行配置中单独设置。</p>
           {!!visibleProjects.length && !preferences.workProjectIds && <details className="employee-visible"><summary>查看可见项目</summary>
             {visibleProjects.map(w => <span key={w.id}>{w.name}{w.id === draft.workspaceId && " · 默认"}</span>)}</details>}
           <div className="employee-projects">
@@ -343,9 +343,9 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
             "没有可用的默认项目，每次交办都要写明项目。"} <button type="button" className="link-btn" onClick={() => workspace ? openDetail("project") : openSection("runtime")}>运行配置</button></small>
         </section>}
         {(!detail || detail === "ask") && <section className="bot-settings-card"><h4>访问权限</h4>
-          <BotPreference label="允许同群 Bot 提问" hint="接收你指示群成员转发的问题。主动联系同伴由“允许 Bot 主动协作”单独控制。" checked={preferences.allowGroupAsk} disabled={busy}
+          <BotPreference label="允许同群 Bot 提问" hint="接收你指示群成员转发的问题。主动联系同伴由「允许机器人主动联系同伴」单独控制。" checked={preferences.allowGroupAsk} disabled={busy}
             onChange={(allowGroupAsk) => change("preferences", { ...preferences, allowGroupAsk })} />
-          <BotPreference label="允许 Bot 主动协作" hint="默认开启，可与同样允许协作的本机 Bot 互相提问和回答。关闭后，这个 Bot 不会主动联系同伴。要别的 Bot 交付工作，由主控派卡给它。" checked={preferences.allowPeerCollaboration !== false} disabled={busy}
+          <BotPreference label="允许机器人主动联系同伴" hint="默认开启，可与同样允许协作的本机 Bot 互相提问和回答。关闭后，这个 Bot 不会主动联系同伴。要别的 Bot 交付工作，由主控派卡给它。" checked={preferences.allowPeerCollaboration !== false} disabled={busy}
             onChange={(allowPeerCollaboration) => change("preferences", { ...preferences, allowPeerCollaboration })} />
         </section>}
         {(!detail || detail === "skills") && <BotSkillsSection link={link} name={draft.name} profileId={draft.profileId} workspaceId={draft.workspaceId} shared={shared} skills={draft.skills}

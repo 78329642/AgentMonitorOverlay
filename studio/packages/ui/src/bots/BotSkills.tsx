@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
-import { BOT_SKILL_LIMIT, type BotSkillCatalog, type BotSkillChoice, type BotSkillRef, type BotSkillSource } from "@amo-studio/protocol";
+import { BOT_SKILL_LIMIT, type BotSkillCatalog, type BotSkillChoice, type BotSkillRef, type BotSkillSource, type StudioBot } from "@amo-studio/protocol";
+import { useLiveResource } from "../host/live.js";
 import { IconOpenWindow, IconPlus, IconRead, IconSearch } from "../chat/icons.js";
 import { viewFile } from "../files/FileLinks.js";
 import { call, type HostLink } from "../host/client.js";
@@ -10,6 +11,40 @@ const GROUPS: [BotSkillSource, string][] = [["global", "本机全局"], ["projec
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 type CatalogState = { catalog?: BotSkillCatalog; error?: string };
+
+// The profile explains what the default channel and folder can load. A task can choose a different channel.
+export function ProfileSkills({ link, bot }: { link: HostLink; bot: StudioBot }) {
+  const [open, setOpen] = useState(false);
+  const [data,, reload] = useLiveResource<{ shared?: BotSkillRef[]; error?: string }>({
+    initial: {}, reset: true,
+    load: open ? async () => {
+      try { return { shared: await call(link, "GET /api/bot-skills/shared") }; }
+      catch (err) { return { error: errorText(err) }; }
+    } : null,
+    reloadOn: e => e.type === "bots.changed" || e.type === "data.purged",
+  }, [link.url, link.token, open]);
+  const shared = data.shared ?? EMPTY;
+  const ids = new Set(shared.map(s => s.id));
+  const own = (bot.skills ?? EMPTY).filter(s => !ids.has(s.id));
+  const { state, retry } = useSkillPicker(link, open && !!(own.length + shared.length), bot.profileId, bot.workspaceId);
+  const available = new Map(state.catalog?.skills.filter(s => !s.unavailable).map(s => [s.id, s]));
+  const active = new Set([...shared, ...own].flatMap(s => {
+    const path = available.get(s.id)?.path;
+    return path ? [path.replaceAll("\\", "/").toLowerCase()] : [];
+  }));
+  return <details className="bot-profile-skills" data-testid="profile-skills" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>查看技能与来源</summary>
+    {open && <div>
+      {data.error ? <span role="alert">读取共有技能失败 <button type="button" className="link-btn" onClick={reload}>重试</button></span> :
+       !data.shared ? <span>正在读取技能…</span> : !shared.length && !own.length ? <span>尚未配置技能。</span> : <>
+        {state.error || state.catalog?.note ? <span role="alert">当前无法完整核对技能 <button type="button" className="link-btn" onClick={retry}>重试</button></span> :
+          state.catalog && <span>默认项目和渠道可用 {active.size} 项，其他任务按实际项目和渠道加载。</span>}
+        {shared.length > 0 && <><b>所有机器人共有 · {shared.length}</b><SkillList state={state} skills={shared} inherited/></>}
+        {own.length > 0 && <><b>此机器人专用 · {own.length}</b><SkillList state={state} skills={own}/></>}
+      </>}
+    </div>}
+  </details>;
+}
 
 function useSkillPicker(link: HostLink, needed: boolean, profileId?: string, workspaceId?: string | null) {
   const [open, setOpen] = useState(false);

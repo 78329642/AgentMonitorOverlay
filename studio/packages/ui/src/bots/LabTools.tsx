@@ -54,7 +54,7 @@ export function MemoryAppend({ bot, seed, link, onBusy, live, workspaces }: Prop
       <option value="">机器人长期记忆</option>
       {workspaces.map(w => <option key={w.id} value={w.id}>工程笔记 · {w.name}</option>)}
     </select>
-    <p>{workspaceId ? "只追加到该机器人在所选工程的笔记，持卡开工时按工程读取。" : "保存后可能用于该机器人的其他项目。不要写入密钥或仅适用于当前任务的指令。"}</p>
+    <p>{workspaceId ? "只追加到该机器人在所选工程的笔记，仅用于这个工程的任务。" : "保存后可能用于该机器人的其他项目。不要写入密钥或仅适用于当前任务的指令。"}</p>
     <details><summary>{workspaceId && note === undefined ? "等待工程笔记" : "已有记忆 · " + original.length + " 字"}</summary><div className="growth-preview">{original || "暂无记忆"}</div></details>
     {preview ? <><strong>保存后的全文</strong><div className="growth-preview">{memory}</div>
       <div className="growth-row"><button type="button" className="btn-ghost" disabled={pending.current} onClick={() => setPreview(false)}>返回编辑</button>

@@ -78,6 +78,7 @@ test("bot station moves and shares its size across tabs and entry points in both
     expect(Math.abs(resetOverview!.width - beforeOverview!.width)).toBeLessThan(8);
 
     // 2. 切到成长工坊，验证共享尺寸并自由缩小/调大
+    await panel.getByRole("button", { name: "档案", exact: true }).click();
     await panel.getByRole("button", { name: "成长", exact: true }).click();
     await expect(panel.getByTestId("bot-growth")).toBeVisible();
     const beforeGrowth = await panel.boundingBox();

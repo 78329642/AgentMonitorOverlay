@@ -253,7 +253,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const [menu, setMenu] = useState<Menu | null>(null);
   const [linkFrom, setLinkFrom] = useState<Id | null>(null);
   const [describing, setDescribing] = useState<Id | null>(null);
-  // 换持卡人 from the card's right-click menu (Bot 持卡 step 2b): clicking the card itself drags it.
+  // 更换负责机器人 from the card's right-click menu (Bot 持卡 step 2b): clicking the card itself drags it.
   const [holderOf, setHolderOf] = useState<Id | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const plans = useTaskPlans(link).filter((p) => p.topicId === topic.id);
@@ -994,7 +994,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
       item(task.description ? "编辑说明…" : "添加说明…", () => setDescribing(task.id), { testId: "menu-describe" }),
       item("打开任务", () => onOpenTask(task.id)),
       item("连依赖：选它之后的任务…", () => setLinkFrom(task.id), { hint: "再点一张任务卡片：那个任务要等这个做完才开始", testId: "menu-link" }),
-      ...(botsEnabled && !task.lead && !task.remote ? [item(task.holderBot ? "换持卡人…" : "交给 Bot…", () => setHolderOf(task.id), { disabled: !!holderSwitchBlock(task) || (!!task.holderSwitch && task.holderSwitch.state !== "failed"), hint: holderSwitchBlock(task) ?? (task.holderSwitch && task.holderSwitch.state !== "failed" ? "这张卡正在换持卡人，到任务页可以取消" : undefined), testId: "menu-holder" })] : []),
+      ...(botsEnabled && !task.lead && !task.remote ? [item(task.holderBot ? "更换负责机器人…" : "交给机器人…", () => setHolderOf(task.id), { disabled: !!holderSwitchBlock(task) || (!!task.holderSwitch && task.holderSwitch.state !== "failed"), hint: holderSwitchBlock(task) ?? (task.holderSwitch && task.holderSwitch.state !== "failed" ? "这张卡正在更换负责机器人，到任务页可以取消" : undefined), testId: "menu-holder" })] : []),
       ...groupItems(node),
       centreItem(node),
       SEP,

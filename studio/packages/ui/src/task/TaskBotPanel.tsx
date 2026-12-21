@@ -4,6 +4,7 @@ import { isCommon, type BotDeliveryStat, type BotLeadControlInput, type BotProje
 import { call, HostApiError, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
 import { capabilityChoices } from "../bots/CapabilityChips.js";
+import { TaskReminder } from "../bots/TaskReminder.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
 import { botSource, joinBotDrop } from "../bots/botDrag.js";
 import type { LeadDirectory } from "../bots/LeadAppointment.js";
@@ -12,6 +13,8 @@ import { leadRunLabel, localLeadSession } from "../bots/LeadWorkflow.js";
 import { IconClock, IconPause, IconPeople, IconPlus } from "../chat/icons.js";
 import { ActionMenu } from "../lib/ActionMenu.js";
 import { Modal } from "../lib/Modal.js";
+import { effortLabel } from "../lib/choices.js";
+import { Mark } from "../chat/pickers.js";
 import { shortModel } from "../lib/profiles.js";
 import { COLUMN_NAMES, SESSION_LOOK } from "../lib/status.js";
 import { HolderSwitchDialog } from "./HolderTag.js";
@@ -63,16 +66,16 @@ function ProjectNoteModal({ link, bot, workspaceName, workspaceId, onClose }: { 
   );
 }
 
-function MemberInfo({ bot, name, role, onOpen, showPurpose = false }: {
-  bot: StudioBot | undefined; name: string; role: string; onOpen: ((id: Id) => void) | undefined; showPurpose?: boolean;
+function MemberInfo({ bot, name, onOpen }: {
+  bot: StudioBot | undefined; name: string; onOpen: ((id: Id) => void) | undefined;
 }) {
   const content = <>
-    <BotAvatar name={name} avatar={bot?.avatar} size={showPurpose ? 28 : 26} />
+    <BotAvatar name={name} avatar={bot?.avatar} size={28} />
     <span className="tbp-quick-info">
       <strong>{name}</strong>
-      {showPurpose && <span title={bot?.purpose}>{bot ? bot.purpose || "未填写职责" : "当前不可用"}</span>}
+      <span title={bot?.purpose}>{bot ? bot.purpose || "未填写职责" : "当前不可用"}</span>
     </span>
-    <span className="tbp-pill">{role}</span>
+    <span className="tbp-pill">协作</span>
   </>;
   if (!bot || !onOpen) return content;
   const label = `打开 ${name} 的工位`;
@@ -209,43 +212,40 @@ export function TaskBotPanel({
   const eligible = capabilityChoices(botsEnabled ? bots : [], workspace);
   const candidates = eligible.filter(bot => bot.id !== activeBotId && !members.some(member => member.id === bot.id));
   const editable = live && !pendingSwitch && !task.remote && !task.botId;
-  const roster = <section className="tbp-section" aria-label="参与机器人" data-testid="task-participants"
+  const reminder = botsEnabled && <TaskReminder key={task.id} link={link} task={task} workspace={workspace} bots={bots} disabled={busy}/>;
+  const roster = activeBotId && !members.length && !former.length && !(editable && candidates.length) ? null :
+    <section className="tbp-section" aria-label="协作机器人" data-testid="task-participants"
     {...(editable && !busy ? { "data-bot-join": "", ...joinBotDrop(candidates, add => void changeMember({ add })) } : {})}>
     <div className="tbp-section-head">
-      <span className="tbp-section-title">参与机器人<span className="tbp-count">{members.length + Number(!!activeBotId)}</span></span>
-      {editable && (members.length > 0 || activeBotId) && candidates.length > 0 && <button type="button" className="btn-ghost small" aria-expanded={choosing} disabled={busy}
-        onClick={() => { setChoosing(!choosing); setQuery(""); }}>{choosing ? "收起" : "＋ 添加"}</button>}
+      <span className="tbp-section-title">协作机器人<span className="tbp-count">{members.length}</span></span>
+      {editable && candidates.length > 0 && <button type="button" className="btn-ghost small" aria-expanded={choosing} disabled={busy}
+        onClick={() => { setChoosing(!choosing); setQuery(""); }}>{choosing ? "收起" : "＋ 添加协作"}</button>}
     </div>
     <div className="tbp-section-body">
       <div className="tbp-quick-list">
-        {activeBotId && <div className="tbp-member">
-          <MemberInfo bot={activeBot} name={activeBot?.name ?? task.holderBot?.name ?? "机器人"} role={isLeadCard ? "主控" : "执行"} onOpen={onOpenBot} />
-        </div>}
         {members.map(ref => {
           const bot = eligible.find(b => b.id === ref.id);
           const name = bot?.name ?? ref.name;
-          const record = history.find(row => row.id === ref.id);
           return <div key={ref.id} className="tbp-member" data-testid="task-participant" {...(bot ? botSource(bot) : {})}>
-            <MemberInfo bot={bot} name={name} role={record ? record.resultId ? "已提交" : "已参与" : "待参与"} onOpen={onOpenBot} showPurpose />
-            {editable && <button type="button" className="btn-ghost small" disabled={busy} aria-label={`移除${name}`} title="下一轮移除，保留已参与记录" onClick={() => void changeMember({ remove: ref.id })}>×</button>}
+            <MemberInfo bot={bot} name={name} onOpen={onOpenBot} />
+            {editable && <button type="button" className="btn-ghost small" disabled={busy} aria-label={`移除${name}`} title="下一轮移除，保留协作记录" onClick={() => void changeMember({ remove: ref.id })}>×</button>}
           </div>;
         })}
       </div>
-      {!members.length && !activeBotId && <strong>暂无参与机器人</strong>}
-      <p className="side-note tbp-member-note">{isLeadCard ? "仅主控能派工和验收。其他成员提供专业能力。" : "共用当前会话，保留任务的模型、思考强度和权限。"}增减成员从下一轮生效。{isLeadCard || task.managerTaskId ? "实际参与者共享交付成绩和项目经验。" : "机器人直接在会话中协作。"}</p>
-      {editable && (choosing || !members.length && !activeBotId) && candidates.length > 0 && <>
-        {candidates.length > 4 && <input aria-label="搜索参与机器人" placeholder="搜索机器人" value={query} onChange={e => setQuery(e.target.value)} />}
+      <p className="side-note tbp-member-note">添加协作，借用机器人的职责、经验和技能。下一轮生效，沿用当前模型和权限，不单独开工。{isLeadCard && "派工和验收仍由主控处理。"}</p>
+      {editable && choosing && candidates.length > 0 && <>
+        {candidates.length > 4 && <input aria-label="搜索协作机器人" placeholder="搜索机器人" value={query} onChange={e => setQuery(e.target.value)} />}
         <div className="tbp-quick-list">
           {candidates.filter(bot => bot.name.toLowerCase().includes(query.trim().toLowerCase())).map(bot =>
-            <button key={bot.id} type="button" className="tbp-quick-item" {...botSource(bot)} disabled={busy} aria-label={`添加${bot.name}`} onClick={() => void changeMember({ add: bot.id })}>
+            <button key={bot.id} type="button" className="tbp-quick-item" {...botSource(bot)} disabled={busy} aria-label={`添加${bot.name}协作`} onClick={() => void changeMember({ add: bot.id })}>
               <BotAvatar name={bot.name} avatar={bot.avatar} size={24} />
               <span className="tbp-quick-info"><strong>{bot.name}</strong><span>{bot.purpose}</span></span>
-              <span className="tbp-pill">添加</span>
+              <span className="tbp-pill">协作</span>
             </button>)}
         </div>
       </>}
-      {!!former.length && <details className="side-note"><summary>曾参与 · {former.length}</summary>
-        {former.map(member => <div key={member.id}>{member.name} · {member.resultId ? "已提交交付" : "计入本版交付"}</div>)}
+      {!!former.length && <details className="side-note"><summary>曾协作 · {former.length}</summary>
+        {former.map(member => <div key={member.id}><BotAvatar name={member.name} avatar={bots.find(bot => bot.id === member.id)?.avatar} size={16}/> {member.name} · {member.resultId ? "已提交交付" : "计入本版交付"}</div>)}
       </details>}
     </div>
   </section>;
@@ -268,14 +268,14 @@ export function TaskBotPanel({
       .reduce((sum, row) => ({ accepted: sum.accepted + row.accepted, returned: sum.returned + row.returned }), { accepted: 0, returned: 0 });
     const showRecord = isLeadCard && (leadRecord.accepted || leadRecord.returned) && !(accepted || returned) ? leadRecord : { accepted, returned };
     return (
-      <section className="tbp-section" aria-label={`${botName}持有的任务`} data-testid="task-bot-held-tasks">
+      <section className="tbp-section" aria-label={`${botName}负责的任务`} data-testid="task-bot-held-tasks">
         <div className="tbp-section-head">
           <span className="tbp-section-title">
-            <span>{botName} 持有的任务</span>
+            <span><BotAvatar name={botName} avatar={activeBot?.avatar} size={16}/> {botName} 负责的任务</span>
             <span className="tbp-count">{allHeld.length}</span>
           </span>
           {hasTopicFilter && (
-            <div className="tbp-filter" role="group" aria-label="筛选持有任务">
+            <div className="tbp-filter" role="group" aria-label="筛选负责的任务">
               <button type="button" aria-pressed={effectiveScope === "all"} onClick={() => setHeldScope("all")}>全部</button>
               <button type="button" aria-pressed={effectiveScope === "topic"} onClick={() => setHeldScope("topic")}>本专题</button>
             </div>
@@ -331,7 +331,7 @@ export function TaskBotPanel({
         </div>
         {onOpenBot && activeBot && (
           <button type="button" className="tbp-foot-link" onClick={() => onOpenBot(botId)}>
-            <span>打开 {botName} 的工位</span>
+            <span>打开机器人工位</span>
             <span aria-hidden="true">→</span>
           </button>
         )}
@@ -340,13 +340,17 @@ export function TaskBotPanel({
   };
 
   // Render carried context & continuity section (shared by lead Bot & execution Bot)
-  const renderContextSection = (bot: StudioBot | undefined, modelText: string) => {
+  const renderContextSection = (bot: StudioBot | undefined, fallbackModel: string) => {
+    const choice = task.modelOverride?.to;
+    const profile = profiles.find(p => p.id === (activeSession?.profileId ?? choice?.profileId ?? bot?.profileId ?? task.holderBot?.profileId));
+    const modelText = activeSession ? activeSession.options?.model || shortModel(profile) : fallbackModel;
+    const effort = activeSession ? activeSession.options?.effort : choice ? choice.effort : bot?.effort;
     const skills = bot?.skills ?? [];
     const recentSessions = own.slice(0, 3);
     return (
-      <section className="tbp-section" aria-label="本卡随行上下文">
+      <section className="tbp-section" aria-label="任务使用的资料">
         <div className="tbp-section-head">
-          <span className="tbp-section-title"><span>本卡随行上下文</span></span>
+          <span className="tbp-section-title"><span>任务使用的资料</span></span>
           <span className="side-note" style={{ fontSize: 11 }}>跨轮保留</span>
         </div>
         <div className="tbp-section-body">
@@ -354,10 +358,11 @@ export function TaskBotPanel({
             <div className="tbp-carry-row">
               <span className="tbp-carry-k">运行模型</span>
               <span className="tbp-carry-v">
-                <span className="mono" title={modelText}>{modelText}</span>
+                <Mark profile={profile} small/><span className="mono" title={modelText}>{modelText}</span>
+                <span className="tbp-effort">思考 {effort ? effortLabel(effort) : "默认"}</span>
                 {task.modelOverride
-                  ? <span className="tbp-pill" data-tone="attention" title="人调整了这张卡的模型，仍由当前 Bot 持卡">人工改</span>
-                  : <span className="side-note" style={{ fontSize: 10.5 }}>随 Bot</span>}
+                  ? <span className="tbp-pill" data-tone="attention" title="人调整了这张卡的模型，仍由当前机器人负责">人工改</span>
+                  : null}
               </span>
             </div>
           )}
@@ -428,7 +433,7 @@ export function TaskBotPanel({
       ? { label: "任期记录", icon: <IconClock />, run: () => setLeadDialog("history") }
       : undefined;
     const botHomeAction = activeBot && onOpenBot
-      ? { label: `打开 ${activeBot.name} 的工位`, run: () => onOpenBot(activeBot.id) }
+      ? { label: "打开机器人工位", run: () => onOpenBot(activeBot.id) }
       : undefined;
     const hasMenu = !!(replaceAction || historyAction || botHomeAction);
 
@@ -447,7 +452,7 @@ export function TaskBotPanel({
           <div className="tbp-return" role="status" data-testid="task-bot-return">
             <div className="tbp-return-copy">
               <strong>当前正在查看其他会话</strong>
-              <span>{term ? `${term.name} 的最新进度在主控会话里` : "最新安排在主控会话里"}</span>
+              <span>最新安排在主控会话里</span>
             </div>
             <button type="button" className="btn-primary small" onClick={() => onSelectSession(activeSession.id)}>回到主控会话</button>
           </div>
@@ -631,6 +636,7 @@ export function TaskBotPanel({
 
         {error && <span className="form-error" role="alert">{error}</span>}
         {roster}
+        {reminder}
         {renderContextSection(activeBot, leadModel)}
         {term && renderHeldTasksSection(term.botId, term.name)}
 
@@ -664,8 +670,6 @@ export function TaskBotPanel({
   const running = own.some((s) => !s.archivedAt && s.status === "running");
 
   if (execHolder || pendingSwitch) {
-    const holderName = execHolder?.name ?? pendingSwitch?.to?.name ?? "Bot";
-    const holderAvatar = execHolder?.avatar ?? pendingSwitch?.to?.avatar;
     const origin = holderOriginSummary(task);
     const modelText = holderModel(task, bots, profiles);
     const isPending = !!pendingSwitch && pendingSwitch.state !== "failed";
@@ -679,19 +683,19 @@ export function TaskBotPanel({
     const dotState = isPending ? "attention" : isFailed ? "failed" : liveSes?.status === "running" ? "running" : undefined;
 
     const noteAction = activeBot && currentProjectNote ? { label: "查看本工程笔记", run: () => setNoteOpen(true) } : undefined;
-    const botHomeAction = activeBot && onOpenBot ? { label: `打开 ${activeBot.name} 的工位`, run: () => onOpenBot(activeBot.id) } : undefined;
+    const botHomeAction = activeBot && onOpenBot ? { label: "打开机器人工位", run: () => onOpenBot(activeBot.id) } : undefined;
     const removeAction = execHolder && !isPending
-      ? { label: "取下 Bot（只用模型）", run: () => setHolderDialog({ off: true }), disabled: !!switchBlocked, title: switchBlocked, danger: true }
+      ? { label: "改由模型执行", run: () => setHolderDialog({ off: true }), disabled: !!switchBlocked, title: switchBlocked, danger: true }
       : undefined;
     const hasMenu = !!(botHomeAction || noteAction || removeAction);
 
     return (
-      <section className="tbp" aria-label="持卡机器人" data-testid="task-bot-panel">
+      <section className="tbp" aria-label="负责机器人" data-testid="task-bot-panel">
         {showReturnStrip && activeSession && (
           <div className="tbp-return" role="status" data-testid="task-bot-return">
             <div className="tbp-return-copy">
               <strong>当前正在查看历史 / 子会话</strong>
-              <span>{holderName} 的当前执行会话在这里</span>
+              <span>可以返回当前执行会话</span>
             </div>
             <button type="button" className="btn-primary small" onClick={() => onSelectSession(activeSession.id)}>回到执行会话</button>
           </div>
@@ -700,11 +704,11 @@ export function TaskBotPanel({
         <div className="tbp-card" data-kind={isPending ? "switching" : "worker"}>
           <div className="tbp-head">
             <div className="tbp-top">
-              <BotAvatar name={holderName} avatar={holderAvatar} size={36} />
+              {execHolder && <BotAvatar name={execHolder.name} avatar={execHolder.avatar} size={36} />}
               <div className="tbp-identity">
                 <div className="tbp-name-row">
-                  <strong className="tbp-name">{holderName}</strong>
-                  <span className="tbp-role-tag">持续持卡 · 执行者</span>
+                  <strong className="tbp-name">{execHolder?.name ?? "当前由模型执行"}</strong>
+                  {execHolder && <span className="tbp-role-tag">负责</span>}
                 </div>
                 {activeBot?.purpose && <p className="tbp-purpose">{activeBot.purpose.split("\n")[0]}</p>}
               </div>
@@ -716,7 +720,7 @@ export function TaskBotPanel({
                 <div className="tbp-state-val"><span>{COLUMN_NAMES[task.column]}</span></div>
               </div>
               <div className="tbp-state-cell">
-                <div className="tbp-state-label">机器人回合</div>
+                <div className="tbp-state-label">当前会话</div>
                 <div className="tbp-state-val" role="status">
                   <span className="tbp-dot" data-state={dotState} aria-hidden="true" />
                   <span>{turnText}</span>
@@ -729,7 +733,8 @@ export function TaskBotPanel({
             <div className="tbp-notice-box" data-tone={isFailed ? "danger" : undefined} role="status">
               <div className="tbp-notice-head">
                 <span>
-                  {isFailed ? "持卡切换失败" : `待切换 → ${pendingSwitch.to ? pendingSwitch.to.name : "不用 Bot"}`}
+                  {isFailed ? "交接失败" : pendingSwitch.state === "starting" ? "已交接" : "待交接"} → {pendingSwitch.to
+                    ? <><BotAvatar name={pendingSwitch.to.name} avatar={pendingSwitch.to.avatar} size={16}/> {pendingSwitch.to.name}</> : "改由模型执行"}
                 </span>
                 {!isFailed && <span>{pendingSwitch.state === "starting" ? "启动中" : "不打断当前回合"}</span>}
               </div>
@@ -749,13 +754,13 @@ export function TaskBotPanel({
           )}
 
           <div className="tbp-rels">
-            <div className="tbp-rel">
-              <span className="tbp-rel-k">持卡来源</span>
+            {execHolder && <div className="tbp-rel">
+              <span className="tbp-rel-k">交办方式</span>
               <span className="tbp-rel-v">
                 <span className="tbp-pill">{origin.badge}</span>
                 {origin.detail && <span className="tbp-rel-detail" title={origin.detail}>{origin.detail}</span>}
               </span>
-            </div>
+            </div>}
             {managerTask && (
               <div className="tbp-rel">
                 <span className="tbp-rel-k">直属主控</span>
@@ -779,14 +784,14 @@ export function TaskBotPanel({
                 title={switchBlocked}
                 onClick={() => setHolderDialog({ off: false })}
               >
-                换持卡人…
+                {execHolder ? "更换负责机器人…" : "交给机器人…"}
               </button>
               {hasMenu && (
                 <button
                   type="button"
                   className="btn-ghost lead-run-more tbp-actions-more"
-                  aria-label="持卡人更多操作"
-                  title="持卡人更多操作"
+                  aria-label="负责机器人更多操作"
+                  title="负责机器人更多操作"
                   aria-haspopup="menu"
                   aria-expanded={!!menu}
                   onClick={(event) => {
@@ -804,12 +809,13 @@ export function TaskBotPanel({
 
         {error && <span className="form-error" role="alert">{error}</span>}
         {roster}
+        {reminder}
         {renderContextSection(activeBot, modelText)}
         {execHolder && renderHeldTasksSection(execHolder.id, execHolder.name)}
 
         {menu && hasMenu && createPortal(
           <ActionMenu
-            label="持卡人更多操作"
+            label="负责机器人更多操作"
             at={menu}
             trigger={menu.trigger}
             focus
@@ -830,6 +836,14 @@ export function TaskBotPanel({
 
   return <section className="tbp" aria-label="任务机器人" data-testid="task-bot-panel">
     {roster}
+    {reminder}
+    {editable && !task.managerTaskId && botsEnabled && bots.some(bot => bot.enabled) && <details className="tbp-section">
+      <summary className="tbp-section-title">更多操作</summary>
+      <div className="tbp-section-body"><button type="button" className="btn-ghost small" disabled={!!switchBlocked || busy} title={switchBlocked}
+        onClick={() => setHolderDialog({ off: false })}>交给机器人…</button>
+        <p className="side-note">{switchBlocked ?? "由选中的机器人负责，保留原任务和历史。"}</p></div>
+    </details>}
+    {holderDialog && <HolderSwitchDialog link={link} task={task} tasks={tasks} bots={bots} profiles={profiles} running={running} onClose={() => setHolderDialog(undefined)} />}
     {error && <span className="form-error" role="alert">{error}</span>}
   </section>;
 }

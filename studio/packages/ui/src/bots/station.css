@@ -231,3 +231,7 @@ button.station-link:not(.station-card) { padding: 3px 0; }
   .lab-panel .station-subnav .lab-tabs { flex-shrink: 1; flex-wrap: wrap; }
   .lab-panel .station-subnav { min-height: 54px; }
 }
+.station-purpose { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; margin: 0 0 10px; }
+.station-task-list summary { cursor: pointer; display: flex; align-items: center; gap: 5px; font-weight: 550; }
+.station-task-list .employee-work { min-width: 0; }
+.station-task-list .employee-work .employee-card { max-width: 100%; }

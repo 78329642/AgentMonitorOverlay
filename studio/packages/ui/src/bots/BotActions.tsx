@@ -51,7 +51,7 @@ export function BotActions(props: Props) {
     return () => window.removeEventListener("amo:bot-action", receive);
   }, []);
   return action ? <ActionDialog key={action.serial} {...props} action={action} onClose={() => setAction(undefined)} /> :
-    <BotDesktopDrop link={props.link} bots={props.bots} live={props.live} />;
+    <BotDesktopDrop link={props.link} bots={props.bots} live={props.live} state={props.context.state} />;
 }
 function ActionDialog({ action, onClose, ...props }: Props & { action: BotAction; onClose(): void }) {
   const { body, leave, confirmation } = useStationLeave();

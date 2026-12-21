@@ -78,9 +78,8 @@
   border-radius: 999px; border: 1px solid color-mix(in srgb, var(--bot-tone) 20%, transparent);
   background: color-mix(in srgb, var(--bot-tone) 10%, var(--panel)); color: var(--text);
 }
-:is(.card-bots, .card-bot-role)[data-role="执行"] { --bot-tone: light-dark(#2857a1, #a0c4ff); }
-:is(.card-bots, .card-bot-role)[data-role="主控"] { --bot-tone: light-dark(#855000, #f1c37b); }
-:is(.card-bots, .card-bot-role)[data-role="参与"] { --bot-tone: light-dark(#14695f, #75ddc6); }
+:is(.card-bots, .card-bot-role)[data-role="负责"] { --bot-tone: light-dark(#2857a1, #a0c4ff); }
+:is(.card-bots, .card-bot-role)[data-role="协作"] { --bot-tone: light-dark(#14695f, #75ddc6); }
 .card-bot-role {
   display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%;
   background: var(--bot-tone); color: light-dark(#fff, #151a23);

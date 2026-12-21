@@ -1,13 +1,14 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { Session, SessionItem, StudioBot } from "@amo-studio/protocol";
+import type { BotWorkBoard, Session, SessionItem, StudioBot, Workspace } from "@amo-studio/protocol";
 import { TINY_PNG_BASE64 } from "@amo-studio/testkit";
 import { launchStudio, screenshot, settlePaint, windowState } from "../support/studio.js";
 
 test("30 桌面助手可贴边、收起、复用，31 拖文件或粘贴截图后确认发送", async () => {
   const studio = await launchStudio();
   const { page, app } = studio;
+    const project = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Design") });
   try {
     const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "小满", avatar: "mascot:B1", purpose: "检查界面", memory: "", profileId: "codex-mock", workspaceId: null, enabled: true });
     const chats = () => studio.api<Session[]>("GET", "/api/bots/" + bot.id + "/chats");
@@ -94,6 +95,21 @@ test("30 桌面助手可贴边、收起、复用，31 拖文件或粘贴截图�
     await expect(field).toBeVisible();
     expect(app.windows().filter(w => w.url().includes("#bot-desktop?"))).toHaveLength(1);
     await expect(field).toHaveValue("请检查这张图");
+    const work = () => studio.api<BotWorkBoard>("GET", "/api/bots/" + bot.id + "/work");
+    await win.getByRole("button", { name: "暂存草稿" }).click();
+    await expect(field).toHaveValue("");
+    await win.getByRole("button", { name: "恢复草稿" }).click();
+    await expect(field).toHaveValue("请检查这张图");
+    await expect(draft).toContainText(path);
+    await expect(draft.locator('[data-state="ready"]')).toHaveCount(1);
+    await win.getByRole("button", { name: "交办任务" }).click();
+    const preview = win.getByRole("dialog", { name: "交办预览" });
+    await expect(preview.getByLabel("执行项目")).toHaveValue(project.id);
+    await expect(preview).toContainText("不在执行项目内");
+    await expect(preview.getByRole("button", {name:"确认交办"})).toBeDisabled();
+    await preview.getByRole("button", { name: "返回编辑" }).click();
+    expect((await work()).cards).toHaveLength(0);
+    await expect(field).toHaveValue("请检查这张图");
     await screenshot(app, "studio", "bot-desktop-draft", win, "bot-desktop");
     await win.getByRole("button", { name: "发送到新聊天" }).click();
     await expect(win.getByRole("button", { name: "打开聊天" })).toBeVisible({ timeout: 30_000 });
@@ -106,6 +122,28 @@ test("30 桌面助手可贴边、收起、复用，31 拖文件或粘贴截图�
     expect(question?.text).toContain(path);
     await expect(field).toHaveValue("");
     await expect(draft.locator(".robot-desktop-files > div")).toHaveCount(0);
+    expect((await work()).cards).toHaveLength(0);
+    await field.fill("核对设计示例");
+    const localFile = join(project.path, "项目说明.txt");
+    writeFileSync(localFile, "只核对示例布局");
+    await win.locator('input[type="file"]').setInputFiles(localFile);
+    await field.evaluate((el, base64) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([Uint8Array.from(atob(base64), ch => ch.charCodeAt(0))], "稿件.png", {type:"image/png"}));
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles:true, cancelable:true }));
+    }, TINY_PNG_BASE64);
+    await win.getByRole("button", {name:"交办任务"}).click();
+    await expect(preview).toContainText("1 张图、1 份文件");
+    await screenshot(app, "studio", "bot-desktop-preview", win, "bot-desktop");
+    await preview.getByRole("button", {name:"确认交办"}).click();
+    await expect(preview.getByText("已送达", {exact:true})).toBeVisible({ timeout:15000 });
+    await preview.getByRole("button", {name:"完成交办"}).click();
+    const assigned = (await work()).cards;
+    expect(assigned).toHaveLength(1);
+    expect(assigned[0]).toMatchObject({title:"核对设计示例",roles:["execute"],workspaceId:project.id,commission:{imageCount:1}});
+    const original = await studio.api<SessionItem[]>("GET", "/api/sessions/" + assigned[0]!.executionSessionId + "/items");
+    expect(original.find(item => item.type === "user")?.text).toContain("项目说明.txt");
+    await expect(field).toHaveValue("");
     await expect.poll(() => windowState(app, "bot-desktop")).toMatchObject({ onScreen: false, anyFocused: false });
     await win.getByRole("button", { name: "打开聊天" }).click();
     await expect(page.getByTestId("thread-head")).toContainText(bot.name);

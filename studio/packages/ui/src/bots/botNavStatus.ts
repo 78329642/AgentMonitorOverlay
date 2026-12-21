@@ -4,7 +4,7 @@ import type { useLeadWorkStatus } from "../focus/leadAttention.js";
 import { needsPerson } from "../lib/status.js";
 import { planeBotArchiveReason, planeBotNeedsReplan, planeBotTaskIds } from "../teamtasks/planeBotAttention.js";
 
-export const BOT_NAV_STATUS_LABELS = { idle: "空闲", unread: "有新回复", working: "工作中", help: "需要你", review: "待验收", archivable: "待归档", waiting: "等待中", queued: "排队中", paused: "已暂停" } as const;
+export const BOT_NAV_STATUS_LABELS = { idle: "空闲", unread: "有新回复", working: "工作中", help: "需要你", review: "待验收", archivable: "待归档", waiting: "等待中", queued: "待开始", paused: "已暂停" } as const;
 export type BotNavStatus = keyof typeof BOT_NAV_STATUS_LABELS;
 export type ActiveBotStatus = Exclude<BotNavStatus, "idle" | "paused">;
 export type BotNavStatusEntry = { status: ActiveBotStatus; count: number };
