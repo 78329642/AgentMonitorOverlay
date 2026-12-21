@@ -276,6 +276,13 @@ describe("titles", () => {
     expect(outputSpeed(turn("t") as never)).toBeNull();
     expect(outputSpeed(undefined)).toBeNull();
   });
+
+  it("uses only measured stream tokens and hides unfinished timing after a lost connection", () => {
+    const t = { ...(turn("t") as Extract<SessionItem, { type: "turn" }>), decode: { basis: "stream" as const, ms: 1500, tokens: 60 } };
+    expect(outputSpeed({ ...t, state: "running" })).toBe(40);
+    expect(outputSpeed({ ...t, state: "interrupted" })).toBeNull();
+    expect(outputSpeed({ ...t, timing: { wallMs: 7000, decodeMs: 1500, toolMs: 4000, waitMs: 1000, otherMs: 500, incomplete: true } })).toBe(40);
+  });
 });
 
 describe("the window drawn of a long session (2026-10-24)", () => {

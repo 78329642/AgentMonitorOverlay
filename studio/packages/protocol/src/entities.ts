@@ -404,19 +404,37 @@ export interface TurnCharge {
   unit: string;
 }
 
-/**
- * Generation of a turn's model calls, for its speed (as DSH measures it): per call, the time from its first output
- * token to its end, and its output tokens; summed. Waiting for the first token, tools and approvals are not in it.
- */
+/** Only tokens paired with a timed sample. Billing and total token counts always use TurnUsage. */
 export interface TurnDecode {
   ms: number;
   tokens: number;
   /**
    * How `ms` was measured. Absent: from each call's first output token to its end (generation only). "request"
    * (2026-10-27, Claude subagents, whose stream Studio does not get): from the call's request to its last block, so it
-   * includes the wait for the first token and reads lower.
+   * includes the wait for the first token and reads lower. "stream" estimates speed from matched Codex output deltas.
    */
-  basis?: "request";
+  basis?: "request" | "stream";
+}
+
+/** Allowlisted fields from an acknowledged local turn/start, not the service's actual processing tier. */
+export interface TurnRequest {
+  profileId: Id;
+  channel: string;
+  model?: string;
+  effort?: string;
+  serviceTier?: string;
+}
+
+/** Observed by the Host. The four durations partition wallMs. firstOutputMs is a separate, overlapping milestone. */
+export interface TurnTiming {
+  wallMs: number;
+  firstOutputMs?: number;
+  decodeMs: number;
+  toolMs: number;
+  waitMs: number;
+  otherMs: number;
+  /** Some output or activity could not be matched to its boundaries. */
+  incomplete?: boolean;
 }
 
 export interface ToolFields {
@@ -530,7 +548,7 @@ export type SessionItem =
   | (ItemBase & { type: "reasoning"; text: string; streaming: boolean; durationMs?: number })
   | (ItemBase & { type: "tool" } & ToolFields)
   /** Metadata of one turn (not shown as a row): when it ran, how it ended, what it used. */
-  | (ItemBase & { type: "turn"; turnId: string; state: TurnState; startedAt: Timestamp; endedAt?: Timestamp; persistent?: boolean; usage?: TurnUsage; charge?: TurnCharge; decode?: TurnDecode; error?: string; retry?: TurnRetry; messagePurpose?: MessagePurpose })
+  | (ItemBase & { type: "turn"; turnId: string; state: TurnState; startedAt: Timestamp; endedAt?: Timestamp; persistent?: boolean; usage?: TurnUsage; charge?: TurnCharge; decode?: TurnDecode; timing?: TurnTiming; request?: TurnRequest; error?: string; retry?: TurnRetry; messagePurpose?: MessagePurpose })
   | (ItemBase & { type: "approval"; approvalId: string; kind: ApprovalKind; summary: string; detail?: string; state: ApprovalState })
   /** A question to the person, a form, or a plan to review (stage 12; see questions.ts). */
   | (ItemBase & { type: "question" } & QuestionFields)

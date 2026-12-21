@@ -177,7 +177,9 @@ export class CodexRuntime extends RuntimeBase {
       const session = this.store.getSession(id);
       if (session && handles.has(session.profileId) && (inTurn(session.status) || this.hasBackgroundWork(id) || state.text.size)) {
         if (this.blockedRestores.has(id)) return;
-        sessions.set(id, state);
+        // A handover can miss stream boundaries. The new observer must not time a partial call.
+        const { clock: _clock, ...snapshot } = state;
+        sessions.set(id, snapshot);
       }
     }
     const policies = new Map<Id, Map<Id, string>>();
@@ -612,7 +614,7 @@ export class CodexRuntime extends RuntimeBase {
         const outbound = bot ? [...input, { type: "text" as const, text: bot.text, text_elements: [] }] : input;
         const current = this.requireSession(sessionId);
         const queue = prefs?.failover && purpose === "work" && this.canFailover(current) ? fallbackQueue(this.options.profiles, prefs, current.profileId) : [];
-        const send = (key?: string) => handle.client.request("turn/start", { threadId, input: outbound, ...(key ? { clientUserMessageId: key } : {}), ...this.turnOptions(current, purpose), ...tier });
+        const send = (key?: string) => this.requestTurn(handle, current, { threadId, input: outbound, ...(key ? { clientUserMessageId: key } : {}), ...this.turnOptions(current, purpose), ...tier });
         if (!queue.length) {
           await send(clientId);
         } else {
@@ -662,7 +664,7 @@ export class CodexRuntime extends RuntimeBase {
                 expected = this.updateSession(sessionId, { profileId: target.id, runtimeRef: ready.threadId, options: ready.options });
                 if (st.failover) st.failover.preparing = false;
                 queueMessagePurpose(this.store, sessionId, purpose, false);
-                return ready.handle.client.request("turn/start", { threadId: ready.threadId, input: retryInput, clientUserMessageId: key, ...this.turnOptions(expected, purpose), ...ready.tier });
+                return this.requestTurn(ready.handle, expected, { threadId: ready.threadId, input: retryInput, clientUserMessageId: key, ...this.turnOptions(expected, purpose), ...ready.tier });
               }
               throw new Error("没有可用的备用渠道。");
             };
@@ -950,13 +952,13 @@ export class CodexRuntime extends RuntimeBase {
     let handle: CodexServerHandle;
     try {
       handle = await this.handleFor(session.profileId);
-      const tier = await this.serviceTier(session);
       this.requireLeadThread(this.writable(sessionId));
       this.assertCurrentMessage(sessionId, first.itemId);
       const firstRow = this.store.getItem(first.itemId);
       const firstPurpose = firstRow?.type === "user" ? firstRow.messagePurpose ?? "work" : "work";
       this.checkGoalPurpose(this.requireSession(sessionId), firstRow?.type === "user" ? firstRow.messagePurpose : undefined);
       const home = await this.syncBotHome(handle, this.requireSession(sessionId));
+      const tier = await this.serviceTier(home);
       await this.verifyDeliveryTools(handle, home, session.runtimeRef, firstPurpose);
       const bot = await this.pendingBotContext(sessionId);
       this.requireLeadThread(this.writable(sessionId));
@@ -966,7 +968,8 @@ export class CodexRuntime extends RuntimeBase {
       queueMessagePurpose(this.store, sessionId, firstPurpose, false, isBotConversationInput(firstRow));
       this.updateItem(first.itemId, (it) => (it.type === "user" ? withDelivery(it, undefined) : it));
       const outbound = bot ? [...first.input, { type: "text" as const, text: bot.text, text_elements: [] }] : first.input;
-      await handle.client.request("turn/start", { threadId: session.runtimeRef, input: outbound, clientUserMessageId: firstId, ...this.turnOptions(this.requireSession(sessionId), firstPurpose), ...tier });
+      const current = this.requireSession(sessionId);
+      await this.requestTurn(handle, current, { threadId: session.runtimeRef, input: outbound, clientUserMessageId: firstId, ...this.turnOptions(current, firstPurpose), ...tier });
       bot?.delivered();
     } catch (err) {
       this.emit("log", `could not send the unread messages of ${sessionId}: ${String(err)}`);
@@ -1612,7 +1615,7 @@ export class CodexRuntime extends RuntimeBase {
     // Steered and never read (now unsent, or held again for the inbox's): the turn (and Codex's copy of it) is gone.
     const st = this.state.get(sessionId);
     st?.sent.clear();
-    if (st) { st.compacting = false; st.reviewTurns.clear(); }
+    if (st) { delete st.clock; st.compacting = false; st.reviewTurns.clear(); }
     if (cut && notify) this.appendItem(sessionId, { type: "notice", level: "warning", message: "这一轮回复被中断了（Host 或 Codex 重启）。发一条消息即可接着对话。" });
   }
 
@@ -1648,6 +1651,7 @@ export class CodexRuntime extends RuntimeBase {
       // Steered messages the app-server had not read went with it (2026-11-02).
       for (const [id, st] of this.state) {
         if (this.store.getSession(id)?.profileId !== handle.profileId) continue;
+        delete st.clock;
         this.turnCharges?.cancelSession(id);
         for (const m of st.sent.values()) this.updateItem(m.itemId, (it) => (it.type === "user" && it.delivery === "waiting" ? withDelivery(it, unreadDelivery(it)) : it));
         st.sent.clear();
@@ -1859,6 +1863,26 @@ export class CodexRuntime extends RuntimeBase {
     }
     const p = codexPermission(options.permission);
     return { approvalPolicy: this.options.approvalPolicy ?? p.approvalPolicy, sandbox: this.options.sandbox ?? p.sandbox, reviewer: p.reviewer };
+  }
+
+  private async requestTurn(handle: CodexServerHandle, session: Session, params: codex.v2.TurnStartParams) {
+    const channel = this.profile(session.profileId).label;
+    const result = await handle.client.request("turn/start", params);
+    // Never persist the input or infer a past request from mutable session options. A missed receipt must
+    // not turn a successful dispatch into a failure (which could send a second copy).
+    try {
+      const st = this.state.get(session.id);
+      if (st && result.turn?.id) {
+        const turnId = result.turn.id;
+        const request = { profileId: session.profileId, channel, model: params.model ?? undefined, effort: params.effort ?? undefined, serviceTier: params.serviceTier ?? undefined };
+        const id = st.turns.get(turnId);
+        if (id) this.updateItem(id, it => it.type === "turn" ? { ...it, request } : it);
+        else st.acknowledged = { turnId, request };
+      }
+    } catch (err) {
+      this.emit("log", `could not attach turn settings for ${session.id}: ${String(err)}`);
+    }
+    return result;
   }
 
   /**

@@ -4,6 +4,7 @@ import { newId } from "../../store/store.js";
 import type { ServerRequest } from "./rpc-client.js";
 import type { CodexServerHandle } from "./server-manager.js";
 import { inputQuestions } from "./describe.js";
+import { clockFor } from "./turn-clock.js";
 import { approvalKey, ELICITATION, isApprovalMethod, USER_INPUT, type CodexCore, type PendingApproval, type PendingQuestion } from "./state.js";
 
 /** Codex's 完全访问 (never + danger-full-access), as the session's permission option. */
@@ -90,6 +91,7 @@ export class CodexAsks {
       state: "pending",
     }, { method: r.method, ...(params.itemId ? { itemId: params.itemId } : {}), ...(params.turnId ? { turnId: params.turnId } : {}) });
     this.approvals.set(key, { kind: elicitation ? "elicitation" : "approval", sessionId: s.id, itemId: item.id, approvalId, profileId: handle.profileId, requestId: r.id, threadId, client: handle.client });
+    clockFor(this.core.sessionState(s.id), params.turnId)?.wait(item.id, true);
     this.core.setStatus(s.id, "awaiting-approval");
     // Switched to 完全访问 during the turn (which still runs under the policy it started with): granted at once.
     if (!elicitation && this.core.store.getSession(s.id)?.options.permission === FULL_ACCESS) void this.acceptAll(s.id);
@@ -120,6 +122,7 @@ export class CodexAsks {
             raw,
           );
     this.questions.set(item.id, { kind: r.method === USER_INPUT ? "input" : "form", sessionId: s.id, itemId: item.id, profileId: handle.profileId, requestId: r.id, questions });
+    clockFor(this.core.sessionState(s.id), params.turnId)?.wait(item.id, true);
     this.core.setStatus(s.id, "awaiting-answer");
   }
 
@@ -144,6 +147,7 @@ export class CodexAsks {
     if (this.approvals.get(key) !== pending || pending.claimed || item?.type !== "approval" || item.sessionId !== sessionId || item.approvalId !== approvalId || item.state !== "pending") throw stale();
     if (!session || session.archivedAt || session.writer === "archived" || session.profileId !== pending.profileId || session.runtimeRef !== pending.threadId || this.core.findByThread(pending.threadId)?.id !== sessionId || handle.client !== pending.client) {
       this.approvals.delete(key);
+      this.core.knownState(sessionId)?.clock?.wait(pending.itemId, false);
       this.core.updateItem(item.id, () => ({ ...item, state: "resolved-elsewhere" }));
       throw conflict("审批原会话或 Codex 连接已变更，请刷新并处理仍有效的请求。");
     }
@@ -153,6 +157,7 @@ export class CodexAsks {
     }
     // Keep the native identity until resolution or disconnect so a replay cannot reopen this approval.
     pending.claimed = true;
+    this.core.knownState(sessionId)?.clock?.wait(pending.itemId, false);
     try {
       handle.client.respond(
         pending.requestId,
@@ -226,6 +231,7 @@ export class CodexAsks {
 
   private closeQuestion(q: PendingQuestion, state: "answered" | "dismissed" | "cancelled", patch: Partial<Extract<SessionItem, { type: "question" }>> = {}): void {
     this.questions.delete(q.itemId);
+    this.core.knownState(q.sessionId)?.clock?.wait(q.itemId, false);
     this.core.updateItem(q.itemId, (it) => (it.type === "question" && it.state === "pending" ? { ...it, ...patch, state } : it));
   }
 
@@ -291,6 +297,7 @@ export class CodexAsks {
     for (const [key, a] of this.approvals) {
       if (a.profileId !== profileId || String(a.requestId) !== requestId) continue;
       this.approvals.delete(key);
+      this.core.knownState(a.sessionId)?.clock?.wait(a.itemId, false);
       this.core.updateItem(a.itemId, (item) => (item.type === "approval" && item.state === "pending" ? { ...item, state: "resolved-elsewhere" } : item));
       if (this.core.sessionState(a.sessionId).activeTurnId) this.afterAnswer(a.sessionId);
     }

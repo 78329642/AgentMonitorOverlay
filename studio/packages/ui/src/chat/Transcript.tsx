@@ -1,5 +1,6 @@
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Annotation, ApprovalDecision, Session, SessionItem, TurnCharge, TurnUsage } from "@amo-studio/protocol";
+import { RequestRows, TimingBreakdown, speedDescription } from "./TurnTiming.js";
 import { splitAnnotationRefs, splitHandoffContext, splitRoleUpdate } from "@amo-studio/protocol";
 import { Markdown, renderPlainFilePaths } from "../lib/markdown.js";
 import { TaskRunner } from "../board/TaskRunner.js";
@@ -322,10 +323,8 @@ const TurnView = memo(function TurnView({
         <TurnFooter
           turnItemId={seg.turn?.state === "completed" ? seg.turn.id : undefined}
           answer={seg.answer}
-          usage={seg.turn?.usage}
+          turn={seg.turn ?? undefined}
           charge={seg.turn?.state === "completed" ? seg.turn.charge : undefined}
-          speed={outputSpeed(seg.turn ?? undefined)}
-          approx={seg.turn?.decode?.basis === "request"}
           subs={subagentsUsage(segmentMembers(seg))}
           endedAt={seg.turn?.endedAt}
           model={model}
@@ -630,10 +629,6 @@ export function subagentsUsage(items: readonly SessionItem[]): SubsUsage | null 
 
 type SubsUsage = { count: number; input: number; cachedInput: number; output: number };
 
-/** The speed's explanation: generation only, or (a Claude subagent's, 2026-10-27) from each request on. */
-const SPEED_TITLE = "输出 token ÷ 生成用时：每次模型调用从第一个输出 token 到结束（不含等首个 token、命令、工具和等你确认的时间，和 DSH 一样）";
-const APPROX_SPEED_TITLE = "子 agent 的速度是估算：输出 token ÷ 每次调用从发出请求到写完的时间（含等第一个 token 的时间，Studio 拿不到子 agent 的逐字输出），所以比主会话的生成速度偏低，不能直接比";
-
 function CopyMessageButton({ copy, label }: { copy(): Promise<void>; label: string }) {
   const [result, setResult] = useState<"copying" | "copied" | "failed" | null>(null);
   useEffect(() => {
@@ -665,17 +660,18 @@ function formatCharge({ amount, unit }: TurnCharge): string {
 
 export const ForkFromReply = createContext<((turnItemId: string, answer: string) => void) | null>(null);
 
-function TurnFooter({ turnItemId, answer, usage, charge, speed, approx, subs, endedAt, model, always }: { turnItemId: string | undefined; answer: AgentItem; usage?: TurnUsage; charge?: TurnCharge; speed: number | null; approx: boolean; subs: SubsUsage | null; endedAt?: string; model: string; always: boolean }) {
+function TurnFooter({ turnItemId, answer, turn, charge, subs, endedAt, model, always }: { turnItemId: string | undefined; answer: AgentItem; turn?: TurnItem; charge?: TurnCharge; subs: SubsUsage | null; endedAt?: string; model: string; always: boolean }) {
   const fork = useContext(ForkFromReply);
+  const speed = outputSpeed(turn);
   return (
     <div className="turn-foot" data-reveal={always ? "always" : "hover"} data-testid="turn-foot">
       <CopyMessageButton copy={() => copyText(answer.markdown)} label="复制回复" />
       {fork && turnItemId && <button type="button" className="icon-btn" aria-label="从这条回复创建分支" title="从这条回复创建分支" onClick={() => fork(turnItemId, answer.markdown)}><IconBranch /></button>}
       <span className="turn-foot-time">{clock(endedAt ?? answer.createdAt)}</span>
-      {usage && <UsageButton usage={usage} speed={speed} approx={approx} subs={subs} model={model} />}
+      {turn?.usage && <UsageButton turn={turn} usage={turn.usage} speed={speed} subs={subs} model={model} />}
       {speed !== null && (
-        <span className="turn-foot-speed" title={approx ? APPROX_SPEED_TITLE : SPEED_TITLE} data-testid="turn-speed">
-          {approx ? "约 " : ""}
+        <span className="turn-foot-speed" title={speedDescription(turn)} data-testid="turn-speed">
+          {turn?.decode?.basis ? "约 " : ""}
           {speed} tok/s
         </span>
       )}
@@ -695,7 +691,7 @@ function TurnFooter({ turnItemId, answer, usage, charge, speed, approx, subs, en
 
 const n = (v: number) => v.toLocaleString("en-US");
 
-function UsageButton({ usage, speed, approx = false, subs = null, model }: { usage: TurnUsage; speed: number | null; approx?: boolean; subs?: SubsUsage | null; model: string }) {
+function UsageButton({ turn, usage, speed, subs = null, model }: { turn: TurnItem; usage: TurnUsage; speed: number | null; subs?: SubsUsage | null; model: string }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -720,8 +716,7 @@ function UsageButton({ usage, speed, approx = false, subs = null, model }: { usa
         <div className="usage-panel" role="dialog" aria-label="本轮用量">
           <div className="usage-title">本轮用量</div>
           <dl>
-            <dt>模型</dt>
-            <dd>{model}</dd>
+            {turn.request ? <RequestRows request={turn.request} /> : <><dt>会话模型</dt><dd>{model}</dd></>}
             {hit !== null && (
               <>
                 <dt>缓存命中</dt>
@@ -739,7 +734,7 @@ function UsageButton({ usage, speed, approx = false, subs = null, model }: { usa
             {speed !== null && (
               <>
                 <dt>输出速度</dt>
-                <dd title={approx ? APPROX_SPEED_TITLE : SPEED_TITLE}>{approx ? `约 ${speed} tok/s（含等待，估算）` : `${speed} tok/s`}</dd>
+                <dd title={speedDescription(turn)}>{turn.decode?.basis ? "约 " : ""}{speed} tok/s{turn.decode?.basis === "request" ? "（含等待）" : ""}</dd>
               </>
             )}
             {subs && (
@@ -762,6 +757,7 @@ function UsageButton({ usage, speed, approx = false, subs = null, model }: { usa
               </>
             )}
           </dl>
+          {turn.timing && <TimingBreakdown timing={turn.timing} tokens={turn.decode?.tokens ?? 0} total={usage.output} />}
         </div>
       )}
     </span>
@@ -792,7 +788,7 @@ function RunningStatus({ session, turn, awaiting, compacting }: { session: Sessi
       : compacting
         ? "正在压缩上下文…"
         : Number.isFinite(start)
-      ? `正在工作，用时 ${formatDuration(Math.max(1000, now - start))}${speed !== null ? ` · ${speed} tok/s` : ""} ···`
+      ? `正在工作，用时 ${formatDuration(Math.max(1000, now - start))}${speed !== null ? ` · ${turn?.decode?.basis ? "约 " : ""}${speed} tok/s` : ""} ···`
       : "正在工作";
   return (
     <div className="run-status" data-testid="run-status" data-retrying={retry ? "" : undefined}>

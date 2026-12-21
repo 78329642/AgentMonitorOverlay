@@ -375,6 +375,7 @@
 .usage-pill { height: 24px; padding: 0 8px; border: none; border-radius: 999px; background: transparent; color: var(--chat-dim); font-size: 12px; cursor: pointer; }
 .usage-pill:hover, .usage-pill[aria-expanded="true"] { background: var(--chat-hover); color: var(--chat-dim-hover); }
 .usage-panel {
+  width: 292px; max-height: min(64vh, 520px); overflow: auto; white-space: normal; overflow-wrap: anywhere;
   position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 20; min-width: 240px; padding: 12px 14px; border-radius: 12px;
   background: var(--chat-panel); border: 0.5px solid var(--chat-input-border); box-shadow: var(--chat-elevation); color: var(--chat-label);
 }
@@ -382,6 +383,19 @@
 .usage-panel dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; font-size: 12px; }
 .usage-panel dt { color: var(--chat-dim); }
 .usage-panel dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.usage-model { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+.usage-timing { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--chat-input-border); font-size: 12px; font-variant-numeric: tabular-nums; }
+.usage-timing-title, .usage-timing-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.usage-timing-bar { display: flex; height: 6px; border-radius: 4px; overflow: hidden; margin: 8px 0; }
+.usage-timing-bar span, .usage-timing-row::before { background: var(--part); }
+.usage-timing [data-part="decode"] { --part: #329c87; }
+.usage-timing [data-part="tool"] { --part: #698bde; }
+.usage-timing [data-part="wait"] { --part: #d39a48; }
+.usage-timing [data-part="other"] { --part: #989ba7; }
+.usage-timing-row { margin-top: 3px; }
+.usage-timing-row::before { content: ""; width: 7px; height: 7px; border-radius: 2px; }
+.usage-timing-row span:first-child { margin-right: auto; color: var(--chat-dim); }
+.usage-timing-note { color: var(--chat-dim-hover); font-size: 11px; margin-top: 5px; }
 
 /* ---- running status ------------------------------------------------------------------------------------------- */
 

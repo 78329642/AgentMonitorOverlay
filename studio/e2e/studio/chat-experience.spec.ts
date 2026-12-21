@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { Session, Task, Workspace } from "@amo-studio/protocol";
-import { DEMO_FILE, DEMO_FILE_TEXT } from "@amo-studio/testkit";
+import { defaultScript, DEMO_FILE, DEMO_FILE_TEXT } from "@amo-studio/testkit";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
 // The conversation as in DSH (stage 9): a turn's thinking and tool calls fold into one line once it is done,
@@ -27,7 +27,11 @@ async function approveUntilAnswered(page: Page, answer: string) {
 }
 
 test("a working turn folds into one line and opens into thinking, commands and diffs", async () => {
-  studio = await launchStudio({ transcriptView: "standard" });
+  // Keep the final stream above the minimum sample duration without relying on slow commands or approvals.
+  studio = await launchStudio({ transcriptView: "standard", mockScript: req => {
+    const reply = defaultScript(req);
+    return reply.kind === "text" && req.lastUserText.includes("[[demo]]") ? { ...reply, delayMs: 90 } : reply;
+  } });
   const { page, app } = studio;
   const dir = studio.workspace("alpha");
   writeFileSync(join(dir, DEMO_FILE), DEMO_FILE_TEXT);
@@ -88,8 +92,13 @@ test("a working turn folds into one line and opens into thinking, commands and d
   // Context use (stage 11): in the turn's usage and, for the session, under the composer.
   await expect(page.getByRole("dialog", { name: "本轮用量" })).toContainText("上下文");
   await expect(page.getByTestId("context-use")).toContainText(/上下文 [\d.]+k? \/ [\d.]+[kM] · \d+%/);
-  // The speed counts only the model calls' generating time (as DSH): Codex reports each call's tokens.
-  await expect(turn.getByTestId("turn-speed")).toHaveText(/^\d+ tok\/s$/);
+  const timing = page.getByRole("region", { name: "本轮计时" });
+  await expect(timing).toContainText("工具执行");
+  await expect(timing).toContainText("已知等待");
+  await expect(timing).toContainText("首次输出");
+  await expect(page.getByRole("dialog", { name: "本轮用量" })).toContainText("Fast 请求");
+  await expect(turn.getByTestId("turn-speed")).toHaveText(/^约 \d+ tok\/s$/);
+  await screenshot(app, "studio", "turn-timing", page);
   await screenshot(app, "stage-9", "chat-usage", page);
   await page.keyboard.press("Escape");
 
@@ -97,14 +106,21 @@ test("a working turn folds into one line and opens into thinking, commands and d
   await fold.click();
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "设置" });
-  await dialog.getByRole("radio", { name: "浅色" }).click();
+  await dialog.getByRole("tab", { name: "外观皮肤" }).click();
+  await dialog.getByTestId("skin-card-default-light").click();
+  await dialog.getByTestId("skin-save").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.keyboard.press("Escape");
   await screenshot(app, "stage-9", "chat-folded-light", page);
 
   // 完全展开: every row shown, the fold line only states the duration.
   await page.getByRole("button", { name: "设置", exact: true }).click();
+  await dialog.getByRole("tab", { name: "界面", exact: true }).click();
   await dialog.getByRole("radio", { name: "完全展开" }).click();
-  await dialog.getByRole("radio", { name: "深色" }).click();
+  await dialog.getByRole("tab", { name: "外观皮肤" }).click();
+  await dialog.getByTestId("skin-card-default").click();
+  await dialog.getByTestId("skin-save").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.keyboard.press("Escape");
   await expect(fold).not.toHaveAttribute("aria-expanded", /.+/);
   await expect(turn.getByTestId("tool")).toHaveCount(3);

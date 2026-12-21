@@ -1,7 +1,8 @@
-import type { codex, Id, ModelProfile, QuestionPrompt, Session } from "@amo-studio/protocol";
+import type { codex, Id, ModelProfile, QuestionPrompt, Session, TurnRequest } from "@amo-studio/protocol";
 import type { RuntimeCore } from "../runtime.js";
 import type { CodexRpcClient, ServerRequest } from "./rpc-client.js";
 import type { CodexServerHandle } from "./server-manager.js";
+import type { CodexTurnClock } from "./turn-clock.js";
 
 // What the Codex runtime keeps per session and per pending request (stage 16 split out of codex-runtime.ts), and what
 // its parts (events, asks) use of it.
@@ -36,11 +37,10 @@ export interface SessionState {
   notices: Map<string, Id>;
   /** The turn whose item shows a retry (cleared when the model answers). */
   retrying: string | null;
-  /**
-   * When the model call streaming now gave its first output (a reasoning or message item, or their text): its end is
-   * the token usage it reports; the time between, with its output tokens, is the turn's speed (as DSH measures it).
-   */
-  callFirstAt: number | null;
+  /** Monotonic timestamps are local to the observing process, never checkpointed. */
+  clock?: CodexTurnClock;
+  /** The RPC response can arrive before the turn/started notification. */
+  acknowledged?: { turnId: string; request: TurnRequest };
   /**
    * Messages Studio shows already and Codex has not echoed yet (立即发送, 2026-11-02), by the clientUserMessageId they
    * went with: `steer` — steered into the running turn, not read yet (`waiting`); Codex drops such input when the turn
@@ -51,7 +51,7 @@ export interface SessionState {
 }
 
 export function newSessionState(): SessionState {
-  return { activeTurnId: null, items: new Map(), text: new Map(), turns: new Map(), reasoning: new Map(), reviewTurns: new Set(), compacting: false, unconfirmedActive: false, turnEvents: 0, notices: new Map(), retrying: null, callFirstAt: null, sent: new Map() };
+  return { activeTurnId: null, items: new Map(), text: new Map(), turns: new Map(), reasoning: new Map(), reviewTurns: new Set(), compacting: false, unconfirmedActive: false, turnEvents: 0, notices: new Map(), retrying: null, sent: new Map() };
 }
 
 export interface PendingApproval {

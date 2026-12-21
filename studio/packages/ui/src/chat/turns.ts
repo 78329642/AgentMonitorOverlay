@@ -395,14 +395,13 @@ export function sessionStats(items: readonly SessionItem[]): { turns: number; st
 /** Every item of a segment's work (inside groups too). */
 export const segmentMembers = (seg: Segment): SessionItem[] => seg.rows.flatMap((r) => (r.kind === "group" ? r.members : [r.item]));
 
-/**
- * Output speed of a turn in tokens per second, as DSH measures it: the output tokens of its model calls over the time
- * each call spent generating (first output token to its end). Waiting for the first token, tools and approvals are not
- * in it. Null when there is too little to tell, and for turns recorded before Studio measured it.
- */
+export const MIN_SAMPLE_MS = 300;
+
+/** Only use tokens with a matching time span. In particular, never divide total usage by partial stream time. */
 export function outputSpeed(turn: TurnItem | undefined): number | null {
   const d = turn?.decode;
-  if (!d || !d.tokens || !(d.ms >= 300)) return null;
+  if (d?.basis === "stream" && turn?.state !== "running" && !turn?.timing) return null;
+  if (!d || !d.tokens || !(d.ms >= MIN_SAMPLE_MS)) return null;
   return Math.round((d.tokens / d.ms) * 1000);
 }
 

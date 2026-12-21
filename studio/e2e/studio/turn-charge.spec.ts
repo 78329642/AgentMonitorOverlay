@@ -20,7 +20,8 @@ test("shows a reconciled charge beside the completed turn's usage", async () => 
 
     // Use a fixture for the gateway's reconciled amount so the display test can run on the local mock model.
     const chargedId = (await completed())[1]!.id;
-    await page.route(`**${itemsPath}`, async (route) => {
+    // The transcript now requests a paged tail, with a query string on the same endpoint.
+    await page.route(url => url.pathname === itemsPath, async (route) => {
       const response = await route.fetch();
       const items = (await response.json()) as SessionItem[];
       await route.fulfill({ response, json: items.map((item) => item.id === chargedId ? { ...item, charge: { amount: 0.002, unit: "USD" }, decode: { ms: 1000, tokens: 68 } } : item) });
