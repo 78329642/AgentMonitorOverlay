@@ -2,6 +2,22 @@
   "schemaVersion": 1,
   "topics": [
     {
+      "id": "studio.releaseDelegation",
+      "label": "原会话安排发布协作",
+      "aliases": ["安排协作", "跨机器人发版", "收件人绑定", "原卡续办", "release_step"],
+      "category": "host",
+      "purpose": "对话框核对收件人，用户确认修复、提交、推送与逐端发布范围。主控按依赖派卡，原持卡会话收到验收后的续办，Host 保存回执。",
+      "steps": ["收件人核对同时检查任务草稿和机器人新聊天。", "权限和恢复同时检查来源、持卡人、前置验收编号、差异、远端提交与逐端附件。验收只用本地替身。"],
+      "anchors": [
+        { "label": "收件人和逐人回执", "path": "studio/packages/ui/src/attach/useBotRecipients.tsx", "anchor": "export function RecipientNotice" },
+        { "label": "预览和查看进度", "path": "studio/packages/ui/src/bots/ReleasePlan.tsx", "anchor": "export function ReleasePlan" },
+        { "label": "本人确认、派卡与原卡续办", "path": "studio/packages/host/src/features/bots/release-plan.ts", "anchor": "export class ReleasePlans" },
+        { "label": "外部操作与回读", "path": "studio/packages/host/src/features/bots/release-operations.ts", "anchor": "export async function executeGit" }
+      ],
+      "related": ["studio.bots", "studio.managedWorkflow"],
+      "next": ["studio/plans/done/bot-release-delegation-review.md", "studio/e2e/studio/release-delegation.spec.ts"]
+    },
+    {
       "id": "studio.bots",
       "label": "Bots（主聊天、群组、值守）",
       "aliases": ["AI 员工", "固定小组", "固定机器人小组", "小组模板", "独立检查", "机器人工作清单", "机器人跟进", "主动检查", "每日摘要", "连续失败", "界面改动缺截图", "授权执行", "并行修改", "bot_work_find", "bot_work_follow", "bot_work_start", "独立交办", "用这版", "最近成果", "成果快照", "换人继续", "下次也这样做", "复用流程", "经验档案", "跨项目复用", "流程版本", "图文交办", "交办预览", "同名任务", "多人交办", "验收后开工", "机器人团队总览", "Bots 工作台", "机器人工位", "协作概览", "邀请草稿", "工位星图", "口袋", "成长工坊", "技能星盘", "星图", "工位通知", "机器人配置", "Bot", "机器人头像", "框选截图", "机器人截图", "窗外取材", "贴图取景", "多机器人", "共同持卡", "参与机器人", "引用机器人能力", "机器人", "机器人主控", "Bot 接单", "主控任命", "审核员", "主聊天", "Bot 模板", "Bot 分享链接", "Bot 技能", "共有技能", "专用技能", "Bot 设置", "主聊天切换模型", "Bot 资料目录", "Bot 记忆", "巡视", "主动协作", "Bot 工单转交", "巡视建议", "主动发现待办", "bot_suggest", "Bot 事项", "事项", "bot_item_add", "bot_item_set", "等你决定"],
@@ -32,7 +48,7 @@
         { "label": "主动检查、授权执行与恢复去重", "path": "studio/packages/host/src/features/bots/checks.ts", "anchor": "export class BotChecks" },
         { "label": "交付、截图、失败与并行修改依据", "path": "studio/packages/host/src/features/bots/checkSignals.ts", "anchor": "export function deliverySignal" },
         { "label": "工作卡检查规则、确认与每日摘要", "path": "studio/packages/ui/src/bots/WorkChecks.tsx", "anchor": "export function WorkChecks" },
-        { "label": "图文交办预览与同名任务选择", "path": "studio/packages/ui/src/bots/AssignmentPreview.tsx", "anchor": "export function AssignmentPreview" },
+        { "label": "交办头像、同名任务选择与回输入框发送", "path": "studio/packages/ui/src/bots/AssignmentPreview.tsx", "anchor": "export function AssignmentPreview" },
         { "label": "选用版本、历史决定与继续修改预览", "path": "studio/packages/ui/src/bots/Outcomes.tsx", "anchor": "export function Outcomes" },
         { "label": "复用流程与经验档案", "path": "studio/packages/ui/src/bots/Playbooks.tsx", "anchor": "export function Playbooks" },
         { "label": "流程版本、经验纠正和执行权限", "path": "studio/packages/host/src/features/bots/playbooks.ts", "anchor": "export class Playbooks" },

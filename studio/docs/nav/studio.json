@@ -112,6 +112,7 @@
         { "label": "TasksFeature", "path": "studio/packages/host/src/features/tasks/service.ts", "anchor": "export class TasksFeature" },
         { "label": "ProjectsFeature", "path": "studio/packages/host/src/features/projects/service.ts", "anchor": "export class ProjectsFeature" },
         { "label": "看板", "path": "studio/packages/ui/src/board/Board.tsx", "anchor": "export function Board" },
+        { "label": "看板卡片的主控、执行和参与机器人", "path": "studio/packages/ui/src/board/Board.tsx", "anchor": "function CardBots(" },
         { "label": "总主控叠卡与打开指挥舱按钮", "path": "studio/packages/ui/src/board/Board.tsx", "anchor": "function TaskCard(" },
         { "label": "指挥舱执行卡列表与筛选", "path": "studio/packages/ui/src/board/LeadCommandModal.tsx", "anchor": "export function LeadCommandModal" },
         { "label": "看板和画布共用的型号标签", "path": "studio/packages/ui/src/lib/TaskModels.tsx", "anchor": "export function TaskModels" },
