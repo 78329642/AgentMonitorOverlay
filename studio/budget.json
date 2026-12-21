@@ -10,8 +10,8 @@
       "used": 28
     },
     "gpt": {
-      "limit": 300,
-      "used": 300
+      "limit": 312,
+      "used": 312
     },
     "claude": {
       "limit": 300,
@@ -2067,6 +2067,66 @@
       "at": "2026-12-06T15:32:11.993Z",
       "provider": "deepseek",
       "note": "real-chain-r2 (#3)"
+    },
+    {
+      "at": "2026-12-21T16:26:10.972Z",
+      "provider": "gpt",
+      "note": "User requested automatic lead-child speed comparison 1/6 (lead)"
+    },
+    {
+      "at": "2026-12-21T16:26:16.498Z",
+      "provider": "gpt",
+      "note": "User requested automatic lead-child speed comparison 2/6 (child)"
+    },
+    {
+      "at": "2026-12-21T16:26:22.607Z",
+      "provider": "gpt",
+      "note": "User requested automatic lead-child speed comparison 3/6 (child)"
+    },
+    {
+      "at": "2026-12-21T16:26:27.747Z",
+      "provider": "gpt",
+      "note": "User requested automatic lead-child speed comparison 4/6 (lead)"
+    },
+    {
+      "at": "2026-12-21T16:26:31.389Z",
+      "provider": "gpt",
+      "note": "User requested automatic lead-child speed comparison 5/6 (lead)"
+    },
+    {
+      "at": "2026-12-21T16:26:36.618Z",
+      "provider": "gpt",
+      "note": "User requested automatic lead-child speed comparison 6/6 (child)"
+    },
+    {
+      "at": "2026-12-21T16:33:14.721Z",
+      "provider": "gpt",
+      "note": "User requested long-history real-code benchmark 1/6 (fresh,lead)"
+    },
+    {
+      "at": "2026-12-21T16:33:36.378Z",
+      "provider": "gpt",
+      "note": "User requested long-history real-code benchmark 2/6 (fresh,child)"
+    },
+    {
+      "at": "2026-12-21T16:34:15.495Z",
+      "provider": "gpt",
+      "note": "User requested long-history real-code benchmark 3/6 (long,child)"
+    },
+    {
+      "at": "2026-12-21T16:35:42.431Z",
+      "provider": "gpt",
+      "note": "User requested long-history real-code MCP benchmark 1/3 (fresh,lead)"
+    },
+    {
+      "at": "2026-12-21T16:36:09.418Z",
+      "provider": "gpt",
+      "note": "User requested long-history real-code MCP benchmark 2/3 (long,lead)"
+    },
+    {
+      "at": "2026-12-21T16:36:41.561Z",
+      "provider": "gpt",
+      "note": "User requested long-history real-code MCP benchmark 3/3 (long,child)"
     }
   ]
 }

@@ -184,7 +184,43 @@ export interface TaskWorkflowSummaryPage {
 
 export interface TaskResultPageQuery { offset?: number }
 
+export type RecoveryKind = "network" | "restart" | "review" | "command" | "stopped" | "error";
+export interface RecoveryIssue {
+  id: Id;
+  taskId: Id;
+  sessionId: Id;
+  kind: RecoveryKind;
+  since: Timestamp;
+  detail: string;
+  /** A blocker also prevents a manual send. */
+  blocked?: string;
+  automaticAt?: Timestamp;
+  manualReason?: string;
+  ignored?: boolean;
+  relatedTaskIds?: Id[];
+}
+export interface RecoveryRecord {
+  id: Id;
+  issueId: Id;
+  taskId: Id;
+  sessionId: Id;
+  kind: RecoveryKind;
+  at: Timestamp;
+  automatic: boolean;
+  outcome: "sending" | "queued" | "sent" | "failed" | "ignored" | "unknown";
+  detail: string;
+}
+export interface RecoverySnapshot {
+  enabledSince: Timestamp | null;
+  checkedAt: Timestamp;
+  issues: RecoveryIssue[];
+  history: RecoveryRecord[];
+}
+export type RecoveryAction = { action: "configure"; enabled: boolean } | { action: "recover" | "ignore"; issueId: Id };
+
 export interface TaskWorkflowRoutes {
+  "GET /api/task-recovery": { req: void; res: RecoverySnapshot };
+  "POST /api/task-recovery": { req: RecoveryAction; res: RecoverySnapshot };
   "GET /api/tasks/:id/workflow/summary": { req: void; res: TaskWorkflowSummaryPage };
   "GET /api/tasks/:id/workflow/results/:resultId": { req: void; res: TaskResultPage };
 }

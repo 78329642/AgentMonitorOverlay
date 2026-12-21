@@ -237,7 +237,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
     super(options.store, "antigravity", options.now, options.profiles);
     for (const s of this.store.listSessions()) {
       if (s.runtime !== "antigravity" || !inTurn(s.status)) continue;
-      this.settleLeftovers(s.id, { approvals: true });
+      this.settleLeftovers(s.id, { approvals: true, restart: true });
       this.setStatus(s.id, "interrupted");
     }
   }

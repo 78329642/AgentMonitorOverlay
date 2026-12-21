@@ -84,7 +84,7 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
   constructor(store: Store, private readonly profiles: readonly ModelProfile[], private readonly options: DeepSeekOptions) {
     super(store, "deepseek", undefined, profiles);
     for (const session of store.listSessions()) if (session.runtime === "deepseek") {
-      const cut = this.settleLeftovers(session.id);
+      const cut = this.settleLeftovers(session.id, { restart: true });
       if (cut || inTurn(session.status)) this.setStatus(session.id, "interrupted");
     }
   }

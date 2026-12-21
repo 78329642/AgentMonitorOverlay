@@ -6,6 +6,7 @@ import { copyStatus, type CopyStatus } from "../remote/remote.js";
 import { COLUMN_NAMES, relativeTime, SESSION_LOOK, taskSessions, taskStatus } from "../lib/status.js";
 import { ArchiveIcon } from "../task/Archived.js";
 import { ArchivedTasks } from "./ArchivedTasks.js";
+import { RecoveryCenter } from "./RecoveryCenter.js";
 import { Outcomes } from "../bots/Outcomes.js";
 import { ProjectOutcomes } from "../bots/OutcomeLibrary.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
@@ -278,13 +279,11 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, botsEnabl
       </div> : wrapped;
   };
 
-  const showTools = canGroup || hasFoldableLeads;
-
   return (
-    <section ref={selection.board} className={showTools ? "board with-tools" : "board"} aria-label="看板" onPointerDown={selection.onPointerDown} onPointerMove={selection.onPointerMove} onPointerUp={selection.onPointerUp} onPointerCancel={selection.onLostPointerCapture} onLostPointerCapture={selection.onLostPointerCapture}>
+    <section ref={selection.board} className="board with-tools" aria-label="看板" onPointerDown={selection.onPointerDown} onPointerMove={selection.onPointerMove} onPointerUp={selection.onPointerUp} onPointerCancel={selection.onLostPointerCapture} onLostPointerCapture={selection.onLostPointerCapture}>
       {selection.box && <div className="board-selection-box" data-testid="board-selection-box" style={{ left: selection.box.x, top: selection.box.y, width: selection.box.width, height: selection.box.height }} />}
-      {showTools && (
         <div className="board-tools">
+          <RecoveryCenter link={link} tasks={tasks} workspaces={workspaces} onOpen={onOpen} />
           {scope.kind === "workspace" && <Outcomes key={scope.id} link={link} workspaceId={scope.id}/>}
           {scope.kind === "workspace" && <ProjectOutcomes key={"outcomes/" + scope.id} link={link} workspaceId={scope.id} workspaces={workspaces}
             onOpenTask={(id, sessionId) => { const task = tasks.find(t => t.id === id); if (task) onOpen(task, sessionId); }}/>}
@@ -303,7 +302,6 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, botsEnabl
             </label>
           )}
         </div>
-      )}
       {TASK_COLUMNS.map((col) => {
         const cards = boardVisible.filter((t) => t.column === col);
         const archivable = col === "done" && !!onArchive;

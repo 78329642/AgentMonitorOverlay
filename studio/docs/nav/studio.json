@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "topics": [
     {
+      "id": "studio.taskRecovery",
+      "label": "看板任务恢复中心",
+      "aliases": ["任务恢复中心", "自动恢复", "恢复记录", "主控唤醒", "task_command_recovery"],
+      "category": "host",
+      "purpose": "本机任务异常检测、在原会话继续和通知主控复查。自动恢复默认关闭，只扫描启用后发生的异常。主控单独登记的命令复查在同工作区有新命令成功时触发。",
+      "steps": [
+        "从看板打开恢复中心。Host 重新核对任务归属、原会话和收件箱暂停状态。自动处理按异常回合或交付去重，重启中断看回合标记。",
+        "复查只通知原主控。不要在恢复路径直接改列、通过验收、重放用户原文或解除暂停。"
+      ],
+      "anchors": [
+        { "label": "看板入口与记录", "path": "studio/packages/ui/src/board/RecoveryCenter.tsx", "anchor": "export function RecoveryCenter" },
+        { "label": "自动恢复和去重", "path": "studio/packages/host/src/features/orchestration/recovery.ts", "anchor": "export class TaskRecoveryCenter" },
+        { "label": "命令恢复登记", "path": "studio/packages/host/src/features/orchestration/service.ts", "anchor": "commandRecovery(sessionId:" }
+      ],
+      "related": ["studio.tasks"],
+      "next": ["studio/packages/host/src/features/orchestration/recovery.test.ts", "studio/e2e/studio/task-recovery.spec.ts"]
+    },
+    {
       "id": "studio.workSearch",
       "label": "全局搜索、历史要求和选用版本",
       "aliases": ["搜索", "全文检索", "命中片段", "查找交付", "WorkSearch"],

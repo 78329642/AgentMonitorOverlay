@@ -1240,7 +1240,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
       if (s.goal?.status === "active" && (s.writer === "workbench" || s.archivedAt)) this.goals.closed(s.id);
       // Only what was under way, picked out by SQLite (2026-10-20: every item of every session was read and parsed).
       for (const item of this.store.listUnfinishedItems(s.id)) if (item.type === "question" && item.state === "pending") this.asks.cancelQuestion(item.id);
-      this.settleLeftovers(s.id, { approvals: true });
+      this.settleLeftovers(s.id, { approvals: true, restart: true });
       if (inTurn(s.status)) {
         if (s.kind !== "sub") this.appendItem(s.id, { type: "notice", level: "warning", message: "Host 重启时这条会话的回复被中断了。发一条消息即可接着对话。" });
         this.setStatus(s.id, "interrupted");

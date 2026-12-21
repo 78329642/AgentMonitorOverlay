@@ -84,7 +84,7 @@ export class PiRuntime extends RuntimeBase implements SessionRuntimeApi {
     super(store, "pi", undefined, profiles);
     for (const session of store.listSessions()) {
       if (session.runtime !== "pi") continue;
-      const cut = this.settleLeftovers(session.id);
+      const cut = this.settleLeftovers(session.id, { restart: true });
       this.cancelStoredQuestions(session.id);
       if (cut || inTurn(session.status)) this.setStatus(session.id, "interrupted");
     }

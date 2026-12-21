@@ -297,7 +297,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     for (const s of this.store.listSessions()) {
       if (s.runtime === "dsh" && s.goal?.status === "active") this.updateSession(s.id, { goal: { ...s.goal, status: "paused", lastReason: "DSH 进程恢复后需明确继续目标。" } });
       if (s.runtime !== "dsh" || !inTurn(s.status)) continue;
-      this.settleLeftovers(s.id, { approvals: true });
+      this.settleLeftovers(s.id, { approvals: true, restart: true });
       this.setStatus(s.id, "interrupted");
     }
   }

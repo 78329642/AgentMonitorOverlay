@@ -33,6 +33,31 @@ const tool = (s: Session, name: string) => amoToolsFor(service, { sessionId: s.i
 const notices = (suffix: string, view: "full" | "pending" = "full") => service.orchestration.workflow(manager.taskId!, view).deliveryNotices!.filter((n) => n.id.endsWith(suffix));
 const idle = (s: Session) => vi.waitFor(() => expect(store.getSession(s.id)?.status).toBe("idle"), { timeout: 4000 });
 
+function command(exitCode: number) {
+  service.publish({ type: "item.updated", item: { type: "tool", id: "command", seq: 1, sessionId: worker.id, createdAt: new Date(Date.now() + 1000).toISOString(), name: "shell", kind: "command", summary: "pwd", status: exitCode ? "failed" : "completed", exitCode } });
+}
+const reminders = () => store.findItems(manager.id, "user", {}).filter(i => i.type === "user" && i.text.includes("【执行环境复查】"));
+
+it("wakes once on a fresh successful command after a process startup block", async () => {
+  const args = { taskId: worker.taskId, reason: "进程无法启动" };
+  for (let i = 0; i < 2; i++) expect((await tool(manager, "task_command_recovery").run(args)).isError).not.toBe(true);
+  command(1);
+  expect(reminders()).toHaveLength(0);
+  command(0);
+  command(0);
+  await vi.waitFor(() => expect(reminders()).toHaveLength(1));
+  await idle(manager);
+  expect(service.orchestration.results(worker.taskId!)).toHaveLength(0);
+}, 15000);
+
+it("drops a recovery watch after a new human instruction", async () => {
+  service.orchestration.commandRecovery(manager.id, worker.taskId!, "启动失败");
+  await service.sessions.sendMessage(manager.id, "暂停", [], [], { fromPerson: true });
+  expect(store.getKv("orchestration.commandRecovery")?.value).toBe("[]");
+  command(0);
+  expect(reminders()).toHaveLength(0);
+});
+
 /** The child delivered and its manager accepted. */
 function accepted(): void {
   const result = service.orchestration.submit(worker.id, "完成", "检查通过", { acceptanceChecks: [{ criterion: "完成", status: "verified", detail: "检查通过" }] });

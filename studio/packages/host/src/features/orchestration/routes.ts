@@ -11,6 +11,8 @@ export function orchestrationRoutes(service: HostService): Route[] {
     return sessionId;
   };
   return [
+    route("GET /api/task-recovery", () => service.orchestration.recovery.snapshot()),
+    route("POST /api/task-recovery", ({ body }) => service.orchestration.recovery.act(obj(body))),
     route("PATCH /api/tasks/:id/workflow/delivery-mode", ({ params, body }) => service.orchestration.setDeliveryMode(params.id!, obj(body).mode)),
     route("POST /api/tasks/:id/workflow/manual-complete", ({ params, body }) => service.orchestration.completeManually(params.id!, obj(body).resultId)),
     route("PATCH /api/tasks/:id/workflow/commissioned-review", ({ params, body }) => {
