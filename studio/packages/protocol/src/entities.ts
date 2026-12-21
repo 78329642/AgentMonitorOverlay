@@ -60,8 +60,12 @@ export interface TaskHolderSwitch { operationId: Id; to: TaskHolderBot | null; s
 export interface Task {
   /** Explicitly commissioned from a Bot's work list. Ordinary cards with participants keep delivering in chat. */
   commissionedWork?: true;
+  /** The user opted this independent assignment out of formal delivery. Ownership and the original brief stay intact. */
+  commissionedReviewDisabled?: true;
   /** Snapshot-only. Points to the actual submitted version in the existing review flow. */
   commissionedReview?: { resultId: Id; sessionId: Id };
+  /** Host projection for local deliveries only. A board gesture must name the version it saw. */
+  finalDelivery?: { mode: "delivery" | "strict"; pendingId?: Id; reopenedId?: Id; manual?: true };
   id: Id;
   /** Ordered references only. An empty list explicitly revokes previously supplied context. */
   capabilityBots?: { id: Id; name: string }[];

@@ -13,7 +13,12 @@ export function botsTools({ service, caller, model }: ToolContext): AmoTool[] {
   const operationId = z.string().min(1).max(80).regex(/^[\w-]+$/u);
   const botId = z.string().min(1).max(80);
   const text = z.string().min(1).max(20_000);
-  return [{
+  return [...(session?.kind==="main" && session.taskId && service.store.getTask(session.taskId)?.holderBot ? [{
+    name: "release_step", title: "执行本人确认的发布步骤", readOnly:false, autoApprove:true,
+    description: "Only on the assigned Git or release card, execute its current person-confirmed operation. Host checks the assigned session, grant, accepted inputs and actual repository before writing. Never substitute shell commands.",
+    inputSchema: { operation:z.string().uuid() },
+    run: args => writeAsync(caller,c=>service.releasePlans.step(c.sessionId,String(args.operation))),
+  } satisfies AmoTool] : []), {
     name: "bot_ask", title: "联系提到的 Bot", readOnly: false, autoApprove: true,
     description: "Ask a Bot selected by the person in this conversation. Use that recipient's mentionId and include relevant context and a concrete question. When several Bots are asked, call once per requested recipient before ending your turn. Each reply arrives separately in this session.",
     inputSchema: { mentionId: z.string().max(96), text: z.string().min(1).max(20000) },

@@ -676,6 +676,8 @@ it("claims a new Plane item once and gives the accepting Bot its own topic and l
   const [first, duplicate] = await Promise.all([jobs.intake(itemId, { ...request, topicId: unrelated.id }), jobs.intake(itemId, request)]);
   expect(first).toMatchObject({ manualIntake: true, useWorktree: true, mode: "managed", state: "executing", taskId: null, rootTaskId: expect.any(String) });
   expect(duplicate.rootTaskId).toBe(first.rootTaskId);
+  expect(() => host.orchestration.setDeliveryMode(first.rootTaskId!, "delivery")).toThrow("仅本地");
+  expect(() => host.orchestration.completeManually(first.rootTaskId!, "old")).toThrow("正式验收");
   expect(first.topicId).not.toBe(unrelated.id);
   expect(store.getTopic(first.topicId!)?.title).toMatch(/DEMO-3/);
   expect(host.botLeads.currentTerm(first.rootTaskId!)).toMatchObject({ botId: request.botId });

@@ -11,15 +11,22 @@ export function orchestrationRoutes(service: HostService): Route[] {
     return sessionId;
   };
   return [
+    route("PATCH /api/tasks/:id/workflow/delivery-mode", ({ params, body }) => service.orchestration.setDeliveryMode(params.id!, obj(body).mode)),
+    route("POST /api/tasks/:id/workflow/manual-complete", ({ params, body }) => service.orchestration.completeManually(params.id!, obj(body).resultId)),
+    route("PATCH /api/tasks/:id/workflow/commissioned-review", ({ params, body }) => {
+      const input = obj(body);
+      return service.orchestration.setCommissionedReview(params.id!, input.enabled, input.pendingResultId);
+    }),
     route("GET /api/tasks/:id/workflow", async ({ params }) => {
       const workflow = service.orchestration.workflow(params.id!);
+      const staleResultIds = service.sharedContext.staleDeliveries(workflow.results);
       const results = await Promise.all(workflow.results.map(async (result) => {
         const report = result.planeBotVerification;
         if (!report?.documentId) return result;
         const checks = await bots.verifiedUnityChecks(result.taskId, result.id, report.documentId);
         return checks ? { ...result, planeBotVerification: { ...report, acceptanceChecks: checks } } : result;
       }));
-      return { ...workflow, results };
+      return { ...workflow, results, staleResultIds };
     }),
     route("GET /api/tasks/:id/workflow/summary", ({ params, query }) => service.orchestration.workflowSummaryPage(params.id!, { parentTaskId: query.get("parentTaskId") ?? undefined, cursor: query.get("cursor") ?? undefined, limit: optionalInteger(query, "limit") }, {
       waitingFor: (id) => service.taskPlans.waitingFor(id).map((task) => task.id),

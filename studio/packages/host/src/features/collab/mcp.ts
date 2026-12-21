@@ -44,7 +44,9 @@ export function collabTools({ service, caller, ownTask }: ToolContext): AmoTool[
                   : null;
           if (!to) throw new HostError("bad_request", "give toSessionId, toTaskId or toTopicId");
           const m = service.collab.sendMail(c.sessionId, to, args.text);
-          return { id: m.id, to: m.to, state: m.state, ...(service.collab.managerSessionFor(m) ? { note: "已作为通知送进直属主控的会话（主控空闲时送进去）。日常进展写在本轮回复里即可，要拍板用 decision_request。" } : {}) };
+          return { id: m.id, to: m.to, state: m.state, note: service.collab.managerSessionFor(m)
+            ? "已登记直属主控通知，主控空闲时送入。日常进展写在本轮回复里即可，要拍板用 decision_request。"
+            : "已留言，未启动。此回执只表示留言已保存。需要交付时请由主控派卡。" };
         }),
     },
     {

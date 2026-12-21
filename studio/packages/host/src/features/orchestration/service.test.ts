@@ -14,6 +14,8 @@ import { bindLeadFixture } from "../botleads/lead.test-support.js";
 import { roleCard } from "../guide/role.js";
 import { guideText, WORKFLOW_READING_GUIDE } from "../guide/guide.js";
 import { queueMessagePurpose } from "../../runtime/message-purpose.js";
+import { saveTaskExecutor } from "../bots/data.js";
+import { setTaskExecutionPermission } from "../../store/task-execution-permission.js";
 
 const profiles: ModelProfile[] = [{ id: "test", label: "测试", runtime: "codex", provider: null, model: "test-model" }];
 let folder: string, store: Store, servers: FakeServers, service: HostService, workspaceId: string, topicId: string;
@@ -46,6 +48,133 @@ function setTerms(terms: Map<string, BotLeadTerm>): void {
 }
 
 const summaryInputs = { waitingFor: () => [], waitingForWorktree: () => [] };
+
+function recheckFixture() {
+  const put = delivery(), api = service.orchestration;
+  const lead = task("小组", true), manager = session(lead);
+  function held(name: string, check: boolean) {
+    const owner = task(name, false, lead.id);
+    const bot = service.bots.save({name, purpose:name, profileId:"test", enabled:true, workspaceId, memory:""});
+    saveTaskExecutor(store, owner.id, service.tasks.botExecutor(bot.id, "lead"));
+    setTaskExecutionPermission(store, owner.id, check ? "read-only" : "workspace-write");
+    const s = store.updateSession(session(owner).id, {options:{permission:check ? "read-only" : "workspace-write"}});
+    return {owner,bot,s};
+  }
+  const build = held("制作",false), check = held("核验",true);
+  const at = new Date().toISOString();
+  store.putCanvas({id:topicId, version:1, groups:[],nodes:[],updatedAt:at,edges:[{id:"e",kind:"depends",from:build.owner.id,to:check.owner.id}]});
+  store.putTaskPlan({id:"plan",topicId,fromSessionId:manager.id,fromTaskId:lead.id,summary:"分工",state:"accepted",tasks:[],createdAt:at,decidedAt:at,
+    created:[{key:"r0",taskId:build.owner.id},{key:"r1",taskId:check.owner.id}],team:{name:"分工",signature:"frozen",roles:[
+      {key:"r0",kind:"build",needs:[],returnTo:"r0",input:"需求",output:"实现",candidates:[build.bot.id]},
+      {key:"r1",kind:"check",needs:["r0"],returnTo:"r0",input:"实现",output:"验证",candidates:[check.bot.id]},
+    ]}});
+  const checks = {acceptanceChecks:[{criterion:"底部",status:"verified" as const,detail:"通过"}]};
+  const first = api.submit(build.s.id,"实现","初版",checks);
+  api.review(manager.id,first.id,true,"初审");
+  service.sharedContext.setPrerequisites(check.owner.id,[first.id]);
+  const report = api.submit(check.s.id,"失败","72",{acceptanceChecks:[{criterion:"底部",status:"failed",detail:"应为64"}]});
+  const authorize = () => api.returnTeamBasis(lead.id,first.id,report.id,"plan");
+  const repair = () => api.submit(build.s.id,"修复","64",checks);
+  const latest = () => api.results(check.owner.id).at(-1)!;
+  const sent = () => put.mock.calls.filter(call=>call[0]===check.s.id && call[1].includes("原卡只读复验"));
+  return {api, check, build, lead, manager, report, authorize, repair, latest, sent, checks, first};
+}
+
+describe("fixed-team recheck", () => {
+  it("waits for acceptance, ignores duplicates and blocks missing conditions and stale results", async () => {
+    const {api,check,manager,authorize,repair,latest,sent,checks,first,report} = recheckFixture();
+    authorize(); authorize();
+    const fix = repair();
+    expect(latest().recheck?.targetResultId).toBeUndefined();
+    expect(api.hasTeamRecheck(fix.taskId,check.bot.id)).toBe(true);
+    expect(api.hasTeamRecheck(fix.taskId,"someone-else")).toBe(false);
+    api.review(manager.id,fix.id,true,"通过");
+    api.review(manager.id,fix.id,true,"通过");
+    await vi.waitFor(()=>expect(sent()).toHaveLength(1));
+    expect(service.bots.stats.rows(check.bot.id)).toHaveLength(0);
+    expect(()=>api.submit(check.s.id,"复验","旧版",{...checks,prerequisiteResultIds:[first.id]})).toThrow(/复验依据/);
+    expect(()=>api.submit(check.s.id,"复验","漏项",{acceptanceChecks:[{criterion:"标题",detail:"通过",status:"verified"}]})).toThrow(/原失败条件/);
+    expect(api.submit(check.s.id,"复验","通过",checks).recheckOf).toEqual({checkId:report.id,targetResultId:fix.id});
+    expect(api.hasTeamRecheck(fix.taskId,check.bot.id)).toBe(false);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("does not certify changed shared files as verified against the accepted repair", () => {
+    const {api,build,check,manager,authorize,repair,checks} = recheckFixture();
+    authorize();
+    const row = {taskId:build.owner.id, sessionId:build.s.id, cwd:"tree", baseCommit:"base", changeDigest:"original"};
+    api.verifyWorktrees = task => task.id === build.owner.id ? [{...row}] : undefined;
+    const fix = repair();
+    api.review(manager.id,fix.id,true,"接受");
+    row.changeDigest = "changed";
+    expect(()=>api.submit(check.s.id,"复验","通过",checks)).toThrow(/修复工作树/);
+    expect(api.submit(check.s.id,"复验","版本变化",{acceptanceChecks:[{criterion:"底部",detail:"版本变化",status:"unverified"}]}).recheckOf?.targetResultId).toBe(fix.id);
+  });
+
+  it.each(["stop", "stale", "revoked"] as const)("holds during a read-only inquiry and permanently expires a queued recheck on %s", async reason => {
+    const {api,lead,check,build,manager,report,authorize,repair} = recheckFixture();
+    authorize();
+    const fix = repair();
+    await Promise.resolve();
+    vi.mocked(service.sessions.inbox.put).mockRestore();
+    store.updateSession(check.s.id, {status:"running"});
+    queueMessagePurpose(store,check.s.id,"inquiry",false);
+    api.review(manager.id,fix.id,true,"接受");
+    const id = "i-"+report.id+"-recheck-"+fix.id;
+    await vi.waitFor(()=>expect(store.getItem(id)).toMatchObject({delivery:"held"}));
+    if (reason === "stop") api.stopTeamRecheck(lead.id,check.owner.id,report.id);
+    if (reason === "stale") service.tasks.updateTask(build.owner.id,{column:"doing"});
+    if (reason === "revoked") service.bots.save({changes:{enabled:false}},check.bot.id);
+    await vi.waitFor(()=>expect(store.getItem(id)).toMatchObject({delivery:"expired"}));
+    if (reason === "revoked") service.bots.save({changes:{enabled:true}},check.bot.id);
+    expect(()=>api.validateMessage({id, sessionId:check.s.id})).toThrow(/管理通知/);
+    expect(service.sessions.inbox.held(check.s.id)).toHaveLength(0);
+  });
+
+  it("waits through a rejected repair and uses only the accepted replacement", async () => {
+    const {api,build,manager,authorize,repair,latest,sent,checks} = recheckFixture();
+    authorize();
+    const rejected = repair();
+    api.review(manager.id,rejected.id,false,"还需补测");
+    await Promise.resolve();
+    expect(sent()).toHaveLength(0);
+    const replacement = api.submit(build.s.id,"补测","补测通过",checks);
+    api.review(manager.id,replacement.id,true,"确认");
+    await vi.waitFor(()=>expect(sent()).toHaveLength(1));
+    expect(latest().recheck?.targetResultId).toBe(replacement.id);
+  });
+
+  it("recovers a pending grant without replaying a sent notice when its receipt is missing", async () => {
+    const {authorize,repair,manager,check} = recheckFixture();
+    authorize();
+    const restore = () => new HostService(store, new CodexRuntime({store,servers,profiles}), profiles, {commonDir:join(folder,"common")});
+    const recovered = restore();
+    const sent = vi.spyOn(recovered.sessions.inbox,"put").mockResolvedValue({delivered:true,waiting:0});
+    const fix = repair();
+    recovered.orchestration.review(manager.id,fix.id,true,"接受修复");
+    await vi.waitFor(()=>expect(sent.mock.calls.filter(([id])=>id===check.s.id)).toHaveLength(1));
+    const restarted = restore();
+    const resent = vi.spyOn(restarted.sessions.inbox,"put").mockResolvedValue({delivered:true,waiting:0});
+    await Promise.resolve();
+    expect(resent.mock.calls.filter(([id])=>id===check.s.id)).toHaveLength(0);
+    expect(restarted.orchestration.workflow(check.owner.id).deliveryIssues.some(i=>i.detail.includes("缺少回执"))).toBe(true);
+  });
+
+  it.each(["cancel","permission","manual","revoked","restore"] as const)("never starts a second check after %s", async reason => {
+    const {api,lead,check,manager,report,authorize,repair,latest,sent} = recheckFixture();
+    authorize();
+    if (reason==="cancel") api.stopTeamRecheck(lead.id,check.owner.id,report.id);
+    if (reason==="permission") setTaskExecutionPermission(store,check.owner.id,"workspace-write");
+    if (reason==="manual") api.review(manager.id,report.id,false,"手动继续");
+    if (reason==="revoked" || reason==="restore") service.bots.save({changes:{enabled:false}},check.bot.id);
+    if (reason==="restore") service.bots.save({changes:{enabled:true}},check.bot.id);
+    const fix = repair();
+    api.review(manager.id,fix.id,true,"通过");
+    await Promise.resolve();
+    expect(latest().recheck?.stopped).toBeTruthy();
+    expect(sent()).toHaveLength(0);
+  });
+});
 
 function requireNextRootVersion(sessionId: string, taskId: string): void {
   const draft = service.sharedContext.save(sessionId, { rootTaskId: taskId, title: "共同需求", baseRevision: 0, body: "三枚投币", changeNote: "初版", sources: [{ kind: "user_requirement", source: "用户目标" }] });

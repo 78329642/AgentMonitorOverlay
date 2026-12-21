@@ -47,6 +47,7 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
   assertManagementSession?: (sessionId: Id, expectedTerm?: BotLeadTermRef) => BotLeadTerm;
   appointPlannedLead?: (task: Task, botId: Id, planId: Id, taskKey: string, run: boolean) => void;
   startupContext?: (taskId: Id) => string;
+  releaseReady?: (taskId:Id) => boolean;
   readonly worktrees = new TaskPlanWorktrees(() => this.store, (dependent, prerequisite) => this.acceptedPrerequisite(dependent, prerequisite), (id) => {
     const task = this.store.getTask(id);
     return task ? this.prerequisiteIds(task, this.pending()[id]) : [];
@@ -152,6 +153,19 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
     return { ...executor, options: { ...executor.options, permission } };
   }
 
+  validateChecker(task: Task) {
+    const id = task.holderBot?.id;
+    if (!id || !task.managerTaskId || taskExecutionPermission(this.store, task.id) !== "read-only")
+      throw new HostError("conflict", "原检查卡已不再由只读检查员持有。");
+    this.assertTeamHolder(task, id);
+    assertHolderOffChain(this.store, task.managerTaskId, id);
+    const bot = enabledExecutorBot(this.store, id);
+    if (bot.preferences?.autonomousWork === false) throw new HostError("conflict", "检查员已关闭自主工作。");
+    const refusal = workspaceBotRefusal(this.store, task.workspaceId, id, bot.name);
+    if (refusal || bot.profileId !== task.holderBot?.profileId) throw new HostError("conflict", refusal || "检查员渠道已变化。");
+    return [bot.profileId, bot.model, bot.effort];
+  }
+
   assertTeamHolder(task: Task, botId: Id | null) {
     if (!task.managerTaskId) return;
     const plan = this.store.listTaskPlans().find(p => p.team && p.created?.some(c => c.taskId === task.id));
@@ -174,7 +188,7 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
   }
 
   /** A 主控's proposal (MCP task_plan_propose). */
-  async propose(sessionId: Id, input: { summary?: unknown; tasks?: unknown; topicTitle?: unknown; operationKey?: unknown }, options: { deferStart?: boolean; team?: TaskPlan["team"]; verifyTeam?: () => void } = {}): Promise<TaskPlan> {
+  async propose(sessionId: Id, input: { summary?: unknown; tasks?: unknown; topicTitle?: unknown; operationKey?: unknown }, options: { deferStart?: boolean; team?: TaskPlan["team"]; verifyTeam?: () => void; bindCreated?: (created: NonNullable<TaskPlan["created"]>) => void } = {}): Promise<TaskPlan> {
     const facts = roleFacts(this.host, sessionId);
     if (facts.role !== "lead" && facts.role !== "topic") {
       throw new HostError("bad_request", "只有现任主控或专题会话能提拆任务的提案。");
@@ -324,7 +338,7 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
     }
     const plan: TaskPlan = { id: newId("plan"), ...(options.team ? {team: options.team} : {}), requestKey, ...(operationId ? { operationId } : {}), ...(plane ? { planePlanHash: plane.plan_hash } : {}), topicId: current.topic?.id ?? null, ...(topicTitle ? { topicTitle } : {}), fromSessionId: sessionId, fromTaskId: facts.task?.id ?? null, summary, tasks, state: "open", createdAt: at, decidedAt: null };
     // Automatic dispatch is recorded by the same transaction that creates the managed tasks.
-    return facts.role === "lead" ? this.acceptPlan(plan, { run: true }, true, term ?? undefined, options.deferStart, options.verifyTeam) : this.save(plan);
+    return facts.role === "lead" ? this.acceptPlan(plan, { run: true }, true, term ?? undefined, options.deferStart, options.verifyTeam, options.bindCreated) : this.save(plan);
   }
 
   private previousOperation(operationId: string | undefined, requestKey: string | undefined, sessionId: Id, taskId: Id | null, topicId: Id | null): TaskPlan | undefined {
@@ -343,7 +357,7 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
     return this.acceptPlan(plan, input, false, undefined, true);
   }
 
-  private async acceptPlan(plan: TaskPlan, input: { tasks?: unknown; run?: unknown }, returnedToCaller: boolean, expectedTerm?: BotLeadTermRef, deferStart = false, verifyTeam?: () => void): Promise<TaskPlan> {
+  private async acceptPlan(plan: TaskPlan, input: { tasks?: unknown; run?: unknown }, returnedToCaller: boolean, expectedTerm?: BotLeadTermRef, deferStart = false, verifyTeam?: () => void, bindCreated?: (created: NonNullable<TaskPlan["created"]>) => void): Promise<TaskPlan> {
     if (plan.state === "accepted") return plan;
     if (plan.state !== "open") throw new HostError("conflict", "this proposal was decided already");
     const run = input.run === true;
@@ -505,6 +519,7 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
         }
       }
       const saved = this.save({ ...plan, topicId, tasks: kept, state: "accepted", decidedAt: new Date().toISOString(), created: made.map((m) => ({ key: m.key, taskId: m.task.id })) });
+      bindCreated?.(saved.created!);
       if (run) {
         const pending = this.pending();
         for (const t of kept) {
@@ -744,6 +759,7 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
       return;
     }
     if (entry.error || task.column !== "todo" || this.pausedStart(entry)) return;
+    if (this.releaseReady?.(taskId) === false) return;
     let stopTiming: (() => void) | undefined;
     let dispatchText: string | undefined;
     let dispatchSessionId: Id | undefined;
@@ -791,6 +807,7 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
       dispatchSessionId = prior?.id;
       const beforeDispatch = () => {
         this.verifyDispatch(entry, results);
+        if (this.releaseReady?.(taskId) === false) throw new HostError("conflict","发布协作的授权或前置结果已变化。");
         this.requireDispatchProfile(entry.profileId, entry.localLead);
       };
       // TasksFeature records the first start of a local lead. A reused main session only sends the saved instruction.

@@ -402,7 +402,8 @@ export interface BotTopicProposal {
   updatedAt: Timestamp;
 }
 
-export interface BotRoutes extends BotWorkRoutes, OutcomeRoutes, PlaybookRoutes {
+import type { ReleaseDelegationRoutes } from "./release-delegation.js";
+export interface BotRoutes extends BotWorkRoutes, OutcomeRoutes, PlaybookRoutes, ReleaseDelegationRoutes {
   /** Proposals filed in one Bot chat, newest first; open ones past their time read as expired. */
   "GET /api/sessions/:id/bot-topic-proposals": { req: void; res: BotTopicProposal[] };
   /** accept builds the topic and appoints the Bot as its root lead (same proposal: the same topic); decline sets it aside. */

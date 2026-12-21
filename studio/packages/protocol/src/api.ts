@@ -764,6 +764,11 @@ export interface HostRoutes
     req: NewTaskInput;
     res: { task: Task; session: Session | null };
   };
+  /** File a note selection once, or recover its receipt without starting a session. */
+  "POST /api/tasks/from-note": {
+    req: { operationId: string; workspaceId: string; action: "check" | "confirm"; text: string; attachments: string[] };
+    res: { taskId?: string; repeated: boolean };
+  };
   /** A separate route ensures an older Host cannot silently start a plain model session. */
   "POST /api/tasks/with-capabilities": { req: NewTaskInput & { capabilityBotIds: Id[] }; res: { task: Task; session: Session | null } };
   "PATCH /api/tasks/:id/capabilities": { req: { add: Id } | { remove: Id }; res: Task };
@@ -780,6 +785,9 @@ export interface HostRoutes
   "GET /api/tasks/:id/network-access": { req: void; res: TaskNetworkAccess };
   "PATCH /api/tasks/:id/network-access": { req: { enabled: boolean }; res: TaskNetworkAccess };
   "GET /api/tasks/:id/workflow": { req: void; res: TaskWorkflow };
+  "PATCH /api/tasks/:id/workflow/commissioned-review": { req: { enabled: boolean; pendingResultId?: Id }; res: Task };
+  "PATCH /api/tasks/:id/workflow/delivery-mode": { req: { mode: "delivery" | "strict" }; res: Task };
+  "POST /api/tasks/:id/workflow/manual-complete": { req: { resultId: Id }; res: Task };
   /** The task's prerequisites not finished yet (2026-11-17, plans/done/task-dependencies.md). */
   "GET /api/tasks/:id/prerequisites": { req: void; res: Task[] };
   /** Every live task still waiting for prerequisites: task id → their ids (the board, the task page, the canvas). */

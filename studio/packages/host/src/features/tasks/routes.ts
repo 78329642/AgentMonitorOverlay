@@ -14,6 +14,7 @@ export function tasksRoutes(service: HostService): Route[] {
       return service.tasks.setNetworkAccess(params.id!, enabled);
     }),
     route("POST /api/tasks", ({ body }) => service.tasks.createTask(obj(body) as never)),
+    route("POST /api/tasks/from-note", ({ body }) => service.tasks.fileNote(obj(body))),
     // A distinct route prevents an older Host from silently dropping the references.
     route("POST /api/tasks/with-capabilities", ({ body }) => {
       const input = obj(body);

@@ -96,7 +96,7 @@ export function runtimeApi(options: HostServerOptions, hostPid: () => number) {
     stopping: () => shuttingDown || parking,
     canStopWhenIdle: () => !!options.onShutdown && !shuttingDown && !parking && !writes && !service.liveWindows &&
       !service.duty.keepsHostAlive && !service.gorilla.keepsHostAlive && !service.teamTasks.keepsHostAlive &&
-      !service.taskPlans.keepsHostAlive && !service.sessions.inbox.keepsHostAlive && !service.topicMemory.keepsHostAlive &&
+      !service.taskPlans.keepsHostAlive && !service.releasePlans.keepsHostAlive && !service.sessions.inbox.keepsHostAlive && !service.topicMemory.keepsHostAlive &&
       !service.worktrees.keepsHostAlive && runningCount() === 0,
     stopWhenIdle: () => stop(0, false),
     log: (line) => service.log(line),

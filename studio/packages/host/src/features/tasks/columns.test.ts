@@ -46,6 +46,19 @@ const column = (task: Task) => store.getTask(task.id)?.column;
 const status = (id: string) => store.getSession(id)?.status;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+it("便签普通待办按操作编号查证和去重，不接受同编号改写选区", () => {
+  const input = { operationId: "55616f36-4309-4aa2-a801-eb22ff057194", workspaceId: alpha.id, text: "选中的内容", attachments: [] };
+  const check = () => service.tasks.fileNote({ ...input, action: "check" });
+  expect(check()).toEqual({ repeated: false });
+  const first = service.tasks.fileNote({ ...input, action: "confirm" });
+  expect(first.repeated).toBe(false);
+  expect(check()).toEqual({ taskId: first.taskId, repeated: true });
+  expect(service.tasks.fileNote({ ...input, action: "confirm" })).toEqual(check());
+  expect(() => service.tasks.fileNote({ ...input, action: "confirm", text: "其他选区" })).toThrow("其他内容");
+  expect(store.listTasks().filter(t => t.workspaceId === alpha.id)).toHaveLength(1);
+  expect(store.listSessions({ taskId: first.taskId! })).toHaveLength(0);
+});
+
 it("changes the workspace for future sessions without interrupting an existing session", async () => {
   const betaPath = join(root, "beta");
   mkdirSync(betaPath);

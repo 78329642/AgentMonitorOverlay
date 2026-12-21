@@ -6,6 +6,7 @@ import { team } from "./team.js";
 
 export function botsRoutes(host: HostService): Route[] {
   return [
+    route("POST /api/sessions/:id/release-plan", ({params,body}) => host.releasePlans.command(params.id!, obj(body))),
     route("POST /api/tasks/:id/team", ({ params, body }) => team(host, params.id!, obj(body))),
     route("POST /api/work-search", ({ body }) => workSearch(host, obj(body))),
     route("GET /api/bot-checks", () => host.checks.focus()),

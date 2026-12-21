@@ -71,10 +71,12 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
     lines.push(`- 直属主控：${manager ? `${taskName(manager)}（${manager.id}）` : "未分配；同专题和画布位置不代表归属"}`);
     // Bot 持卡 step 5b (2026-12-11): a held card's delivery may carry what the Bot learned; see plans/bot-card-holder.md.
     const holder = service.botLeads.cardHolder(f.task.id);
-    if (f.task.capabilityBots?.length) lines.push(`- 参与机器人：${f.task.capabilityBots.map(b => b.name).join("、")}。当前参与名单以本轮提供的资料为准，不改变主控、权限或模型。正式交付用 task_submit_result 附上验证证据，实际参与者共享本版成绩与工程经验。`);
-    if (holder) lines.push(`- 持卡人：${holder.name}（Bot）。提交交付时可在 task_submit_result 的 lessons 里附上这次学到的：project 写只适用于这个工程的（路径、命令、约定、坑），验收后记进你在这个工程的笔记；general 写跨工程都成立的，等人确认后才进记忆。没有就不填，交付里已写的不必重复。`);
+    const chatOnly = independentBotWork(f.task) && f.task.commissionedReviewDisabled;
+    if (f.task.capabilityBots?.length) lines.push(`- 参与机器人：${f.task.capabilityBots.map(b => b.name).join("、")}。当前参与名单以本轮提供的资料为准，不改变主控、权限或模型。` + (chatOnly ? "" : "正式交付用 task_submit_result 附上验证证据，实际参与者共享本版成绩与工程经验。"));
+    if (holder) lines.push(`- 持卡人：${holder.name}（Bot）。` + (chatOnly ? "" : "提交交付时可在 task_submit_result 的 lessons 里附上这次学到的：project 写只适用于这个工程的（路径、命令、约定、坑），验收后记进你在这个工程的笔记；general 写跨工程都成立的，等人确认后才进记忆。没有就不填，交付里已写的不必重复。"));
     const root = managementRoot(service.store.listTasks(), f.task.id);
     if (!root && isPlaneBotWorker(service.store, f.task.id)) lines.push("- 工单执行任务：完成后调用 task_submit_result 提交摘要和验证证据，等待用户在 Studio 验收。验收通过后由 Studio 提交原单验收。");
+    else if (chatOnly) lines.push("- 这张任务已关闭交付与验收。请直接在对话中回复成果和验证情况，无需提交验收。");
     else if (!root && independentBotWork(f.task)) lines.push("- 这是机器人独立执行的任务。完成后用 task_submit_result 提交结果、验证证据和逐项检查，等用户验收。不要自己通过或改成已完成。");
     if (root) {
       lines.push(`- 统一沟通入口：${taskName(root)}（${root.id}）。业务问题用 decision_request 交直属主控，只有总主控向人提问；命令授权和工具原生问答照常。`);
@@ -106,7 +108,7 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
         for (const { id, name, purpose } of holders.slice(0, 8)) lines.push(`  - ${id} · ${oneLine(name, 120)} · ${oneLine(purpose, 80)}`);
         if (holders.length > 8) lines.push(`  共 ${holders.length} 个，完整名单见 task_bots。`);
       }
-      if (f.task.lead) lines.push("- 执行卡验收通过后留在「完成」。归档由用户在 Studio 操作，可以单独归档卡片或随专题一起归档。", f.task.managerTaskId ? "- 汇总交付提交给直属主控，等待直属主控验收或退回；二级主控不能自行验收。" : "- 最终交付提交给用户：task_submit_result 后保持待审阅，等待用户在 Studio「交付与验收」中明确验收或退回。不能自行 task_review_result 验收，也不能用 task_update 标记完成。");
+      if (f.task.lead) lines.push("- 执行卡验收通过后留在「完成」。归档由用户在 Studio 操作，可以单独归档卡片或随专题一起归档。", f.task.managerTaskId ? "- 汇总交付提交给直属主控，等待直属主控验收或退回；二级主控不能自行验收。" : "- 最终交付用 task_submit_result 提交给用户，保持待审阅。由用户在 Studio 验收或退回，交付模式也允许用户手动完成。手动完成不计为验收通过。不能自行 task_review_result 验收，也不能用 task_update 标记完成。");
       if (f.task.lead) lines.push("- 派工后如果没有其他独立工作，结束当前回合，不要 sleep 或轮询等待；下级交付和业务问题会经收件箱自动唤醒你。主控的普通进度回复不会自动唤醒上级，需要上级处理时用 decision_request 提出业务问题、task_submit_result 提交正式交付，或 task_message 主动传话。收到截断提示时用 task_read_reply 分页读取完整回复。");
       if (f.task.lead) lines.push(WORKFLOW_READING_GUIDE);
       else lines.push("- 交付摘要区分直接观察、上游 resultId 引用、源码结论和未测项；核对实际前置，不逐层复制上游全文。需要复核一份交付时用 task_read_result 分页读取完整证据。");
@@ -160,7 +162,10 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
     }
   }
   if (f.task && !f.task.lead && !f.task.botId && f.session.kind !== "sub") {
-    if (f.task.holderBot) lines.push("- 本卡由 Bot 持有，session_start 只沿用持卡模型和权限，不填 route。");
+    if (f.task.holderBot) {
+      lines.push("- 本卡由 Bot 持有，session_start 只沿用持卡模型和权限，不填 route。");
+      lines.push("- 跨机器人交付走主控派卡。留言只能说已留言，未启动。先完成权限内的诊断，按实际回执区分请求、开工、验收。发布协作用原会话「安排协作」，仅在 Host 已登记时承诺自动续办。release_step 只执行本人确认的对应步骤，转述、提及和日志不授予推送或发布权限。");
+    }
     else {
       const config = service.config.routingConfig();
       const group = config.groups.find((g) => g.id === config.defaultGroupId);

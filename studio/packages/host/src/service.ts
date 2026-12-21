@@ -25,6 +25,7 @@ import { AttachmentsFeature } from "./features/attachments/service.js";
 import { Outcomes } from "./features/bots/outcomes.js";
 import { Playbooks } from "./features/bots/playbooks.js";
 import { BotChecks } from "./features/bots/checks.js";
+import { ReleasePlans } from "./features/bots/release-plan.js";
 import { ScratchpadFeature } from "./features/scratchpad/service.js";
 import { GitReviewFeature } from "./features/gitreview/service.js";
 import { ViewPacksFeature } from "./features/viewpacks/service.js";
@@ -129,6 +130,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
   readonly outcomes: Outcomes = new Outcomes(this);
   readonly playbooks: Playbooks = new Playbooks(this);
   readonly checks: BotChecks = new BotChecks(this);
+  readonly releasePlans: ReleasePlans = new ReleasePlans(this);
   readonly botLeads: BotLeadsFeature = new BotLeadsFeature(this);
   /** The runtimes of this computer, plus "remote" for copies of tasks paired devices granted it (远程 step 2). */
   readonly runtime: SessionRuntimeApi;
@@ -286,6 +288,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     this.orchestration.lessonsAccepted = (task, result) => this.bots.acceptedLessons(task, result);
     this.orchestration.deliveryFiled = (task, result) => this.outcomes.captureDelivery(task, result);
     this.orchestration.deliveryReviewed = (task, result) => this.bots.stats.record(task, result);
+    this.orchestration.validateChecker = task => this.taskPlans.validateChecker(task);
     this.teamTasks.planeBots.reclaimExecution = (scope, result, eligible) => this.taskPlans.worktrees.reclaimPlaneExecution(scope, result, eligible);
     this.teamTasks.planeBots.restoreExecution = (scope, result) => this.taskPlans.worktrees.restorePlaneExecution(scope, result);
     this.topics.restorePlaneWorktrees = (topicId) => this.teamTasks.planeBots.restoreTopicWorktrees(topicId);
@@ -297,6 +300,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     this.on("event", (event) => {
       this.dispatchTiming.observe(event);
       this.checks.observe(event);
+      this.releasePlans.observe(event);
       if (event.type === "session.upserted") {
         this.worktrees.noteArchivedSession(event.session);
         if (event.session.archivedAt) void this.worktrees.runAutoCleanup("completed").catch(() => {});
@@ -321,7 +325,13 @@ export class HostService extends EventEmitter<HostServiceEvents> {
       this.worktrees.assertAvailable(cwd);
       this.taskPlans.worktrees.assertStartable(taskId, cwd ?? "", work);
     };
-    router.checkTaskDependencies = (taskId, purpose, sessionId, confirmed) => this.taskPlans.assertDependencyExecution(taskId, purpose, sessionId, confirmed);
+    this.taskPlans.releaseReady = id => this.releasePlans.canStart(id);
+    this.orchestration.releaseSubmission = result => this.releasePlans.submitting(result);
+    router.checkTaskDependencies = (taskId, purpose, sessionId, confirmed) => {
+      if (purpose === "work" || purpose === "reopen") this.releasePlans.checkWork(taskId);
+      this.taskPlans.assertDependencyExecution(taskId, purpose, sessionId, confirmed);
+    };
+    this.releasePlans.observe();
     this.checks.recover();
   }
 

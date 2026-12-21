@@ -52,6 +52,7 @@ export * from "./review-board.js";
 export * from "./bot-checks.js";
 export * from "./playbooks.js";
 export * from "./bot-mentions.js";
+export * from "./release-delegation.js";
 export * from "./bot-leads.js";
 export * from "./worktree-integrations.js";
 export * from "./todo.js";

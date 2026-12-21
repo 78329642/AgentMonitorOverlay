@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { BotLessonDecision } from "@amo-studio/protocol";
 import { isDeepStrictEqual } from "node:util";
-import { acceptsBotMessages, activeWorkSession, botCanSeeProject, botWorkLoads, DEFAULT_BOT_PREFERENCES, GORILLA_SOURCE_PREFIX, TASK_DESCRIPTION_MAX, botMentionNames, defaultBotPermission, inTurn, isCommon, type BotDestination, type BotGroup, type BotGroupPost, type BotInput, type BotItem, type BotLesson, type BotPeerKind, type BotPeerReplyStage, type BotPeerRequest, type BotPreferences, type BotRequest, type BotSidebarData, type Id, type NewSessionInput, type Session, type SessionItem, type StudioBot, type Task, type TaskResult } from "@amo-studio/protocol";
+import { acceptsBotMessages, activeWorkSession, botCanSeeProject, hasFormalReview, botWorkLoads, DEFAULT_BOT_PREFERENCES, GORILLA_SOURCE_PREFIX, TASK_DESCRIPTION_MAX, botMentionNames, defaultBotPermission, inTurn, isCommon, type BotDestination, type BotGroup, type BotGroupPost, type BotInput, type BotItem, type BotLesson, type BotPeerKind, type BotPeerReplyStage, type BotPeerRequest, type BotPreferences, type BotRequest, type BotSidebarData, type Id, type NewSessionInput, type Session, type SessionItem, type StudioBot, type Task, type TaskResult } from "@amo-studio/protocol";
 import { autoIntakeRules } from "./auto-intake.js";
 import { Feature } from "../../core/feature.js";
 import { boundedText, handoffReference, HostError, isRemoteCopy, textPreview } from "../../core/shared.js";
@@ -731,7 +731,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     }
     parts.push(...warnings);
     if (!loaded.length) parts.push("当前没有引用任何可用的机器人能力。");
-    else if (task.lead || task.managerTaskId || task.commissionedWork || isPlaneBotWorker(this.store, task.id)) parts.push("本次工作由参与机器人共同完成。正式交付用 task_submit_result 提交证据，lessons.project 共享本项目经验，lessons.general 共享通用经验，lessons.specialties 按 botId 分别提炼与各自职责匹配的专业经验。没有经验可省略。");
+    else if (hasFormalReview(task) || isPlaneBotWorker(this.store, task.id)) parts.push("本次工作由参与机器人共同完成。正式交付用 task_submit_result 提交证据，lessons.project 共享本项目经验，lessons.general 共享通用经验，lessons.specialties 按 botId 分别提炼与各自职责匹配的专业经验。没有经验可省略。");
     else parts.push("这是普通任务，直接在回复中交付成果和验证情况。");
     const skills = loaded.length ? this.configuredSkills([...subject?.skills ?? [], ...assigned]) : subject?.skills ?? [];
     if (subject) parts.unshift(subject.instructions);
@@ -1402,7 +1402,10 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
           || JSON.stringify(previous.group) !== JSON.stringify(group) || JSON.stringify(previous.peer) !== JSON.stringify(peer)) {
           throw new HostError("conflict", "请求编号已用于另一条 Bot 消息。");
         }
-        if (direct && previous.status === "failed" && !this.store.getItem(chatMessageId(requestId))) {
+        // A renderer can lose the response halfway through a batch. Only requeue an undelivered
+        // person-to-Bot request, never repeat a turn or reopen an agent relay or a scheduled job.
+        const personRetry = !group && !peer && !planningWorkspace && !duty && !reportToSource && !previous.reportToSource;
+        if ((direct || personRetry) && previous.status === "failed" && !this.store.getItem(direct ? chatMessageId(requestId) : inboxId(requestId))) {
           const retry: SavedRequest = { ...previous, status: "queued", settledAt: undefined, result: undefined };
           this.store.db.prepare("UPDATE studio_bot_requests SET data = ?, delivered = 0 WHERE id = ?").run(JSON.stringify(retry), requestId);
           return this.deliver(retry);

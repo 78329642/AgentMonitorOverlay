@@ -289,6 +289,8 @@ export class BotChecks {
       const e = doc.events.find(x => x.id === entry.id);
       const r = doc.rules.find(x => x.version === entry.version);
       const s = r && this.valid(taskId, r);
+      if (r?.trigger === "delivery" && this.host.orchestration.hasTeamRecheck(taskId, botId))
+        throw conflict("原检查卡已安排复验，不重复创建任务。");
       if (!s || !r || !e || e.resolvedAt || e.dispatch !== "queued" || !e.proposal ||
           (e.resultId && this.currentResult(s.task)?.id !== e.resultId) ||
           (r.trigger === "failures" && (s.task.column !== "doing" || failureSignal(this.host, s.task)?.key !== e.key)))

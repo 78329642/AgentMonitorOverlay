@@ -50,7 +50,7 @@ export async function team(host: FeatureHost<"bots" | "orchestration" | "taskPla
   if (!root?.lead || root.managerTaskId || root.remote || root.botId || root.archivedAt || !w || w.archivedAt || w.builtin === "common" ||
       root.topicId && store.getTopic(root.topicId)?.archivedAt || planeManagedScope(store, taskId) || planeSelfTestOwner(store, taskId)) throw fail("仅支持有效的本地总主控任务，请核对项目及工单范围。");
   const templates: TeamTemplate[] = JSON.parse(store.getKv(key)?.value ?? "[]");
-  const people = host.bots.list().map(b => ({ id: b.id, name: b.name, capability: [b.purpose?.split("\n")[0]?.slice(0,80), b.model || b.profileId].filter(Boolean).join(" · "),
+  const people = host.bots.list().map(b => ({ id: b.id, name: b.name, avatar:b.avatar, profileId:b.profileId, model:b.model, effort:b.effort, capability: b.purpose?.split("\n")[0]?.slice(0,80) ?? "",
     available: botCanSeeProject(b,w) && acceptsBotMessages(b) && b.id !== root.holderBot?.id }));
   const children = store.listTasks().filter(t => t.managerTaskId === taskId && !t.archivedAt && !t.remote && !t.lead && t.workspaceId === w.id);
   const edges = root.topicId ? store.getCanvas(root.topicId)?.edges.filter(e => e.kind === "depends") ?? [] : [];
@@ -79,17 +79,28 @@ export async function team(host: FeatureHost<"bots" | "orchestration" | "taskPla
     const correction = role?.kind === "check" && latest?.state === "submitted" && latest.acceptanceChecks?.some(c => c.status === "failed") && basis && basis.state === "accepted" &&
       latest.prerequisiteResultIds?.includes(basis.id) ? { source: basis.id, check: latest.id } : undefined;
     history.push({ taskId: t.id, title: t.title, owner: t.holderBot?.name ?? "本地主控或会话", needs: upstream.map(u => u.title), changed, correction,
+      recheck: latest && flow.teamRecheck(latest),
       versions: versions.map(r => ({ id:r.id, owner:name(r.submittedByBotId ?? r.submittedByLead?.botId), basis:r.prerequisiteResultIds ?? [],
-        state: ({ accepted:"已验收", returned:"已退回", submitted:"待验收" })[r.state], summary:r.summary, verification:r.verification,
+        state: r.recheck?.targetResultId ? "依据已更新" : ({ accepted:"已验收", returned:"已退回", submitted:"待验收", manual:"用户手动完成" })[r.state], summary:r.summary, verification:r.verification,
         review: [r.correction?.previousReview, r.reviewedBy === "manager" ? "直属主控" : r.reviewedBy === "user" ? "人工验收" : "", r.review, r.userReview?.review !== r.review && r.userReview?.review].filter(Boolean).join(" · ") })) });
   }
   const board: TeamBoard = { project: w.name, manager: root.holderBot?.name ?? root.title, templates, draft, people, history };
   if (raw.action === "board") return board;
+  if (raw.action === "stop-recheck") {
+    const c = obj(raw.correction);
+    const row = history.find(t => t.recheck && t.recheck.check === c.check && t.recheck.source === c.source);
+    if (!row?.recheck) throw fail("复验已变化，请刷新。");
+    flow.stopTeamRecheck(taskId, row.taskId, row.recheck.check);
+    return team(host, taskId, { action: "board" });
+  }
   if (raw.action === "return") {
     const c = obj(raw.correction);
     const match = history.find(t => t.correction && t.correction.source === c.source && t.correction.check === c.check)?.correction;
     if (!match) throw fail("检查依据或退回位置已变化，请刷新。");
-    flow.returnTeamBasis(root.id, match.source, match.check);
+    const check = history.find(t => t.correction === match)!;
+    const plan = plans.find(p => p.created?.some(row => row.taskId === check.taskId));
+    if (c.repeat === true && !plan) throw fail("原小组分工已失效。");
+    flow.returnTeamBasis(root.id, match.source, match.check, c.repeat === true ? plan?.id : undefined);
     return team(host, taskId, { action: "board" });
   }
   const input = obj(raw.run);

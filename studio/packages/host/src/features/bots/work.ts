@@ -78,11 +78,13 @@ export function workActivity(task: Task, sessions: readonly Session[], result: T
   if (sessions.some(s => s.status === "awaiting-approval" || s.status === "awaiting-answer" || s.status === "awaiting-review"))
     return { activity: "waiting", status: "等你处理" };
   if (accepted) return { activity: "accepted", status: "验收通过" };
+  if (result?.state === "manual" && task.column === "done") return { activity: "done", status: "用户手动完成" };
   if (result?.state === "submitted" && task.column === "review")
     return { activity: "review", status: task.managerTaskId ? "等主控验收" : "等你验收" };
   if (sessions.some(s => s.status === "running")) return { activity: "running", status: "执行中" };
   if (latest?.status === "error" || latest?.status === "interrupted") return { activity: "error", status: latest.status === "error" ? "执行失败" : "已中断" };
-  if (result?.state === "returned") return { activity: "returned", status: "已退回" };
+  if (result?.recheck?.targetResultId) return { activity: "idle", status: "依据已更新，待复验" };
+  if (result?.state === "returned" && !result.withdrawn) return { activity: "returned", status: "已退回" };
   if (task.column === "done") return hasFormalReview(task) ? { activity: "error", status: "交付需复核" } : { activity: "done", status: "已完成" };
   if (task.column === "review" && hasFormalReview(task)) return { activity: "idle", status: "尚未提交交付" };
   if (task.column === "review") return { activity: "review", status: "待审阅" };
@@ -99,7 +101,7 @@ function reached(f: Follow, card: BotWorkCard) {
   switch (f.when) {
     case "review": return card.activity === "review";
     case "accepted": return card.activity === "accepted";
-    case "done": return card.column === "done" && (!card.formalReview || card.activity === "accepted");
+    case "done": return card.column === "done" && (!card.formalReview || card.activity === "accepted" || card.activity === "done");
     case "change": return stamp(card) !== f.baseline;
   }
 }
@@ -418,7 +420,7 @@ export class BotWork {
       ...(manager ? { managerTaskId: manager.id, manager: manager.holderBot?.name ?? manager.title } : {}),
       ...(task.holderBot ? { owner: task.holderBot.name, ownerId: task.holderBot.id } : {}),
       ...(direct.length ? { progress: { accepted, total: direct.length } } : {}),
-      ...(result && (state.activity === "accepted" || state.activity === "returned" || state.activity === "review" && result.state === "submitted") ?
+      ...(result && result.state !== "manual" && (state.activity === "accepted" || state.activity === "returned" || state.activity === "review" && result.state === "submitted") ?
         { evidence: { id: result.id, state: result.state, summary: text(result.summary, 220), verification: text(result.verification, 220) } } : {}),
       ...(origin ? { origin: origin.autonomous ? "autonomous" : "assigned", sourceSessionId: origin.sessionId, sourceItemId: origin.sourceItemId }
         : task.holderSource === "intake" || task.holderSource === "lead" ? { origin: task.holderSource } : {}),
@@ -1021,7 +1023,7 @@ export class BotWork {
         // An old review banner must disappear on a return or acceptance. A resubmission gets its own receipt.
         if (card.activity === "review" && card.evidence?.state === "submitted" && follow.baseline !== card.evidence.id) {
           this.record(id, follow.id, [card.status, card.evidence.summary].join(" · "), card);
-        } else if (card.activity === "accepted" || card.activity === "returned" || card.activity === "running" ||
+        } else if (!card.formalReview || card.activity === "accepted" || card.activity === "done" || card.activity === "returned" || card.activity === "running" ||
                    follow.baseline && !card.evidence && card.activity === "idle") {
           const saved = this.read(id);
           const f = saved.follows.find(row => row.id === follow.id)!;
@@ -1047,7 +1049,8 @@ export class BotWork {
         this.record(id, follow.id, `${card.status}，请打开原任务查看原因。`);
         continue;
       }
-      if (!reached(follow, card)) continue;
+      // A normal end-of-turn move into 待审阅 is not a new delivery to the commissioning Bot.
+      if ((follow.delivery && !card.formalReview) || !reached(follow, card)) continue;
       if (follow.afterAcceptance) {
         if (bot.preferences?.autonomousWork === false) continue;
         void this.start(id, { workspaceId: follow.workspaceId, title: text(follow.afterAcceptance, 80), text: follow.afterAcceptance,

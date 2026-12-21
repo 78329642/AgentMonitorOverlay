@@ -1,5 +1,5 @@
 import type { Id, Session, Task, Topic } from "@amo-studio/protocol";
-import { isManagedBy, supportsLeadRuntime } from "@amo-studio/protocol";
+import { independentBotWork, isManagedBy, supportsLeadRuntime } from "@amo-studio/protocol";
 import { memories } from "../store/topic-memory.js";
 import type { Store } from "../store/store.js";
 import { activeManagementTerm, isLocalLeadSession, leadScopeIssue } from "./bot-lead-access.js";
@@ -91,6 +91,7 @@ const oneLine = (s: string, max: number) => s.replace(/\s+/g, " ").slice(0, max)
 /** The parts of the card whose change the session hears about. */
 interface RoleStamp {
   memory?: string[];
+  commissionedReview?: boolean;
   role: AmoRole;
   topic: { id: Id; title: string } | null;
   refs: Array<{ id: Id; title: string }>;
@@ -143,6 +144,7 @@ function stampOf(host: RoleHost, f: RoleFacts): RoleStamp {
     refs: f.refTopics.map((t) => ({ id: t.id, title: t.title })),
     description: f.task?.description ?? "",
     managerTaskId: f.task?.managerTaskId ?? null,
+    commissionedReview: f.task && independentBotWork(f.task) ? !f.task.commissionedReviewDisabled : undefined,
     routingGroup: f.role === "lead" ? routingGroupSignature(host.store, f.task) : null,
   };
 }
@@ -197,6 +199,9 @@ export function roleUpdate(host: RoleHost, sessionId: Id): { lines: string[]; to
 
 function changes(before: RoleStamp, now: RoleStamp): string[] {
   const lines: string[] = [];
+  if (now.commissionedReview !== undefined && now.commissionedReview !== before.commissionedReview) {
+    lines.push(now.commissionedReview ? "这张任务已开启交付与验收。完成后用 task_submit_result 提交成果和验证证据，等待用户验收。" : "这张任务已关闭交付与验收。请直接在对话中回复成果和验证情况，无需提交验收。");
+  }
   if ((before.managerTaskId ?? null) !== now.managerTaskId) lines.push(now.managerTaskId ? `直属主控已变更为 ${now.managerTaskId}；最新管理范围见 amo_whoami / task_management。` : "直属主控已解除，任务当前未分配。");
   if (before.role !== now.role) lines.push(`你现在是「${ROLE_NAME[now.role]}」（之前是「${ROLE_NAME[before.role]}」）。${ROLE_DUTY[now.role]}`);
   if (now.topic && before.topic?.id !== now.topic.id) lines.push(`任务现在在专题「${now.topic.title}」（${now.topic.id}）里：那里的主控、其他任务和专题文档见 amo_whoami。`);

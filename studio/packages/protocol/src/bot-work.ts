@@ -11,8 +11,11 @@ export type BotWorkRole = keyof typeof BOT_WORK_ROLES;
 export function independentBotWork(task: Task): boolean {
   return !!task.commissionedWork && !task.managerTaskId && !task.lead && !task.remote && !task.botId;
 }
+export function independentBotReview(task: Task): boolean {
+  return independentBotWork(task) && !task.commissionedReviewDisabled;
+}
 export function hasFormalReview(task: Task): boolean {
-  return !!task.lead || !!task.managerTaskId || independentBotWork(task);
+  return !!task.lead || !!task.managerTaskId || independentBotReview(task);
 }
 
 export function activeWorkSession(session: Session) {

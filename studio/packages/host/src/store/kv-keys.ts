@@ -23,6 +23,7 @@ export const SESSION_ROUTING_PREFIX = "sessions.routing-group:";
 export const SESSION_WORKTREE_SWITCH_PREFIX = "sessions.worktree-switch:";
 
 export const KV_KEYS: readonly KvKey[] = [
+  { key: "bots.release-plans", scope: "global", owner: "features/bots/release-plan.ts", what: "本人确认的发版分工、前置交付、撤销和逐端回执" },
   { key: "visual.project:", scope: "workspace", owner: "features/gitreview/visual.ts", what: "本地选稿画面与批注" },
   { key: "visual.task:", scope: "task", owner: "features/gitreview/visual.ts", what: "任务选稿、区域批注和复验状态" },
   { key: "bot.checks:", scope: "task", owner: "features/bots/checks.ts", what: "主动检查规则、交付依据、处理记录和开工回执" },
@@ -48,8 +49,10 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "taskplans.pending-starts", scope: "global", owner: "features/taskplans/service.ts", what: "主控分配任务的待启动项和前置依赖" },
   { key: "task.botParticipation:", scope: "task", owner: "features/bots/service.ts", what: "实际参与执行轮次的机器人及其最近一次交付" },
   { key: "task.capabilities:", scope: "task", owner: "features/tasks/service.ts", what: "任务引用的机器人能力（仅编号和显示名）" },
+  { key: "task.delivery-mode:", scope: "task", owner: "features/tasks/service.ts", what: "本地任务的交付或严格验收模式，按负责人类型隔离" },
   { key: "task.routing-group:", scope: "task", owner: "store/store.ts", what: "任务指定的主控派工组" },
   { key: "task.canvas-center:", scope: "task", owner: "features/tasks/service.ts", what: "从画布存入待办时选中的位置，开工或换专题后清除" },
+  { key: "task.note-receipt:", scope: "task", owner: "features/tasks/service.ts", what: "便签选区创建普通待办的操作编号和内容摘要" },
   { key: "task.completion-archive:", scope: "task", owner: "store/store.ts", what: "已验收执行卡单独归档的时间，归档后保留交付依据" },
   { key: "task.execution-permission:", scope: "task", owner: "store/task-execution-permission.ts", what: "主控授予执行卡的文件权限" },
   { key: "task.execution-network:", scope: "task", owner: "store/task-execution-permission.ts", what: "Codex 执行卡的联网授权，记录授予它的主控" },
@@ -127,7 +130,7 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "bots.items:", scope: "bot", owner: "features/bots/items.ts", what: "Bot 用 bot_item_add / bot_item_set 记的事项（交付或要用户决定的事），结束的留两周，随 Bot 删除" },
   { key: "bots.lessonHistory:", scope: "bot", owner: "features/bots/lessons.ts", what: "经验冲突处理前的规则、来源和选择，随机器人删除" },
   { key: "bots.work:", scope: "bot", owner: "features/bots/work.ts", what: "按机器人记录跟进条件、通知和独立工作来源，任务进度读取原卡" },
-  { key: "bots.commission:", scope: "task", owner: "features/bots/work.ts", what: "从工作清单或主聊天独立交办，需要人工验收的任务" },
+  { key: "bots.commission:", scope: "task", owner: "features/bots/work.ts", what: "机器人独立交办。1 为正式验收，chat 为仅在对话中交付" },
   { key: "bots.topicProposals:", scope: "bot", owner: "features/bots/proposals.ts", what: "Bot 用 bot_topic_propose 提的开专题方案：等用户同意或拒绝，处理过的留 30 天，最多留 50 条，随 Bot 删除" },
   { key: "bots.sessionPrompt:", scope: "session", owner: "features/bots/data.ts", what: "Bot 聊天启动时解析的技能引用" },
   { key: "bots.deliveredContext:", scope: "session", owner: "runtime/runtime.ts", what: "Bot 当前资料的送达指纹，供后续回合判断是否刷新" },
@@ -198,6 +201,7 @@ export const TASK_PARTICIPATION_PREFIX = "task.botParticipation:";
 export const TASK_CAPABILITIES_PREFIX = "task.capabilities:";
 export const TASK_EXECUTOR_PREFIX = "bots.taskExecutor:";
 export const BOT_COMMISSION_PREFIX = "bots.commission:";
+export const DELIVERY_MODE_PREFIX = "task.delivery-mode:";
 export const TASK_COMPLETION_ARCHIVE_PREFIX = "task.completion-archive:";
 export const CONTEXT_BINDING_PREFIX = "context-binding:";
 export const CONTEXT_PREREQUISITES_PREFIX = "context-prerequisites:";

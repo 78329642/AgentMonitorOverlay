@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { CanvasDoc, Id, NewSessionInput, NewTaskInput, OutsideSessionList, OutsideSessionPreview, Session, SessionOptions, Task, TaskColumn, TaskNetworkAccess, TaskResult, Workspace } from "@amo-studio/protocol";
-import { independentBotWork, inTurn, isCommon, isManagedBy, withoutRoutingBrief, MAIN_CANVAS_ID, removeTask, splitFileRefItems, taskManagement, TASK_COLUMNS, TASK_DESCRIPTION_MAX, TASK_FIRST_MESSAGE_MAX } from "@amo-studio/protocol";
+import { independentBotReview, inTurn, isCommon, isManagedBy, withoutRoutingBrief, MAIN_CANVAS_ID, removeTask, splitFileRefItems, taskManagement, TASK_COLUMNS, TASK_DESCRIPTION_MAX, TASK_FIRST_MESSAGE_MAX } from "@amo-studio/protocol";
 import { HostError, sessionOptions, sessionMoving, LEGACY_COMMON_WORKSPACE_KEY, COMMON_NAME, SCHEDULER_TASK_KEY } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
 import { managesTask } from "../../core/role.js";
@@ -25,7 +26,7 @@ import { publicMessagePurpose } from "../../core/public-message-purpose.js";
 import { BotLeadStore, leadSessionShape } from "../../store/bot-leads.js";
 import { appointmentRequired, assertDistinctLeadChain, assertHolderOffChain, isLocalLeadSession } from "../../core/bot-lead-access.js";
 import { workspaceBotRefusal } from "../../store/workspace-bots.js";
-import { TASK_CAPABILITIES_PREFIX } from "../../store/kv-keys.js";
+import { DELIVERY_MODE_PREFIX, TASK_CAPABILITIES_PREFIX } from "../../store/kv-keys.js";
 
 const canvasCenterKey = (taskId: Id) => `task.canvas-center:${taskId}`;
 
@@ -33,6 +34,19 @@ const canvasCenterKey = (taskId: Id) => `task.canvas-center:${taskId}`;
 export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessions"> {
   pendingProfileId?: (taskId: Id) => Id | undefined;
   latestDelivery: (taskId: Id) => TaskResult | undefined = () => undefined;
+
+  deliveryMode(task: Task, term = task.lead ? new BotLeadStore(this.store).currentTerm(task.id) : null) {
+    if (task.remote || task.archivedAt || task.managerTaskId || (!task.lead && !independentBotReview(task))) return;
+    // Plane jobs are strict even before plan approval, when planeManagedScope does not yet exist.
+    if (term?.source.kind === "plane" || isPlaneBotWorker(this.store, task.id) ||
+        this.store.db.prepare("SELECT 1 FROM plane_bot_jobs WHERE root_task_id = ?").get(task.id)) return;
+    const kind = !task.lead ? "independent" : term ? "appointed" : task.leadMode === "local" ? "local" : undefined;
+    if (!kind) return;
+    const key = DELIVERY_MODE_PREFIX + task.id;
+    const saved = this.store.getKv(key)?.value;
+    const mode = saved === kind + ":strict" ? "strict" : saved === kind + ":delivery" || kind === "local" ? "delivery" : "strict";
+    return { key, kind, mode } as const;
+  }
   readonly leadPromotion = new TaskLeadPromotion(this.host);
   leadHandoffsUnblocked?: () => void;
   private readonly sessionStarts = new Map<Id, number>();
@@ -80,7 +94,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       // Root leads only coordinate: a normal question arrives as work too. Starting that conversation is not
       // evidence of new work. Child/ownership/dependency changes still reopen the tree through their own events.
       const final = task?.lead && !task.managerTaskId ? this.latestDelivery(task.id) : undefined;
-      const preserves = (keepsAcceptance(purpose) && !s.botConversation) || (purpose !== "reopen" && !!final && ["submitted", "accepted"].includes(final.state));
+      const preserves = (keepsAcceptance(purpose) && !s.botConversation) || (purpose !== "reopen" && !!final && ["submitted", "accepted", "manual"].includes(final.state));
       const preservedBefore = this.purposeBefore.get(s.id) ?? false;
       this.purposeBefore.set(s.id, preserves);
       if (!s.taskId) return;
@@ -159,7 +173,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       try {
         if (!this.followsSessions(taskId, "doing")) return;
         const current = this.store.getTask(taskId);
-        if (current && independentBotWork(current) && this.latestDelivery(taskId)?.state !== "submitted") return;
+        if (current && independentBotReview(current) && this.latestDelivery(taskId)?.state !== "submitted") return;
         if (this.hasStartingSession(taskId) || this.store.listSessions({ taskId }).some(sessionMoving) || hasPendingBotReply(this.store, taskId) || this.hasPendingManagedWork(taskId) || this.planeRootNeedsDelivery(taskId)) return;
         this.updateTask(taskId, { column: "review" });
       } catch {
@@ -434,6 +448,25 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     };
   }
 
+  fileNote({ operationId, workspaceId, action, text, attachments }: Record<string, unknown>) {
+    if (typeof operationId !== "string" || !/^[a-f0-9-]{36}$/i.test(operationId) || typeof workspaceId !== "string" ||
+        (action !== "check" && action !== "confirm") || typeof text !== "string" || !text.trim() || !Array.isArray(attachments) || attachments.length > 10)
+      throw new HostError("bad_request", "请重新核对便签选区和目标项目。");
+    if (isCommon(this.requireLiveWorkspace(workspaceId))) throw new HostError("bad_request", "请选择目标项目。");
+    const firstMessage = firstMessageInput({ text, attachments });
+    const prefix = "task.note-receipt:";
+    const signature = operationId + ":" + createHash("sha256").update(JSON.stringify([workspaceId, firstMessage])).digest("hex");
+    const prior = this.store.listKv(prefix).find(row => row.value.startsWith(operationId + ":"));
+    if (prior) {
+      if (prior.value !== signature) throw new HostError("conflict", "该操作已创建其他内容，请核对原任务。");
+      return { taskId: prior.key.slice(prefix.length), repeated: true };
+    }
+    if (action === "check") return { repeated: false };
+    // createTaskRecord runs the link callback in the card transaction, before publishing the task.
+    const task = this.createTaskRecord({ workspaceId, firstMessage }, created => this.store.setKv(prefix + created.id, signature));
+    return { taskId: task.id, repeated: false };
+  }
+
   /** The same task creation rules, without a runtime await: plans can file their whole split atomically. */
   createTaskRecord(input: Omit<NewTaskInput, "firstSession">, link?: (task: Task) => void, planePlanHash?: string): Task {
     if (input.leadMode !== undefined && (input.leadMode !== "local" || input.lead !== true)) throw new HostError("bad_request", "主控任务设置无效。");
@@ -491,8 +524,9 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
   patchTask(id: Id, patch: Parameters<TasksFeature["updateTask"]>[1]): Task | Promise<Task> {
     const current = this.requireTask(id);
     // Moving the card is a management action, not a recorded human acceptance of the final delivery.
-    const final = (current.lead && !current.managerTaskId || independentBotWork(current)) ? this.latestDelivery(id) : undefined;
-    if (patch.column === "done" && final && (final.state !== "accepted" || final.reviewedBy !== "user")) throw new HostError("conflict", "最终交付尚未通过用户验收，请在「交付与验收」中明确验收或退回。");
+    if (patch.column === "done" && current.managerTaskId && current.column !== "done") throw new HostError("conflict", "下辖任务请交直属主控验收，通过后会自动完成。");
+    const final = (current.lead && !current.managerTaskId || independentBotReview(current)) ? this.latestDelivery(id) : undefined;
+    if (patch.column === "done" && final && final.state !== "manual" && (final.state !== "accepted" || final.reviewedBy !== "user")) throw new HostError("conflict", "最终交付尚未通过用户验收，请在「交付与验收」中明确验收或退回。");
     const onlyTitle = patch.title !== undefined && Object.entries(patch).every(([k, v]) => k === "title" || v === undefined);
     if (current.remote && onlyTitle) {
       const title = String(patch.title).trim();
@@ -523,13 +557,13 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     }
     if (!plane && typeof patch.managerTaskId === "string" && planeManagedScope(this.store, patch.managerTaskId)) throw new HostError("conflict", "猩球工单的执行任务须由主控按批准计划派工。");
     const assignments = new BotLeadStore(this.store);
-    if (patch.column === "done" && independentBotWork(current)) {
+    if (patch.column === "done" && independentBotReview(current)) {
       const result = this.latestDelivery(id);
-      if (result?.state !== "accepted" || result.reviewedBy !== "user") throw new HostError("conflict", "请先验收这份机器人交付，不能通过移动卡片代替验收。");
+      if (result?.state !== "manual" && (result?.state !== "accepted" || result.reviewedBy !== "user")) throw new HostError("conflict", "请先验收这份机器人交付，不能通过移动卡片代替验收。");
     }
     if (patch.column === "done" && current.lead && !current.managerTaskId && (current.leadMode === "local" || assignments.currentTerm(id))) {
       const result = this.latestDelivery(id);
-      if (result?.state !== "accepted" || result.reviewedBy !== "user") throw new HostError("conflict", "请在「交付与验收」中验收当前最终交付后再完成任务。");
+      if (result?.state !== "manual" && (result?.state !== "accepted" || result.reviewedBy !== "user")) throw new HostError("conflict", "请在「交付与验收」中验收当前最终交付后再完成任务。");
     }
     if (assignments.currentTerm(id) && (patch.lead === false || nextTopic !== current.topicId || nextWorkspace !== current.workspaceId)) {
       throw new HostError("conflict", "已有机器人任期，请在主控卡处理任期后再调整任务范围。");

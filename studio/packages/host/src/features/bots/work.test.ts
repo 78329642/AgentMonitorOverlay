@@ -12,6 +12,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
 import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
 import { HostService } from "../../service.js";
+import { recordRole, roleCard, roleUpdate } from "../guide/role.js";
 import { Store } from "../../store/store.js";
 import { BOT_COMMISSION_PREFIX } from "../../store/kv-keys.js";
 import { setWorkspaceAllowedBots } from "../../store/workspace-bots.js";
@@ -511,6 +512,102 @@ it("projects the current Codex plan on the active execution without treating it 
   expect(work.board(bot.id).cards[0]?.plan).toBeUndefined();
 });
 
+it("keeps an independent Bot report without credit when completed manually", async () => {
+  const { bot, store, host, project, work } = fixture();
+  const { taskId } = await work.start(bot.id, { workspaceId: project.id, operationId: "manual-delivery", title: "整理棋盘", text: "整理验证记录" });
+  const session = store.listSessions({ taskId })[0]!;
+  store.updateSession(session.id, { status: "completed" });
+  const api = host.orchestration;
+  const result = api.submit(session.id, "已整理", "3/3", { acceptanceChecks: [{ criterion: "记录", detail: "已核对", status: "verified" }] });
+  await Promise.resolve();
+  expect(work.updates(bot.id)).toBe(1);
+  expect(() => api.completeManually(taskId, result.id)).toThrow(/正式验收/);
+  api.setDeliveryMode(taskId, "delivery");
+  api.completeManually(taskId, result.id);
+  await Promise.resolve();
+  expect(work.updates(bot.id)).toBe(0);
+  expect(work.board(bot.id).cards[0]).toMatchObject({ activity: "done", status: "用户手动完成" });
+  expect(api.results(taskId).at(-1)).toMatchObject({ state: "manual", verification: "3/3" });
+  expect(api.readResult(taskId, result.id).acceptedCurrent).toBe(false);
+  api.setDeliveryMode(taskId, "strict");
+  expect(work.board(bot.id).cards[0]).toMatchObject({ activity: "done" });
+});
+
+it("switches a single commission to chat and back without counting a withdrawal as a review", async () => {
+  const { bot, store, host, project, work } = fixture();
+  const { taskId } = await work.start(bot.id, { workspaceId: project.id, operationId: "chat", title: "说明", text: "做个说明" });
+  const session = store.listSessions({ taskId })[0]!;
+  store.updateSession(session.id, { status: "completed" });
+  const api = host.orchestration;
+  const submit = () => api.submit(session.id, "第一版", "3/3", { acceptanceChecks: [{ criterion: "说明", detail: "已核对", status: "verified" }] });
+  recordRole(host, session.id);
+  const first = submit();
+  await Promise.resolve();
+  expect(host.botLeads.projectTask(store.getTask(taskId)!).commissionedReview?.resultId).toBe(first.id);
+  expect(() => api.setCommissionedReview(taskId, false)).toThrow("已变化");
+  expect(() => api.setCommissionedReview(taskId, false, "stale")).toThrow("已变化");
+  expect(api.results(taskId)[0]?.state).toBe("submitted");
+  const disabled = api.setCommissionedReview(taskId, false, first.id);
+  await Promise.resolve();
+  expect(disabled).toMatchObject({ commissionedWork: true, commissionedReviewDisabled: true, column: "doing", holderBot: { id: bot.id } });
+  expect(host.botLeads.projectTask(store.getTask(taskId)!).commissionedReview).toBeUndefined();
+  expect(api.results(taskId)[0]).toMatchObject({ id: first.id, state: "returned", withdrawn: true, verification: "3/3", review: expect.stringContaining("历史记录") });
+  expect(api.pendingForAgent(taskId).results).toEqual([]);
+  expect(api.results(taskId)[0]?.reviewedBy).toBeUndefined();
+  expect(() => api.reviewByUser(taskId, first.id, true, "旧窗口")).toThrow();
+  expect(() => submit()).toThrow("关闭交付与验收");
+  expect(roleCard(host, session.id)).toContain("关闭交付与验收");
+  const delta = roleUpdate(host, session.id);
+  expect(delta.lines.join("")).toContain("关闭交付与验收");
+  delta.told();
+  expect(work.board(bot.id).cards[0]).toMatchObject({ formalReview: false, executionSessionId: session.id });
+  expect(work.updates(bot.id)).toBe(0);
+  host.tasks.patchTask(taskId, { column: "review" });
+  await Promise.resolve();
+  expect(work.updates(bot.id)).toBe(0);
+  host.tasks.patchTask(taskId, { column: "done" });
+  expect(work.board(bot.id).cards[0]).toMatchObject({ activity: "done", formalReview: false });
+  expect(api.readResult(taskId, first.id).acceptedCurrent).toBe(false);
+  host.tasks.patchTask(taskId, { column: "doing" });
+  api.setCommissionedReview(taskId, true);
+  expect(store.getTask(taskId)?.commissionedReviewDisabled).toBeUndefined();
+  expect(roleUpdate(host, session.id).lines.join("")).toContain("开启交付与验收");
+  expect(api.pendingForAgent(taskId).results).toEqual([]);
+  expect(() => host.tasks.patchTask(taskId, { column: "done" })).toThrow("用户验收");
+  const next = submit();
+  expect(next.id).not.toBe(first.id);
+  expect(api.reviewByUser(taskId, next.id, true, "通过").state).toBe("accepted");
+  api.setCommissionedReview(taskId, false);
+  expect(store.getTask(taskId)?.column).toBe("done");
+  expect(api.results(taskId).map(r => r.state)).toEqual(["returned", "accepted"]);
+  api.setCommissionedReview(taskId, true);
+  expect(api.readResult(taskId, next.id).acceptedCurrent).toBe(true);
+  // Filing an accepted task in 待审阅 and changing the setting must not rewrite the person's decision.
+  host.tasks.patchTask(taskId, { column: "review" });
+  api.setCommissionedReview(taskId, false);
+  expect(api.results(taskId).at(-1)).toMatchObject({ state: "accepted", reviewedBy: "user" });
+  api.setCommissionedReview(taskId, true);
+  expect(api.readResult(taskId, next.id).acceptedCurrent).toBe(true);
+});
+
+it("only lets a person change the review mode of a live independent commission", () => {
+  const { host, store, task, formal } = fixture();
+  const change = () => host.orchestration.setCommissionedReview(task.id, false);
+  expect(change).toThrow("独立任务");
+  formal();
+  expect(() => host.orchestration.setCommissionedReview(task.id, "false")).toThrow("请指定");
+  expect(change().commissionedReviewDisabled).toBe(true);
+  expect(change().commissionedReviewDisabled).toBe(true);
+  host.orchestration.setCommissionedReview(task.id, true);
+  store.updateTask(task.id, { lead: true });
+  expect(change).toThrow("独立任务");
+  const manager = store.createTask({ workspaceId: task.workspaceId, topicId: task.topicId, title: "主控", lead: true });
+  store.updateTask(task.id, { lead: false, managerTaskId: manager.id });
+  expect(change).toThrow("独立任务");
+  store.updateTask(task.id, { managerTaskId: null, archivedAt: task.updatedAt });
+  expect(change).toThrow("独立任务");
+});
+
 it("lets the person review a standalone assignment without giving it management authority", async () => {
   const { bot, store, host, project, work } = fixture();
   const { taskId } = await work.start(bot.id, { workspaceId: project.id, operationId: "deliver", title: "联调说明", text: "给我说明" });
@@ -617,6 +714,16 @@ it("checks each result once, keeps a seen alert active, and resets evidence only
   await host.checks.scan(task.id);
   expect(host.checks.focus()).toEqual([]);
   expect(board().events).toHaveLength(2);
+});
+
+it("does not dispatch a second delivery check to a Bot already assigned the original recheck", async () => {
+  const {host,store,task,rule,board} = checkFixture();
+  rule("execute");
+  const before = store.listTasks().length;
+  vi.spyOn(host.orchestration,"hasTeamRecheck").mockReturnValue(true);
+  await host.checks.scan(task.id);
+  await vi.waitFor(()=>expect(board().events[0]?.dispatch).toBe("blocked"));
+  expect(store.listTasks()).toHaveLength(before);
 });
 
 it.each(["stop", "revoke", "manual", "transfer", "return"])("rechecks queued execution before creating a card after %s", async action => {

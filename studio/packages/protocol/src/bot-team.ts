@@ -17,12 +17,13 @@ export interface TeamTrace {
   taskId: string; title: string; owner: string; needs: string[]; changed: boolean;
   versions: { id: string; owner: string; basis: string[]; state: string; summary: string; review?: string; verification: string }[];
   correction?: { source: string; check: string; repeat?: boolean };
+  recheck?: { check: string; source: string; target?: string; status: string; canStop: boolean };
 }
 export interface TeamBoard {
   project: string; manager: string; templates: TeamTemplate[]; draft: TeamRole[];
-  people: { id: string; name: string; capability: string; available: boolean }[];
+  people: { id: string; name: string; capability: string; available: boolean; avatar?: string | null; profileId?: string; model?: string | null; effort?: string | null }[];
   history: TeamTrace[]; issues?: string[]; revision?: string; receipt?: string;
 }
 export interface TeamRoutes {
-  "POST /api/tasks/:id/team": { req: { action: "board" | "save" | "preview" | "run" | "return"; run?: TeamRun; revision?: string; correction?: TeamTrace["correction"] }; res: TeamBoard };
+  "POST /api/tasks/:id/team": { req: { action: "board" | "save" | "preview" | "run" | "return" | "stop-recheck"; run?: TeamRun; revision?: string; correction?: TeamTrace["correction"] }; res: TeamBoard };
 }

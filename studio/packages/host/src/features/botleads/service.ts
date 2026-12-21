@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { promisify } from "node:util";
-import { botWorkLoads, independentBotWork, inTurn, isCommon, readOnlyBotPermission, supportsLeadRuntime, topicWorkspaceIds, type BotInput, type BotLeadConfigSnapshot, type BotLeadHandoffBlocker, type BotLeadOperationReceipt, type BotLeadOperationView, type BotLeadSource, type BotLeadTaskState, type BotLeadTaskView, type BotLeadTerm, type BotLeadTermRef, type BotTopicProposal, type Id, type Session, type SessionOptions, type Task, type TaskHolderView, TASK_PLAN_EXECUTION_PERMISSIONS } from "@amo-studio/protocol";
+import { reopenedCompletion } from "@amo-studio/protocol";
+import { botWorkLoads, independentBotReview, inTurn, isCommon, readOnlyBotPermission, supportsLeadRuntime, topicWorkspaceIds, type BotInput, type BotLeadConfigSnapshot, type BotLeadHandoffBlocker, type BotLeadOperationReceipt, type BotLeadOperationView, type BotLeadSource, type BotLeadTaskState, type BotLeadTaskView, type BotLeadTerm, type BotLeadTermRef, type BotTopicProposal, type Id, type Session, type SessionOptions, type Task, type TaskHolderView, TASK_PLAN_EXECUTION_PERMISSIONS } from "@amo-studio/protocol";
 import { appointmentRequired, assertManagementSession, assertDistinctLeadChain, hasLeadAppointment, isLocalLeadSession, leadBotUnavailable, leadScopeIssue } from "../../core/bot-lead-access.js";
 import { forEachDispatch } from "../../core/dispatch-queue.js";
 import { Feature } from "../../core/feature.js";
@@ -152,8 +153,16 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
   }
 
   projectTask(task: Task, term = this.currentTerm(task.id), upgrade = this.records.pendingUpgrade(task.id), promotion = this.f.tasks.leadPromotion.status(task.id)): Task {
-    if (independentBotWork(task) && task.column === "review" && !task.archivedAt) {
-      const result = this.f.tasks.latestDelivery(task.id);
+    const policy = this.f.tasks.deliveryMode(task, term);
+    const latest = policy && (task.column === "review" || task.column === "done") ? this.f.tasks.latestDelivery(task.id) : undefined;
+    if (policy) {
+      task = { ...task, finalDelivery: { mode: policy.mode,
+        ...(latest?.state === "submitted" && !latest.managerTaskId && task.column === "review" ? { pendingId: latest.id } : {}),
+        ...(latest && task.column === "review" && reopenedCompletion(latest) ? { reopenedId: latest.id } : {}),
+        ...(latest?.state === "manual" ? { manual: true } : {}) } };
+    }
+    if (independentBotReview(task) && task.column === "review" && !task.archivedAt) {
+      const result = latest ?? this.f.tasks.latestDelivery(task.id);
       if (result?.state === "submitted" && !result.managerTaskId) return { ...task, commissionedReview: { resultId: result.id, sessionId: result.sessionId } };
     }
     const state = this.state(task, term, upgrade, promotion);

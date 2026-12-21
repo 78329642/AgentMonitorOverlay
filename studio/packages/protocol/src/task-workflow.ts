@@ -38,6 +38,12 @@ export interface TaskResultLessons {
 
 /** A submitted delivery is separate from a session ending and from a manager accepting it. */
 export interface TaskResult {
+  /** One human grant, stored on the original inspection. Never inferred from a title or a historical return. */
+  recheck?: {
+    planId: Id; sourceTaskId: Id; sourceResultId: Id; managerSessionId: Id; checkerGeneration: number;
+    scope: string; requestedAt: Timestamp; targetResultId?: Id; stopped?: string;
+  };
+  recheckOf?: { checkId: Id; targetResultId: Id };
   correction?: { checkId: Id; previousReview?: string; at: string };
   /** The user-approved Plane scope in force when this delivery was filed. */
   planePlanHash?: string;
@@ -77,7 +83,13 @@ export interface TaskResult {
   /** Submission is saved even when its declared evidence needs a manager's decision. */
   contextMismatch?: string;
   contextResolution?: ContextResolution;
-  state: "submitted" | "accepted" | "returned";
+  state: "submitted" | "accepted" | "returned" | "manual";
+  /** Kept on reopen for history. Never counts as a review or an accepted prerequisite. */
+  manuallyCompletedAt?: Timestamp;
+  /** The task resumed work after this delivery. Older Hosts saved only the system review text. */
+  reopened?: true;
+  /** Closing formal review invalidates the submission without a reviewer's request for changes. */
+  withdrawn?: true;
   review?: string;
   /** Explicit reviewer of this result; absent on historical records. A root's final review belongs to the user. */
   reviewedBy?: "user" | "manager";
@@ -88,7 +100,17 @@ export interface TaskResult {
   updatedAt: Timestamp;
 }
 
+export const REOPENED_DELIVERY = "交付后任务重新开始，须重新提交验证和验收。";
+
+/** Only a previous human/manual completion can be closed again. A user return still needs revision. */
+export function reopenedCompletion(result: TaskResult): boolean {
+  return result.state === "returned" && !result.reviewedBy && !result.withdrawn && !result.managerTaskId &&
+    !!(result.userReview?.state === "accepted" || result.manuallyCompletedAt) && !!(result.reopened || result.review === REOPENED_DELIVERY);
+}
+
 export interface TaskWorkflow {
+  /** Only populated by the full local workflow endpoint. A stale report still belongs in history. */
+  staleResultIds?: Id[];
   rootTaskId: Id | null;
   results: TaskResult[];
   decisions: DecisionRequest[];
