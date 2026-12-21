@@ -32,11 +32,12 @@
     {
       "id": "tool.notes",
       "label": "AMO 便签和待办",
-      "aliases": ["便签", "notes", "AMO Notes", "待办", "todo", "TodoApp", "快捷键", "托盘便签", "便签交办", "选区草稿", "绑定已有任务"],
+      "aliases": ["便签", "notes", "AMO Notes", "待办", "todo", "TodoApp", "快捷键", "托盘便签", "便签交办", "选区草稿", "绑定已有任务", "便签主题"],
       "category": "tool",
       "purpose": "托盘便签可以独立运行或随 Studio 启动。便签选区可交给机器人、新建普通任务或绑定已有任务。本机待办支持导入旧缓存和绑定任务。",
       "anchors": [
         { "label": "主进程", "path": "studio/packages/notes/src/main.ts" },
+        { "label": "便签独立主题由 nativeTheme 控制，入口不加载 Studio 皮肤", "path": "studio/packages/ui/src/notes-main.tsx", "anchor": "const view = hash" },
         { "label": "选区、待查证操作和任务引用", "path": "studio/packages/ui/src/scratchpad/NoteWork.tsx", "anchor": "export function NoteWork" },
         { "label": "复用 Studio 预览与送达回执", "path": "studio/packages/app/src/notes-link.ts", "anchor": "async function noteWork" },
         { "label": "选区存入普通待办与回执查证", "path": "studio/packages/host/src/features/tasks/service.ts", "anchor": "fileNote({" },

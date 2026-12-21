@@ -5,13 +5,14 @@
     "label": "主控带队、逐层交付与统一沟通",
     "aliases": ["主控带队", "自动派工", "逐层回报", "验收", "退回", "原卡复验", "自动复验", "未验证", "执行卡归档", "task_submit_result", "task_review_result", "task_workflow", "task_read_result", "精简核对", "分页交付", "routedToTaskId"],
     "category": "host",
-    "purpose": "主控自动拆分和派工，支持二级负责人；交付与业务问题沿直属管理树逐层回报，通过持久收件箱继续，总主控统一对人沟通。主控等待下辖全部提交交付或完成并停止工作后才进入待审阅，会话停止不等于交付或验收完成。",
-    "steps": ["下辖执行任务和二级主控由直属主控验收。总主控提交后保持 submitted/review。本地总主控默认交付模式，任命的机器人主控及独立机器人默认严格验收。团队工单始终走专用验收流程。", "交付模式允许用户在看板、任务页和画布手动完成。manual 只结束任务、保留报告和时间，不授予已验收状态，不记机器人验收统计。严格模式拖到完成打开审核。AI 不能自行完成或验收。", "普通对话和通知保留交付。重开、下级真实工作、转交及依赖失效仍生效。已由人验收或手动完成后重开的任务，没有新报告时可以在交付模式下手动结束，不恢复旧验收。用户明确退回仍须重交。", "user-review、delivery-mode 和 manual-complete 使用人工 REST 凭据。手动完成核对服务器上的模式、当前交付编号和下辖就绪情况。userReview 保留原始验收意见和时间。"],
+    "purpose": "主控自动拆分和派工，支持二级负责人；交付与业务问题沿直属管理树逐层回报，通过持久收件箱继续，总主控统一对人沟通。本地主控明确提交后才进入待审阅。",
+    "steps": ["受管任务由直属主控验收。总主控提交工具固定 includedResultIds，人只能确认本次总交付或填写意见继续修改。团队工单沿用工程接入与发单人流程。", "RootDeliveryReviewDialog 复用 PlaneBotReviewDialog 的看效果、查代码和诊断与日志。rootReviewGate 按本版列出障碍和已授权续办，提交时核对 continuationIds。", "重开、下级重新执行、转交或已引用版本变化会使旧交付失效。旧 manual 只保留记录，不补记验收。", "新独立机器人委托与普通任务都可直接完成，无需验收。旧委托仍保留原验收要求。"],
     "anchors": [
+      { "label": "确认所见版本与未通过的条件", "path": "studio/packages/ui/src/task/rootDeliveryReviewState.ts", "anchor": "export function rootAcceptanceBlockers" },
       { "label": "总交付未验证与下辖风险汇总", "path": "studio/packages/ui/src/task/DeliveryGaps.tsx", "anchor": "export function deliveryGaps" },
       { "label": "固定小组一次授权及原卡复验", "path": "studio/packages/host/src/features/orchestration/service.ts", "anchor": "private startRechecks" },
-      { "label": "本地任务交付模式与严格验收默认值", "path": "studio/packages/host/src/features/tasks/service.ts", "anchor": "deliveryMode(task: Task" },
-      { "label": "用户手动完成并保留报告", "path": "studio/packages/host/src/features/orchestration/service.ts", "anchor": "completeManually(taskId:" },
+      { "label": "本地主控统一验收与旧独立委托兼容", "path": "studio/packages/host/src/features/tasks/service.ts", "anchor": "deliveryMode(task: Task" },
+      { "label": "旧独立委托手动完成兼容", "path": "studio/packages/host/src/features/orchestration/service.ts", "anchor": "completeManually(taskId:" },
       { "label": "看板、任务页和画布的移动操作", "path": "studio/packages/ui/src/task/moveTask.ts", "anchor": "export function moveTask" },
       { "label": "模型待办摘要与定向读取", "path": "studio/packages/host/src/features/orchestration/service.ts", "anchor": "pendingForAgent(taskId:" },
       { "label": "按哈希读取 Plane 批准计划", "path": "studio/packages/host/src/features/teamtasks/board.ts", "anchor": "approvedPlan(taskId:" },
@@ -23,16 +24,16 @@
       { "label": "精简全树核对与完整交付分页", "path": "studio/packages/host/src/features/orchestration/service.ts", "anchor": "workflowSummary(taskId:" },
       { "label": "实际角色注入的调用约定", "path": "studio/packages/host/src/features/guide/guide.ts", "anchor": "export const WORKFLOW_READING_GUIDE" },
       { "label": "用户最终验收入口", "path": "studio/packages/host/src/features/orchestration/service.ts", "anchor": "reviewByUser(taskId:" },
-      { "label": "独立 Bot 任务的交付与验收开关、撤回待验收版本", "path": "studio/packages/host/src/features/orchestration/service.ts", "anchor": "setCommissionedReview(taskId:" },
-      { "label": "任务名片的交付与验收开关", "path": "studio/packages/ui/src/task/TaskPage.tsx", "anchor": "task-delivery-switch" },
+      { "label": "历史独立委托的兼容接口", "path": "studio/packages/host/src/features/orchestration/service.ts", "anchor": "setCommissionedReview(taskId:" },
+      { "label": "任务名片的交付与验收入口", "path": "studio/packages/ui/src/task/TaskPage.tsx", "anchor": "task-delivery-review-open" },
       { "label": "人工拖动完成与普通对话保留交付", "path": "studio/packages/host/src/features/tasks/service.ts", "anchor": "patchTask(id:" },
       { "label": "自动拆分与依赖启动", "path": "studio/packages/host/src/features/taskplans/service.ts", "anchor": "startReady():" },
       { "label": "任务交付面板", "path": "studio/packages/ui/src/task/TaskWorkflow.tsx", "anchor": "export function TaskWorkflow" },
-      { "label": "总主控待审直达条、双栏验收弹窗与执行卡反向提示", "path": "studio/packages/ui/src/task/RootDeliveryReview.tsx", "anchor": "export function RootDeliveryNotice" },
+      { "label": "总主控待审提示、团队样式验收窗口与执行卡反向提示", "path": "studio/packages/ui/src/task/RootDeliveryReview.tsx", "anchor": "export function RootDeliveryNotice" },
       { "label": "验收卡中的完成条件、验证证据与人工验证动作", "path": "studio/packages/ui/src/task/AcceptanceChecks.tsx", "anchor": "export function AcceptanceChecks" },
       { "label": "业务提醒路由", "path": "studio/packages/ui/src/focus/managedAttention.ts", "anchor": "export function decisionNeedsPerson" }
     ],
     "related": ["studio.leadManagement", "studio.topics", "studio.sessions", "studio.canvas"],
-    "next": ["studio/plans/lead-review-recheck.md", "studio/plans/done/managed-workflow.md", "studio/packages/host/src/features/orchestration/user-review.test.ts", "studio/e2e/studio/user-review.spec.ts", "studio/e2e/studio/root-completion.spec.ts"]
+    "next": ["studio/plans/done/task-delivery.md", "studio/plans/lead-review-recheck.md", "studio/plans/done/managed-workflow.md", "studio/packages/host/src/features/orchestration/user-review.test.ts", "studio/e2e/studio/user-review.spec.ts", "studio/e2e/studio/root-completion.spec.ts"]
   }]
 }
