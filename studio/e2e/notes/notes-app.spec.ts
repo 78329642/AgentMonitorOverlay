@@ -6,6 +6,8 @@ import { _electron, expect, test, type ElectronApplication, type Page } from "@p
 import { removeTempDir } from "@amo-studio/testkit";
 import { programLaunch } from "../support/packed.js";
 import { launchStudio, screenshot, studioRoot } from "../support/studio.js";
+import { submitLegacyCommission } from "../support/legacy-commission.js";
+import { resultIn } from "../support/bot-lead-local.js";
 import type { StateSnapshot, StudioBot, Workspace } from "@amo-studio/protocol";
 
 // AMO 便签 as a program of its own (2026-10-23): its window in the final look, its keys, its files in its home, its
@@ -43,7 +45,7 @@ async function launch(): Promise<{ app: ElectronApplication; pad: Page }> {
 test("离线选区草稿在重载后经 Studio 核对一次交办，打开原卡成果并解除绑定", async () => {
   const { pad, app: notes } = await launch();
   const area = pad.getByLabel("便签内容");
-  const selected = '[[mcp: task_submit_result {"summary":"便签成果","verification":"已核对","acceptanceChecks":[{"criterion":"选区","status":"verified","detail":"已核对"}]}]]';
+  const selected = "核对便签中的选区文字";
   await area.fill("私有段落" + selected + "私有结尾");
   await area.evaluate((t: HTMLTextAreaElement, length) => t.setSelectionRange(4, 4 + length), selected.length);
   await pad.getByText("交办", { exact:true }).click();
@@ -90,6 +92,16 @@ test("离线选区草稿在重载后经 Studio 核对一次交办，打开原卡
     await pad.getByText("交办草稿").click();
     await panel.getByText("查证原操作 · 不重发").click();
     await expect(panel.getByText("打开成果")).toBeEnabled({ timeout: 20000 });
+    await panel.getByText("打开成果").click();
+    await expect(panel.locator("fieldset > pre")).toContainText("暂无正式交付");
+    const state = await studio.api<StateSnapshot>("GET","/api/state");
+    const created = state.tasks.filter(t => t.holderBot?.id === bot.id);
+    expect(created).toHaveLength(1);
+    expect(created[0]?.commissionedReviewDisabled).toBe(true);
+    expect(JSON.stringify(created)).not.toContain("私有");
+    await submitLegacyCommission(studio, created[0]!.id, { summary: "便签成果", verification: "已核对",
+      acceptanceChecks: [{ criterion: "选区", status: "verified", detail: "已核对" }] });
+    await resultIn(studio, created[0]!.id, "submitted", 30000);
     await expect(async () => {
       await panel.getByText("打开成果").click();
       await expect(panel.locator("fieldset > pre")).toContainText("便签成果", {timeout: 1000});
@@ -98,13 +110,9 @@ test("离线选区草稿在重载后经 Studio 核对一次交办，打开原卡
     await screenshot(notes, "notes", "note-work-bound", pad, "scratchpad");
     await panel.getByText(/解除绑定/).click();
     await expect(panel.getByText("打开成果")).toHaveCount(0);
-    const state = await studio.api<StateSnapshot>("GET","/api/state");
-    const created = state.tasks.filter(t => t.holderBot?.id === bot.id);
-    expect(created).toHaveLength(1);
-    expect(JSON.stringify(created)).not.toContain("私有");
     const s = state.sessions.find(s => s.taskId === created[0]!.id)!;
     const sent = await studio.api<{type:string;text:string}[]>("GET","/api/sessions/"+s.id+"/items");
-    const messages = sent.filter(i => i.type === "user" && i.text.includes("便签成果"));
+    const messages = sent.filter(i => i.type === "user" && i.text.includes(selected));
     expect(messages).toHaveLength(1);
     expect(messages[0]!.text).not.toContain("私有");
     await panel.getByText("关闭").click();
@@ -342,7 +350,6 @@ test("the settings window: shortcut, start with Windows, the work folder, its si
   await expect(settings.getByTestId("ns-folder")).toHaveText(join(home, "data"));
   await expect(settings.getByTestId("ns-cache")).not.toHaveText("0 B");
   await expect(settings.getByTestId("ns-shortcut-status")).toContainText("已生效：Ctrl + Shift + F12");
-  await screenshot(app, "notes", "N3-settings", settings, "main");
 
   // A new shortcut, pressed in the field.
   await settings.getByTestId("ns-shortcut").focus();
@@ -361,18 +368,29 @@ test("the settings window: shortcut, start with Windows, the work folder, its si
   await settings.getByTestId("ns-scale-1").click();
   await expect(settings.getByTestId("ns-scale-1")).toHaveAttribute("aria-checked", "true");
 
-  // 主题 (2026-10-29): its own, 浅色 unless chosen; 深色 turns the system colours of its windows dark (Playwright's
-  // pretend-light system switched off, so the pages see the one 便签 sets).
+  // Clear Playwright's media override so the window uses Electron's native colour scheme.
   await expect(settings.getByTestId("ns-theme-light")).toHaveAttribute("aria-checked", "true");
   await settings.emulateMedia({ colorScheme: null });
   const settingsBg = () => settings.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await expect.poll(settingsBg).toBe("rgb(251, 250, 247)");
   const lightBg = await settingsBg();
+  await screenshot(app, "notes", "N3-settings", settings, "main");
   await settings.getByTestId("ns-theme-dark").click();
   await expect.poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe("dark");
   await expect.poll(settingsBg).not.toBe(lightBg);
+  const darkBg = "rgb(24, 27, 31)";
+  await expect.poll(settingsBg).toBe(darkBg);
   expect(JSON.parse(readFileSync(join(home, "settings.json"), "utf8"))).toMatchObject({ theme: "dark" });
   await screenshot(app, "notes", "N3-settings-dark", settings, "main");
   await settings.getByTestId("ns-theme-light").click();
+  await expect.poll(settingsBg).toBe(lightBg);
+  await settings.getByTestId("ns-theme-system").click();
+  await expect(settings.getByTestId("ns-theme-system")).toHaveAttribute("aria-checked", "true");
+  await expect.poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe("system");
+  const systemDark = await app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
+  await expect.poll(settingsBg).toBe(systemDark ? darkBg : lightBg);
+  await settings.getByTestId("ns-theme-light").click();
+  await expect(settings.getByTestId("ns-theme-light")).toHaveAttribute("aria-checked", "true");
   await expect.poll(settingsBg).toBe(lightBg);
 
   // The box shows what the 便签 program saved, so it turns on once its answer is back (check() looks at once after the click).
