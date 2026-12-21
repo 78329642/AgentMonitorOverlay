@@ -51,6 +51,16 @@ it("isolates simultaneous sessions, keeps existing dirty content as baseline and
   expect(store.listEditItems(b, false)).toHaveLength(0);
 });
 
+it("captures pathlib batch edits before the loop writes and ignores unchanged entries", () => {
+  writeFileSync(join(root, "a.cs"), "before\n");
+  writeFileSync(join(root, "b.cs"), "same\n");
+  const item = start(a, "pending={}\ndef stage(p, data):\n pending[p]=data\nstage(Path('a.cs'), text)\npending[Path('b.cs')]=other\nfor path, text in pending.items():\n path.write_text(text)");
+  writeFileSync(join(root, "a.cs"), "after\n");
+  const done = finish(item);
+  expect(done.scriptWrites).toEqual([{ path: "a.cs", result: "changed" }, { path: "b.cs", result: "unchanged" }]);
+  expect(recordedFileEdits(done)).toMatchObject([{ path: "a.cs", added: 1, removed: 1, diff: expect.stringContaining("-before\n+after") }]);
+});
+
 it("does not assign overlapping writes to either session, then releases both paths", () => {
   const one = start(a, "writeFileSync('a.cs', text)");
   const two = start(b, "Set-Content ./a.cs text");

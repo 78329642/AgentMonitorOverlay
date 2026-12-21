@@ -26,6 +26,33 @@ const tool = (fields: Partial<Extract<SessionItem, { type: "tool" }>>): SessionI
 
 describe("会话里的脚本写入线索", () => {
   const shell = (input: string) => tool({ name: "shell", kind: "command", input });
+  it("从批量写入的字典追溯函数参数和按语言拼出的路径，不把历史线索计为补丁", () => {
+    const input = [
+      "root=Path('Game')", "src=root/'Scripts'", "pending={}",
+      "def edit(f,before,after):", " src=pending.get(f,f.read_text())", " pending[f]=src.replace(before,after)",
+      "edit(src/'View.cs','x','y')", "f=root/'Settings.json'", "edit(f,'a','b')", "edit(f,'b','c')",
+      "for i,lang in enumerate(['ch-zn','en']):", " pack=root/f'Packs/Pack_{lang}.asset'", " edit(pack,'a','b')",
+      "for path,data in pending.items():", " raw=path.read_bytes()", " print(path.name,len(data)-len(raw))", " path.write_bytes(data.encode())",
+    ].join("\n");
+    const results = sessionReviewChanges([tool({ name: "shell", input, detail: "View.cs 72\r\nSettings.json -5" })]);
+    expect(results.map(f => f.path)).toEqual(["Game/Scripts/View.cs", "Game/Settings.json", "Game/Packs/Pack_ch-zn.asset", "Game/Packs/Pack_en.asset"]);
+    expect(results.every(f => f.scripts.length === 1 && !f.edits && !f.patches.length && !f.added && !f.removed)).toBe(true);
+  });
+  it("不从只读字典、重置的集合、动态路径或未调用的函数推断写入", () => {
+    const input = [
+      "root=Path('Game')", "pending={}", "other={}", "other[root/'read.txt']=data",
+      "def edit(f, text):", " pending[f]=text", "edit(root/'old.txt', text)", "pending={}",
+      "edit(root/'removed.txt', text)", "pending.clear()", "def unused(f, data):", " pending[f]=data",
+      "edit(root/'../outside.txt', text)", "edit(next(root.rglob('unknown.txt')), text)",
+      "for path,data in other.items():", " print(path.name)",
+      "for path,data in pending.items():", " path.write_text(data)",
+    ].join("\n");
+    expect(sessionReviewChanges([shell(input)])).toEqual([]);
+  });
+  it("循环变量被改写后只保留明确的写入目标", () => {
+    const files = sessionReviewChanges([shell("d={}\nd[Path('skip.txt')]=data\nfor p,v in d.items():\n p=Path('actual.txt')\n p.write_text(v)")]);
+    expect(files.map(f => f.path)).toEqual(["actual.txt"]);
+  });
   it("从无输出的写入命令找目标，合并同路径的补丁，保留补丁原有统计", () => {
     const files = sessionReviewChanges([
       shell("$root='Game'; $src=\"$root/View\"; $path=\"$src/A.cs\"; [IO.File]::WriteAllText([IO.Path]::GetFullPath($path), $code)"),
