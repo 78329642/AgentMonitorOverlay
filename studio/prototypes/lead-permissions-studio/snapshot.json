@@ -1,0 +1,238 @@
+{
+  "projects": [
+    {
+      "name": "JellybeanUnity",
+      "path": "E:\\Project\\Work\\JellybeanUnity",
+      "id": "jellybean-unity"
+    },
+    {
+      "name": "AmoStudio",
+      "path": "E:\\Project\\Tools\\AmoStudio",
+      "id": "amo-studio"
+    },
+    {
+      "name": "Frame",
+      "path": "E:\\Project\\Demo\\monsterhunter\\Assets\\Frame",
+      "id": "frame"
+    },
+    {
+      "name": "Figma工具",
+      "path": "E:\\Project\\Tools\\FigmaMcpRelay",
+      "id": "figma-tool"
+    },
+    {
+      "name": "Psd导入Unity工具",
+      "path": "E:\\Project\\Demo\\monsterhunter\\Assets\\UnityPSDLayoutTool2",
+      "id": "psd-to-unity"
+    },
+    {
+      "name": "AudioStudio",
+      "path": "E:\\Project\\Tools\\AudioStudio",
+      "id": "audio-studio"
+    },
+    {
+      "name": "UGUIAnimationStudio",
+      "path": "E:\\Project\\Tools\\UGUIAnimationStudio",
+      "id": "ugui-anim-studio"
+    }
+  ],
+  "bots": [
+    {
+      "id": "r10",
+      "name": "魅魔工程Ceo",
+      "avatar": "mascot:R3",
+      "enabled": true,
+      "projects": [
+        "jellybean-unity",
+        "amo-studio",
+        "frame",
+        "figma-tool",
+        "psd-to-unity",
+        "audio-studio",
+        "ugui-anim-studio"
+      ],
+      "fixedIntake": [
+        "jellybean-unity"
+      ],
+      "intake": true
+    },
+    {
+      "id": "r9",
+      "name": "猩球专用验收 1210-R1",
+      "avatar": "mascot:M1",
+      "enabled": true,
+      "projects": [
+        "jellybean-unity",
+        "amo-studio",
+        "frame",
+        "figma-tool",
+        "psd-to-unity",
+        "audio-studio",
+        "ugui-anim-studio"
+      ],
+      "fixedIntake": [],
+      "intake": true
+    },
+    {
+      "id": "r8",
+      "name": "小鲸鱼",
+      "avatar": "mascot:Q1",
+      "enabled": true,
+      "projects": [
+        "jellybean-unity",
+        "amo-studio",
+        "frame",
+        "figma-tool",
+        "psd-to-unity",
+        "audio-studio",
+        "ugui-anim-studio"
+      ],
+      "fixedIntake": [],
+      "intake": true
+    },
+    {
+      "id": "r7",
+      "name": "同步Figma界面",
+      "avatar": "mascot:V117",
+      "enabled": true,
+      "projects": [
+        "jellybean-unity",
+        "amo-studio",
+        "frame",
+        "figma-tool",
+        "psd-to-unity",
+        "audio-studio",
+        "ugui-anim-studio"
+      ],
+      "fixedIntake": [],
+      "intake": true
+    },
+    {
+      "id": "r6",
+      "name": "发版机器人",
+      "avatar": "mascot:V110",
+      "enabled": true,
+      "projects": [
+        "jellybean-unity",
+        "amo-studio",
+        "frame",
+        "figma-tool",
+        "psd-to-unity",
+        "audio-studio",
+        "ugui-anim-studio"
+      ],
+      "fixedIntake": [],
+      "intake": false
+    },
+    {
+      "id": "r5",
+      "name": "公司Codex",
+      "avatar": "mascot:K2",
+      "enabled": true,
+      "projects": [
+        "jellybean-unity",
+        "amo-studio",
+        "frame",
+        "figma-tool",
+        "psd-to-unity",
+        "audio-studio",
+        "ugui-anim-studio"
+      ],
+      "fixedIntake": [],
+      "intake": true
+    },
+    {
+      "id": "r4",
+      "name": "公司Claude",
+      "avatar": "mascot:L2",
+      "enabled": true,
+      "projects": [
+        "jellybean-unity",
+        "amo-studio",
+        "frame",
+        "figma-tool",
+        "psd-to-unity",
+        "audio-studio",
+        "ugui-anim-studio"
+      ],
+      "fixedIntake": [],
+      "intake": true
+    },
+    {
+      "id": "r3",
+      "name": "Orca 更新观察员",
+      "avatar": "mascot:V129",
+      "enabled": true,
+      "projects": [
+        "jellybean-unity",
+        "amo-studio",
+        "frame",
+        "figma-tool",
+        "psd-to-unity",
+        "audio-studio",
+        "ugui-anim-studio"
+      ],
+      "fixedIntake": [],
+      "intake": false
+    },
+    {
+      "id": "r2",
+      "name": "Git小管理",
+      "avatar": "mascot:J1",
+      "enabled": true,
+      "projects": [
+        "jellybean-unity",
+        "amo-studio",
+        "frame",
+        "figma-tool",
+        "psd-to-unity",
+        "audio-studio",
+        "ugui-anim-studio"
+      ],
+      "fixedIntake": [],
+      "intake": true
+    },
+    {
+      "id": "r1",
+      "name": "AmoStudio美化大师",
+      "avatar": "mascot:H2",
+      "enabled": true,
+      "projects": [
+        "jellybean-unity",
+        "amo-studio",
+        "frame",
+        "figma-tool",
+        "psd-to-unity",
+        "audio-studio",
+        "ugui-anim-studio"
+      ],
+      "fixedIntake": [],
+      "intake": false
+    },
+    {
+      "id": "r0",
+      "name": "AmoStudio 上游观察员",
+      "avatar": "mascot:V130",
+      "enabled": true,
+      "projects": [
+        "jellybean-unity",
+        "amo-studio",
+        "frame",
+        "figma-tool",
+        "psd-to-unity",
+        "audio-studio",
+        "ugui-anim-studio"
+      ],
+      "fixedIntake": [],
+      "intake": false
+    }
+  ],
+  "intake": [
+    {
+      "projectId": "jellybean-unity",
+      "botId": "r10",
+      "branch": "Project/DarkEvil",
+      "board": "塔罗总表"
+    }
+  ]
+}

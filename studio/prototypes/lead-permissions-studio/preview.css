@@ -1,0 +1,54 @@
+/* 预览外壳，仅补充离线提示、只读快照和小窗口目录。桌面设置窗口沿用 Studio 的默认尺寸。 */
+body { overflow:hidden }
+.live-permission-view:not([hidden]) { display:contents }
+.preview-launch { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px; gap:14px }
+.preview-launch svg { width:32px; height:32px; color:var(--primary) }
+.preview-launch h1 { font-size:20px; margin:0 }
+.preview-launch p { margin:0 0 10px; color:var(--text-dim) }
+.preview-snapshot { display:flex; flex-direction:column; gap:14px }
+.preview-snapshot h3 { margin:0; font-size:15px }
+.preview-snapshot p { margin:4px 0 0 }
+.preview-snapshot .gc-project-meta { overflow-wrap:anywhere }
+.preview-snapshot .gc-project-meta strong { white-space:normal }
+.preview-snapshot .field { width:100% }
+.preview-unavailable { min-height:260px }
+.preview-unavailable button { margin-top:10px }
+.preview-unavailable button svg { width:13px; height:13px; margin:0 }
+.prototype-caption { font-weight:400; margin-inline-start:9px; color:var(--text-dim); padding-inline-start:9px; border-inline-start:1px solid var(--settings-border-strong) }
+.prototype-skin { position:relative; display:inline-flex; align-items:center; min-width:0; color:var(--text-dim) }
+.prototype-skin select { appearance:none; cursor:pointer; color:inherit; font:inherit; font-size:12px; background:transparent; border:0; border-radius:6px; padding:4px 19px 4px 5px; max-width:100% }
+.prototype-skin select:hover { color:var(--text); background:var(--settings-well) }
+.prototype-skin select option { color:var(--text); background:var(--settings-card) }
+.prototype-skin svg { pointer-events:none; position:absolute; right:3px; width:12px }
+.prototype-nav-open,.prototype-nav-dismiss { display:none }
+.settings-close.prototype-nav-open { display:none }
+.settings-page-head { flex-wrap:wrap }
+.settings-page-crumb { color:var(--text-dim) }
+.settings-page-head .settings-page-titles { min-width:140px }
+.settings-page-actions { max-width:100%; flex-wrap:wrap }
+button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline:2px solid var(--primary); outline-offset:2px }
+@container settings-dialog (max-width:870px) {
+  .settings-page-head { column-gap:8px; row-gap:8px }
+  .settings-page-head .settings-page-actions:not(:empty) { order:3; width:100%; justify-content:flex-start }
+}
+@media(max-width:700px) {
+  .modal-backdrop.settings-backdrop { padding:0 }
+  .modal.settings-modal { width:100% !important; height:100% !important; border-radius:0; border:0 }
+  .settings-body { grid-template-columns:minmax(0,1fr) }
+  .settings-sidebar { display:none }
+  .settings-modal[data-nav-open=true] .settings-sidebar { position:absolute; top:0; left:0; bottom:0; display:flex; z-index:6; width:min(286px,83vw); box-shadow:0 10px 40px var(--shadow) }
+  .settings-close.prototype-nav-open { display:grid }
+  .settings-modal[data-nav-open=true] .prototype-nav-dismiss { display:block; position:fixed; z-index:5; inset:0; width:100%; height:100%; border:0; background:rgb(0 0 0 / .46) }
+  .settings-grip { display:none }
+  .settings-page-head,.settings-page-content { --settings-gutter:14px }
+  .settings-page-head { padding-inline:10px; gap:6px }
+  .settings-page-title { font-size:17px }
+  .settings-page-actions,.settings-page-actions > * { min-width:0; max-width:100% }
+  .settings-close,.settings-tab,.settings-group-toggle,.settings-foot-btn { min-height:40px }
+  .settings-search .field { height:40px }
+  .settings-page-head .settings-page-actions:not(:empty) { margin-block-start:2px; flex-wrap:wrap }
+  .settings-sidebar-title-row { min-height:36px }
+}
+@media(prefers-reduced-motion: reduce) {
+  *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important }
+}
