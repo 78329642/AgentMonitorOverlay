@@ -114,7 +114,7 @@ export function teamTasksTools({ caller, service }: ToolContext): AmoTool[] {
     {
       name: "team_task_get",
       title: "读取猩球原单",
-      description: "Read the linked Gorilla card for current status, description, comments and attachment metadata in item.files. To read an attachment, use section=attachment with its fileId, then open the returned local path (use an image viewer for images). Read the local task's frozen approved plan with section=approved-plan and continue it with its planHash and nextOffset. Long descriptions and comments support paging.",
+      description: "Read the linked Gorilla card for status, description, comments and item.files. For all available card fields, history and members, read section=details and concatenate details.text pages using details.nextOffset. Use section=description, comments or comment (with commentId) and nextOffset for long text. To read an attachment, use section=attachment with its fileId and open the returned local path. Local todos use the signed-in Studio board in read-only mode. For a frozen approved plan, use section=approved-plan with planHash and nextOffset.",
       inputSchema: get.shape,
       readOnly: true,
       autoApprove: true,

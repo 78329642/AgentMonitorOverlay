@@ -54,7 +54,7 @@ function start(root: string, deferWorkflows = false) {
   return { host, store, servers, runtime, close, jobs };
 }
 
-it("creates a local todo once per destination with a detachable reference and no robot access", () => {
+it("creates a local todo once per destination with a detachable read-only reference and no robot access", async () => {
   const root = mkdtempSync(join(tmpdir(), "amo-studio-test-gorilla-todo-"));
   cleanup.push(() => { removeTempDir(root); });
   const { host, store } = start(root);
@@ -72,14 +72,51 @@ it("creates a local todo once per destination with a detachable reference and no
   expect(store.getTask(local.taskId)?.description).toMatch(/完整说明见猩球原单/);
   expect(store.listSessions({ taskId: local.taskId })).toEqual([]);
   expect(board.reference(local.taskId)).toEqual({ number: card.key, title: card.title, url: gorillaCardUrl(project, itemId) });
-  expect(board.contextInstruction(local.taskId)).toBe("");
-  expect(() => board.context(local.taskId, {})).toThrow(/仅保留原单链接/);
+  expect(board.contextInstruction(local.taskId)).toContain("team_task_get");
+  await expect(board.context(local.taskId, {})).rejects.toThrow(/打开 AMO Studio/);
+  host.liveWindows = 1;
+  const read = (query = {}) => {
+    const result = board.context(local.taskId, query);
+    const event = store.listEvents(0).at(-1)!;
+    if (event.type !== "gorilla.card.read") throw new Error("Expected desktop read");
+    return { result, id: event.requestId };
+  };
+  const raw = { card: { ...card, id: itemId, role: "doing", createdBy: { name: "策划", id: "u_a" }, sprint: "五月迭代",
+      subtasks: [{ title: "复核", done: false }], links: [{ kind: "web", url: "https://example.com/design" }] },
+    history: [{ action: "更新标题" }], members: [{ name: "小张" }], comments: [{ id: "c1", text: "核对".repeat(3500) }], token: "must-not-be-shared" };
+  const reply = (id: string, data: unknown) => board.desktop.finish(id, Buffer.from(JSON.stringify(data)), false);
+  const first = read({ section: "description" });
+  expect(board.desktop.target(first.id)).toEqual({ projectId: project, itemId });
+  reply(first.id, raw);
+  expect(await first.result).toMatchObject({ description: { text: card.description }, item: { state: "doing", creator: "策划" } });
+  expect(board.desktop.target(first.id)).toBeNull();
+  const tail = read({ section: "comment", commentId: "c1", offset: 6000 });
+  reply(tail.id, raw);
+  expect(await tail.result).toMatchObject({ comment: { text: "核对".repeat(500), nextOffset: null } });
+  const details = read({ section: "details" });
+  reply(details.id, { ...raw, comments: [] });
+  const full = JSON.stringify(await details.result);
+  expect(full).toContain("更新标题");
+  expect(full).toContain("小张");
+  expect(full).toContain("五月迭代");
+  expect(full).toContain("复核");
+  expect(full).toContain("https://example.com/design");
+  expect(full).not.toContain("must-not-be-shared");
+  const mismatch = read();
+  reply(mismatch.id, { ...raw, card: { ...raw.card, id: otherItemId } });
+  await expect(mismatch.result).rejects.toThrow(/找不到/);
   expect(board.createTodo(itemId, { ...card, topicId })).toEqual({ ...local, existing: true });
   const other = board.createTodo(itemId, { ...card, workspaceId });
   expect(other.taskId).not.toBe(local.taskId);
   board.detach(other.taskId);
   expect(board.reference(other.taskId)).toBeNull();
   expect(board.createTodo(itemId, { ...card, workspaceId }).existing).toBe(false);
+  const detached = read();
+  board.detach(local.taskId);
+  reply(detached.id, raw);
+  await expect(detached.result).rejects.toThrow(/关联已变更/);
+  expect(board.contextInstruction(local.taskId)).toBe("");
+  await expect(board.context(local.taskId, {})).rejects.toThrow(/没有关联/);
   store.updateTopic(topicId, { archivedAt: new Date().toISOString() });
   expect(() => board.createTodo(itemId, { ...card, topicId })).toThrow();
 });

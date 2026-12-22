@@ -94,6 +94,7 @@ export function App() {
   const leadWork = useLeadWorkStatus(host.kind === "ready" ? host.link : NO_LINK, host.kind === "ready" ? host.state : null);
   useTaskbarBadge(host, planeJobs, leadWork.reviews);
   useEffect(() => onHostEvent((event) => {
+    if (event.type === "gorilla.card.read") window.amo?.teamGorilla?.readLinkedCard?.(event.requestId);
     if (event.type !== "bot.notification") return;
     const label = { approval: "需要授权", completed: "已回复", failed: "回复失败" }[event.notice];
     showToast({ text: (paired ? computers.localName + " · " : "") + `${event.botName} · ${label}`, error: event.notice === "failed" });

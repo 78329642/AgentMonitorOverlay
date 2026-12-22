@@ -37,6 +37,7 @@ electron.contextBridge.exposeInMainWorld("amo", {
     start: (token: string) => electron.ipcRenderer.invoke("amo:versions-start", token),
   },
   teamGorilla: {
+    readLinkedCard: (requestId: string): void => electron.ipcRenderer.send("amo:gorilla-read-linked", requestId),
     checkSession: (): Promise<"ready" | "login" | "unavailable"> => electron.ipcRenderer.invoke("amo:gorilla-check-session"),
     signIn: (): Promise<void> => electron.ipcRenderer.invoke("amo:gorilla-sign-in"),
     show: (id: string, target: GorillaTarget, region: TeamBoardRegion, theme: TeamBoardTheme): Promise<boolean> => electron.ipcRenderer.invoke("amo:gorilla-show", id, target, region, theme),

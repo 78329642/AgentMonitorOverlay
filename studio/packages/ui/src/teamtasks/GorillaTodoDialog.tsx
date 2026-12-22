@@ -41,7 +41,7 @@ export function GorillaTodoDialog({ link, card, projects, topics, onClose, onOpe
       <button type="button" className="create-dialog-close" aria-label="关闭" disabled={saving} onClick={onClose}><IconX /></button>
     </div>
     <div className="gorilla-todo-source" title={card.title}><strong>{card.key}</strong> {card.title}</div>
-    <p>点击项目或专题即可创建。保留原单链接，不派工，不同步状态。</p>
+    <p>点击项目或专题即可创建。任务会话可读取原单和附件，不派工，不同步状态。</p>
     <input autoFocus type="search" className="field create-dialog-input" aria-label="搜索项目或专题" placeholder="搜索项目或专题" value={query} onChange={(e) => setQuery(e.target.value)} />
     <div className="create-dialog-body">
       {visibleProjects.length > 0 && <section aria-label="项目">

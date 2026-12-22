@@ -1,12 +1,14 @@
-import { type GorillaCardIntakeCheck, type PlaneBotApproval, type PlaneBotDecision, type PlaneBotIntake, type PlaneBotPlanChoice, type PlaneBotReplan, type PlaneOriginalReviewAction, type PlaneUnityReviewInput } from "@amo-studio/protocol";
+import { MAX_ATTACHMENT_BYTES, type GorillaCardIntakeCheck, type PlaneBotApproval, type PlaneBotDecision, type PlaneBotIntake, type PlaneBotPlanChoice, type PlaneBotReplan, type PlaneOriginalReviewAction, type PlaneUnityReviewInput } from "@amo-studio/protocol";
 import { HostError } from "../../core/shared.js";
-import { FileReply, obj, route, type Route } from "../../http/route.js";
+import { bytes, FileReply, obj, route, type Route } from "../../http/route.js";
 import type { HostService } from "../../service.js";
 
 export function teamTasksRoutes(service: HostService): Route[] {
   const board = service.teamTasks.board;
   const bots = service.teamTasks.planeBots;
   return [
+    route("GET /api/team-board/gorilla/reads/:id", ({ params }) => board.desktop.target(params.id)),
+    route("POST /api/team-board/gorilla/reads/:id", ({ params, body, query }) => board.desktop.finish(params.id, bytes(body), query.get("failed") === "1"), { rawBody: MAX_ATTACHMENT_BYTES }),
     route("POST /api/team-board/gorilla/cards/:itemId/todo", ({ params, body }) => board.createTodo(params.itemId, body)),
     route("POST /api/team-board/gorilla/cards/:itemId/validate", ({ params, body }) => bots.validateGorillaIntake(params.itemId, obj(body) as unknown as GorillaCardIntakeCheck)),
     route("GET /api/team-board/gorilla/cards/:id/bot", ({ params, query }) => bots.forItem(params.id, query.get("source") ?? undefined)),

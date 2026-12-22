@@ -129,7 +129,7 @@ export type PlaneWorkItemDetail = PlaneWorkItem & {
   canDelete: boolean; files: TeamTaskFile[];
   comments: Array<{ id: string; author: string; at: number; text: string; isBotWorkflow?: boolean; canEdit: boolean; canDelete: boolean; files: TeamTaskFile[] }>;
 };
-export const TEAM_CONTEXT_SECTIONS = ["comments", "description", "comment"] as const;
+export const TEAM_CONTEXT_SECTIONS = ["comments", "description", "comment", "details"] as const;
 export type PlaneContextSection = typeof TEAM_CONTEXT_SECTIONS[number];
 export type PlaneContextQuery = { section?: PlaneContextSection; offset?: number; commentId?: string };
 export type PlaneContextItem = { id: string; url: string; number: string; title: string; state: string | null; assignees: string[] };
@@ -143,6 +143,8 @@ export const GORILLA_BOARD_ORIGIN = "https://workbench.dxx.cn";
 export const GORILLA_SOURCE_PREFIX = `${GORILLA_BOARD_ORIGIN}/ai/board/projects/`;
 export const GORILLA_PROJECT_ID_PATTERN = /^pj_[a-z0-9]{6,24}$/;
 export const GORILLA_ITEM_ID_PATTERN = /^cd_[a-z0-9]{6,24}$/;
+export const GORILLA_FILE_ID_PATTERN = /^bf_[a-zA-Z0-9_-]+$/;
+export type GorillaDesktopRead = { projectId: string; itemId: string; file?: { id: string; size: number } };
 
 export function gorillaBoardSource(projectId: string): string {
   return `${GORILLA_SOURCE_PREFIX}${projectId}`;
@@ -238,6 +240,8 @@ export interface GorillaCardIntakeCheck {
 }
 
 export interface TeamBoardHostRoutes {
+  "GET /api/team-board/gorilla/reads/:id": { req: void; res: GorillaDesktopRead | null };
+  "POST /api/team-board/gorilla/reads/:id": { req: Blob; res: { ok: boolean } };
   "POST /api/team-board/gorilla/cards/:itemId/todo": {
     req: Pick<GorillaCardSelection, "projectId" | "key" | "title" | "description"> & ({ workspaceId: string } | { topicId: string; workspaceId?: string });
     res: { taskId: string; existing: boolean };

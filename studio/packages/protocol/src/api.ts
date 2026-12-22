@@ -974,6 +974,7 @@ export type HostEvent = { seq: number } & (
   | { type: "bots.changed" }
   | { type: "bot-lead.changed"; taskId: Id; topicId: Id | null; state: BotLeadTaskState | null }
   | { type: "gorilla.intake.changed" }
+  | { type: "gorilla.card.read"; requestId: string }
   | { type: "gorilla.chat.changed" }
   | { type: "plane.bot.changed"; itemId: Id; taskId: Id | null; rootTaskId?: Id | null }
   | { type: "bot-files.changed"; botId: Id }

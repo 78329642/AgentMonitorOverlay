@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { gorillaBoardSource, planeTicketChatId, type GorillaChatPolicy, type GorillaChatStatus, type PlaneBotJob, type Session, type Task, type Workspace } from "@amo-studio/protocol";
 import { listenInStudioRange } from "@amo-studio/testkit";
 import { launchStudio, screenshot, studioRoot } from "../support/studio.js";
+import { items, snapshot, submitMessage } from "../support/bot-lead-local.js";
 
 function initGitWorkspace(dir: string) {
   const run = (...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args], { windowsHide: true, stdio: "ignore" });
@@ -276,6 +277,10 @@ test("内嵌猩球原页跟随主题，右键卡片可创建本地待办或接�
   let assignee = { id: "rb_previous", kind: "robot", name: "之前的机器人" };
   const assignments: unknown[] = [];
   const claims: string[] = [];
+  let extraComment = "";
+  let loginExpired = false;
+  const downloads: string[] = [];
+  const file = { id: "bf_todo", name: "核对清单.txt", mime: "text/plain", size: 5 };
   const fixture = createServer(async (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1");
     const signedIn = request.headers.cookie?.includes("gorilla_fixture=active");
@@ -283,14 +288,22 @@ test("内嵌猩球原页跟随主题，右键卡片可创建本地待办或接�
     if (path.pathname === "/ai/api/board/me") return response.writeHead(signedIn ? 200 : 401, { "content-type": "application/json" }).end('{"visible":true}');
     if (path.pathname === "/api/v1/auth/login") return response.writeHead(302, { location: "/", "set-cookie": "gorilla_fixture=active; HttpOnly; Path=/" }).end();
     if (path.pathname === "/") return response.end("已登录猩球办公");
+    if (path.pathname.startsWith("/ai/api/board/files/") && signedIn) {
+      downloads.push(path.pathname);
+      return response.writeHead(200, { "content-type": "text/plain" }).end("hello");
+    }
     if (path.pathname === `/ai/api/board/cards/${itemId}` && signedIn) {
+      if (loginExpired) return response.writeHead(401).end();
       if (request.method === "PATCH") {
         let body = "";
         for await (const chunk of request) body += chunk;
         assignments.push({ header: request.headers["x-ai-request"], origin: request.headers.origin, body: JSON.parse(body) });
         assignee = { ...robot, kind: "robot" };
       }
-      return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ card: { projectId, id: itemId, key: "#1", title: "核对承接说明", description: "核对团队原单的任务说明。", role, assignee } }));
+      return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        comments: extraComment ? [{ id: "cm_todo", text: extraComment, files: [file] }] : [],
+        card: { projectId, id: itemId, key: "#1", title: "核对承接说明", description: "核对团队原单的任务说明。", role, assignee },
+      }));
     }
     // Agent API endpoints called by AMO Host
     if (path.pathname === "/ai/api/board/agent/me" && authedAgent) {
@@ -432,6 +445,27 @@ test("内嵌猩球原页跟随主题，右键卡片可创建本地待办或接�
       const created = state.tasks.find((t) => t.title === "核对承接说明" && t.topicId === (destination === "验收流程" ? topic.id : null));
       expect(created).toMatchObject({ workspaceId: workspace.id, column: "todo", description: "核对团队原单的任务说明。" });
       expect(state.sessions.some((s) => s.taskId === created!.id)).toBe(false);
+      if (destination === "GorillaSource") {
+        // The session requests current data after creation, with the native board hidden and no Bot key.
+        extraComment = "建卡后补充的评论";
+        const session = await studio.api<Session>("POST", `/api/tasks/${created!.id}/sessions`, { profileId: "codex-mock" });
+        const read = async (args: object, expected: string) => {
+          const seen = new Set((await items(studio, session.id)).map((entry) => entry.id));
+          await submitMessage(studio, session.id, `[[mcp: team_task_get ${JSON.stringify(args)}]]`);
+          // The mock answer echoes only the first 200 characters. Check this turn's actual tool output.
+          await expect.poll(async () => JSON.stringify((await items(studio, session.id)).filter((entry) =>
+            !seen.has(entry.id) && entry.type === "tool")), { timeout: 25_000 }).toContain(expected);
+          await expect.poll(async () => (await snapshot(studio)).sessions.find((s) => s.id === session.id)?.status).toBe("idle");
+        };
+        await read({ section: "details" }, extraComment);
+        await read({ section: "attachment", fileId: "bf_other" }, "找不到这个附件");
+        expect(downloads).toEqual([]);
+        await read({ section: "attachment", fileId: file.id }, "核对清单.txt");
+        expect(downloads).toEqual(["/ai/api/board/files/bf_todo"]);
+        loginExpired = true;
+        await read({}, "重新登录猩球办公");
+        loginExpired = false;
+      }
       await page.getByTestId("sidebar-activity").click();
       await page.getByRole("button", { name: "查看猩球原单" }).click();
       await expect.poll(guestState).toMatchObject({ card: itemId, detail: true });

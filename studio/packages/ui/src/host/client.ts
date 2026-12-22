@@ -50,6 +50,7 @@ declare global {
       /** Opens an http(s) link in the system browser (Electron); absent in a plain browser. */
       openExternal?(url: string): Promise<void>;
       teamGorilla?: {
+        readLinkedCard?(requestId: string): void;
         checkSession(): Promise<"ready" | "login" | "unavailable">;
         signIn(): Promise<void>;
         show(id: string, target: { projectId?: string; itemId?: string }, region: TeamBoardRegion, theme: TeamBoardTheme): Promise<boolean>;

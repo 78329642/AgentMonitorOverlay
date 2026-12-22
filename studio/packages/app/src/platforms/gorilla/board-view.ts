@@ -1,5 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, session, WebContentsView, type Rectangle } from "electron";
 import { GORILLA_BOARD_ORIGIN, GORILLA_ITEM_ID_PATTERN, GORILLA_PROJECT_ID_PATTERN, type GorillaCardSelection } from "@amo-studio/protocol";
+import { answerLinkedRead } from "./linked-read.js";
+import type { HostConnection } from "../../host-link.js";
 
 const officialOrigin = GORILLA_BOARD_ORIGIN;
 const authOrigin = "https://oa-platform.dxx.cn";
@@ -22,7 +24,7 @@ function applyBoardTheme(contents: Electron.WebContents, theme: Theme) {
   })()` }]).catch(() => undefined);
 }
 
-export function installTeamGorillaView(mainWindow: () => BrowserWindow | null): void {
+export function installTeamGorillaView(mainWindow: () => BrowserWindow | null, host: () => HostConnection | null): void {
   const testMode = !app.isPackaged && process.env.AMO_STUDIO_TEST === "1";
   const testOrigin = testMode ? URL.parse(process.env.AMO_STUDIO_TEST_GORILLA_ORIGIN ?? "") : null;
   const origin = testOrigin?.hostname === "127.0.0.1" && testOrigin.protocol === "http:" ? testOrigin.origin : officialOrigin;
@@ -84,6 +86,12 @@ export function installTeamGorillaView(mainWindow: () => BrowserWindow | null): 
     return { projectId: card.projectId, itemId, title: card.title, key: card.key, role: card.role, assignee: card.assignee ?? null,
       ...(typeof card.description === "string" ? { description: card.description } : {}) };
   }
+
+  ipcMain.on("amo:gorilla-read-linked", (event, requestId: unknown) => {
+    const link = host();
+    if (!ownerOf(event) || !link || (testMode && origin === officialOrigin) || typeof requestId !== "string" || !/^[a-f0-9-]{36}$/.test(requestId)) return;
+    void answerLinkedRead(link, requestId, profileOf(), origin).catch(() => undefined);
+  });
 
   ipcMain.handle("amo:gorilla-check-session", async (event) => {
     if (!ownerOf(event) || (testMode && origin === officialOrigin)) return "unavailable";
