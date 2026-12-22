@@ -3,11 +3,13 @@ import type { Session, SessionItem } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { useSessionItems } from "../host/useSessionItems.js";
 import { relativeTime, SESSION_LOOK, type StatusLook } from "../lib/status.js";
-import { sessionWord, StatusWord } from "./StatusWord.js";
+import { sessionWord, StatusAnchor, StatusWord } from "./StatusWord.js";
 import { LeadHeading } from "./FocusWorking.js";
 import { planTitle } from "../chat/questions/flow.js";
 
 // One session in the Focus list, opened to show its latest content (stage 16 split out of FocusApp.tsx).
+// 2026-12-22: redesigned card layout uses a 20px geometric anchor (or BotAvatar), right-aligned status tag + time,
+// and inline metadata inside the card instead of floating above it.
 
 type Approval = Extract<SessionItem, { type: "approval" }>;
 const SNIPPET_MAX = 300;
@@ -34,10 +36,8 @@ export function latestSnippet(items: readonly SessionItem[]): { text: string; ap
   return { text: text.length > SNIPPET_MAX ? `${text.slice(0, SNIPPET_MAX)}…` : text, approval: null };
 }
 
-/** Placeholder while the Host connects (the decision hook runs before the link exists). */
-
 /** Finished work to look at: a reply that ended unseen, or a session waiting for review. */
-export const TO_REVIEW: StatusLook = { label: "完成待审核", dot: "var(--attention)", text: "var(--attention)" };
+export const TO_REVIEW: StatusLook = { label: "完成待审核", dot: "var(--focus-review, var(--attention))", text: "var(--focus-review-text, var(--attention))" };
 
 /** 完成待审核 rather than a 事: a reply that ended (not failed, not cut off) unseen, or a session waiting for review. */
 export function isToReview(s: Session, waiting: readonly Session[]): boolean {
@@ -55,6 +55,7 @@ export function FocusEntry({
   title,
   avatar,
   leadRole,
+  meta,
   plainQuestion,
   open,
   finished,
@@ -70,6 +71,8 @@ export function FocusEntry({
   title: string;
   avatar?: ReactNode;
   leadRole?: string | undefined;
+  /** Compact inline metadata (project · owner · wait time · reminder), rendered inside the card. */
+  meta?: string | undefined;
   plainQuestion?: boolean;
   open: boolean;
   finished: boolean;
@@ -88,7 +91,7 @@ export function FocusEntry({
   const word = sessionWord(status, { toReview });
   const leadMeta = leadRole ? (
     <>
-      <StatusWord tone={word.tone} word={look.label} />
+      <StatusWord tone={word.tone} word={look.label} showMark />
       {cut > 0 && <b className="focus-cut" data-testid="focus-cut">· {cut} 个子会话被中断</b>}
     </>
   ) : undefined;
@@ -105,12 +108,21 @@ export function FocusEntry({
             </>
           ) : (
             <>
-              <StatusWord tone={word.tone} word={word.word} />
-              {avatar}
+              {avatar ? (
+                <span className="focus-avatar-wrap">
+                  {avatar}
+                  <span className={`focus-avatar-badge ${word.tone}`} aria-hidden="true" />
+                </span>
+              ) : (
+                <StatusAnchor tone={word.tone} />
+              )}
               <span className="focus-row-text">
                 <span className="focus-row-head">
                   <span className="focus-title">{title}</span>
-                  <span className="focus-time">{relativeTime(session.updatedAt)}</span>
+                  <span className="focus-row-right">
+                    <StatusWord tone={word.tone} word={word.word} />
+                    <span className="focus-time">{relativeTime(session.updatedAt)}</span>
+                  </span>
                 </span>
                 <span className="focus-sub" style={{ color: look.text }}>
                   {look.label}
@@ -120,13 +132,14 @@ export function FocusEntry({
                       {cut} 个子会话被中断
                     </b>
                   )}
-                  {!avatar && session.title ? ` · ${session.title}` : ""}
+                  {!avatar && session.title && session.title.trim() !== title.trim() ? ` · ${session.title}` : ""}
                 </span>
+                {meta && <span className="focus-meta" title={meta}>{meta}</span>}
               </span>
             </>
           )}
         </button>
-        {pin}
+        {pin && <span className="focus-row-controls">{pin}</span>}
       </div>
       {open && (toReview && !plainQuestion
         ? <ReviewActions onOpen={onOpen} {...(finished ? { onDone } : {})} />
@@ -141,7 +154,7 @@ function ReviewActions({ onOpen, onDone }: { onOpen(): void; onDone?(): void }) 
     ref.current?.closest(".focus-entry")?.scrollIntoView({ block: "nearest" });
   }, []);
   return <div ref={ref} className="focus-detail"><div className="focus-actions">
-    <SessionActions onOpen={onOpen} onDone={onDone} />
+    <SessionActions onOpen={onOpen} onDone={onDone} primaryOpen />
   </div></div>;
 }
 
@@ -188,18 +201,18 @@ export function FocusDetail({ link, session, onOpen, onDone, children }: { link:
   );
 }
 
-function SessionActions({ onOpen, onDone }: { onOpen(): void; onDone: (() => void) | undefined }) {
+function SessionActions({ onOpen, onDone, primaryOpen = false }: { onOpen(): void; onDone: (() => void) | undefined; primaryOpen?: boolean }) {
   return (
     <>
         <button
           type="button"
-          className="focus-btn"
+          className={primaryOpen ? "focus-btn primary" : "focus-btn"}
           onClick={onOpen}
         >
           在工作台打开
         </button>
         {onDone && (
-          <button type="button" className="focus-btn" title="不用切回来看：算作审核完成，从 Focus 里移走" data-testid="focus-done" onClick={onDone}>
+          <button type="button" className="focus-btn ghost" title="不用切回来看：算作审核完成，从 Focus 里移走" data-testid="focus-done" onClick={onDone}>
             我知道了
           </button>
         )}

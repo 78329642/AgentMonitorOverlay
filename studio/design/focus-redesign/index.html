@@ -1,0 +1,2203 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AMO Focus 浮窗 · 全状态设计原型</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  /* ==========================================================================
+     AMO Studio Design Tokens (Dark Charcoal + Light Editorial Paper)
+     Synced with studio/packages/ui/src/styles/base.css + HUD elevation refinements
+     ========================================================================== */
+  :root,
+  [data-theme="dark"] {
+    --font-ui: "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+    --font-code: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+
+    --stage-bg: #0c0e11;
+    --stage-panel: #13161a;
+    --stage-border: #232830;
+
+    --bg: #111316;
+    --bg-header: #16191e;
+    --panel: #191d22;
+    --panel-raised: #20252c;
+    --panel-subtle: #15181c;
+    --chip: #22272f;
+    --selected: #282f39;
+    --border: #2a3038;
+    --border-strong: #3c4450;
+    --divider: rgba(255, 255, 255, 0.06);
+
+    --text: #eaedf1;
+    --text-dim: #9aa3af;
+    --text-faint: #6c7582;
+
+    --primary: #7fb2ff;
+    --primary-bg: rgba(127, 178, 255, 0.12);
+    --primary-border: rgba(127, 178, 255, 0.30);
+    --on-primary: #0b1626;
+
+    --running: #4ec982;
+    --running-text: #7ce3a6;
+    --running-bg: rgba(78, 201, 130, 0.11);
+    --running-border: rgba(78, 201, 130, 0.28);
+
+    --attention: #f0b342;
+    --attention-text: #f7c768;
+    --attention-bg: rgba(240, 179, 66, 0.11);
+    --attention-surface: rgba(240, 179, 66, 0.045);
+    --attention-border: rgba(240, 179, 66, 0.32);
+    --on-attention: #1c1404;
+
+    --review: #57c5b6;
+    --review-text: #7de0d2;
+    --review-bg: rgba(87, 197, 182, 0.12);
+    --review-surface: rgba(87, 197, 182, 0.045);
+    --review-border: rgba(87, 197, 182, 0.30);
+
+    --error: #ea5459;
+    --error-text: #ff9494;
+    --error-bg: rgba(234, 84, 89, 0.12);
+    --error-surface: rgba(234, 84, 89, 0.055);
+    --error-border: rgba(234, 84, 89, 0.36);
+
+    --muted-dot: #6b7480;
+    --code-bg: #0f1216;
+    --code-text: #cdd4dd;
+
+    --overlay-strong: rgba(21, 24, 29, 0.94);
+    --overlay-head: rgba(26, 30, 36, 0.96);
+    --overlay-foot: rgba(18, 21, 25, 0.94);
+    --focus-border: rgba(255, 255, 255, 0.10);
+    --focus-inner-glow: rgba(255, 255, 255, 0.06);
+    --focus-shadow: 0 14px 36px rgba(0, 0, 0, 0.56), 0 2px 8px rgba(0, 0, 0, 0.35);
+    color-scheme: dark;
+  }
+
+  [data-theme="light"] {
+    --stage-bg: #e7e4dc;
+    --stage-panel: #f5f3ee;
+    --stage-border: #d5cfc2;
+
+    --bg: #efede8;
+    --bg-header: #f8f7f3;
+    --panel: #fbfaf7;
+    --panel-raised: #f2efe9;
+    --panel-subtle: #f5f3ee;
+    --chip: #e8e4dc;
+    --selected: #e5decb;
+    --border: #dcd6ca;
+    --border-strong: #b8b0a1;
+    --divider: rgba(34, 32, 28, 0.08);
+
+    --text: #1f1d19;
+    --text-dim: #5c574f;
+    --text-faint: #898276;
+
+    --primary: #23497a;
+    --primary-bg: rgba(35, 73, 122, 0.10);
+    --primary-border: rgba(35, 73, 122, 0.26);
+    --on-primary: #fbfaf7;
+
+    --running: #2f7d4d;
+    --running-text: #276c42;
+    --running-bg: rgba(47, 125, 77, 0.10);
+    --running-border: rgba(47, 125, 77, 0.28);
+
+    --attention: #a66208;
+    --attention-text: #8c5105;
+    --attention-bg: rgba(166, 98, 8, 0.10);
+    --attention-surface: rgba(182, 114, 16, 0.055);
+    --attention-border: rgba(166, 98, 8, 0.32);
+    --on-attention: #fffdf8;
+
+    --review: #1b786c;
+    --review-text: #156258;
+    --review-bg: rgba(27, 120, 108, 0.10);
+    --review-surface: rgba(27, 120, 108, 0.05);
+    --review-border: rgba(27, 120, 108, 0.28);
+
+    --error: #b6322d;
+    --error-text: #9d2621;
+    --error-bg: rgba(182, 50, 45, 0.10);
+    --error-surface: rgba(182, 50, 45, 0.055);
+    --error-border: rgba(182, 50, 45, 0.32);
+
+    --muted-dot: #8d877c;
+    --code-bg: #f1eee7;
+    --code-text: #34312c;
+
+    --overlay-strong: rgba(251, 250, 247, 0.96);
+    --overlay-head: rgba(247, 245, 240, 0.98);
+    --overlay-foot: rgba(244, 241, 235, 0.96);
+    --focus-border: rgba(34, 32, 28, 0.14);
+    --focus-inner-glow: rgba(255, 255, 255, 0.85);
+    --focus-shadow: 0 12px 32px rgba(28, 25, 20, 0.18), 0 2px 6px rgba(28, 25, 20, 0.10);
+    color-scheme: light;
+  }
+
+  html, body { margin: 0; min-height: 100%; background: var(--stage-bg); color: var(--text); font-family: var(--font-ui); font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  button { font-family: inherit; }
+  button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  /* ==========================================================================
+     Prototype Workbench Shell (Controls + Interactive Stage + Matrix Overview)
+     ========================================================================== */
+  .proto-app { min-height: 100vh; display: flex; flex-direction: column; }
+
+  .proto-topbar {
+    position: relative; z-index: 40;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    padding: 12px 24px;
+    background: var(--stage-panel);
+    border-bottom: 1px solid var(--stage-border);
+  }
+  .proto-brand { display: flex; align-items: center; gap: 10px; }
+  .proto-brand-title { font-size: 15px; font-weight: 700; letter-spacing: -0.015em; margin: 0; }
+  .proto-brand-sub { font-size: 12px; color: var(--text-dim); margin: 0; }
+
+  .proto-topbar-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .seg {
+    display: inline-flex; padding: 2px; border-radius: 8px;
+    background: var(--panel-subtle); border: 1px solid var(--border);
+  }
+  .seg button {
+    height: 28px; padding: 0 11px; border: none; border-radius: 6px;
+    background: transparent; color: var(--text-dim); font-size: 12px; font-weight: 500; cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed="true"] { background: var(--panel-raised); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.16); }
+
+  /* Interactive Split View */
+  .proto-workspace {
+    flex: 1; display: grid; grid-template-columns: 320px minmax(0, 1fr);
+    min-height: calc(100vh - 57px);
+  }
+  @media (max-width: 920px) {
+    .proto-workspace { grid-template-columns: 1fr; }
+  }
+
+  .proto-sidebar {
+    padding: 18px 16px 24px;
+    background: var(--stage-panel);
+    border-right: 1px solid var(--stage-border);
+    display: flex; flex-direction: column; gap: 18px;
+    overflow-y: auto;
+  }
+  .ctrl-section { display: flex; flex-direction: column; gap: 8px; }
+  .ctrl-label { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--text-faint); padding: 0 2px; }
+
+  .preset-grid { display: flex; flex-direction: column; gap: 4px; }
+  .preset-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--text-dim); text-align: left; cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+  .preset-btn:hover { background: var(--panel-raised); color: var(--text); }
+  .preset-btn[aria-pressed="true"] {
+    background: var(--primary-bg); border-color: var(--primary-border); color: var(--text);
+  }
+  .preset-btn-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .preset-btn-name { font-size: 12.5px; font-weight: 600; color: inherit; }
+  .preset-btn-desc { font-size: 11px; color: var(--text-faint); }
+  .preset-tag {
+    flex: none; font-size: 10.5px; font-weight: 600; padding: 2px 6px; border-radius: 999px;
+    background: var(--chip); color: var(--text-dim);
+  }
+  .preset-tag.run { background: var(--running-bg); color: var(--running-text); }
+  .preset-tag.att { background: var(--attention-bg); color: var(--attention-text); }
+  .preset-tag.rev { background: var(--review-bg); color: var(--review-text); }
+  .preset-tag.bad { background: var(--error-bg); color: var(--error-text); }
+
+  .toggle-list { display: flex; flex-direction: column; gap: 4px; }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text); cursor: pointer; font-size: 12.5px;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+  .toggle-row:hover { background: var(--panel-raised); }
+  .toggle-row[aria-pressed="true"] { border-color: var(--primary-border); background: var(--primary-bg); }
+  .toggle-pill {
+    width: 28px; height: 16px; border-radius: 999px; background: var(--border-strong); position: relative; flex: none;
+    transition: background-color 150ms ease;
+  }
+  .toggle-pill::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+    background: var(--panel); transition: transform 150ms ease;
+  }
+  .toggle-row[aria-pressed="true"] .toggle-pill { background: var(--primary); }
+  .toggle-row[aria-pressed="true"] .toggle-pill::after { transform: translateX(12px); }
+
+  .notes-box {
+    padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-subtle);
+    font-size: 12px; color: var(--text-dim); line-height: 1.55;
+  }
+  .notes-box strong { color: var(--text); font-weight: 600; }
+
+  /* Stage Canvas with realistic desktop wallpaper simulation */
+  .proto-stage {
+    position: relative; padding: 28px 32px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    overflow: hidden;
+  }
+  .proto-stage[data-bg="wallpaper"] {
+    background:
+      radial-gradient(ellipse 95% 65% at 15% 18%, rgba(196, 146, 98, 0.42), transparent 55%),
+      radial-gradient(ellipse 80% 70% at 88% 22%, rgba(92, 136, 178, 0.36), transparent 55%),
+      radial-gradient(ellipse 75% 60% at 50% 88%, rgba(145, 96, 62, 0.45), transparent 60%),
+      linear-gradient(155deg, #2b3a4a 0%, #3d332c 38%, #594433 62%, #242d37 100%);
+  }
+  .proto-stage[data-bg="wallpaper"]::before {
+    /* Subtle mountain-ridge atmospheric strata to emulate noisy desktop wallpaper */
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background:
+      linear-gradient(168deg, transparent 42%, rgba(28, 22, 19, 0.46) 42.3%, rgba(62, 46, 36, 0.35) 68%, transparent 68.4%),
+      linear-gradient(194deg, transparent 54%, rgba(215, 168, 120, 0.20) 54.3%, rgba(18, 22, 28, 0.52) 86%);
+  }
+  .proto-stage[data-bg="dark-desk"] { background: #0e1014; }
+  .proto-stage[data-bg="light-desk"] { background: #e8e5dd; }
+
+  .stage-hint {
+    position: absolute; top: 14px; left: 20px; z-index: 2;
+    padding: 5px 10px; border-radius: 999px;
+    background: rgba(16, 19, 23, 0.68); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #d6dce5; font-size: 11.5px; display: flex; align-items: center; gap: 8px;
+  }
+  .proto-stage[data-bg="light-desk"] .stage-hint {
+    background: rgba(255, 255, 255, 0.78); border-color: rgba(0, 0, 0, 0.10); color: #3a3630;
+  }
+
+  .stage-window-frame {
+    position: relative; z-index: 2;
+    width: 380px;
+    min-height: 580px;
+    display: flex; flex-direction: column; justify-content: flex-end;
+  }
+
+  .stage-toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(12px);
+    z-index: 90; padding: 8px 14px; border-radius: 999px;
+    background: var(--panel-raised); border: 1px solid var(--border-strong);
+    color: var(--text); font-size: 12.5px; font-weight: 500;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.35);
+    opacity: 0; pointer-events: none; transition: opacity 160ms ease, transform 160ms ease;
+  }
+  .stage-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Matrix Overview Mode */
+  .proto-matrix {
+    padding: 24px 28px 56px;
+    max-width: 1640px; width: 100%; margin: 0 auto;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 28px;
+    align-items: start;
+  }
+  .matrix-cell {
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 16px; border-radius: 16px;
+    background: var(--stage-panel); border: 1px solid var(--stage-border);
+  }
+  .matrix-cell-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .matrix-cell-title { font-size: 13.5px; font-weight: 700; margin: 0; }
+  .matrix-cell-note { font-size: 11.5px; color: var(--text-dim); margin: 2px 0 0; }
+  .matrix-backdrop {
+    border-radius: 12px; padding: 14px 4px;
+    display: flex; justify-content: center; align-items: flex-end; min-height: 120px;
+    background:
+      radial-gradient(ellipse 90% 70% at 15% 15%, rgba(182, 134, 88, 0.32), transparent 55%),
+      radial-gradient(ellipse 75% 70% at 88% 20%, rgba(86, 128, 168, 0.30), transparent 55%),
+      linear-gradient(155deg, #273442 0%, #393029 45%, #222a33 100%);
+  }
+  [data-theme="light"] .matrix-backdrop {
+    background:
+      radial-gradient(ellipse 90% 70% at 20% 15%, rgba(212, 198, 175, 0.65), transparent 60%),
+      linear-gradient(155deg, #dedad0 0%, #e9e5dc 60%, #d5d0c4 100%);
+  }
+  .matrix-backdrop .focus-root { width: 380px; height: auto; padding: 6px 10px; }
+
+  /* ==========================================================================
+     NEW FOCUS HUD DESIGN (Real 380px floating window scale)
+     Key upgrades:
+     1. Zero side stripe bars on rounded cards -> crisp full borders + delicate
+        semantic surface tint + clean 18px geometric leading anchors.
+     2. Expanded horizontal breathing room for long titles/branches.
+     3. Deduplicated subtitle rows & unified inline metadata (no floating meta).
+     4. Clear visual separation between urgent action cards vs calm running cards.
+     5. Cohesive top bar, floating pet slot, settings popover, and history drawer.
+     ========================================================================== */
+  .focus-root {
+    width: 380px;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    padding: 10px;
+    --focus-alert: var(--attention);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .focus-root.calm { --focus-alert: var(--review); }
+  .focus-root.angry { --focus-alert: var(--error); }
+
+  .focus-panel {
+    position: relative;
+    border-radius: 15px;
+    background: var(--overlay-strong);
+    backdrop-filter: blur(18px) saturate(1.15);
+    -webkit-backdrop-filter: blur(18px) saturate(1.15);
+    border: 1px solid var(--focus-border);
+    box-shadow: var(--focus-shadow), inset 0 1px 0 var(--focus-inner-glow);
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    max-height: 540px;
+    transition: border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease, background-color 180ms ease;
+  }
+
+  /* Alert / Calm / Angry panel accent: refined top hairline beam + subtle outer ring */
+  .focus-panel.alerting {
+    border-color: color-mix(in srgb, var(--focus-alert) 58%, var(--focus-border));
+    box-shadow: var(--focus-shadow), 0 0 0 1px color-mix(in srgb, var(--focus-alert) 24%, transparent), inset 0 2px 0 color-mix(in srgb, var(--focus-alert) 82%, transparent);
+  }
+
+  /* Passthrough mode: unmistakably translucent, subtle dashed rim */
+  .focus-panel.passthrough {
+    background: color-mix(in srgb, var(--overlay-strong) 72%, transparent);
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--primary) 42%, var(--focus-border));
+  }
+  .focus-panel.passthrough .focus-list,
+  .focus-panel.passthrough .focus-history { opacity: 0.88; }
+
+  /* Header Bar */
+  .focus-head {
+    flex: none;
+    display: flex; align-items: center; gap: 5px;
+    min-height: 44px;
+    padding: 6px 7px;
+    background: var(--overlay-head);
+    border-bottom: 1px solid var(--divider);
+    user-select: none;
+  }
+  .focus-head.dense { gap: 4px; padding: 6px 6px; }
+  .focus-head.dense .focus-home { padding: 0 5px 0 3px; gap: 4px; }
+  .focus-head.dense .focus-pill { padding: 0 6.5px; gap: 4px; font-size: 11px; }
+  .focus-head.dense .focus-pill.replies { padding: 0 5.5px; }
+  .focus-panel.compact .focus-head,
+  .focus-panel.no-body .focus-head { border-bottom-color: transparent; }
+
+  .focus-home {
+    flex: none; height: 28px; padding: 0 7px 0 4px; gap: 6px;
+    border: 1px solid transparent; border-radius: 8px;
+    background: transparent; color: var(--text); cursor: pointer;
+    display: inline-flex; align-items: center;
+    transition: background-color 140ms ease, transform 100ms ease;
+  }
+  .focus-home:hover { background: var(--chip); }
+  .focus-home:active { transform: scale(0.97); }
+  .focus-home-ico { width: 19px; height: 19px; display: block; flex: none; transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .focus-home:hover .focus-home-ico { transform: scale(1.08) rotate(-5deg); }
+  .focus-name { font-size: 13.5px; font-weight: 700; letter-spacing: -0.015em; }
+
+  /* Header Status Pills */
+  .focus-head-pills { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+
+  .focus-pill {
+    height: 24px; padding: 0 8px; gap: 5px;
+    display: inline-flex; align-items: center;
+    border-radius: 999px; border: 1px solid transparent;
+    font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+    white-space: nowrap; cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+  }
+  .focus-pill:active { transform: scale(0.97); }
+
+  .focus-pill.needs {
+    background: var(--attention-bg); border-color: var(--attention-border); color: var(--attention-text);
+  }
+  .focus-pill.needs:hover { border-color: var(--attention); background: color-mix(in srgb, var(--attention) 18%, transparent); }
+
+  .focus-pill.needs.calm {
+    background: var(--review-bg); border-color: var(--review-border); color: var(--review-text);
+  }
+  .focus-pill.needs.calm:hover { border-color: var(--review); }
+
+  .focus-pill.needs.angry {
+    background: var(--error-bg); border-color: var(--error-border); color: var(--error-text);
+  }
+
+  .focus-pill.running {
+    background: var(--running-bg); border-color: var(--running-border); color: var(--running-text);
+  }
+  .focus-pill.running:hover { border-color: var(--running); background: color-mix(in srgb, var(--running) 18%, transparent); }
+
+  .focus-pill.replies {
+    padding: 0 7px;
+    background: var(--primary-bg); border-color: var(--primary-border); color: var(--primary);
+  }
+  .focus-pill.replies:hover { border-color: var(--primary); }
+
+  .focus-dim-status {
+    font-size: 12px; color: var(--text-faint); white-space: nowrap; font-variant-numeric: tabular-nums;
+    display: inline-flex; align-items: center; gap: 5px; padding: 0 2px;
+  }
+  .focus-dim-status.disconnected { color: var(--error-text); }
+
+  .pulse-dot {
+    width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none;
+    position: relative;
+  }
+  .pulse-dot.live::after {
+    content: ""; position: absolute; inset: -3px; border-radius: 50%;
+    border: 1.5px solid currentColor; opacity: 0;
+    animation: hud-ripple 2.2s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+  }
+  @keyframes hud-ripple {
+    0% { transform: scale(0.7); opacity: 0.7; }
+    70% { transform: scale(1.55); opacity: 0; }
+    100% { transform: scale(1.55); opacity: 0; }
+  }
+
+  .spacer { flex: 1; }
+
+  .focus-state-flag {
+    width: 20px; height: 20px; border-radius: 5px;
+    background: var(--chip); color: var(--text-dim);
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+  }
+  .focus-state-flag.through { background: var(--primary-bg); color: var(--primary); }
+  .focus-state-flag svg { width: 11px; height: 11px; }
+
+  .focus-icon-btn {
+    width: 26px; height: 26px; border-radius: 7px; border: 1px solid transparent;
+    background: transparent; color: var(--text-dim); cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; padding: 0; flex: none;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  .focus-icon-btn:hover { background: var(--chip); color: var(--text); }
+  .focus-icon-btn svg { width: 15px; height: 15px; transition: transform 180ms ease; }
+  .focus-panel.compact .focus-icon-btn.toggle-fold svg { transform: rotate(180deg); }
+
+  /* Connection / Empty Subtle Banner (only when connecting/disconnected) */
+  .focus-conn-bar {
+    padding: 12px 14px; display: flex; align-items: center; gap: 10px;
+    color: var(--text-dim); font-size: 12.5px;
+  }
+  .focus-spinner {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid var(--border-strong); border-top-color: var(--primary);
+    animation: spin 0.8s linear infinite; flex: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Main Scrollable List */
+  .focus-list {
+    padding: 10px;
+    display: flex; flex-direction: column; gap: 12px;
+    overflow-y: auto; max-height: 390px;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--text-dim) 26%, transparent) transparent;
+  }
+
+  .focus-group { display: flex; flex-direction: column; gap: 6px; }
+  .focus-group-head {
+    display: flex; align-items: center; gap: 7px;
+    padding: 0 3px;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.03em;
+    color: var(--text-faint); font-variant-numeric: tabular-nums;
+  }
+  .focus-group-head .g-count {
+    font-size: 10.5px; font-weight: 600; color: var(--text-dim);
+    background: var(--chip); padding: 0 6px; height: 16px; border-radius: 999px;
+    display: inline-flex; align-items: center;
+  }
+  .focus-group-head.tone-bad { color: var(--error-text); }
+  .focus-group-head.tone-bad .g-count { background: var(--error-bg); color: var(--error-text); }
+  .focus-group-head.tone-att { color: var(--attention-text); }
+  .focus-group-head.tone-att .g-count { background: var(--attention-bg); color: var(--attention-text); }
+  .focus-group-head.tone-rev { color: var(--review-text); }
+  .focus-group-head.tone-rev .g-count { background: var(--review-bg); color: var(--review-text); }
+  .focus-group-head::after {
+    content: ""; flex: 1; height: 1px; background: var(--divider);
+  }
+
+  /* ==========================================================================
+     Entry Cards — Zero Side Bars, Clean Bordered Surfaces + Semantic Anchors
+     ========================================================================== */
+  .focus-card {
+    position: relative;
+    border-radius: 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    transition: border-color 150ms ease, background-color 150ms ease;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .focus-card:hover { border-color: var(--border-strong); }
+
+  /* Semantic elevation by priority: urgent cards wear a gentle tinted border & surface */
+  .focus-card[data-tone="att"] {
+    background: color-mix(in srgb, var(--attention-surface) 100%, var(--panel));
+    border-color: var(--attention-border);
+  }
+  .focus-card[data-tone="att"]:hover { border-color: color-mix(in srgb, var(--attention) 62%, var(--border)); }
+
+  .focus-card[data-tone="done"] {
+    background: color-mix(in srgb, var(--review-surface) 100%, var(--panel));
+    border-color: var(--review-border);
+  }
+  .focus-card[data-tone="done"]:hover { border-color: color-mix(in srgb, var(--review) 62%, var(--border)); }
+
+  .focus-card[data-tone="bad"] {
+    background: color-mix(in srgb, var(--error-surface) 100%, var(--panel));
+    border-color: var(--error-border);
+  }
+  .focus-card[data-tone="bad"]:hover { border-color: color-mix(in srgb, var(--error) 68%, var(--border)); }
+
+  .focus-card[data-tone="reply"] {
+    background: color-mix(in srgb, var(--primary-bg) 42%, var(--panel));
+    border-color: var(--primary-border);
+  }
+  .focus-card[data-tone="reply"]:hover { border-color: color-mix(in srgb, var(--primary) 58%, var(--border)); }
+
+  /* Running cards stay calm, quiet, high legibility */
+  .focus-card[data-tone="run"] {
+    background: var(--panel);
+    border-color: var(--border);
+  }
+  .focus-card[data-tone="run"]:hover {
+    background: var(--panel-raised);
+    border-color: color-mix(in srgb, var(--running) 34%, var(--border-strong));
+  }
+
+  .focus-card.pinned {
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--primary) 20%, transparent);
+  }
+
+  .card-row-line { display: flex; align-items: center; }
+
+  .card-row {
+    flex: 1; min-width: 0;
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 9px 11px;
+    border: none; background: transparent; color: var(--text);
+    text-align: left; cursor: pointer;
+    transition: background-color 140ms ease;
+  }
+  .card-row:hover { background: color-mix(in srgb, var(--panel-raised) 65%, transparent); }
+  .card-row:disabled { cursor: default; opacity: 0.56; }
+  .card-row:disabled:hover { background: transparent; }
+
+  /* Leading Visual Anchor: 20px crisp geometric status icon (replaces bulky 62px pill + 3px stripe) */
+  .st-anchor {
+    width: 20px; height: 20px; margin-top: 1px; flex: none;
+    border-radius: 6px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .st-anchor.run { background: var(--running-bg); color: var(--running); }
+  .st-anchor.wait-sub { background: var(--running-bg); color: var(--running); }
+  .st-anchor.att { background: var(--attention-bg); color: var(--attention); }
+  .st-anchor.done { background: var(--review-bg); color: var(--review); }
+  .st-anchor.bad { background: var(--error-bg); color: var(--error); }
+  .st-anchor.reply { background: var(--primary-bg); color: var(--primary); }
+  .st-anchor.wait { background: var(--chip); color: var(--text-faint); }
+  .st-anchor svg { width: 12px; height: 12px; display: block; }
+
+  /* BotAvatar with optional corner status badge (satisfies BotAvatar rule cleanly in 380px width) */
+  .avatar-wrap { position: relative; flex: none; margin-top: 1px; }
+  .bot-avatar {
+    width: 28px; height: 28px; border-radius: 50%;
+    display: inline-grid; place-items: center; overflow: hidden;
+    background: hsl(var(--avatar-hue, 210) 42% 84%);
+    color: hsl(var(--avatar-hue, 210) 50% 24%);
+    border: 1px solid color-mix(in srgb, var(--border-strong) 60%, transparent);
+    flex: none;
+  }
+  .bot-avatar.sm { width: 15px; height: 15px; vertical-align: -3px; }
+  .bot-avatar svg { width: 100%; height: 100%; display: block; }
+  .avatar-badge {
+    position: absolute; right: -2px; bottom: -2px;
+    width: 11px; height: 11px; border-radius: 50%;
+    border: 2px solid var(--panel);
+    background: var(--running);
+  }
+  .avatar-badge.att { background: var(--attention); }
+  .avatar-badge.bad { background: var(--error); }
+  .avatar-badge.reply { background: var(--primary); }
+
+  /* Lead Tree Icon */
+  .lead-ico {
+    position: relative; width: 26px; height: 26px; margin-top: 1px; flex: none;
+    border-radius: 7px; border: 1px solid var(--border);
+    background: var(--panel-raised); color: var(--text-dim);
+    display: inline-grid; place-items: center;
+  }
+  .lead-ico svg { width: 14px; height: 14px; }
+  .lead-ico-badge {
+    position: absolute; right: -3px; bottom: -3px;
+    width: 12px; height: 12px; border-radius: 50%;
+    border: 2px solid var(--panel);
+    background: var(--running); color: #09180f;
+    font-size: 8px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .lead-ico-badge.att { background: var(--attention); color: var(--on-attention); }
+  .lead-ico-badge.bad { background: var(--error); color: #fff; }
+  .lead-ico-badge.done { background: var(--review); color: #051c19; }
+
+  /* Card Text Body: wide title + inline semantic chip / time */
+  .card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+  .card-title {
+    font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .card-right { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  .card-time { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* Compact inline status tag on right when action/state word adds info */
+  .st-tag {
+    height: 19px; padding: 0 6px; border-radius: 5px;
+    font-size: 11px; font-weight: 600; line-height: 1;
+    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  }
+  .st-tag.run { background: var(--running-bg); color: var(--running-text); }
+  .st-tag.att { background: var(--attention-bg); color: var(--attention-text); }
+  .st-tag.done { background: var(--review-bg); color: var(--review-text); }
+  .st-tag.bad { background: var(--error-bg); color: var(--error-text); }
+  .st-tag.reply { background: var(--primary-bg); color: var(--primary); }
+  .st-tag.wait { background: var(--chip); color: var(--text-dim); }
+
+  .card-sub {
+    font-size: 11.5px; line-height: 1.4; color: var(--text-dim);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .card-sub.wrap { white-space: normal; }
+  .card-meta {
+    font-size: 11px; line-height: 1.35; color: var(--text-faint);
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  }
+  .card-meta .sep-dot { opacity: 0.5; }
+  .card-cut { color: var(--error-text); font-weight: 600; }
+  .card-reminder-chip {
+    display: inline-flex; align-items: center; gap: 3px;
+    font-size: 10.5px; font-weight: 600; color: var(--primary);
+    background: var(--primary-bg); padding: 1px 6px; border-radius: 4px;
+  }
+
+  /* Trailing Row Controls (Subs Toggle, Managed Toggle, Pin) */
+  .row-controls { display: inline-flex; align-items: center; gap: 3px; padding-right: 7px; flex: none; }
+
+  .tree-toggle {
+    height: 22px; padding: 0 7px; gap: 4px;
+    display: inline-flex; align-items: center;
+    border-radius: 999px; border: 1px solid var(--border-strong);
+    background: var(--chip); color: var(--text);
+    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+    cursor: pointer; white-space: nowrap;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+  .tree-toggle:hover { background: var(--selected); }
+  .tree-toggle.run {
+    background: var(--running-bg); border-color: var(--running-border); color: var(--running-text);
+  }
+  .tree-toggle svg { width: 10px; height: 10px; transition: transform 150ms ease; }
+  .tree-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+
+  .pin-btn {
+    width: 24px; height: 24px; border-radius: 6px; border: none;
+    background: transparent; color: var(--text-faint); cursor: pointer;
+    display: inline-grid; place-items: center; padding: 0;
+    opacity: 0; transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease;
+  }
+  .focus-card:hover .pin-btn, .pin-btn:focus-visible, .pin-btn.on { opacity: 1; }
+  .pin-btn:hover { background: var(--selected); color: var(--text); }
+  .pin-btn.on { color: var(--primary); }
+
+  /* Nested Subagent / Managed Task Trees */
+  .tree-children {
+    margin: 0 10px 8px 20px;
+    padding-left: 12px;
+    border-left: 1.5px solid var(--border);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .tree-child-row {
+    width: 100%; display: flex; align-items: center; gap: 7px;
+    padding: 5px 7px; border-radius: 6px; border: none;
+    background: transparent; color: var(--text); font-size: 12px; text-align: left; cursor: pointer;
+    transition: background-color 140ms ease;
+  }
+  .tree-child-row:hover { background: var(--selected); }
+  .tree-child-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Inline Expanded Detail (Approvals, Questions, Review, Decisions, Relays) */
+  .card-detail {
+    padding: 0 11px 10px 11px;
+    display: flex; flex-direction: column; gap: 8px;
+    border-top: 1px solid var(--divider);
+    padding-top: 9px;
+  }
+  .card-snippet {
+    font-family: var(--font-code); font-size: 11.5px; line-height: 1.55;
+    color: var(--code-text); background: var(--code-bg);
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 7px 9px; white-space: pre-wrap; word-break: break-word;
+    max-height: 120px; overflow-y: auto;
+  }
+  .card-error { font-size: 11.5px; color: var(--error-text); }
+
+  .card-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .btn-hud {
+    height: 27px; padding: 0 11px; border-radius: 7px;
+    border: 1px solid var(--border-strong); background: var(--panel-raised); color: var(--text);
+    font-size: 12px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    transition: background-color 140ms ease, border-color 140ms ease, filter 140ms ease;
+  }
+  .btn-hud:hover:not(:disabled) { background: var(--selected); }
+  .btn-hud:disabled { opacity: 0.55; cursor: default; }
+
+  .btn-hud.primary-att {
+    background: var(--attention); border-color: var(--attention); color: var(--on-attention); font-weight: 600;
+  }
+  .btn-hud.primary-att:hover:not(:disabled) { filter: brightness(1.07); }
+
+  .btn-hud.primary-brand {
+    background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 600;
+  }
+  .btn-hud.primary-brand:hover:not(:disabled) { filter: brightness(1.06); }
+
+  .btn-hud.ghost { background: transparent; border-color: var(--border); color: var(--text-dim); }
+  .btn-hud.ghost:hover:not(:disabled) { color: var(--text); background: var(--chip); }
+
+  /* Inline Decision Card */
+  .decision-wrap { padding: 10px 11px; display: flex; flex-direction: column; gap: 8px; }
+  .decision-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--text-dim); }
+  .decision-from { font-weight: 600; color: var(--attention-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .decision-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 4px; background: var(--chip); color: var(--text-dim); flex: none; }
+  .decision-q { font-size: 12.5px; font-weight: 600; color: var(--text); line-height: 1.45; }
+  .decision-evidence {
+    font-size: 11.5px; color: var(--text-dim); border: 1px solid var(--border); border-radius: 7px;
+    background: var(--panel-subtle); padding: 5px 8px;
+  }
+  .decision-evidence summary { cursor: pointer; font-weight: 500; color: var(--text-dim); user-select: none; }
+  .decision-evidence p { margin: 6px 0 2px; line-height: 1.5; }
+  .decision-opts { display: flex; flex-direction: column; gap: 5px; }
+  .decision-opt {
+    width: 100%; display: flex; align-items: flex-start; gap: 8px;
+    padding: 7px 9px; border-radius: 7px;
+    border: 1px solid var(--border); background: var(--panel-raised); color: var(--text);
+    text-align: left; font-size: 12px; line-height: 1.4; cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+  .decision-opt:hover { border-color: var(--attention); background: var(--attention-bg); }
+  .decision-num {
+    width: 17px; height: 17px; border-radius: 4px; flex: none; margin-top: 1px;
+    background: var(--chip); color: var(--text-dim);
+    font-size: 10.5px; font-weight: 700; display: inline-grid; place-items: center;
+  }
+  .decision-opt:hover .decision-num { background: var(--attention); color: var(--on-attention); }
+
+  /* Inline Relay Card */
+  .relay-wrap { padding: 10px 11px; display: flex; flex-direction: column; gap: 7px; }
+  .relay-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--text); }
+  .relay-text { margin: 0; font-size: 12px; color: var(--text-dim); line-height: 1.5; background: var(--panel-subtle); border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; }
+
+  /* History Footer Drawer */
+  .focus-history {
+    flex: none; display: flex; flex-direction: column;
+    border-top: 1px solid var(--divider);
+    background: var(--overlay-foot);
+  }
+  .focus-history-toggle {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; border: none; background: transparent; color: var(--text-dim);
+    font-size: 12px; font-weight: 500; cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  .focus-history-toggle:hover { background: color-mix(in srgb, var(--chip) 70%, transparent); color: var(--text); }
+  .focus-history-left { display: inline-flex; align-items: center; gap: 7px; }
+  .focus-history-left svg { width: 14px; height: 14px; color: var(--text-faint); }
+  .focus-history-count {
+    min-width: 19px; height: 17px; padding: 0 6px; border-radius: 999px;
+    background: var(--chip); color: var(--text-dim);
+    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .focus-history-chev { width: 14px; height: 14px; color: var(--text-faint); transition: transform 160ms ease; }
+  .focus-history-toggle[aria-expanded="true"] .focus-history-chev { transform: rotate(180deg); }
+
+  .focus-history-list {
+    padding: 2px 10px 10px;
+    display: flex; flex-direction: column; gap: 5px;
+    max-height: 190px; overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .focus-history-list .focus-card { background: var(--panel-subtle); border-color: var(--divider); }
+  .focus-history-list .focus-card[data-handled] { opacity: 0.78; }
+  .focus-history-list .focus-card[data-handled]:hover { opacity: 1; }
+
+  /* Moving Overlay */
+  .focus-move-overlay {
+    position: absolute; inset: 0; z-index: 10; border-radius: inherit;
+    border: 2px dashed var(--primary);
+    background: color-mix(in srgb, var(--overlay-strong) 82%, transparent);
+    backdrop-filter: blur(4px);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px;
+    cursor: move;
+  }
+  .focus-move-pill {
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    padding: 6px 13px; border-radius: 999px;
+    background: var(--primary); color: var(--on-primary);
+    font-size: 12px; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,0.28);
+  }
+  .focus-move-pill svg { width: 14px; height: 14px; flex: none; }
+
+  /* Right-Click Settings Popover (sits above panel) */
+  .focus-pop {
+    align-self: flex-end; width: 268px; margin-bottom: 8px; padding: 6px;
+    border-radius: 13px;
+    background: var(--overlay-strong);
+    backdrop-filter: blur(18px);
+    border: 1px solid var(--focus-border);
+    box-shadow: var(--focus-shadow);
+    display: flex; flex-direction: column; gap: 2px;
+    animation: pop-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+  .focus-pop-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 4px 4px 7px 9px; margin-bottom: 3px;
+    border-bottom: 1px solid var(--divider);
+  }
+  .focus-pop-title { font-size: 12.5px; font-weight: 700; }
+  .focus-pop-row {
+    width: 100%; display: flex; align-items: center; gap: 9px;
+    padding: 7px 8px; border: none; border-radius: 8px;
+    background: transparent; color: var(--text); text-align: left; font-size: 12.5px; cursor: pointer;
+    transition: background-color 140ms ease;
+  }
+  .focus-pop-row:hover:not(:disabled) { background: var(--selected); }
+  .focus-pop-row:disabled { opacity: 0.45; cursor: default; }
+  .focus-pop-row .ico { width: 15px; height: 15px; color: var(--text-dim); flex: none; display: inline-flex; }
+  .focus-pop-row .lbl { flex: 1; display: flex; flex-direction: column; }
+  .focus-pop-hint { font-size: 11px; color: var(--text-faint); line-height: 1.3; }
+  .focus-pop-sep { height: 1px; background: var(--divider); margin: 3px 6px; }
+  .focus-switch {
+    width: 28px; height: 16px; border-radius: 999px; background: var(--border-strong);
+    position: relative; flex: none; transition: background-color 150ms ease;
+  }
+  .focus-switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+    border-radius: 50%; background: var(--panel); transition: transform 150ms ease;
+  }
+  .focus-switch.on { background: var(--primary); }
+  .focus-switch.on::after { transform: translateX(12px); }
+
+  /* Floating Pet Slot above Panel */
+  .focus-bot-slot {
+    display: flex; justify-content: flex-end; align-items: flex-end;
+    padding: 0 8px 6px; min-height: 68px;
+  }
+  .pixel-bot {
+    display: inline-flex; align-items: flex-end; gap: 8px;
+    border: none; background: transparent; padding: 0; cursor: pointer;
+    animation: bot-pop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes bot-pop { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .pixel-bot-say {
+    position: relative; margin-bottom: 24px; padding: 6px 11px; border-radius: 10px;
+    font-size: 12px; font-weight: 600; white-space: nowrap;
+    background: var(--overlay-strong);
+    border: 1px solid color-mix(in srgb, var(--focus-alert) 65%, var(--focus-border));
+    color: var(--focus-alert);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+  }
+  .pixel-bot-say::after {
+    content: ""; position: absolute; right: -5px; bottom: 9px;
+    width: 8px; height: 8px; transform: rotate(45deg);
+    background: var(--overlay-strong);
+    border-right: 1px solid color-mix(in srgb, var(--focus-alert) 65%, var(--focus-border));
+    border-top: 1px solid color-mix(in srgb, var(--focus-alert) 65%, var(--focus-border));
+  }
+  .pixel-bot.angry .pixel-bot-say {
+    background: #2b1416; color: #ff9c9c; border-color: #ea5459;
+  }
+  [data-theme="light"] .pixel-bot.angry .pixel-bot-say {
+    background: #fff1ee; color: #b6322d; border-color: #b6322d;
+  }
+  .pixel-bot.angry .pixel-bot-say::after { background: inherit; border-color: inherit; }
+
+  .pixel-bot-art { overflow: visible; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.32)); transition: transform 150ms ease; }
+  .pixel-bot:hover .pixel-bot-art { transform: scale(1.07); }
+  .bot-outline { filter: drop-shadow(1.5px 0 0 #1b2128) drop-shadow(-1.5px 0 0 #1b2128) drop-shadow(0 1.5px 0 #1b2128) drop-shadow(0 -1.5px 0 #1b2128); }
+  .bot-shell { fill: #f7f4ec; }
+  .bot-metal { fill: #c3cad2; }
+  .bot-eye { fill: #1d232b; }
+  .bot-vein { fill: #ea5459; }
+  .bot-bulb { fill: var(--focus-alert); animation: bot-blink 0.65s steps(1) infinite; }
+  .pixel-bot.angry .bot-shell { fill: #ffd8d0; }
+  .pixel-bot.angry .pixel-bot-art { animation: bot-shake 0.18s steps(2) infinite; }
+  .bot-bob { animation: bot-bob 0.65s steps(1) infinite; }
+  .pose-a { animation: bot-pose-a 0.65s steps(1) infinite; }
+  .pose-b { animation: bot-pose-b 0.65s steps(1) infinite; }
+  .leg-l { animation: bot-leg 0.65s steps(1) infinite; }
+  .leg-r { animation: bot-leg 0.65s steps(1) infinite reverse; }
+  @keyframes bot-bob { 0% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+  @keyframes bot-pose-a { 0% { opacity: 1; } 50% { opacity: 0; } }
+  @keyframes bot-pose-b { 0% { opacity: 0; } 50% { opacity: 1; } }
+  @keyframes bot-leg { 0% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+  @keyframes bot-blink { 0% { opacity: 1; } 50% { opacity: 0.35; } }
+  @keyframes bot-shake { 0% { transform: translate(-1.5px, 0) rotate(-4deg); } 50% { transform: translate(1.5px, 0) rotate(4deg); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pulse-dot.live::after, .focus-spinner, .pixel-bot, .bot-bulb, .bot-bob, .leg-l, .leg-r, .pixel-bot.angry .pixel-bot-art { animation: none; }
+    .pose-a { animation: none; opacity: 1; }
+    .pose-b { animation: none; opacity: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="proto-app">
+  <header class="proto-topbar">
+    <div class="proto-brand">
+      <svg width="24" height="24" viewBox="24 24 464 464" aria-hidden="true">
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <g stroke="#fbfaf7" stroke-width="44" opacity="0.9"><path d="M80 168 V96 Q80 80 96 80 H168"/><path d="M344 80 H416 Q432 80 432 96 V168"/><path d="M432 344 V416 Q432 432 416 432 H344"/><path d="M168 432 H96 Q80 432 80 416 V344"/></g>
+          <g stroke="#22201c" stroke-width="28"><path d="M80 168 V96 Q80 80 96 80 H168"/><path d="M344 80 H416 Q432 80 432 96 V168"/><path d="M432 344 V416 Q432 432 416 432 H344"/><path d="M168 432 H96 Q80 432 80 416 V344"/></g>
+        </g>
+        <rect x="140" y="140" width="232" height="232" rx="62" fill="#2f5a92"/>
+        <g transform="translate(256 256) scale(0.78)"><circle cx="-52" cy="-22" r="32.3" fill="#fbfaf7"/><circle cx="52" cy="-22" r="32.3" fill="#fbfaf7"/><path d="M-62 46 Q0 92 62 46" fill="none" stroke="#fbfaf7" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/></g>
+      </svg>
+      <div>
+        <h1 class="proto-brand-title">AMO Focus 浮窗 · 全状态设计原型</h1>
+        <p class="proto-brand-sub">真实 380px 浮窗比例 · 取消左竖条冗余编码 · 语义分层 + 13 种业务与窗口状态全覆盖</p>
+      </div>
+    </div>
+
+    <div class="proto-topbar-controls">
+      <div class="seg" role="group" aria-label="视图模式">
+        <button type="button" id="view-interactive" aria-pressed="true">单窗实时交互</button>
+        <button type="button" id="view-matrix" aria-pressed="false">全状态矩阵总览</button>
+      </div>
+      <div class="seg" role="group" aria-label="皮肤主题">
+        <button type="button" id="theme-dark" aria-pressed="true">深色主题</button>
+        <button type="button" id="theme-light" aria-pressed="false">浅色宣纸</button>
+      </div>
+      <div class="seg" role="group" aria-label="背景模拟" id="bg-seg">
+        <button type="button" data-bg-btn="wallpaper" aria-pressed="true">桌面壁纸</button>
+        <button type="button" data-bg-btn="dark-desk" aria-pressed="false">纯深背景</button>
+        <button type="button" data-bg-btn="light-desk" aria-pressed="false">浅色背景</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Interactive Workspace -->
+  <main class="proto-workspace" id="workspace-view">
+    <aside class="proto-sidebar" aria-label="状态控制台">
+      <div class="ctrl-section">
+        <div class="ctrl-label">业务场景预设</div>
+        <div class="preset-grid" id="preset-list"></div>
+      </div>
+
+      <div class="ctrl-section">
+        <div class="ctrl-label">窗口级叠加状态（支持组合）</div>
+        <div class="toggle-list" id="overlay-toggles"></div>
+      </div>
+
+      <div class="ctrl-section">
+        <div class="ctrl-label">交互说明</div>
+        <div class="notes-box">
+          <strong>可直接上手试玩：</strong><br>
+          · <strong>右键点击浮窗</strong>打开「Focus 设置」<br>
+          · 悬停卡片点击 <strong>图钉</strong> 真实置顶/取消<br>
+          · 点击 <strong>批准 / 我知道了 / 决定选项 / 传话</strong> 可现场处理<br>
+          · 点击主控树或子会话 <strong>展开胶囊</strong> 查看嵌套树<br>
+          · 点击底部 <strong>历史</strong> 展开已办/未办记录
+        </div>
+      </div>
+    </aside>
+
+    <section class="proto-stage" id="stage" data-bg="wallpaper">
+      <div class="stage-hint">
+        <span>380px 真实宽度 · 底部锚定生长</span>
+        <span>·</span>
+        <span id="stage-status-label">当前：截图同款（运行中 3）</span>
+      </div>
+      <div class="stage-window-frame" id="interactive-mount"></div>
+    </section>
+  </main>
+
+  <!-- Matrix Overview -->
+  <section class="proto-matrix" id="matrix-view" hidden></section>
+</div>
+
+<div class="stage-toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  /* ==========================================================================
+     Crisp Unified 1.5px SVG Icons (Zero Emoji)
+     ========================================================================== */
+  const ICONS = {
+    amo: `<svg class="focus-home-ico" viewBox="24 24 464 464" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#fbfaf7" stroke-width="44" opacity="0.9"><path d="M80 168 V96 Q80 80 96 80 H168"/><path d="M344 80 H416 Q432 80 432 96 V168"/><path d="M432 344 V416 Q432 432 416 432 H344"/><path d="M168 432 H96 Q80 432 80 416 V344"/></g><g stroke="#22201c" stroke-width="28"><path d="M80 168 V96 Q80 80 96 80 H168"/><path d="M344 80 H416 Q432 80 432 96 V168"/><path d="M432 344 V416 Q432 432 416 432 H344"/><path d="M168 432 H96 Q80 432 80 416 V344"/></g></g><rect x="140" y="140" width="232" height="232" rx="62" fill="#2f5a92"/><g transform="translate(256 256) scale(0.78)"><circle cx="-52" cy="-22" r="32.3" fill="#fbfaf7"/><circle cx="52" cy="-22" r="32.3" fill="#fbfaf7"/><path d="M-62 46 Q0 92 62 46" fill="none" stroke="#fbfaf7" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`,
+    chevDown: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>`,
+    chevRight: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 3 3 3-3 3"/></svg>`,
+    history: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2.1 1.3"/></svg>`,
+    lock: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>`,
+    through: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9.5h11" stroke-dasharray="2 1.6"/><path d="M8 2v10.5M5.6 10.1 8 12.5l2.4-2.4"/></svg>`,
+    move: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8v12.4M1.8 8h12.4M6.3 3.5 8 1.8l1.7 1.7M6.3 12.5 8 14.2l1.7-1.7M3.5 6.3 1.8 8l1.7 1.7M12.5 6.3 14.2 8l1.7-1.7"/></svg>`,
+    reply: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11v7H6l-3.5 2v-9Z M5.5 7h5"/></svg>`,
+    bot: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="10" height="7.5" rx="1.5"/><path d="M8 4.5V2.2M6 8h.01M10 8h.01M6.5 10.2h3"/></svg>`,
+    window: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.2"/><path d="M2 6h12"/></svg>`,
+    center: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5.5" width="6" height="5" rx="0.8"/><path d="M1.5 8h2M12.5 8h2M8 1.5v2M8 12.5v2"/></svg>`,
+    hide: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4z"/><path d="M3 13 13 3"/></svg>`,
+    x: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>`,
+    pin: (on) => `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="6" r="3.4" fill="${on ? 'currentColor' : 'none'}"/><path d="M8 9.6V14.5"/></svg>`,
+    lead: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="4" height="3.2" rx="0.7"/><path d="M8 5.2v2.6m-4 2.2v-2.2h8V10"/><rect x="2" y="10" width="4" height="3.2" rx="0.7"/><rect x="10" y="10" width="4" height="3.2" rx="0.7"/></svg>`,
+    delegate: `<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 3v3.5A2.5 2.5 0 0 0 6 9h7"/><path d="M10.5 6.5 13 9l-2.5 2.5"/></svg>`,
+    anchorRun: `<span class="pulse-dot live"></span>`,
+    anchorWaitSub: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="6" r="3.8" stroke-dasharray="14 6"/></svg>`,
+    anchorAtt: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 2.8v3.7"/><circle cx="6" cy="9.2" r="0.7" fill="currentColor" stroke="none"/></svg>`,
+    anchorDone: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.2 5 8.6 9.5 3.6"/></svg>`,
+    anchorBad: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.1 10.6 9.9H1.4L6 2.1Z"/><path d="M6 5.2v2"/><circle cx="6" cy="8.5" r="0.55" fill="currentColor" stroke="none"/></svg>`,
+    anchorWait: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="6" r="3.4"/></svg>`,
+    anchorReply: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2.8h8v5.2H4.8L2 9.8V2.8Z"/></svg>`,
+  };
+
+  function botAvatarSvg(name, hue, variant = "mascot") {
+    const face = variant === "fallback"
+      ? `<svg viewBox="0 0 32 32" fill="none"><circle cx="12" cy="14" r="1.8" fill="currentColor"/><circle cx="20" cy="14" r="1.8" fill="currentColor"/><path d="M11.5 20.5c1.5 1.8 7.5 1.8 9 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`
+      : `<svg viewBox="0 0 32 32" fill="none"><rect x="6" y="8" width="20" height="17" rx="7" fill="currentColor" opacity="0.16"/><circle cx="12.2" cy="15.5" r="2.1" fill="currentColor"/><circle cx="19.8" cy="15.5" r="2.1" fill="currentColor"/><path d="M12.5 20.8q3.5 2.4 7 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16 5v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+    return `<span class="bot-avatar" style="--avatar-hue:${hue}" title="${name}">${face}</span>`;
+  }
+
+  function pixelBotSvg(mood) {
+    const angry = mood === "angry";
+    return `<svg class="pixel-bot-art" width="60" height="70" viewBox="-2 -2 64 74" shape-rendering="crispEdges" aria-hidden="true">
+      <g class="bot-outline">
+        <g class="bot-bob">
+          <rect class="bot-bulb" x="25" y="0" width="10" height="5"/>
+          <rect class="bot-metal" x="25" y="5" width="10" height="5"/>
+          <rect class="bot-shell" x="10" y="10" width="40" height="25"/>
+          <rect class="bot-eye" x="20" y="20" width="5" height="5"/>
+          <rect class="bot-eye" x="35" y="20" width="5" height="5"/>
+          ${angry
+            ? `<polygon class="bot-eye" points="15,15 25,17.5 25,20 15,17.5"/><polygon class="bot-eye" points="45,15 35,17.5 35,20 45,17.5"/><rect class="bot-eye" x="20" y="25" width="20" height="5"/><rect class="bot-vein" x="40" y="10" width="5" height="5"/><rect class="bot-vein" x="45" y="15" width="5" height="5"/>`
+            : `<rect class="bot-eye" x="25" y="25" width="10" height="5"/>`}
+          <rect class="bot-shell" x="15" y="35" width="30" height="25"/>
+          <rect class="bot-bulb" x="25" y="45" width="10" height="5"/>
+          <g class="pose-a"><rect class="bot-metal" x="5" y="25" width="10" height="15"/><rect class="bot-metal" x="45" y="40" width="10" height="15"/></g>
+          <g class="pose-b"><rect class="bot-metal" x="5" y="40" width="10" height="15"/><rect class="bot-metal" x="45" y="25" width="10" height="15"/></g>
+        </g>
+        <rect class="bot-metal leg-l" x="20" y="60" width="5" height="10"/>
+        <rect class="bot-metal leg-r" x="35" y="60" width="5" height="10"/>
+      </g>
+    </svg>`;
+  }
+
+  /* ==========================================================================
+     Presets: Covering EVERY real state in FocusApp.tsx
+     ========================================================================== */
+  const SAMPLE_HISTORY = [
+    { id: "h1", title: "主控可读可写边界核对", label: "完成待审核", handled: true, count: 2, at: "24 分钟前", session: "评审会话", gone: false },
+    { id: "h2", title: "修复 Unity 稀疏工作树清理竞态", label: "待批准", handled: false, count: 1, at: "42 分钟前", session: "Codex 主会话", gone: false },
+    { id: "h3", title: "画布连线标签避让方案", label: "等你决定", handled: true, count: 3, at: "2 小时前", session: "方案讨论", gone: false },
+    { id: "h4", title: "历史临时实验任务", label: "出错", handled: true, count: 1, at: "昨天", session: "", gone: true },
+  ];
+
+  const PRESETS = [
+    {
+      id: "running-only",
+      name: "运行中 3（对照原截图）",
+      desc: "无待处理，3 个普通进行中任务，历史 10",
+      tag: "运行中 3",
+      tagClass: "run",
+      data: () => ({
+        conn: "ready",
+        pet: null,
+        botRepliesCount: 0,
+        pinned: [],
+        errors: [],
+        decisions: [],
+        reviews: [],
+        bots: [],
+        gorilla: [],
+        working: [
+          { id: "w1", title: "成果 和 会话改动 有啥区别?", brief: "成果 和 会话改动 有啥区别?", time: "刚刚", mode: "running", subs: [] },
+          { id: "w2", title: "主控是否可读可写", brief: "你 + claude + gemini 开一个 3 方会审，核对只读权限边界", time: "6 分钟前", mode: "running", subs: [] },
+          { id: "w3", title: "origin/Feature/Lin/MergeGameAnimation", brief: "MergeGameAnimation 过渡曲线与状态机合并检查", time: "17 分钟前", mode: "running", subs: [] },
+        ],
+        proposals: 0, canvasAsks: [], relays: [], plans: [],
+        historyCount: 10, history: SAMPLE_HISTORY,
+      }),
+    },
+    {
+      id: "alert-urgent",
+      name: "有待处理 · 提醒态 (Alert)",
+      desc: "琥珀提醒 + 桌宠气泡 + 内联批准/决定/异常",
+      tag: "需要你 4",
+      tagClass: "att",
+      data: () => ({
+        conn: "ready",
+        pet: { mood: "alert", say: "3 件事 · 1 个完成待审核" },
+        botRepliesCount: 1,
+        pinned: [
+          { id: "p1", title: "发布 v0.9.48 独立安装包", status: "running", label: "运行中", brief: "正在构建便携包并校验 SHA256 清单", time: "3 分钟前", subs: [{ id: "ps1", title: "校验 GitHub Release 资产", kind: "sub", ran: "已跑 2 分钟" }] },
+        ],
+        errors: [
+          { id: "e1", title: "Unity PlayMode 验收排队", status: "interrupted", word: "中断", sub: "2 个子会话被中断 · 共享验收树锁冲突", meta: "GameCore · 3 分钟前", cut: 2, snippet: "Error: Unity Editor 进程退出码 1，请检查锁文件 Temp/UnityLockfile 后重试。", open: false },
+        ],
+        decisions: [
+          {
+            id: "a1", kind: "approval", title: "清理过期工作树缓存", word: "批准", time: "刚刚", meta: "AmoStudio · Codex 主会话",
+            snippet: "rm -rf E:/Worktrees/stale-2026-11\ngit worktree prune --verbose",
+            open: true,
+          },
+          {
+            id: "d1", kind: "decision", title: "Focus 浮窗卡片边框策略", sessionTitle: "UI 重构 · 设计会话", meta: "AmoStudio · 已等 4 分钟",
+            question: "紧急待处理卡片希望使用「柔色整框高亮」还是「深色纯边框」？",
+            detail: "柔色整框在复杂桌面壁纸上扫描速度更快，且移除了左侧 3px 拼接竖条。",
+            options: ["柔色整框高亮（推荐：扫视一眼区分优先级）", "仅细边框区分（更极简克制）"],
+          },
+        ],
+        reviews: [
+          { id: "r1", kind: "lead-review", title: "总主控交付：技能展览页重构", botName: "架构师小墨", botHue: 215, meta: "AmoStudio · 架构师小墨 · 已等 8 分钟", sub: "在专题画布查看交付证据 · 3 项自动检查全部通过", word: "待验收" },
+        ],
+        bots: [
+          { id: "b1", kind: "reply", botName: "美化大师", botHue: 168, title: "美化大师 · 主聊天", sub: "刚整理完 Focus 全状态视觉原型，请查收", tag: "有新回复" },
+        ],
+        gorilla: [],
+        working: [
+          { id: "w2", title: "主控是否可读可写", brief: "三方会审只读权限边界", time: "6 分钟前", mode: "wait-subs", subs: [
+            { id: "sub1", title: "审查 host/features/tasks 路由权限", kind: "sub", ran: "已跑 4 分钟" },
+            { id: "sub2", title: "核对 Claude 只读工具白名单", kind: "delegated", ran: "已跑 2 分钟" },
+          ] },
+        ],
+        proposals: 0, canvasAsks: [], relays: [], plans: [],
+        historyCount: 10, history: SAMPLE_HISTORY,
+      }),
+    },
+    {
+      id: "calm-review",
+      name: "仅完成待审核 · 冷静态 (Calm)",
+      desc: "全是已完成待看内容，面板呈青绿安抚态 + 绿灯桌宠",
+      tag: "待审核 2",
+      tagClass: "rev",
+      data: () => ({
+        conn: "ready",
+        pet: { mood: "calm", say: "2 个完成待审核" },
+        botRepliesCount: 0,
+        pinned: [],
+        errors: [],
+        decisions: [],
+        reviews: [
+          { id: "r2", kind: "session-review", title: "重构设置页二级折叠菜单", word: "完成", time: "刚刚", meta: "AmoStudio · 已等 2 分钟", sub: "完成待审核 · 13 条隔离 Electron 测试已通过", open: true },
+          { id: "r3", kind: "session-review", title: "补齐暗色模式对比度回归测试", word: "完成", time: "11 分钟前", meta: "AmoStudio · 已等 11 分钟", sub: "完成待审核 · 已生成深浅截图对比", open: false },
+        ],
+        bots: [], gorilla: [], working: [],
+        proposals: 0, canvasAsks: [], relays: [], plans: [],
+        historyCount: 6, history: SAMPLE_HISTORY.slice(0, 3),
+      }),
+    },
+    {
+      id: "angry-timeout",
+      name: "超时未响应 · 生气态 (Angry)",
+      desc: "等待超 5 分钟未确认，桌宠生气晃动红气泡（实机飞屏）",
+      tag: "已等 7 分钟",
+      tagClass: "bad",
+      data: () => ({
+        conn: "ready",
+        pet: { mood: "angry", say: "2 件事，等你 7 分钟了！" },
+        botRepliesCount: 0,
+        pinned: [],
+        errors: [
+          { id: "e2", title: "自动检查：发布构建门禁阻断", status: "error", word: "异常", sub: "单测失败 · 已停止开工 · 影响 打包发布、升级验收", meta: "AmoStudio · 值守小卫 · 已等 7 分钟", cut: 0, snippet: "vitest: 2 failed in packages/updates/manifest.test.ts", open: true },
+        ],
+        decisions: [
+          { id: "a2", kind: "approval", title: "执行数据库版本迁移脚本", word: "批准", time: "7 分钟前", meta: "AmoStudio · Host 会话", snippet: "sqlite3 studio.db < migrations/024_focus_v2.sql", open: false },
+        ],
+        reviews: [], bots: [], gorilla: [], working: [],
+        proposals: 0, canvasAsks: [], relays: [], plans: [],
+        historyCount: 10, history: SAMPLE_HISTORY,
+      }),
+    },
+    {
+      id: "all-full",
+      name: "全元素满载压力测试",
+      desc: "置顶 + 异常 + 决定 + 验收 + 机器人 + 猩球 + 主控树 + 传话 + 画布 + 拆分 + 提案",
+      tag: "全状态",
+      tagClass: "att",
+      data: () => ({
+        conn: "ready",
+        pet: { mood: "alert", say: "8 件事 · 2 个完成待审核" },
+        botRepliesCount: 2,
+        pinned: [
+          { id: "p2", title: "核心渲染管线迁移总主控", status: "awaiting-approval", label: "待批准", brief: "请求执行 Shader 批处理编译", time: "1 分钟前", isLead: true, role: "总主控", snippet: "unity -batchmode -executeMethod ShaderWarmup.BuildAll", subs: [] },
+        ],
+        errors: [
+          { id: "e3", title: "自动检查：跨模块循环依赖告警", status: "error", word: "异常", sub: "提交交付前 · 已停止开工 · 影响 Host 启动校验", meta: "AmoStudio · 审计员 · 已等 5 分钟", botOwner: { name: "审计员", hue: 340, fallback: true }, cut: 0, open: false },
+        ],
+        decisions: [
+          { id: "d2", kind: "decision", title: "猩球工单 #42 接口字段兼容", sessionTitle: "工单主控 · 方案确认", meta: "GameClient · 已等 3 分钟", question: "旧客户端未升级前，是否保留 legacyStatus 冗余字段？", detail: "保留预计多占 12 字节/条，两周后可安全移除。", options: ["保留一个版本并标 deprecated", "直接切换新字段，同步强更"] },
+        ],
+        reviews: [
+          { id: "r4", kind: "lead-review", title: "TALUO-35 战斗表现验收", botName: "测试专家", botHue: 145, meta: "Taluo · 测试专家 · 已等 12 分钟", sub: "在专题画布查看交付证据", reminder: "提交交付时", word: "待验收" },
+        ],
+        bots: [
+          { id: "b1", kind: "reply", botName: "美化大师", botHue: 168, title: "美化大师 · 主聊天", sub: "深浅主题对比度检查已全部达标", tag: "有新回复" },
+          { id: "b2", kind: "topic", botName: "架构师小墨", botHue: 215, title: "架构师小墨", sub: "专题 · 工作树回收与稀疏检出", tag: "工作中" },
+          { id: "b3", kind: "plane", botName: "工单助手", botHue: 35, title: "工单助手 · #108", sub: "等待猩球原单上的任一成员回复 · 修复背包拖拽闪烁", tag: "等待回复", tone: "att" },
+          { id: "b4", kind: "reminder", botName: "值守机器人", botHue: 270, fallback: true, title: "夜间性能压测任务", sub: "提醒我 · 会话更新", tag: "查看" },
+        ],
+        gorilla: [
+          { id: "g1", tone: "att", word: "分配", title: "PROJ-892 角色换装材质丢失", detail: "待你指定负责机器人与工作树策略" },
+          { id: "g2", tone: "att", word: "确认", title: "主动发送群消息", detail: "项目研发群 · 同步发版进度摘要" },
+          { id: "g3", tone: "bad", word: "异常", title: "自动接单持续失败", detail: "看板令牌已过期，请前往平台设置重新授权" },
+        ],
+        working: [
+          {
+            id: "lead1", isLeadTree: true, title: "移动端直连 0.9 版本迭代", role: "总主控", managedCount: 2, expanded: true,
+            children: [
+              { id: "c1", title: "补齐 Android 悬浮球断线重连", mode: "running", time: "4 分钟前" },
+              { id: "c2", title: "双端截图确认弹窗适配小屏", mode: "wait-subs", time: "9 分钟前" },
+            ],
+          },
+          { id: "w4", title: "编写 Focus 浮窗 Playwright 视觉回归", brief: "生成深浅主题与窄屏黄金基线", time: "2 分钟前", mode: "running", subs: [
+            { id: "s4", title: "抓取暗色模式截图", kind: "sub", ran: "已跑 1 分钟" },
+          ] },
+        ],
+        proposals: 3,
+        canvasAsks: [{ id: "ca1", topic: "角色编辑器重构", count: 2, text: "属性面板折叠后的默认展开高度是否按 240px 锁定？" }],
+        relays: [{ id: "rl1", from: "架构总主控", to: "前端界面重构", text: "后端接口字段已冻结为 camelCase，请按新协议同步调整 TypeScript 类型。" }],
+        plans: [{ id: "pl1", count: 4, from: "主控", summary: "按资源加载、状态管理、交互层、单测拆分为 4 个并行子任务" }],
+        historyCount: 10, history: SAMPLE_HISTORY,
+      }),
+    },
+    {
+      id: "idle-empty",
+      name: "完全空闲（0 待处理 · 0 运行）",
+      desc: "极简安静状态条，不占桌面视线，保留历史入口",
+      tag: "空闲",
+      tagClass: "",
+      data: () => ({
+        conn: "ready", pet: null, botRepliesCount: 0,
+        pinned: [], errors: [], decisions: [], reviews: [], bots: [], gorilla: [], working: [],
+        proposals: 0, canvasAsks: [], relays: [], plans: [],
+        historyCount: 10, history: SAMPLE_HISTORY,
+      }),
+    },
+    {
+      id: "connecting",
+      name: "正在连接 Host",
+      desc: "冷启动或 Host 重启衔接中的温和加载态",
+      tag: "连接中",
+      tagClass: "",
+      data: () => ({ conn: "connecting" }),
+    },
+    {
+      id: "disconnected",
+      name: "未连接 Host（断联异常）",
+      desc: "后台执行服务不可达时的清晰状态提示",
+      tag: "未连接",
+      tagClass: "bad",
+      data: () => ({ conn: "disconnected" }),
+    },
+  ];
+
+  const OVERLAY_OPTIONS = [
+    { key: "compact", label: "收起成一行 (Compact)" },
+    { key: "showHistory", label: "展开历史抽屉 (History)" },
+    { key: "showSettings", label: "右键 Focus 设置弹层" },
+    { key: "locked", label: "锁定位置 (Locked)" },
+    { key: "passthrough", label: "点击穿透 (Passthrough)" },
+    { key: "moving", label: "移动位置遮罩 (Moving)" },
+  ];
+
+  /* ==========================================================================
+     Application State for Interactive Sandbox
+     ========================================================================== */
+  const appState = {
+    view: "interactive",
+    theme: "dark",
+    bg: "wallpaper",
+    presetId: "running-only",
+    overlays: {
+      compact: false,
+      showHistory: false,
+      showSettings: false,
+      locked: false,
+      passthrough: false,
+      moving: false,
+    },
+    model: null,
+    openDetailIds: new Set(["a1", "r2", "e2"]),
+    expandedTrees: new Set(["lead1", "w2"]),
+    demoMood: null,
+    demoTimer: null,
+  };
+
+  function loadPreset(id) {
+    appState.presetId = id;
+    const p = PRESETS.find((x) => x.id === id) || PRESETS[0];
+    appState.model = p.data();
+    appState.openDetailIds = new Set();
+    appState.expandedTrees = new Set();
+    if (appState.model.decisions) {
+      appState.model.decisions.forEach((d) => { if (d.open) appState.openDetailIds.add(d.id); });
+    }
+    if (appState.model.reviews) {
+      appState.model.reviews.forEach((r) => { if (r.open) appState.openDetailIds.add(r.id); });
+    }
+    if (appState.model.errors) {
+      appState.model.errors.forEach((e) => { if (e.open) appState.openDetailIds.add(e.id); });
+    }
+    if (appState.model.working) {
+      appState.model.working.forEach((w) => { if (w.expanded) appState.expandedTrees.add(w.id); });
+    }
+    appState.demoMood = null;
+    clearTimeout(appState.demoTimer);
+    document.getElementById("stage-status-label").textContent = `当前：${p.name}`;
+    renderAll();
+  }
+
+  let toastTimer;
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  /* ==========================================================================
+     Pure Focus HUD Renderer (used by both Interactive Stage & Matrix Overview)
+     ========================================================================== */
+  function countStats(m) {
+    if (!m || m.conn !== "ready") return { needs: 0, running: 0, reviewOnly: false };
+    const needs =
+      (m.errors?.length || 0) +
+      (m.decisions?.length || 0) +
+      (m.reviews?.length || 0) +
+      (m.gorilla?.length || 0) +
+      (m.bots?.filter((b) => b.kind === "plane").length || 0) +
+      (m.proposals > 0 ? 1 : 0) +
+      (m.canvasAsks?.length || 0) +
+      (m.relays?.length || 0) +
+      (m.plans?.length || 0);
+    const running =
+      (m.working?.length || 0) +
+      (m.pinned?.filter((p) => p.status === "running").length || 0) +
+      (m.bots?.filter((b) => b.kind === "topic").length || 0);
+    const reviewOnly = needs > 0 && needs === (m.reviews?.length || 0);
+    return { needs, running, reviewOnly };
+  }
+
+  function renderFocusHTML(m, opts) {
+    const {
+      compact = false,
+      showHistory = false,
+      showSettings = false,
+      locked = false,
+      passthrough = false,
+      moving = false,
+      openDetailIds = new Set(),
+      expandedTrees = new Set(),
+      demoMood = null,
+      interactive = true,
+    } = opts;
+
+    const attr = interactive ? 'data-interactive="1"' : "";
+
+    /* Host Connecting / Disconnected */
+    if (m.conn !== "ready") {
+      const connecting = m.conn === "connecting";
+      return `
+        <div class="focus-root" ${attr}>
+          <div class="focus-panel no-body">
+            <div class="focus-head">
+              <button type="button" class="focus-home" data-act="open-main">${ICONS.amo}<span class="focus-name">Focus</span></button>
+              <span class="focus-dim-status ${connecting ? "" : "disconnected"}">
+                ${connecting ? `<span class="focus-spinner"></span>正在连接 Host…` : `<span class="st-anchor bad" style="width:16px;height:16px">${ICONS.anchorBad}</span>未连接 Host`}
+              </span>
+              <span class="spacer"></span>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    const { needs, running, reviewOnly } = countStats(m);
+    const activePet = demoMood
+      ? { mood: demoMood, say: demoMood === "alert" ? "1 件事（动作测试）" : demoMood === "calm" ? "1 个完成待审核（测试）" : "生气了！（测试，点我停下）" }
+      : m.pet;
+    const isAlerting = Boolean(activePet) && !moving;
+    const mood = activePet?.mood || (reviewOnly ? "calm" : "alert");
+    const rootCls = ["focus-root", mood === "calm" ? "calm" : "", mood === "angry" ? "angry" : ""].filter(Boolean).join(" ");
+
+    const hasList =
+      m.pinned.length > 0 ||
+      m.errors.length > 0 ||
+      m.decisions.length > 0 ||
+      m.reviews.length > 0 ||
+      m.bots.length > 0 ||
+      m.gorilla.length > 0 ||
+      m.working.length > 0 ||
+      m.proposals > 0 ||
+      m.canvasAsks.length > 0 ||
+      m.relays.length > 0 ||
+      m.plans.length > 0;
+
+    const hasBody = !compact && (hasList || m.historyCount > 0);
+    const panelCls = [
+      "focus-panel",
+      compact ? "compact" : "",
+      !hasBody ? "no-body" : "",
+      isAlerting ? "alerting" : "",
+      passthrough ? "passthrough" : "",
+      locked ? "locked" : "",
+    ].filter(Boolean).join(" ");
+
+    /* Pet Slot */
+    const petHtml = isAlerting
+      ? `<div class="focus-bot-slot">
+          <button type="button" class="pixel-bot ${mood}" data-act="pet-click" title="${activePet.say}（点击处理）">
+            <span class="pixel-bot-say">${activePet.say}</span>
+            <span>${pixelBotSvg(mood)}</span>
+          </button>
+        </div>`
+      : "";
+
+    /* Settings Popover */
+    const settingsHtml = showSettings
+      ? `<div class="focus-pop" role="dialog" aria-label="Focus 设置">
+          <div class="focus-pop-head">
+            <span class="focus-pop-title">Focus 设置</span>
+            <button type="button" class="focus-icon-btn" data-act="close-settings" aria-label="关闭">${ICONS.x}</button>
+          </div>
+          <button type="button" class="focus-pop-row" data-act="toggle-overlay" data-key="moving" ${locked ? "disabled" : ""}>
+            <span class="ico">${ICONS.move}</span>
+            <span class="lbl"><span>${moving ? "完成移动" : "移动位置"}</span><span class="focus-pop-hint">${locked ? "先取消锁定位置" : "拖动 Focus 到别处"}</span></span>
+          </button>
+          <button type="button" class="focus-pop-row" data-act="toggle-overlay" data-key="locked">
+            <span class="ico">${ICONS.lock}</span>
+            <span class="lbl"><span>锁定位置</span><span class="focus-pop-hint">锁定后标题栏不能拖动</span></span>
+            <span class="focus-switch ${locked ? "on" : ""}"></span>
+          </button>
+          <button type="button" class="focus-pop-row" data-act="toggle-overlay" data-key="passthrough">
+            <span class="ico">${ICONS.through}</span>
+            <span class="lbl"><span>点击穿透</span><span class="focus-pop-hint">穿透到底下窗口，仅按钮可点</span></span>
+            <span class="focus-switch ${passthrough ? "on" : ""}"></span>
+          </button>
+          <button type="button" class="focus-pop-row" data-act="toggle-overlay" data-key="compact">
+            <span class="ico">${ICONS.chevDown}</span>
+            <span class="lbl"><span>${compact ? "展开会话列表" : "收起成一行"}</span></span>
+          </button>
+          <div class="focus-pop-sep"></div>
+          <button type="button" class="focus-pop-row" data-act="demo-pet">
+            <span class="ico">${ICONS.bot}</span>
+            <span class="lbl"><span>机器人动作测试</span><span class="focus-pop-hint">提醒、变绿、生气各演一遍</span></span>
+          </button>
+          <button type="button" class="focus-pop-row" data-act="open-main">
+            <span class="ico">${ICONS.window}</span>
+            <span class="lbl"><span>打开 Studio 主窗口</span></span>
+          </button>
+          <button type="button" class="focus-pop-row" data-act="toast" data-msg="已将 Studio 主窗口移回当前屏幕正中">
+            <span class="ico">${ICONS.center}</span>
+            <span class="lbl"><span>主窗口回到屏幕中央</span></span>
+          </button>
+          <button type="button" class="focus-pop-row" data-act="toast" data-msg="已隐藏 Focus（可在主窗口顶栏重新打开）">
+            <span class="ico">${ICONS.hide}</span>
+            <span class="lbl"><span>隐藏 Focus</span></span>
+          </button>
+        </div>`
+      : "";
+
+    /* Header Bar */
+    const needsChip = needs > 0
+      ? `<button type="button" class="focus-pill needs ${mood === "angry" ? "angry" : reviewOnly ? "calm" : ""}" data-act="open-first" title="在工作台打开第一个待处理项">
+          <span class="pulse-dot ${mood === "angry" ? "live" : ""}"></span>${reviewOnly ? `待审核 ${needs}` : `需要你 ${needs}`}
+        </button>`
+      : `<span class="focus-dim-status">没有待处理</span>`;
+
+    const runningChip = running > 0
+      ? `<button type="button" class="focus-pill running" data-act="next-running" title="打开运行中的会话，3 秒内连点切换下一项">
+          <span class="pulse-dot live"></span>运行中 ${running}
+        </button>`
+      : `<span class="focus-dim-status">· 运行中 0</span>`;
+
+    const repliesChip = m.botRepliesCount > 0
+      ? `<button type="button" class="focus-pill replies" data-act="toast" data-msg="打开最近收到回复的机器人主聊天" title="有 ${m.botRepliesCount} 条机器人未读回复">
+          ${ICONS.reply}${m.botRepliesCount}
+        </button>`
+      : "";
+
+    /* Section Renderers */
+    let sectionsHtml = "";
+
+    /* 1. 置顶 */
+    if (m.pinned.length > 0) {
+      sectionsHtml += `<div class="focus-group">
+        <div class="focus-group-head"><span>置顶</span><span class="g-count">${m.pinned.length}</span></div>
+        ${m.pinned.map((p) => {
+          const isAtt = p.status === "awaiting-approval";
+          const tone = isAtt ? "att" : "run";
+          const subsOpen = expandedTrees.has(p.id);
+          return `<div class="focus-card pinned" data-tone="${tone}">
+            <div class="card-row-line">
+              <button type="button" class="card-row" data-act="toast" data-msg="在工作台打开置顶任务「${p.title}」">
+                ${p.isLead
+                  ? `<span class="lead-ico">${ICONS.lead}<span class="lead-ico-badge ${isAtt ? "att" : ""}">${isAtt ? "!" : ""}</span></span>`
+                  : `<span class="st-anchor ${tone}">${isAtt ? ICONS.anchorAtt : ICONS.anchorRun}</span>`}
+                <span class="card-body">
+                  <span class="card-top">
+                    <span class="card-title">${p.title}</span>
+                    <span class="card-right">
+                      ${isAtt ? `<span class="st-tag ${tone}">${p.label}</span>` : ""}
+                      <span class="card-time">${p.time}</span>
+                    </span>
+                  </span>
+                  <span class="card-sub">${p.role ? `${p.role} · ` : ""}${p.brief}</span>
+                </span>
+              </button>
+              <span class="row-controls">
+                ${p.subs?.length ? `<button type="button" class="tree-toggle run" aria-expanded="${subsOpen}" data-act="toggle-tree" data-id="${p.id}">${ICONS.chevRight}${p.subs.length}</button>` : ""}
+                <button type="button" class="pin-btn on" title="取消置顶" data-act="unpin" data-id="${p.id}">${ICONS.pin(true)}</button>
+              </span>
+            </div>
+            ${p.subs?.length && subsOpen ? `<div class="tree-children">${p.subs.map((s) => `
+              <button type="button" class="tree-child-row" data-act="toast" data-msg="打开子会话：${s.title}">
+                <span class="st-anchor run" style="width:16px;height:16px">${ICONS.anchorRun}</span>
+                <span class="tree-child-name">${s.title}</span>
+                <span class="card-time">${s.ran}</span>
+              </button>`).join("")}</div>` : ""}
+            ${p.snippet ? `<div class="card-detail">
+              <div class="card-snippet">${p.snippet}</div>
+              <div class="card-actions">
+                <button type="button" class="btn-hud primary-att" data-act="approve-pinned" data-id="${p.id}">批准</button>
+                <button type="button" class="btn-hud" data-act="toast" data-msg="在工作台打开「${p.title}」">在工作台打开</button>
+              </div>
+            </div>` : ""}
+          </div>`;
+        }).join("")}
+      </div>`;
+    }
+
+    /* 2. 异常 */
+    if (m.errors.length > 0) {
+      sectionsHtml += `<div class="focus-group">
+        <div class="focus-group-head tone-bad"><span>异常</span><span class="g-count">${m.errors.length}</span></div>
+        ${m.errors.map((e) => {
+          const isOpen = openDetailIds.has(e.id);
+          return `<div class="focus-card" data-tone="bad">
+            <div class="card-row-line">
+              <button type="button" class="card-row" data-act="toggle-detail" data-id="${e.id}" aria-expanded="${isOpen}">
+                <span class="st-anchor bad">${ICONS.anchorBad}</span>
+                <span class="card-body">
+                  <span class="card-top">
+                    <span class="card-title">${e.title}</span>
+                    <span class="card-right"><span class="st-tag bad">${e.word}</span></span>
+                  </span>
+                  <span class="card-sub wrap">${e.cut > 0 ? `<span class="card-cut">${e.cut} 个子会话被中断</span> · ${e.sub.replace(/^\d+ 个子会话被中断 · /, "")}` : e.sub}</span>
+                  <span class="card-meta">
+                    ${e.botOwner ? `${botAvatarSvg(e.botOwner.name, e.botOwner.hue, e.botOwner.fallback ? "fallback" : "mascot").replace('class="bot-avatar"', 'class="bot-avatar sm"')} ` : ""}${e.meta}
+                  </span>
+                </span>
+              </button>
+            </div>
+            ${isOpen ? `<div class="card-detail">
+              ${e.snippet ? `<div class="card-snippet">${e.snippet}</div>` : ""}
+              <div class="card-actions">
+                <button type="button" class="btn-hud" data-act="toast" data-msg="在工作台查看异常「${e.title}」">在工作台打开</button>
+                <button type="button" class="btn-hud ghost" data-act="dismiss-item" data-group="errors" data-id="${e.id}">我知道了</button>
+              </div>
+            </div>` : ""}
+          </div>`;
+        }).join("")}
+      </div>`;
+    }
+
+    /* 3. 待决定（含审批 + AMO MCP DecisionCard） */
+    if (m.decisions.length > 0) {
+      sectionsHtml += `<div class="focus-group">
+        <div class="focus-group-head tone-att"><span>待决定</span><span class="g-count">${m.decisions.length}</span></div>
+        ${m.decisions.map((d) => {
+          if (d.kind === "decision") {
+            return `<div class="focus-card" data-tone="att">
+              <div class="decision-wrap">
+                <div class="decision-head">
+                  <span class="decision-from">${d.sessionTitle} · 等你决定</span>
+                  <span class="decision-badge">非阻断</span>
+                </div>
+                <div class="decision-q">${d.question}</div>
+                ${d.detail ? `<details class="decision-evidence"><summary>背景与证据</summary><p>${d.detail}</p></details>` : ""}
+                <div class="decision-opts">
+                  ${d.options.map((opt, idx) => `<button type="button" class="decision-opt" data-act="answer-decision" data-id="${d.id}" data-opt="${opt}">
+                    <span class="decision-num">${idx + 1}</span><span>${opt}</span>
+                  </button>`).join("")}
+                </div>
+                <div class="card-actions" style="justify-content:space-between">
+                  <span class="card-meta">${d.meta}</span>
+                  <button type="button" class="btn-hud ghost" data-act="toast" data-msg="在工作台打开并输入文字回答">在工作台回答</button>
+                </div>
+              </div>
+            </div>`;
+          }
+          const isOpen = openDetailIds.has(d.id);
+          return `<div class="focus-card" data-tone="att">
+            <div class="card-row-line">
+              <button type="button" class="card-row" data-act="toggle-detail" data-id="${d.id}" aria-expanded="${isOpen}">
+                <span class="st-anchor att">${ICONS.anchorAtt}</span>
+                <span class="card-body">
+                  <span class="card-top">
+                    <span class="card-title">${d.title}</span>
+                    <span class="card-right">
+                      <span class="st-tag att">${d.word}</span>
+                      <span class="card-time">${d.time}</span>
+                    </span>
+                  </span>
+                  <span class="card-meta">${d.meta}</span>
+                </span>
+              </button>
+            </div>
+            ${isOpen ? `<div class="card-detail">
+              <div class="card-snippet">${d.snippet}</div>
+              ${d.errMsg ? `<div class="card-error">${d.errMsg}</div>` : ""}
+              <div class="card-actions">
+                <button type="button" class="btn-hud primary-att" data-act="approve-decision" data-id="${d.id}">批准</button>
+                <button type="button" class="btn-hud" data-act="toast" data-msg="在工作台打开「${d.title}」">在工作台打开</button>
+              </div>
+            </div>` : ""}
+          </div>`;
+        }).join("")}
+      </div>`;
+    }
+
+    /* 4. 待验收（含主控交付 + 完成待审核） */
+    if (m.reviews.length > 0) {
+      sectionsHtml += `<div class="focus-group">
+        <div class="focus-group-head tone-rev"><span>待验收</span><span class="g-count">${m.reviews.length}</span></div>
+        ${m.reviews.map((r) => {
+          if (r.kind === "lead-review") {
+            return `<div class="focus-card" data-tone="done">
+              <div class="card-row-line">
+                <button type="button" class="card-row" data-act="toast" data-msg="在专题画布打开交付验收「${r.title}」">
+                  <span class="avatar-wrap">${botAvatarSvg(r.botName, r.botHue)}<span class="avatar-badge att"></span></span>
+                  <span class="card-body">
+                    <span class="card-top">
+                      <span class="card-title">${r.title}</span>
+                      <span class="card-right"><span class="st-tag done">${r.word}</span></span>
+                    </span>
+                    <span class="card-sub">${r.sub}</span>
+                    <span class="card-meta">${r.meta}${r.reminder ? ` <span class="card-reminder-chip">提醒我 · ${r.reminder}</span>` : ""}</span>
+                  </span>
+                </button>
+              </div>
+            </div>`;
+          }
+          const isOpen = openDetailIds.has(r.id);
+          return `<div class="focus-card" data-tone="done">
+            <div class="card-row-line">
+              <button type="button" class="card-row" data-act="toggle-detail" data-id="${r.id}" aria-expanded="${isOpen}">
+                <span class="st-anchor done">${ICONS.anchorDone}</span>
+                <span class="card-body">
+                  <span class="card-top">
+                    <span class="card-title">${r.title}</span>
+                    <span class="card-right">
+                      <span class="st-tag done">${r.word}</span>
+                      <span class="card-time">${r.time}</span>
+                    </span>
+                  </span>
+                  <span class="card-sub">${r.sub}</span>
+                  <span class="card-meta">${r.meta}</span>
+                </span>
+              </button>
+            </div>
+            ${isOpen ? `<div class="card-detail">
+              <div class="card-actions">
+                <button type="button" class="btn-hud primary-brand" data-act="toast" data-msg="在工作台打开「${r.title}」并定位到本轮回复">在工作台打开</button>
+                <button type="button" class="btn-hud ghost" data-act="dismiss-item" data-group="reviews" data-id="${r.id}">我知道了</button>
+              </div>
+            </div>` : ""}
+          </div>`;
+        }).join("")}
+      </div>`;
+    }
+
+    /* 5. 机器人聚合组（严格遵守 BotAvatar 头像规范） */
+    if (m.bots.length > 0) {
+      sectionsHtml += `<div class="focus-group">
+        <div class="focus-group-head"><span>机器人</span><span class="g-count">${m.bots.length}</span></div>
+        ${m.bots.map((b) => {
+          const tone = b.tone || (b.kind === "topic" ? "run" : "reply");
+          const badgeCls = tone === "att" ? "att" : tone === "run" ? "" : "reply";
+          return `<div class="focus-card" data-tone="${tone}">
+            <div class="card-row-line">
+              <button type="button" class="card-row" data-act="toast" data-msg="打开「${b.title}」">
+                <span class="avatar-wrap">${botAvatarSvg(b.botName, b.botHue, b.fallback ? "fallback" : "mascot")}<span class="avatar-badge ${badgeCls}"></span></span>
+                <span class="card-body">
+                  <span class="card-top">
+                    <span class="card-title">${b.title}</span>
+                    <span class="card-right"><span class="st-tag ${tone}">${b.tag}</span></span>
+                  </span>
+                  <span class="card-sub">${b.sub}</span>
+                </span>
+              </button>
+            </div>
+          </div>`;
+        }).join("")}
+      </div>`;
+    }
+
+    /* 6. 猩球办公 */
+    if (m.gorilla.length > 0) {
+      sectionsHtml += `<div class="focus-group">
+        <div class="focus-group-head"><span>猩球办公</span><span class="g-count">${m.gorilla.length}</span></div>
+        ${m.gorilla.map((g) => `<div class="focus-card" data-tone="${g.tone}">
+          <div class="card-row-line">
+            <button type="button" class="card-row" data-act="toast" data-msg="跳转猩球办公处理「${g.title}」">
+              <span class="st-anchor ${g.tone}">${g.tone === "bad" ? ICONS.anchorBad : ICONS.anchorAtt}</span>
+              <span class="card-body">
+                <span class="card-top">
+                  <span class="card-title">${g.title}</span>
+                  <span class="card-right"><span class="st-tag ${g.tone}">${g.word}</span></span>
+                </span>
+                <span class="card-sub">${g.detail}</span>
+              </span>
+            </button>
+          </div>
+        </div>`).join("")}
+      </div>`;
+    }
+
+    /* 7. 进行中（含普通任务、等子 agent 树、主控树） */
+    if (m.working.length > 0) {
+      sectionsHtml += `<div class="focus-group">
+        <div class="focus-group-head"><span>进行中</span><span class="g-count">${m.working.length}</span></div>
+        ${m.working.map((w) => {
+          if (w.isLeadTree) {
+            const expanded = expandedTrees.has(w.id);
+            return `<div class="focus-card" data-tone="run">
+              <div class="card-row-line">
+                <button type="button" class="card-row" data-act="toast" data-msg="在工作台打开总主控「${w.title}」">
+                  <span class="lead-ico">${ICONS.lead}<span class="lead-ico-badge"></span></span>
+                  <span class="card-body">
+                    <span class="card-top"><span class="card-title">${w.title}</span></span>
+                    <span class="card-meta">${w.role} · 协调进行中</span>
+                  </span>
+                </button>
+                <span class="row-controls">
+                  <button type="button" class="tree-toggle run" aria-expanded="${expanded}" data-act="toggle-tree" data-id="${w.id}">
+                    ${ICONS.chevRight}${w.managedCount} 项进行中
+                  </button>
+                </span>
+              </div>
+              ${expanded ? `<div class="tree-children">${w.children.map((c) => `
+                <button type="button" class="tree-child-row" data-act="toast" data-msg="打开受管任务「${c.title}」">
+                  <span class="st-anchor ${c.mode === "wait-subs" ? "wait-sub" : "run"}" style="width:16px;height:16px">${c.mode === "wait-subs" ? ICONS.anchorWaitSub : ICONS.anchorRun}</span>
+                  <span class="tree-child-name">${c.title}</span>
+                  <span class="card-time">${c.time}</span>
+                </button>`).join("")}</div>` : ""}
+            </div>`;
+          }
+          const isWaitSubs = w.mode === "wait-subs";
+          const subsOpen = expandedTrees.has(w.id);
+          /* Smart deduplication: if brief === title, replace with concise status text so we never show duplicated lines */
+          const cleanBrief = w.brief && w.brief.trim() === w.title.trim() ? "主会话运行中" : w.brief;
+          return `<div class="focus-card" data-tone="run">
+            <div class="card-row-line">
+              <button type="button" class="card-row" data-act="toast" data-msg="在工作台打开会话「${w.title}」">
+                <span class="st-anchor ${isWaitSubs ? "wait-sub" : "run"}" title="${isWaitSubs ? "等待子 agent" : "运行中"}">${isWaitSubs ? ICONS.anchorWaitSub : ICONS.anchorRun}</span>
+                <span class="card-body">
+                  <span class="card-top">
+                    <span class="card-title">${w.title}</span>
+                    <span class="card-right">
+                      ${isWaitSubs ? `<span class="st-tag run">等子 agent</span>` : ""}
+                      <span class="card-time">${w.time}</span>
+                    </span>
+                  </span>
+                  <span class="card-sub">${cleanBrief}</span>
+                </span>
+              </button>
+              <span class="row-controls">
+                ${w.subs?.length ? `<button type="button" class="tree-toggle" aria-expanded="${subsOpen}" data-act="toggle-tree" data-id="${w.id}" title="展开运行中的子会话">${ICONS.chevRight}${w.subs.length}</button>` : ""}
+                <button type="button" class="pin-btn" title="置顶到 Focus 最上方" data-act="pin-working" data-id="${w.id}">${ICONS.pin(false)}</button>
+              </span>
+            </div>
+            ${w.subs?.length && subsOpen ? `<div class="tree-children">${w.subs.map((s) => `
+              <button type="button" class="tree-child-row" data-act="toast" data-msg="打开${s.kind === "sub" ? "子 agent" : "委派会话"}「${s.title}」">
+                <span class="st-anchor run" style="width:16px;height:16px">${ICONS.anchorRun}</span>
+                ${s.kind !== "sub" ? `<span style="color:var(--text-faint);display:inline-flex" title="委派会话">${ICONS.delegate}</span>` : ""}
+                <span class="tree-child-name">${s.title}</span>
+                <span class="card-time">${s.ran}</span>
+              </button>`).join("")}</div>` : ""}
+          </div>`;
+        }).join("")}
+      </div>`;
+    }
+
+    /* 8. 调度提案 / 画布问题 / 传话 / 拆任务提案 */
+    const extraCount = (m.proposals > 0 ? 1 : 0) + m.canvasAsks.length + m.relays.length + m.plans.length;
+    if (extraCount > 0) {
+      sectionsHtml += `<div class="focus-group">
+        <div class="focus-group-head tone-att"><span>协作与提案</span><span class="g-count">${extraCount}</span></div>
+        ${m.relays.map((rl) => `<div class="focus-card" data-tone="att">
+          <div class="relay-wrap">
+            <div class="relay-head"><span class="st-tag att">传话</span><span>「${rl.from}」→「${rl.to}」</span></div>
+            <p class="relay-text">${rl.text}</p>
+            <div class="card-actions" style="justify-content:flex-end">
+              <button type="button" class="btn-hud ghost" data-act="dismiss-item" data-group="relays" data-id="${rl.id}">不发</button>
+              <button type="button" class="btn-hud primary-brand" data-act="deliver-relay" data-id="${rl.id}">发送</button>
+            </div>
+          </div>
+        </div>`).join("")}
+        ${m.canvasAsks.map((q) => `<div class="focus-card" data-tone="att">
+          <button type="button" class="card-row" data-act="toast" data-msg="打开专题画布「${q.topic}」查看问题">
+            <span class="st-anchor att">${ICONS.anchorAtt}</span>
+            <span class="card-body">
+              <span class="card-top">
+                <span class="card-title">画布问题 · ${q.topic}${q.count > 1 ? ` · ${q.count} 个` : ""}</span>
+                <span class="card-right"><span class="st-tag att">提问</span></span>
+              </span>
+              <span class="card-sub">${q.text}</span>
+            </span>
+          </button>
+        </div>`).join("")}
+        ${m.plans.map((pl) => `<div class="focus-card" data-tone="att">
+          <button type="button" class="card-row" data-act="toast" data-msg="在主控任务页审阅拆任务提案">
+            <span class="st-anchor att">${ICONS.anchorAtt}</span>
+            <span class="card-body">
+              <span class="card-top">
+                <span class="card-title">拆任务提案 · ${pl.count} 个任务</span>
+                <span class="card-right"><span class="st-tag att">拆分</span></span>
+              </span>
+              <span class="card-sub">${pl.from} · ${pl.summary}</span>
+            </span>
+          </button>
+        </div>`).join("")}
+        ${m.proposals > 0 ? `<div class="focus-card" data-tone="att">
+          <button type="button" class="card-row" data-act="toast" data-msg="在工作台看板处理调度提案">
+            <span class="st-anchor att">${ICONS.anchorAtt}</span>
+            <span class="card-body">
+              <span class="card-top">
+                <span class="card-title">${m.proposals} 条调度提案</span>
+                <span class="card-right"><span class="st-tag att">提案</span></span>
+              </span>
+              <span class="card-sub">在工作台审阅并确认调度</span>
+            </span>
+          </button>
+        </div>` : ""}
+      </div>`;
+    }
+
+    /* History Drawer */
+    const historyHtml = !compact && m.historyCount > 0
+      ? `<div class="focus-history">
+          <button type="button" class="focus-history-toggle" aria-expanded="${showHistory}" data-act="toggle-overlay" data-key="showHistory">
+            <span class="focus-history-left">${ICONS.history}<span>历史</span><span class="focus-history-count">${m.historyCount}</span></span>
+            <span class="focus-history-chev">${ICONS.chevDown}</span>
+          </button>
+          ${showHistory ? `<div class="focus-history-list">
+            ${m.history.map((h) => `<div class="focus-card" data-tone="${h.handled ? "wait" : "att"}" ${h.handled ? "data-handled" : ""}>
+              <div class="card-row-line">
+                <button type="button" class="card-row" ${h.gone ? "disabled" : ""} data-act="toast" data-msg="打开历史会话「${h.title}」">
+                  <span class="st-anchor ${h.handled ? "wait" : "att"}">${h.handled ? ICONS.anchorDone : ICONS.anchorAtt}</span>
+                  <span class="card-body">
+                    <span class="card-top">
+                      <span class="card-title">${h.gone ? "（会话已不在）" : h.title}</span>
+                      <span class="card-right">
+                        <span class="st-tag ${h.handled ? "wait" : "att"}">${h.handled ? "已办" : "未办"}</span>
+                        <span class="card-time">${h.at}</span>
+                      </span>
+                    </span>
+                    <span class="card-sub">${h.label} · ${h.handled ? "已处理" : "未处理"}${h.count > 1 ? ` · ${h.count} 次` : ""}${h.session ? ` · ${h.session}` : ""}</span>
+                  </span>
+                </button>
+                ${!h.gone ? `<span class="row-controls"><button type="button" class="pin-btn" title="置顶此任务" data-act="toast" data-msg="已将「${h.title}」置顶">${ICONS.pin(false)}</button></span>` : ""}
+              </div>
+            </div>`).join("")}
+          </div>` : ""}
+        </div>`
+      : "";
+
+    /* Moving Overlay */
+    const movingHtml = moving
+      ? `<div class="focus-move-overlay" data-act="toast" data-msg="按住此处拖动 Focus 窗口到任意屏幕位置">
+          <span class="focus-move-pill">${ICONS.move}拖动这里移动 Focus</span>
+          <button type="button" class="btn-hud" data-act="toggle-overlay" data-key="moving">完成</button>
+        </div>`
+      : "";
+
+    const isDenseHead = Boolean(m.botRepliesCount > 0 && (locked || passthrough));
+    return `
+      <div class="${rootCls}" ${attr}>
+        ${petHtml}
+        ${settingsHtml}
+        <div class="${panelCls}" data-focus-panel="1">
+          <div class="focus-head ${isDenseHead ? "dense" : ""}" title="拖动标题栏移动位置 · 右键打开 Focus 设置">
+            <button type="button" class="focus-home" data-act="open-main" title="打开 AMO 主窗口">${ICONS.amo}<span class="focus-name">Focus</span></button>
+            <div class="focus-head-pills">${needsChip}${runningChip}${repliesChip}</div>
+            <span class="spacer"></span>
+            ${passthrough ? `<span class="focus-state-flag through" title="点击穿透已开">${ICONS.through}</span>` : ""}
+            ${locked ? `<span class="focus-state-flag" title="位置已锁定">${ICONS.lock}</span>` : ""}
+            <button type="button" class="focus-icon-btn toggle-fold" data-act="toggle-overlay" data-key="compact" aria-label="${compact ? "展开会话列表" : "收起成一行"}" title="${compact ? "展开会话列表" : "收起成一行（右键打开设置）"}">${ICONS.chevDown}</button>
+          </div>
+          ${!compact && hasList ? `<div class="focus-list">${sectionsHtml}</div>` : ""}
+          ${historyHtml}
+          ${movingHtml}
+        </div>
+      </div>`;
+  }
+
+  /* ==========================================================================
+     Render Controls, Interactive Stage & Matrix View
+     ========================================================================== */
+  function renderControls() {
+    document.getElementById("preset-list").innerHTML = PRESETS.map((p) => `
+      <button type="button" class="preset-btn" data-preset="${p.id}" aria-pressed="${appState.presetId === p.id}">
+        <span class="preset-btn-main">
+          <span class="preset-btn-name">${p.name}</span>
+          <span class="preset-btn-desc">${p.desc}</span>
+        </span>
+        <span class="preset-tag ${p.tagClass}">${p.tag}</span>
+      </button>`).join("");
+
+    document.getElementById("overlay-toggles").innerHTML = OVERLAY_OPTIONS.map((o) => `
+      <button type="button" class="toggle-row" data-overlay="${o.key}" aria-pressed="${appState.overlays[o.key]}">
+        <span>${o.label}</span>
+        <span class="toggle-pill" aria-hidden="true"></span>
+      </button>`).join("");
+  }
+
+  function renderInteractive() {
+    const mount = document.getElementById("interactive-mount");
+    mount.innerHTML = renderFocusHTML(appState.model, {
+      ...appState.overlays,
+      openDetailIds: appState.openDetailIds,
+      expandedTrees: appState.expandedTrees,
+      demoMood: appState.demoMood,
+      interactive: true,
+    });
+  }
+
+  function renderMatrix() {
+    const cells = [
+      { title: "1. 运行中 3（截图同款场景）", note: "移除左 3px 粗绿条与重复大胶囊，标题宽裕，智能去重副标题", data: PRESETS[0].data(), opts: {} },
+      { title: "2. 提醒态 Alert（待批准 / 待决定 / 待验收）", note: "顶部琥珀光束 + 像素桌宠气泡 + 内联审批与编号决策", data: PRESETS[1].data(), opts: { openDetailIds: new Set(["a1"]), expandedTrees: new Set(["w2"]) } },
+      { title: "3. 冷静态 Calm（仅完成待审核）", note: "全部待处理均为已完成待看，青绿安抚光束，不制造焦虑", data: PRESETS[2].data(), opts: { openDetailIds: new Set(["r2"]) } },
+      { title: "4. 超时生气态 Angry + 异常阻断", note: "5 分钟未响应切换红色警示与晃动桌宠，自动检查门禁高亮", data: PRESETS[3].data(), opts: { openDetailIds: new Set(["e2"]) } },
+      { title: "5. 机器人聚合 · 猩球办公 · 主控树", note: "展示 BotAvatar 头像、默认线条脸缺图兜底、猩球三态与主控折叠树", data: (() => {
+        const full = PRESETS[4].data();
+        return { ...full, pet: null, pinned: [], errors: [], decisions: [], reviews: [], proposals: 0, canvasAsks: [], relays: [], plans: [], historyCount: 0 };
+      })(), opts: { expandedTrees: new Set(["lead1", "w4"]) } },
+      { title: "6. 协作与提案（传话 · 画布问题 · 拆任务 · 调度）", note: "内联传话发送/不发、专题画布提问、主控拆任务与调度提案入口", data: (() => {
+        const full = PRESETS[4].data();
+        return { ...full, pet: null, pinned: [], errors: [], decisions: [], reviews: [], bots: [], gorilla: [], working: [], historyCount: 0 };
+      })(), opts: {} },
+      { title: "7. 历史抽屉展开 + 置顶/禁用态", note: "底部上展历史记录，区分已办/未办/多次合并/已归档禁用态", data: PRESETS[0].data(), opts: { showHistory: true } },
+      { title: "8. 右键 Focus 设置弹层", note: "位于面板正上方，聚合移动/锁定/穿透/收起/桌宠测试等 8 项", data: PRESETS[0].data(), opts: { showSettings: true, compact: true } },
+      { title: "9. 收起成一行 + 锁定 + 点击穿透", note: "44px 极简悬浮条，穿透态自动半透虚线边框，7 控件同屏不拥挤", data: PRESETS[1].data(), opts: { compact: true, locked: true, passthrough: true } },
+      { title: "10. 移动位置遮罩模式", note: "整窗切换蓝虚线拖动手柄层，仅保留「完成」按钮防止误触", data: PRESETS[0].data(), opts: { moving: true } },
+      { title: "11. 完全空闲 / 连接中 / 未连接", note: "覆盖冷启动连接、断联报错与全空静默态", custom: true },
+    ];
+
+    document.getElementById("matrix-view").innerHTML = cells.map((c) => {
+      if (c.custom) {
+        return `<div class="matrix-cell">
+          <div class="matrix-cell-head"><div><h2 class="matrix-cell-title">${c.title}</h2><p class="matrix-cell-note">${c.note}</p></div></div>
+          <div class="matrix-backdrop" style="flex-direction:column;align-items:center;gap:12px;padding:18px 4px">
+            ${renderFocusHTML(PRESETS[5].data(), { interactive: false })}
+            ${renderFocusHTML(PRESETS[6].data(), { interactive: false })}
+            ${renderFocusHTML(PRESETS[7].data(), { interactive: false })}
+          </div>
+        </div>`;
+      }
+      return `<div class="matrix-cell">
+        <div class="matrix-cell-head"><div><h2 class="matrix-cell-title">${c.title}</h2><p class="matrix-cell-note">${c.note}</p></div></div>
+        <div class="matrix-backdrop">${renderFocusHTML(c.data, { ...c.opts, interactive: false })}</div>
+      </div>`;
+    }).join("");
+  }
+
+  function renderAll() {
+    document.documentElement.setAttribute("data-theme", appState.theme);
+    document.getElementById("stage").setAttribute("data-bg", appState.bg);
+    document.getElementById("workspace-view").hidden = appState.view !== "interactive";
+    document.getElementById("matrix-view").hidden = appState.view !== "matrix";
+    document.getElementById("bg-seg").hidden = appState.view !== "interactive";
+    renderControls();
+    if (appState.view === "interactive") renderInteractive();
+    else renderMatrix();
+  }
+
+  /* ==========================================================================
+     Event Delegation (Real Interactive Controls)
+     ========================================================================== */
+  document.getElementById("view-interactive").addEventListener("click", () => {
+    appState.view = "interactive";
+    document.getElementById("view-interactive").setAttribute("aria-pressed", "true");
+    document.getElementById("view-matrix").setAttribute("aria-pressed", "false");
+    renderAll();
+  });
+  document.getElementById("view-matrix").addEventListener("click", () => {
+    appState.view = "matrix";
+    document.getElementById("view-interactive").setAttribute("aria-pressed", "false");
+    document.getElementById("view-matrix").setAttribute("aria-pressed", "true");
+    renderAll();
+  });
+  document.getElementById("theme-dark").addEventListener("click", () => {
+    appState.theme = "dark";
+    document.getElementById("theme-dark").setAttribute("aria-pressed", "true");
+    document.getElementById("theme-light").setAttribute("aria-pressed", "false");
+    renderAll();
+  });
+  document.getElementById("theme-light").addEventListener("click", () => {
+    appState.theme = "light";
+    document.getElementById("theme-dark").setAttribute("aria-pressed", "false");
+    document.getElementById("theme-light").setAttribute("aria-pressed", "true");
+    renderAll();
+  });
+  document.getElementById("bg-seg").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-bg-btn]");
+    if (!btn) return;
+    appState.bg = btn.dataset.bgBtn;
+    document.querySelectorAll("[data-bg-btn]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+    renderAll();
+  });
+
+  document.getElementById("preset-list").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-preset]");
+    if (btn) loadPreset(btn.dataset.preset);
+  });
+
+  document.getElementById("overlay-toggles").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-overlay]");
+    if (!btn) return;
+    const key = btn.dataset.overlay;
+    appState.overlays[key] = !appState.overlays[key];
+    if (key === "locked" && appState.overlays.locked) appState.overlays.moving = false;
+    renderAll();
+  });
+
+  const mount = document.getElementById("interactive-mount");
+  mount.addEventListener("contextmenu", (e) => {
+    if (!e.target.closest("[data-focus-panel]")) return;
+    e.preventDefault();
+    appState.overlays.showSettings = !appState.overlays.showSettings;
+    renderAll();
+  });
+
+  mount.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-act]");
+    if (!el) return;
+    const act = el.dataset.act;
+    const m = appState.model;
+
+    if (act === "open-main") {
+      showToast("已唤起 AMO Studio 主窗口");
+    } else if (act === "open-first") {
+      m.pet = null;
+      showToast("已在工作台打开第一个待处理项（已确认提醒）");
+      renderInteractive();
+    } else if (act === "next-running") {
+      showToast("已打开下一个运行中的会话（3 秒内再点切换下一项）");
+    } else if (act === "pet-click") {
+      if (appState.demoMood) {
+        appState.demoMood = null;
+        clearTimeout(appState.demoTimer);
+        showToast("已停止机器人动作测试");
+      } else {
+        m.pet = null;
+        showToast("已响应桌宠提醒并打开首项待处理");
+      }
+      renderInteractive();
+    } else if (act === "close-settings") {
+      appState.overlays.showSettings = false;
+      renderAll();
+    } else if (act === "toggle-overlay") {
+      const k = el.dataset.key;
+      appState.overlays[k] = !appState.overlays[k];
+      if (k === "locked" && appState.overlays.locked) appState.overlays.moving = false;
+      if (k === "moving" || k === "compact") appState.overlays.showSettings = false;
+      renderAll();
+    } else if (act === "demo-pet") {
+      appState.overlays.showSettings = false;
+      appState.demoMood = "alert";
+      showToast("开始机器人动作测试：提醒 → 冷静 → 生气");
+      renderAll();
+      clearTimeout(appState.demoTimer);
+      appState.demoTimer = setTimeout(() => {
+        appState.demoMood = "calm";
+        renderInteractive();
+        appState.demoTimer = setTimeout(() => {
+          appState.demoMood = "angry";
+          renderInteractive();
+          appState.demoTimer = setTimeout(() => {
+            appState.demoMood = null;
+            renderInteractive();
+          }, 3200);
+        }, 2200);
+      }, 2200);
+    } else if (act === "toggle-detail") {
+      const id = el.dataset.id;
+      if (appState.openDetailIds.has(id)) appState.openDetailIds.delete(id);
+      else appState.openDetailIds.add(id);
+      renderInteractive();
+    } else if (act === "toggle-tree") {
+      const id = el.dataset.id;
+      if (appState.expandedTrees.has(id)) appState.expandedTrees.delete(id);
+      else appState.expandedTrees.add(id);
+      renderInteractive();
+    } else if (act === "pin-working") {
+      const idx = m.working.findIndex((w) => w.id === el.dataset.id);
+      if (idx >= 0) {
+        const [item] = m.working.splice(idx, 1);
+        m.pinned.unshift({ id: item.id, title: item.title, status: "running", label: "运行中", brief: item.brief, time: item.time, subs: item.subs || [] });
+        showToast(`已置顶「${item.title}」`);
+        renderInteractive();
+      }
+    } else if (act === "unpin") {
+      const idx = m.pinned.findIndex((p) => p.id === el.dataset.id);
+      if (idx >= 0) {
+        const [item] = m.pinned.splice(idx, 1);
+        m.working.unshift({ id: item.id, title: item.title, brief: item.brief, time: item.time, mode: "running", subs: item.subs || [] });
+        showToast(`已取消置顶「${item.title}」`);
+        renderInteractive();
+      }
+    } else if (act === "approve-decision") {
+      m.decisions = m.decisions.filter((d) => d.id !== el.dataset.id);
+      showToast("已批准该操作，会话继续执行");
+      renderInteractive();
+    } else if (act === "approve-pinned") {
+      const p = m.pinned.find((x) => x.id === el.dataset.id);
+      if (p) { p.status = "running"; p.label = "运行中"; delete p.snippet; }
+      showToast("已批准置顶任务操作，恢复运行中");
+      renderInteractive();
+    } else if (act === "answer-decision") {
+      m.decisions = m.decisions.filter((d) => d.id !== el.dataset.id);
+      showToast(`已回复决定：「${el.dataset.opt}」`);
+      renderInteractive();
+    } else if (act === "deliver-relay") {
+      m.relays = m.relays.filter((r) => r.id !== el.dataset.id);
+      showToast("传话已发送至目标会话");
+      renderInteractive();
+    } else if (act === "dismiss-item") {
+      const group = el.dataset.group;
+      m[group] = m[group].filter((x) => x.id !== el.dataset.id);
+      showToast("已标记处理，移出 Focus 列表");
+      renderInteractive();
+    } else if (act === "toast") {
+      showToast(el.dataset.msg || "已触发操作");
+    }
+  });
+
+  /* Init */
+  loadPreset("running-only");
+})();
+</script>
+</body>
+</html>

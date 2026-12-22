@@ -1,14 +1,29 @@
 /* Focus window (S3-07). The window itself is transparent; only the panel, robot, and settings popover paint.
-   2026-12-16: redesigned as a cohesive floating HUD — clean sans-serif header without the theme toggle, tinted status
-   pills with geometric marks, full-width subtitle rows with top-right timestamps, and a structured history footer. */
+   2026-12-22: redesigned from studio/design/focus-redesign/index.html — removed side accent stripe bars in favor of
+   full semantic borders + subtle surface tinting, compact 20px geometric leading anchors (giving titles ~50px more
+   room in the 380px floating HUD), unified inline metadata, top hairline alert beam, and adaptive dense header. */
 html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { background: transparent; overflow: hidden; }
-.focus-root { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; padding: 10px; }
+.focus-root {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 10px;
+  --focus-alert: var(--attention);
+  --focus-review: color-mix(in srgb, var(--running) 72%, var(--primary));
+  --focus-review-text: color-mix(in srgb, var(--running-text, var(--running)) 75%, var(--primary));
+}
+.focus-root.calm { --focus-alert: var(--focus-review); }
 .focus-root > .focus-panel { min-height: 0; flex: 0 1 auto; }
+
 .focus-panel {
-  border-radius: 14px;
+  position: relative;
+  border-radius: 15px;
   background: var(--overlay-strong);
-  border: 1px solid color-mix(in srgb, var(--focus-border) 88%, var(--text) 7%);
-  box-shadow: 0 6px 18px var(--shadow), inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent);
+  backdrop-filter: blur(18px) saturate(1.12);
+  -webkit-backdrop-filter: blur(18px) saturate(1.12);
+  border: 1px solid color-mix(in srgb, var(--focus-border) 84%, var(--text) 9%);
+  box-shadow: 0 12px 32px var(--shadow), 0 2px 8px var(--shadow-soft), inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -16,7 +31,7 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
   font-family: var(--font-ui);
   font-size: 13px;
   line-height: 1.45;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
 }
 
 /* Header bar */
@@ -24,23 +39,34 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
   flex: none;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   min-height: 44px;
   box-sizing: border-box;
-  padding: 6px 8px;
-  background: color-mix(in srgb, var(--bg-header) 86%, var(--panel));
-  border-bottom: 1px solid var(--border);
+  padding: 6px 7px;
+  background: color-mix(in srgb, var(--bg-header) 90%, var(--panel));
+  border-bottom: 1px solid var(--divider);
   user-select: none;
 }
+.focus-panel.compact .focus-head,
+.focus-panel.no-body .focus-head { border-bottom-color: transparent; }
+.focus-head[data-bot-replies] { gap: 4.5px; }
+.focus-head[data-bot-replies] .focus-home { padding-right: 5px; }
+.focus-head[data-dense] { gap: 4px; padding: 6px 6px; }
+.focus-head[data-dense] .focus-home { padding: 0 5px 0 3px; gap: 4px; }
+.focus-head[data-dense] :is(.focus-needs, .focus-running-pill) { padding: 0 6.5px; gap: 4px; font-size: 11px; }
+.focus-head[data-dense] .focus-reply-count { padding: 0 5.5px; font-size: 11px; }
+.focus-head .spacer { flex: 1; min-width: 4px; }
+
 .focus-name {
   font-family: var(--font-ui);
   font-size: 13.5px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
+
 .focus-needs {
   height: 24px;
-  padding: 0 9px;
+  padding: 0 8.5px;
   gap: 5px;
   display: inline-flex;
   align-items: center;
@@ -48,57 +74,90 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
   border-radius: 999px;
   background: var(--attention-bg);
   color: var(--attention);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color 150ms ease, filter 150ms ease;
-}
-.focus-needs:hover { border-color: var(--attention); filter: brightness(1.06); }
-.focus-needs-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
-.focus-running-pill {
-  height: 24px;
-  padding: 0 9px;
-  gap: 5px;
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--running) 26%, transparent);
-  background: color-mix(in srgb, var(--running) 11%, transparent);
-  color: var(--running-text, var(--running));
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color 150ms ease, filter 150ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 100ms ease;
 }
-.focus-running-pill:hover { border-color: var(--running); filter: brightness(1.08); }
+.focus-needs:hover { border-color: var(--attention); background: color-mix(in srgb, var(--attention) 18%, var(--attention-bg)); }
+.focus-needs:active { transform: scale(0.97); }
+.focus-needs.calm {
+  background: color-mix(in srgb, var(--focus-review) 12%, transparent);
+  border-color: color-mix(in srgb, var(--focus-review) 32%, transparent);
+  color: var(--focus-review-text);
+}
+.focus-needs.calm:hover { border-color: var(--focus-review); }
+.focus-needs-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+
+.focus-running-pill {
+  height: 24px;
+  padding: 0 8.5px;
+  gap: 5px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--running) 28%, transparent);
+  background: color-mix(in srgb, var(--running) 11%, transparent);
+  color: var(--running-text, var(--running));
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 100ms ease;
+}
+.focus-running-pill:hover { border-color: var(--running); background: color-mix(in srgb, var(--running) 18%, transparent); }
+.focus-running-pill:active { transform: scale(0.97); }
 .focus-running-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--running);
   flex: none;
-  animation: lead-pulse 2s ease-in-out infinite;
+  position: relative;
 }
-.focus-dim { font-size: 12px; color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.focus-head[data-bot-replies] { gap: 5px; }
-.focus-head[data-bot-replies] .focus-home { padding-right: 5px; }
-.focus-reply-label { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--primary); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.focus-running-dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1.5px solid var(--running);
+  opacity: 0;
+  animation: hud-ripple 2.2s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+}
+
+.focus-dim { font-size: 12px; color: var(--text-faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.focus-conn-status { display: inline-flex; align-items: center; gap: 6px; }
+.focus-conn-status.disconnected { color: var(--error-text); }
+.focus-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--primary);
+  animation: focus-spin 0.8s linear infinite;
+  flex: none;
+}
+@keyframes focus-spin { to { transform: rotate(360deg); } }
+
+.focus-reply-label { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--primary); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.focus-reply-label svg { width: 13px; height: 13px; }
 .focus-reply-count {
   height: 24px;
   padding: 0 7px;
-  border: 1px solid color-mix(in srgb, var(--primary) 26%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  background: color-mix(in srgb, var(--primary) 11%, transparent);
   cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 .focus-reply-count:hover { background: color-mix(in srgb, var(--primary) 18%, transparent); border-color: var(--primary); }
+
 .focus-icon {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
@@ -108,138 +167,226 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
   align-items: center;
   justify-content: center;
   padding: 0;
-  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  flex: none;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 .focus-icon:hover { color: var(--text); background: var(--chip); }
 .focus-icon[aria-expanded="true"] { border-color: var(--border-strong); background: var(--panel); color: var(--text); }
+
 .focus-lock {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
   background: var(--chip);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--text-dim);
+  flex: none;
 }
-.focus-lock svg { width: 13px; height: 13px; }
+.focus-lock.through { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
+.focus-lock svg { width: 11px; height: 11px; }
 
 /* Main list & groups */
-.focus-list { padding: 10px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-dim) 28%, transparent) transparent; }
+.focus-list {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-dim) 26%, transparent) transparent;
+}
 .focus-group { display: flex; flex-direction: column; gap: 6px; }
 .focus-group-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 2px;
+  gap: 6px;
+  padding: 0 3px;
   font-family: var(--font-ui);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--text-dim);
+  letter-spacing: 0.03em;
+  color: var(--text-faint);
   font-variant-numeric: tabular-nums;
 }
-.focus-group-head::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--border) 75%, transparent); }
+.focus-group-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 16px;
+  min-width: 17px;
+  padding: 0 5.5px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--text-dim);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.focus-group-head.tone-bad { color: var(--error-text); }
+.focus-group-head.tone-bad .focus-group-count { background: var(--error-bg); color: var(--error-text); }
+.focus-group-head.tone-att { color: var(--attention); }
+.focus-group-head.tone-att .focus-group-count { background: var(--attention-bg); color: var(--attention); }
+.focus-group-head.tone-done { color: var(--focus-review-text); }
+.focus-group-head.tone-done .focus-group-count { background: color-mix(in srgb, var(--focus-review) 13%, transparent); color: var(--focus-review-text); }
+.focus-group-head::after { content: ""; flex: 1; height: 1px; background: var(--divider); }
 .focus-group .focus-sub, .focus-history .focus-sub { color: var(--text-dim); }
 
-/* Entry cards: crisp 9px surface with a flush 3px semantic left bar */
+/* Entry cards: full rounded semantic border + delicate surface tint (no one-sided stripe bar) */
 .focus-entry {
   flex-shrink: 0;
-  --tone: var(--border-strong);
   position: relative;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 10px;
   overflow: hidden;
   transition: border-color 150ms ease, background-color 150ms ease;
 }
-.focus-entry::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--tone);
-  pointer-events: none;
+.focus-entry:hover { border-color: var(--border-strong); }
+.focus-entry[data-tone="run"]:hover {
+  background: var(--panel-raised);
+  border-color: color-mix(in srgb, var(--running) 34%, var(--border-strong));
 }
-.focus-entry:hover { border-color: color-mix(in srgb, var(--tone) 34%, var(--border-strong)); }
-.focus-entry[data-tone="att"] { --tone: var(--attention); }
-.focus-entry[data-tone="reply"] { --tone: var(--primary); }
-.focus-entry[data-tone="run"] { --tone: var(--running); }
-.focus-entry[data-tone="done"] { --tone: var(--attention); }
-.focus-entry[data-tone="wait"] { --tone: var(--muted-dot); }
-.focus-entry[data-tone="bad"] { --tone: var(--error); }
-.focus-entry[data-interrupted] { --tone: var(--error); }
+.focus-entry[data-tone="att"] {
+  background: color-mix(in srgb, var(--attention) 5%, var(--panel));
+  border-color: color-mix(in srgb, var(--attention) 34%, var(--border));
+}
+.focus-entry[data-tone="att"]:hover { border-color: color-mix(in srgb, var(--attention) 60%, var(--border)); }
+.focus-entry[data-tone="done"] {
+  background: color-mix(in srgb, var(--focus-review) 5%, var(--panel));
+  border-color: color-mix(in srgb, var(--focus-review) 32%, var(--border));
+}
+.focus-entry[data-tone="done"]:hover { border-color: color-mix(in srgb, var(--focus-review) 58%, var(--border)); }
+.focus-entry[data-tone="bad"],
+.focus-entry[data-interrupted] {
+  background: color-mix(in srgb, var(--error) 6%, var(--panel));
+  border-color: color-mix(in srgb, var(--error) 38%, var(--border));
+}
+.focus-entry[data-tone="bad"]:hover,
+.focus-entry[data-interrupted]:hover { border-color: color-mix(in srgb, var(--error) 66%, var(--border)); }
+.focus-entry[data-tone="reply"] {
+  background: color-mix(in srgb, var(--primary) 5%, var(--panel));
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
+}
+.focus-entry[data-tone="reply"]:hover { border-color: color-mix(in srgb, var(--primary) 56%, var(--border)); }
+.focus-entry.pinned {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--primary) 22%, transparent);
+}
+
+.focus-card-meta-bar {
+  padding: 7px 11px 0;
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .focus-row {
   width: 100%;
   display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 10px 8px 11px;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
   border: none;
   border-radius: 0;
   background: transparent;
   color: var(--text);
   cursor: pointer;
   text-align: left;
-  transition: background-color 150ms ease;
+  transition: background-color 140ms ease;
 }
-.focus-row:hover { background: var(--panel-raised); }
-.focus-row > .bot-avatar { display: inline-grid; flex: none; place-items: center; overflow: hidden; border-radius: 50%; background: hsl(var(--avatar-hue) 39% 87%); color: hsl(var(--avatar-hue) 51% 22%); }
-.focus-row > .bot-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.focus-row > .bot-avatar .bot-avatar-face { width: 78%; height: 78%; background: currentColor; mask: url("../bots/bot-face.svg") center / contain no-repeat; }
+.focus-row:hover { background: color-mix(in srgb, var(--panel-raised) 62%, transparent); }
 
-/* Semantic status pill (never relies on colour alone: geometric mark + word) */
-.focus-st {
+/* Leading 20px geometric status anchor */
+.focus-anchor {
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
   flex: none;
-  height: 22px;
-  padding: 0 7px;
   border-radius: 6px;
-  border: 1px solid transparent;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
+  justify-content: center;
+}
+.focus-anchor.sm { width: 16px; height: 16px; margin-top: 0; border-radius: 5px; }
+.focus-anchor.run { background: color-mix(in srgb, var(--running) 12%, transparent); color: var(--running); }
+.focus-anchor.att { background: var(--attention-bg); color: var(--attention); }
+.focus-anchor.done { background: color-mix(in srgb, var(--focus-review) 13%, transparent); color: var(--focus-review-text); }
+.focus-anchor.bad { background: var(--error-bg); color: var(--error-text); }
+.focus-anchor.reply { background: color-mix(in srgb, var(--primary) 13%, transparent); color: var(--primary); }
+.focus-anchor.wait { background: var(--chip); color: var(--text-faint); }
+
+/* Bot avatar + micro corner state badge */
+.focus-avatar-wrap { position: relative; flex: none; margin-top: 1px; display: inline-flex; }
+.focus-row .bot-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: hsl(var(--avatar-hue) 39% 87%);
+  color: hsl(var(--avatar-hue) 51% 22%);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 55%, transparent);
+}
+.focus-row .bot-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.focus-row .bot-avatar .bot-avatar-face { width: 78%; height: 78%; background: currentColor; mask: url("../bots/bot-face.svg") center / contain no-repeat; }
+.focus-avatar-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--panel);
+  background: var(--running);
+}
+.focus-avatar-badge.att { background: var(--attention); }
+.focus-avatar-badge.done { background: var(--focus-review); }
+.focus-avatar-badge.bad { background: var(--error); }
+.focus-avatar-badge.reply { background: var(--primary); }
+.focus-avatar-badge.wait { background: var(--muted-dot); }
+
+/* Compact semantic status tag */
+.focus-st {
+  flex: none;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   color: var(--text-dim);
 }
-.focus-st.run {
-  background: color-mix(in srgb, var(--running) 12%, transparent);
-  border-color: color-mix(in srgb, var(--running) 26%, transparent);
-  color: var(--running-text, var(--running));
-}
-.focus-st.done {
-  background: color-mix(in srgb, var(--attention) 10%, transparent);
-  border-color: color-mix(in srgb, var(--attention) 24%, transparent);
-  color: var(--attention);
-}
-.focus-st.att {
-  background: var(--attention-bg);
-  border-color: var(--attention-border);
-  color: var(--attention);
-}
-.focus-st.bad {
-  background: var(--error-bg);
-  border-color: var(--error-border);
-  color: var(--error-text);
-}
-.focus-st.wait {
-  background: var(--chip);
-  border-color: var(--border);
-  color: var(--text-dim);
-}
-.focus-st.icon-only { height: auto; padding: 0; border: none; background: transparent; }
+.focus-st.run { background: color-mix(in srgb, var(--running) 12%, transparent); color: var(--running-text, var(--running)); }
+.focus-st.done { background: color-mix(in srgb, var(--focus-review) 13%, transparent); color: var(--focus-review-text); }
+.focus-st.att { background: var(--attention-bg); color: var(--attention); }
+.focus-st.bad { background: var(--error-bg); color: var(--error-text); }
+.focus-st.reply { background: color-mix(in srgb, var(--primary) 13%, transparent); color: var(--primary); }
+.focus-st.wait { background: var(--chip); color: var(--text-dim); }
+.focus-st.icon-only { height: auto; padding: 0; background: transparent; }
+
 .focus-st-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: currentColor;
   flex: none;
-  animation: lead-pulse 2s ease-in-out infinite;
+  position: relative;
+}
+.focus-anchor.run .focus-st-dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  opacity: 0;
+  animation: hud-ripple 2.2s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
 }
 .focus-st-ring {
   width: 7px;
@@ -251,113 +398,131 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
 }
 .focus-st-svg { flex: none; display: block; }
 
-/* Row text hierarchy: title + timestamp on top line, full-width subtitle underneath */
-.focus-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.focus-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+/* Row text hierarchy */
+.focus-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2.5px; }
+.focus-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.focus-row-right { display: inline-flex; align-items: center; gap: 5px; flex: none; }
 .focus-title { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.focus-sub { font-size: 12px; line-height: 1.35; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.focus-time { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; flex: none; }
+.focus-sub { font-size: 11.5px; line-height: 1.4; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.focus-meta { font-size: 11px; line-height: 1.35; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.focus-time { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; flex: none; white-space: nowrap; }
+.focus-reminder-chip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
 
-/* Row trailing controls: subagent toggle and pin (shown on hover, or always when pinned) */
-.focus-row-line { display: flex; align-items: center; gap: 2px; }
+/* Row trailing controls: subagent toggle and pin */
+.focus-row-line { display: flex; align-items: center; }
 .focus-row-line > .focus-row { flex: 1; min-width: 0; }
+.focus-row-controls { display: inline-flex; align-items: center; gap: 3px; padding-right: 7px; flex: none; }
+
 .focus-subs-toggle {
   flex: none;
   height: 22px;
   padding: 0 7px;
-  margin-right: 4px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: 999px;
   background: var(--chip);
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 11px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background-color 150ms ease;
+  transition: background-color 140ms ease;
 }
 .focus-subs-toggle:hover { background: var(--selected); }
+
 .focus-pin {
   flex: none;
   width: 24px;
   height: 24px;
-  margin-right: 4px;
   display: grid;
   place-items: center;
   padding: 0;
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--text-faint);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease;
+  transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 .focus-entry:hover .focus-pin, .focus-pin:focus-visible, .focus-pin.on { opacity: 1; }
 .focus-pin:hover { background: var(--selected); color: var(--text); }
-.focus-pin.on { color: var(--running); }
-.focus-subs { display: flex; flex-direction: column; padding: 0 8px 8px 22px; gap: 2px; }
+.focus-pin.on { color: var(--primary); }
+
+.focus-subs {
+  display: flex;
+  flex-direction: column;
+  margin: 0 10px 8px 20px;
+  padding-left: 11px;
+  border-left: 1.5px solid var(--border);
+  gap: 2px;
+}
 /* Subagents cut off since the person last looked (2026-10-28). */
 .focus-cut { color: var(--error-text); font-weight: 600; }
 .focus-sub-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
+  gap: 7px;
+  padding: 5px 7px;
   border: none;
-  border-left: 1.5px solid var(--border);
-  border-radius: 0 6px 6px 0;
+  border-radius: 6px;
   background: transparent;
   color: var(--text);
   font-size: 12px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 150ms ease;
+  transition: background-color 140ms ease;
 }
 .focus-sub-row:hover { background: var(--selected); }
-.focus-sub-row .focus-st { min-width: 0; }
 .focus-sub-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* 主控卡片: harmonized 9px card with flush 3px left accent bar */
+/* 主控卡片: full rounded surface without side stripe */
 .focus-lead {
   --lead-bar: var(--running);
   --lead-text: var(--running-text, var(--running));
   --lead-soft: color-mix(in srgb, var(--running) 12%, transparent);
-  --lead-border: color-mix(in srgb, var(--running) 34%, transparent);
+  --lead-border: color-mix(in srgb, var(--running) 30%, transparent);
   position: relative;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 10px;
   overflow: hidden;
-  transition: border-color 150ms ease;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
-.focus-lead::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--lead-bar);
-  pointer-events: none;
-}
-.focus-lead:hover { border-color: color-mix(in srgb, var(--lead-bar) 34%, var(--border-strong)); }
+.focus-lead:hover { border-color: color-mix(in srgb, var(--lead-bar) 36%, var(--border-strong)); }
 .focus-lead[data-tone="att"] {
   --lead-bar: var(--attention);
   --lead-text: var(--attention);
   --lead-soft: var(--attention-bg);
   --lead-border: var(--attention-border);
+  background: color-mix(in srgb, var(--attention) 5%, var(--panel));
+  border-color: color-mix(in srgb, var(--attention) 34%, var(--border));
 }
 .focus-lead[data-tone="done"] {
-  --lead-bar: var(--attention);
-  --lead-text: var(--attention);
-  --lead-soft: color-mix(in srgb, var(--attention) 10%, transparent);
-  --lead-border: color-mix(in srgb, var(--attention) 30%, transparent);
+  --lead-bar: var(--focus-review);
+  --lead-text: var(--focus-review-text);
+  --lead-soft: color-mix(in srgb, var(--focus-review) 12%, transparent);
+  --lead-border: color-mix(in srgb, var(--focus-review) 32%, transparent);
+  background: color-mix(in srgb, var(--focus-review) 5%, var(--panel));
+  border-color: color-mix(in srgb, var(--focus-review) 32%, var(--border));
 }
 .focus-lead[data-tone="bad"], .focus-lead[data-interrupted] {
   --lead-bar: var(--error);
   --lead-text: var(--error-text);
   --lead-soft: var(--error-bg);
   --lead-border: var(--error-border);
+  background: color-mix(in srgb, var(--error) 6%, var(--panel));
+  border-color: color-mix(in srgb, var(--error) 38%, var(--border));
 }
 .focus-lead[data-tone="wait"] {
   --lead-bar: var(--muted-dot);
@@ -365,56 +530,101 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
   --lead-soft: var(--chip);
   --lead-border: var(--border);
 }
-.focus-lead > .focus-entry, .focus-managed > :is(.focus-entry, .focus-lead) { background: transparent; border: 0; border-radius: 0; overflow: visible; }
-.focus-lead > .focus-entry::before, .focus-managed > :is(.focus-entry, .focus-lead)::before { display: none; }
-.focus-lead-row { min-height: 52px; gap: 10px; padding: 8px 8px 8px 11px; border-radius: 0; }
+.focus-lead > .focus-entry, .focus-managed > :is(.focus-entry, .focus-lead) { background: transparent; border: 0; border-radius: 0; overflow: visible; box-shadow: none; }
+.focus-lead-row { min-height: 48px; gap: 10px; padding: 9px 10px; border-radius: 0; align-items: center; }
 .focus-lead-row .focus-title { font-family: var(--font-ui); font-size: 13px; font-weight: 600; line-height: 1.35; }
-.focus-lead-icon { position: relative; display: grid; place-items: center; flex: none; width: 28px; height: 28px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel-raised); color: var(--text-dim); }
+.focus-lead-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-raised);
+  color: var(--text-dim);
+}
 .focus-lead-node { stroke: var(--lead-bar); fill: var(--lead-soft); }
 .focus-lead-badge {
-  position: absolute; right: -3px; bottom: -3px; width: 11px; height: 11px; border-radius: 50%;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--lead-bar); border: 2px solid var(--panel); color: var(--bg);
-  font-size: 7.5px; font-weight: 800; line-height: 1;
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--lead-bar);
+  border: 2px solid var(--panel);
+  color: var(--bg);
+  font-size: 7.5px;
+  font-weight: 800;
+  line-height: 1;
 }
+.focus-lead-badge.att { color: var(--on-attention); }
+.focus-lead-badge.bad { color: #fff; }
 .focus-lead-meta { display: flex; align-items: center; gap: 6px; color: var(--text-dim); font-family: var(--font-ui); font-size: 11.5px; white-space: nowrap; }
-.focus-lead-meta .focus-st { min-width: 0; height: auto; padding: 0; border: none; background: transparent; font-size: inherit; font-weight: 500; }
-.focus-lead :is(.focus-lead-row, .focus-managed-row):hover { background: var(--panel-raised); }
+.focus-lead-meta .focus-st { min-width: 0; height: auto; padding: 0; background: transparent; font-size: inherit; font-weight: 500; }
+.focus-lead :is(.focus-lead-row, .focus-managed-row):hover { background: color-mix(in srgb, var(--panel-raised) 68%, transparent); }
 .focus-managed .focus-managed-row:hover, .focus-managed .focus-lead-row:hover { background: var(--selected); }
 .focus-lead :is(.focus-row, .focus-managed-toggle):focus-visible { outline-offset: -2px; }
 .focus-managed-toggle {
-  display: inline-flex; align-items: center; gap: 5px; flex: none; height: 24px; margin-right: 8px; padding: 0 8px;
-  border: 1px solid var(--lead-border); border-radius: 999px; background: var(--lead-soft); color: var(--lead-text);
-  font: 600 11.5px var(--font-ui); white-space: nowrap; cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--lead-border);
+  border-radius: 999px;
+  background: var(--lead-soft);
+  color: var(--lead-text);
+  font: 600 11px var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
 }
-.focus-managed-toggle:hover { filter: brightness(1.1); }
+.focus-managed-toggle:hover { filter: brightness(1.08); }
 .focus-managed-toggle svg { transition: transform 150ms ease; }
 .focus-managed-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 .focus-lead-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--lead-bar); flex: none; }
 .focus-lead[data-tone="run"] .focus-lead-dot { animation: lead-pulse 2s ease-in-out infinite; }
 .focus-lead-pill {
-  flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 7px;
-  border: 1px solid var(--lead-border); border-radius: 999px; background: var(--lead-soft);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--lead-border);
+  border-radius: 999px;
+  background: var(--lead-soft);
 }
-.focus-lead-pill .focus-st { min-width: 0; height: auto; padding: 0; border: none; background: transparent; font-size: 11px; color: var(--lead-text); }
-.focus-managed { --focus-branch-line: color-mix(in srgb, var(--lead-bar) 38%, var(--border)); margin: 0 8px 8px 23px; padding-left: 14px; }
+.focus-lead-pill .focus-st { min-width: 0; height: auto; padding: 0; background: transparent; font-size: 11px; color: var(--lead-text); }
+.focus-managed {
+  --focus-branch-line: color-mix(in srgb, var(--lead-bar) 34%, var(--border));
+  margin: 0 10px 8px 22px;
+  padding-left: 13px;
+}
 .focus-managed > :is(.focus-entry, .focus-lead) { --focus-branch-y: 15px; position: relative; }
-.focus-managed > .focus-lead { --focus-branch-y: 26px; }
-.focus-managed > :is(.focus-entry, .focus-lead)::before, .focus-managed > :is(.focus-entry, .focus-lead)::after { content: ""; position: absolute; left: -14px; pointer-events: none; display: block; }
-.focus-managed > :is(.focus-entry, .focus-lead)::before { top: 0; bottom: 0; width: auto; background: none; border-left: 1.5px solid var(--focus-branch-line); }
+.focus-managed > .focus-lead { --focus-branch-y: 25px; }
+.focus-managed > :is(.focus-entry, .focus-lead)::before, .focus-managed > :is(.focus-entry, .focus-lead)::after { content: ""; position: absolute; left: -13px; pointer-events: none; display: block; }
+.focus-managed > :is(.focus-entry, .focus-lead)::before { top: 0; bottom: 0; border-left: 1.5px solid var(--focus-branch-line); }
 .focus-managed > :is(.focus-entry, .focus-lead):last-child::before { bottom: auto; height: var(--focus-branch-y); }
-.focus-managed > :is(.focus-entry, .focus-lead)::after { top: var(--focus-branch-y); width: 10px; border-top: 1.5px solid var(--focus-branch-line); }
-.focus-managed-row { min-height: 29px; gap: 7px; padding: 3px 6px; border-radius: 6px; font: 400 12px var(--font-ui); }
-.focus-managed-row .focus-st { min-width: 0; height: 20px; padding: 0 6px; font-size: 11px; font-weight: 600; }
-.focus-lead :is(.focus-lead-row, .focus-managed-row):hover .focus-st.run { color: color-mix(in srgb, var(--running-text) 85%, var(--text)); }
+.focus-managed > :is(.focus-entry, .focus-lead)::after { top: var(--focus-branch-y); width: 9px; border-top: 1.5px solid var(--focus-branch-line); }
+.focus-managed-row { min-height: 29px; gap: 7px; padding: 4px 6px; border-radius: 6px; font: 400 12px var(--font-ui); align-items: center; }
+
 @keyframes lead-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.42; } }
-@media (prefers-reduced-motion: no-preference) {
-  .focus-lead :is(.focus-lead-row, .focus-managed-row, .focus-managed-toggle) { transition: background-color 150ms ease-out, filter 150ms ease-out; }
+@keyframes hud-ripple {
+  0% { transform: scale(0.7); opacity: 0.7; }
+  70% { transform: scale(1.55); opacity: 0; }
+  100% { transform: scale(1.55); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .focus-lead[data-tone="run"] .focus-lead-dot,
-  .focus-running-dot,
-  .focus-st-dot { animation: none; }
+  .focus-running-dot::after,
+  .focus-anchor.run .focus-st-dot::after,
+  .focus-spinner { animation: none; }
 }
 
 /* History footer */
@@ -422,25 +632,25 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px 8px 8px;
-  border-top: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg-header) 55%, transparent);
+  gap: 5px;
+  padding: 5px 8px 7px;
+  border-top: 1px solid var(--divider);
+  background: color-mix(in srgb, var(--bg-header) 68%, transparent);
 }
 .focus-history[data-open] {
   flex: 0 1 auto;
   min-height: 0;
-  max-height: 45%;
+  max-height: 46%;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--text-dim) 28%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--text-dim) 26%, transparent) transparent;
 }
 .focus-history-toggle {
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 8px;
+  padding: 5px 6px;
   border: none;
   border-radius: 7px;
   background: transparent;
@@ -448,7 +658,7 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 .focus-history-toggle:hover { color: var(--text); background: var(--chip); }
 .focus-history-label { display: inline-flex; align-items: center; gap: 6px; }
@@ -459,7 +669,7 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
   align-items: center;
   justify-content: center;
   min-width: 18px;
-  height: 18px;
+  height: 17px;
   padding: 0 6px;
   border-radius: 999px;
   background: var(--chip);
@@ -471,57 +681,77 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
 .focus-history-chevron { display: inline-flex; color: var(--text-faint); transition: transform 150ms ease; }
 .focus-history-chevron svg { width: 14px; height: 14px; }
 .focus-history-toggle[aria-expanded="true"] .focus-history-chevron { transform: rotate(180deg); }
-.focus-history .focus-row:disabled { cursor: default; opacity: 0.6; }
+.focus-history .focus-entry { background: color-mix(in srgb, var(--panel) 78%, var(--bg)); border-color: var(--divider); }
+.focus-history .focus-entry[data-handled] { opacity: 0.8; }
+.focus-history .focus-entry[data-handled]:hover { opacity: 1; }
+.focus-history .focus-row:disabled { cursor: default; opacity: 0.56; }
 .focus-history .focus-row:disabled:hover { background: transparent; }
 
 /* Expanded detail & actions */
-.focus-detail { padding: 0 10px 10px 11px; display: flex; flex-direction: column; gap: 8px; }
+.focus-detail {
+  padding: 9px 11px 10px;
+  border-top: 1px solid var(--divider);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.focus-detail.focus-decision,
+.focus-detail.focus-relay { border-top: none; padding-top: 8px; }
 .focus-snippet {
   font-family: var(--font-code);
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 1.55;
   color: var(--code-text-dim);
   background: var(--code-bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 7px;
   padding: 7px 9px;
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 180px;
   overflow-y: auto;
 }
-.focus-error { font-size: 12px; color: var(--error-text); }
+.focus-error { font-size: 11.5px; color: var(--error-text); }
 .focus-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .focus-approve {
-  height: 28px;
+  height: 27px;
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: 7px;
   border: 1px solid var(--attention);
   background: var(--attention);
   color: var(--on-attention);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: filter 150ms ease;
+  transition: filter 140ms ease;
 }
-.focus-approve:hover:not(:disabled) { filter: brightness(1.06); }
-.focus-approve:disabled { opacity: 0.6; cursor: default; }
+.focus-approve:hover:not(:disabled) { filter: brightness(1.07); }
+.focus-approve:disabled { opacity: 0.58; cursor: default; }
 .focus-row.static { cursor: default; }
 .focus-row.static:hover { background: transparent; }
 .focus-sub.focus-wrap { white-space: normal; color: var(--text-dim); }
 .focus-btn {
-  height: 28px;
+  height: 27px;
   padding: 0 11px;
-  border-radius: 6px;
-  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
   background: var(--panel-raised);
   color: var(--text);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, filter 140ms ease;
 }
-.focus-btn:hover { background: var(--chip); }
+.focus-btn:hover { background: var(--selected); }
+.focus-btn.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+.focus-btn.primary:hover { filter: brightness(1.06); }
+.focus-btn.ghost { background: transparent; border-color: var(--border); color: var(--text-dim); }
+.focus-btn.ghost:hover { color: var(--text); background: var(--chip); }
 
 /* Dragging */
 [data-focus-drag] { cursor: move; touch-action: none; }
@@ -536,31 +766,83 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
 /* S14-J: 移动位置 — the whole panel is a drag area under a dashed frame, with 完成 the one button left. */
 .focus-panel.moving { position: relative; }
 .focus-move {
-  position: absolute; inset: 0; border-radius: inherit;
-  border: 2px dashed var(--primary); background: color-mix(in srgb, var(--overlay-strong) 76%, transparent);
-  display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; padding: 8px;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px dashed var(--primary);
+  background: color-mix(in srgb, var(--overlay-strong) 82%, transparent);
+  backdrop-filter: blur(4px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px;
 }
-.focus-move-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 600; }
-.focus-move-done { height: 28px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--panel); color: var(--text); font-size: 12px; cursor: pointer; }
+.focus-move-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 4px 12px var(--shadow-soft);
+}
+.focus-move-badge svg { width: 14px; height: 14px; flex: none; }
+.focus-move-done {
+  height: 28px;
+  padding: 0 13px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.focus-move-done:hover { background: var(--panel-raised); }
 
-/* Alert state: amber for 事, green (calm) when all that is new is finished work to look at */
-.focus-root { --focus-alert: var(--attention); }
-.focus-root.calm { --focus-alert: var(--running); }
+/* Alert state: refined top 2px hairline beam + subtle border highlight */
 .focus-panel.alerting {
-  border-color: var(--focus-alert);
-  box-shadow: 0 6px 18px var(--shadow), 0 0 0 2.5px color-mix(in srgb, var(--focus-alert) 30%, transparent);
+  border-color: color-mix(in srgb, var(--focus-alert) 58%, var(--focus-border));
+  box-shadow: 0 12px 32px var(--shadow), 0 0 0 1px color-mix(in srgb, var(--focus-alert) 24%, transparent), inset 0 2px 0 color-mix(in srgb, var(--focus-alert) 82%, transparent);
 }
-.focus-panel.alerting .focus-head { border-bottom-color: color-mix(in srgb, var(--focus-alert) 55%, var(--border)); }
-.focus-bot-slot { flex: none; display: flex; justify-content: flex-end; padding: 0 6px 6px; }
-.pixel-bot { display: inline-flex; align-items: flex-end; gap: 6px; border: none; background: transparent; padding: 0; cursor: pointer; color: var(--text); animation: bot-pop 0.25s ease-out; }
+.focus-panel.alerting .focus-head { border-bottom-color: color-mix(in srgb, var(--focus-alert) 32%, var(--divider)); }
+
+.focus-bot-slot { flex: none; display: flex; justify-content: flex-end; padding: 0 8px 6px; }
+.pixel-bot { display: inline-flex; align-items: flex-end; gap: 7px; border: none; background: transparent; padding: 0; cursor: pointer; color: var(--text); animation: bot-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
 .pixel-bot-say {
-  position: relative; margin-bottom: 34px; padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; white-space: nowrap;
-  background: var(--overlay-strong); border: 1px solid var(--focus-alert); color: var(--focus-alert); box-shadow: 0 4px 12px var(--shadow);
+  position: relative;
+  margin-bottom: 30px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--overlay-strong);
+  border: 1px solid color-mix(in srgb, var(--focus-alert) 68%, var(--focus-border));
+  color: var(--focus-alert);
+  box-shadow: 0 6px 16px var(--shadow);
 }
-.pixel-bot-say::after { content: ""; position: absolute; right: -6px; bottom: 8px; border: 6px solid transparent; border-left-color: var(--focus-alert); border-right: 0; }
+.pixel-bot-say::after {
+  content: "";
+  position: absolute;
+  right: -5px;
+  bottom: 9px;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: var(--overlay-strong);
+  border-right: 1px solid color-mix(in srgb, var(--focus-alert) 68%, var(--focus-border));
+  border-top: 1px solid color-mix(in srgb, var(--focus-alert) 68%, var(--focus-border));
+}
 /* A light robot with a dark outline (2026-10-15 evening: the dark one was hard to see), the same in both themes. */
 .pixel-bot-slot { display: flex; }
-.pixel-bot-art { overflow: visible; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.28)); }
+.pixel-bot-art { overflow: visible; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.3)); transition: transform 150ms ease; }
 .bot-outline { filter: drop-shadow(1.5px 0 0 #1d232b) drop-shadow(-1.5px 0 0 #1d232b) drop-shadow(0 1.5px 0 #1d232b) drop-shadow(0 -1.5px 0 #1d232b); }
 .pixel-bot:hover .pixel-bot-art { transform: scale(1.08); }
 .bot-shell { fill: #f7f4ec; }
@@ -572,7 +854,8 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
 .pixel-bot.angry { --focus-alert: #e5484d; }
 .pixel-bot.angry .bot-shell { fill: #ffd8d0; }
 .pixel-bot.angry .pixel-bot-art { animation: bot-shake 0.18s steps(2) infinite; }
-.pixel-bot.angry .pixel-bot-say { background: #fff1ee; color: #c62f33; }
+.pixel-bot.angry .pixel-bot-say { background: #fff1ee; color: #c62f33; border-color: #e5484d; }
+.pixel-bot.angry .pixel-bot-say::after { background: #fff1ee; border-color: #e5484d; }
 /* 「看书的 Claude 娘」: a 44×54 canvas shown at twice its size, with her own outline. */
 .reader-art { width: 88px; height: 108px; image-rendering: pixelated; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.25)); }
 .pixel-bot.skin-reader .pixel-bot-say { margin-bottom: 64px; }
@@ -590,7 +873,7 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
 .pose-b { animation: bot-pose-b 0.6s steps(1) infinite; }
 .leg-l { animation: bot-leg 0.6s steps(1) infinite; }
 .leg-r { animation: bot-leg 0.6s steps(1) infinite reverse; }
-@keyframes bot-pop { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes bot-pop { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes bot-bob { 0% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 @keyframes bot-pose-a { 0% { opacity: 1; } 50% { opacity: 0; } }
 @keyframes bot-pose-b { 0% { opacity: 0; } 50% { opacity: 1; } }
@@ -606,60 +889,70 @@ html.focus-mode, html.focus-mode body, html.bot-mode, html.bot-mode body { backg
 .focus-pop {
   flex: none;
   align-self: flex-end;
-  width: 264px;
+  width: 266px;
   margin-bottom: 8px;
   padding: 6px;
-  border-radius: 12px;
+  border-radius: 13px;
   background: var(--overlay-strong);
-  border: 1px solid color-mix(in srgb, var(--focus-border) 88%, var(--text) 7%);
-  box-shadow: 0 6px 18px var(--shadow), inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent);
+  backdrop-filter: blur(18px);
+  border: 1px solid color-mix(in srgb, var(--focus-border) 86%, var(--text) 9%);
+  box-shadow: 0 12px 32px var(--shadow), inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent);
   display: flex;
   flex-direction: column;
   gap: 2px;
   font-family: var(--font-ui);
   font-size: 12.5px;
+  animation: focus-pop-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.focus-pop-head { display: flex; align-items: center; padding: 3px 2px 7px 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
-.focus-pop-title { flex: 1; font-weight: 600; font-size: 13px; }
-.focus-pop-x { width: 26px; height: 26px; border-radius: 6px; border: none; background: transparent; color: var(--text-dim); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; transition: background-color 150ms ease, color 150ms ease; }
+@keyframes focus-pop-in { from { opacity: 0; transform: translateY(5px) scale(0.98); } to { opacity: 1; transform: none; } }
+.focus-pop-head { display: flex; align-items: center; padding: 3px 2px 7px 8px; border-bottom: 1px solid var(--divider); margin-bottom: 4px; }
+.focus-pop-title { flex: 1; font-weight: 700; font-size: 12.5px; }
+.focus-pop-x { width: 26px; height: 26px; border-radius: 6px; border: none; background: transparent; color: var(--text-dim); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; transition: background-color 140ms ease, color 140ms ease; }
 .focus-pop-x:hover { background: var(--selected); color: var(--text); }
-.focus-pop-row { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: none; border-radius: 7px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background-color 150ms ease; }
+.focus-pop-row { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: none; border-radius: 8px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background-color 140ms ease; }
 .focus-pop-row:hover:not(:disabled) { background: var(--selected); }
 .focus-pop-row:disabled { color: var(--text-faint); cursor: default; }
 .focus-pop-row .focus-menu-label { display: flex; flex-direction: column; }
-.focus-pop-hint { font-size: 11px; color: var(--text-dim); }
+.focus-pop-hint { font-size: 11px; color: var(--text-faint); }
 .focus-switch { flex: none; width: 28px; height: 16px; border-radius: 999px; background: var(--border-strong); position: relative; transition: background 0.15s; }
 .focus-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--panel); transition: transform 0.15s; }
 .focus-switch.on { background: var(--primary); }
 .focus-switch.on::after { transform: translateX(12px); }
-/* 点击穿透: the panel reads a little lighter. */
-.focus-panel.passthrough { background: color-mix(in srgb, var(--overlay-strong) 82%, transparent); }
+
+/* 点击穿透: unmistakably translucent with subtle dashed rim */
+.focus-panel.passthrough {
+  background: color-mix(in srgb, var(--overlay-strong) 74%, transparent);
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--focus-border));
+}
+.focus-panel.passthrough :is(.focus-list, .focus-history) { opacity: 0.9; }
 
 /* Brand button at the front of the head: opens the main window */
 .focus-home {
   flex: none;
   height: 28px;
-  padding: 0 8px 0 4px;
+  padding: 0 7px 0 4px;
   gap: 6px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text);
   font: inherit;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
 }
-.focus-home img { width: 19px; height: 19px; display: block; transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1); }
-.focus-home .focus-name { transition: color 0.15s ease; }
-.focus-home:hover { background: var(--chip); }
-.focus-home:hover img { transform: scale(1.1) rotate(-6deg); }
-.focus-home:hover .focus-name { color: var(--primary); }
-.focus-home:active { transform: scale(0.97); }
+.focus-home.static { cursor: default; }
+.focus-home img { width: 19px; height: 19px; display: block; transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+.focus-home .focus-name { transition: color 0.14s ease; }
+.focus-home:not(.static):hover { background: var(--chip); }
+.focus-home:not(.static):hover img { transform: scale(1.09) rotate(-5deg); }
+.focus-home:not(.static):hover .focus-name { color: var(--primary); }
+.focus-home:not(.static):active { transform: scale(0.97); }
 .focus-home:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) {
-  .focus-home, .focus-home img, .focus-history-chevron { transition: none; }
+  .focus-home, .focus-home img, .focus-history-chevron, .focus-pop { transition: none; animation: none; }
   .focus-home:hover img { transform: none; }
 }
 
