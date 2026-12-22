@@ -80,6 +80,22 @@ it("reads actual project output, historical delivery and recorded edits while ex
   expect(api.list({ workspaceId: second.id, taskId: source.id }).total).toBe(0);
 });
 
+it("keeps each text edit distinct from the current file and never invents a patch", () => {
+  const { api, store, first, sourceSession, query } = fixture();
+  const path = "说明.md";
+  const diff = "@@ -8 +8 @@\n-原文\n+第一版";
+  for (const [id, patch] of [["record", diff], ["missing", undefined]] as const) {
+    store.appendItem({ id, type: "tool", sessionId: sourceSession.id, createdAt: sourceSession.createdAt, name: "edit",
+      status: "completed", summary: "修改", files: [{ path, change: "update", added: 1, removed: 1, diff: patch }] });
+  }
+  writeFileSync(join(first.path, path), "之后的改动");
+  const rows = api.list({ ...query, kind: "文档" }).entries;
+  expect(rows).toHaveLength(2);
+  const previews = rows.map(row => api.preview({ ...query, entryId: row.id }));
+  expect(previews.map(p => p.text)).toEqual(expect.arrayContaining([diff, undefined]));
+  for (const p of previews) expect(p).toMatchObject({ edit: { path, change: "update", added: 1, removed: 1 }, currentFile: join(first.path, path) });
+});
+
 it("confirms a specific same-project draft target without writing tasks, dependencies or messages", () => {
   const { api, store, first, second, source, sourceSession, targetSession, otherSession, query } = fixture();
   const entry = api.saveConclusion({ ...query, title: "实现结论", text: "统一使用现有头像组件" });
@@ -207,6 +223,7 @@ it("pins a snapshot only after confirming its draft reference and rejects stale 
   const action = { taskId: source.id, versionId: version.id, action: "clean" };
   const before = await host.outcomes.change(action);
   const preview = api.preview(selection);
+  expect(preview.entry.thumbnail).toBe(preview.image);
   expect(before.blocked).toBe(false);
   const reference = { ...selection, targetTaskId: target.id, targetSessionId: targetSession.id, revision: preview.revision };
   expect(() => api.reference({ ...reference, revision: "old" })).toThrow("重新预览");

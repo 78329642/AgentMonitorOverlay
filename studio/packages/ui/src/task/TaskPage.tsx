@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { LibraryBig } from "lucide-react";
 import { useContentFade } from "../shell/motion.js";
 import { planeTicketChatJobId, sessionRoutingMention, type Id } from "@amo-studio/protocol";
 import { isManagedBy, projectWorkspaces, selectLeadRoutingGroup, supportsLeadRuntime, type Annotation, type BotTopicProposal, type ApprovalDecision, type ChecklistItem, type GorillaBoardReference, type ModelProfile, type Session, type SessionOptions, type Task, type TaskColumn, type TodoView, type Topic, type Workspace } from "@amo-studio/protocol";
@@ -1192,7 +1193,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                   {showActivityBadge && <span className="sidebar-count" aria-hidden="true">{sideCount}</span>}
                 </button>
                 {showLeadTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "lead"} aria-controls="task-sidebar-lead" onClick={() => setSidebarView("lead")} data-testid="sidebar-lead">{botTabDotTone && <span className="sidebar-bot-dot" data-tone={botTabDotTone} aria-hidden="true" />}{botTabLabel}</button>}
-                {showOutcomesTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "outcomes"} aria-controls="task-sidebar-outcomes" onClick={() => setSidebarView("outcomes")} data-testid="sidebar-outcomes">成果</button>}
+                {showOutcomesTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "outcomes"} aria-controls="task-sidebar-outcomes" onClick={() => setSidebarView("outcomes")} data-testid="sidebar-outcomes"><LibraryBig size={14} aria-hidden="true"/>成果</button>}
                 {showDescriptionTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "description"} aria-controls="task-sidebar-description" onClick={() => setSidebarView("description")} data-testid="sidebar-description">任务说明</button>}
               </div>
               {inBotWorkspace && <button type="button" className="session-list-fold" aria-label="折叠侧栏" aria-expanded={true} title="折叠侧栏" onClick={() => setSidebar(false)} data-testid="sidebar-collapse">›</button>}

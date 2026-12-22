@@ -1,4 +1,5 @@
 import { VisualReview } from "../gitreview/VisualReview.js";
+import { History } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { OutcomeGroup, OutcomePlan, OutcomePreview, OutcomeReceipt, OutcomeSource, OutcomeVersion, OutcomeView, StudioBot, Task } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
@@ -229,7 +230,7 @@ export function Outcomes({ link, viewer, taskId, resultId, workspaceId, botId }:
   }
   if (viewer && !bridge()?.captureOutcome) return <small title="请从 Studio 会话打开文件后选用版本">选用需连接 Studio</small>;
   return <>
-    <button type="button" className="btn-ghost small outcome-open" disabled={busy} onClick={() => void run(open)}>{label}</button>
+    <button type="button" className="btn-ghost small outcome-open" disabled={busy} onClick={() => void run(open)}>{workspaceId && !viewer && !resultId && !taskId && !botId && <History size={15} aria-hidden="true"/>}{label}</button>
     {resultId && taskId && <VisualReview link={link} taskId={taskId} resultId={resultId}/>}
     {opened && <Modal portal busy={busy || continuing} label={continuing ? "继续修改" : "成果与版本"} backdropClassName="outcomes-layer" className="outcomes-modal" onClose={close}>
       <header><strong>{continuing ? "继续修改" : entry ? "成果与版本" : viewer ? "选择来源任务" : "最近成果"}</strong>

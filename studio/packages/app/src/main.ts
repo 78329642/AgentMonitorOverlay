@@ -16,6 +16,7 @@ import { installNotesLink } from "./notes-link.js";
 import { installWindowControls, sendMaximized, setupReviewWindows, setupViewerWindows } from "@amo-studio/reviewer";
 import { TrayMenu, menuHeight, menuHtml, type MenuEntry } from "@amo-studio/traymenu";
 import { installMarksWindow } from "./marks-window.js";
+import { installOutcomeWindow } from "./outcome-window.js";
 import { installCanvasWindow } from "./canvas-window.js";
 import { installBotDesktop } from "./bot-desktop.js";
 import { ResizeTrace } from "./resize-trace.js";
@@ -817,6 +818,7 @@ if (!app.requestSingleInstanceLock() || quitAsked(process.argv) || detachAsked(p
       });
       // The file marks window (文件标记).
       installMarksWindow({ url: process.env.AMO_STUDIO_DEV_URL ?? `${host.url}/`, preload: join(here, "preload.cjs"), icon: APP_ICON, testMode, mainWindow });
+      installOutcomeWindow({ url: process.env.AMO_STUDIO_DEV_URL ?? `${host.url}/`, preload: join(here, "preload.cjs"), icon: APP_ICON, testMode, mainWindow });
       installCanvasWindow({ url: process.env.AMO_STUDIO_DEV_URL ?? `${host.url}/`, preload: join(here, "preload.cjs"), icon: APP_ICON, testMode, mainWindow });
       installBotDesktop({ url: process.env.AMO_STUDIO_DEV_URL ?? `${host.url}/`, preload: join(here, "preload.cjs"), icon: APP_ICON, testMode, mainWindow });
       if (!testMode) {

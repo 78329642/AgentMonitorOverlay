@@ -60,6 +60,7 @@ import { useSessionSeen, withGrants } from "./lib/sessionSeen.js";
 import { useTaskbarBadge } from "./focus/useTaskbarBadge.js";
 import { useLeadWorkStatus } from "./focus/leadAttention.js";
 import { connectOutcomeDrafts } from "./bots/outcomeDraftPins.js";
+import { receiveOutcomeReferences } from "./bots/outcomeDraft.js";
 import { showToast } from "./lib/toast.js";
 
 // The shell: the Host connection, the scope and the view in front, the top bar and the left column. Pages come from
@@ -74,6 +75,7 @@ export function App() {
   const draftHost = host.kind === "ready" && host.live ? host.link : null;
   const liveUrl = draftHost?.url;
   useEffect(() => draftHost ? connectOutcomeDrafts(draftHost) : undefined, [draftHost]);
+  useEffect(() => draftHost ? receiveOutcomeReferences(draftHost) : undefined, [draftHost]);
   useEffect(() => {
     if (!liveUrl) return;
     window.amo?.workbenchReady?.(liveUrl);

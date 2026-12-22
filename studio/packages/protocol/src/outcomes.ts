@@ -80,11 +80,15 @@ export interface OutcomeLibraryEntry {
   sessionId?: string;
   title: string;
   kind: OutcomeLibraryKind;
+  thumbnail?: string;
+  imageFile?: string;
   at: string;
   version: string;
   path?: string;
 }
 export interface OutcomeLibrarySelection { workspaceId: string; taskId: string; entryId: string }
+export interface OutcomeWindowTarget extends OutcomeLibrarySelection { orderedIds: string[] }
+export type OutcomeReferenceRequest = OutcomeLibrarySelection & { targetTaskId: string; targetSessionId?: string; revision: string };
 export interface OutcomeLibraryPreview {
   entry: OutcomeLibraryEntry;
   revision: string;
@@ -92,6 +96,9 @@ export interface OutcomeLibraryPreview {
   image?: string;
   html?: string;
   file?: string;
+  /** Exact recorded change. Its patch is in text, never read from the live checkout. */
+  edit?: Omit<import("./entities.js").FileDiff, "diff">;
+  currentFile?: string;
   url?: string;
 }
 export interface OutcomeDraftTarget { taskId: string; taskTitle: string; sessionId?: string; sessionTitle?: string }
@@ -102,7 +109,7 @@ export interface OutcomeRoutes {
   "POST /api/outcomes/library": { req: OutcomeLibraryQuery; res: { entries: OutcomeLibraryEntry[]; total: number } };
   "POST /api/outcomes/library/preview": { req: OutcomeLibrarySelection; res: OutcomeLibraryPreview };
   "POST /api/outcomes/library/targets": { req: OutcomeLibrarySelection; res: OutcomeDraftTarget[] };
-  "POST /api/outcomes/library/reference": { req: OutcomeLibrarySelection & { targetTaskId: string; targetSessionId?: string; revision: string };
+  "POST /api/outcomes/library/reference": { req: OutcomeReferenceRequest;
     res: { workspaceId: string; sessionId?: string; taskId: string; text: string; image?: string; file?: string; url?: string; pin?: OutcomeDraftPin } };
   "POST /api/outcomes/library/finish-draft": { req: OutcomeDraftPin & { sent: boolean }; res: { ok: true } };
   "POST /api/outcomes/library/conclusion": { req: OutcomeLibraryScope & { taskId: string; title: string; text: string }; res: OutcomeLibraryEntry };

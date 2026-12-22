@@ -285,9 +285,11 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, botsEnabl
       {selection.box && <div className="board-selection-box" data-testid="board-selection-box" style={{ left: selection.box.x, top: selection.box.y, width: selection.box.width, height: selection.box.height }} />}
       {showTools && (
         <div className="board-tools">
-          {scope.kind === "workspace" && <Outcomes key={scope.id} link={link} workspaceId={scope.id}/>}
-          {scope.kind === "workspace" && <ProjectOutcomes key={"outcomes/" + scope.id} link={link} workspaceId={scope.id} workspaces={workspaces}
-            onOpenTask={(id, sessionId) => { const task = tasks.find(t => t.id === id); if (task) onOpen(task, sessionId); }}/>}
+          {scope.kind === "workspace" && <div key={scope.id} className="board-outcomes">
+            <ProjectOutcomes link={link} workspaceId={scope.id} workspaces={workspaces} boardSessions={sessions}
+              onOpenTask={(id, sessionId) => { const task = tasks.find(t => t.id === id); if (task) onOpen(task, sessionId); }}/>
+            <Outcomes link={link} workspaceId={scope.id}/>
+          </div>}
           {hasFoldableLeads && (
             <label className="board-toggle" title="把二级主控和执行卡收拢到总主控卡里。点击卡片进入总主控任务，点击「打开指挥舱」查看下辖卡。">
               <input type="checkbox" checked={foldLeads} onChange={(e) => setFoldLeadTrees(e.target.checked)} data-testid="board-fold-leads" />

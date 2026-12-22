@@ -103,7 +103,9 @@ export class OutcomeLibrary {
         const file = liveFile(root, path, scope.excludedRoots(root));
         if (!file) continue;
         const key = "file/" + hash(worktreePathKey(file));
-        const entry = { ...make(key, name || basename(path), kindOf(path), origin.at, root === project.path ? "当前文件" : "工作树当前文件", origin.session.id), path };
+        const kind = kindOf(path);
+        const entry = { ...make(key, name || basename(path), kind, origin.at, root === project.path ? "当前文件" : "工作树当前文件", origin.session.id),
+          path, imageFile: kind === "图片" ? file : undefined };
         const previous = files.get(key);
         if (!previous || previous.entry.at <= origin.at) files.set(key, { entry, open: () => {
           const current = sourcePath(origin.session, written);
@@ -115,7 +117,7 @@ export class OutcomeLibrary {
 
     const saved = project.builtin === "common" ? [] : this.host.outcomes.searchable(task.id, project.id, id => this.botAllowed(project, id));
     const pathsByResult = new Map<string, Set<string>>();
-    for (const { path, sessionId, version, worktreeCwd } of saved) {
+    for (const { path, sessionId, version, worktreeCwd, thumbnail } of saved) {
       const root = worktreeCwd ?? project.path;
       if (privateOutcomePath(path) || foreignOutcomePath(root, resolve(root, path), scope.otherRoots) ||
           sessionId && !sessions.has(sessionId)) continue;
@@ -125,7 +127,7 @@ export class OutcomeLibrary {
         pathsByResult.get(version.resultId)!.add(worktreePathKey(resolve(root, path)));
       }
       const label = version.selected ? "已选用" : version.decision === "reject" ? "已否决" : version.decision ? "曾选用" : "交付快照";
-      const entry = { ...make("snapshot/" + version.id, basename(path), kindOf(path), version.at, label + " · " + shortId(version.id), sessionId), path: canonical };
+      const entry = { ...make("snapshot/" + version.id, basename(path), kindOf(path), version.at, label + " · " + shortId(version.id), sessionId), path: canonical, thumbnail };
       rows.push({ entry, snapshotVersionId: version.id, search: [version.reason, version.keep, version.view?.tab].filter(Boolean).join(" "), open: () => {
         const snap = this.host.outcomes.preview({ taskId: task.id, versionId: version.id });
         return { image: snap.image, ...(snap.version.kind === "html" ? { html: snap.text } : { text: snap.text }) };
@@ -152,11 +154,16 @@ export class OutcomeLibrary {
         const version = "会话记录 #" + item.seq;
         if (item.type === "agent" && !item.streaming) gatherLinks(item.markdown, { at: item.createdAt, session, version });
         for (const [i, edit] of recordedFileEdits(item).entries()) {
-          const path = sourcePath(session, edit.path)?.path;
-          if (!path) continue;
-          const entry = { ...make("edit/" + hash([id, i]), basename(path), "代码记录", item.createdAt, version, session.id), path };
-          const text = edit.diff || (edit.change === "add" ? "新增" : edit.change === "delete" ? "删除" : "修改") + " " + path + " (+" + edit.added + " / −" + edit.removed + ")";
-          rows.push({ entry, open: () => ({ text }) });
+          const location = sourcePath(session, edit.path);
+          if (!location) continue;
+          const { root, path } = location;
+          const kind = /\.(?:md|markdown|txt)$/iu.test(path) ? "文档" : "代码记录";
+          const entry = { ...make("edit/" + hash([id, i]), basename(path), kind, item.createdAt, version, session.id), path };
+          const { change, added, removed, diff } = edit;
+          rows.push({ entry, open: () => ({
+            text: diff, edit: { path, change, added, removed },
+            currentFile: liveFile(root, path, scope.excludedRoots(root)),
+          }) });
         }
       }
     }

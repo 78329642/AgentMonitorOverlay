@@ -1,5 +1,6 @@
 import type { GorillaCardSelection, HostErrorBody, HostRoute, RouteRequest, RouteResponse, StateSnapshot } from "@amo-studio/protocol";
 import type { UpdateAction, ReleaseCatalog, ReleaseJob, ReleaseLogPart, ReleasePreview, ReleaseRequest, VersionStatus } from "../../../app/src/version-view.js";
+import type { OutcomeReferenceRequest, OutcomeWindowTarget } from "@amo-studio/protocol";
 
 // Typed client for the Host API. The Electron preload provides the Host URL and token (window.amo.host()).
 
@@ -18,6 +19,12 @@ declare global {
     amo?: {
       host(): Promise<{ url: string; token: string } | null>;
       workbenchReady?(url: string): void;
+      openOutcome?(target: OutcomeWindowTarget): Promise<void>;
+      currentOutcome?(): Promise<OutcomeWindowTarget | null>;
+      onOutcome?(cb: (target: OutcomeWindowTarget | null) => void): () => void;
+      referenceOutcome?(req: OutcomeReferenceRequest): Promise<void>;
+      onOutcomeAppend?(cb: (id: number, req: OutcomeReferenceRequest) => void): () => void;
+      outcomeReply?(id: number, error?: string): void;
       versions?: {
         status(): Promise<VersionStatus>;
         update(action: UpdateAction): Promise<void>;

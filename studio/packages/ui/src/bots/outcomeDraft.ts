@@ -1,10 +1,19 @@
 import type { OutcomeDraftPin } from "@amo-studio/protocol";
+import { call, type HostLink } from "../host/client.js";
 import { discardOutcomePin, moveOutcomePins, registerOutcomePin } from "./outcomeDraftPins.js";
 import { restoreMessageDraft } from "../attach/useAttachments.js";
 import { fileToken, urlResource } from "../attach/inlineResources.js";
 import { draftRoutingPicks, readComposerDraft, writeSessionDraft } from "../task/sessionDraft.js";
 
 const EVENT = "amo:append-outcome-draft";
+export function receiveOutcomeReferences(link: HostLink) {
+  return window.amo?.onOutcomeAppend?.(async (id, req) => {
+    try {
+      appendOutcomeDraft(await call(link, "POST /api/outcomes/library/reference", {}, req));
+      window.amo?.outcomeReply?.(id);
+    } catch (e) { window.amo?.outcomeReply?.(id, e instanceof Error ? e.message : String(e)); }
+  });
+}
 type Reference = { workspaceId: string; taskId: string; sessionId?: string; text: string; image?: string; file?: string; url?: string; pin?: OutcomeDraftPin };
 const append = (before: string, reference: string) => before.includes(reference) ? before : [before.trimEnd(), reference].filter(Boolean).join("\n\n");
 const pendingKey = (workspaceId: string, taskId: string) => "outcome-task/" + workspaceId + "/" + taskId;

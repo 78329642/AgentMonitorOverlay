@@ -78,7 +78,8 @@ export class Outcomes {
   }
   searchable(taskId: string, workspaceId: string, visible: (botId:string) => boolean) {
     return this.read(taskId).filter(v => v.workspaceId === workspaceId && !v.removed && (!v.holderId || visible(v.holderId)))
-      .map(v => ({path:v.path,sessionId:v.sessionId,worktreeCwd:v.worktreeCwd,version:describe(v)}));
+      .map(v => ({path:v.path,sessionId:v.sessionId,worktreeCwd:v.worktreeCwd,version:describe(v),
+        thumbnail: v.thumbnail ?? (v.kind === "image" || v.view ? v.blob : undefined)}));
   }
   private context(taskId: string) {
     const task = this.store.getTask(taskId);

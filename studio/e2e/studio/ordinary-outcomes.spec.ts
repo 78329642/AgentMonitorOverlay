@@ -120,6 +120,123 @@ test("stopping from the bot chat retains the card and never reports an interrupt
   } finally { await studio.close(); }
 });
 
+test("outcome browser reuses a window, reviews recorded edits and leaves the workbench draft intact", async () => {
+  const patch = ["*** Begin Patch", "*** Update File: 首页设计说明.md", "@@", " # 首页设计说明", " ", " ## 设计目标",
+    "-同时提供探索、收藏和分享。", "+首屏只保留探索路线。", "+收藏入口放在具体目的地上。", " ", " ## 尺寸适配",
+    "-手机上沿用横向滚动。", "+手机上改为单列。", "*** Add File: DestinationCard.tsx", "+export const columns = 3;", "*** End Patch"].join("\n");
+  const studio = await launchStudio({ mockScript: req => req.afterToolOutput
+    ? { kind: "text", text: "已更新首页。[交互原型](home.html) [封面](cover.png)" }
+    : { kind: "custom_tool_call", name: "apply_patch", input: patch } });
+  const { page, app } = studio;
+  try {
+    const folder = studio.workspace("山野旅行");
+    writeFileSync(join(folder, "首页设计说明.md"), "# 首页设计说明\n\n## 设计目标\n同时提供探索、收藏和分享。\n\n## 尺寸适配\n手机上沿用横向滚动。\n");
+    writeFileSync(join(folder, "home.html"), '<link rel="stylesheet" href="./home.css"><h1>探索路线</h1><script>document.querySelector("h1").textContent="交互路线"</script>');
+    writeFileSync(join(folder, "home.css"), "h1 { color: rgb(23, 79, 60); }");
+    const image = await page.evaluate(() => {
+      const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#73a5bb"; ctx.fillRect(0, 0, 300, 150);
+      ctx.fillStyle = "#ffe394"; ctx.beginPath(); ctx.arc(157, 68, 36, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = "#264d58"; ctx.fillRect(0, 83, 300, 67);
+      return canvas.toDataURL();
+    });
+    writeFileSync(join(folder, "cover.png"), Buffer.from(image.split(",")[1]!, "base64"));
+    const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: folder });
+    await studio.api("POST", "/api/tasks", { title: "首页视觉改版", workspaceId: ws.id, firstSession: { profileId: "codex-mock", text: "调整首页设计说明。" } });
+    await page.getByTestId("task-card").first().click();
+    await expect.poll(async () => {
+      const approve = page.getByTestId("approval").getByRole("button", { name: "批准", exact: true }).first();
+      if (await approve.isVisible()) await approve.click();
+      return page.getByTestId("msg-agent").filter({ hasText: "已更新首页" }).count();
+    }, { timeout: 30000 }).toBeGreaterThan(0);
+    const input = page.getByRole("textbox", { name: "输入消息", exact: true });
+    await input.fill("保留这段未发送的意见");
+    await page.getByTestId("sidebar-outcomes").click();
+    const side = page.getByRole("region", { name: "任务成果" });
+    const pick = (name: string) => side.locator(".outcome-library-row").filter({ hasText: name }).first().click();
+    const opened = app.waitForEvent("window");
+    await pick("首页设计说明.md");
+    const win = await opened;
+    await expect(win.getByTestId("diff-lines")).toContainText("同时提供探索");
+    await expect(win.getByTestId("diff-lines")).toContainText("首屏只保留");
+    await expect(win.getByTestId("win-controls")).toBeVisible();
+    await screenshot(app, "studio", "outcome-sidebar", page);
+    await screenshot(app, "studio", "outcome-review", win, "outcome");
+    await win.locator(".gr-line.add .gr-no").filter({ hasText: "4" }).first().click();
+    const draft = win.getByTestId("comment-draft");
+    await draft.getByRole("textbox").fill("确认主按钮文案");
+    await draft.getByRole("button", { name: "保存" }).click();
+    await win.keyboard.press("e");
+    await expect(win.getByRole("button", { name: "左右对照" })).toHaveAttribute("aria-pressed", "true");
+    await expect(win.locator(".gr-diff")).toContainText("确认主按钮文案");
+    await win.getByText("Rider 对比").click();
+    await expect(win.locator(".gr-rider")).toContainText("确认主按钮文案");
+    await screenshot(app, "studio", "outcome-rider", win, "outcome");
+    const switcher = win.getByRole("group", { name: "查看内容" });
+    await switcher.getByRole("button", { name: "当前文件" }).click();
+    await expect(win.locator(".fp-md")).toContainText("收藏入口放在");
+    await expect(win.getByRole("group", { name: "显示方式" })).toHaveCount(0);
+    await win.getByRole("button", { name: "源码", exact: true }).click();
+    await expect(win.locator(".fp-md")).toHaveCount(0);
+    await win.getByRole("button", { name: "阅读", exact: true }).click();
+    await expect(win.locator(".fp-md")).toContainText("收藏入口放在");
+    await screenshot(app, "studio", "outcome-current", win, "outcome");
+    await switcher.getByRole("button", { name: "改动对比" }).click();
+    await expect(win.getByTestId("diff-rider")).toContainText("确认主按钮文案");
+    await win.getByRole("button", { name: "单栏", exact: true }).click();
+    await pick("交互原型");
+    await expect(win.frameLocator("iframe").locator("h1")).toHaveText("探索路线");
+    await expect(win.frameLocator("iframe").locator("h1")).toHaveCSS("color", "rgb(23, 79, 60)");
+    await win.getByRole("button", { name: "交互预览" }).click();
+    await expect(win.frameLocator("iframe").locator("h1")).toHaveText("交互路线");
+    await win.getByText("手机", { exact: true }).click();
+    await expect(win.locator("iframe")).toHaveCSS("width", "390px");
+    await pick("封面");
+    await expect(side.locator(".outcome-thumb")).toBeVisible();
+    await expect(win.locator(".iz-img")).toBeVisible();
+    await win.getByRole("button", { name: "展开预览" }).click();
+    await expect(win.getByText("引用到任务草稿")).toBeHidden();
+    await win.keyboard.press("Escape");
+    await expect(win.getByText("引用到任务草稿")).toBeVisible();
+    await pick("首页设计说明.md");
+    await expect(win.locator(".gr-diff")).toContainText("确认主按钮文案");
+    await app.evaluate(({ BrowserWindow }, url) => BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === url)!.setSize(470, 610), win.url());
+    await expect.poll(() => win.evaluate(() => document.querySelector(".outcome-detail")!.scrollWidth <= innerWidth)).toBe(true);
+    await screenshot(app, "studio", "outcome-review-narrow", win, "outcome");
+    expect(app.windows().filter(p => p.url().endsWith("#outcome"))).toHaveLength(1);
+    await expect(input).toContainText("保留这段未发送的意见");
+    await side.getByLabel("搜索成果").fill("DestinationCard");
+    await side.getByLabel("成果类型").selectOption("代码记录");
+    await side.getByText("项目成果库").click();
+    const lib = page.getByRole("dialog", { name: "项目成果库" });
+    await lib.locator(".outcome-library-row").filter({ hasText: "首页设计说明.md" }).first().click();
+    await lib.getByText("左右对照").click();
+    await expect(lib.locator(".gr-diff")).toContainText("首屏只保留");
+    await page.evaluate(() => document.documentElement.dataset.theme = "light");
+    await screenshot(app, "studio", "outcome-library-review", page);
+    await lib.locator(".outcome-library-row").filter({ hasText: "封面" }).first().click();
+    await lib.getByRole("button", { name: "在独立窗口预览成果" }).click();
+    await expect(win.locator(".iz-img")).toBeVisible();
+    expect(app.windows().filter(p => p.url().endsWith("#outcome"))).toHaveLength(1);
+    await win.getByRole("button", { name: "回到来源任务" }).click();
+    await expect(lib).toHaveCount(0);
+    await expect(side.getByLabel("搜索成果")).toHaveValue("DestinationCard");
+    await expect(side.getByLabel("成果类型")).toHaveValue("代码记录");
+    await side.getByText("项目成果库").click();
+    await lib.locator(".outcome-library-row").filter({ hasText: "交互原型" }).first().click();
+    await expect(lib.frameLocator("iframe").locator("h1")).toHaveText("探索路线");
+    await screenshot(app, "studio", "outcome-library-html", page);
+    await win.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect.poll(() => app.windows().some(p => p.url().endsWith("#outcome"))).toBe(false);
+    await lib.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(side.getByLabel("搜索成果")).toHaveValue("DestinationCard");
+    await expect(input).toContainText("保留这段未发送的意见");
+    const again = app.waitForEvent("window");
+    await pick("DestinationCard.tsx");
+    await expect((await again).getByTestId("diff-lines")).toContainText("columns");
+  } finally { await studio.close(); }
+});
+
 test("task outcomes and project library share a conclusion and reference it without sending or creating a task", async () => {
   const studio = await launchStudio();
   const { app, page } = studio;
@@ -143,6 +260,23 @@ test("task outcomes and project library share a conclusion and reference it with
     await side.getByText("保存到成果", { exact: true }).click();
     await expect(side.locator(".outcome-library-row").filter({ hasText: title })).toHaveCount(1);
     await screenshot(app, "studio", "task-outcome-sidebar", page);
+    await page.getByTestId("scope-all").click();
+    await expect(page.locator(".board-outcomes")).toHaveCount(0);
+    await page.getByTestId("scope-ws-" + ws.name).click();
+    const toolbar = page.locator(".board-outcomes");
+    await expect(toolbar.locator(".project-outcome-count")).toHaveText("1");
+    await expect(toolbar.getByRole("button", { name: "最近成果" })).toBeVisible();
+    await expect(page.locator(".toast-close")).toHaveCount(0, { timeout: 12000 });
+    await screenshot(app, "studio", "outcome-board", page);
+    await toolbar.getByRole("button", { name: "项目成果库" }).click();
+    const boardLibrary = page.getByRole("dialog", { name: "项目成果库" });
+    await expect(boardLibrary.locator(".outcome-library-row")).toContainText(title);
+    await boardLibrary.getByLabel("项目", { exact: true }).selectOption(other.id);
+    await expect(boardLibrary.getByText("还没有成果")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(boardLibrary).toHaveCount(0);
+    await page.getByTestId("task-card").filter({ hasText: original.task.title }).click();
+    await page.getByTestId("sidebar-outcomes").click();
     await side.getByText("项目成果库", { exact: true }).click();
     const lib = page.getByRole("dialog", { name: "项目成果库" });
     await lib.getByLabel("成果类型").selectOption("结论");
@@ -150,7 +284,8 @@ test("task outcomes and project library share a conclusion and reference it with
     await expect(lib.locator(".outcome-library-row")).toHaveCount(1);
     await screenshot(app, "studio", "project-outcomes", page);
     await lib.locator(".outcome-library-row").first().click();
-    const preview = page.getByRole("dialog", { name: "成果预览" });
+    const preview = lib.getByRole("region", { name: "成果预览" });
+    await expect(page.getByRole("dialog", { name: "成果预览" })).toHaveCount(0);
     await expect(preview).toContainText("重复注册了回调");
     await preview.getByText("引用到任务草稿").click();
     await expect(preview.getByLabel("目标任务")).not.toContainText("其他项目不能引用");
@@ -195,8 +330,10 @@ test("a cleared snapshot draft releases its version across reload, but a sent re
       await page.getByTestId("task-card").filter({ hasText: source.task.title }).first().click();
       await page.getByTestId("sidebar-outcomes").click();
       const side = page.getByRole("region", { name: "任务成果" });
+      const opened = app.windows().find(p => p.url().endsWith("#outcome")) ?? app.waitForEvent("window");
       await side.locator(".outcome-library-row").filter({ hasText: "已否决" }).first().click();
-      const preview = page.getByRole("dialog", { name: "成果预览" });
+      const preview = (await opened).getByRole("region", { name: "成果预览" });
+      if (await preview.getByText("继续引用").isVisible()) await preview.getByText("继续引用").click();
       await preview.getByText("引用到任务草稿").click();
       await preview.getByLabel("目标任务").selectOption(targetId);
       await preview.getByText("放入草稿").click();

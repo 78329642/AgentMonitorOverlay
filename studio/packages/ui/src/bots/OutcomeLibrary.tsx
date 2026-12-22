@@ -1,15 +1,14 @@
-import { useState, type FormEvent } from "react";
-import { FolderOpen } from "lucide-react";
-import { OUTCOME_LIBRARY_KINDS, type OutcomeDraftTarget, type OutcomeLibraryEntry, type OutcomeLibraryKind,
-  type OutcomeLibraryPreview, type OutcomeLibrarySelection, type Task, type Workspace } from "@amo-studio/protocol";
-import { FileTypeIcon } from "../files/FileTypeIcon.js";
-import { viewFile } from "../files/FileLinks.js";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowUpRight, Inbox, LibraryBig, Plus, Search, X } from "lucide-react";
+import { OUTCOME_LIBRARY_KINDS, type HostEvent, type OutcomeLibraryEntry, type OutcomeLibraryKind, type OutcomeWindowTarget, type Session, type Task, type Workspace } from "@amo-studio/protocol";
+import { OutcomeDetail, KindIcon, useOutcomeTarget } from "./OutcomeDetail.js";
+import { useDraftAnchor } from "../gitreview/drafts.js";
 import { call, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
 import { attachmentUrl } from "../lib/attachments.js";
+import { rawFileUrl } from "../lib/openin.js";
 import { Modal } from "../lib/Modal.js";
 import { showToast } from "../lib/toast.js";
-import { appendOutcomeDraft } from "./outcomeDraft.js";
 import "./outcomes.css";
 import "./outcomeLibrary.css";
 
@@ -22,15 +21,51 @@ type Props = {
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
 const scopeChanged = (type: string) => /^(?:task|topic|workspace|session)\.|^(?:bots|bot-lead)\.changed$/u.test(type);
 const timestamp = (iso: string) => new Date(iso).toLocaleString();
-const targetKey = (target: OutcomeDraftTarget) => target.sessionId ?? target.taskId;
-const iconPath = (entry: OutcomeLibraryEntry) => entry.path || ({ 图片: "image.png", 原型: "prototype.html", 文档: "document.md", 代码记录: "code.ts", 链接: "url", 结论: "note", 交付: "delivery" }[entry.kind]);
 
-export function ProjectOutcomes(props: Props) {
+const clock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function dayLabel(iso: string) {
+  const date = new Date(iso), today = new Date();
+  if (date.toDateString() === today.toDateString()) return "今天";
+  today.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return "昨天";
+  return date.toLocaleDateString("zh-CN");
+}
+
+function changedOutput(event: HostEvent) {
+  return (event.type === "item.appended" || event.type === "item.updated") && (
+    event.item.type === "agent" && !event.item.streaming || event.item.type === "tool" && event.item.status !== "running" && !!event.item.files?.length);
+}
+
+function ProjectCount({ link, workspaceId, sessions }: Pick<Props, "link" | "workspaceId"> & { sessions: readonly Session[] }) {
+  // The Host filters by project and current permissions. Avoid scanning it for streaming deltas or other projects' turns.
+  const [total] = useLiveResource<number | null>({
+    initial: null, reset: true,
+    load: async () => {
+      try { return (await call(link, "POST /api/outcomes/library", {}, { workspaceId })).total; }
+      catch { return null; } // The library itself reports errors. Never label an unavailable project as empty.
+    },
+    reloadOn: event => {
+      if (event.type === "task.upserted") return event.task.workspaceId === workspaceId;
+      if (event.type === "item.appended" || event.type === "item.updated") {
+        return changedOutput(event) && sessions.some(s => s.id === event.item.sessionId && s.workspaceId === workspaceId);
+      }
+      return event.type === "bots.changed" || event.type === "topic.upserted";
+    },
+    reloadDelay: 1200,
+  }, [link.url, link.token, workspaceId]);
+  return total === null ? null : <span className="project-outcome-count" aria-hidden="true">{total}</span>;
+}
+
+export function ProjectOutcomes({ boardSessions, ...props }: Props & { boardSessions?: readonly Session[] }) {
   const [open, setOpen] = useState(false);
   const projects = props.workspaces.filter(w => !w.archivedAt && w.builtin !== "common");
   if (!projects.some(w => w.id === props.workspaceId)) return null;
   return <>
-    <button type="button" className="btn-ghost small project-outcomes-open" onClick={() => setOpen(true)}><FolderOpen size={15}/>项目成果库</button>
+    <button type="button" className="project-outcomes-open" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      <LibraryBig size={16} aria-hidden="true"/>项目成果库
+      {boardSessions && <ProjectCount link={props.link} workspaceId={props.workspaceId} sessions={boardSessions}/>}
+      <ArrowUpRight size={14} aria-hidden="true"/>
+    </button>
     {open && <ProjectDialog {...props} workspaces={projects} close={() => setOpen(false)}/>}
   </>;
 }
@@ -38,26 +73,43 @@ export function ProjectOutcomes(props: Props) {
 function ProjectDialog({ link, workspaceId, workspaces, onOpenTask, close }: Props & { close(): void }) {
   const [chosen, choose] = useState(workspaceId);
   const current = workspaces.some(w => w.id === chosen) ? chosen : workspaceId;
-  return <Modal portal label="项目成果库" className="outcomes-modal outcome-library-modal" backdropClassName="outcomes-layer" onClose={close}>
-    <header><strong>项目成果库</strong><button type="button" className="btn-ghost small" onClick={close}>关闭</button></header>
-    <label className="outcome-library-project">项目 <select className="field" value={current} onChange={e => choose(e.target.value)}>
-      {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-    </select></label>
-    <Library key={current} link={link} workspaceId={current} onOpenTask={onOpenTask && ((taskId, sessionId) => { close(); onOpenTask(taskId, sessionId); })}/>
+  const [busy, setBusy] = useState(false);
+  // A separate preview can navigate back to the very same task, leaving this dialog mounted.
+  useEffect(() => window.amo?.onNavigate?.(({ taskId }) => { if (taskId && !busy) close(); }), [busy, close]);
+  return <Modal portal label="项目成果库" className="outcome-library-modal" backdropClassName="outcomes-layer" onClose={close} busy={busy}>
+    <header><LibraryBig size={19} aria-hidden="true"/><strong>项目成果库</strong>
+      <select aria-label="项目" className="field" value={current} disabled={busy} onChange={e => choose(e.target.value)}>
+        {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+      </select>
+      <button type="button" className="outcome-close" aria-label="关闭" title="关闭" disabled={busy} onClick={close}><X size={18}/></button>
+    </header>
+    <Library key={current} link={link} workspaceId={current} busy={busy} setBusy={setBusy}
+      onOpenTask={onOpenTask && ((taskId, sessionId) => { close(); onOpenTask(taskId, sessionId); })}/>
   </Modal>;
 }
 
+type Filters = { text: string; kind: OutcomeLibraryKind | "" };
+const noFilters: Filters = { text: "", kind: "" };
+
 export function TaskOutcomes({ task, ...props }: Props & { task: Task }) {
   const [save, setSave] = useState(false);
+  // Returning from the preview recreates TaskPage. Keep this search in the window, scoped to the original task.
+  const [filters, remember] = useDraftAnchor<Filters>("outcome/filters/" + task.workspaceId + "/" + task.id);
   return <section aria-label="任务成果" className="task-outcomes">
-    <div className="outcome-library-actions">
-      <ProjectOutcomes {...props}/>
-      <button type="button" className="btn-ghost small" onClick={() => setSave(!save)} aria-expanded={save}>保存结论</button>
-    </div>
-    {save && <SaveConclusion link={props.link} taskId={task.id} workspaceId={task.workspaceId} close={() => setSave(false)}/>}
-    <Library link={props.link} workspaceId={task.workspaceId} taskId={task.id} onOpenTask={props.onOpenTask}
-      allowReference={props.workspaces.some(w => w.id === task.workspaceId && w.builtin !== "common")}/>
+    <header><strong>任务成果</strong><ProjectOutcomes {...props}/></header>
+    {save && <SaveConclusion link={props.link} taskId={task.id} workspaceId={props.workspaceId} close={() => setSave(false)}/>}
+    <Library key={task.id} link={props.link} workspaceId={task.workspaceId} taskId={task.id} onOpenTask={props.onOpenTask}
+      taskFilters={filters ?? noFilters} remember={value => remember(value.text || value.kind ? value : null)}
+      allowReference={props.workspaces.some(w => w.id === task.workspaceId && w.builtin !== "common")}
+      saveAction={<button type="button" className="btn-ghost small" aria-expanded={save} onClick={() => setSave(!save)}><Plus size={15} aria-hidden="true"/>保存结论</button>}/>
   </section>;
+}
+
+function OutcomeIcon({ item, link, workspaceId }: { item: OutcomeLibraryEntry; link: HostLink; workspaceId: string }) {
+  const [broken, setBroken] = useState("");
+  const src = item.thumbnail ? attachmentUrl(link, item.thumbnail) :
+    item.imageFile ? rawFileUrl(link, { path: item.imageFile, workspaceId }) : "";
+  return src && broken !== src ? <img loading="lazy" decoding="async" alt="" className="outcome-thumb" src={src} onError={() => setBroken(src)}/> : <KindIcon kind={item.kind}/>;
 }
 
 function SaveConclusion({ link, taskId, workspaceId, close }: Pick<Props, "link" | "workspaceId"> & { taskId: string; close(): void }) {
@@ -75,7 +127,7 @@ function SaveConclusion({ link, taskId, workspaceId, close }: Pick<Props, "link"
     } catch (err) { setError(errorText(err)); }
     finally { setBusy(false); }
   }
-  return <form className="outcome-form" onSubmit={e => void save(e)}>
+  return <form className="outcome-form outcome-save" onSubmit={e => void save(e)}>
     <label>标题<input autoFocus className="field" value={title} maxLength={100} onChange={e => setTitle(e.target.value)} required/></label>
     <label>结论<textarea className="field" rows={4} value={text} maxLength={6000} onChange={e => setText(e.target.value)} required/></label>
     {error && <small role="alert">{error}</small>}
@@ -86,12 +138,20 @@ function SaveConclusion({ link, taskId, workspaceId, close }: Pick<Props, "link"
   </form>;
 }
 
-function Library({ link, workspaceId, taskId, onOpenTask, allowReference = true }: Pick<Props, "link" | "workspaceId" | "onOpenTask"> &
-    { taskId?: string; allowReference?: boolean }) {
-  const [text, setText] = useState("");
-  const [kind, setKind] = useState<OutcomeLibraryKind | "">("");
+function Library({ link, workspaceId, taskId, onOpenTask, allowReference = true, busy, setBusy, saveAction, taskFilters, remember }: Pick<Props, "link" | "workspaceId" | "onOpenTask"> &
+    { taskId?: string; allowReference?: boolean; busy?: boolean; setBusy?(value: boolean): void; saveAction?: React.ReactNode; taskFilters?: Filters; remember?(value: Filters): void }) {
+  const [localFilters, setLocalFilters] = useState(noFilters);
+  const { text, kind } = taskFilters ?? localFilters;
+  const setFilters = remember ?? setLocalFilters;
   const [offset, setOffset] = useState(0);
-  const [entry, setEntry] = useState<OutcomeLibraryEntry>();
+  const [entry, setEntry] = useState<Pick<OutcomeLibraryEntry, "taskId" | "id">>();
+  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 860px)").matches);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 860px)");
+    const changed = () => setCompact(query.matches);
+    query.addEventListener("change", changed);
+    return () => query.removeEventListener("change", changed);
+  }, []);
   const query = { workspaceId, taskId, text, kind: kind || undefined, offset };
   const [loaded] = useLiveResource<{ entries: OutcomeLibraryEntry[]; total: number } | { error: string } | null>({
     initial: null, reset: true,
@@ -99,109 +159,88 @@ function Library({ link, workspaceId, taskId, onOpenTask, allowReference = true 
       try { return await call(link, "POST /api/outcomes/library", {}, query); }
       catch (e) { return { error: errorText(e) }; }
     },
-    reloadOn: event => scopeChanged(event.type) || (event.type === "item.appended" || event.type === "item.updated") && (
-      event.item.type === "agent" && !event.item.streaming || event.item.type === "tool" && event.item.status !== "running" && !!event.item.files?.length),
+    reloadOn: event => scopeChanged(event.type) || changedOutput(event),
     reloadDelay: 350,
   }, [link.url, link.token, workspaceId, taskId, text, kind, offset]);
   const page = loaded && "entries" in loaded ? loaded : null;
   const error = loaded && "error" in loaded ? loaded.error : "";
+  const list = useRef<HTMLDivElement>(null);
+  const target = useOutcomeTarget(!!taskId);
+  const active = entry ?? (!taskId && !compact ? page?.entries[0] : undefined);
+  const index = page?.entries.findIndex(x => x.taskId === active?.taskId && x.id === active.id) ?? -1;
+  function changePage(n: number) {
+    setOffset(n);
+    setEntry(undefined);
+    list.current?.scrollTo(0, 0);
+  }
+  useEffect(() => {
+    if (entry && !taskId) list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [entry, taskId]);
+  useEffect(() => {
+    if (page && !page.entries.length && offset > 0) setOffset(Math.max(0, Math.ceil(page.total / 40) - 1) * 40);
+  }, [page, offset]);
+  function open(row: OutcomeLibraryEntry, separate = !!taskId) {
+    if (separate && window.amo?.openOutcome && page) {
+      const selection: OutcomeWindowTarget = { workspaceId, taskId: row.taskId, entryId: row.id,
+        orderedIds: page.entries.filter(x => x.taskId === row.taskId).map(x => x.id) };
+      void window.amo.openOutcome(selection).catch(e => { showToast({ text: errorText(e), error: true }); setEntry(row); });
+    } else setEntry({ taskId: row.taskId, id: row.id });
+  }
+  const filtered = !!(text || kind);
+  const days = page?.entries.map(item => dayLabel(item.at)) ?? [];
+  const dayCounts = new Map<string, number>();
+  for (const day of days) dayCounts.set(day, (dayCounts.get(day) ?? 0) + 1);
+  const detail = active && <OutcomeDetail key={active.taskId + "/" + active.id} link={link}
+    selection={{ workspaceId, taskId: active.taskId, entryId: active.id }} allowReference={allowReference} onOpenTask={onOpenTask}
+    detach={!taskId && window.amo?.openOutcome && index >= 0 ? () => open(page!.entries[index]!, true) : undefined}
+    back={() => setEntry(undefined)} picked={!!entry} setParentBusy={value => { if (value) setEntry({ taskId: active.taskId, id: active.id }); setBusy?.(value); }}
+    previous={index > 0 ? () => open(page!.entries[index - 1]!) : undefined}
+    next={page && index >= 0 && index + 1 < page.entries.length ? () => open(page.entries[index + 1]!) : undefined}/>;
   return <>
-    <div className="outcome-library-filters">
-      <input type="search" aria-label="搜索成果" className="field" placeholder="搜索成果或来源任务" maxLength={200} value={text}
-        onChange={e => { setText(e.target.value); setOffset(0); }}/>
-      <select aria-label="成果类型" className="field" value={kind} onChange={e => { setKind(e.target.value as OutcomeLibraryKind | ""); setOffset(0); }}>
-        <option value="">全部类型</option>
-        {OUTCOME_LIBRARY_KINDS.map(k => <option key={k}>{k}</option>)}
-      </select>
-    </div>
-    <div className="outcome-library-list" aria-label={taskId ? "本任务成果列表" : "项目成果列表"}>
-      {error ? <p role="alert">{error}</p> : !page ? <p role="status">正在加载成果…</p> :
-        page.entries.length ? page.entries.map(item => <article key={item.taskId + "/" + item.id}>
-          <button type="button" className="outcome-library-row" onClick={() => setEntry(item)}>
-            <FileTypeIcon path={iconPath(item)}/>
-            <span><b>{item.title}</b><small>{[item.kind, !taskId && item.taskTitle, item.version].filter(Boolean).join(" · ")}</small>
-              {item.path && item.path !== item.title && <small title={item.path}>{item.path}</small>}</span>
-            <time dateTime={item.at}>{timestamp(item.at)}</time>
-          </button>
-        </article>) : <p>{text || kind ? "未找到匹配的成果。" : "还没有可查看的成果。"}</p>}
-    </div>
-    {page && (offset > 0 || page.total > page.entries.length) && <nav className="outcome-library-actions" aria-label="成果分页">
-      <button type="button" className="btn-ghost small" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 40))}>上一页</button>
-      <small>{page.total} 项</small>
-      <button type="button" className="btn-ghost small" disabled={offset + page.entries.length >= page.total} onClick={() => setOffset(offset + 40)}>下一页</button>
-    </nav>}
-    {entry && <Preview link={link} selection={{ workspaceId, taskId: entry.taskId, entryId: entry.id }} close={() => setEntry(undefined)}
-      onOpenTask={onOpenTask} allowReference={allowReference}/>}
-  </>;
-}
-
-function Preview({ link, selection, close, onOpenTask, allowReference }: Pick<Props, "link" | "onOpenTask"> &
-    { selection: OutcomeLibrarySelection; close(): void; allowReference: boolean }) {
-  const [error, setError] = useState("");
-  const [targets, setTargets] = useState<OutcomeDraftTarget[]>();
-  const [selected, setSelected] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<{ taskId: string; sessionId?: string }>();
-  const [loaded] = useLiveResource<OutcomeLibraryPreview | { error: string } | null>({
-    initial: null,
-    load: async () => {
-      try { return await call(link, "POST /api/outcomes/library/preview", {}, selection); }
-      catch (e) { return { error: errorText(e) }; }
-    },
-    reloadOn: event => scopeChanged(event.type),
-    reloadDelay: 120,
-  }, [link.url, link.token, selection.workspaceId, selection.taskId, selection.entryId]);
-  const preview = loaded && "entry" in loaded ? loaded : null;
-  const loadError = loaded && "error" in loaded ? loaded.error : "";
-  const entry = preview?.entry;
-  async function chooseTarget() {
-    setBusy(true); setError("");
-    try { setTargets(await call(link, "POST /api/outcomes/library/targets", {}, selection)); }
-    catch (e) { setError(errorText(e)); }
-    finally { setBusy(false); }
-  }
-  async function reference() {
-    const target = targets?.find(t => targetKey(t) === selected);
-    if (!preview || !target || busy) return;
-    setBusy(true); setError("");
-    try {
-      const receipt = await call(link, "POST /api/outcomes/library/reference", {}, { ...selection, targetTaskId: target.taskId,
-        targetSessionId: target.sessionId, revision: preview.revision });
-      appendOutcomeDraft(receipt);
-      setDraft(receipt);
-    } catch (e) { setError(errorText(e)); }
-    finally { setBusy(false); }
-  }
-
-  return <Modal portal label="成果预览" className="outcomes-modal outcome-library-modal" backdropClassName="outcomes-layer" onClose={close} busy={busy}>
-    <header><strong>{entry?.title ?? "成果预览"}</strong><button type="button" className="btn-ghost small" onClick={close} disabled={busy}>返回列表</button></header>
-    {(loadError || error) && <p role="alert">{loadError || error}</p>}
-    {!preview && !loadError && <p role="status">正在打开成果…</p>}
-    {preview && entry && <>
-      <div className="outcome-meta"><b>{entry.taskTitle}</b><small>{entry.kind} · {entry.version} · {timestamp(entry.at)}</small>{entry.path && <small>{entry.path}</small>}</div>
-      <div className="outcome-body">
-        {preview.image && <img className="outcome-picture" alt={entry.title} src={attachmentUrl(link, preview.image)}/>}
-        {preview.html && <iframe title={entry.title} sandbox="" referrerPolicy="no-referrer"
-          srcDoc={"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'\">" + preview.html}/>}
-        {preview.text && <pre>{preview.text}</pre>}
-        {preview.file && <button type="button" className="btn-ghost" onClick={() => viewFile({ file: { path: preview.file!, workspaceId: selection.workspaceId } }, selection.workspaceId, entry.sessionId)}>
-          用查看器打开当前文件
-        </button>}
-        {preview.url && <button type="button" className="link-btn" onClick={() => void window.amo?.openExternal?.(preview.url!)}>{preview.url}</button>}
+    <div className="outcome-index" inert={busy}>
+      <div className="outcome-library-filters">
+        <label><Search size={15} aria-hidden="true"/><input type="search" aria-label="搜索成果" className="field" placeholder={taskId ? "搜索成果" : "搜索成果或来源任务"} maxLength={200} value={text}
+          onChange={e => { setFilters({ text: e.target.value, kind }); changePage(0); }}/></label>
+        <select aria-label="成果类型" className="field" value={kind} onChange={e => { setFilters({ text, kind: e.target.value as Filters["kind"] }); changePage(0); }}>
+          <option value="">全部类型</option>
+          {OUTCOME_LIBRARY_KINDS.map(k => <option key={k}>{k}</option>)}
+        </select>
       </div>
-      {targets && !draft && <div className="outcome-form">
-        {targets.length ? <label>目标任务<select className="field" value={selected} onChange={e => setSelected(e.target.value)} disabled={busy}>
-          <option value="">选择同项目任务</option>
-          {targets.map(t => <option key={targetKey(t)} value={targetKey(t)}>{t.taskTitle} · {t.sessionTitle || "待开始"} · {t.taskId.slice(-8)}</option>)}
-        </select></label> : <p>本项目暂无其他可以引用成果的任务。</p>}
-      </div>}
-      {draft && <p role="status">已放入任务草稿，等待你发送。</p>}
-      <footer>
-        {onOpenTask && <button type="button" className="btn-ghost small" disabled={busy} onClick={() => { close(); onOpenTask(entry.taskId, entry.sessionId); }}>回到来源任务</button>}
-        {draft ? onOpenTask && <button type="button" className="btn-primary" onClick={() => { close(); onOpenTask(draft.taskId, draft.sessionId); }}>打开草稿</button>
-          : targets ? <button type="button" className="btn-primary" disabled={busy || !selected} onClick={() => void reference()}>放入草稿</button>
-            : allowReference && <button type="button" className="btn-primary" disabled={busy} onClick={() => void chooseTarget()}>引用到任务草稿</button>}
-      </footer>
-    </>}
-  </Modal>;
+      <div ref={list} className="outcome-library-list" aria-label={taskId ? "本任务成果列表" : "项目成果列表"}>
+        {error ? <p role="alert">{error}</p> : !page ? <p role="status">正在加载成果…</p> :
+          page.entries.length ? page.entries.map((item, i) => {
+            const day = days[i]!, version = item.version.split(" · ")[0];
+            const decision = version === "已选用" || version === "已否决";
+            const selected = taskId ? target?.taskId === taskId && target.entryId === item.id : i === index;
+            return <article key={item.taskId + "/" + item.id}>
+              {(!i || days[i - 1] !== day) && <div className="outcome-day">{day}{page.total === days.length && <span>· {dayCounts.get(day)}</span>}</div>}
+              <button type="button" className="outcome-library-row" aria-current={selected || undefined} onClick={() => open(item)}
+                title={[item.title, item.path, item.version, timestamp(item.at)].filter(Boolean).join("\n")}>
+                <OutcomeIcon item={item} link={link} workspaceId={workspaceId}/>
+                <span className="outcome-summary"><b>{item.title}</b>
+                  <span>{!taskId && decision && <span data-version={version}>{version} </span>}{item.kind}
+                    {taskId ? version !== item.title && <> · <span data-version={version}>{version}</span></> : " · " + item.taskTitle}</span>
+                </span>
+                <time dateTime={item.at} title={timestamp(item.at)}>{clock.format(new Date(item.at))}</time>
+                {taskId && <ArrowUpRight size={15} aria-hidden="true"/>}
+              </button>
+            </article>;
+          }) : <div className="outcome-empty">
+            <Inbox size={28} strokeWidth={1.5} aria-hidden="true"/><b>{filtered ? "未找到匹配的成果" : "还没有成果"}</b>
+            {filtered ? <button className="link-btn primary" onClick={() => { setFilters(noFilters); changePage(0); }}>清除筛选</button>
+              : <span>{taskId ? "可以先保存一条结论，或在这里查看会话产出的文件。" : "项目中的任务有了成果，就会显示在这里。"}</span>}
+          </div>}
+      </div>
+      <div className="outcome-library-actions">
+        {page && (offset > 0 || page.total > page.entries.length) ? <nav aria-label="成果分页">
+          <button type="button" className="btn-ghost small" disabled={!offset} onClick={() => changePage(Math.max(0, offset - 40))}>上一页</button>
+          <small>{Math.floor(offset / 40) + 1} / {Math.max(1, Math.ceil(page.total / 40))}</small>
+          <button type="button" className="btn-ghost small" disabled={offset + page.entries.length >= page.total} onClick={() => changePage(offset + 40)}>下一页</button>
+        </nav> : <small>{page && "共 " + page.total + " 项"}</small>}
+        {saveAction}
+      </div>
+    </div>
+    {taskId ? detail && <Modal portal label="成果预览" className="outcome-fallback" backdropClassName="outcomes-layer" onClose={() => setEntry(undefined)}>{detail}</Modal> :
+      detail ?? (!compact && <div className="outcome-empty"><LibraryBig size={30} strokeWidth={1.5} aria-hidden="true"/>{page ? "暂无可预览的成果" : error ? "无法加载预览" : "正在加载预览…"}</div>)}
+  </>;
 }

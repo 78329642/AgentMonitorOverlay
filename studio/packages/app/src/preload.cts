@@ -1,6 +1,7 @@
 // Sandboxed preload (CommonJS). Exposes only what the UI needs to reach the Host; the token never appears in
 // command-line arguments or URLs.
 import electron = require("electron");
+import type { OutcomeReferenceRequest, OutcomeWindowTarget } from "@amo-studio/protocol";
 import type { GorillaCardSelection } from "@amo-studio/protocol";
 
 /** A bookmarked passage of a reply (书签, 2026-10-19): the workbench scrolls to it and flashes it. */
@@ -18,6 +19,12 @@ function onDesktopEvent<T extends unknown[]>(channel: string, cb: (...args: T) =
 electron.contextBridge.exposeInMainWorld("amo", {
   host: (): Promise<{ url: string; token: string } | null> => electron.ipcRenderer.invoke("amo:host"),
   workbenchReady: (url: string) => electron.ipcRenderer.send("amo:workbench-ready", url),
+  openOutcome: (target: OutcomeWindowTarget) => electron.ipcRenderer.invoke("amo:open-outcome", target),
+  currentOutcome: () => electron.ipcRenderer.invoke("amo:outcome-current"),
+  onOutcome: (cb: (target: OutcomeWindowTarget | null) => void) => onDesktopEvent("amo:outcome-target", cb),
+  referenceOutcome: (req: OutcomeReferenceRequest) => electron.ipcRenderer.invoke("amo:outcome-reference", req),
+  onOutcomeAppend: (cb: (id: number, req: OutcomeReferenceRequest) => void) => onDesktopEvent("amo:outcome-append", cb),
+  outcomeReply: (id: number, error?: string) => electron.ipcRenderer.send("amo:outcome-reply", id, error),
   versions: {
     status: () => electron.ipcRenderer.invoke("amo:versions"),
     update: (action: unknown) => electron.ipcRenderer.invoke("amo:versions-update", action),
