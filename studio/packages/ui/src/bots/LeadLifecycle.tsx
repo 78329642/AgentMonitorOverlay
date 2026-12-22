@@ -3,6 +3,7 @@ import { isManagedBy, managementRoot, type BotLeadControlInput, type BotLeadLega
 import { call, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
 import { Modal } from "../lib/Modal.js";
+import { BotAvatar } from "./BotAvatar.js";
 import { leadBotProfiles } from "./roster.js";
 import type { LeadDirectory } from "./LeadAppointment.js";
 
@@ -34,12 +35,21 @@ export function ReplaceLeadDialog({ directory, task, term, canReopen, onClose }:
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   }
+  const selectedBot = bots.find((bot) => bot.id === botId);
   return <Modal portal className="lead-appointment" labelledBy={heading} onClose={onClose}>
     <h2 className="modal-title" id={heading}>更换负责机器人</h2>
-    <p className="side-note">{task.title} · 当前由 {term.name} 负责。原任务、画布位置和交付记录会保留。</p>
+    <p className="side-note lead-current-bot">{task.title} · 当前由 <BotAvatar name={term.name} avatar={directory.bots.find((b) => b.id === term.botId)?.avatar} size={16} /> {term.name} 负责。原任务、画布位置和交付记录会保留。</p>
     <label className="lead-field">接任机器人
-      <select className="field" value={botId} onChange={(e) => setBotId(e.target.value)}><option value="">选择机器人</option>
-        {bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}{bot.id === term.botId ? "（重开主控会话）" : ""}</option>)}
+      <select className="field lead-bot-select" value={botId} onChange={(e) => setBotId(e.target.value)}>
+        <button type="button">
+          {selectedBot && <BotAvatar name={selectedBot.name} avatar={selectedBot.avatar} size={20} />}
+          <span className="lead-bot-name">{selectedBot ? `${selectedBot.name}${selectedBot.id === term.botId ? "（重开主控会话）" : ""}` : "选择机器人"}</span>
+        </button>
+        <option value="">选择机器人</option>
+        {bots.map((bot) => <option key={bot.id} value={bot.id}>
+          <BotAvatar name={bot.name} avatar={bot.avatar} size={20} />
+          <span className="lead-bot-name">{bot.name}{bot.id === term.botId ? "（重开主控会话）" : ""}</span>
+        </option>)}
       </select>
     </label>
     {!bots.length && <p className="side-note">请在 Bots 设置中启用或创建一位可用机器人。</p>}
@@ -94,11 +104,22 @@ export function LegacyLeadBindingDialog({ directory, task, onClose }: { director
       <span role="status">{member.title} · {member.botLead?.kind === "legacy" && member.botLead.issue || "管理范围异常"}</span>
       <button type="button" className="link-btn" onClick={() => { onClose(); directory.onTask(member.id); }}>打开任务修复</button>
     </div>)}
-    {leads.map((lead) => <label className="lead-field" key={lead.id}>{lead.managerTaskId ? "中控" : "总主控"} · {lead.title}
-      <select className="field" value={selected[lead.id] ?? ""} onChange={(e) => setSelected((current) => ({ ...current, [lead.id]: e.target.value }))}>
-        <option value="">待选机器人</option>{bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
-      </select>
-    </label>)}
+    {leads.map((lead) => {
+      const picked = bots.find((bot) => bot.id === selected[lead.id]);
+      return <label className="lead-field" key={lead.id}>{lead.managerTaskId ? "中控" : "总主控"} · {lead.title}
+        <select className="field lead-bot-select" value={selected[lead.id] ?? ""} onChange={(e) => setSelected((current) => ({ ...current, [lead.id]: e.target.value }))}>
+          <button type="button">
+            {picked && <BotAvatar name={picked.name} avatar={picked.avatar} size={20} />}
+            <span className="lead-bot-name">{picked ? picked.name : "待选机器人"}</span>
+          </button>
+          <option value="">待选机器人</option>
+          {bots.map((bot) => <option key={bot.id} value={bot.id}>
+            <BotAvatar name={bot.name} avatar={bot.avatar} size={20} />
+            <span className="lead-bot-name">{bot.name}</span>
+          </option>)}
+        </select>
+      </label>;
+    })}
     {!bots.length && <p className="side-note">请在 Bots 设置中启用或创建可用机器人。</p>}
     {error && <p role="alert" className="form-error">{error}</p>}
     <div className="lead-actions"><button type="button" className="btn-ghost" onClick={onClose}>取消</button><button type="button" className="btn-primary" disabled={blocked || busy} onClick={() => void bind()}>绑定并交接</button></div>
@@ -114,9 +135,13 @@ export function LeadHistory({ directory, task, onClose }: { directory: LeadDirec
     <h2 id={heading} className="modal-title">主控任期记录</h2>
     <p className="side-note">{task.title}</p>
     {!view && <button type="button" className="btn-ghost" onClick={refresh}>读取任期</button>}
-    {view?.terms?.map((item) => <button type="button" className="link-btn" key={item.termId} onClick={() => void call(directory.link, "GET /api/tasks/:id/bot-lead/terms/:termId", { id: task.id, termId: item.termId }).then(setTerm, (err: Error) => setError(err.message))}>
-      第 {item.generation} 任 · {item.name} · {item.state === "ended" ? "已结束" : "当前任期"}
-    </button>)}
+    {view?.terms?.map((item) => {
+      const termBot = directory.bots.find((b) => b.id === item.botId);
+      return <button type="button" className="link-btn lead-term-btn" key={item.termId} onClick={() => void call(directory.link, "GET /api/tasks/:id/bot-lead/terms/:termId", { id: task.id, termId: item.termId }).then(setTerm, (err: Error) => setError(err.message))}>
+        <BotAvatar name={termBot?.name ?? item.name} avatar={termBot?.avatar} size={18} />
+        <span>第 {item.generation} 任 · {item.name} · {item.state === "ended" ? "已结束" : "当前任期"}</span>
+      </button>;
+    })}
     {term && <div className="lead-workflow-row">
       <span className="side-note">{new Date(term.startedAt).toLocaleString()}{term.endedAt ? ` 至 ${new Date(term.endedAt).toLocaleString()}` : ""}</span>
       <p className="workflow-text">{term.handoff}</p>

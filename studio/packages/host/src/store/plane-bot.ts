@@ -4,6 +4,12 @@ import { HostError } from "../core/shared.js";
 import type { Store } from "./store.js";
 
 export const PLANE_WORKTREE_RETENTION_KEY = "settings:plane-worktree-retention-days";
+export const UNITY_FRAME_RETENTION_KEY = "settings:unity-frame-retention-days";
+export function unityFrameRetentionDays(store: Store): PlaneWorktreeRetentionDays | null {
+  const saved = store.getKv(UNITY_FRAME_RETENTION_KEY)?.value;
+  if (saved === undefined) return 30;
+  return PLANE_WORKTREE_RETENTION_DAYS.find(days => String(days) === saved) ?? null;
+}
 export function planeWorktreeRetentionDays(store: Store): PlaneWorktreeRetentionDays | null {
   const saved = store.getKv(PLANE_WORKTREE_RETENTION_KEY)?.value;
   return PLANE_WORKTREE_RETENTION_DAYS.find((days) => String(days) === saved) ?? null;
@@ -113,6 +119,8 @@ export function planeBotWorkspaceId(store: Store, taskId: Id): Id | undefined {
   const job = store.db.prepare("SELECT workspace_id FROM plane_bot_jobs WHERE task_id = ?").get(taskId) as { workspace_id: Id } | undefined;
   return job?.workspace_id;
 }
+
+export const PLANE_TICKET_INSTRUCTION = "plane-ticket-instruction:";
 
 /** The ticket chat lives on the Bot's own task, outside the execution topic. */
 export function planeTicketChatForRoot(store: Store, taskId: Id): Session | undefined {

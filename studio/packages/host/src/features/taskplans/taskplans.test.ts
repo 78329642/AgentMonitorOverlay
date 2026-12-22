@@ -21,6 +21,7 @@ const PROFILES: ModelProfile[] = [
   { id: "p-ds", label: "DS", runtime: "codex", provider: "amo-ds", model: "ds-model" },
   { id: "p-gpt", label: "GPT Sol", runtime: "codex", provider: "amo-ds", model: "gpt-sol" },
   { id: "p-plain", label: "Plain", runtime: "codex", provider: "amo-plain", model: null },
+  { id: "p-fast", label: "Fast", runtime: "codex", provider: "openai", model: null },
 ];
 
 let root: string;
@@ -92,6 +93,14 @@ function acceptPrerequisite(taskId: string, summary = "前置完成", verificati
 }
 
 describe("task plans (拆任务提案)", () => {
+  function configuredLead() {
+    const parent = store.createTask({ title: "按当前模型派工", workspaceId: alpha.id, topicId: topic.id, lead: true });
+    const session = bindLeadFixture(service, store.createSession({ ...leadSession, id: undefined, taskId: parent.id, runtimeRef: null, profileId: "p-fast",
+      options: { model: "fake-model", effort: "high", fast: true } }));
+    turn(session.id, "configured-lead-turn");
+    return session;
+  }
+
   it("holds a worker without its delivery tools, then resends the original assignment in the same session", async () => {
     vi.spyOn(service.sessions.inbox, "put").mockResolvedValue({ delivered: false, waiting: 1 });
     service.taskPlans.startupContext = () => "批准计划指引";
@@ -702,6 +711,25 @@ describe("task plans (拆任务提案)", () => {
     expect(store.getKv(`task.dispatch-route:${id("switch")}`)).toBeUndefined();
   });
 
+  it("projects the same safe queued model on the first card, after a reload and on later board events", async () => {
+    const plan = await service.taskPlans.propose(configuredLead().id, { summary: "按依赖派工", tasks: [
+      { key: "first", title: "前置检查" },
+      { key: "later", title: "等待前置", effort: "low", fast: false, permission: "workspace-write", dependsOn: ["first"] },
+    ] });
+    const id = plan.created![1]!.taskId;
+    const models = () => events.flatMap(e => e.type === "task.upserted" && e.task.id === id ? [e.task.plannedModel] : []);
+    const snapshot = () => service.snapshot().tasks.find(t => t.id === id)?.plannedModel;
+    const expected = { profileId: "p-fast", options: { model: "fake-model", effort: "low", fast: false } };
+    expect(store.listSessions({ taskId: id })).toHaveLength(0);
+    expect(models()[0]).toEqual(expected);
+    expect(snapshot()).toEqual(expected);
+    expect(service.taskPlans.retargetPending(id, "p-ds", { permission: "read-only" })).toBe(true);
+    service.tasks.updateTask(id, { title: "改派后" });
+    expect(models().at(-1)).toEqual({ profileId: "p-ds", options: {} });
+    expect(snapshot()).toEqual(models().at(-1));
+    expect(service.taskPlans.projectPendingModel({ ...store.getTask(id)!, managerTaskId: null }).plannedModel).toBeUndefined();
+  });
+
   it("keeps a dependent card waiting for its prerequisites and reports if its assigned channel is gone at start", async () => {
     const plan = await service.taskPlans.propose(leadSession.id, { summary: "先分析再执行", tasks: [
       { key: "analysis", title: "分析", firstMessage: "读取资料" },
@@ -731,6 +759,109 @@ describe("task plans (拆任务提案)", () => {
     store.updateSession(leadSession.id, { options: { ...leadSession.options, model: "fake-slow" } });
     expect(await service.taskPlans.propose(leadSession.id, args)).toEqual(previous);
     expect(store.listTaskPlans()).toHaveLength(1);
+  });
+
+  it("pins compatible settings on inherited execution cards and keeps implicit choices out of the replay key", async () => {
+    const lead = configuredLead();
+    const propose = amoToolsFor(service, { sessionId: lead.id }).find((tool) => tool.name === "task_plan_propose")!;
+    const input = { summary: "核对配置", operationKey: "inherited-speed", tasks: [
+      { key: "same", title: "同型号", permission: "workspace-write" },
+      { key: "override", title: "显式覆盖", effort: "low", fast: false },
+      { key: "different", title: "切换型号", model: "p-fast/fake-slow" },
+      { key: "channel", title: "切换渠道", model: "p-ds" },
+    ] };
+    const result = await propose.run(input);
+    expect(result.isError).toBeUndefined();
+    const { assignments, created } = JSON.parse(result.content[0]!.text);
+    expect(assignments).toEqual([
+      { key: "same", profileId: "p-fast", model: "fake-model", effort: "high", fast: true, permission: "workspace-write" },
+      { key: "override", profileId: "p-fast", model: "fake-model", effort: "low", fast: false, permission: "read-only" },
+      { key: "different", profileId: "p-fast", model: "fake-slow", permission: "read-only" },
+      { key: "channel", profileId: "p-ds", permission: "read-only" },
+    ]);
+    await service.taskPlans.startReady();
+    const started = (index: number) => store.listSessions({ taskId: created[index].taskId })[0]!;
+    expect(started(0).options).toMatchObject({ model: "fake-model", effort: "high", fast: true, permission: "workspace-write" });
+    expect(started(1).options).toMatchObject({ model: "fake-model", effort: "low", fast: false, permission: "read-only" });
+    const turns = servers.fakes.get("p-fast")!.calls.filter((call) => call.method === "turn/start").map((call) => call.params);
+    expect(turns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ threadId: started(0).runtimeRef, effort: "high", serviceTier: "priority" }),
+      expect.objectContaining({ threadId: started(1).runtimeRef, effort: "low", serviceTier: "default" }),
+    ]));
+    store.updateSession(lead.id, { options: { ...lead.options, effort: "low", fast: false } });
+    expect(await propose.run(input)).toEqual(result);
+    await expect(service.taskPlans.propose(lead.id, { ...input, tasks: input.tasks.map((t) => t.key === "override" ? { ...t, fast: true } : t) })).rejects.toThrow(/operationKey/);
+    expect(store.listTaskPlans()).toHaveLength(1);
+  });
+
+  it("looks up the inherited model once and keeps Fast off when its catalog is unavailable", async () => {
+    const lead = configuredLead();
+    store.updateSession(lead.id, { options: { ...lead.options, fast: false } });
+    service.config.updateSettings({ modelPrefs: { "p-fast": { fast: true } } });
+    const lookup = vi.spyOn(service.sessions, "modelOption").mockResolvedValue(undefined);
+    const plan = await service.taskPlans.propose(lead.id, { summary: "继承关闭状态", tasks: [{ title: "第一步" }, { title: "第二步" }] });
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(plan.tasks.map(t => t.options?.fast)).toEqual([false, false]);
+  });
+
+  it("honors explicit Fast on supported models and never carries stale settings to an unsupported one", async () => {
+    const lead = configuredLead();
+    store.updateSession(lead.id, { options: { ...lead.options, model: "fake-slow" } });
+    await expect(service.taskPlans.propose(lead.id, { summary: "检查", tasks: [{ title: "错误类型", fast: "false" }] })).rejects.toThrow(/布尔值/);
+    await expect(service.taskPlans.propose(lead.id, { summary: "检查", tasks: [{ title: "无加速", fast: true }] })).rejects.toThrow(/Fast/);
+    const plan = await service.taskPlans.propose(lead.id, { summary: "按能力派工", tasks: [
+      { title: "原型号" }, { title: "新型号", model: "p-fast/fake-model", fast: true },
+    ] });
+    expect(plan.tasks.map(t => t.options)).toEqual([
+      { model: "fake-slow", permission: "read-only" },
+      { model: "fake-model", fast: true, permission: "read-only" },
+    ]);
+  });
+
+  it.each([false, undefined])("does not reuse an empty Fast session when the pending card requests %s", async (fast) => {
+    const lead = configuredLead();
+    store.updateSession(lead.id, { options: { ...lead.options, fast } });
+    if (fast === false) service.config.updateSettings({ modelPrefs: { "p-fast": { fast: true } } });
+    const plan = await service.taskPlans.propose(lead.id, { summary: "等候调度", tasks: [
+      { key: "first", title: "先检查" }, { key: "second", title: "再检查", dependsOn: ["first"] },
+    ] });
+    const [first, second] = plan.created!.map(c => c.taskId);
+    const stale = store.createSession({ ...worker, id: undefined, taskId: second!, profileId: "p-fast", runtimeRef: null,
+      options: { model: "fake-model", effort: "high", fast: true, permission: "read-only" } });
+    const owner = store.listSessions({ taskId: first! })[0]!;
+    const result = service.orchestration.submit(owner.id, "检查完成", "已核对", { acceptanceChecks: [{ criterion: "检查", status: "verified", detail: "通过" }] });
+    service.orchestration.review(lead.id, result.id, true, "通过");
+    await service.taskPlans.startReady();
+    expect(store.hasWorkInput(stale.id)).toBe(false);
+    const started = store.listSessions({ taskId: second! }).find(s => store.hasWorkInput(s.id));
+    expect(started).toBeDefined();
+    expect(started!.options.fast).toBe(fast);
+  });
+
+  it("uses the holder's own model settings without accepting a manual Fast override", async () => {
+    const lead = configuredLead();
+    const bot = service.bots.save({ name: "检查员", purpose: "核对结果", memory: "", workspaceId: alpha.id, profileId: "p-fast",
+      model: "fake-model", effort: "low", fast: false, enabled: true });
+    const input = { title: "核对", holderBotId: bot.id, holderReason: "熟悉验收标准" };
+    await expect(service.taskPlans.propose(lead.id, { summary: "检查", tasks: [{ ...input, fast: true }] })).rejects.toThrow(/省略 fast/);
+    const plan = await service.taskPlans.propose(lead.id, { summary: "检查", tasks: [input] });
+    expect(plan.tasks[0]?.options).toMatchObject({ model: "fake-model", effort: "low", fast: false });
+    expect(store.listSessions({ taskId: plan.created![0]!.taskId })[0]?.options.fast).toBe(false);
+  });
+
+  it("keeps routing group Fast and effort authoritative, including an explicit standard tier", async () => {
+    const lead = configuredLead();
+    service.config.updateSettings({ routingConfig: {
+      behaviors: [{ id: "beh-code", key: "code", name: "常规开发", description: "开发" }],
+      groups: [{ id: "grp", name: "按组派工", lanes: [
+        { id: "dev", profileId: "p-fast", model: "fake-model", effort: "low", fast: false, behaviorIds: ["beh-code"], isFallback: true },
+      ] }], defaultGroupId: "grp",
+    } });
+    const input = { title: "开发", route: "code" };
+    await expect(service.taskPlans.propose(lead.id, { summary: "开发", tasks: [{ ...input, fast: true }] })).rejects.toThrow(/省略 fast/);
+    const plan = await service.taskPlans.propose(lead.id, { summary: "开发", tasks: [input] });
+    expect(plan.tasks[0]?.options).toMatchObject({ model: "fake-model", effort: "low", fast: false });
+    expect(store.listSessions({ taskId: plan.created![0]!.taskId })[0]?.options.fast).toBe(false);
   });
 
   it("replies to MCP with the durable dispatch before a slow checkout, and reuses the receipt while it starts", async () => {
@@ -1016,7 +1147,7 @@ describe("task plans (拆任务提案)", () => {
     service.tasks.updateTask(first, { column: "review" });
     await service.taskPlans.startReady();
     expect(store.listSessions({ taskId: second })).toHaveLength(0);
-    service.tasks.updateTask(first, { column: "done" });
+    expect(() => service.tasks.updateTask(first, { column: "done" })).toThrow(/直属主控验收/);
     await service.taskPlans.startReady();
     expect(store.listSessions({ taskId: second })).toHaveLength(0);
     const summary = "前置完成".repeat(2100), verification = "详细验证".repeat(2200);
@@ -1143,6 +1274,9 @@ describe("task plans (拆任务提案)", () => {
     await service.taskPlans.startReady();
     expect(store.listSessions({ taskId: b })).toHaveLength(0);
     expect(JSON.parse(store.getKv("taskplans.pending-starts")!.value)[b]).toBeUndefined();
+    const badges = events.flatMap(e => e.type === "task.upserted" && e.task.id === b ? [e.task.plannedModel] : []);
+    expect(badges[0]?.profileId).toBe("p-ds");
+    expect(badges.at(-1)).toBeUndefined();
   });
 });
 
@@ -1218,9 +1352,18 @@ describe("dependencies (依赖统一)", () => {
       const result = service.orchestration.submit(source.id, summary, "验证通过", { acceptanceChecks: [{ criterion: "完成任务要求", status: "verified", detail: "测试验证通过" }] });
       return service.orchestration.review(peerSession.id, result.id, true, "验收通过");
     };
-    finish("初次完成");
     const plan = await service.taskPlans.propose(leadSession.id, { summary: "跨树复验", tasks: [{ key: "b", title: "集成", dependsOn: [a.id] }] });
-    const b = plan.created![0]!.taskId, executor = store.listSessions({ taskId: b })[0]!;
+    const b = plan.created![0]!.taskId;
+    expect(lines()).toContainEqual([a.id, b]);
+    expect(service.taskPlans.waitingFor(b).map((t) => t.id)).toEqual([a.id]);
+    expect(started(b)).toBe(false);
+    const canvas = service.canvases.canvas(topic.id);
+    expect(service.canvases.saveCanvas(topic.id, { ...canvas, nodes: canvas.nodes.map((node) => node.kind === "task" && node.taskId === b ? { ...node, pos: { x: node.pos.x + 24, y: node.pos.y } } : node) }).edges).toEqual(canvas.edges);
+    expect(service.taskPlans.waitingFor(b).map((t) => t.id)).toEqual([a.id]);
+    finish("初次完成");
+    await service.taskPlans.startReady();
+    expect(started(b)).toBe(true);
+    const executor = store.listSessions({ taskId: b })[0]!;
     const initial = service.orchestration.submit(executor.id, "初次集成", "验证通过", { acceptanceChecks: [{ criterion: "完成任务要求", status: "verified", detail: "测试验证通过" }] });
     const accepted = service.orchestration.review(leadSession.id, initial.id, true, "验收通过");
     service.tasks.updateTask(a.id, { column: "doing" });

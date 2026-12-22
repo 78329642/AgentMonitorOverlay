@@ -8,6 +8,7 @@ import { tail } from "../items.js";
 import type { ClaudeHome } from "./claude-env.js";
 import { withConfigDir } from "./config-dir.js";
 import { describeToolUse, toolResultText } from "./tool-use.js";
+import { ClaudeTaskPlan } from "./task-plan.js";
 
 // Claude Code's own transcripts of Studio's sessions (stage 16 split out of claude-runtime.ts): whether one exists,
 // reading it, and importing what a terminal added while the session was handed off.
@@ -38,7 +39,8 @@ export function hasTranscript(ref: string, home: ClaudeHome): boolean {
 /** Turns transcript messages (written by a terminal) into items; returns how many were added. */
 export function importTranscript(core: RuntimeCore, sessionId: Id, cwd: string | undefined, messages: Array<{ type: string; message: unknown }>): number {
   let added = 0;
-  const tools = new Map<string, Id>();
+  const tools = new Map<string, { id: Id; name: string; input: Record<string, unknown> }>();
+  const tasks = new ClaudeTaskPlan();
   for (const m of messages) {
     const content = (m.message as { content?: unknown })?.content;
     const blocks: Array<Record<string, unknown>> = typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [];
@@ -47,15 +49,17 @@ export function importTranscript(core: RuntimeCore, sessionId: Id, cwd: string |
         core.appendItem(sessionId, { type: "user", text: b.text }, { method: "transcript" });
         added++;
       } else if (m.type === "user" && b.type === "tool_result") {
-        const itemId = tools.get(String(b.tool_use_id));
+        const call = tools.get(String(b.tool_use_id));
         const detail = toolResultText(b.content);
-        if (itemId) core.updateItem(itemId, (it) => (it.type === "tool" ? { ...it, status: b.is_error ? "failed" : "completed", ...(detail ? { detail: tail(detail) } : {}) } : it));
+        if (!call) continue;
+        const plan = b.is_error ? undefined : tasks.apply(call.name, call.input, undefined, detail);
+        core.updateItem(call.id, (it) => (it.type === "tool" ? { ...it, ...plan, status: b.is_error ? "failed" : "completed", ...(detail ? { detail: tail(detail) } : {}) } : it));
       } else if (m.type === "assistant" && b.type === "text" && typeof b.text === "string" && b.text.trim()) {
         core.appendItem(sessionId, { type: "agent", markdown: b.text, streaming: false }, { method: "transcript" });
         added++;
       } else if (m.type === "assistant" && b.type === "tool_use") {
         const created = core.appendItem(sessionId, { type: "tool", ...describeToolUse(String(b.name), (b.input ?? {}) as Record<string, unknown>, cwd), status: "completed" }, { method: "transcript", itemId: String(b.id) });
-        tools.set(String(b.id), created.id);
+        tools.set(String(b.id), { id: created.id, name: String(b.name), input: (b.input ?? {}) as Record<string, unknown> });
         added++;
       }
     }

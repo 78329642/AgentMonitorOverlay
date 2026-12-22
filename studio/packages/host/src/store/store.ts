@@ -3,26 +3,31 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { timeSync } from "../core/stalls.js";
-import { collectSubtreeIds, ENDED_STATUSES, pruneLinks, recordedFileEdits, type CanvasDoc, type HostEvent, type Id, type Session, type SessionItem, type SessionOptions, type Task, type TaskColumn, type TaskRemote, type Topic, type Workspace } from "@amo-studio/protocol";
+import { collectSubtreeIds, sessionRoutingMention, ENDED_STATUSES, pruneLinks, readExecutionPlan, recordedFileEdits, type CanvasDoc, type HostEvent, type Id, type Session, type SessionItem, type SessionOptions, type Task, type TaskColumn, type TaskRemote, type Topic, type Workspace } from "@amo-studio/protocol";
 import { enqueueItem } from "./topic-memory.js";
 import { DocumentStore } from "./documents.js";
 import { FilePurposeCache } from "./file-purposes.js";
 import { ATTACHMENT_ID, str, strOrNull, toItem, toSession, toTask, toTopic, toWorkspace, type Row } from "./rows.js";
 import { MIGRATIONS } from "./migrations.js";
-import { kvPrefixes, MCP_SESSION_PREFIX, MCP_TOKEN_PREFIX, MESSAGE_PURPOSE_PREFIX, TASK_CAPABILITIES_PREFIX, TASK_PARTICIPATION_PREFIX, TASK_COMPLETION_ARCHIVE_PREFIX, TASK_EXECUTOR_PREFIX } from "./kv-keys.js";
+import { kvPrefixes, SESSION_ROUTING_PREFIX, MCP_SESSION_PREFIX, MCP_TOKEN_PREFIX, MESSAGE_PURPOSE_PREFIX, TASK_CAPABILITIES_PREFIX, TASK_PARTICIPATION_PREFIX, TASK_COMPLETION_ARCHIVE_PREFIX, TASK_EXECUTOR_PREFIX } from "./kv-keys.js";
 import { setTaskExecutionNetworkAccess } from "./task-execution-permission.js";
 import { HOLDER_SWITCH_PREFIX } from "./holder-switch.js";
 import { ROUTE_DECLINE_KEY } from "./task-dispatch-route.js";
 import { WORKSPACE_ALLOWED_BOTS_KEY } from "./workspace-bots.js";
+import { BOT_COMMISSION_PREFIX } from "./kv-keys.js";
 
 // Bot 持卡 step 1 (2026-12-11): the holder comes from the executor record (non-lead cards) or the lead's current term.
 // A term is current while ended_at IS NULL; studio_bot_lead_current_task keeps that to one row per task, so the join
 // cannot multiply tasks. Its identity is the appointment snapshot (name, avatar, profileId), its source a JSON column.
-const TASK_SELECT = `SELECT t.*, b.id AS bot_id, CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.bot') END AS executor_bot,
+const TASK_SELECT = `SELECT t.*, (SELECT value FROM kv WHERE key='task.brief:' || t.id) AS task_brief,
+  b.id AS bot_id, CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.bot') END AS executor_bot,
   CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.source') END AS executor_source,
+  CASE WHEN t.lead = 0 AND json_valid(executor.value) THEN json_extract(executor.value, '$.assignment.mode') END AS assignment_mode,
   CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.reason') END AS executor_reason,
   CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.generation') END AS executor_generation,
   CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.modelOverride') END AS executor_model_override,
+  CASE WHEN t.lead = 1 AND json_valid(lead_term.snapshot) THEN json_extract(lead_term.snapshot, '$.profileId', '$.options.model', '$.options.effort', '$.options.fast')
+    WHEN t.lead = 0 AND json_valid(executor.value) THEN json_extract(executor.value, '$.profileId', '$.options.model', '$.options.effort', '$.options.fast') END AS holder_options,
   lead_term.bot_id AS lead_term_bot_id, lead_term.generation AS lead_term_generation,
   CASE WHEN json_valid(lead_term.snapshot) THEN json_extract(lead_term.snapshot, '$.name') END AS lead_term_name,
   CASE WHEN json_valid(lead_term.snapshot) THEN json_extract(lead_term.snapshot, '$.avatar') END AS lead_term_avatar,
@@ -30,11 +35,13 @@ const TASK_SELECT = `SELECT t.*, b.id AS bot_id, CASE WHEN json_valid(executor.v
   CASE WHEN json_valid(lead_term.source) THEN json_extract(lead_term.source, '$.kind') END AS lead_term_source,
   CASE WHEN json_valid(holder_switch.value) THEN json_extract(holder_switch.value, '$.pending') END AS holder_switch_pending,
   participation.value AS bot_participation,
+  commission.value AS commissioned_work,
   capabilities.value AS capability_bots,
   route_decline.value AS route_decline_reason,
   completion_archive.value = t.archived_at AS completion_archived
   FROM tasks t LEFT JOIN studio_bots b ON b.task_id = t.id
   LEFT JOIN kv participation ON participation.key = '${TASK_PARTICIPATION_PREFIX}' || t.id
+  LEFT JOIN kv commission ON commission.key = '${BOT_COMMISSION_PREFIX}' || t.id
   LEFT JOIN kv capabilities ON capabilities.key = '${TASK_CAPABILITIES_PREFIX}' || t.id
   LEFT JOIN kv executor ON executor.key = '${TASK_EXECUTOR_PREFIX}' || t.id
   LEFT JOIN studio_bot_lead_terms lead_term ON lead_term.task_id = t.id AND lead_term.ended_at IS NULL
@@ -119,6 +126,7 @@ export class Store extends DocumentStore {
       return out;
     } catch (err) {
       this.db.exec("ROLLBACK");
+      this.cachedValues.clear();
       throw err;
     }
   }
@@ -291,6 +299,8 @@ export class Store extends DocumentStore {
       if (routingGroupId) this.setKv(`task.routing-group:${id}`, routingGroupId);
       else this.deleteKv(`task.routing-group:${id}`);
     }
+    // The projected holder model depends on the role and is omitted for archived and remote cards.
+    if (task.holderBot && (next.lead !== task.lead || next.archivedAt !== task.archivedAt || next.remote !== task.remote)) return this.getTask(id)!;
     return next;
   }
 
@@ -332,10 +342,10 @@ export class Store extends DocumentStore {
     const s: Session = { ...input, options: input.options ?? {}, id: input.id ?? newId("s"), createdAt: at, updatedAt: at, archivedAt: null, endedAt: null };
     this.db
       .prepare(
-        `INSERT INTO sessions (id, task_id, topic_id, parent_id, kind, runtime, profile_id, workspace_id, cwd, title, status, writer, runtime_ref, options, goal, created_at, updated_at, archived_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        `INSERT INTO sessions (id, task_id, topic_id, parent_id, kind, runtime, profile_id, workspace_id, cwd, title, status, writer, runtime_ref, options, goal, created_at, updated_at, archived_at, started_by, report_to)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
       )
-      .run(s.id, s.taskId, s.topicId, s.parentId, s.kind, s.runtime, s.profileId, s.workspaceId, s.cwd ?? null, s.title, s.status, s.writer, s.runtimeRef, JSON.stringify(s.options), s.goal === undefined ? null : JSON.stringify(s.goal), at, at);
+      .run(s.id, s.taskId, s.topicId, s.parentId, s.kind, s.runtime, s.profileId, s.workspaceId, s.cwd ?? null, s.title, s.status, s.writer, s.runtimeRef, JSON.stringify(s.options), s.goal === undefined ? null : JSON.stringify(s.goal), at, at, s.startedBy ?? null, s.reportTo ?? null);
     return input.id ? this.getSession(s.id)! : s;
   }
 
@@ -347,6 +357,13 @@ export class Store extends DocumentStore {
   findSessionByRuntimeRef(runtime: Session["runtime"], runtimeRef: string): Session | undefined {
     const r = this.db.prepare(`${SESSION_SELECT} WHERE sessions.runtime = ? AND sessions.runtime_ref = ?`).get(runtime, runtimeRef) as Row | undefined;
     return r && toSession(r);
+  }
+
+  /** Read the sessions of a page of work cards without a database round trip for each card. */
+  sessionsForTasks(ids: readonly Id[]): Session[] {
+    if (!ids.length) return [];
+    const rows = this.db.prepare(`${SESSION_SELECT} WHERE sessions.task_id IN (SELECT value FROM json_each(?)) AND sessions.archived_at IS NULL ORDER BY sessions.updated_at DESC, sessions.id`).all(JSON.stringify(ids)) as Row[];
+    return rows.map(toSession);
   }
 
   /** All sessions, or one owner's (a task's or a topic's). */
@@ -485,11 +502,21 @@ export class Store extends DocumentStore {
   /**
    * Messages (items) of the deleted sessions and attachment ids from those messages and the deleted filed tasks.
    */
-  countItems(sessionIds: readonly Id[], taskIds: readonly Id[] = []): { items: number; attachmentIds: string[] } {
+  countItems(sessionIds: readonly Id[], taskIds: readonly Id[] = [], workspaceIds: readonly Id[] = []): { items: number; attachmentIds: string[] } {
     let items = 0;
     const attachments = new Set<string>();
+    for (const id of workspaceIds) {
+      const visual = this.getKv("visual.project:" + id)?.value;
+      if (visual) for (const match of visual.matchAll(ATTACHMENT_ID)) attachments.add(match[0]);
+    }
     for (const id of taskIds) {
       for (const attachment of this.getTask(id)?.firstMessageAttachments ?? []) attachments.add(attachment);
+      const checks = this.getKv("bot.checks:" + id)?.value;
+      if (checks) for (const match of checks.matchAll(ATTACHMENT_ID)) attachments.add(match[0]);
+      const visual = this.getKv("visual.task:" + id)?.value;
+      if (visual) for (const match of visual.matchAll(ATTACHMENT_ID)) attachments.add(match[0]);
+      const outcomes = this.getKv("outcomes:" + id)?.value;
+      if (outcomes) for (const match of outcomes.matchAll(ATTACHMENT_ID)) attachments.add(match[0]);
     }
     const messages = this.db.prepare("SELECT CASE WHEN instr(body, 'att-') THEN body END AS body FROM items WHERE session_id = ?");
     for (const id of sessionIds) {
@@ -627,6 +654,7 @@ export class Store extends DocumentStore {
       this.db
         .prepare("INSERT INTO items (session_id, seq, id, type, created_at, body) VALUES (?, ?, ?, ?, ?, ?)")
         .run(item.sessionId, item.seq, item.id, item.type, item.createdAt, JSON.stringify(body));
+      if (item.type === "user" && !item.delivery) this.recordInputRouting(item);
       if (item.type === "user" || (item.type === "agent" && !item.streaming)) enqueueItem(this.db, item);
       return item;
     });
@@ -646,7 +674,11 @@ export class Store extends DocumentStore {
     const { seq: _seq, ...body } = next;
     const replace = () => this.db.prepare("UPDATE items SET body = ? WHERE id = ?").run(JSON.stringify(body), item.id);
     if (next.type === "user" || (next.type === "agent" && (!next.streaming || (current.type === "agent" && !current.streaming)))) {
-      this.transaction(() => { replace(); enqueueItem(this.db, next); });
+      this.transaction(() => {
+        replace();
+        if (next.type === "user" && current.type === "user" && current.delivery && !next.delivery) this.recordInputRouting(next);
+        enqueueItem(this.db, next);
+      });
     } else replace();
     return next;
   }
@@ -676,6 +708,15 @@ export class Store extends DocumentStore {
     return Buffer.concat(chunks);
   }
 
+  /** Queue order (seq) differs from delivery order when the person sends a later item first.
+   * Record the choice only on delivery, in the same transaction as the input, for all runtimes. */
+  private recordInputRouting(item: Extract<SessionItem, { type: "user" }>): void {
+    if (item.queueCancelled) return;
+    const id = item.raw?.method === "user/inbox" && !item.fromPerson ? undefined : sessionRoutingMention(item.text)?.id;
+    if (id) this.setKv(SESSION_ROUTING_PREFIX + item.sessionId, id);
+    else this.deleteKv(SESSION_ROUTING_PREFIX + item.sessionId);
+  }
+
   hasWorkInput(sessionId: Id): boolean {
     return !!this.db.prepare("SELECT 1 FROM items WHERE session_id = ? AND type = 'user' AND COALESCE(json_extract(body, '$.messagePurpose'), 'work') IN ('work', 'reopen') AND json_extract(body, '$.delivery') IS NULL LIMIT 1").get(sessionId);
   }
@@ -700,17 +741,70 @@ export class Store extends DocumentStore {
     return (this.db.prepare(sql).all(sessionId, type, ...values) as Row[]).map(toItem);
   }
 
+  /** Only parse plausible updates. A valid clear ends the search just like a full list. */
+  latestExecutionPlan(sessionId: Id, before = Number.MAX_SAFE_INTEGER): SessionItem | undefined {
+    return timeSync("SQLite history", () => {
+      const candidates = this.db.prepare(`SELECT seq, body FROM items WHERE session_id = ? AND seq < ?
+        AND ((type = 'tool' AND instr(body, '"update_plan"')) OR (type = 'agent' AND instr(body, 'amo-plan')))
+        ORDER BY seq DESC`);
+      for (const row of candidates.iterate(sessionId, before)) {
+        const item = toItem(row);
+        const plan = readExecutionPlan(item);
+        if (plan) return plan.steps.length ? item : undefined;
+      }
+    });
+  }
+
   /** Filter before materializing tool output. A paged transcript still needs to know about older edits. */
-  listEditItems(sessionId: Id, firstOnly: boolean, commands = false): SessionItem[] {
-    const rows = this.db.prepare(`SELECT seq, body FROM items WHERE session_id = ? AND type = 'tool' AND (instr(body, '"files"') OR (? AND instr(body, '"touched"'))) ORDER BY seq`);
+  listEditItems(sessionId: Id, firstOnly: boolean, after = 0, commands = false): SessionItem[] {
+    const rows = this.db.prepare(`SELECT seq, body FROM items WHERE session_id = ? AND seq > ? AND type = 'tool' AND (instr(body, '"files"') OR (? AND instr(body, '"touched"'))) ORDER BY seq`);
     const edits: SessionItem[] = [];
-    for (const row of rows.iterate(sessionId, Number(commands))) {
+    for (const row of rows.iterate(sessionId, after, Number(commands))) {
       const item = toItem(row);
       if (!recordedFileEdits(item).length && !(commands && item.type === "tool" && item.touched?.length)) continue;
       edits.push(item);
       if (firstOnly) break;
     }
     return edits;
+  }
+
+  /** Tool items that may carry recorded file edits or shell write leads, without reading full chat transcripts. */
+  listChangeItems(sessionId: Id): SessionItem[] {
+    const rows = this.db.prepare(
+      `SELECT seq, body FROM items WHERE session_id = ? AND type = 'tool'
+       AND (instr(body, '"files"') OR instr(body, '"scriptWrites"') OR json_extract(body, '$.name') = 'shell')
+       ORDER BY seq`,
+    );
+    const out: SessionItem[] = [];
+    for (const row of rows.iterate(sessionId)) out.push(toItem(row));
+    return out;
+  }
+
+  /** Local sessions of a workspace that have at least one tool item carrying file edits. */
+  listWorkspaceSessionsWithEdits(workspaceId: Id): Session[] {
+    const rows = this.db.prepare(
+      `${SESSION_SELECT} WHERE sessions.workspace_id = ? AND sessions.runtime <> 'remote'
+       AND EXISTS (SELECT 1 FROM items i WHERE i.session_id = sessions.id AND i.type = 'tool' AND instr(i.body, '"files"'))
+       ORDER BY sessions.created_at, sessions.id`,
+    ).all(workspaceId) as Row[];
+    return rows.map(toSession);
+  }
+
+  // 工位只需要当前轮的文件名或末尾的失败次数，不传对话、命令和补丁。
+  workAlerts(sessionId: Id) {
+    const turns = this.db.prepare("SELECT seq, json_extract(body, '$.state') AS state FROM items WHERE session_id = ? AND type = 'turn' ORDER BY seq DESC");
+    let failed = 0;
+    const paths = new Set<string>();
+    for (const turn of turns.iterate(sessionId)) {
+      if (!failed && turn.state === "running") {
+        for (const edit of this.listEditItems(sessionId, false, Number(turn.seq))) {
+          for (const file of recordedFileEdits(edit)) paths.add(file.path);
+        }
+      }
+      if (turn.state !== "failed") break;
+      failed++;
+    }
+    return { failed, paths: [...paths] };
   }
 
   /** Seek from the end of each session so opening the switcher never reads whole transcripts into JS. */
@@ -779,6 +873,18 @@ export class Store extends DocumentStore {
 
   // Key/value settings
 
+  // Only opt in large, frequently read records. Local writes invalidate synchronously,
+  // including reads inside a failed transaction. data_version covers other connections.
+  private readonly cachedValues = new Map<string, { version: number; row: ReturnType<Store["getKv"]> }>();
+  cachedKv(key: string) {
+    const version = (this.db.prepare("PRAGMA data_version").get() as { data_version: number }).data_version;
+    const cached = this.cachedValues.get(key);
+    if (cached?.version === version) return cached.row;
+    const row = this.getKv(key);
+    this.cachedValues.set(key, { version, row });
+    return row;
+  }
+
   getKv(key: string): { value: string; updatedAt: string } | undefined {
     const r = this.db.prepare("SELECT value, updated_at FROM kv WHERE key = ?").get(key) as Row | undefined;
     return r && { value: str(r.value), updatedAt: str(r.updated_at) };
@@ -794,10 +900,12 @@ export class Store extends DocumentStore {
     this.db
       .prepare("INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
       .run(key, value, updatedAt);
+    this.cachedValues.delete(key);
     return { value, updatedAt };
   }
 
   deleteKv(key: string): void {
     this.db.prepare("DELETE FROM kv WHERE key = ?").run(key);
+    this.cachedValues.delete(key);
   }
 }

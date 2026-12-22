@@ -1,16 +1,20 @@
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Annotation, ApprovalDecision, Session, SessionItem, TurnCharge, TurnUsage } from "@amo-studio/protocol";
+import { RequestRows, TimingBreakdown, speedDescription } from "./TurnTiming.js";
 import { splitAnnotationRefs, splitHandoffContext, splitRoleUpdate } from "@amo-studio/protocol";
 import { Markdown, renderPlainFilePaths } from "../lib/markdown.js";
 import { TaskRunner } from "../board/TaskRunner.js";
 import { copyText } from "../host/client.js";
 import type { EarlierItems } from "../host/useSessionItems.js";
 import { IconBranch, IconCheck, IconChevronDown, IconChevronRight, IconCopy, IconEdit, IconTerminal, IconSparkle } from "./icons.js";
-import { ProcessGroup, Shimmer, MemberRow } from "./ProcessRows.js";
+import { ProcessCounts, ProcessGroup, Shimmer, MemberRow } from "./ProcessRows.js";
 import { ExecutionPlanCard } from "./ExecutionPlanCard.js";
 import { DelegationRow } from "./DelegatedSessions.js";
-import { createTranscriptBuilder, foldable, formatDuration, formatTokens, outputSpeed, segmentMembers, turnLabel, windowStart, type AgentItem, type ApprovalItem, type Row, type Segment, type TurnItem } from "./turns.js";
+import { LeadPatchCard } from "./LeadPatchCard.js";
+import { TurnWork, WorkThread } from "../bots/WorkThread.js";
+import { createTranscriptBuilder, foldable, formatDuration, formatTokens, outputSpeed, previousPlan, segmentMembers, turnLabel, windowStart, type AgentItem, type ApprovalItem, type Row, type Segment, type TurnItem } from "./turns.js";
 import type { TranscriptView } from "./prefs.js";
+import { ReadingRelay } from "../devices/ReadingRelay.js";
 import { AttachLink, MessageFiles, MessageImages } from "../attach/MessageAttachments.js";
 import { splitFileRefItems } from "../attach/refs.js";
 import { MentionNavigation } from "../attach/MentionNavigation.js";
@@ -23,10 +27,13 @@ import { skillTokens } from "../attach/skillTokens.js";
 import type { SlashCommand } from "@amo-studio/protocol";
 import { BotAvatar, TranscriptBots } from "../bots/BotAvatar.js";
 import { BotConversation, BotReply } from "../bots/BotRequests.js";
+import { botSurface } from "../bots/botSurface.js";
+import { mentionSurface, replySurface } from "./materials.js";
 
 /** The line under a message whose @ names were explained to the model (2026-11-05: sub-session setups named too). */
 function mentionBrief(blocks: string): string {
   const kinds = ["项目", "专题", "任务", "会话"].filter((k) => blocks.includes(`提到的${k}：`));
+  if (blocks.includes("子会话派工组（")) return kinds.length ? `AMO：已附上${kinds.join("、")}说明和子会话派工组` : "AMO：已指定本条消息的子会话派工组";
   const sub = blocks.includes("子会话的设定（") || blocks.includes("子会话的开法（");
   if (!kinds.length && sub) return "AMO：已附上子会话设定";
   return `AMO：已附上提到的${kinds.join("、") || "任务、会话"}说明${sub ? "和子会话设定" : ""}`;
@@ -180,10 +187,12 @@ function TranscriptBody({ session, items, annotations, model, busy, view, onAppr
 
   const highlights = useCallback((id: string) => annotations.filter((a) => a.itemId === id && !a.sentAt), [annotations]);
   const last = segments.at(-1);
+  const carried = previousPlan(segments, session?.id, earlier?.plan);
   const runningTurn = last?.running ? last.turn : null;
 
   return (
     <DeliveryContext.Provider value={delivery}>
+      {session&&<ReadingRelay session={session.id} reveal={REVEAL_ITEM_EVENT}/>}
       {(start > 0 || earlier) && (
         <button ref={earlierRef} type="button" className="turn-earlier" data-testid="turn-earlier" onClick={showEarlier} disabled={earlier?.loading} title={earlier?.error}>
           {earlier?.loading ? "正在加载更早的对话…" : earlier?.error ? "加载失败，点击重试" : earlier ? "显示更早的对话" : `显示更早的对话（还有 ${start} 轮）`}
@@ -207,6 +216,7 @@ function TranscriptBody({ session, items, annotations, model, busy, view, onAppr
         />
         </RowBoundary>
       ))}
+      {carried && <ExecutionPlanCard key={carried.item.id} plan={carried.plan} running={false} showSteps={false} recordedAt={carried.item.createdAt} previous />}
       {sessionRunning && (
         <RunningStatus
           session={session}
@@ -260,16 +270,18 @@ const TurnView = memo(function TurnView({
 }) {
   // Bot 开专题提案 (2026-12-11): a Bot chat shows the cards filed in this turn under its reply.
   const { turnAction } = useContext(BotConversation);
+  const work = useContext(WorkThread);
   const canFold = foldable(seg) && view !== "verbose";
   const folded = canFold && !unfolded;
   const finished = !seg.running;
   const flat = view === "verbose" || (view === "detailed" && seg.running);
-  const plannedWork = !folded && seg.rows.some((row) => row.kind === "item" && row.plan);
+  const planIndex = seg.rows.findIndex((row) => row.kind === "item" && row.plan);
+  const plannedWork = !folded && planIndex >= 0;
   const visibleRows = folded ? seg.rows.filter((row) => row.kind === "item" && (row.item.type === "delegation" || latest && row.plan)) : seg.rows;
   return (
     <section className="turn" data-testid="turn" data-key={seg.key} data-recent={recent || undefined} data-running={seg.running || undefined} data-folded={folded || undefined}>
       {seg.inputs.map((item) => (item.type === "user" ? <UserBubble key={item.id} item={item} /> : null))}
-      {finished && seg.rows.length > 0 && (
+      {finished && seg.rows.length > 0 && (!work || canFold || seg.turn?.state !== "completed") && (
         <button
           type="button"
           className={`turn-fold${canFold ? "" : " static"}${seg.turn?.state === "failed" ? " failed" : seg.turn?.state === "interrupted" ? " stopped" : ""}`}
@@ -278,15 +290,16 @@ const TurnView = memo(function TurnView({
           onClick={() => canFold && onToggle(seg.key)}
           tabIndex={canFold ? 0 : -1}
         >
-          <span className="turn-fold-label">{turnLabel(seg.turn)}</span>
+          <span className="turn-fold-label">{work && seg.turn?.state === "completed" ? "回复过程" : turnLabel(seg.turn)}</span>
+          {folded && planIndex >= 0 && <ProcessCounts members={seg.rows.flatMap(row => row.kind === "group" ? row.members : [])} />}
           {canFold && <span className="turn-fold-chev" aria-hidden="true">{folded ? <IconChevronRight /> : <IconChevronDown />}</span>}
         </button>
       )}
       {visibleRows.length > 0 && (
         <div className="turn-work" data-planned-work={plannedWork || undefined}>
-          {visibleRows.map((row) => (
+          {visibleRows.map((row, index) => (
             <RowBoundary key={row.key}>
-              <RowView row={row} view={view} flat={flat} plannedWork={plannedWork} running={seg.running} busy={busy} highlights={highlights} onApprove={onApprove} onJump={onJump} />
+              <RowView row={row} view={view} flat={plannedWork ? view === "verbose" || index < planIndex : flat} plannedWork={plannedWork} running={seg.running} busy={busy} highlights={highlights} onApprove={onApprove} onJump={onJump} />
             </RowBoundary>
           ))}
         </div>
@@ -315,10 +328,8 @@ const TurnView = memo(function TurnView({
         <TurnFooter
           turnItemId={seg.turn?.state === "completed" ? seg.turn.id : undefined}
           answer={seg.answer}
-          usage={seg.turn?.usage}
+          turn={seg.turn ?? undefined}
           charge={seg.turn?.state === "completed" ? seg.turn.charge : undefined}
-          speed={outputSpeed(seg.turn ?? undefined)}
-          approx={seg.turn?.decode?.basis === "request"}
           subs={subagentsUsage(segmentMembers(seg))}
           endedAt={seg.turn?.endedAt}
           model={model}
@@ -326,6 +337,7 @@ const TurnView = memo(function TurnView({
         />
       )}
       {turnAction?.(seg.turn?.id, latest)}
+      {work && <TurnWork inputs={seg.interleaved ? [...seg.inputs, ...segmentMembers(seg)] : seg.inputs} />}
       {seg.tail.filter((item) => item.type === "handoff").map((item) => (
         <RowBoundary key={item.id}>
           <HandoffRow item={item} />
@@ -357,13 +369,13 @@ function RowView({
   onJump(id: string): void;
 }) {
   if (row.kind === "group") {
-    if (plannedWork) return row.members.map((item) => <MemberRow key={item.id} item={item} view={view} onJump={onJump} inlineFiles />);
+    if (plannedWork && flat) return row.members.map((item) => <MemberRow key={item.id} item={item} view={view} onJump={onJump} inlineFiles />);
     // A single thought needs no header of its own.
-    if (row.members.length === 1 && row.members[0]!.type === "reasoning") return <MemberRow item={row.members[0]!} view={view} onJump={onJump} />;
-    return <ProcessGroup members={row.members} closed={row.closed} view={view} flat={flat || (view === "detailed" && !row.closed)} onJump={onJump} />;
+    if (!plannedWork && row.members.length === 1 && row.members[0]!.type === "reasoning") return <MemberRow item={row.members[0]!} view={view} onJump={onJump} />;
+    return <ProcessGroup members={row.members} closed={row.closed} view={view} planned={plannedWork} flat={flat || (!plannedWork && view === "detailed" && !row.closed)} onJump={onJump} />;
   }
   if (row.plan) return <ExecutionPlanCard plan={row.plan} running={running} showSteps={plannedWork} recordedAt={row.item.createdAt} />;
-  if (row.item.type === "delegation") return <DelegationRow itemId={row.item.id} onOpen={onJump} />;
+  if (row.item.type === "delegation") return <DelegationRow itemId={row.item.id} onOpen={onJump} renderDelivery={(item) => <DeliveryLine item={item} report />} />;
   return <StandaloneItem item={row.item} busy={busy} highlights={highlights} onApprove={onApprove} />;
 }
 
@@ -379,13 +391,15 @@ function StandaloneItem({ item, busy, highlights, onApprove }: { item: SessionIt
       return <QuestionRecord item={item} />;
     case "error":
       return (
-        <div className="msg-error" role="alert" data-testid="msg-error">
+        <div className="msg-error" role="alert" data-testid="msg-error" {...botSurface(() => ({ kind: "error", title: "本轮运行失败", text: item.message, hint: "松手诊断这条报错" }))}>
           <span className="state-dot error" aria-hidden="true" />
           <span className="msg-error-title">本轮运行失败</span>
           <span className="msg-error-text">{item.message}</span>
         </div>
       );
     case "notice":
+      if (item.leadPatch) return <LeadPatchCard item={item} patch={item.leadPatch} />;
+      if (item.id.startsWith("bot-assignment:")) return <TurnWork inputs={[item]} />;
       return item.id.startsWith("bot-reply:") ? <BotReply item={item} /> : <NoticeRow item={item} />;
     case "compaction":
       return <CompactionRow item={item} />;
@@ -439,7 +453,7 @@ function UserBubble({ item }: { item: Extract<SessionItem, { type: "user" }> }) 
       const label = part.slice(token.start, token.end);
       const props = { className: "skill-token amo-ref", "data-ref-kind": "skill", "data-ref-tag": REF_KIND_TAGS.skill, title: skill.description };
       parts.push(<Fragment key={token.start}>{renderPlainFilePaths(part.slice(at, token.start))}
-        <button type="button" {...props} aria-label={`打开技能 ${skill.name}`} onClick={() => openSkill(skill.name)}>{label}</button>
+        <button type="button" {...props} {...mentionSurface("技能", label)} aria-label={`打开技能 ${skill.name}`} onClick={() => openSkill(skill.name)}>{label}</button>
       </Fragment>);
       at = token.end;
     }
@@ -456,26 +470,29 @@ function UserBubble({ item }: { item: Extract<SessionItem, { type: "user" }> }) 
       const tag = REF_KIND_TAGS[kind];
       const tip = kind === "session" ? (detail ? `${p.text}\n${detail}` : p.text) : detail;
       const body = kind === "session" ? <span className="amo-ref-label">{p.text}</span> : p.text;
-      if (navigate && bot) return <button type="button" key={i} className="mention-link bot-mention-chip amo-ref" data-ref-kind="bot" data-ref-tag={REF_KIND_TAGS.bot} onClick={() => navigate("机器人", bot.id)}><BotAvatar name={name} avatar={bot.avatar} size={18} />{name}</button>;
-      if (navigate && target) return <button type="button" key={i} className="mention-link mention-token amo-ref" data-ref-kind={kind} data-ref-tag={tag} title={tip} data-testid="msg-mention" onClick={() => navigate(target[1]!, target[2]!)}>{body}</button>;
-      return bot ? <span key={i} className="bot-mention-chip amo-ref" data-ref-kind="bot" data-ref-tag={REF_KIND_TAGS.bot}><BotAvatar name={name} avatar={bot.avatar} size={18} />{name}</span>
-        : <span key={i} className="mention-token amo-ref" data-ref-kind={kind} data-ref-tag={tag} title={tip} data-testid="msg-mention">{body}</span>;
+      const surface = bot ? mentionSurface("机器人", p.text, bot.id) : mentionSurface(tag, p.text, target?.[2]);
+      if (navigate && bot) return <button type="button" key={i} {...surface} className="mention-link bot-mention-chip amo-ref" data-ref-kind="bot" data-ref-tag={REF_KIND_TAGS.bot} onClick={() => navigate("机器人", bot.id)}><BotAvatar name={name} avatar={bot.avatar} size={18} />{name}</button>;
+      if (navigate && target) return <button type="button" key={i} {...surface} className="mention-link mention-token amo-ref" data-ref-kind={kind} data-ref-tag={tag} title={tip} data-testid="msg-mention" onClick={() => navigate(target[1]!, target[2]!)}>{body}</button>;
+      return bot ? <span key={i} {...surface} className="bot-mention-chip amo-ref" data-ref-kind="bot" data-ref-tag={REF_KIND_TAGS.bot}><BotAvatar name={name} avatar={bot.avatar} size={18} />{name}</span>
+        : <span key={i} {...surface} className="mention-token amo-ref" data-ref-kind={kind} data-ref-tag={tag} title={tip} data-testid="msg-mention">{body}</span>;
     })
     : renderText(part));
   const copyable = !!(text.trim() || item.images?.length || refs.length || annotations.length);
   return (
     <div className="msg-user-row" data-bot-letter={heading ? true : undefined}>
-      <div className="msg-user" data-testid="msg-user" data-item-id={item.id} data-copyable={copyable ? "" : undefined}>
+      <div className="msg-user" data-testid="msg-user" data-item-id={item.id} data-copyable={copyable ? "" : undefined}
+        {...(text.trim() && botSurface(hit => hit.closest(".msg-image, .file-chip, .icon-btn") ? null : ({ kind: "text", key: item.id, title: "消息正文", text, hint: "松手讨论这段文字" })))}>
         {heading && <strong className="bot-letter-heading">{heading}</strong>}
         {!!item.reportSources?.length && <div className="bot-letter-heading">来自 {item.reportSources.map(source =>
           navigate ? <button type="button" key={source.sessionId} className="mention-link mention-token amo-ref" data-ref-kind="session" data-ref-tag={REF_KIND_TAGS.session}
-            title={`打开来源会话 · ${source.title}`} onClick={() => navigate("会话", source.sessionId)}>{source.title}</button>
-            : <span key={source.sessionId}>{source.title}</span>)}</div>}
+            {...mentionSurface("会话", source.title, source.sessionId)} title={`打开来源会话 · ${source.title}`} onClick={() => navigate("会话", source.sessionId)}>{source.title}</button>
+            : <span key={source.sessionId} {...mentionSurface("会话", source.title, source.sessionId)}>{source.title}</span>)}</div>}
         {inline.images.length ? <MessageImages images={inline.images} /> : null}
         {annotations.length > 0 && (
           <span className="msg-anno-refs">
             {annotations.map((r) => (
-              <span key={r.n} className="anno-ref sent amo-ref" data-ref-kind="anno" data-ref-tag={REF_KIND_TAGS.anno} title={`「${r.quote}」\n${r.note}`} data-testid="msg-annotation-ref">
+              <span key={r.n} className="anno-ref sent amo-ref" data-ref-kind="anno" data-ref-tag={REF_KIND_TAGS.anno} title={`「${r.quote}」\n${r.note}`} data-testid="msg-annotation-ref"
+                {...botSurface(() => ({ kind: "text", title: `批注${r.n}`, text: `「${r.quote}」\n${r.note}`, hint: "松手讨论这条批注" }))}>
                 批注{r.n}
               </span>
             ))}
@@ -511,7 +528,7 @@ function UserBubble({ item }: { item: Extract<SessionItem, { type: "user" }> }) 
  * 立即发送 (2026-11-02): a message sent while the model worked and not read yet (Claude: after its next tool call or at
  * the turn's end; Codex: at its next step), or one whose process went before reading it.
  */
-function DeliveryLine({ item }: { item: Extract<SessionItem, { type: "user" }> }) {
+function DeliveryLine({ item, report = false }: { item: Extract<SessionItem, { type: "user" }>; report?: boolean }) {
   const { id: itemId, delivery, deliveryReason: reason, fromPerson, afterTurn } = item;
   const { onDelivery, givingWay, waitsForSubagents } = useContext(DeliveryContext);
   const [asked, setAsked] = useState(false);
@@ -539,7 +556,7 @@ function DeliveryLine({ item }: { item: Extract<SessionItem, { type: "user" }> }
   return (
     <div className={`msg-delivery ${delivery}${interrupting ? " interrupting" : ""}`} data-testid="msg-delivery" data-delivery={interrupting ? "interrupting" : delivery}>
       <span className="msg-delivery-state" title={title}>
-        {expired ? "已过期 · 保留历史" : interrupting ? "◐ 正在打断当前这一步，停下后马上发出…" : held ? (asked ? "◐ 正在送进去…" : "◐ 等这一轮结束后送进去") : forSubagents ? "◐ 等子 agent 跑完后送到" : waiting ? "◐ 等待送达" : "! 没送到"}
+        {expired ? "已过期 · 保留历史" : interrupting ? "◐ 正在打断当前这一步，停下后马上发出…" : held ? (asked ? "◐ 正在送进去…" : report ? "主会话本轮结束后自动送达" : "◐ 等这一轮结束后送进去") : forSubagents ? "◐ 等子 agent 跑完后送到" : waiting ? "◐ 等待送达" : "! 没送到"}
       </span>
       {reason && <span className="dim">{reason}</span>}
       {onDelivery && !interrupting && !expired && (
@@ -565,8 +582,12 @@ function DeliveryLine({ item }: { item: Extract<SessionItem, { type: "user" }> }
 const STREAM_CARET = <span className="stream-caret" aria-label="生成中" />;
 
 function AgentReply({ item, highlights }: { item: AgentItem; highlights: readonly Annotation[] }) {
+  const files = useFileLinks();
+  const surface = useMemo(() => !item.streaming && item.markdown ? replySurface(item.id, item.markdown, !files?.remote) : {},
+    [item.id, item.streaming, item.markdown, files?.remote]);
   return (
-    <div className="msg-agent" data-testid="msg-agent" data-item-id={item.id} data-item-type="agent" data-streaming={item.streaming || undefined}>
+    <div className="msg-agent" data-testid="msg-agent" data-item-id={item.id} data-item-type="agent" data-streaming={item.streaming || undefined}
+      {...surface}>
       {item.markdown ? <Markdown source={item.markdown} highlights={highlights} {...(item.streaming ? { trailing: STREAM_CARET } : {})} /> : null}
       {item.streaming && !item.markdown ? STREAM_CARET : null}
     </div>
@@ -614,10 +635,6 @@ export function subagentsUsage(items: readonly SessionItem[]): SubsUsage | null 
 
 type SubsUsage = { count: number; input: number; cachedInput: number; output: number };
 
-/** The speed's explanation: generation only, or (a Claude subagent's, 2026-10-27) from each request on. */
-const SPEED_TITLE = "输出 token ÷ 生成用时：每次模型调用从第一个输出 token 到结束（不含等首个 token、命令、工具和等你确认的时间，和 DSH 一样）";
-const APPROX_SPEED_TITLE = "子 agent 的速度是估算：输出 token ÷ 每次调用从发出请求到写完的时间（含等第一个 token 的时间，Studio 拿不到子 agent 的逐字输出），所以比主会话的生成速度偏低，不能直接比";
-
 function CopyMessageButton({ copy, label }: { copy(): Promise<void>; label: string }) {
   const [result, setResult] = useState<"copying" | "copied" | "failed" | null>(null);
   useEffect(() => {
@@ -649,17 +666,18 @@ function formatCharge({ amount, unit }: TurnCharge): string {
 
 export const ForkFromReply = createContext<((turnItemId: string, answer: string) => void) | null>(null);
 
-function TurnFooter({ turnItemId, answer, usage, charge, speed, approx, subs, endedAt, model, always }: { turnItemId: string | undefined; answer: AgentItem; usage?: TurnUsage; charge?: TurnCharge; speed: number | null; approx: boolean; subs: SubsUsage | null; endedAt?: string; model: string; always: boolean }) {
+function TurnFooter({ turnItemId, answer, turn, charge, subs, endedAt, model, always }: { turnItemId: string | undefined; answer: AgentItem; turn?: TurnItem; charge?: TurnCharge; subs: SubsUsage | null; endedAt?: string; model: string; always: boolean }) {
   const fork = useContext(ForkFromReply);
+  const speed = outputSpeed(turn);
   return (
     <div className="turn-foot" data-reveal={always ? "always" : "hover"} data-testid="turn-foot">
       <CopyMessageButton copy={() => copyText(answer.markdown)} label="复制回复" />
       {fork && turnItemId && <button type="button" className="icon-btn" aria-label="从这条回复创建分支" title="从这条回复创建分支" onClick={() => fork(turnItemId, answer.markdown)}><IconBranch /></button>}
       <span className="turn-foot-time">{clock(endedAt ?? answer.createdAt)}</span>
-      {usage && <UsageButton usage={usage} speed={speed} approx={approx} subs={subs} model={model} />}
+      {turn?.usage && <UsageButton turn={turn} usage={turn.usage} speed={speed} subs={subs} model={model} />}
       {speed !== null && (
-        <span className="turn-foot-speed" title={approx ? APPROX_SPEED_TITLE : SPEED_TITLE} data-testid="turn-speed">
-          {approx ? "约 " : ""}
+        <span className="turn-foot-speed" title={speedDescription(turn)} data-testid="turn-speed">
+          {turn?.decode?.basis ? "约 " : ""}
           {speed} tok/s
         </span>
       )}
@@ -679,7 +697,7 @@ function TurnFooter({ turnItemId, answer, usage, charge, speed, approx, subs, en
 
 const n = (v: number) => v.toLocaleString("en-US");
 
-function UsageButton({ usage, speed, approx = false, subs = null, model }: { usage: TurnUsage; speed: number | null; approx?: boolean; subs?: SubsUsage | null; model: string }) {
+function UsageButton({ turn, usage, speed, subs = null, model }: { turn: TurnItem; usage: TurnUsage; speed: number | null; subs?: SubsUsage | null; model: string }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -704,8 +722,7 @@ function UsageButton({ usage, speed, approx = false, subs = null, model }: { usa
         <div className="usage-panel" role="dialog" aria-label="本轮用量">
           <div className="usage-title">本轮用量</div>
           <dl>
-            <dt>模型</dt>
-            <dd>{model}</dd>
+            {turn.request ? <RequestRows request={turn.request} /> : <><dt>会话模型</dt><dd>{model}</dd></>}
             {hit !== null && (
               <>
                 <dt>缓存命中</dt>
@@ -723,7 +740,7 @@ function UsageButton({ usage, speed, approx = false, subs = null, model }: { usa
             {speed !== null && (
               <>
                 <dt>输出速度</dt>
-                <dd title={approx ? APPROX_SPEED_TITLE : SPEED_TITLE}>{approx ? `约 ${speed} tok/s（含等待，估算）` : `${speed} tok/s`}</dd>
+                <dd title={speedDescription(turn)}>{turn.decode?.basis ? "约 " : ""}{speed} tok/s{turn.decode?.basis === "request" ? "（含等待）" : ""}</dd>
               </>
             )}
             {subs && (
@@ -746,6 +763,7 @@ function UsageButton({ usage, speed, approx = false, subs = null, model }: { usa
               </>
             )}
           </dl>
+          {turn.timing && <TimingBreakdown timing={turn.timing} tokens={turn.decode?.tokens ?? 0} total={usage.output} />}
         </div>
       )}
     </span>
@@ -776,7 +794,7 @@ function RunningStatus({ session, turn, awaiting, compacting }: { session: Sessi
       : compacting
         ? "正在压缩上下文…"
         : Number.isFinite(start)
-      ? `正在工作，用时 ${formatDuration(Math.max(1000, now - start))}${speed !== null ? ` · ${speed} tok/s` : ""} ···`
+      ? `正在工作，用时 ${formatDuration(Math.max(1000, now - start))}${speed !== null ? ` · ${turn?.decode?.basis ? "约 " : ""}${speed} tok/s` : ""} ···`
       : "正在工作";
   return (
     <div className="run-status" data-testid="run-status" data-retrying={retry ? "" : undefined}>

@@ -6,6 +6,9 @@ import { FILE_PURPOSE_INSTRUCTIONS, type FilePurposeModel, inTurn, type AccountU
 import type { Store } from "../../store/store.js";
 import { MCP_SESSION_HEADER, type McpIdentities } from "../../mcp/identity.js";
 import { DeliveryToolsError, requiredDeliveryTools, sameHttpMcpLaunch, verifyHttpDeliveryTools, type HttpMcpLaunch } from "../delivery-tools.js";
+import { agentCommandProblem, guardAgentShell } from "../agent-shell.js";
+import { planGuidance } from "../../core/plan-guidance.js";
+import { isManagedPeer } from "../../store/task-execution-permission.js";
 import { shellHelpEnv, withoutHostEnv } from "../agent-env.js";
 import { agentNetworkEnv } from "../network.js";
 import { AcpConnection, AcpError } from "../acp/connection.js";
@@ -237,7 +240,7 @@ export class AcpChatRuntime extends RuntimeBase implements SessionRuntimeApi {
     super(options.store, gemini ? "gemini" : "antigravity", options.now, options.profiles);
     for (const s of this.store.listSessions()) {
       if (s.runtime !== this.runtimeName || !inTurn(s.status)) continue;
-      this.settleLeftovers(s.id, { approvals: true });
+      this.settleLeftovers(s.id, { approvals: true, restart: true });
       this.setStatus(s.id, "interrupted");
     }
   }
@@ -362,6 +365,7 @@ export class AcpChatRuntime extends RuntimeBase implements SessionRuntimeApi {
     if (permission === "sandbox") args.push("--sandbox");
     else if (permission === "full-access") args.push("--dangerously-skip-permissions");
     const env = this.buildEnv();
+    guardAgentShell(this.store, cwd, env);
     if (lead) env[process.platform === "win32" ? "USERPROFILE" : "HOME"] = lead.profile;
     const conn: AcpConnection = new AcpConnection(
       { command: bin.command, args, cwd: lead?.cwd ?? cwd, env, logFile, name: "Antigravity" },
@@ -536,8 +540,8 @@ export class AcpChatRuntime extends RuntimeBase implements SessionRuntimeApi {
       : this.extraMcp({ workspaceId: input.workspace.id, ...(options.mcp ? { mcp: options.mcp } : {}) }, cwd);
 
     input.beforeStart?.();
-    const token = this.options.identities?.issue(bot);
     const conn = this.spawnChat(profile, cwd, permission, options.model);
+    const token = this.options.identities?.issue(bot, "plan");
     const { list: mcpServers, amoMcp } = this.mcpServersFor(token, extra.list);
     let session: Session;
     let image = true;
@@ -568,6 +572,7 @@ export class AcpChatRuntime extends RuntimeBase implements SessionRuntimeApi {
         options,
       }, [input.developerInstructions, input.supplementalInstructions].filter(Boolean).join("\n\n") || undefined);
     } catch (err) {
+      this.options.identities?.finishDiscovery(token);
       conn.kill();
       throw this.explain(err);
     }
@@ -676,9 +681,9 @@ export class AcpChatRuntime extends RuntimeBase implements SessionRuntimeApi {
       const nativeCwd = !this.gemini && permission === "read-only" ? this.leadPaths().cwd : cwd;
       const bot = isBotTask(this.store, fresh.taskId);
       const extra = permission === "read-only" || bot || taskExecutor(this.store, fresh.taskId) ? { list: [], key: "" } : this.extraMcp(fresh.id, cwd);
-      const token = this.options.identities?.issue(bot);
       const profile = this.profile(fresh.profileId);
       const conn = this.spawnChat(profile, cwd, permission, fresh.options.model, fresh.id);
+      const token = this.options.identities?.issue(bot, "plan");
       try {
         const { image } = await this.initialize(conn);
         await this.gemini?.authenticate(conn, profile);
@@ -726,6 +731,7 @@ export class AcpChatRuntime extends RuntimeBase implements SessionRuntimeApi {
         await this.applyOptions(fresh.id, live);
         return live;
       } catch (err) {
+        this.options.identities?.finishDiscovery(token);
         conn.kill();
         throw this.explain(err);
       }
@@ -868,13 +874,16 @@ export class AcpChatRuntime extends RuntimeBase implements SessionRuntimeApi {
       this.updateItem(id, (it) => (it.type === "user" ? withDelivery(it, undefined) : it));
       this.messagePurposeConsumed(sessionId, id, true);
     }
-    const promptText = botPromptText(this.store, sessionId, this.requireSession(sessionId).taskId, itemIds, text);
+    const session = this.requireSession(sessionId);
+    const promptText = botPromptText(this.store, sessionId, session.taskId, itemIds, text);
     this.emit("message-delivered", sessionId, promptText);
 
     const content: unknown[] = [];
     if (promptText) content.push({ type: "text", text: live.permission === "read-only" && promptText.trimStart().startsWith("/") ? `用户消息：\n${promptText}` : promptText });
     const bot = botContextBlock(botParts, promptText);
     if (bot) content.push({ type: "text", text: bot });
+    const plan = planGuidance("antigravity");
+    if (live.amoMcp && !isManagedPeer(this.store, session) && !text.trimStart().startsWith("/") && !promptText.includes(plan)) content.push({ type: "text", text: plan });
     if (skillReferences.length) content.push({ type: "text", text: [
       "先读取消息所引用技能的 SKILL.md，再按其中与当前请求相关的步骤执行。技能内的相对路径以 SKILL.md 所在目录为准。",
       ...new Set(skillReferences),
@@ -1177,11 +1186,15 @@ export class AcpChatRuntime extends RuntimeBase implements SessionRuntimeApi {
       }
       return { outcome: { outcome: "cancelled" } };
     }
+    const info = live.transcript.approvalText(req.toolCall?.toolCallId, req.toolCall);
+    const problem = info.kind === "command" && agentCommandProblem(this.store, this.store.getSession(sessionId)?.cwd, info.summary);
+    if (problem) {
+      this.appendItem(sessionId, { type: "notice", level: "warning", message: problem }, { method });
+      return { outcome: { outcome: "cancelled" } };
+    }
     if (live.permission === "full-access") {
       return { outcome: { outcome: "selected", optionId: pickPermissionOption(options, "accept") } };
     }
-
-    const info = live.transcript.approvalText(req.toolCall?.toolCallId, req.toolCall);
     const approvalId = `acp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const item = this.appendItem(
       sessionId,

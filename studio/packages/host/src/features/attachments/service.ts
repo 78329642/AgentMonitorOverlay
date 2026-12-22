@@ -40,12 +40,13 @@ export class AttachmentsFeature extends Feature {
    * A file of any kind (2026-10-29 evening: what a paired device sends along with a remote message or task). Kept as
    * `<id>-<name>` so an agent reading the path sees the file's own name; agents get it in the 引用文件 block.
    */
-  saveFile(data: Buffer, name: string): Attachment {
+  saveFile(data: Buffer, name: string, snapshot = false): Attachment {
     if (data.length > MAX_ATTACHMENT_BYTES) throw new HostError("bad_request", "file too large");
     const id = newId("att");
     const safe = (basename(name).trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") || "file").slice(0, 120);
     mkdirSync(this.dir(), { recursive: true });
-    const path = join(this.dir(), `${id}-${safe}`);
+    // Non-executable text snapshots follow the attachment cleanup convention (id.ext).
+    const path = join(this.dir(), snapshot ? id + ".txt" : `${id}-${safe}`);
     writeFileSync(path, data);
     const attachment: Attachment = { id, name: safe, mime: "application/octet-stream", size: data.length, path, createdAt: new Date().toISOString() };
     writeFileSync(join(this.dir(), `${id}.json`), JSON.stringify(attachment));

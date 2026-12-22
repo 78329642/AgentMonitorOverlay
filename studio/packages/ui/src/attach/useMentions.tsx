@@ -13,7 +13,7 @@ import { fileToken } from "./inlineResources.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
 import { UserCheck, UserPlus } from "lucide-react";
 import { mentionPickKind, type RefLinkKind } from "./refKinds.js";
-import { mentionGroups, mentionSpans, QUICK_COMMIT, subSessionName, subSessionSetups, withMentionRefs, type MentionGroup, type MentionOption, type MentionPick, type SubSessionSpec } from "./mentions.js";
+import { mentionGroups, mentionSpans, QUICK_COMMIT, routingMentions, routingMentionError, withMentionRefs, type MentionGroup, type MentionOption, type MentionPick } from "./mentions.js";
 
 /**
  * @ in a session's composer: tasks, sessions of the same project or topic, recently changed files (or, once something
@@ -55,12 +55,8 @@ export function useComposerMentions(input: {
   picks?: { value: ReadonlyMap<string, MentionPick>; set(next: ReadonlyMap<string, MentionPick>): void };
   /** 提示词模板… (default: yes; not in a one-line field). */
   templates?: boolean;
-  /**
-   * 开子会话… with no session of its own (2026-11-05: the new-task page — the task's first session is a main session
-   * that may start sub-sessions). A session's composer decides from `current`.
-   */
-  subsession?: boolean;
-  /** Some text-only destinations cannot carry session setup or commit actions. */
+  /** Only ordinary task messages can start AMO peers. */
+  routingConfig?: Parameters<typeof mentionGroups>[0]["routingConfig"];
   commit?: boolean;
 }) {
   const { link, text, setText, tasks, sessions, current } = input;
@@ -72,7 +68,8 @@ export function useComposerMentions(input: {
   const [files, setFiles] = useState<{ workspaceId: string; root: string; files: ProjectFile[] } | null>(null);
   const pins = usePins();
   const mention = caret === null ? null : mentionAt(text, caret);
-  const active = mention?.sign === "@" ? mention : null;
+  // Reopening a trimmed draft puts the caret right after its last tag. Enter should send it, not select it again.
+  const active = mention?.sign === "@" && picked.get(mention.query)?.kind !== "routing" ? mention : null;
   const query = active?.query ?? null;
   const draftMode = input.workspaceId !== undefined;
   const workspaceId = draftMode ? (input.workspaceId ?? null) : (current?.workspaceId ?? null);
@@ -82,13 +79,10 @@ export function useComposerMentions(input: {
     if (query !== null) setWantMarks(true);
   }, [query]);
   const { marks } = useFileMarks(link, workspaceId, wantMarks);
-  // 开子会话…: where in the text its「@子会话N」goes once the dialog is confirmed.
-  const [subAt, setSubAt] = useState<number | null>(null);
   // 快速提交: likewise for its「@快速提交」.
   const [commitAt, setCommitAt] = useState<number | null>(null);
   // 提示词模板…: likewise for the template's text.
   const [templateAt, setTemplateAt] = useState<number | null>(null);
-  const subsession = input.subsession !== false && (current ? current.kind !== "sub" && !!current.taskId && !current.archivedAt : !!input.subsession);
   const commit = input.commit !== false && !!current && !current.archivedAt;
   const template = input.templates !== false && !current?.archivedAt;
 
@@ -122,6 +116,7 @@ export function useComposerMentions(input: {
     return mentionGroups({
       query,
       bots: input.bots,
+      routingConfig: input.routingConfig,
       tasks,
       pinnedTask,
       sessions,
@@ -131,7 +126,7 @@ export function useComposerMentions(input: {
       ...(projects && (query || projectsAlways) ? { topics, projects: pinnedFirst(projects, pins.project, (w) => w.id) } : {}),
       ...(draftMode ? { sessionsUnderTasks: true, find: !!workspaceId } : {}),
     });
-  }, [query, topics, tasks, pins, sessions, current, shownFiles, marks, workspaceId, projects, projectsAlways, draftMode, input.bots]);
+  }, [query, topics, tasks, pins, sessions, current, shownFiles, marks, workspaceId, projects, projectsAlways, draftMode, input.bots, input.routingConfig]);
   const flat = groups.flatMap((g) => g.options);
   const hl = Math.min(highlight, Math.max(flat.length - 1, 0));
 
@@ -172,7 +167,7 @@ export function useComposerMentions(input: {
     const session = option.kind === "session" ? sessions.find((s) => s.id === option.id) : undefined;
     const project = option.kind === "project" ? projects?.find((w) => w.id === option.id) : undefined;
     const pick: MentionPick =
-      option.kind === "task" || option.kind === "topic" || option.kind === "bot" ? { kind: option.kind, id: option.id } : project ? { kind: "project", id: project.id, path: project.path } : { kind: "session", id: option.id, taskId: session?.taskId ?? null };
+      option.kind === "routing" || option.kind === "task" || option.kind === "topic" || option.kind === "bot" ? { kind: option.kind, id: option.id } : project ? { kind: "project", id: project.id, path: project.path } : { kind: "session", id: option.id, taskId: session?.taskId ?? null };
     setPicked((cur) => new Map(cur).set(option.name, pick));
   };
 
@@ -186,7 +181,6 @@ export function useComposerMentions(input: {
   };
 
   const actions: SlashAction[] = [
-    ...(subsession ? [{ name: "开子会话…", description: "选模型、强度，补充这轮的话", select: setSubAt }] : []),
     ...(commit ? [{ name: QUICK_COMMIT, description: "分条提交、拉取合并，可选推送　Ctrl+Shift+P", select: setCommitAt }] : []),
     ...(template ? [{ name: "提示词模板…", description: "选一条存好的提示词，粘进输入框", select: setTemplateAt }] : []),
   ];
@@ -226,15 +220,6 @@ export function useComposerMentions(input: {
       setText(before + inserted + after);
       return at + inserted.length;
     },
-    /** 开子会话…'s dialog is up. */
-    askingSubsession: subAt !== null,
-    /** Insert 「@子会话·模型·强度」 at the saved position; return the caret or null when cancelled. */
-    finishSubsession(spec: SubSessionSpec | null): number | null {
-      const at = Math.min(subAt ?? text.length, text.length);
-      setSubAt(null);
-      if (!spec) return null;
-      return insertPick(at, subSessionName(spec, text, picked.keys()), { kind: "subsession", spec });
-    },
     groups,
     capability: !!input.onChooseBot,
     capabilityHint: input.capabilityHint,
@@ -247,6 +232,7 @@ export function useComposerMentions(input: {
       },
     } : undefined,
     /** Each picked @name's semantic kind for unified link styling in the composer. */
+    routingIds: Object.fromEntries([...picked].flatMap(([name, p]) => p.kind === "routing" ? [[name, p.id] as const] : [])),
     kinds: Object.fromEntries(
       [...picked.entries()]
         .filter(([name]) => text.includes(`@${name}`))
@@ -281,8 +267,8 @@ export function useComposerMentions(input: {
       }
       return false;
     },
-    /** The 子会话设定 the message names, sent to the Host with it (2026-11-05). Read before expand(). */
-    setups: (message: string) => subSessionSetups(message, picked),
+    routing: (message: string) => routingMentions(message, picked),
+    routingError: (message: string) => routingMentionError(routingMentions(message, picked), input.routingConfig),
     bots: (message: string) => {
       const names = mentionSpans(message, [...picked.keys()]).flatMap((part) => part.mention ? [part.text.slice(1)] : []);
       return [...new Set(names)].flatMap((name) => {
@@ -335,7 +321,7 @@ export function MentionList({ mentions, inline = false }: { mentions: ComposerMe
     <div ref={list} className={inline ? "suggest inline mention-list" : "suggest mention-list"} role="listbox" aria-label="提及" data-testid="suggest">
       {mentions.groups.map((g) => (
         <Fragment key={g.kind}>
-          {g.heading && <div className="suggest-h">{g.kind === "bot" && mentions.capability ? "点击机器人发消息 · 右侧加入任务" : g.heading}</div>}
+          {g.heading && <div className="suggest-h">{g.kind === "bot" && mentions.capability ? "点击发消息 · 右侧添加协作" : g.heading}</div>}
           {g.options.map((o) => {
             const i = index++;
             const option = (
@@ -361,7 +347,7 @@ export function MentionList({ mentions, inline = false }: { mentions: ComposerMe
             const joined = !!mentions.capabilityHint?.(o.id);
             return <div key={o.id} className="bot-mention-actions">
               {option}
-              <button type="button" className="bot-join" disabled={joined} aria-label={joined ? `${o.name}已加入任务` : `加入${o.name}`} title={joined ? "已加入任务" : "加入任务（Alt+Enter）"}
+              <button type="button" className="bot-join" disabled={joined} aria-label={joined ? `${o.name}已协作` : `添加${o.name}协作`} title={joined ? "已添加协作" : "添加协作，借用能力，不发消息（Alt+Enter）"}
                 onMouseDown={e => e.preventDefault()} onClick={() => mentions.choose(o, true)}>
                 {joined ? <UserCheck size={19} strokeWidth={1.8} aria-hidden /> : <UserPlus size={19} strokeWidth={1.8} aria-hidden />}
               </button>

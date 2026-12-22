@@ -3,6 +3,7 @@ import { taskManagement, type ContextSource, type Session, type SharedContext, t
 import { call, HostApiError, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
 import { Modal } from "../lib/Modal.js";
+import { taskInfoSurface } from "../board/botMaterials.js";
 import "./context.css";
 
 const SOURCE_LABEL = { user_requirement: "用户明确要求", lead_agreement: "主控约定", suggestion: "可选建议" } as const;
@@ -33,8 +34,11 @@ export function TaskContext({ link, task, tasks, session, onDismiss }: { link: H
   const [showAdoption, setShowAdoption] = useState(false);
   const dismiss = () => { setOpen(false); setEditing(false); setShowAdoption(false); onDismiss?.(); };
   const canEdit = root && !task.archivedAt && !task.remote && session?.kind === "main" && !session.archivedAt && session.writer !== "archived";
+  const summary = error ? "共同需求暂不可读" : view.binding ? `共同需求 · 要求第 ${version} 版 · ${state}` :
+    root ? `共同需求 · ${view.context?.currentVersion ? "已发布第 " + view.context.currentVersion + " 版" : "尚未发布"}` : "共同需求 · 未绑定";
   return <>
-    {!onDismiss && <button type="button" className={`link-btn task-context-toggle${pending ? " context-pending" : ""}`} data-testid="task-context-toggle" onClick={() => setOpen(true)}>
+    {!onDismiss && <button type="button" className={`link-btn task-context-toggle${pending ? " context-pending" : ""}`} data-testid="task-context-toggle" onClick={() => setOpen(true)}
+      {...taskInfoSurface(task, "共同需求", summary, "松手引用共同需求状态 · 不变更绑定")}>
       共同需求 · {error ? "暂不可读" : pending ? "待处理更新" : root ? "查看" : view.binding ? `要求第 ${version} 版` : "未绑定"}
     </button>}
     {open && <Modal className="task-context-dialog" label="共同需求" testId="task-context" portal onClose={dismiss}>

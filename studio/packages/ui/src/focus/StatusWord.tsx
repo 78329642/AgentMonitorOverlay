@@ -1,10 +1,10 @@
 import type { SessionStatus } from "@amo-studio/protocol";
 
-// Focus in the main window's look (2026-10-29 evening, the user: version A of out/html/focus-design.html, every row
-// starting with a status word as in C, the entries as B's cards). The status word says what a row is in a mark and a
-// word — the mark so it never rests on colour alone — and its tone colours the word and the card's left bar.
+// Focus status visuals (2026-12-22 redesign):
+// - StatusAnchor: compact 20px leading geometric mark (replaces the old left accent bar + wide pill so titles get room).
+// - StatusWord: compact right-aligned semantic tag with mark + word (never relies on colour alone).
 
-export type Tone = "att" | "run" | "wait" | "done" | "bad";
+export type Tone = "att" | "run" | "wait" | "done" | "bad" | "reply";
 
 /** A session's tone and word (完成待审核 is `done`, 等子 agent `run` with 等待). */
 export function sessionWord(status: SessionStatus, opts: { toReview?: boolean; waitsSubs?: boolean } = {}): { tone: Tone; word: string } {
@@ -30,13 +30,36 @@ export function sessionWord(status: SessionStatus, opts: { toReview?: boolean; w
   }
 }
 
-function StatusMark({ tone }: { tone: Tone }) {
+export function StatusMark({ tone, ring }: { tone: Tone; ring?: boolean }) {
+  if (tone === "run" && ring) {
+    return (
+      <svg className="focus-st-svg" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        <circle cx="6" cy="6" r="3.8" strokeDasharray="14 6" />
+      </svg>
+    );
+  }
   if (tone === "run") return <span className="focus-st-dot" aria-hidden="true" />;
   if (tone === "wait") return <span className="focus-st-ring" aria-hidden="true" />;
   if (tone === "done") {
     return (
       <svg className="focus-st-svg" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M2.5 6.3 5 8.8 9.5 3.4" />
+      </svg>
+    );
+  }
+  if (tone === "bad") {
+    return (
+      <svg className="focus-st-svg" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M6 2.1 10.6 9.9H1.4L6 2.1Z" />
+        <path d="M6 5.2v2" />
+        <circle cx="6" cy="8.5" r="0.55" fill="currentColor" stroke="none" />
+      </svg>
+    );
+  }
+  if (tone === "reply") {
+    return (
+      <svg className="focus-st-svg" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M2 2.8h8v5.2H4.8L2 9.8V2.8Z" />
       </svg>
     );
   }
@@ -48,10 +71,20 @@ function StatusMark({ tone }: { tone: Tone }) {
   );
 }
 
-export function StatusWord({ tone, word }: { tone: Tone; word?: string }) {
+/** Compact 20px leading geometric anchor on the left of a Focus card. */
+export function StatusAnchor({ tone, ring, size = "md" }: { tone: Tone; ring?: boolean; size?: "sm" | "md" }) {
+  return (
+    <span className={`focus-anchor ${tone}${size === "sm" ? " sm" : ""}${ring ? " wait-sub" : ""}`} aria-hidden="true">
+      <StatusMark tone={tone} ring={ring} />
+    </span>
+  );
+}
+
+/** Compact semantic status tag (used inline on the right or inside lead meta). */
+export function StatusWord({ tone, word, showMark = false }: { tone: Tone; word?: string; showMark?: boolean }) {
   return (
     <span className={word ? `focus-st ${tone}` : `focus-st ${tone} icon-only`} data-testid="focus-status-word">
-      <StatusMark tone={tone} />
+      {(!word || showMark) && <StatusMark tone={tone} />}
       {word}
     </span>
   );

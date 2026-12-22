@@ -34,9 +34,21 @@ test("Alt+← returns to the session that was being read, at the place it was re
   await expect(page.getByTestId("nav-back")).toBeEnabled();
   await expect(page.getByTestId("nav-forward")).toBeDisabled();
 
-  await page.keyboard.press("Alt+ArrowLeft");
-  await expect(page.getByTestId("task-title")).toHaveText("读到一半");
-  await expect.poll(() => page.getByTestId("thread").evaluate((el) => Math.round(el.scrollTop))).toBe(300);
+  // A busy Host must not leave the previous conversation blank while its tail is in flight.
+  const history = `**/api/sessions/${a.session.id}/items?tail=*`;
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  let requested = false;
+  await page.route(history, async route => { requested = true; await blocked; await route.continue(); }, { times: 1 });
+  try {
+    await page.keyboard.press("Alt+ArrowLeft");
+    await expect.poll(() => requested).toBe(true);
+    await expect(page.getByTestId("task-title")).toHaveText("读到一半");
+    await expect(page.getByTestId("msg-agent").first()).toContainText("第119句");
+    await expect.poll(() => page.getByTestId("thread").evaluate((el) => Math.round(el.scrollTop))).toBe(300);
+  } finally {
+    release();
+  }
   await expect(page.getByTestId("nav-forward")).toBeEnabled();
   await screenshot(app, "stage-18", "S18-nav-back", page);
 

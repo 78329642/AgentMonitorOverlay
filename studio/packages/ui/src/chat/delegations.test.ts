@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { exampleSessions, type Session, type SessionItem } from "@amo-studio/protocol";
-import { delegationProgress, withDelegationHistory } from "./delegations.js";
+import { delegationProgress, reportText, withDelegationHistory } from "./delegations.js";
 
 const time = "2026-12-12T00:00:00.000Z";
 const parent: Session = { ...exampleSessions[0]!, id: "parent", status: "idle", archivedAt: null, endedAt: time };
@@ -18,10 +18,12 @@ describe("delegated session progress", () => {
     const children = [child("code", "idle"), child("animation", "running")];
     const records = [record("code"), record("animation")];
     const pending = delegationProgress(records.concat({ ...report, delivery: "held" }), parent, children);
-    expect(pending.summary?.label).toBe("1 个结果待回传 · 1 个运行中 · 等待回传");
+    expect(pending.summary?.label).toBe("1 个结果等待主会话接收 · 1 个运行中 · 等待回传");
+    expect(pending.rows.get("code")?.status).toBe("已完成 · 等待主会话接收");
+    expect(pending.inlineReportIds.has(report.id)).toBe(true);
     expect(pending.rows.get("code")?.delivered).toBe(false);
     const running = delegationProgress(records.concat(report), parent, children);
-    expect(running.summary?.rows.map((row) => row.status)).toEqual(["本轮已回传", "运行中"]);
+    expect(running.summary?.rows.map((row) => row.status)).toEqual(["已回传", "运行中"]);
     const review: SessionItem = { ...base, id: "review", type: "turn", state: "running", startedAt: time, turnId: "review" };
     expect(delegationProgress([record("code"), report, review], { ...parent, status: "running" }, [children[0]!]).summary?.label).toBe("正在处理回传结果");
     expect(delegationProgress([record("code"), report, { ...review, state: "completed" }], parent, [children[0]!]).summary).toBeUndefined();
@@ -30,8 +32,29 @@ describe("delegated session progress", () => {
   it("does not count an older report once the child has performed another turn", () => {
     const again = { ...child("code", "idle"), endedAt: "2026-12-12T00:00:30.000Z" };
     const progress = delegationProgress([record("code"), report], parent, [again]);
-    expect(progress.rows.get("code")?.status).toBe("待回传");
-    expect(progress.rows.get("code")?.report).toBeUndefined();
+    expect(progress.rows.get("code")?.status).toBe("已完成 · 等待主会话接收");
+    expect(progress.rows.get("code")?.delivered).toBe(false);
+    expect(progress.rows.get("code")?.reports).toEqual([report]);
+  });
+
+  it("keeps all rounds and the original delivery id and reason for retry", () => {
+    const failed = { ...report, id: "retry", delivery: "unsent" as const, deliveryReason: "连接断开" };
+    const progress = delegationProgress([record("code"), report, failed], parent, [child("code", "idle")]);
+    expect(progress.rows.get("code")).toMatchObject({ status: "回传失败", reports: [report, failed] });
+    expect([...progress.inlineReportIds]).toEqual(["report", "retry"]);
+    expect(reportText(failed)).toBe("代码已完成");
+    expect(reportText({ ...report, text: '【子会话回传】\n摘要…\n完整记录见 task_read_reply({itemId:"i-123"})。' })).toBe("摘要…");
+  });
+
+  it("only folds matching inbox messages once their delegation is loaded", () => {
+    const children = [child("code", "idle")];
+    const legacy = { ...report, delegationReport: undefined, text: "【你开的会话「开发」（code）这一轮做完了】\n检查通过" };
+    const person = { ...legacy, id: "mine", fromPerson: true };
+    expect(delegationProgress([report], parent, children).inlineReportIds.size).toBe(0);
+    expect(delegationProgress([record("other"), report], parent, children).inlineReportIds.size).toBe(0);
+    const progress = delegationProgress([record("code"), legacy, person], parent, children);
+    expect([...progress.inlineReportIds]).toEqual(["report"]);
+    expect(progress.rows.get("code")?.reports).toEqual([legacy]);
   });
 
   it("shows an error that occurred before the child could produce a report", () => {

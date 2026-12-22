@@ -52,6 +52,7 @@ test("Rider 对比保留代码行、改动连接和原行批注", async () => {
     files: [{ path: "CoinReward.cs", change: "update", added: 10, removed: 5, diff },
       { path: "RewardVisuals.cs", change: "update", added: 140, removed: 0, diff: longDiff }],
   }];
+  await app.context().route(`**/api/sessions/${session.id}/changes*`, (route) => route.fulfill({ status: 404, json: { error: "mocked" } }));
   await app.context().route(`**/api/sessions/${session.id}/items*`, (route) => route.fulfill({ json: items }));
   await page.evaluate(() => localStorage.setItem("amo.theme", "dark"));
   await page.getByTestId("task-card").first().click();

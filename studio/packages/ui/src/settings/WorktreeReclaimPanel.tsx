@@ -72,6 +72,7 @@ function evaluateDryRun(
   retentionDays: PlaneWorktreeRetentionDays | null | undefined,
   nowMs: number,
 ): { hit: boolean; reason: string } {
+  if (entry.kind === "unity") return { hit: false, reason: "共享 Unity 验收树永久保留" };
   const override = settings.projects[entry.workspaceId]?.autoCleanup ?? "inherit";
   if (override === "disabled") return { hit: false, reason: "该 Git 地址组已关闭自动回收" };
   if (entry.removal) return { hit: false, reason: "正在执行删除任务" };
@@ -105,6 +106,7 @@ export function WorktreeReclaimPanel({
   workspaces,
   entries,
   retentionDays,
+  frameDays,
   onCleaned,
 }: {
   link: HostLink;
@@ -112,6 +114,7 @@ export function WorktreeReclaimPanel({
   workspaces: Workspace[];
   entries: StudioWorktreeEntry[];
   retentionDays?: PlaneWorktreeRetentionDays | null;
+  frameDays?: PlaneWorktreeRetentionDays | null;
   onCleaned?: () => void;
 }) {
   const [draft, setDraft] = useState<WorktreeSettings>(() => cloneSettings(value));
@@ -162,6 +165,15 @@ export function WorktreeReclaimPanel({
       willKeep: evaluated.filter((item) => !item.result.hit),
     };
   }, [entries, draft, planeDays, nowMs]);
+
+  async function saveFrameDays(days: PlaneWorktreeRetentionDays | null) {
+    setSaving(true);
+    try {
+      await call(link, "PUT /api/settings", {}, { unityFrameRetentionDays: days });
+      setStatus({ text: days === null ? "成功验收的逐帧截图将永久保留" : `成功验收的逐帧截图保留 ${days} 天` });
+    } catch (error) { setStatus({ text: errorText(error), error: true }); }
+    finally { setSaving(false); }
+  }
 
   async function saveSettings(next: WorktreeSettings, nextPlaneDays?: PlaneWorktreeRetentionDays | null, okText?: string) {
     setDraft(next);
@@ -317,6 +329,20 @@ export function WorktreeReclaimPanel({
                   onChange={(checked) => void saveSettings({ ...cloneSettings(draft), cleanup: { ...c, deleteInactive: checked } })} />
               </div>
             </div>
+
+            {frameDays !== undefined && <div className="worktree-rule-row">
+              <div>
+                <div className="worktree-rule-label">Unity 验收通过后的逐帧截图</div>
+                <div className="worktree-muted">保留录像和报告。失败验收文件保留 7 天，在办工单暂不清理。</div>
+              </div>
+              <div className="worktree-rule-ctrl">
+                <select className="field" aria-label="成功验收截图保留时间" value={frameDays ?? ""} disabled={saving}
+                  onChange={e => void saveFrameDays(PLANE_WORKTREE_RETENTION_DAYS.find(d => String(d) === e.target.value) ?? null)}>
+                  <option value="">永久保留</option>
+                  {PLANE_WORKTREE_RETENTION_DAYS.map(d => <option key={d} value={d}>保留 {d} 天</option>)}
+                </select>
+              </div>
+            </div>}
 
             {retentionDays !== undefined && (
               <div className="worktree-rule-row">

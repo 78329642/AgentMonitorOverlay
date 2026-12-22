@@ -27,9 +27,10 @@ test("reopening a prerequisite keeps old dependent evidence invalid until the re
   expect(sourceLead.task.managerTaskId).toBe(root.task.id);
   expect(targetLead.task.managerTaskId).toBe(root.task.id);
   const a = await create("会重开的资源", false, sourceLead.task.id);
+  await studio.page.getByTestId("board-fold-leads").uncheck();
   const submit = async (taskId: string, sessionId: string, summary: string) => {
     await settled(sessionId);
-    return studio!.api<TaskResult>("POST", `/api/tasks/${taskId}/workflow/submit`, { sessionId, summary, verification: "隔离 mock Electron：真实门禁和交付持久化。" });
+    return studio!.api<TaskResult>("POST", `/api/tasks/${taskId}/workflow/submit`, { sessionId, summary, verification: "隔离 mock Electron，核对门禁和交付持久化。", acceptanceChecks: [{ criterion: "隔离任务", status: "verified", detail: "已核对当前版本。" }] });
   };
   const accept = (manager: typeof sourceLead, result: TaskResult) => studio!.api<TaskResult>("POST", `/api/tasks/${manager.task.id}/workflow/review`, { sessionId: manager.session.id, resultId: result.id, accept: true, review: "已核对当前实际前置。" });
   const plan = async (title: string, dependsOn: string) => {
@@ -115,12 +116,13 @@ test("a coordinator waits for another lead's prerequisite, accepts its dependent
   expect(implementation.managerTaskId).toBe(coordinator.task.id);
   expect(check.managerTaskId).toBe(coordinator.task.id);
   expect(planned.sessions.some((s) => s.taskId === implementation.id || s.taskId === check.id)).toBe(false);
+  await page.getByTestId("board-fold-leads").uncheck();
   const card = page.locator(`[data-testid="task-card"][data-task-id="${implementation.id}"]`);
   await expect(card.getByTestId("card-waiting")).toContainText("前置资源");
 
   const submit = async (task: Task, sessionId: string) => {
     await settled(sessionId);
-    return studio!.api<TaskResult>("POST", `/api/tasks/${task.id}/workflow/submit`, { sessionId, summary: `${task.title}交付`, verification: "隔离验证依赖、当前归属、交付与验收链路。" });
+    return studio!.api<TaskResult>("POST", `/api/tasks/${task.id}/workflow/submit`, { sessionId, summary: `${task.title}交付`, verification: "隔离验证依赖、当前归属、交付与验收链路。", acceptanceChecks: [{ criterion: "前置任务与归属", status: "verified", detail: "已核对前置记录。" }] });
   };
   const accept = (manager: { task: Task; session: Session }, result: TaskResult) => studio!.api<TaskResult>("POST", `/api/tasks/${manager.task.id}/workflow/review`, { sessionId: manager.session.id, resultId: result.id, accept: true, review: "已对照真实前置及验证证据，验收通过。" });
   const started = async (task: Task) => {

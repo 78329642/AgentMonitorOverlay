@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
@@ -17,13 +17,15 @@ import { resolveUnityLayout } from "./plane-unity-layout.js";
 import type { UnityLaunch, UnityProcessState } from "./plane-unity-process.js";
 import { readUnityChecks } from "./plane-unity-process.js";
 import { sequenceTestName } from "./plane-unity-sequence.js";
+import { reclaimUnityStorage } from "./plane-unity-retention.js";
 
 const KEY = "plane-unity.runs";
 const EVIDENCE_FILES = { nunit: "tests.xml", "frame-index": "frame-index.tsv", observations: "observations.tsv" } satisfies Record<PlaneUnityEvidenceFile, string>;
 const conflict = (message: string) => new HostError("conflict", message);
 export type UnityCandidate = { jobId: string; taskId: string; path: string; base: string; item: string; resultId: string; commit: string; submittedAt?: string;
   executionSessionId?: string; workspaceId?: string };
-type Run = PlaneUnityRun & Omit<UnityCandidate, "base"> & { base?: string; tree?: string; unityDirectory?: string; key: string; queuedAt?: number; preparingAt?: number; started?: number; launches?: number; automated?: true; expectedChecks?: number; releasedAt?: string; recoveredFrom?: string };
+type Run = PlaneUnityRun & Omit<UnityCandidate, "base"> & { base?: string; tree?: string; unityDirectory?: string; key: string; queuedAt?: number; preparingAt?: number; started?: number; launches?: number; automated?: true; expectedChecks?: number; releasedAt?: string; recoveredFrom?: string; finishedAt?: number; expired?: true };
+export type UnityReviewRun = Run;
 const live = (run: Run) => ["preparing", "opening", "recording", "playing"].includes(run.state);
 const own = (candidate: Pick<UnityCandidate, "taskId" | "jobId">, run: Run) => run.taskId === candidate.taskId && run.jobId === candidate.jobId;
 const same = (candidate: Omit<UnityCandidate, "path" | "item" | "base">, run: Run) => own(candidate, run) && run.resultId === candidate.resultId && run.commit === candidate.commit;
@@ -107,7 +109,6 @@ function verifyTree(checkout: string, library: string, commit: string): void {
 export class PlaneUnityReviews {
   private timer?: ReturnType<typeof setTimeout>;
   private readonly running = new Set<string>();
-  private readonly removing = new Set<string>();
   constructor(private readonly getStore: () => Store, private readonly current: (run: Run) => boolean, private readonly changed: (jobId: string) => void,
     private readonly enabled: (run: UnityCandidate | Run) => boolean, private readonly startProcess = (dir: string) => {
       const child = spawn(process.execPath, [fileURLToPath(new URL("./plane-unity-process.js", import.meta.url)), dir],
@@ -127,6 +128,7 @@ export class PlaneUnityReviews {
   private save(run: Run, followup?: Run): void {
     if (!this.store.db.isOpen) return;
     const runs = this.runs(), i = runs.findIndex((row) => row.id === run.id);
+    if (run.state === "failed" || run.state === "ready") run = { ...run, finishedAt: run.finishedAt ?? Date.now() };
     if (i >= 0 && live(runs[i]!) && run.state === "ready") run = { ...run, releasedAt: new Date().toISOString() };
     if (i < 0) runs.push(run); else runs[i] = run;
     if (followup) runs.push(followup);
@@ -147,23 +149,30 @@ export class PlaneUnityReviews {
     return this.running.has(key) || this.runs().some((run) => run.key === key && (live(run) || run.state === "queued"));
   }
 
-  async removeWorktree(key: string, remove: () => Promise<void>): Promise<void> {
-    if (this.removing.has(key)) throw conflict("Unity 验收工作树正在删除，请稍后重试。");
-    if (this.worktreeBusy(key)) throw conflict("这棵工作树有 Unity 验收正在运行或排队，请等队列结束后再删除。");
-    this.removing.add(key);
-    try { await remove(); }
-    finally {
-      this.removing.delete(key);
-      this.resume();
-    }
+  async reclaimStorage(now: number, stopping: () => boolean, log: (message: string) => void): Promise<void> {
+    if (this.store.path === ":memory:" || stopping()) return;
+    const idle = () => !stopping() && this.store.db.isOpen && !this.running.size &&
+      !this.runs().some(r => live(r) || r.state === "queued");
+    if (!idle()) return;
+    await reclaimUnityStorage(this.store, this.root(), this.runs(), now, idle, run => {
+      // Keep the summary and checkout provenance, including failed attempts used for retry limits.
+      const rows = this.runs(), current = rows.find(r => r.id === run.id);
+      if (current?.state === "failed") {
+        // Housekeeping must not fire the completion callback (it can wake the Bot).
+        current.expired = true;
+        this.store.setKv(KEY, JSON.stringify(rows));
+      }
+    }, log);
   }
   private directory(run: Run) { return join(this.root(), run.key, "runs", run.id); }
   private viewRun(run: Run, includeEvidence = false): PlaneUnityRun {
     const { id, resultId, commit, item, state, seconds, method, editor, buildTarget, project, video, awaitingRecord, message, failureStage, timings } = run;
+    if (run.expired) return { mode: run.mode, id, resultId, commit, item, state, seconds, method, editor, buildTarget, failureStage, timings,
+      message: [message, "诊断文件已按保留期限清理。"].filter(Boolean).join(" ") };
     const evidenceFiles = includeEvidence && (state === "ready" || state === "failed") && method
       ? (Object.keys(EVIDENCE_FILES) as PlaneUnityEvidenceFile[]).filter((kind) => this.evidenceFile(run, EVIDENCE_FILES[kind]))
       : [];
-    return { id, resultId, commit, item, state, seconds, method, editor, buildTarget, project, video, awaitingRecord, message,
+    return { mode: run.mode, id, resultId, commit, item, state, seconds, method, editor, buildTarget, project, video, awaitingRecord, message,
       ...(failureStage && { failureStage }), ...(evidenceFiles.length && { evidenceFiles }), ...(timings && { timings }) };
   }
 
@@ -187,7 +196,6 @@ export class PlaneUnityReviews {
     const layout = resolveUnityLayout(candidate.path, candidate.base, candidate.commit);
     if (!layout) throw conflict("找不到本任务对应的 Unity 工程。");
     const key = this.key(layout.root, layout.directory);
-    if (this.removing.has(key)) throw conflict("Unity 验收工作树正在删除，请稍后重试。");
     // The first bot run may still be creating the registered checkout. Ordinary tasks can queue behind it.
     if (this.runs().some((run) => run.key === key && !run.executionSessionId &&
         (run.state === "queued" || run.state === "preparing") && this.enabled(run))) return;
@@ -200,7 +208,8 @@ export class PlaneUnityReviews {
     unityCwd(checkout, layout.directory);
   }
 
-  enqueue(candidate: UnityCandidate, input: PlaneUnityReviewInput, automated?: true, expectedChecks?: number): string {
+  enqueue(candidate: UnityCandidate, input: PlaneUnityReviewInput, automated?: true, expectedChecks?: number, mode?: PlaneUnityRun["mode"]): string {
+    if (mode && (!candidate.executionSessionId || !automated)) throw conflict("普通任务的验证模式仅适用于本地执行会话。");
     if (process.platform !== "win32") throw conflict("共享 Unity 录像目前支持 Windows。");
     const layout = resolveUnityLayout(candidate.path, candidate.base, candidate.commit);
     if (!layout) throw conflict("批准的 Git 版本在登记目录内没有 Unity 工程。");
@@ -213,12 +222,12 @@ export class PlaneUnityReviews {
     if (requestedTarget !== undefined && (typeof requestedTarget !== "string" || !Object.hasOwn(PLANE_UNITY_BUILD_TARGETS, requestedTarget))) {
       throw new HostError("bad_request", "请选择支持的 Unity 构建目标。");
     }
-    if (automated && !method) throw new HostError("bad_request", "机器人验收须提供自动运行游戏的 Unity Editor 入口。");
+    if (automated && !method && mode !== "compile") throw new HostError("bad_request", "机器人验收须提供自动运行游戏的 Unity Editor 入口。");
     const key = this.key(layout.root, layout.directory);
     if (candidate.executionSessionId) this.assertTaskWorktree(candidate);
     const buildTarget = requestedTarget ?? (automated ? sourceUnityBuildTarget(join(layout.root, layout.directory)) : undefined);
     const old = this.runs().findLast((run) => same(candidate, run));
-    const sameTest = !candidate.executionSessionId || old?.method === method && old?.buildTarget === buildTarget && old?.seconds === seconds;
+    const sameTest = !candidate.executionSessionId || (old?.mode ?? "visual") === (mode ?? "visual") && old?.method === method && old?.buildTarget === buildTarget && old?.seconds === seconds;
     if (old && (live(old) || old.state === "queued")) {
       if (!sameTest) throw conflict("本任务这版已有另一项 Unity 验收在排队或运行，请等它结束后再启动。");
       return old.id;
@@ -228,7 +237,7 @@ export class PlaneUnityReviews {
     const id = randomUUID();
     const queuedAt = Date.now(), submittedAt = Date.parse(candidate.submittedAt ?? "");
     const freezeMs = old?.timings?.freezeMs ?? (Number.isFinite(submittedAt) ? Math.max(0, queuedAt - submittedAt) : undefined);
-    this.save({ ...candidate, ...(tree ? { tree } : {}), unityDirectory: layout.directory, key, editor: realpathSync(editor), buildTarget, method, seconds, id, state: "queued", queuedAt,
+    this.save({ ...candidate, ...(tree ? { tree } : {}), unityDirectory: layout.directory, key, editor: realpathSync(editor), buildTarget, mode, method, seconds, id, state: "queued", queuedAt,
       ...(freezeMs !== undefined && { timings: { freezeMs } }), ...(automated ? { automated, expectedChecks } : {}) });
     this.resume();
     return id;
@@ -311,6 +320,7 @@ export class PlaneUnityReviews {
     const empty = { ...view, checks: [] as { index: number; passed: boolean; observed: string }[], complete: false };
     if (run.state !== "ready" && run.state !== "failed") return empty;
     const diagnostics = run.state === "failed" ? await readUnityFailureDiagnostics(this.directory(run)).catch(() => undefined) : undefined;
+    if (run.mode === "compile" || run.mode === "test") return { ...empty, complete: run.state === "ready", ...(diagnostics ? { diagnostics } : {}) };
     try {
       return { ...view, ...await readUnityChecks(this.media(run.taskId, run.id, "log").path, !!sequenceTestName(run.method)), ...(diagnostics ? { diagnostics } : {}) };
     } catch {
@@ -360,6 +370,17 @@ export class PlaneUnityReviews {
     return stat?.isFile() ? { path, size: stat.size } : undefined;
   }
 
+  screenshots(taskId: string, runId: string): string[] {
+    const run = this.runs().find((row) => row.taskId === taskId && row.id === runId && row.video && !row.expired);
+    if (!run) return [];
+    const dir = join(this.directory(run), "frames");
+    try {
+      if (!lstatSync(dir).isDirectory()) return [];
+      const frames = readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile() && /^frame-\d{4,}\.png$/.test(f.name)).map((f) => f.name).sort();
+      return [...new Set([frames[0], frames[Math.floor(frames.length / 2)], frames.at(-1)])].flatMap((name) => name ? [join(dir, name)] : []);
+    } catch { return []; } // Retention may have already reclaimed the frames.
+  }
+
   media(taskId: string, runId: string, kind: "video" | "log" | "capture" | PlaneUnityEvidenceFile): { path: string; size: number } {
     const run = this.runs().find((row) => row.taskId === taskId && row.id === runId);
     if (!run || kind === "video" && !run.video) throw new HostError("not_found", "找不到这版运行证据。");
@@ -375,7 +396,7 @@ export class PlaneUnityReviews {
       if (!this.store.db.isOpen) return;
       const rows = this.runs().filter((run) => live(run) || run.state === "queued");
       for (const key of new Set(rows.map((row) => row.key))) {
-        if (this.running.has(key) || this.removing.has(key)) continue;
+        if (this.running.has(key)) continue;
         const run = rows.find((row) => row.key === key && live(row)) ?? rows.find((row) => row.key === key && this.enabled(row));
         if (!run) continue;
         this.running.add(key);
@@ -401,7 +422,7 @@ export class PlaneUnityReviews {
         if (!this.store.db.isOpen) return;
         if (!this.current(run)) throw conflict(run.executionSessionId ? "准备期间任务候选已变化，请核对当前提交后再排队。" : "准备期间工单已换版，请从最新交付重新排队。");
         await mkdir(dir, { recursive: true });
-        const spec: UnityLaunch = { runId: run.id, cwd, editor: run.editor, buildTarget: run.buildTarget, method: run.method, seconds: run.seconds, commit: run.commit, automated: run.automated, expectedChecks: run.expectedChecks };
+        const spec: UnityLaunch = { runId: run.id, mode: run.mode, cwd, editor: run.editor, buildTarget: run.buildTarget, method: run.method, seconds: run.seconds, commit: run.commit, automated: run.automated, expectedChecks: run.expectedChecks };
         await writeFile(join(dir, "launch.json"), JSON.stringify(spec));
         const started = Date.now();
         this.save({ ...run, project: cwd, state: "opening", preparingAt, started, launches: 1, timings: { ...timings, checkoutMs: started - preparingAt } });
@@ -520,7 +541,7 @@ export class PlaneUnityReviews {
     await this.cleanCheckout(checkout, cwd, run.commit, join(directory, "environment-recovery", run.id), before);
     unityCwd(checkout, unityDirectory);
     if (!existsSync(join(cwd, "ProjectSettings", "ProjectVersion.txt"))) throw conflict("待验收版本没有 Unity 项目设置。");
-    if (run.base && sequenceTestName(run.method)) verifyScriptGuids(checkout, unityDirectory, run.base, run.commit);
+    if (run.base && (run.mode === "compile" || sequenceTestName(run.method))) verifyScriptGuids(checkout, unityDirectory, run.base, run.commit);
     return cwd;
   }
 }

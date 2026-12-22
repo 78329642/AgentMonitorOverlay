@@ -1,10 +1,10 @@
-import { lineSuffix, RUNTIME_LABELS, type FileMark, type ProjectFile, type Session, type SubsessionPermission, type SubsessionSetup, type Task, type Workspace } from "@amo-studio/protocol";
+import { lineSuffix, RUNTIME_LABELS, type FileMark, type ProjectFile, type Session, SESSION_ROUTING_HEADER, sessionRoutingRef, type RoutingConfig, type Task, type Workspace } from "@amo-studio/protocol";
 import { baseName, dirName } from "./refs.js";
 
 // "@" in a session's composer (stage 11): grouped suggestions — tasks, sessions of the same project or topic, recently
 // changed files and the file selector. The hook and the list live beside it.
 
-export type MentionKind = "bot" | "topic" | "task" | "session" | "project" | "mark" | "file" | "find";
+export type MentionKind = "routing" | "bot" | "topic" | "task" | "session" | "project" | "mark" | "file" | "find";
 
 export interface MentionOption {
   kind: MentionKind;
@@ -23,37 +23,13 @@ export interface MentionGroup {
   options: MentionOption[];
 }
 
-/**
- * 开子会话 (2026-10-26): how the model is to start sub-sessions when it does — AMO's session_start with these. The
- * person usually says when ("接下来你开子会话就用 @子会话1").
- * 2026-11-05 (plans/done/subsession-mention-2026-11-05.md): sent to the Host with the message (SubsessionSetup), so
- * session_start takes it by name (`setup`); the model's own options (effort, Fast), the person's words for this round
- * (`extra`). Whether its results come back is the model's to decide (session_start's report), no longer set here.
- */
-export interface SubSessionSpec {
-  profileId: string;
-  /** One of the profile's models; null: its default. */
-  modelId: string | null;
-  /** session_start's model, for the model to read: a profile's name, or "<profile>/<model>". */
-  model: string;
-  /** How the person knows it ("Opus 5.5"). */
-  modelName: string;
-  effort?: string;
-  fast?: boolean;
-  permission?: SubsessionPermission;
-  /** 设置 → 子会话: the person's note on that model as a sub-session (for the main model). */
-  note?: string;
-  /** 这一轮补充: the person's words for the sub-session itself. */
-  extra?: string;
-}
-
 /** A reference or AMO action that keeps "@name" in the text and adds its details to the message. */
 export type MentionPick =
   | { kind: "topic"; id: string }
   | { kind: "task" | "bot"; id: string }
   | { kind: "session"; id: string; taskId: string | null }
   | { kind: "project"; id: string; path: string }
-  | { kind: "subsession"; spec: SubSessionSpec }
+  | { kind: "routing"; id: string }
   | { kind: "commit"; push: boolean };
 
 /** 快速提交 (10-26): the one name in the text; whether it pushes too was confirmed in its dialog. */
@@ -101,6 +77,7 @@ function taskSessions(sessions: readonly Session[]): Map<string, Session[]> {
 
 export function mentionGroups(input: {
   query: string;
+  routingConfig?: RoutingConfig;
   bots?: readonly { id: string; name: string; purpose: string; avatar?: string | null }[];
   tasks: readonly Task[];
   /** Tasks of pinned topics and projects come first. */
@@ -154,8 +131,15 @@ export function mentionGroups(input: {
     const slash = f.path.lastIndexOf("/");
     return { kind: "file", id: f.path, name: f.path.slice(slash + 1), hint: slash > 0 ? f.path.slice(0, slash) : "" };
   });
+  const routing = (input.routingConfig?.groups ?? [])
+    .filter((g) => contains(`派工组·${g.name}`, q))
+    .map((g): MentionOption => ({
+      kind: "routing", id: g.id, name: `派工组·${g.name}`,
+      hint: [g.id === input.routingConfig?.defaultGroupId ? "默认" : "", `${g.lanes.length} 个模型`, `${g.lanes.reduce((n, lane) => n + lane.behaviorIds.length, 0)} 个行为`].filter(Boolean).join(" · "),
+    }));
   const groups: MentionGroup[] = [
     { kind: "bot", heading: "Bots", options: (input.bots ?? []).filter((bot) => contains(bot.name, q)).map((bot) => ({ kind: "bot", id: bot.id, name: bot.name, avatar: bot.avatar, hint: bot.purpose.split("\n")[0]!.slice(0, 64) })) },
+    { kind: "routing", heading: "子会话派工组 · 仅本条消息", options: routing },
     { kind: "task", heading: "任务", options: tasks },
     { kind: "session", heading: "会话", options: sessions },
     { kind: "topic", heading: "专题", options: (input.topics ?? []).filter(t => !t.archivedAt && contains(t.title, q)).slice(0, PER_GROUP).map(t => ({ kind: "topic" as const, id: t.id, name: t.title, hint: "专题画布" })) },
@@ -180,22 +164,20 @@ export function withMentionRefs(message: string, picked: ReadonlyMap<string, Men
   const sessions = refs.flatMap(([name, p]) =>
     p.kind === "session" ? [`- @${name}：AMO 会话 ${p.id}${p.taskId ? `，属于任务 ${p.taskId}（可以用 AMO 的 session_tree 查看）` : ""}`] : [],
   );
-  const subs = refs.flatMap(([name, p]) => (p.kind === "subsession" ? [`- @${name}：${subSessionArgs(name, p.spec)}${p.spec.note ? `。人对这个模型的说明：${p.spec.note.replace(/\s+/g, " ")}` : ""}`] : []));
+  const routing = refs.flatMap(([name, p]) => p.kind === "routing" ? [sessionRoutingRef(name, p.id)] : []);
   const blocks = [
     topics.length ? `提到的专题：\n${topics.join("\n")}` : "",
     projects.length ? `提到的项目：\n${projects.join("\n")}` : "",
     tasks.length ? `提到的任务：\n${tasks.join("\n")}` : "",
     sessions.length ? `提到的会话：\n${sessions.join("\n")}` : "",
-    subs.length
-      ? `子会话的设定（人设好的子会话：要开时用 AMO 的 session_start 带 setup: "名字"，不要用你自带的子 agent。模型、思考强度、Fast、权限和人补充给它的话 Host 会照设定带上；什么时候开、开几个你定，第一句话照常写够让它能独立开工）：\n${subs.join("\n")}`
-      : "",
+    ...routing,
     ...refs.flatMap(([, p]) => (p.kind === "commit" ? [quickCommitBrief(p.push)] : [])),
   ].filter(Boolean);
   return blocks.length ? `${message}\n\n${blocks.join("\n\n")}` : message;
 }
 
 /** Where withMentionRefs' blocks start, each after a blank line ("子会话的开法（": before 2026-11-05). */
-const REF_HEADS = ["提到的任务：\n", "提到的会话：\n", "子会话的开法（", `「@${QUICK_COMMIT}」是人要你现在做的事`, "提到的项目：\n", "子会话的设定（", "提到的专题：\n"];
+const REF_HEADS = ["提到的任务：\n", "提到的会话：\n", "子会话的开法（", `「@${QUICK_COMMIT}」是人要你现在做的事`, "提到的项目：\n", "子会话的设定（", "提到的专题：\n", SESSION_ROUTING_HEADER];
 
 /**
  * A sent message read back (2026-10-28): the person's text, the @ names it picked (each with what the message said of
@@ -207,7 +189,7 @@ export function splitMentionRefs(message: string): { text: string; names: Map<st
   const blocks = message.slice(at + 2);
   const names = new Map<string, string>();
   for (const line of blocks.split("\n")) {
-    const m = /^- @(.+?)：(.*)$/.exec(line);
+    const m = /^- @(派工组·.+?)：(先用 session_routes .*)$/.exec(line) ?? /^- @(.+?)：(.*)$/.exec(line);
     if (m) names.set(m[1]!, m[2]!);
   }
   const brief = blocks.indexOf(REF_HEADS[3]!);
@@ -239,48 +221,19 @@ export function mentionSpans(text: string, names: readonly string[]): Array<{ te
   return out;
 }
 
-const PERMISSION_LABELS: Record<SubsessionPermission, string> = { "read-only": "只读", write: "可写", full: "完全放开" };
-
-/** What a setup is, for the model to read: session_start's `setup` and what it holds. */
-export function subSessionArgs(name: string, spec: SubSessionSpec): string {
-  const parts = [`model "${spec.model}"（${spec.modelName}）`, `思考强度 ${spec.effort ?? "默认"}`, spec.fast ? "Fast 开" : "", spec.permission ? `权限 ${spec.permission}（${PERMISSION_LABELS[spec.permission]}）` : "", spec.extra ? "人补充了给它的话" : ""];
-  return `session_start 带 setup: "${name}"（${parts.filter(Boolean).join("，")}）`;
+/** Only references still present in the draft count, including recalled messages. */
+export function routingMentions(message: string, picked: ReadonlyMap<string, MentionPick>): string[] {
+  const ids = mentionSpans(message, [...picked.keys()]).flatMap((span) => {
+    const pick = span.mention ? picked.get(span.text.slice(1)) : undefined;
+    return pick?.kind === "routing" ? [pick.id] : [];
+  });
+  return [...new Set(ids)];
 }
 
-/** The tag a setup shows in the text (the user, 11-05: 「子会话-模型名-思考强度」), without "@". */
-export function subSessionTag(spec: Pick<SubSessionSpec, "modelName" | "effort" | "fast">): string {
-  return `子会话·${spec.modelName}·${spec.effort ?? "默认强度"}${spec.fast ? "·Fast" : ""}`;
-}
-
-/** The setup's tag, numbered (2, 3…) where the text or the picks already have it. */
-export function subSessionName(spec: SubSessionSpec, text: string, taken: Iterable<string>): string {
-  const used = new Set(taken);
-  const base = subSessionTag(spec);
-  for (let n = 1; ; n++) {
-    const name = n === 1 ? base : `${base}${n}`;
-    if (!used.has(name) && !text.includes(`@${name}`)) return name;
-  }
-}
-
-/** The 子会话设定 a message names, as sent to the Host with it. */
-export function subSessionSetups(message: string, picked: ReadonlyMap<string, MentionPick>): SubsessionSetup[] {
-  const named = new Set(mentionSpans(message, [...picked.keys()]).flatMap((part) => (part.mention ? [part.text.slice(1)] : [])));
-  return [...picked.entries()].flatMap(([name, p]) =>
-    p.kind === "subsession" && named.has(name)
-      ? [{ name, profileId: p.spec.profileId, model: p.spec.modelId, ...(p.spec.effort ? { effort: p.spec.effort } : {}), ...(p.spec.fast !== undefined ? { fast: p.spec.fast } : {}), ...(p.spec.permission ? { permission: p.spec.permission } : {}), ...(p.spec.extra ? { extra: p.spec.extra } : {}) }]
-      : [],
-  );
-}
-
-/** A setup in full, for the tag's tooltip. */
-export function subSessionDetail(spec: SubSessionSpec): string {
-  return [
-    `子会话：${spec.modelName}（${spec.model}）`,
-    `思考强度：${spec.effort ?? "默认"}`,
-    spec.fast !== undefined ? `Fast：${spec.fast ? "开" : "关"}` : "",
-    `权限：${spec.permission ? PERMISSION_LABELS[spec.permission] : "默认"}`,
-    spec.extra ? `这一轮补充：${spec.extra}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
+export function routingMentionError(ids: string[], config?: RoutingConfig): string | null {
+  if (!ids.length) return null;
+  if (ids.length > 1) return "一条消息只能指定一个派工组，请移除多余的 @派工组。";
+  if (!config) return "当前输入不支持子会话派工组，请移除 @派工组。";
+  if (!config.groups.some(g => g.id === ids[0])) return "提到的派工组已删除，请重新选择。";
+  return null;
 }

@@ -27,6 +27,7 @@ try {
     Invoke-DirectBuildStep "$Jdk\bin\jar.exe" @('cf',"$temp\app.jar",'-C',"$temp\classes",'.')
     Invoke-DirectBuildStep "$tools\d8.bat" @('--lib',$android,'--min-api','28','--output',$temp,"$temp\app.jar")
     New-Item -ItemType Directory -Path "$temp\res\drawable-nodpi" -Force | Out-Null
+    Copy-Item -Path 'res\*' -Destination "$temp\res" -Recurse -Force
     Copy-Item -LiteralPath '..\packages\app\assets\icon.png' -Destination "$temp\res\drawable-nodpi\studio.png"
     Invoke-DirectBuildStep "$tools\aapt2.exe" @('compile','--dir',"$temp\res",'-o',"$temp\res.zip")
     Invoke-DirectBuildStep "$tools\aapt2.exe" @('link',"$temp\res.zip",'-I',$android,'--manifest','AndroidManifest.xml','-A',"$work\assets",'-o',"$temp\raw.apk")

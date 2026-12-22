@@ -1,0 +1,144 @@
+/* The same compact work list fits the chat rail and the wider station, including long Chinese task titles. */
+.employee-work, .employee-report { --work-tint: color-mix(in srgb, var(--link, var(--primary)) 9%, var(--panel-raised)); }
+.employee-work {
+  grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: 8px;
+  padding: 10px; color: var(--text); background: var(--panel-raised);
+  border: 1px solid var(--border); border-radius: 10px; font-size: 12px;
+}
+.employee-work svg, .employee-report svg { vertical-align: middle; flex: none; }
+.employee-local, .task-reminder[open] { display: grid; min-width: 0; gap: 8px; font-size: var(--fs-cap); padding: 10px; background: var(--chip); border-radius: var(--r-m); }
+.employee-local-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.employee-local-row span { overflow-wrap: anywhere; }
+.employee-local-row button { flex: none; }
+.task-reminder { font-size: var(--fs-cap); color: var(--text-dim); padding: 6px 10px; }
+.task-reminder > summary { cursor: pointer; }
+.task-reminder .employee-actions button { display: inline-flex; gap: 4px; align-items: center; }
+.task-reminder .employee-actions button[aria-pressed="true"] { background: var(--selected); color: var(--primary); }
+.task-reminder > select { width: 100%; }
+.employee-head, .employee-actions, .employee-op, .employee-head h3, .employee-row, .employee-follow, .employee-form label,
+.employee-report, .employee-report button { display: flex; align-items: center; min-width: 0; gap: 6px; }
+.employee-head { justify-content: space-between; flex-wrap: wrap; }
+.employee-head h3 { margin: 0; font-size: 13px; font-weight: 620; }
+.employee-actions { flex-wrap: wrap; gap: 4px; }
+.employee-op {
+  border-radius: 7px; background: transparent; border: 1px solid transparent; color: var(--text-secondary, var(--text-dim));
+  cursor: pointer; padding: 4px 6px; white-space: nowrap; font: inherit; gap: 4px;
+}
+.employee-op:hover:not(:disabled), .employee-row:hover { color: var(--text); background: var(--chip); }
+.employee-op:disabled { opacity: .5; cursor: default; }
+.employee-note, .employee-form p, .employee-detail p { font-size: 12px; color: var(--text-dim); line-height: 1.6; overflow-wrap: anywhere; margin: 0; }
+.employee-group { border-top: 1px solid var(--divider, var(--border)); padding-top: 6px; min-width: 0; }
+.employee-group summary { cursor: pointer; color: var(--text-dim); font-size: 11.5px; padding: 3px 0; }
+.employee-group summary span { padding-left: 6px; font-variant-numeric: tabular-nums; }
+.employee-card { border-radius: 7px; overflow-wrap: anywhere; }
+.employee-card[data-open] { background: var(--work-tint); }
+.employee-row {
+  width: 100%; background: transparent; border: 0; text-align: left; padding: 7px 5px; border-radius: inherit;
+  font: inherit; color: var(--text); cursor: pointer;
+}
+.employee-row > div { flex: 1; min-width: 0; }
+.employee-row b, .employee-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.employee-row b { font-size: 12.5px; font-weight: 600; line-height: 1.6; }
+.employee-row small { color: var(--text-dim); font-size: 11px; margin-top: 2px; }
+.employee-row b i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--link, var(--primary)); margin: 0 5px 1px 0; }
+.employee-card[data-open] .employee-row svg { transform: rotate(180deg); }
+.employee-card[data-open] .employee-row :is(b, small) { white-space: normal; }
+.employee-row > span, .employee-row > svg { flex: none; color: var(--text-dim); font-size: 11px; }
+.employee-card:is([data-activity="review"],[data-activity="waiting"]) .employee-row > span { color: var(--amber, #cd8b34); }
+.employee-card[data-activity="running"] .employee-row > span { color: var(--link, var(--primary)); }
+.employee-card:is([data-activity="returned"],[data-activity="error"]) .employee-row > span { color: var(--bad, #d55551); }
+.employee-card[data-activity="accepted"] .employee-row > span { color: var(--green, #28966e); }
+.employee-work .field { width: 100%; min-width: 0; font-size: 12px; padding: 5px 8px; }
+.employee-form, .employee-detail { display: flex; flex-direction: column; min-width: 0; gap: 8px; }
+.employee-detail { padding: 0 9px 10px; }
+.employee-detail strong { color: var(--text); font-weight: 550; }
+.employee-checklist { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.employee-checklist progress { flex: 1; height: 6px; min-width: 42px; accent-color: var(--primary); }
+.employee-checklist p { flex-basis: 100%; }
+.employee-team { border-block: 1px solid var(--border); padding: 8px 6px; font-size: 12px; }
+.employee-team summary { cursor: pointer; padding: 4px; }
+.employee-team summary span { float: right; color: var(--team-accent); }
+.employee-team section { padding: 10px 3px 0; }
+.employee-team section h3, .employee-team small { color: var(--text-dim); font-size: 11px; }
+.employee-team button { display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 100%; color: var(--text); background: none; padding: 5px; border-radius: 5px; cursor: pointer; border: 0; font: inherit; }
+.employee-team button :is(span,small) { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.employee-team button small { max-width: 34%; flex: none; }
+.employee-team button:hover { background: var(--chip); }
+.employee-form label { font-size: 12px; flex-wrap: wrap; }
+.employee-form select { flex: 1; }
+.employee-form textarea.field { resize: vertical; line-height: 1.55; height: auto; min-height: 65px; }
+.employee-refollow > summary { cursor: pointer; padding: 4px 0; color: var(--link, var(--primary)); }
+.employee-refollow[open] > summary { margin-bottom: 6px; }
+.employee-form button { align-self: flex-start; }
+.employee-form .employee-after { flex-direction: column; align-items: stretch; }
+.employee-follow { flex-wrap: wrap; padding: 6px 0; border-block: 1px solid var(--border); }
+.employee-work .link-btn { font-size: 12px; }
+.employee-report { flex: none; padding: 6px 12px; background: var(--work-tint); border-bottom: 1px solid var(--divider); font-size: 12px; gap: 8px; color: var(--link, var(--primary)); }
+.employee-report button { border: 0; background: transparent; color: var(--link, var(--primary)); padding: 4px; cursor: pointer; font: inherit; flex: none; }
+.employee-report button:first-of-type { color: var(--text); align-items: flex-start; flex-direction: column; gap: 1px; text-align: left; flex: 1; }
+.employee-report button > :is(strong,span) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+.employee-report button > span { color: var(--text-dim); }
+.employee-report button:hover { background: var(--chip); border-radius: 6px; }
+.employee-summary { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; cursor: pointer; border: none; border-bottom: 1px solid var(--border); background: var(--panel); padding: 8px 16px; color: var(--text-dim); text-align: left; font-size: 12px; }
+.employee-summary:hover { background: var(--chip); }
+.employee-summary span { color: var(--text); flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.employee-summary strong { color: var(--link, var(--primary)); font-weight: 550; }
+.employee-summary small { font-size: 11px; }
+.employee-summary :is(svg, strong, small) { flex: none; }
+.employee-projects { display: grid; gap: 6px; padding: 10px 0; }
+.employee-visible { font-size: 12px; color: var(--text-dim); max-height: 130px; overflow-y: auto; }
+.employee-visible summary { cursor: pointer; padding-block: 5px; color: var(--link, var(--primary)); }
+.employee-visible span { display: block; padding: 3px 14px; overflow-wrap: anywhere; }
+.employee-profile { margin-left: 10px; font-size: 12px; font-weight: 400; color: var(--text-dim); white-space: nowrap; }
+.employee-projects label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; font-size: 13px; }
+.employee-projects .pick-list { max-height: 180px; overflow: auto; padding: 6px; display: grid; gap: 5px; }
+.employee-activity { font-size: 11px; white-space: nowrap; color: var(--text-dim); }
+.employee-activity[data-live="true"] { color: var(--link, var(--primary)); }
+.employee-scope {
+  width: 100%; display: flex; align-items: center; gap: 7px; text-align: left; margin: 9px 0 0; padding: 8px 0 0;
+  border: 0; border-top: 1px solid var(--border); background: none; cursor: pointer; font: inherit; font-size: 11.5px; color: var(--text-dim);
+}
+.employee-scope span:last-of-type { margin-left: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.employee-scope span:first-child, .employee-scope svg { flex: none; }
+.employee-scope:hover { color: var(--link,var(--primary)); }
+.employee-group { padding-top: 10px; }
+.employee-group > summary { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 12px; font-weight: 550; }
+.employee-group > summary::before { content: ""; width: 7px; height: 7px; background: var(--text-dim); border-radius: 50%; }
+.employee-group[data-section="需要你"] > summary::before { background: var(--amber,#db942f); }
+.employee-group[data-section="执行中"] > summary::before { background: var(--green,#29af80); }
+.employee-group:is([data-section="正在跟进"],[data-section="新汇报"]) > summary::before { background: var(--link,var(--primary)); }
+.employee-group > summary span { color: var(--text-dim); padding-left: 0; }
+.employee-group > summary::after { content: ""; width: 6px; height: 6px; border-right: 1px solid var(--text-dim); border-bottom: 1px solid var(--text-dim); margin: 0 9px 0 auto; transform: rotate(-45deg); }
+.employee-group[open] > summary::after { transform: rotate(45deg); }
+.employee-group .employee-row { padding: 10px 5px; }
+.employee-group .employee-row small { margin-top: 4px; font-size: 11.5px; }
+.employee-meter { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.employee-meter progress { width: 0; min-width: 24px; flex: 1; height: 5px; border: none; border-radius: 8px; overflow: hidden; }
+.employee-meter progress::-webkit-progress-bar { background: color-mix(in srgb, var(--text-dim) 23%, transparent); }
+.employee-meter progress::-webkit-progress-value { background: var(--green, #29af80); border-radius: 8px; }
+.employee-row .employee-meter { margin-top: 6px; }
+.turn-work-card {
+  --tint: var(--link, var(--primary)); display: grid; gap: 7px; width: min(100%, 460px); border-radius: 11px;
+  background: var(--panel); border: 1px solid var(--border); padding: 12px 14px; margin: 10px 0;
+  font-size: 13px; color: var(--text); line-height: 1.5; overflow-wrap: anywhere;
+}
+.turn-work-card:is([data-activity="running"],[data-activity="accepted"]) { --tint: var(--green,#29af80); }
+.turn-work-card:is([data-activity="review"],[data-activity="waiting"]) { --tint: var(--amber,#c68733); }
+.turn-work-card:is([data-activity="error"],[data-activity="returned"]) { --tint: var(--bad,#d55551); }
+.turn-work-card header { display: flex; align-items: center; gap: 8px; }
+.turn-work-card header b { font-weight: 600; }
+.turn-work-card header svg { flex: none; color: var(--tint); }
+.turn-work-card header strong { flex: none; margin-left: auto; font-weight: 500; font-size: 11px; color: var(--tint); background: color-mix(in srgb, var(--tint) 11%, transparent); padding: 2px 7px; border-radius: 8px; }
+.turn-work-card small, .turn-work-card p { color: var(--text-dim); margin: 0; font-size: 12px; }
+.turn-work-card .employee-actions { border-top: 1px solid var(--border); margin-top: 2px; padding-top: 7px; }
+.turn-work-card .link-btn { font-size: 12px; display: inline-flex; align-items: center; gap: 2px; }
+.employee-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.commission-retry { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.commission-retry .form-error { margin: 0; }
+.employee-controls:has(textarea) { width: 100%; }
+.employee-controls textarea { flex-basis: 100%; min-height: 54px; resize: vertical; }
+.turn-work-card .employee-actions, .employee-detail .employee-actions { gap: 12px; }
+.bot-workspace-memory > * { flex-shrink: 0; }
+.bot-workspace-memory { min-height: 0; display: flex; flex-direction: column; gap: 8px; padding-inline: 10px; }
+@container (width < 940px) { .bot-workspace-tabs button[data-testid^="bot-tab-"] { padding-inline: 5px; } }
+@media (prefers-reduced-motion: no-preference) { .employee-row svg { transition: transform .14s; } }

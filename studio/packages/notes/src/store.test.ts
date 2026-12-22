@@ -39,6 +39,23 @@ describe("NotesStore (the 便签 program's own files, 2026-10-23)", () => {
     expect(() => store.updateSettings({ theme: "blue" })).toThrow(/theme/);
   });
 
+  it("keeps unsent selection images and operation ids through cleanup and moving, rejecting an older writer", () => {
+    const home = temp();
+    const store = new NotesStore(home);
+    const image = store.saveImage(PNG,{ mime:"image/png" });
+    const draft = { text:"已选择", images:[image.id], operationId:"one", pending:true };
+    const saved = store.references(0,{draft,refs:[]});
+    expect(() => store.references(0,{refs:[]})).toThrow("其他窗口");
+    store.clearCache();
+    store.changeFolder(temp(),true);
+    const next = new NotesStore(home);
+    expect(next.references(0)).toEqual(saved);
+    expect(next.image(image.id)).toBeTruthy();
+    next.references(0,{ ...saved, draft:undefined });
+    next.clearCache();
+    expect(() => next.image(image.id)).toThrow();
+  });
+
   it("counts what the folder takes, and clearing the cache drops only images no page holds", async () => {
     const store = new NotesStore(temp());
     const kept = store.saveImage(PNG, { mime: "image/png", name: "a.png" });

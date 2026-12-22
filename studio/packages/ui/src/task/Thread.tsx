@@ -1,10 +1,13 @@
-import { acceptsBotMessages } from "@amo-studio/protocol";
+import { coordinatedMessage, directCollaboration, acceptsBotMessages, sessionRoutingMention } from "@amo-studio/protocol";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type SetStateAction } from "react";
-import { readComposerDraft, writeSessionDraft } from "./sessionDraft.js";
+import { draftRoutingPicks, readComposerDraft, writeSessionDraft } from "./sessionDraft.js";
+import { listenOutcomeDraft } from "../bots/outcomeDraft.js";
+import { beginOutcomeSend } from "../bots/outcomeDraftPins.js";
 import type { EarlierItems } from "../host/useSessionItems.js";
-import { splitAnnotationRefs, splitHandoffContext, splitRoleUpdate, type Annotation, type ApprovalDecision, type DecisionRequest, type ModelProfile, type Session, type SessionItem, type SessionPreset, type SlashCommand, type SubsessionNote, type SubsessionSetup, type Task, type Workspace } from "@amo-studio/protocol";
+import { splitAnnotationRefs, splitHandoffContext, splitRoleUpdate, type Annotation, type ApprovalDecision, type DecisionRequest, type ModelProfile, type Session, type SessionItem, type SessionPreset, type SlashCommand, type RoutingConfig, type Task, type Workspace } from "@amo-studio/protocol";
 import { call, copyText, HostApiError, type HostLink } from "../host/client.js";
 import { SessionOptionsBar } from "../chat/SessionOptionsBar.js";
+import { LeadPatchSession } from "../chat/LeadPatchCard.js";
 import { SessionGoalBar, useSessionGoal } from "../chat/SessionGoal.js";
 import { PersistentTimer } from "../chat/PersistentTimer.js";
 import { GoalTag } from "../chat/GoalTag.js";
@@ -21,21 +24,23 @@ import { DelegationDock, DelegationRows } from "../chat/DelegatedSessions.js";
 import { delegationProgress, withDelegationHistory } from "../chat/delegations.js";
 import { useScrollOnSend, useTranscriptView } from "../chat/prefs.js";
 import { chatEnterAction, NEWLINE_SHORTCUTS, PRIMARY_ENTER_LABELS, primaryEnterKey, sendChord, useEnterMode, useFollowupMode, useNewlineShortcut } from "../chat/inputPrefs.js";
-import { IconArrowDown, IconArrowUp, IconStop } from "../chat/icons.js";
+import { IconArrowDown, IconStop } from "../chat/icons.js";
 import { sessionStats, type ApprovalItem } from "../chat/turns.js";
 import { restoreMessageDraft, useAttachments } from "../attach/useAttachments.js";
 import { AttachmentInput } from "../attach/AttachmentInput.js";
 import type { ResourceInputHandle } from "../attach/ResourceInput.js";
 import { resourceMessage } from "../attach/inlineResources.js";
+import { AssignmentPreview, useAssignmentPreview } from "../bots/AssignmentPreview.js";
 import { splitFileRefItems } from "../attach/refs.js";
 import { historyText } from "./historyText.js";
 import { inputHistory, rememberInput, repeatedReferences, type BotRouting } from "./inputHistory.js";
 import { QUICK_COMMIT, splitMentionRefs, type MentionPick } from "../attach/mentions.js";
-import { sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
+import { RecipientNotice, sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
+import { readStoredJson, writeStored, writeStoredJson } from "../lib/stored.js";
+import { useChatCollaboration } from "../bots/ReleasePlan.js";
 import { AttachLink } from "../attach/MessageAttachments.js";
 import { MentionList, useComposerMentions } from "../attach/useMentions.js";
 import { FileSelector } from "../attach/FileSelector.js";
-import { SubSessionDialog } from "../attach/SubSessionDialog.js";
 import { QuickCommitDialog } from "../attach/QuickCommitDialog.js";
 import { PromptTemplateDialog } from "../attach/PromptTemplateDialog.js";
 import { markFileMessage } from "../marks/open.js";
@@ -67,6 +72,8 @@ import type { LeadDirectory } from "../bots/LeadAppointment.js";
 import { TranscriptBots } from "../bots/BotAvatar.js";
 import { capabilityChoices } from "../bots/CapabilityChips.js";
 import { BotChatEmpty } from "../bots/BotWorkspaceChat.js";
+import { DispatchActions, DispatchBar, useAssignWork } from "../bots/AssignWork.js";
+import { useHomeWorkComposer } from "../bots/HomeWorkComposer.js";
 import { LocalBotTicket, ticketDraftText, type LocalBotTicketSeed } from "../bots/LocalBotTicket.js";
 import { ContextMenu } from "../lib/ContextMenu.js";
 import type { StudioBot } from "@amo-studio/protocol";
@@ -109,10 +116,8 @@ interface ThreadProps {
   firstMessage?: string;
   /** The session's model profile (its account mark and models). */
   profile?: ModelProfile;
-  /** Every model profile: 开子会话… in the / menu picks one. */
   profiles?: readonly ModelProfile[];
-  /** 设置 → 子会话: the person's notes on models as sub-sessions. */
-  subsessionNotes?: readonly SubsessionNote[];
+  routingConfig?: RoutingConfig;
   /** Tasks the composer can @ (the message then says which AMO tasks they are). */
   tasks?: readonly Task[];
   /** Sessions the composer can @ (those of the same project or topic are offered). */
@@ -131,8 +136,7 @@ interface ThreadProps {
   busy: boolean;
   onApprove(item: ApprovalItem, decision: ApprovalDecision): void;
   onJump(sessionId: string): void;
-  /** `subsessions`: the 子会话设定 the message names (2026-11-05). */
-  onSend(text: string, attachments: string[], delivery: { now: boolean; afterTurn: boolean }, subsessions: SubsessionSetup[]): Promise<boolean>;
+  onSend(text: string, attachments: string[], delivery: { now: boolean; afterTurn: boolean }): Promise<boolean>;
   onInterrupt(): void;
   /** 立即发送 a waiting message / 重新发送 one never read (the buttons under it). */
   onDelivery?(itemId: string, action: DeliveryAction): void;
@@ -155,11 +159,13 @@ interface ThreadProps {
    * (that computer is away: the draft stays, the send button greys); `revoked`: the grant is gone, read only.
    */
   remote?: { blocked: string | null; revoked: boolean };
+  /** Wide new-session card centered in the main area when the task has no live session yet (2026-12-22). */
+  emptyAction?: ReactNode;
 }
 
 
 /** Conversation of one session plus its composer. */
-export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, emptyBot, botChat = false, reviewCapsule, composerNotice, presets, session, firstMessage, profile, profiles = [], subsessionNotes = [], tasks = [], sessions = [], projects, items, earlier, annotations, annotationRefs, model, busy, onApprove, onJump, onSend, onInterrupt, onDelivery, onSaveAnnotation, onEditAnnotation, onDeleteAnnotation, onBookmark, initialScroll, atPassage = false, onError, decisions = [], remote, leadDirectory, leadReadOnly, lockPermission, messageAction, turnAction, localTicketBot }: ThreadProps) {
+export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, emptyBot, botChat = false, reviewCapsule, composerNotice, presets, session, firstMessage, profile, profiles = [], routingConfig, tasks = [], sessions = [], projects, items, earlier, annotations, annotationRefs, model, busy, onApprove, onJump, onSend, onInterrupt, onDelivery, onSaveAnnotation, onEditAnnotation, onDeleteAnnotation, onBookmark, initialScroll, atPassage = false, onError, decisions = [], remote, emptyAction, leadDirectory, leadReadOnly, lockPermission, messageAction, turnAction, localTicketBot }: ThreadProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
@@ -173,13 +179,13 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   const draft = composer.text;
   // Kept a moment after typing stops, not on every key (2026-10-20: each key read, sorted and wrote every session's
   // draft); written at once when the session changes or the page goes.
-  const pendingDraft = useRef<typeof composer | null>(null);
+  const pendingDraft = useRef<(typeof composer & { picks?: ReadonlyMap<string, MentionPick> }) | null>(null);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const flushDraft = useCallback(() => {
     clearTimeout(draftTimer.current);
     const p = pendingDraft.current;
     pendingDraft.current = null;
-    if (p) writeSessionDraft(p.id, p.text, Date.now(), p.goal, p.goalBudget);
+    if (p) writeSessionDraft(p.id, p.text, Date.now(), p.goal, p.goalBudget, p.picks);
   }, []);
   useEffect(() => {
     window.addEventListener("pagehide", flushDraft);
@@ -202,11 +208,15 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     [sessionId, flushDraft],
   );
   const view = useTranscriptView();
+  useEffect(() => listenOutcomeDraft(sessionId, setDraft), [sessionId, setDraft]);
   const input = useRef<ResourceInputHandle>(null);
   const [picks, setPicks] = useState<ReadonlyMap<string, MentionPick>>(new Map());
+  useLayoutEffect(() => {
+    if (pendingDraft.current?.id === sessionId) pendingDraft.current.picks = picks;
+  }, [sessionId, picks, draft]);
   const pendingReferences = useRef<string | null>(null);
   useEffect(() => {
-    setPicks(new Map());
+    setPicks(draftRoutingPicks(sessionId));
     const saved = readComposerDraft(sessionId).text;
     pendingReferences.current = saved.includes("@") ? saved : null;
   }, [sessionId]);
@@ -216,7 +226,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     if (items.at(-1)?.sessionId !== sessionId) return;
     pendingReferences.current = null;
     const refs = repeatedReferences(draft, inputHistory(sessionId, items, !session?.startedBy));
-    setPicks(current => current.size ? current : refs);
+    if (refs.size) setPicks(current => new Map([...refs, ...current]));
   }, [sessionId, session?.startedBy, items, draft]);
   const recall = useRef<{ sessionId: string; shown: string; index: number; entries: ReturnType<typeof inputHistory> } | null>(null);
   useEffect(() => {
@@ -329,14 +339,16 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     onFind: (query) => setFinding({ query }),
     onMark: (ref) => attach.addRefs([ref]),
     inlineFiles: true,
-    subsession: !composer.goal,
+    routingConfig: session?.taskId && !session.archivedAt && session.kind !== "sub" && !task?.lead && !remote && !botChat && !leadReadOnly && !composer.goal ? routingConfig : undefined,
     commit: !composer.goal,
     ...(projects ? { projects } : {}),
   });
   const botTargets = useBotRecipients(link, availableBots, mentions.bots(draft), sendingBot, { sessionId, canDelegate: canDelegateBot, draft });
   const commitPick = mentions.names.includes(QUICK_COMMIT) ? picks.get(QUICK_COMMIT) : undefined;
   // `/` opens commands and skills; `$` completes skill mentions at the caret.
-  const ticketActions = localTicketBot && !botBlock && session?.writer === "workbench" ? [{ name: "开工单", description: "创建本地工单", select: () => openTicket({}, /^\s*\/开?工?单?\s*$/u.test(draft) ? draft : undefined) }, ...mentions.actions] : mentions.actions;
+  const assignment = useAssignWork(() => input.current?.focus());
+  const assignWork = assignment.action;
+  const ticketActions = localTicketBot && !botBlock && session?.writer === "workbench" ? [{ name: "开工单", description: "让它带队，创建本地工单", select: () => openTicket({}, /^\s*\/开?工?单?\s*$/u.test(draft) ? draft : undefined) }, ...(assignWork ? [assignWork] : []), ...mentions.actions] : mentions.actions;
   const goal = useSessionGoal(link, session);
   const settings = useSettings(link);
   const { choices } = useSessionChoices(link, session, profile);
@@ -570,8 +582,18 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   // Images must finish uploading (or be removed when they failed) before the message can go.
   const attachHold = attach.uploading ? "图片上传中…" : attach.failed ? "有图片上传失败，移除后再发送" : "";
   const referring = !isRevising && (annotationRefs?.list.length ?? 0) > 0;
-  const canSend = !changingCapability && !readOnly && !blocked && !attachHold && !(goalMode && (goal?.draft.busy || !!goalUnavailable || !goal?.state)) && (!!draft.trim() || (!attach.empty && !isRevising) || referring);
+  const canSend = !assignment.busy && !assignment.blocked && (!assignment.active || !!draft.trim()) && !changingCapability && !readOnly && !blocked && !attachHold && !(goalMode && (goal?.draft.busy || !!goalUnavailable || !goal?.state)) && (!!draft.trim() || (!attach.empty && !isRevising) || referring);
   const canOpenTicket = !!localTicketBot && !!leadDirectory && !readOnly && !blocked;
+  const preview = useAssignmentPreview(sessionId, botTargets, draft, attach.images, mentions.preview, onError,
+    [assignment.active, assignment.target, session?.workspaceId, task?.topicId, goalMode, isRevising, referring, remote]);
+  function canPreviewAssignment() {
+    return !!leadDirectory && !remote && !isRevising && !goalMode && !referring && !mentions.routing(draft).length;
+  }
+  function previewAssignment() {
+    if (!canPreviewAssignment())
+      return onError?.("请在本地普通聊天中单独交办，移除消息引用和派工组提及。");
+    preview.open();
+  }
   function openTicket(seed: LocalBotTicketSeed = {}, clearDraft?: string) {
     if (canOpenTicket) setTicket({ ...seed, sessionId, clearDraft });
   }
@@ -602,6 +624,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   /** "要修改": text already typed goes at once; otherwise the composer collects it. */
   async function revise(feedback: string): Promise<boolean> {
     if (!session || !planReview) return false;
+    if (mentions.routing(feedback).length) { onError?.("计划的修改意见不支持 @派工组，请用普通消息发送。"); return false; }
     if (attach.images.length) {
       onError?.("计划的修改意见暂时不能带图片：请先移除图片，或取消修改后用普通消息发送。文字和文件会保留。");
       return false;
@@ -646,9 +669,49 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
   currentComposer.current = composer;
   useEffect(() => () => { currentComposer.current = null; }, []);
 
+  const collaborationSession=task && session?.kind==="main" && leadDirectory && !remote && !readOnly && session.writer==="workbench" ? session : undefined;
+  const collaboration=useChatCollaboration(leadDirectory,collaborationSession,items.at(-1)?.id,onError);
+  const chatMode=!!collaborationSession && !isRevising && !goalMode && !assignment.active && !preview.prepared;
+  const chain=chatMode && canMentionBot && coordinatedMessage(draft);
+  const standalone=chatMode && attach.empty && !referring && !mentions.routing(draft).length;
+  const direct=chain && standalone && !generating ? directCollaboration(draft,availableBots,task?.lead ? undefined : task?.holderBot?.id) : undefined;
+  const reply=standalone && collaboration.command(draft.trim());
+  const dispatchCount = botTargets.recipients.length && !chain && !reply && canPreviewAssignment() &&
+    (assignment.active || ((!canGoal || goalCommand(draft) === null) && (!canOpenTicket || !ticketDraftText(draft))))
+    ? botTargets.recipients.length : 0;
+  const homeWork = useHomeWorkComposer({
+    link, bot: localTicketBot, sessionId, text: mentions.preview(draft), visibleText: draft,
+    eligible: !chain && !reply && !goalMode && !isRevising && !assignment.active && !preview.prepared && !referring &&
+      attach.empty && !botTargets.input.botMentions.length && !mentions.routing(draft).length && !draft.trimStart().startsWith("/"),
+    disabled: !canOpenTicket || !!remote || session?.writer !== "workbench",
+    profiles, onError, onOriginal: leadDirectory?.onTask,
+    onSent: () => {
+      if (currentComposer.current?.id !== sessionId || currentComposer.current.text !== draft) return;
+      if (sessionId) rememberInput(sessionId, draft, picks, { at: Date.now(), sent: draft.trim() });
+      mentions.clearPicks();
+      setDraft("");
+      jumpToEnd();
+    },
+  });
+
   async function send(action: "send" | "opposite" | "now" = "send") {
     const text = draft.trim();
     if (!canSend) return;
+    if (preview.prepared) return preview.dispatch();
+    if (assignment.active) {
+      if (botTargets.recipients.length) return previewAssignment();
+      if (!canOpenTicket || isRevising || goalMode || referring || mentions.routing(text).length) return onError?.("请先退出其他发送模式并移除消息引用，再创建任务。");
+      const message = resourceMessage(mentions.preview(text), attach.images);
+      try {
+        if (await assignment.send(message.text, message.ids, title => preview.duplicate(localTicketBot, message, title))) {
+          setDraft("");
+          attach.reset();
+        }
+      } catch (err) { onError?.(err instanceof Error ? err.message : String(err)); }
+      return;
+    }
+    const routingIssue = mentions.routingError(text);
+    if (routingIssue) return onError?.(routingIssue);
     const at = Date.now();
     const previous = items.findLast(item => item.type === "user" && item.sessionId === sessionId)?.id;
     const commandGoal = canGoal && !isRevising ? goalCommand(text) : null;
@@ -659,8 +722,8 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
         if (!commandGoal) { input.current?.focus(); return; }
       }
       const objective = commandGoal ?? text;
-      if (attach.images.length || referring || mentions.bots(objective).length || mentions.setups(objective).length) {
-        goal.updateDraft({ note: "目标支持文字和文件引用。请移除图片、批注、机器人或子会话设置，或取消目标模式后发送。" });
+      if (attach.images.length || referring || mentions.bots(objective).length || mentions.routing(objective).length) {
+        goal.updateDraft({ note: "目标支持文字和文件引用。请移除图片、批注、机器人或派工组提及，或取消目标模式后发送。" });
         return;
       }
       const message = resourceMessage(mentions.preview(objective), []).text;
@@ -684,27 +747,50 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     const converted = canOpenTicket && !isRevising ? ticketDraftText(text) : null;
     if (converted) { openTicket({ text: converted }, draft); return; }
     const { recipients, delegated } = botTargets;
-    if (recipients.length && sessionId && !remote) {
+    if ((direct || reply) && sessionId) {
+      if (sendingBot || collaboration.busy) return;
+      if (botTargets.input.botMentions.length!==recipients.length) return onError?.("机器人已改名或不可用，请核对分工。");
+      setSendingBot(true);
+      try {
+        const key=JSON.stringify([sessionId,text,direct && direct.members]);
+        if (botSend.current?.key!==key) botSend.current={key,id:crypto.randomUUID()};
+        const ok=await collaboration.send(reply || {action:"chat",text,operation:botSend.current.id,members:direct!.members});
+        if (!ok) return;
+        botSend.current=undefined;
+        rememberInput(sessionId,draft,picks,{at,previous,sent:text});
+        if (currentComposer.current?.id===sessionId && currentComposer.current.text===draft) {
+          mentions.clearPicks();
+          setDraft("");
+          jumpToEnd();
+        }
+      } finally { setSendingBot(false); }
+      return;
+    }
+    if (chain && botTargets.input.botMentions.length!==recipients.length) return onError?.("请核对已改名或不可用的机器人。");
+    // Keep a dependency chain in one user turn. Splitting it here could start Git and publishing before review.
+    if (!chain && recipients.length && sessionId && !remote) {
       if (sendingBot) return;
       if (botTargets.dispatch?.error) { onError?.(botTargets.dispatch.error); return; }
       if (botTargets.input.botMentions.length !== recipients.length) {
         onError?.("原来的 Bot 已改名或不可用，请重新选择。");
         return;
       }
-      if (!attach.empty || mentions.setups(text).length) {
-        onError?.("Bot 提及目前只支持文字，请将附件或子会话设置另发。");
-        return;
-      }
+      if (!attach.empty) return previewAssignment();
+      if (mentions.routing(text).length) return onError?.("请将派工组提及另发。");
       const request = botTargets.requestText(text);
       if (!request) { onError?.("请输入要交给 Bot 的事。"); return; }
       const key = JSON.stringify([sessionId, text, recipients, delegated]);
-      if (botSend.current?.key !== key) botSend.current = { key, id: crypto.randomUUID() };
+      const attemptKey = "amo.botSend:" + sessionId;
+      const saved = readStoredJson(attemptKey) as Partial<{ key:string; id:string }> | undefined;
+      if (botSend.current?.key !== key) botSend.current = { key, id: saved?.key === key && typeof saved.id === "string" ? saved.id : crypto.randomUUID() };
+      writeStoredJson(attemptKey, botSend.current);
       setSendingBot(true);
       try {
         const id = botSend.current.id;
         if (delegated && recipients.length > 1) await call(link, "POST /api/bot-mentions", {}, { id, sourceSessionId: sessionId, text, recipients });
         else if (delegated) await call(link, "POST /api/bots/:id/mentions", { id: recipients[0]!.botId }, { id, sourceSessionId: sessionId, text, destination: recipients[0]!.destination });
         else await sendBotRequests(link, id, recipients, recipients.length > 1 ? text : request, sessionId, botTargets.dispatch?.messages);
+        writeStored(attemptKey, null);
         botSend.current = undefined;
         rememberInput(sessionId, draft, picks, { at, previous, ...(delegated ? { sent: text } : {}), routing: { recipients, delegated } });
         if (currentComposer.current?.id === sessionId && currentComposer.current.text === draft) mentions.clearPicks();
@@ -712,6 +798,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
         botRequests.refresh();
         jumpToEnd();
       } catch (err) {
+        botRequests.refresh();
         onError?.(err instanceof Error ? err.message : "Bot 请求未送达。");
       } finally { setSendingBot(false); }
       return;
@@ -731,10 +818,12 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
       if (!(await runInputCommand(command.command, command.args, draft))) setDraft((d) => (d.trim() ? d : text));
       return;
     }
+    if (await homeWork.intercept()) return;
     // Clear at once so the next message can be typed while this one is on its way; put it back if sending failed
     // (and nothing new was typed meanwhile). Clearing after the request would wipe what was typed in between.
-    const setups = text ? mentions.setups(text) : [];
-    const { text: message, ids } = resourceMessage(text ? mentions.expand(text) : "", attach.images);
+    const content = text ? mentions.expand(text) : "";
+    const { text: message, ids } = resourceMessage(content, attach.images);
+    const settleReferences = beginOutcomeSend(sessionId, draft);
     setDraft("");
     const sent = attach.take();
     jumpToEnd();
@@ -745,15 +834,23 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     // the hint says it is on its way; given up on: its text comes back into the composer, saying why.
     const sid = session?.id ?? "";
     let settled = false;
+    const restoreRouting = () => {
+      if (currentComposer.current?.id !== sid) return;
+      const routing = [...picks].filter(([, pick]) => pick.kind === "routing");
+      if (routing.length) setPicks(current => new Map([...routing, ...current]));
+    };
     const restoreDraft = (current: string) => current.includes(text) ? current : current.trim() ? `${text}\n\n${current}` : text;
     const slow = setTimeout(() => !settled && setSending(sid), SEND_SLOW_MS);
     const giveUp = setTimeout(() => {
       if (settled) return;
       setSending((cur) => (cur === sid ? null : cur));
       setDraft(restoreDraft);
+      restoreRouting();
       onError?.(`发出去 ${SEND_GIVE_UP_MS / 1000} 秒了，Host 还没回应：文字放回了输入框。先看一眼对话里有没有这条，没有再发。`);
     }, SEND_GIVE_UP_MS);
-    const ok = await onSend(message, ids, { now: givesWay, afterTurn }, setups);
+    let ok = false;
+    try { ok = await onSend(message, ids, { now: givesWay, afterTurn }); }
+    finally { settleReferences(ok); }
     settled = true;
     clearTimeout(slow);
     clearTimeout(giveUp);
@@ -765,6 +862,7 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     else {
       if (givesWay) setHaltAsked((cur) => (cur?.kind === "now" ? null : cur));
       setDraft(restoreDraft);
+      restoreRouting();
       attach.restore(sent);
     }
   }
@@ -776,7 +874,10 @@ export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, 
     onInterrupt();
     if (back) {
       const original = [...items].reverse().find((i) => i.type === "user" && i.text === back);
-      const restored = original?.type === "user" ? attach.restoreMessage(back, original.images ?? []) : back;
+      const group = sessionRoutingMention(back);
+      const message = group ? back.replace(group.block, "") : back;
+      if (group) setPicks(current => new Map(current).set(group.tag, { kind: "routing", id: group.id }));
+      const restored = original?.type === "user" ? attach.restoreMessage(message, original.images ?? []) : message;
       setDraft((d) => (d.trim() ? `${restored}
 
 ${d}` : restored));
@@ -917,15 +1018,17 @@ ${d}` : restored));
           <div className="thread-inner">
             {emptyBot && !conversationItems.some((item) => item.type === "user" || item.type === "agent") && <div className="bot-workspace-chat-welcome"><BotChatEmpty bot={emptyBot} /></div>}
             {!session && leadReadOnly && <div className="thread-empty">主控会话会在任命或恢复后创建。可以先查看专题和交付记录。</div>}
-            {!session && !leadReadOnly &&
-              (firstMessage ? (
-                <div className="thread-empty thread-first" data-testid="task-first-message">
-                  <div>这个任务还没有会话。放进待办时写的第一句话在这里，在左侧新建一个会话，它会放进输入框，看过再发：</div>
-                  <blockquote className="thread-first-text">{firstMessage}</blockquote>
-                </div>
-              ) : (
-                <div className="thread-empty">这个任务还没有会话。在左侧新建一个会话即可开始。</div>
-              ))}
+            {!session && !leadReadOnly && (emptyAction ? (
+              <div className="thread-empty-stage">{emptyAction}</div>
+            ) : firstMessage ? (
+              <div className="thread-empty thread-first" data-testid="task-first-message">
+                <div>这个任务还没有会话。新建会话后，会自动发送下面的待办说明。</div>
+                <blockquote className="thread-first-text">{splitMentionRefs(firstMessage).text}</blockquote>
+              </div>
+            ) : (
+              <div className="thread-empty">这个任务还没有会话。点击「开始新会话」后可以编辑草稿。</div>
+            ))}
+            <LeadPatchSession.Provider value={task?.lead && !readOnly && !isRemote && !archived ? sessionId : null}>
             <AttachLink.Provider value={link}>
               <TranscriptBots.Provider value={bots}>
               <TranscriptSkills.Provider value={slash.skillLinks}>
@@ -942,7 +1045,7 @@ ${d}` : restored));
                     botRequests.refresh();
                   } : undefined }}>
                     <DelegationRows.Provider value={delegationRows}>
-                      <Transcript earlier={earlier} session={session} items={conversationItems.filter((item) => !(item.type === "user" && (item.queueCancelled || (onDelivery && !readOnly && !blocked && !archived && item.fromPerson && item.afterTurn && item.delivery === "held"))))} annotations={annotations} model={model} busy={busy || !!blocked} view={view} onApprove={onApprove} onJump={openFromTranscript} keepTurn={initialScroll?.key} {...(onDelivery && !readOnly && !blocked ? { onDelivery: deliver } : {})} givingWay={halting === "now"} waitsForSubagents={waitsForSubagents} />
+                      <Transcript earlier={earlier} session={session} items={conversationItems.filter((item) => !(item.type === "user" && (delegations.inlineReportIds.has(item.id) || item.queueCancelled || (onDelivery && !readOnly && !blocked && !archived && item.fromPerson && item.afterTurn && item.delivery === "held"))))} annotations={annotations} model={model} busy={busy || !!blocked} view={view} onApprove={onApprove} onJump={openFromTranscript} keepTurn={initialScroll?.key} {...(onDelivery && !readOnly && !blocked ? { onDelivery: deliver } : {})} givingWay={halting === "now"} waitsForSubagents={waitsForSubagents} />
                     </DelegationRows.Provider>
                   </BotConversation.Provider>
                 </SubagentStatusContext.Provider>
@@ -950,6 +1053,8 @@ ${d}` : restored));
               </TranscriptSkills.Provider>
               </TranscriptBots.Provider>
             </AttachLink.Provider>
+            </LeadPatchSession.Provider>
+            {collaboration.card}
           </div>
           {bar && !bubble && (
             <SelectionBar
@@ -1073,7 +1178,12 @@ ${d}` : restored));
             {commitPick?.kind === "commit" && <div className="goal-tag-row" data-testid="commit-scope">
               {commitPick.push ? "快速提交 · 提交、合并并推送" : "快速提交 · 提交、合并，不推送"}
             </div>}
-            {botTargets.preview}
+            {!isRevising && !goalMode && canMentionBot && !chain && <RecipientNotice text={draft} bots={availableBots} bound={botTargets.input.botMentions} pick={mentions.dropBot?.pick} disabled={!canSend || sendingBot} plain={() => void send()} />}
+            {chain ? <div className="composer-notice coordinated-message" role="status">{direct?.jobs ? "发送后按顺序派卡 · 全部只读" : direct ? "发送后按顺序派卡 · 修复与验证 → "+(direct.push?"提交并推送同名分支":"仅本地提交")+direct.releases.map(r=>" → 公开发布 "+r.product+" "+r.version+(r.promote?" 正式版":" 测试版")).join("") : "发送后自动安排接力，前一步验收后再启动下一步。"}</div> : botTargets.preview}
+            {preview.notice(previewAssignment)}
+            {canOpenTicket && localTicketBot && !botTargets.recipients.length && !chain && !goalMode && !isRevising && !preview.prepared && <DispatchBar bot={localTicketBot} assignment={assignment} />}
+            {!botTargets.input.botMentions.length && homeWork.hint}
+            {homeWork.dialog}
             <div className="chat-input">
               {botTargets.menu}
               <AttachmentInput
@@ -1089,14 +1199,14 @@ ${d}` : restored));
                   slash.track(selection);
                 }}
                 mentions={mentions.names}
-                mentionKinds={mentions.kinds}
+                mentionKinds={mentions.kinds} routingIds={mentions.routingIds}
                 {...botTargets.input}
                 dropBot={goalMode || isRevising || sendingBot ? undefined : mentions.dropBot}
                 skills={slash.skills}
                 onOpenSkill={slash.openSkill}
-                disabled={readOnly || (goalMode && goal.draft.busy)}
+                disabled={readOnly || assignment.busy || (goalMode && goal.draft.busy)}
                 rows={2}
-                placeholder={goalMode && !isRevising ? goal.goal ? "输入新目标，发送后将替换当前目标并继续执行。" : "描述要完成的目标，发送后会持续执行。" : activeSuggestion ? "" : placeholder}
+                placeholder={assignment.active ? "输入任务要求，发送后创建任务" : goalMode && !isRevising ? goal.goal ? "输入新目标，发送后将替换当前目标并继续执行。" : "描述要完成的目标，发送后会持续执行。" : activeSuggestion ? "" : placeholder}
                 onKeyDown={(e) => {
                   if (slash.onKeyDown(e)) return;
                   if (mentions.onKeyDown(e)) return;
@@ -1154,6 +1264,11 @@ ${d}` : restored));
             <SlashMenu slash={slash} />
             <div className="chat-bar">
               <SessionOptionsBar choices={choices}
+                onRequestPatch={task?.lead && !readOnly && !isRemote && !goalMode && !assignment.busy ? () => {
+                  const prefix = "请用 task_patch_propose 提议单次修改说明文档，等我确认后再应用。";
+                  setDraft(d => d.startsWith(prefix) ? d : prefix + "\n" + d);
+                  requestAnimationFrame(() => input.current?.focus());
+                } : undefined}
                 references={botChat && !isRemote ? { field: input, mentions, find: () => setFinding({ query: "" }) } : undefined}
                 goal={isRemote ? undefined : {
                   detail: !canGoal ? "当前会话暂不支持" : goalMode ? "取消目标模式，保留输入内容" : goal.goal ? "用下一条消息更新目标" : "把下一条消息设为目标",
@@ -1163,7 +1278,12 @@ ${d}` : restored));
                   } : undefined,
                 }}
                 continuous={settings?.modelPrefs?.[session.profileId]?.continuousMode === true}
-                link={link} session={session} attach={attach} composerDisabled={readOnly} profile={profile} profiles={profiles} presets={presets} disabled={readOnly || isRemote} botChat={botChat} lockPermission={lockPermission} onSwitchSession={onJump} onOpenTicket={canOpenTicket ? () => openTicket() : undefined} />
+                link={link} session={session} attach={attach} composerDisabled={readOnly || assignment.busy} profile={profile} profiles={profiles} presets={presets} disabled={readOnly || isRemote} botChat={botChat} lead={!!task?.lead} lockPermission={lockPermission} onSwitchSession={onJump} onOpenTicket={canOpenTicket ? () => openTicket() : undefined} assignWork={canOpenTicket ? assignWork : undefined} taskTag={assignment.tag} />
+              {assignment.dialog}
+              {preview.recipients && leadDirectory && sessionId && <AssignmentPreview key={preview.key} prepared={preview.prepared} onPrepare={preview.prepare} scope={sessionId} link={link} tasks={leadDirectory.tasks} topics={leadDirectory.topics} workspaces={leadDirectory.workspaces}
+                workspaceId={assignment.target?.workspaceId ?? session?.workspaceId ?? undefined} topicId={assignment.target ? assignment.target.topicId : task?.topicId ?? undefined}
+                recipients={preview.recipients} onTask={leadDirectory.onTask} onClose={preview.close}
+                onDone={() => { preview.close(); assignment.clear(); setDraft(""); attach.reset(); mentions.clearPicks(); }} />}
               <div className="chat-send-actions">
                 <span
                   className="composer-hint"
@@ -1182,16 +1302,11 @@ ${d}` : restored));
                     <IconStop />
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="round-btn send"
-                  onClick={() => void send()}
-                  disabled={!canSend}
-                  aria-label={isRevising ? "发送修改意见" : sendLabel}
-                  title={isRevising ? "把修改意见发给 Claude" : goalMode ? sendLabel : generating ? `${followupHint}${oppositeHint}${immediateHint}` : sendKeys}
-                >
-                  <IconArrowUp />
-                </button>
+                <DispatchActions recipients={dispatchCount} requiresPreview={assignment.active || !attach.empty} prepared={preview.prepared}
+                  onPreview={previewAssignment} onSend={() => void send()}
+                  disabled={!canSend || preview.changed || (dispatchCount > 0 && (sendingBot || !botTargets.requestText(draft)))}
+                  label={assignment.active ? "发送并创建任务" : isRevising ? "发送修改意见" : sendLabel}
+                  title={assignment.blocked ? "请先选择专题或项目" : assignment.active ? "发送并创建任务" : isRevising ? "把修改意见发给 Claude" : goalMode ? sendLabel : generating ? `${followupHint}${oppositeHint}${immediateHint}` : sendKeys} />
               </div>
             </div>
           </div>
@@ -1231,22 +1346,6 @@ ${d}` : restored));
         <QuickCommitDialog
           onDone={(push) => {
             const caret = mentions.finishCommit(push);
-            requestAnimationFrame(() => {
-              const el = input.current;
-              el?.focus();
-              if (el && caret !== null) el.setSelectionRange(caret, caret);
-            });
-          }}
-        />
-      )}
-      {mentions.askingSubsession && session && (
-        <SubSessionDialog
-          link={link}
-          profiles={profiles}
-          defaultPick={{ profileId: session.profileId, model: session.options.model ?? null }}
-          notes={subsessionNotes}
-          onDone={(spec) => {
-            const caret = mentions.finishSubsession(spec);
             requestAnimationFrame(() => {
               const el = input.current;
               el?.focus();

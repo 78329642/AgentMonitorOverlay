@@ -40,7 +40,9 @@ test("Focus: waiting for its subagents is 进行中 with ▸ N, finished once th
   await expect(working).toHaveAttribute("data-waiting-subs", "true", { timeout: 60_000 });
   await expect(working).toContainText("调查方案");
   await expect(working).toContainText("等子 agent");
-  await expect(working.getByTestId("focus-status-word").first()).toHaveText("◐等待");
+  const running = focus.getByTestId("focus-running");
+  await expect(running).toHaveText("运行中 1");
+  await expect(working.getByTestId("focus-status-word").first()).toHaveText("等待");
   // Not finished, nothing for the person yet.
   await expect(focus.getByTestId("focus-entry")).toHaveCount(0);
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理");
@@ -61,6 +63,7 @@ test("Focus: waiting for its subagents is 进行中 with ▸ N, finished once th
   const pinned = focus.getByTestId("focus-pinned");
   await expect(pinned).toContainText("调查方案");
   await expect(pinned).toContainText("等子 agent");
+  await expect(running).toHaveText("运行中 1");
   await expect(focus.getByTestId("focus-working")).toHaveCount(0);
   await expect(pinned.getByTestId("focus-snippet")).toHaveCount(0);
   // Kept per machine.
@@ -68,6 +71,7 @@ test("Focus: waiting for its subagents is 进行中 with ▸ N, finished once th
 
   // The subagent ends and the session reports: finished work, still one line (only an approval or a question opens it).
   await expect(pinned).toContainText("完成待审核", { timeout: 90_000 });
+  await expect(running).toHaveText("· 运行中 0");
   await expect(pinned.getByTestId("focus-snippet")).toHaveCount(0);
   const entry = focus.getByTestId("focus-entry");
   await expect(entry).toHaveCount(0);

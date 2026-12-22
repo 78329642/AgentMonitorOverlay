@@ -449,6 +449,7 @@
   min-width: 0;
   color: var(--text);
 }
+.tbp-effort { flex: none; white-space: nowrap; }
 .tbp-carry-v .mono {
   font-family: var(--font-code);
   font-size: 11.5px;
@@ -693,8 +694,24 @@
 /* Unassigned quick-assign state */
 .tbp-member { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 0; }
 .tbp-member + .tbp-member { border-top: 1px solid var(--divider); padding-top: 10px; }
-.tbp-member > strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.tbp-member > button { flex: none; }
+.tbp-member > .btn-ghost { flex: none; }
+.tbp-member-open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  margin: -4px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tbp-member-open:is(:hover, :focus-visible) { background: var(--tint); color: var(--primary); }
 .tbp-member-note { margin: 0; line-height: 1.6; }
 .tbp-quick-list {
   display: flex;

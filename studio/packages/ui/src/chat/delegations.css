@@ -3,6 +3,10 @@
 .delegation-entry { min-width: 0; min-height: 36px; display: flex; align-items: center; gap: 8px; padding: 4px 7px; border-radius: var(--r-m); font: inherit; font-size: var(--fs-body); color: var(--chat-label); background: transparent; cursor: pointer; }
 .delegation-entry::marker { content: ""; }
 .delegation-entry::-webkit-details-marker { display: none; }
+.delegation-row summary:has(.delegation-open) { padding: 0; gap: 0; }
+.delegation-open { flex: 1; min-width: 0; min-height: 36px; display: flex; align-items: center; gap: 8px; padding: 4px 7px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.delegation-open ~ .delegation-chevron { width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: var(--r-m); }
+.delegation-open ~ .delegation-chevron:hover { background: var(--chat-hover); }
 .delegation-entry:hover, .delegation-toggle:hover, .delegation-details button:hover, .delegation-review:hover { background: var(--chat-hover); }
 .delegation-model-mark { display: inline-flex; flex: none; }
 .delegation-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: left; }
@@ -18,6 +22,11 @@
 .delegation-row[open] .delegation-chevron { transform: rotate(90deg); }
 .delegation-details { padding: 8px 10px 10px 34px; border-top: 1px solid var(--chat-hairline); font-size: var(--fs-body); overflow-wrap: anywhere; }
 .delegation-details p { margin: 0 0 6px; white-space: pre-wrap; }
+.delegation-report { color: var(--chat-label); margin-top: 10px; line-height: 1.6; }
+.delegation-report > strong { display: block; margin-bottom: 3px; font-size: var(--fs-cap); color: var(--chat-dim-hover); }
+.delegation-actions, .delegation-actions .msg-delivery { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.delegation-actions .msg-delivery { color: var(--chat-dim-hover); }
+.delegation-report .msg-delivery-btn { color: var(--chat-brand); }
 .delegation-details button, .delegation-review { background: transparent; border: 1px solid var(--chat-input-border); border-radius: var(--r-m); color: var(--chat-label); min-height: 30px; padding: 3px 8px; cursor: pointer; font-size: var(--fs-cap); }
 .delegation-dock { display: flex; position: relative; flex-direction: column; align-items: center; gap: 4px; width: 100%; max-width: var(--chat-width); flex: none; }
 .delegation-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 7px; max-width: 100%; min-height: 34px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--chat-input-border); background: var(--chat-input-bg); color: var(--chat-label); font-size: var(--fs-cap); cursor: pointer; }

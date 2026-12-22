@@ -6,7 +6,26 @@ export interface Vault {
   clear(prefix:string):Promise<void>;
 }
 export type AndroidUpdate={versionName:string;versionCode:number;sha256:string;size:number;preview?:boolean};
+export type FocusTarget={peer:string;task:string;session:string;item:string;page?:"focus";delivery?:boolean;id?:string};
+export type FocusNotice=FocusTarget&{id:string;time:number;scope:string;kind:string;text:string;due?:number;read?:boolean;at?:string};
+export type FocusSettings=Record<string,boolean|number>;
+export type Inbox={items:FocusNotice[];settings:FocusSettings};
+export function focusLocation(cards:Card[],target:FocusTarget):Location|undefined {
+  const card=cards.find(c=>c.connection.peer.id===target.peer&&alive(c.connection)&&
+    (target.session?c.sessions.some(s=>s.id===target.session&&!s.archived):c.kind==="task"&&c.taskId===target.task&&!c.task?.archived));
+  if(card)return {peer:target.peer,task:card.taskId,session:target.session||undefined};
+}
+export function refreshDelay(c:Connection|undefined,failures:number) {
+  if(c?.offline)return Math.min(60000,4000*2**Math.min(4,failures));
+  if(!c?.data||c.data.sessions?.some(active))return 4000;
+  return 12000;
+}
+export type PhoneInput={text?:string;name?:string;mime?:string;data?:string;error?:string;enabled?:boolean};
 export interface Bridge {
+  phone?(op:string):Promise<PhoneInput>;
+  takeFocus?():FocusTarget|undefined;
+  inbox?(input:{snooze?:string;minutes?:number;mark?:string;markAll?:boolean;clearHistory?:boolean;settings?:FocusSettings}):Promise<Inbox>;
+  discover?(id:string):Promise<{address:string}>;
   state(): Promise<DeviceState>;
   change(input: DeviceChange): Promise<DeviceState>;
   run(id:string,action:RemoteAction): Promise<DeviceResult>;
@@ -45,7 +64,7 @@ export function when(time:string) {
   return d.toDateString()===now.toDateString()?"昨天":(d.getMonth()+1)+"月"+d.getDate()+"日";
 }
 
-export const permissions={send:"发送和回答",create:"新建任务与会话",stop:"停止会话",approve:"审批操作",files:"会话图片",details:"分支与操作明细",documents:"项目文件预览",manage:"管理会话与模型",organize:"任务和专题管理",dispatch:"机器人派工与群发",configureBots:"配置机器人与群组",reviewWork:"交付与决策"};
+export const permissions={send:"发送和回答",create:"新建任务与会话",stop:"停止会话",approve:"审批操作",files:"会话图片",details:"分支与操作明细",documents:"项目文件预览",manage:"管理会话与模型",organize:"任务和专题管理",dispatch:"机器人派工与群发",configureBots:"配置机器人与群组",reviewWork:"交付与决策",upload:"发送附件",source:"源码与 Git",board:"画布批注",screen:"窗口截图",reading:"阅读接力"};
 export type Kind="task"|"project"|"topic"|"bot"|"group";
 export const boardLabels={todo:"待办",doing:"进行中",review:"待审阅",done:"完成"};
 export interface CardFields {

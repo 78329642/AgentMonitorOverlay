@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>背包重构 · 机器人、工作与主控 | AMO Studio</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#152c30;--muted:#536a6d;--line:#dae2dd;--green:#076852;--foam:#e4f4ed;--lemon:#d8f57d;--gold:#89510a;--sand:#fff1d5}
+body{margin:0;color:var(--ink);background:#f2f4ef;font:15px/1.65 "Segoe UI Variable Text","Microsoft YaHei UI","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;border-radius:8px;transition:background-color .16s,color .16s}
+button:focus-visible,summary:focus-visible{outline:3px solid #1581e0;outline-offset:3px}
+button:disabled{opacity:.5;cursor:default}
+svg{vertical-align:middle;flex-shrink:0}
+p,h1,h2,h3,ol,ul{margin:0;padding:0}
+ul,ol{list-style:none}
+main{width:min(1110px,94vw);margin:auto;padding:26px 0}
+header,.brand,.tools,.identity,.row,.actions,.tabs,.stage-title,.summary,.step,.view-head,.milestone,.entry,.notice,.actionline{display:flex;align-items:center;gap:10px}
+header,.summary,.view-head,.actionline{justify-content:space-between}
+header{padding-bottom:17px;border-bottom:1px solid #d1dbd3}
+.brand{font-size:17px;letter-spacing:-.2px;font-weight:700}
+.brand small{font-size:13px;color:var(--muted);font-weight:500;margin-left:6px;border-left:1px solid #c6d2ca;padding-left:16px;letter-spacing:1px}
+.tools{color:var(--muted);font-size:13px}
+.reset{padding:5px 11px;display:inline-flex;align-items:center;gap:5px}
+.reset:hover,.ghost:hover{background:#dfeae2;color:var(--green)}
+.intro{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;margin:25px 0 22px}
+h1{font:700 clamp(26px,3vw,36px)/1.3 "Microsoft YaHei UI","PingFang SC",sans-serif;letter-spacing:-.8px}
+.intro p{color:var(--muted);margin-top:7px;font-size:14px}
+.lab{display:grid;grid-template-columns:30% 1fr;border-radius:19px;overflow:hidden;background:white;box-shadow:0 16px 44px #162e3010,0 0 0 1px #173c2712;min-height:550px}
+aside{padding:28px;background:#123137;color:#f7fcf6;display:flex;flex-direction:column;position:relative}
+aside:before{content:"";position:absolute;inset:0 0 auto auto;width:96px;height:110px;background:radial-gradient(#426358 1px,transparent 1.3px) 0 0/12px 12px;mask-image:linear-gradient(225deg,#000,transparent 75%);pointer-events:none}
+.mono{font:600 12px/1.5 "Cascadia Mono",Consolas,monospace;letter-spacing:1px;font-variant-numeric:tabular-nums}
+aside .mono{color:#b0c9c6;display:flex;gap:9px;align-items:center}
+aside h2{font-size:24px;margin-top:3px;letter-spacing:.3px}
+.timeline{margin:23px 0;flex:1}
+.stage{display:flex;position:relative;min-height:72px}
+.stage:not(:last-child):before{content:"";position:absolute;left:20px;top:39px;bottom:-6px;width:1px;background:#49646a}
+.stage.past:before{background:#90bfc0}
+.step{position:relative;width:100%;text-align:left;padding:8px 7px;align-self:flex-start;gap:14px}
+.step:hover{background:#24444b}
+.step b,.step small{display:block}
+.step b{font-size:15px;font-weight:600;letter-spacing:.2px}
+.step small{font-size:12px;color:#bcd0cf;margin-top:1px}
+.step[aria-pressed=true]{background:#28494d}
+.step[aria-pressed=true] b{color:var(--lemon)}
+.num{display:grid;place-items:center;background:#123137;width:27px;height:27px;flex-shrink:0;border-radius:50%;border:1px solid #789594;color:#dbebeb;font:600 13px Consolas,monospace}
+.step[aria-pressed=true] .num{color:#163439;border-color:var(--lemon);background:var(--lemon)}
+.past .num{color:#c6ecc6;border-color:#8cbbad}
+.next{font-size:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;background:var(--lemon);color:#193534;padding:12px 15px;width:100%;min-height:46px;font-weight:650}
+.next:hover{background:#e6ffa5}
+#board{display:flex;flex-direction:column;min-width:0}
+.tabs{padding:0 32px;gap:27px;border-bottom:1px solid var(--line)}
+.tabs button{display:inline-flex;align-items:center;justify-content:center;gap:7px;color:var(--muted);position:relative;padding:19px 4px 16px;border-radius:4px;font-weight:600}
+.tabs button[aria-pressed=true],.tabs button:hover{color:var(--green)}
+.tabs button[aria-pressed=true]:after{content:"";position:absolute;bottom:-1px;height:3px;border-radius:2px;width:100%;background:var(--green)}
+#panel{padding:23px 35px 26px;flex:1}
+.view-head{margin-bottom:20px}
+.avatar{width:45px;height:45px;flex-shrink:0}
+.view-head h2,.summary h3{font-size:17px;font-weight:650}
+.caption,.sub,.detail{font-size:13px;color:var(--muted)}
+.identity{gap:12px}
+.identity p{font-size:12px;color:var(--muted)}
+.tag{background:var(--foam);color:var(--green);font-size:12px;display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:25px;white-space:nowrap;font-weight:600}
+.tag:before{content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+.tag.hold{background:var(--sand);color:var(--gold)}
+.tag.quiet{background:#edf1f0;color:#566566}
+.speech{display:flex;align-items:flex-start;gap:10px;margin:15px 0}
+.speech.me{justify-content:flex-end}
+.speech .avatar{width:32px;height:32px}
+.bubble{max-width:84%;padding:11px 15px;background:#f1f4f3;border-radius:4px 13px 13px;line-height:1.7;overflow-wrap:anywhere}
+.me .bubble{background:#dff1e9;border-radius:13px 4px 13px 13px;color:#123d32}
+.receipt{margin:20px 0 0 42px;border:1px solid #cfdfd6;padding:17px 19px;border-radius:12px;background:linear-gradient(115deg,#fbfdfb,#f5faf6)}
+.summary h3{display:flex;gap:8px;align-items:center}
+.bar{height:5px;display:flex;gap:5px;margin:14px 0 8px}
+.bar i{border-radius:4px;flex:1;background:#dfe8e3}
+.bar i.ok{background:#248267}
+.strong{font-weight:650;color:var(--green)}
+.receipt .detail{margin:3px 0 12px}
+.actionline,.actions{flex-wrap:wrap;gap:8px}
+.btn,.ghost{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;line-height:1.4;font-weight:600;padding:9px 13px}
+.btn{background:var(--green);color:white}
+.btn:hover{background:#084939}
+.ghost{color:var(--green);border:1px solid #cddfd6}
+.text{font-size:13px;color:var(--muted);padding:6px}
+.text:hover{color:var(--green);text-decoration:underline}
+.notice{color:#745021;background:#fff6e4;font-size:13px;padding:9px 12px;border-radius:8px;margin:10px 0}
+.entry{align-items:flex-start;padding:16px 0;border-top:1px solid var(--line);gap:14px}
+.entry>div{flex:1;min-width:0}
+.entry b{font-size:15px}
+.entry p{margin-top:3px;color:#435d60;font-size:14px}
+.entry .role{font-size:12px;color:var(--muted);margin-left:10px}
+.entry .tag{margin-top:3px}
+.lastrow{border-top:1px solid var(--line);padding-top:15px;margin-top:5px}
+.records{margin:10px 0 14px}
+.milestone{gap:9px;font-size:14px;border-bottom:1px solid #e4ebe6;padding:10px 0}
+.milestone span{margin-left:auto;font-size:13px;color:var(--muted);text-align:right}
+.milestone span.passed{color:var(--green)}
+.milestone svg{color:#748887}
+.milestone.good svg{color:var(--green)}
+.evidence{font-size:13px;color:var(--muted);background:#f4f7f5;padding:11px 14px;margin-bottom:15px;border-radius:9px;line-height:1.7}
+.evidence b{color:var(--ink)}
+.context{background:#f9fbf9;padding:15px 32px 16px;color:#4d6367;font-size:13px;border-top:1px solid var(--line);display:flex;align-items:flex-start;gap:9px}
+.context svg{color:#40785d;margin-top:2px}
+footer{display:flex;justify-content:space-between;gap:15px;color:var(--muted);margin:19px 2px;font-size:13px}
+footer a{color:var(--green);font-weight:600;text-decoration:none}
+footer a:hover{text-decoration:underline}
+.live{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+@media(max-width:960px){aside{padding:22px 17px}#panel{padding:22px}.tabs{padding:0 22px}.step{gap:10px}.receipt{margin-left:0}.lab{grid-template-columns:265px 1fr}}
+@media(max-width:770px){
+ main{width:min(95vw,650px);padding:13px 0}header{padding-bottom:10px}.brand{font-size:15px}.brand small{display:none}.tools{gap:4px;font-size:12px}
+ .intro{margin:17px 2px}.intro p{font-size:13px;margin-top:5px}.lab{display:block;border-radius:13px}
+ aside{padding:14px 16px}aside .mono{font-size:11px}aside h2{font-size:19px;margin:0}.stage-title>div{display:flex;align-items:center;justify-content:space-between;flex-direction:row-reverse;width:100%}
+ .timeline{margin:14px 0;display:grid;grid-template-columns:repeat(4,1fr);gap:5px}.stage{min-height:0}.stage:before{display:none}
+ .step{flex-direction:column;gap:4px;padding:7px 1px;text-align:center}.step b{font-size:13px}.step small{display:none}.num{width:23px;height:23px;font-size:12px}
+ .next{min-height:39px;padding:7px 12px;font-size:13px}.tabs{gap:9px;padding:0 12px;justify-content:space-evenly}.tabs button{font-size:14px;padding:15px 4px;gap:5px}
+ #panel{padding:17px}.bubble{max-width:94%;font-size:14px}.receipt{padding:13px}.context{padding:13px 17px}.view-head{margin-bottom:14px}
+ .view-head h2,.summary h3{font-size:16px}.entry{gap:9px;flex-wrap:wrap}.entry .avatar{width:35px;height:35px}.entry .role{margin-left:6px}
+ .entry .tag{font-size:11px;padding:2px 6px}.entry p{font-size:13px}.milestone{font-size:13px;gap:6px}.milestone span{font-size:12px}
+ footer{font-size:12px;flex-wrap:wrap;gap:7px}.tag{font-size:11px}.actions .btn,.actions .ghost{padding:8px 11px}
+}
+@media(max-width:380px){.tools>span{display:none}.tabs{gap:0}.step b{font-size:12px}#panel{padding:14px}.entry .role{display:block;margin:0}.milestone{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{body{background:white}main{width:100%;padding:0}.lab{box-shadow:none;border:1px solid #ccc;break-inside:avoid}.tools,.next,.actions,footer{display:none}aside{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#123137"/><path d="M6 23 14 8h4l8 15h-5l-5-10-5 10Z" fill="#d8f57d"/><circle cx="16" cy="22" r="2.5" fill="white"/></svg>
+      AMO Studio <small>机器人方案</small>
+    </div>
+    <div class="tools"><span>本地示例 · 不改真实任务</span><button class="reset" data-action="reset"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6L3 9m0-6v6h6"/></svg>重置</button></div>
+  </header>
+  <div class="intro">
+    <div><h1>同一件事，三个入口</h1><p>在聊天里交代，在工作台看分工，在任务卡验收。切换入口，试试进度如何同步。</p></div>
+  </div>
+  <div class="lab">
+    <aside>
+      <div class="stage-title"><div><div class="mono">JELLYBEAN &nbsp; / &nbsp; JB-024</div><h2>背包重构</h2></div></div>
+      <ol class="timeline" aria-label="切换示例阶段" id="timeline"></ol>
+      <button class="next" id="advance" data-action="next"></button>
+    </aside>
+    <div id="board">
+      <nav class="tabs" aria-label="切换视角" id="tabs"></nav>
+      <section id="panel" aria-label="当前视角"></section>
+      <div class="context" id="hint"></div>
+    </div>
+  </div>
+  <footer><span>仅用于讨论交互。切换示例阶段可重放流程，刷新后恢复初始状态。</span><a href="bot-employee.md">查看完整方案 ↗</a></footer>
+  <div class="live" role="status" aria-live="polite" id="live"></div>
+  <noscript>请在允许本地 JavaScript 的浏览器中打开此页，或直接阅读完整方案。</noscript>
+</main>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const icons = {
+  chat:"M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2zm2 6h10m-10 4h6",
+  work:"M3 7h18v13H3zm5 0V4h8v3M3 12h18m-10 0v2h2v-2",
+  task:"M8 3H4v18h16V3h-4m-8-1h8v4H8zm0 9h8m-8 5h6",
+  arrow:"M4 12h16m-6-6 6 6-6 6",check:"m5 12 5 5L20 7",
+  info:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-11v6m0-11v1",
+  dot:"M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z",
+  bag:"M6 10V8a6 6 0 0 1 12 0v2M9 4V2h6v2M5 9h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1Zm3 12v-7h8v7m-8-4h8"
+};
+const svg = (key,size=17) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[key]}"/></svg>`;
+const people = [
+  {name:"小白",role:"项目助理",color:"#cceee0",ear:"M16 19 14 9 23 16M32 19 34 9 25 16"},
+  {name:"小林",role:"技术负责人",color:"#ffe0ad",ear:"M13 19Q24 1 35 19M24 17V8"},
+  {name:"小陈",role:"客户端工程师",color:"#d3ddfb",ear:"M16 16v-5h16v5M24 10V6"}
+];
+function avatar(i) {
+  const p=people[i];
+  return `<svg class="avatar" viewBox="0 0 48 48" aria-hidden="true">
+    <rect width="48" height="48" rx="16" fill="${p.color}"/>
+    <g stroke="#163c3c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${p.ear}" fill="#fffef6"/>
+    <rect x="10" y="15" width="28" height="23" rx="10" fill="#fffef6"/><rect x="14" y="20" width="20" height="10" rx="5" fill="#163c3c"/>
+    <path d="M20 24v2m8-2v2" stroke="${p.color}"/><path d="M22 34h4"/></g></svg>`;
+}
+const tabs=[["chat","主聊天"],["work","工作台"],["task","任务卡"]];
+const milestones=[
+  ["接下委托","找到原卡，等待接口"],["继续执行","小陈联调，验证旧存档"],
+  ["联调通过","小白回信，整体回归中"],["整体验收","查看交付，通过或退回"]
+];
+// Three views use the same sample record. The follow-up can end without changing delivery state.
+const snapshots={
+  wait:{stage:0,count:2,status:"等接口",tone:"hold",detail:"等待服务端接口交付。接口就绪后，小陈继续联调。",lead:"已把旧存档检查加入验收条件，等服务端交付。",worker:"已准备 3 份旧存档，等待接口。",next:"模拟接口就绪"},
+  run:{stage:1,count:2,status:"联调中",detail:"接口已就绪。小陈正在验证旧存档，已通过 2/3 个用例。",lead:"已核对接口版本，安排小陈接着做原任务。",worker:"正在验证第 3 份旧存档，前两份已通过。",next:"模拟联调通过"},
+  linked:{stage:2,count:3,status:"回归中",detail:"旧存档 3/3 通过。联调已验收，剩下整体回归。",lead:"已验收客户端联调，正在核对整体回归结果。",worker:"已提交旧存档联调记录，主控已验收。",next:"模拟提交总交付"},
+  review:{stage:3,count:4,status:"待你验收",tone:"hold",detail:"4 项子任务都已通过。小林已提交第 1 版总交付，等你确认。",lead:"已汇总 4 项证据，提交第 1 版总交付。",worker:"旧存档联调通过，结果已并入总交付。",next:"查看第 1 版交付"},
+  returned:{stage:3,count:3,status:"补验中",detail:"第 1 版已退回。小陈正补验断网重连，原联调结论保留。",lead:"已将退回意见交给原回归任务，等待补验。",worker:"在原回归任务补测断网重连。",next:"模拟补验并重新提交"},
+  again:{stage:3,count:4,status:"待你验收",tone:"hold",detail:"断网重连测试已通过。小林已提交第 2 版，请核对补验结果。",lead:"已核对补验记录，提交第 2 版总交付。",worker:"已补交断网重连记录，主控已验收。",next:"查看第 2 版交付"},
+  done:{stage:3,count:4,status:"已通过",detail:"你已验收通过。任务保留所有版本和证据，归档时间由你决定。",lead:"已向你交付，验收通过。",worker:"当前没有待办。",next:"重新演示"}
+};
+let scene="wait",view="chat",following=true,version=1;
+const reviewed = () => scene==="review" || scene==="again";
+const tag=(text,tone="")=>`<span class="tag ${tone}">${text}</span>`;
+const action=(key,label,style="btn")=>`<button class="${style}" data-action="${key}">${label}</button>`;
+function progress(s) {
+  return `<div class="bar" aria-hidden="true">${[1,2,3,4].map(n=>`<i class="${n<=s.count?"ok":""}"></i>`).join("")}</div>
+    <div class="caption"><span class="strong">${s.count} / 4</span> 项子任务已验收</div>`;
+}
+function followState(s) {
+  if(!following) return ["已停止","已停止联调提醒。原任务仍由小林负责。","quiet"];
+  if(s.stage>=2) return ["已通知","已按约定告知联调结果，这次跟进已结束。","quiet"];
+  return ["跟进中","等联调通过后，在主聊天里通知你。",""];
+}
+function chatView(s){
+  const [state]=followState(s);
+  const report= !following ? "我已经停止跟进联调。小林那边的工作照常进行。"
+    : s.stage>=2 ? "联调通过了，3 份旧存档都能正常打开。我答应你的检查已经有结果，后续整体验收由小林提交。"
+    : s.stage===1 ? "接口已经就绪，小陈接着原任务做联调。旧存档通过了 2 份，还剩最后 1 份。"
+    : "小林已把旧存档检查加进验收条件。小陈在等服务端接口，我会盯着原任务，联调通过就告诉你。";
+  return `<div class="view-head"><div class="identity">${avatar(0)}<div><h2>小白</h2><p>项目助理 · 主聊天</p></div></div>${tag("联调提醒 · "+state,following&&s.stage<2?"":"quiet")}</div>
+    <div class="speech me"><div class="bubble">小白，帮我盯着背包重构，提醒小林测旧存档，联调完告诉我。</div></div>
+    <div class="speech">${avatar(0)}<div class="bubble">${report}</div></div>
+    <article class="receipt">
+      <div class="summary"><h3>${svg("bag",20)}背包重构</h3>${tag(s.status,s.tone)}</div>
+      ${progress(s)}
+      <p class="detail">${s.detail}</p>
+      <div class="actionline"><div class="actions">${action("task",reviewed()?"查看交付":"打开任务")}${action("work","查看分工","ghost")}</div>
+      ${s.stage<2?action("watch",following?"停止跟进":"恢复跟进","text"):""}</div>
+    </article>`;
+}
+function workView(s){
+  const [state,desc,tone]=followState(s);
+  const assignments=[
+    ["跟进",desc,state,tone],
+    ["主控",s.lead,scene==="done"?"已交付":reviewed()?"待你验收":"带队中",s.tone],
+    ["执行",s.worker,s.stage===0?"等待中":scene==="returned"?"补验中":s.stage===1?"执行中":"已交付",s.stage===0?"hold":""]
+  ];
+  return `<div class="view-head"><div><h2>团队工作台</h2><p class="sub">Jellybean · 1 项工作 · 同一张任务卡</p></div>${tag(s.status,s.tone)}</div>
+    <ul>${assignments.map(([role,detail,status,color],i)=>`<li class="entry">${avatar(i)}<div><b>${people[i].name}</b><span class="role">${role} · ${people[i].role}</span><p>${detail}</p></div>${tag(status,color)}</li>`).join("")}</ul>
+    <div class="actionline lastrow">${action("chat","找小白聊聊","ghost")}${action("task",reviewed()?"查看交付":"打开背包重构")}</div>`;
+}
+function taskView(s){
+  const evidence = {
+    wait:"已准备 3 份旧存档。服务端接口尚未交付，联调未开始。",
+    run:"旧存档 A、B 已通过打开和物品数量校验，C 正在验证。",
+    linked:"旧存档 A、B、C 全部通过。背包开关和批量出售的整体回归仍在进行。",
+    review:"第 1 版包含 3 份旧存档、背包开关、批量出售的通过记录。未覆盖断网重连。",
+    returned:"保留第 1 版交付和退回意见「请补验断网重连」。本次只重开整体回归。",
+    again:"第 1 版退回后，已补验断网重连，物品数量和选中状态均保留。第 2 版已提交。",
+    done:version===2?"第 1 版退回意见和第 2 版补验记录均已保留。你通过了第 2 版。":"你通过了第 1 版，原始验证记录已保留。"
+  };
+  const checks=[["需求与验收条件","已通过"],["背包界面","已通过"],["客户端联调",s.stage===0?"等待接口":s.stage===1?"旧存档 2/3":"已通过"],["整体回归",s.stage<2?"等待联调":scene==="returned"?"补验断网重连":s.count===4?"已通过":"验证中"]];
+  return `<div class="view-head"><div><h2>背包重构</h2><p class="sub">JB-024 · 小林带队 · 最终由你验收</p></div>${tag(s.status,s.tone)}</div>
+    ${progress(s)}
+    <ul class="records">${checks.map(([label,status],i)=>`<li class="milestone ${i<s.count?"good":""}">${svg(i<s.count?"check":"dot")}${label}<span class="${i<s.count?"passed":""}">${status}</span></li>`).join("")}</ul>
+    <div class="evidence"><b>验证记录　</b>${evidence[scene]}</div>
+    <div class="actionline">${action("chat","回到主聊天","ghost")}
+    <div class="actions">${reviewed() ? (scene==="review"?action("return","退回补验断网重连","ghost"):"")+action("accept","通过第 "+version+" 版"):action("work","查看分工","ghost")}</div></div>`;
+}
+const reminders={
+  chat:"向小白问进度不会重开任务。停止跟进只取消小白的提醒，原任务继续。",
+  work:"同一件事可以由不同的人跟进、带队和执行。只有现任主控能派工和验收直属交付。",
+  task:"小林验收子任务，你验收整体结果。切换入口或询问进度，都不会改变验收结论。"
+};
+function render(focusKey){
+  const s=snapshots[scene];
+  byId("timeline").innerHTML=milestones.map(([label,desc],i)=>{
+    if(i===3 && scene==="done"){ label="验收通过"; desc="第 "+version+" 版 · 待人工归档"; }
+    if(i===3 && scene==="returned"){ label="退回补验"; desc="沿原任务继续"; }
+    if(i===3 && scene==="again"){ label="再次验收"; desc="第 2 版 · 已补验"; }
+    if(i===2 && !following) desc="已停提醒，整体回归中";
+    return `<li class="stage ${i<s.stage?"past":""}"><button class="step" data-action="step${i}" aria-pressed="${i===s.stage}">
+      <span class="num">${i<s.stage?svg("check",15):i+1}</span><span><b>${label}</b><small>${desc}</small></span></button></li>`;
+  }).join("");
+  const advance=byId("advance");
+  const atReview=reviewed()&&view==="task";
+  advance.innerHTML=`<span>${atReview?"回看委托":s.next}</span>${svg("arrow",18)}`;
+  byId("tabs").innerHTML=tabs.map(([key,label])=>`<button data-action="${key}" aria-pressed="${key===view}">${svg(key,18)}${label}</button>`).join("");
+  byId("panel").innerHTML=({chat:chatView,work:workView,task:taskView})[view](s);
+  const message=scene==="done"?"这一版由你验收通过。聊天和工作台已同步，原任务仍可查阅。"
+    :scene==="returned"?"第 1 版保留退回意见。只补验受影响的工作，不重复立项。"
+    :view==="chat"&&s.stage>=2?(following?"小白的跟进已完成。你仍能通过原卡查看整项工作的后续进度。":"小白没有发出联调提醒。你仍可以主动打开原卡查看实时进度。")
+    :reminders[view];
+  byId("hint").innerHTML=svg("info")+`<span>${message}</span>`;
+  byId("live").textContent=tabs.find(([key])=>key===view)[1]+"。"+s.status+"。"+s.detail+" 联调提醒"+followState(s)[0]+"。";
+  if(focusKey) (document.querySelector(`[data-action="${focusKey}"]`)||document.querySelector(`#tabs [aria-pressed="true"]`)).focus({preventScroll:true});
+}
+function reset(){ scene="wait"; version=1; following=true; view="chat"; }
+document.addEventListener("click",e=>{
+  const button=e.target.closest("button[data-action]");
+  if(!button) return;
+  const key=button.dataset.action;
+  let focus=key;
+  if(tabs.some(([id])=>id===key)){view=key}
+  else if(key.startsWith("step")){
+    const n=Number(key.slice(-1));
+    if(n!==snapshots[scene].stage){
+      scene=["wait","run","linked","review"][n];
+      version=1;
+    }
+  }else if(key==="reset") reset();
+  else if(key==="watch"&&snapshots[scene].stage<2) following=!following;
+  else if(key==="return"&&scene==="review"){scene="returned";focus="next"}
+  else if(key==="accept"&&reviewed()){scene="done";focus="task"}
+  else if(key==="next"){
+    if(scene==="done") reset();
+    else if(reviewed()){view=view==="task"?"chat":"task";focus=view}
+    else{
+      scene={wait:"run",run:"linked",linked:"review",returned:"again"}[scene];
+      if(scene==="again")version=2;
+    }
+  }
+  render(focus);
+});
+render();
+</script>
+</body>
+</html>

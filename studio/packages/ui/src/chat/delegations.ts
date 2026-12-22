@@ -8,7 +8,7 @@ export interface DelegatedSession {
   session?: Session;
   status: string;
   tone?: "running" | "attention" | "error" | "success";
-  report?: string;
+  reports: readonly InboxItem[];
   delivered: boolean;
 }
 
@@ -35,25 +35,27 @@ export function withDelegationHistory(items: readonly SessionItem[], children: r
 }
 
 function reportSource(item: InboxItem): string | undefined {
+  if (item.fromPerson || item.queueCancelled) return undefined;
   if (item.delegationReport) return item.delegationReport.childSessionId;
-  if (item.fromPerson || item.raw?.method !== "user/inbox") return undefined;
+  if (item.raw?.method !== "user/inbox") return undefined;
   return /^【你开的会话「[^\r\n]*?」（([\w-]+)）(?:这一轮做完了|被人停下了|出错停下了)/.exec(item.text)?.[1];
 }
 
-function reportText(item: InboxItem | undefined): string | undefined {
-  if (!item) return undefined;
-  if (item.delivery === "unsent" || item.delivery === "expired") return item.deliveryReason;
+export function reportText(item: InboxItem): string {
   const { text: sent } = splitRoleUpdate(splitHandoffContext(item.text).text);
-  const end = sent.indexOf("\n");
-  const text = end < 0 ? "" : sent.slice(end + 1).split(/\n\[AMO_SHARED_CONTEXT:/, 1)[0]!.trim();
-  return text ? (text.length > 280 ? `${text.slice(0, 280)}…` : text) : undefined;
+  // The Host appends a tool invocation for the caller. People can open the child directly.
+  const text = sent.split(/\n\[AMO_SHARED_CONTEXT:/, 1)[0]!.trim().replace(/\n完整记录见 task_read_reply\(\{itemId:"[\w-]+"\}\)。$/, "");
+  if (/^【你开的会话「.*」（[\w-]+）这一轮做完了，它已经用留言把结果发给你】$/.test(text)) return "结果已通过留言发送。";
+  if (/^【你开的会话「.*」（[\w-]+）被人停下了，/.test(text)) return "子会话已停止，继续完成后会再次回传。";
+  return text.replace(/^【(?:你开的会话「.*?」|子会话回传)[^\r\n]*】\r?\n/, "").trim() || text;
 }
 
-export function delegationProgress(items: readonly SessionItem[], parent: Session | null, children: readonly Session[]): { rows: ReadonlyMap<string, DelegatedSession>; summary?: DelegationSummary } {
+export function delegationProgress(items: readonly SessionItem[], parent: Session | null, children: readonly Session[]): { rows: ReadonlyMap<string, DelegatedSession>; inlineReportIds: ReadonlySet<string>; summary?: DelegationSummary } {
   const rows = new Map<string, DelegatedSession>();
-  if (!parent) return { rows };
+  const inlineReportIds = new Set<string>();
+  if (!parent) return { rows, inlineReportIds };
   const byId = new Map(children.map((child) => [child.id, child]));
-  const reports = new Map<string, InboxItem>();
+  const reports = new Map<string, InboxItem[]>();
   const runningTurns = new Set<string>();
   const records: DelegationItem[] = [];
   for (const item of items) {
@@ -61,17 +63,24 @@ export function delegationProgress(items: readonly SessionItem[], parent: Sessio
     else if (item.type === "turn" && item.state === "running") runningTurns.add(item.turnId);
     else if (item.type === "user") {
       const childId = reportSource(item);
-      if (childId && byId.has(childId)) reports.set(childId, item);
+      if (childId && byId.has(childId)) {
+        const history = reports.get(childId) ?? [];
+        history.push(item);
+        reports.set(childId, history);
+      }
     }
   }
-  if (!records.length) return { rows };
+  if (!records.length) return { rows, inlineReportIds };
   const activeBatches = new Set<string>();
   let running = 0, awaiting = 0, failed = 0, stopped = 0, queued = 0, expected = 0, processing = false;
   for (const item of records) {
     const session = byId.get(item.childSessionId);
     const childEndedAt = session?.endedAt;
     const active = session && !session.archivedAt && (inTurn(session.status) || session.status === "awaiting-review");
-    const lastReport = reports.get(item.childSessionId);
+    // Keep each round accessible. Only hide bubbles whose delegation record has loaded.
+    const history = reports.get(item.childSessionId) ?? [];
+    for (const entry of history) inlineReportIds.add(entry.id);
+    const lastReport = history.at(-1);
     const report = !active && lastReport && !(childEndedAt && lastReport.createdAt < childEndedAt) ? lastReport : undefined;
     const delivered = !!report && report.delivery === undefined;
     const handling = delivered && inTurn(parent.status) && runningTurns.has(report.raw?.turnId ?? "");
@@ -99,8 +108,8 @@ export function delegationProgress(items: readonly SessionItem[], parent: Sessio
         if (error) failed++;
         else stopped++;
       }
-    } else if (delivered) { status = "本轮已回传"; tone = "success"; }
-    else if (pending) { status = "待回传"; tone = "attention"; queued++; }
+    } else if (delivered) { status = "已回传"; tone = "success"; }
+    else if (pending) { status = "已完成 · 等待主会话接收"; tone = "attention"; queued++; }
 
     if (session && !session.archivedAt) {
       if (active && hasReport) expected++;
@@ -109,17 +118,17 @@ export function delegationProgress(items: readonly SessionItem[], parent: Sessio
         activeBatches.add(item.raw?.turnId ?? item.id);
       }
     }
-    rows.set(item.id, { item, session, status, tone, delivered, report: reportText(report) });
+    rows.set(item.id, { item, session, status, tone, delivered, reports: history });
   }
   const selected = [...rows.values()].filter(({ item }) => activeBatches.has(item.raw?.turnId ?? item.id));
-  if (parent.archivedAt || !selected.length) return { rows };
+  if (parent.archivedAt || !selected.length) return { rows, inlineReportIds };
   const waiting = expected > 0 && !inTurn(parent.status) ? " · 等待回传" : "";
   const runningLabel = running ? `${running} 个运行中${waiting}` : "";
   const withRunning = (notice: string) => [notice, runningLabel].filter(Boolean).join(" · ");
   const label = awaiting ? withRunning(`${awaiting} 个需要你`)
     : failed ? withRunning(`${failed} 个出错`)
     : stopped ? withRunning(`${stopped} 个已停止`)
-    : queued ? withRunning(`${queued} 个结果待回传`)
+    : queued ? withRunning(`${queued} 个结果等待主会话接收`)
     : runningLabel || (processing ? "正在处理回传结果" : "");
-  return label ? { rows, summary: { label, tone: awaiting ? "attention" : failed || stopped ? "error" : queued ? "attention" : "running", rows: selected } } : { rows };
+  return label ? { rows, inlineReportIds, summary: { label, tone: awaiting ? "attention" : failed || stopped ? "error" : queued ? "attention" : "running", rows: selected } } : { rows, inlineReportIds };
 }

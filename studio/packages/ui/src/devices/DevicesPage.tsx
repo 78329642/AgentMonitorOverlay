@@ -5,7 +5,7 @@ import { ComputerList } from "./ComputerList.js";
 import "./devices.css";
 import { type Bridge, reason } from "./model.js";
 
-const rights = {send:"发送消息和回答问题", create:"新建并执行任务", approve:"审批操作", stop:"停止会话", files:"查看会话图片", details:"历史分支、操作与差异", documents:"预览引用的项目文件",manage:"管理会话与型号、强度",organize:"管理任务、专题与事项",dispatch:"机器人派工和群组消息",configureBots:"配置机器人和群组",reviewWork:"交付验收与决策"};
+const rights = {send:"发送消息和回答问题", create:"新建并执行任务", approve:"审批操作", stop:"停止会话", files:"查看会话图片", details:"历史分支、操作与差异", documents:"预览引用的项目文件",manage:"管理会话与型号、强度",organize:"管理任务、专题与事项",dispatch:"机器人派工和群组消息",configureBots:"配置机器人和群组",reviewWork:"交付验收与决策",upload:"发送图片和文件",source:"浏览项目源码和 Git 差异",board:"浏览画布及添加批注",screen:"请求窗口截图（逐次确认）",reading:"跨设备同步阅读位置"};
 export function DevicesPage({ state }: {state:StateSnapshot}) {
   const desk = useDesk();
   const [remote,setRemote]=useState(desk.managePeers);
@@ -13,6 +13,28 @@ export function DevicesPage({ state }: {state:StateSnapshot}) {
     <nav><button aria-pressed={!remote} onClick={()=>setRemote(false)}>允许连接本机</button><button aria-pressed={remote} onClick={()=>setRemote(true)}>连接其他电脑</button></nav>
     {remote ? <ComputerList/> : <Hosting bridge={desk.manager} snapshot={state}/>}
   </section>;
+}
+function WindowRequest({peer,submit}:{peer?:string;submit:(image?:string)=>void}){
+  const [rows,set]=useState<{id:string;name:string}[]>([]),[image,show]=useState(""),[error,warn]=useState("");
+  const [selected,select]=useState("");
+  const capture=(window.amo as {mobileWindow?:(id?:string)=>Promise<unknown>}|undefined)?.mobileWindow;
+  async function pick(id?:string){
+    show("");warn("");select(id??"");
+    try{
+      if(!capture)throw new Error("请使用已更新的 Studio 桌面端");
+      const result=await capture(id);
+      if(!id)set(result as typeof rows);
+      else if(typeof result==="string"&&result.length<=1500000)show(result);
+      else warn("图片过大，请缩小窗口后重试");
+    }catch{warn("无法读取窗口，请在新版 Studio 选择未最小化的窗口");}
+  }
+  return <section className="dc-invite"><div><h3>{peer} 请求一张窗口截图</h3>
+    <p>只发送下方预览的这一张图片。请检查是否包含隐私信息。</p>
+    <div className="dc-line"><button onClick={()=>void pick()}>选择窗口</button>
+    {rows.length>0&&<select aria-label="截图窗口" value={selected} onChange={e=>void pick(e.target.value)}><option disabled value="">选择要查看的窗口</option>{rows.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>}</div>
+    {image&&<img style={{display:"block",maxWidth:"100%",maxHeight:"23vh",width:"auto",height:"auto",margin:"10px 0"}} src={image} alt="本次截图预览"/>}
+    {error&&<p>{error}</p>}<div className="dc-line"><button onClick={()=>submit()}>拒绝</button><button className="dc-primary" disabled={!image} onClick={()=>submit(image)}>发送预览图</button></div>
+  </div></section>;
 }
 function PairCode({link,alt="配对二维码"}:{link:string;alt?:string}) {
   const [image,setImage] = useState("");
@@ -74,6 +96,7 @@ function Hosting({bridge,snapshot}:{bridge:Bridge;snapshot:StateSnapshot}) {
     </div>}
     {pending && <GrantEditor key={pending.id} snapshot={snapshot} busy={busy} label={pending.name+" 请求连接 · "+pending.address}
       cancel={()=>void act({op:"cancel"})} submit={(grant,check)=>void act({op:"allow",id:pending.id,grant,check,personalConfirmed:grant.mode==='personal'})}/>}
+    {state.screenRequests?.map(r=><WindowRequest key={r.ticket} peer={state.trusted.find(p=>p.id===r.peer)?.name} submit={image=>void act({op:"shareWindow",id:r.peer,ticket:r.ticket,image})}/>)}
     <h3>已授权设备 · {state.trusted.length}</h3>
     {!state.trusted.length && <p>配对后可在这里撤销访问权限。</p>}
     {state.trusted.map(t=>editing===t.id ? <GrantEditor key={t.id} label={"修改 "+t.name+" 的权限"} snapshot={snapshot} initial={t} busy={busy}
@@ -91,7 +114,7 @@ function GrantEditor({initial,label,snapshot,busy,cancel,submit}:{ initial?:Devi
   const [personal,selectPersonal]=useState(!initial||initial.mode==="personal");
   const [expanded,expand]=useState(false);
   const [confirmed,confirmPersonal]=useState(false);
-  const personalOnly=new Set<DeviceRight>(["configureBots","dispatch","organize","reviewWork"]);
+  const personalOnly=new Set<DeviceRight>(["configureBots","dispatch","organize","reviewWork","board"]);
   const [workspaceId,workspace]=useState(initial?.workspaceId||"");
   const [profileId,model]=useState(initial?.profileId||"");
   const [allowed,grant]=useState<DeviceRight[]>(initial?.rights||[]);
@@ -135,7 +158,9 @@ function GrantEditor({initial,label,snapshot,busy,cancel,submit}:{ initial?:Devi
       <input type="checkbox" checked={allowed.includes(r)} onChange={e=>grant(toggle(allowed,r,e.target.checked))}/>{rights[r]}</label>)}</div>
     {personal&&allowed.includes("dispatch")&&<p>派任务还需开启「新建并执行任务」，群发还需开启「发送消息和回答问题」。机器人按电脑端已有权限工作。</p>}
     {personal&&allowed.includes("configureBots")&&<p>可修改机器人职责、默认项目和渠道，以及暂停或启用机器人。不会将本机密钥发送到其他设备。</p>}
-    {(allowed.includes("details")||allowed.includes("documents")) && <p>操作输出、文件差异及项目文件可能包含敏感信息，仅授权给可信设备。已归档会话需开启「历史分支、操作与差异」。</p>}
+    {(allowed.includes("details")||allowed.includes("documents")||allowed.includes("source")) && <p>操作输出、文件差异及项目文件可能包含敏感信息，仅授权给可信设备。已归档会话需开启「历史分支、操作与差异」。</p>}
+    {allowed.includes("upload")&&!allowed.includes("send")&&<p>上传附件还需开启「发送消息和回答问题」。</p>}
+    {allowed.includes("screen")&&<p>手机请求截图后，在本页选择窗口并确认预览。每张图片只能领取一次。</p>}
     <div className="dc-line dc-save"><button disabled={busy} onClick={cancel}>{initial?"取消":"拒绝"}</button>
       <button disabled={busy||(personal?!confirmed:!selected)||!initial&&check.length!==8} className="dc-primary" onClick={save}>{initial?"保存权限":"确认授权"}</button></div>
   </div>;

@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { exampleSessions, type ModelProfile, type ProfileChoices, type Session } from "@amo-studio/protocol";
 import { taskModelBadges, taskModelSessions } from "./task-models.js";
+import { TaskModels } from "./TaskModels.js";
+import { FastToggle } from "../chat/pickers.js";
 
-const session = (id: string, patch: Partial<Session> = {}): Session => ({ ...exampleSessions[0]!, id, profileId: "p", kind: "main", createdAt: "2026-11-16T00:00:00Z", archivedAt: null, options: {}, ...patch });
+const session = (id: string, patch: Partial<Session> = {}): Session => ({ ...exampleSessions[0]!, id, profileId: "p", runtime: "claude", kind: "main", createdAt: "2026-11-16T00:00:00Z", archivedAt: null, options: {}, ...patch });
 const profile: ModelProfile = { id: "p", label: "Claude 渠道", runtime: "claude", provider: null, model: null };
 const offered: ProfileChoices = { profileId: "p", permissions: [], defaultPermission: "ask", source: "cli", models: [{ id: "default", label: "默认（Opus 5.5）", efforts: [], isDefault: true }, { id: "sonnet", label: "Sonnet", efforts: [] }] };
 const choices = new Map([["p", offered]]);
@@ -42,6 +46,46 @@ describe("task model sessions", () => {
 });
 
 describe("task model badges", () => {
+  const fastChoices = new Map([["p", { ...offered, defaultFast: true, models: [{ id: "one", label: "Model One", efforts: ["low", "high"], defaultEffort: "high", fast: { tier: "priority" }, isDefault: true }] }]]);
+
+  it("uses the running root over an idle root, and the planned model over an old holder's history", () => {
+    const plan = { profileId: "p", options: { model: "one", effort: "high", fast: true } };
+    const running = session("active", { status: "running", createdAt: "2026-11-16T03:00:00Z", options: { model: "one", effort: "low", fast: false } });
+    const archived = session("history", { archivedAt: "2026-11-16T02:00:00Z" });
+    const shown = (sessions: Session[]) => taskModelBadges(sessions, [profile], fastChoices, plan)[0]!;
+    expect(shown([session("older", { status: "idle" }), running])).toMatchObject({ effort: "低", fast: "关" });
+    expect(shown([archived])).toMatchObject({ effort: "高", fast: "开", name: "Model One" });
+    expect(shown([]).title).toContain("计划配置");
+  });
+
+  it("does not invent model settings on an unconfigured pending launch", () => {
+    const planned = { profileId: "p", options: {} };
+    const html = renderToStaticMarkup(createElement(TaskModels, { sessions: [], profiles: [profile], choices: fastChoices, planned }));
+    expect(html).toContain("计划配置");
+    expect(html).toContain("Claude 渠道");
+    expect(html).toContain("默认型号");
+    expect(html).toContain("思考 · 默认");
+    expect(html).toContain("Fast 请求 · 默认");
+    expect(html).not.toContain("Model One");
+  });
+
+  it("renders separate Fast states and retains the channel's billing warning", () => {
+    const render = (value?: boolean) => renderToStaticMarkup(createElement(FastToggle, { fast: { tier: "priority", description: "额外计费" }, value, onChange: () => {} }));
+    expect(render()).toContain("Fast 请求 · 默认");
+    expect(render(false)).toContain("Fast 请求 · 关");
+    expect(render(true)).toContain("Fast 请求 · 开");
+    expect(render(true)).toContain("额外计费");
+  });
+
+  it("distinguishes an unselected request from explicit off, on, and unsupported without reading a later default", () => {
+    const badge = (options: Session["options"]) => taskModelBadges([session("a", { options })], [profile], fastChoices)[0]!;
+    expect(badge({})).toMatchObject({ effort: "默认", fast: "默认" });
+    expect(badge({ fast: false }).fast).toBe("关");
+    expect(badge({ fast: true }).title).toContain("服务端实际档位未知");
+    expect(taskModelBadges([session("a")], [profile], choices)[0]).toMatchObject({ effort: "不支持", fast: "不支持" });
+    expect(taskModelBadges([session("a", { runtime: "codex" })], [profile], choices)[0]).toMatchObject({ effort: "默认", fast: "默认" });
+  });
+
   it("resolves default names and deduplicates a chosen default with an implicit default", () => {
     const badges = taskModelBadges([session("a"), session("b", { options: { model: "default" } })], [profile], choices);
     expect(badges).toHaveLength(1);

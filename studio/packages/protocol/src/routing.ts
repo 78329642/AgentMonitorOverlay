@@ -3,7 +3,7 @@ import type { Id } from "./entities.js";
 /**
  * 设置 → 模型与会话 → 主控派工组 (2026-12-05):
  * 公用行为池（所有组共享） + 派工分组（每组由若干可排序的模型列组成，每列领走互不重叠的行为，
- * 并指定 1 列作为主力兜底）。Bots、新建主控与升级主控只引用组 ID/组名，不各自维护配置。
+ * 并指定 1 列作为主力兜底）。AMO 子会话、Bots、新建主控与升级主控只引用组 ID/组名，不各自维护配置。
  */
 export interface RoutingBehavior {
   id: Id;
@@ -19,9 +19,9 @@ export interface RoutingLane {
   profileId: Id;
   /** Concrete model id on this profile, or null for the profile's default model. */
   model: string | null;
-  /** Optional reasoning effort override; omitted/null inherits from 子会话 / model default. */
+  /** Optional reasoning effort override; omitted/null uses the model default. */
   effort?: string | null;
-  /** Optional Fast override; omitted/null inherits from 子会话 / model default. */
+  /** Optional Fast override; omitted/null uses the model default. */
   fast?: boolean | null;
   /** Exactly one lane per non-empty group acts as the fallback when no behavior matches. */
   isFallback?: boolean;
@@ -65,6 +65,43 @@ export function selectLeadRoutingGroup(config: RoutingConfig, taskGroupRef: Id |
     return config.groups.find((group) => group.id === trimmed) ?? config.groups.find((group) => group.name.toLowerCase() === lower) ?? null;
   };
   return find(taskGroupRef) ?? find(botGroupRef()) ?? find(config.defaultGroupId);
+}
+
+// The message carries the group ID through the existing reference, queue and history paths. No session-wide switch.
+export const SESSION_ROUTING_HEADER = "子会话派工组（仅本条消息）";
+/** Runtime titles can already be truncated to 60 characters, splitting a reference in the middle. */
+export function withoutRoutingBrief(text: string): string {
+  const marker = "\n\n" + SESSION_ROUTING_HEADER;
+  return text.includes("@派工组·") && text.includes(marker) ? text.slice(0, text.indexOf(marker)) : text;
+}
+
+const routingBrief = "先用 session_routes 查组再用 session_start 填 route 的规则仅适用于自动派工。用户点名渠道或型号时跳过查组，直接用 session_start 填 model，不填 route。";
+const legacyRoutingBrief = "先用 session_routes 查询本组的行为和模型，开 AMO 子会话时用 session_start 填 route。";
+
+export function sessionRoutingRef(tag: string, id: Id): string {
+  return `${SESSION_ROUTING_HEADER} ${JSON.stringify(id)}\n- @${tag}：${routingBrief}`;
+}
+
+/** Match a complete reference, not a quoted or truncated session title. The tag keeps its original label after a rename. */
+export function sessionRoutingMention(text: string): { tag: string; id: Id; block: string } | undefined {
+  const marker = "\n\n" + SESSION_ROUTING_HEADER + " ";
+  const at = text.lastIndexOf(marker);
+  if (at < 0) return undefined;
+  const end = text.indexOf("\n", at + marker.length);
+  if (end < 0) return undefined;
+  const tag = /^- @(派工组·.+?)：先用 session_routes /u.exec(text.slice(end + 1))?.[1];
+  if (!tag || !text.slice(0, at).includes(`@${tag}`)) return undefined;
+  try {
+    const id: unknown = JSON.parse(text.slice(at + marker.length, end));
+    if (typeof id !== "string" || !id) return undefined;
+    // Queued and recalled messages can still carry the original instructions.
+    const prefix = `${marker}${JSON.stringify(id)}\n- @${tag}：`;
+    for (const brief of [routingBrief, legacyRoutingBrief]) {
+      const block = prefix + brief;
+      if (text.startsWith(block, at)) return { tag, id, block };
+    }
+  } catch { /* Malformed text is not a routing choice. */ }
+  return undefined;
 }
 
 export interface RoutingGenerateInput {

@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Bot, Layers, Bookmark, ChevronDown, Folder, Inbox, LayoutList, Monitor, Plus, RefreshCw, Search, Settings2, Star, WifiOff, X, MessagesSquare, type LucideIcon } from "lucide-react";
+import { ScanLine, ArrowRight, Bot, Layers, Bookmark, ChevronDown, Folder, Inbox, LayoutList, Monitor, Plus, RefreshCw, Search, Settings2, Star, WifiOff, X, MessagesSquare, type LucideIcon } from "lucide-react";
 import type { DevicePeer, DeviceSession } from "@amo-studio/protocol";
-import { cardsFor, when, type AndroidUpdate, type Bridge, type Card, type Location } from "./model.js";
+import { MobileTools } from "./MobileTools.js";
+import { FocusPage, type FocusPageName } from "./FocusPage.js";
+import { focusRows } from "./focusModel.js";
+import { cardsFor, focusLocation, type Inbox as PhoneInbox, type FocusTarget, when, type AndroidUpdate, type Bridge, type Card, type Location } from "./model.js";
 import { Bar, Busy, Empty, IconButton, State } from "./controls.js";
 import { useDevices } from "./useDevices.js";
 import { Chat } from "./Conversation.js";
@@ -52,6 +55,32 @@ export function RemoteConsole({bridge,mobile=false,invite=""}:{bridge:Bridge;mob
   const [systemDark,system]=useState(()=>matchMedia("(prefers-color-scheme: dark)").matches);
   const [awaiting,setAwaiting]=useState<{peer:string;sessionId:string}>();
   const began=useRef(false);
+  const [focus,setFocus]=useState<{target:FocusTarget;previous?:typeof connections[string]}>();
+  const [jump,setJump]=useState<FocusTarget>();
+  const [panel,setPanel]=useState<FocusPageName>();
+  const [shared,markShared]=useState(false);
+  useEffect(()=>{
+    if(!mobile||!bridge.phone)return;
+    const check=()=>void bridge.phone!("hasShare").then(r=>markShared(!!r.enabled)).catch(()=>{});
+    check();window.addEventListener("studio-shared",check);document.addEventListener("visibilitychange",check);
+    return()=>{window.removeEventListener("studio-shared",check);document.removeEventListener("visibilitychange",check);};
+  },[bridge,mobile]);
+  const [queue,setQueue]=useState<FocusTarget[]>([]);
+  const [inbox,setInbox]=useState<PhoneInbox>({items:[],settings:{}});
+  const inboxRead=useRef(0);
+  const configure=useCallback((input:Parameters<NonNullable<Bridge["inbox"]>>[0]={})=>{
+    if(!bridge.inbox)return;
+    const seq=++inboxRead.current;
+    void bridge.inbox(input).then(result=>{
+      if(seq===inboxRead.current&&result.items)setInbox({...result,items:result.items.sort((a,b)=>b.time-a.time)});
+    }).catch(()=>{if(Object.keys(input).length)notify("未能保存提醒设置，请重试");});
+  },[bridge,notify]);
+  useEffect(()=>{
+    if(!mobile||!devices)return;
+    const read=()=>{if(!document.hidden)configure();};
+    read();window.addEventListener("studio-inbox",read);document.addEventListener("visibilitychange",read);
+    return ()=>{window.removeEventListener("studio-inbox",read);document.removeEventListener("visibilitychange",read);};
+  },[mobile,devices,configure]);
   const list=Object.values(connections);
   const connected=list.filter(c=>c.data&&!c.error&&!c.offline);
   const active=connected.filter(c=>(c.data?.rights.includes("create")||c.data?.rights.includes("organize")));
@@ -73,11 +102,27 @@ export function RemoteConsole({bridge,mobile=false,invite=""}:{bridge:Bridge;mob
   const open=(card:Card,s?:DeviceSession)=>{
     const next={peer:card.connection.peer.id,task:card.taskId,session:s?.id};
     if(location.task&&location.task!==next.task&&!location.session)stack.current.push(location);
-    go(next);notify(""); if(s)change({last:next});
+    setFocus(undefined);setJump(undefined);go(next);notify(""); if(s)change({last:next});
   };
   const star=(key:string)=>change({favorites:prefs.favorites.includes(key)?prefs.favorites.filter(k=>k!==key):[...prefs.favorites,key]});
-  const home=()=>{stack.current=[];go(root);pair(false);manage(false);wait("");setAwaiting(undefined);};
+  const home=()=>{setPanel(undefined);setQueue([]);setJump(undefined);setFocus(undefined);stack.current=[];go(root);pair(false);manage(false);wait("");setAwaiting(undefined);};
   const switchTab=(next:Tab)=>{home();select(next);sort("全部");search("");showSearch(false);setProject("");filterBy("");};
+  const feed={...inbox,items:inbox.items.filter(i=>connections[i.peer]?.data?.scope===i.scope)};
+  function visit(t:FocusTarget){
+    if(t.id)configure({mark:t.id});
+    if(!t.session&&!t.task){setPanel("focus");return;}
+    const next=focusLocation(cards,t);
+    if(!next){notify("电脑离线、内容已移除或授权已变化");return;}
+    go(next);setJump(t);if(next.session)change({last:next});
+  }
+  function advance(remaining:FocusTarget[]){
+    const available=focusRows(cards,Number(inbox.settings.stall??15),Date.now()).filter(r=>r.kind==="waiting");
+    const live=remaining.filter(t=>available.some(({target:r})=>r.peer===t.peer&&r.task===t.task&&r.session===t.session&&r.item===t.item));
+    setQueue(live);
+    if(live.length)visit(live[0]!);
+    else{go(root);setPanel("focus");setJump(undefined);notify("本次队列已结束，请查看最新待处理");}
+  }
+  const batch=queue.length?{current:queue[0]!,count:queue.length,next:()=>advance(queue.slice(1)),exit:()=>{setQueue([]);setJump(undefined);go(root);}}:undefined;
   const updateCurrent=useCallback(()=>{if(current)void read(current.peer,true);},[read,current?.peer.id]);
   useEffect(()=>{
     const m=matchMedia("(prefers-color-scheme: dark)");
@@ -93,14 +138,51 @@ export function RemoteConsole({bridge,mobile=false,invite=""}:{bridge:Bridge;mob
   },[devices,prefs.last,prefs.resume,invite]);
   useEffect(()=>{if(target?.data)wait("");},[target]);
   useEffect(()=>{
-    if(!location.task||!current?.data||current.offline)return;
+    if(!devices||!bridge.takeFocus)return;
+    function receive(){
+      const t=bridge.takeFocus?.();
+      if(!t)return;
+      if(t.page==="focus"){
+        if(!start||confirm("离开新建表单，打开 Focus？")){compose(undefined);switchTab("home");setPanel("focus");}
+        return;
+      }
+      if(t.id)configure({mark:t.id});
+      const peer=devices?.peers.find(p=>p.id===t.peer);
+      if(!peer){notify("提醒对应的电脑已移除");return;}
+      setFocus({target:t,previous:connections[t.peer]});
+      if(connections[t.peer]?.data||connections[t.peer]?.error)void read(peer,true);
+    }
+    window.addEventListener("studio-focus",receive);
+    receive();
+    return ()=>window.removeEventListener("studio-focus",receive);
+  },[devices,connections,bridge,read,notify,configure,start]);
+  useEffect(()=>{
+    if(!focus)return;
+    const c=connections[focus.target.peer];
+    if(c===focus.previous)return;
+    if(c?.offline){
+      if(!focus.previous?.error)notify("电脑暂时离线，恢复连接后可查看提醒");
+      return;
+    }
+    setFocus(undefined);
+    const next=focusLocation(cards,focus.target);
+    if(!next){notify("提醒已失效，或电脑授权已变化");return;}
+    if(start&&!confirm("离开当前新建表单，查看任务提醒？"))return;
+    compose(undefined);showUpdate(undefined);switchTab("home");
+    go(next);setJump(focus.target);notify("");
+    if(next.session)change({last:next});
+  },[focus,connections,cards]);
+  useEffect(()=>{
+    if(focus||!location.task||!current?.data||current.offline)return;
     if(!picked||location.session&&!session){go(root);notify("会话已移除或权限已变化");change({last:undefined});}
-  },[current,picked,session,location,notify,change]);
+  },[current,picked,session,location,notify,change,focus]);
   function back() {
     if(start)compose(undefined);
     else if(pairing&&devices?.peers.length)pair(false);
     else if(waiting){wait("");manage(true);}
     else if(managing)manage(false);
+    else if(panel&&location.task){setQueue([]);go(root);setJump(undefined);}
+    else if(panel)setPanel(panel==="focus"?undefined:"focus");
     else if(location.session)go({...location,session:undefined});
     else if(location.task)go(stack.current.pop()??root);
     else if(searching){showSearch(false);search("");}
@@ -123,7 +205,7 @@ export function RemoteConsole({bridge,mobile=false,invite=""}:{bridge:Bridge;mob
     const t=cards.find(c=>c.connection.peer.id===awaiting.peer&&c.sessions.some(s=>s.id===awaiting.sessionId));
     if(t){open(t,t.sessions.find(s=>s.id===awaiting.sessionId));setAwaiting(undefined);}
   },[awaiting,cards]);
-  const hub:Hub={bridge,cards,connections:list,back,open,start:compose,message:notify,
+  const hub:Hub={batch,delivery:jump?.delivery&&!location.session?jump.item:undefined,bridge,cards,connections:list,back,open,start:compose,message:notify,
     sync:c=>read(c.peer,true),enter:(c,reply)=>{if(reply.sessionId)setAwaiting({peer:c.peer.id,sessionId:reply.sessionId});}};
   useEffect(()=>{if(!warning)return;const timer=setTimeout(()=>notify(""),5000);return()=>clearTimeout(timer);},[warning,notify]);
   const page=()=>{
@@ -143,14 +225,15 @@ export function RemoteConsole({bridge,mobile=false,invite=""}:{bridge:Bridge;mob
       remove={async id=>{await resync(await bridge.change({op:"forget",id}));if(id===filter)filterBy("");}}/>;
     if(location.task){
       if(!picked)return <div className="rw-layer"><Bar title="远程任务" back={back}/>{current?.error?<Empty icon={WifiOff} title="暂时无法打开" hint={current.error}><button onClick={home}>返回工作台</button></Empty>:<Busy text="正在同步会话"/>}</div>;
-      if(session)return <Chat key={picked.key+"/"+session.id+"/"+current?.data?.scope} card={picked} session={session} prefs={prefs} bridge={bridge}
+      if(session)return <Chat shared={shared} consumed={()=>markShared(false)} batch={batch} focus={jump?.peer===location.peer&&jump.session===session.id?jump:undefined} key={picked.key+"/"+session.id+"/"+current?.data?.scope} card={picked} session={session} prefs={prefs} bridge={bridge}
         back={back} refresh={updateCurrent} open={s=>open(picked,s)} create={()=>compose({card:picked})}/>;
       if(picked.kind==="bot")return <RobotPage key={picked.key+"/"+current?.data?.scope} card={picked} hub={hub}/>;
       if(picked.kind==="group")return <GroupPage key={picked.key+"/"+current?.data?.scope} card={picked} hub={hub}/>;
       if(picked.kind!=="task")return <FolderPage key={picked.key+"/"+current?.data?.scope} card={picked} hub={hub}/>;
-      return <Task hub={hub} key={picked.key} card={picked} back={back} open={s=>open(picked,s)} create={()=>compose({card:picked})} favorite={prefs.favorites.includes(picked.key)} star={()=>star(picked.key)}/>;
+      return <Task hub={hub} key={picked.key+(hub.delivery||"")} card={picked} back={back} open={s=>open(picked,s)} create={()=>compose({card:picked})} favorite={prefs.favorites.includes(picked.key)} star={()=>star(picked.key)}/>;
     }
 
+    if(panel)return <FocusPage hub={hub} page={panel} show={setPanel} back={back} inbox={feed} configure={configure} refresh={()=>void refresh()} visit={visit} begin={advance}/>;
     return <>
       {tab==="project"||tab==="topic"||tab==="bot"?<Directory key={tab} hub={hub} kind={tab}/>:tab==="settings"?<Preferences bridge={bridge} connections={list} prefs={prefs} change={change} devices={()=>manage(true)} add={()=>pair(true)} updates={openUpdates}/>:
       <>
@@ -158,6 +241,7 @@ export function RemoteConsole({bridge,mobile=false,invite=""}:{bridge:Bridge;mob
           <div className="rw-expand"><h1>{tab==="saved"?"收藏":"工作台"}</h1>
             <button className="rw-connection" onClick={()=>manage(true)}><i className={connected.length?"live":""}/><span>{list.length===1?list[0]?.peer.name:connected.length+" / "+list.length+" 台在线"}</span><ChevronDown size={14}/></button>
           </div>
+          {mobile&&<button className="rw-icon pf-launch" aria-label="Focus 工作台" onClick={()=>setPanel("focus")}><ScanLine size={22}/>{feed.items.some(i=>!i.read)&&<i/>}</button>}
           <IconButton name={tab==="saved"?"返回全部任务":"收藏"} icon={Bookmark} flag={tab==="saved"} onClick={()=>switchTab(tab==="saved"?"home":"saved")}/>
           <IconButton name="搜索任务" icon={Search} onClick={()=>{showSearch(!searching);search("");}} flag={searching}/>
           <IconButton name="刷新" icon={RefreshCw} onClick={()=>void refresh()} disabled={loading}/>
@@ -169,6 +253,8 @@ export function RemoteConsole({bridge,mobile=false,invite=""}:{bridge:Bridge;mob
         </div>}
         <div className="rw-counters" aria-label="远程任务">{(["全部","进行中","待处理"] as const).map((m,i)=><button key={m} aria-pressed={mode===m} onClick={()=>sort(m)}>{m}<b>{[filtered.length,running.length,pending.length+botItems.reduce((n,t)=>n+(t.bot?.waiting??0),0)][i]}</b></button>)}</div>
         <div className="rw-scroll rw-board">
+          {mobile&&tab==="home"&&shared&&<p className="rw-alert">已收到分享，请进入会话后点「导入分享」。</p>}
+          {mobile&&tab==="home"&&<MobileTools hub={hub}/>}
           {visible.map(c=>c.error&&<button key={c.peer.id} className="rw-alert" onClick={()=>{if(c.error?.includes("校验码"))wait(c.peer.id);else manage(true);}}>
             <WifiOff size={16}/>{c.peer.name} · {c.error}{c.data?"，显示上次同步的内容":""}</button>)}
           {(pending.length>0||botItems.length>0)&&mode!=="进行中"&&<section className="rw-incoming"><h3>等你处理<span>{pending.length+botItems.reduce((n,t)=>n+(t.bot?.waiting??0),0)}</span></h3>
@@ -193,7 +279,7 @@ export function RemoteConsole({bridge,mobile=false,invite=""}:{bridge:Bridge;mob
     {page()}
     {update!==undefined&&<Update connections={list} bridge={bridge} initial={update} beta={!!prefs.betaUpdates} channel={betaUpdates=>change({betaUpdates})} close={()=>showUpdate(undefined)}/>}
     {warning&&<div className="rw-alert rw-toast" role="alert">{warning}<IconButton name="关闭提示" icon={X} onClick={()=>notify("")}/></div>}
-    {start&&<NewWork bridge={bridge} connections={active} start={start} close={()=>compose(undefined)} done={created}/>}
+    {start&&<NewWork bridge={bridge} connections={list.filter(c=>c.data&&(c.data.rights.includes("create")||c.data.rights.includes("organize")))} start={start} close={()=>compose(undefined)} done={created}/>}
   </div>;
 }
 

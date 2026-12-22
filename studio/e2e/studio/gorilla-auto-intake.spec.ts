@@ -24,7 +24,7 @@ test("Studio intake center auto-saves rules and retains them when paused", async
     await own.api("POST", "/api/team-board/gorilla/connect", { key: fixture.token });
 
     await page.getByRole("button", { name: "Bot 选项", exact: true }).click();
-    await page.getByRole("menuitem", { name: "打开 Bots 工作台" }).click();
+    await page.getByRole("menuitem", { name: "机器人团队总览" }).click();
     await page.getByRole("button", { name: "管理 Bots", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "设置", exact: true }).getByTestId("studio-bots-settings");
     await settings.getByRole("group", { name: "Bot 列表" }).getByRole("button", { name: bot.name, exact: true }).click();

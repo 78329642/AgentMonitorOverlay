@@ -7,6 +7,7 @@ import { scratchpadBridge } from "./bridge.js";
 import { clipboardText, pageFromKey, shortcutLabel } from "./logic.js";
 import { inNotesProgram, notesCall } from "../notes/api.js";
 import { PadImages, PadImageViewer } from "./PadImages.js";
+import { NoteWork } from "./NoteWork.js";
 import { SAVE_LABELS, useScratchpad } from "./useScratchpad.js";
 
 // The scratchpad window (loaded with #scratchpad; after old AMO's ScratchpadApp): numbered pages, Alt+1…9 to switch,
@@ -313,6 +314,7 @@ function ScratchpadWindow({ link }: { link: HostLink }) {
           {status ? ` · ${status}` : ""}
         </span>
         <span className="spacer" />
+        {notes && <NoteWork key={active} page={active} area={area} link={link} images={images}/>}
         <button type="button" className="btn-ghost small" onClick={clear} disabled={empty}>
           清空
         </button>

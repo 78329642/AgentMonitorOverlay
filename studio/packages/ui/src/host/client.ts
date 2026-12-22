@@ -1,5 +1,6 @@
 import type { GorillaCardSelection, HostErrorBody, HostRoute, RouteRequest, RouteResponse, StateSnapshot } from "@amo-studio/protocol";
 import type { UpdateAction, ReleaseCatalog, ReleaseJob, ReleaseLogPart, ReleasePreview, ReleaseRequest, VersionStatus } from "../../../app/src/version-view.js";
+import type { OutcomeReferenceRequest, OutcomeWindowTarget } from "@amo-studio/protocol";
 
 // Typed client for the Host API. The Electron preload provides the Host URL and token (window.amo.host()).
 
@@ -18,6 +19,12 @@ declare global {
     amo?: {
       host(): Promise<{ url: string; token: string } | null>;
       workbenchReady?(url: string): void;
+      openOutcome?(target: OutcomeWindowTarget): Promise<void>;
+      currentOutcome?(): Promise<OutcomeWindowTarget | null>;
+      onOutcome?(cb: (target: OutcomeWindowTarget | null) => void): () => void;
+      referenceOutcome?(req: OutcomeReferenceRequest): Promise<void>;
+      onOutcomeAppend?(cb: (id: number, req: OutcomeReferenceRequest) => void): () => void;
+      outcomeReply?(id: number, error?: string): void;
       versions?: {
         status(): Promise<VersionStatus>;
         update(action: UpdateAction): Promise<void>;
@@ -43,6 +50,7 @@ declare global {
       /** Opens an http(s) link in the system browser (Electron); absent in a plain browser. */
       openExternal?(url: string): Promise<void>;
       teamGorilla?: {
+        readLinkedCard?(requestId: string): void;
         checkSession(): Promise<"ready" | "login" | "unavailable">;
         signIn(): Promise<void>;
         show(id: string, target: { projectId?: string; itemId?: string }, region: TeamBoardRegion, theme: TeamBoardTheme): Promise<boolean>;
@@ -53,7 +61,7 @@ declare global {
         onSignInClosed(cb: () => void): () => void;
         onViewError(cb: (id: string) => void): () => void;
         onHelp(cb: () => void): () => void;
-        onCardDispatch(cb: (id: string, card: GorillaCardSelection) => void): () => void;
+        onCardDispatch(cb: (id: string, card: GorillaCardSelection, action: "dispatch" | "todo") => void): () => void;
         onCardError(cb: (id: string, error: string) => void): () => void;
         assignCard(itemId: string, robotId: string): Promise<void>;
       };
@@ -117,6 +125,15 @@ declare global {
       openCanvasMini?(target: { topicId?: string }): Promise<void>;
       /** In the 画布小窗: keep it on top of other windows (or not); without a value, whether it is. */
       canvasMiniTop?(on?: boolean): Promise<boolean>;
+      openBotDesktop?(id: string): Promise<void>;
+      outsideGhost?(icon: string | null, name?: string, style?: string): void;
+      outsideDrop?(id:string,pick:import("../../../app/src/outside-view.js").OutsidePick,icon:string,capture:boolean):Promise<import("../../../app/src/outside-view.js").ReviewMaterial | undefined>;
+      onReviewDrag?(cb: (drag: import("../../../app/src/outside-view.js").ReviewDrag | null) => void): () => void;
+      finishReviewDrop?(ticket: string, item: import("../../../app/src/outside-view.js").ReviewMaterial | null): void;
+      outsideTake?():Promise<import("../../../app/src/outside-view.js").OutsideDelivery|undefined>;
+      outsideMedia?(token:string):Promise<Uint8Array>;
+      onOutside?(cb:()=>void):()=>void;
+      dockBotDesktop?(action: "left" | "right" | "fold" | "expand"): Promise<void>;
       /** One window drag's summary, for logs/resize-trace.log (Electron). */
       trace?(summary: unknown): void;
       windowControls?: {

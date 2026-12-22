@@ -27,8 +27,8 @@ async function call(request: ApiRequest) {
 }
 
 async function bind(binding: Binding) {
-  const routes = binding.routes.map(({ method, path, ...options }, route) =>
-    untypedRoute(method, path, async (ctx) => {
+  const routes = binding.routes.map(({ method, path, matcher, ...options }, route) => {
+    const bound = untypedRoute(method, path, async (ctx) => {
       const reply = await call({ kind: "invoke", route, ctx: { ...ctx, query: ctx.query.toString() } });
       switch (reply.kind) {
         case "file": return new FileReply(reply.file.path, reply.file.mime, reply.file.options);
@@ -36,7 +36,9 @@ async function bind(binding: Binding) {
         case "json": return reply.status === 200 ? reply.value : new JsonReply(reply.status, reply.value);
         default: throw new Error("Unexpected Runtime response");
       }
-    }, options));
+    }, options);
+    return matcher ? { ...bound, pattern: new RegExp(matcher.source, matcher.flags), keys: matcher.keys } : bound;
+  });
   return startDesktopServer(binding, {
     routes,
     invoke: async (route, ctx) => route.handle(ctx),

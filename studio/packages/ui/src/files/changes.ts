@@ -1,4 +1,4 @@
-import { recordedFileEdits, type FileDiff, type SessionItem } from "@amo-studio/protocol";
+import { recordedFileEdits, scriptTargets, scriptWritePattern, type FileDiff, type SessionItem } from "@amo-studio/protocol";
 
 // What a turn changed (stage 12, S12-C): the files its edit calls touched, with line counts and the diff of the turn,
 // and a diff read as rows for the preview's 本轮改动 view.
@@ -15,20 +15,35 @@ const isRawAddition = (change: FileDiff["change"], lines: readonly string[]) => 
 
 export { recordedFileEdits as recordedEdits };
 
-/** Shell output is evidence, never a patch. Only associate a printed basename when unambiguous. */
+/** Only live snapshots contribute to line counts. Historical commands can provide leads. */
 export function sessionReviewChanges(items: readonly SessionItem[]) {
-  const files = recordedChanges(items).map(file => ({ ...file, scripts: [] as { id: string; createdAt: string; command: string }[] }));
+  const files = recordedChanges(items).map(file => ({ ...file, scripts: [] as { id: string; createdAt: string; command: string; result?: string }[] }));
+  const byPath = new Map(files.map(file => [keyOf(file.path), file]));
   const paths = new Map<string, typeof files[number] | null>();
   for (const file of files) {
     const path = keyOf(file.path);
     for (const key of new Set([path, path.split("/").pop()!])) paths.set(key, paths.has(key) ? null : file);
   }
   for (const item of items) {
-    if (item.type !== "tool" || item.name !== "shell" || item.status !== "completed" || !item.detail || item.exitCode) continue;
+    if (item.type !== "tool" || item.name !== "shell" || (!item.scriptWrites && (item.status !== "completed" || item.exitCode))) continue;
     const command = item.input || item.summary;
-    if (!/\b(?:write_bytes|write_text|writeFileSync|writeFile|WriteAllText|WriteAllBytes|WriteAllLines)\s*\(|\b(?:Set-Content|Add-Content|Out-File)\b/i.test(command)) continue;
-    const source = keyOf(command);
+    if (!item.scriptWrites && !scriptWritePattern.test(command)) continue;
     const seen = new Set<string>();
+    const writes = item.scriptWrites ?? scriptTargets(command, item.cwd).map(path => ({ path, result: undefined }));
+    for (const { path, result } of writes) {
+      if (result === "unchanged") continue;
+      const key = keyOf(path);
+      let file = byPath.get(key);
+      if (!file) {
+        file = { path, change: "update", edits: 0, patches: [], added: 0, removed: 0, scripts: [] };
+        files.push(file);
+        byPath.set(key, file);
+      }
+      if (!seen.has(file.path)) file.scripts.push({ id: item.id, createdAt: item.createdAt, command, result });
+      seen.add(file.path);
+    }
+    if (item.scriptWrites || !item.detail || seen.size) continue;
+    const source = keyOf(command);
     for (const line of item.detail.split("\n")) {
       const file = paths.get(keyOf(line.trim()));
       if (!file || seen.has(file.path) || !source.includes(keyOf(file.path).split("/").pop()!)) continue;

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { BotLesson, StudioBot, Workspace } from "@amo-studio/protocol";
+import type { BotLesson, BotLessonDecision, StudioBot, Workspace } from "@amo-studio/protocol";
 import { IconChevronDown, IconRead } from "../chat/icons.js";
 import { call, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
@@ -24,7 +24,7 @@ export function lessonText(lesson: BotLesson, workspaces: readonly Workspace[]) 
     tag: "建议提为通用", write: "写入通用经验", hint: "追加到 MEMORY.md",
     source: `${projects.join("、")} 的工程笔记里都出现过，建议提到通用经验`,
   };
-  return { tag: "通用", write: "写入通用经验", hint: "追加到 MEMORY.md", source: card };
+  return { tag: "通用", write: "写入通用经验", hint: "追加到 MEMORY.md", source: [projects[0], card].filter(Boolean).join(" · ") };
 }
 
 /**
@@ -36,15 +36,17 @@ export function BotLessonSection({ link, bot, workspaces }: { link: HostLink; bo
   const [rows, , reload] = useLiveResource({
     initial: EMPTY,
     load: () => call(link, "GET /api/bots/:id/lessons", { id: bot.id }),
-    reloadOn: (event) => event.type === "bots.changed",
+    reloadOn: (event) => event.type === "bots.changed" || event.type === "bot-files.changed" && event.botId === bot.id,
     reloadDelay: 150,
   }, [link.url, link.token, bot.id]);
   const [busy, setBusy] = useState<string>();
-  async function settle(lesson: BotLesson, action: "adopt" | "dismiss") {
+  const [confirm, setConfirm] = useState<{ id: string; revision?: string; resolution?: "keep" | "replace"; generalText?: string }>();
+  async function settle(lesson: BotLesson, action: "adopt" | "dismiss", decision?: BotLessonDecision) {
     setBusy(lesson.id);
     try {
-      await call(link, "POST /api/bots/:id/lessons/:lessonId/:action", { id: bot.id, lessonId: lesson.id, action });
-      showToast({ text: action === "adopt" ? (lesson.kind === "project" ? "已写入工程笔记" : "已写入 MEMORY.md") : "已丢掉这条经验" });
+      await call(link, "POST /api/bots/:id/lessons/:lessonId/:action", { id: bot.id, lessonId: lesson.id, action }, { revision: lesson.revision, resolution: decision?.resolution, generalText: decision?.generalText });
+      setConfirm(undefined);
+      showToast({ text: action === "adopt" ? (lesson.kind === "project" ? "已写入工程笔记" : "已写入 MEMORY.md") : "已忽略本次建议" });
     } catch (error) { showToast({ text: error instanceof Error ? error.message : String(error), error: true }); }
     finally { setBusy(undefined); reload(); }
   }
@@ -53,14 +55,40 @@ export function BotLessonSection({ link, bot, workspaces }: { link: HostLink; bo
     <summary><IconChevronDown />待确认经验<span>{rows.length}</span></summary>
     {rows.map((lesson) => {
       const text = lessonText(lesson, workspaces);
+      const editing = confirm?.id === lesson.id && confirm.revision === lesson.revision ? confirm : undefined;
+      const promote = lesson.kind === "promote";
+      const conflict = !!lesson.conflicts?.length;
+      function choose(resolution?: "keep" | "replace") {
+        if (promote || resolution === "replace") setConfirm({ id: lesson.id, revision: lesson.revision, resolution, generalText: promote ? "" : undefined });
+        else void settle(lesson, "adopt", { resolution });
+      }
+      if (lesson.unavailable) return <p key={lesson.id}>{lesson.unavailable}</p>;
       return <article key={lesson.id} className="bot-suggestion bot-lesson" aria-label={`待确认经验：${text.tag}`}>
         <header><IconRead /><strong><span className="bot-lesson-tag" data-kind={lesson.kind}>{text.tag}</span></strong><time dateTime={lesson.updatedAt}>{relativeTime(lesson.updatedAt)}</time></header>
+        {conflict && <div className="bot-lesson-conflict">
+          <strong>疑似冲突 · 原规则</strong>
+          {lesson.conflicts!.map((entry, i) => <div key={i}><p className="bot-lesson-text">{entry.line}</p><small>{entry.source}</small></div>)}
+          <strong>本次建议</strong>
+        </div>}
         <p className="bot-lesson-text">{lesson.text}</p>
         <p>{text.source}</p>
-        <div className="bot-suggestion-actions">
-          <button type="button" className="btn-primary small" disabled={!!busy} title={text.hint} onClick={() => void settle(lesson, "adopt")}>{text.write}</button>
-          <button type="button" className="btn-ghost small" disabled={!!busy} title="不写入，直接丢掉这条" onClick={() => void settle(lesson, "dismiss")}>丢掉</button>
-        </div>
+        {confirm?.id === lesson.id && !editing && <p role="alert">笔记已变化，请重新核对。</p>}
+        {editing ? <>
+          {editing.resolution === "replace" && <p>将替换上方列出的原规则，保留历史记录。其他内容不变。</p>}
+          {promote && <label>仅填写可跨项目使用的内容，移除项目名称、路径和私有信息。
+            <textarea className="side-textarea" aria-label="通用内容" maxLength={2000} value={editing.generalText} onChange={e => setConfirm({ ...editing, generalText: e.target.value })}/>
+          </label>}
+          <div className="bot-suggestion-actions">
+            <button type="button" className="btn-primary small" disabled={!!busy || promote && !editing.generalText?.trim()} onClick={() => void settle(lesson, "adopt", editing)}>{promote ? "确认写入通用经验" : "确认替换"}</button>
+            <button type="button" className="btn-ghost small" disabled={!!busy} onClick={() => setConfirm(undefined)}>取消</button>
+          </div>
+        </> : <div className="bot-suggestion-actions">
+          {conflict ? <>
+            <button type="button" className="btn-primary small" disabled={!!busy} onClick={() => choose("keep")}>保留两条</button>
+            <button type="button" className="btn-ghost small" disabled={!!busy} onClick={() => choose("replace")}>替换原规则</button>
+          </> : <button type="button" className="btn-primary small" disabled={!!busy} title={text.hint} onClick={() => choose()}>{text.write}</button>}
+          <button type="button" className="btn-ghost small" disabled={!!busy} onClick={() => void settle(lesson, "dismiss")}>忽略本次建议</button>
+        </div>}
       </article>;
     })}
   </details>;

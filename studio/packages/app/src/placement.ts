@@ -103,6 +103,14 @@ export function centreIn(size: Size, a: Rect): Rect {
   return { x: Math.round(a.x + (a.width - width) / 2), y: Math.round(a.y + (a.height - height) / 2), width: Math.round(width), height: Math.round(height) };
 }
 
+/** When a robot folds or expands, retain the nearer edge of its current display. */
+export function placeBotDesktop(current: Rect, size: Size, workArea: Rect, action: "left" | "right" | "fold" | "expand"): Rect {
+  const rightHalf = current.x + current.width / 2 > workArea.x + workArea.width / 2;
+  const anchor = rightHalf ? current.x + current.width - size.width : current.x;
+  const x = action === "left" ? workArea.x : action === "right" ? workArea.x + workArea.width - size.width : anchor;
+  return clampInto({ x, y: current.y, ...size }, workArea);
+}
+
 /**
  * Bounds for the workbench window: the remembered bounds if enough of the title strip lies on some display (shrunk
  * to that display if it no longer fits), otherwise the default size centred on the primary display.

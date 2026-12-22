@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, CircleCheck, CircleX, Clock3, Download, FileText, Film, History, Play } from "lucide-react";
 import { PLANE_UNITY_BUILD_TARGETS, type PlaneUnityBuildTarget, type PlaneUnityReview as Review, type PlaneUnityRun } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { Markdown } from "../lib/markdown.js";
@@ -13,9 +14,46 @@ const timingLabels = {
   freezeMs: "冻结候选", queueMs: "排队", checkoutMs: "准备工作树", editorMs: "Editor 总耗时", importMs: "首次导入", testMs: "PlayMode 用例",
 } as const;
 
-function RunEvidence({ link, taskId, run }: { link: HostLink; taskId: string; run: PlaneUnityRun }) {
-  const [playing, setPlaying] = useState(false);
-  const [copiedPath, setCopiedPath] = useState(false);
+type Preview = { summary: ReactNode; environment: string | undefined };
+
+function Replay({ src, failed }: { src: string; failed: boolean }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [started, setStarted] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const [duration, setDuration] = useState(0);
+  const label = failed ? "本轮 Unity 诊断录像" : "本版 Unity 验收录像";
+  if (unavailable) return <div className="plane-unity-missing" role="status">
+    <Film size={26} aria-hidden="true" />无法播放这段录像
+    <div className="plane-unity-actions">
+      <button type="button" className="btn-ghost small" onClick={() => { setStarted(false); setUnavailable(false); }}>重试</button>
+      <a href={src} download="runtime.mp4"><Download size={15} aria-hidden="true" />下载录像</a>
+    </div>
+  </div>;
+  return <div className="plane-unity-player">
+    <video ref={video} tabIndex={started ? 0 : -1} controls={started} playsInline preload="metadata" src={src} aria-label={label}
+      onLoadedMetadata={event => setDuration(Math.floor(event.currentTarget.duration))}
+      onError={() => setUnavailable(true)} />
+    {!started && <button className="plane-unity-play" type="button" aria-label={failed ? "播放诊断录像" : "播放验收录像"} onClick={() => {
+      const player = video.current;
+      if (!player) return;
+      setStarted(true);
+      player.focus();
+      void player.play().catch(() => { if (player.error) setUnavailable(true); });
+    }}>
+      <Play size={22} fill="currentColor" aria-hidden="true" />
+      {Number.isFinite(duration) && duration > 0 && <span>{Math.floor(duration / 60)}:{String(duration % 60).padStart(2, "0")}</span>}
+    </button>}
+  </div>;
+}
+
+function RunEvidence({ link, taskId, run, preview, directory }: {
+  link: HostLink; taskId: string; run: PlaneUnityRun; preview?: Preview | undefined; directory?: string | undefined;
+}) {
+  const [showVideo, setShowVideo] = useState<boolean>();
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  const [copyStatus, setCopyStatus] = useState("");
+  const expanded = showVideo ?? !!preview;
   const url = (kind: "video" | "log" | "capture") => planeUnityArtifactUrl(link, taskId, run.id, kind);
   const label = run.failureStage === "environment" ? "环境受阻" : run.failureStage === "candidate" ? "候选预检失败" : labels[run.state];
   const tone = run.state === "failed" || run.failureStage ? "error" : run.state === "ready" ? "ok" : "pending";
@@ -23,53 +61,69 @@ function RunEvidence({ link, taskId, run }: { link: HostLink; taskId: string; ru
     const ms = run.timings?.[key as keyof typeof timingLabels];
     return ms === undefined ? [] : [{ label: title, value: `${(ms / 1000).toFixed(1)} 秒` }];
   });
-  const copyProjectPath = () => {
-    if (!run.project || !navigator.clipboard?.writeText) return;
-    void navigator.clipboard.writeText(run.project).then(() => {
-      setCopiedPath(true);
-      setTimeout(() => setCopiedPath(false), 1400);
-    }).catch(() => {});
+  const copyProjectPath = async () => {
+    if (!run.project) return;
+    try { await navigator.clipboard.writeText(run.project); setCopyStatus("已复制"); }
+    catch { setCopyStatus("复制失败"); }
+    setTimeout(() => setCopyStatus(""), 1600);
   };
-  return <div className="plane-unity-evidence" data-tone={tone}>
-    <div className="plane-unity-run-head">
-      <div className="plane-unity-run-meta">
-        <span className="plane-unity-state-pill" data-tone={tone}>{label}</span>
-        {run.buildTarget && <span className="plane-unity-meta-chip">{PLANE_UNITY_BUILD_TARGETS[run.buildTarget]}</span>}
-        <code className="plane-unity-meta-chip" title={run.commit}>{run.commit.slice(0, 10)}</code>
-        {run.state === "recording" && <span className="plane-unity-meta-chip">计划录制 {run.seconds} 秒</span>}
-      </div>
-      <div className="plane-unity-run-links">
-        {run.video && <button type="button" className="btn-ghost small" onClick={() => setPlaying(!playing)}>{playing ? "收起视频" : run.state === "failed" ? "查看诊断录像" : "查看视频"}</button>}
-        {run.project && <>
-          <a className="workflow-evidence-chip" href={url("log")} download="Unity-Editor.log">
-            <svg className="workflow-evidence-chip-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2H4.5A1.5 1.5 0 0 0 3 3.5v9A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V5.5L9.5 2Z" /><path d="M9.5 2v3.5H13" /></svg>
-            <span>Unity 日志</span>
-          </a>
-          <a className="workflow-evidence-chip" href={url("capture")} download="capture.log">
-            <svg className="workflow-evidence-chip-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2H4.5A1.5 1.5 0 0 0 3 3.5v9A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V5.5L9.5 2Z" /><path d="M9.5 2v3.5H13" /></svg>
-            <span>录制日志</span>
-          </a>
-        </>}
-      </div>
-    </div>
-    {!!timings.length && <div className="plane-unity-timings" aria-label="运行耗时">
-      {timings.map((item) => <div className="plane-unity-timing-cell" key={item.label}>
-        <span className="plane-unity-timing-label">{item.label}</span>
-        <strong className="plane-unity-timing-value">{item.value}</strong>
-      </div>)}
-    </div>}
-    {run.message && <p className={run.state === "failed" ? "form-error plane-unity-message" : "plane-unity-message-box"}>{run.message}</p>}
+  const logs = run.project && <div className="plane-unity-run-links">
+    <a href={url("log")} download="Unity-Editor.log"><Download size={14} aria-hidden="true" />Unity 日志</a>
+    <a href={url("capture")} download="capture.log"><Download size={14} aria-hidden="true" />录制日志</a>
+  </div>;
+  const meta = <div className="plane-unity-run-meta">
+    {preview && <strong><Film size={15} aria-hidden="true" />{run.state === "failed" ? "Unity 诊断录像" : "Unity 运行录像"}</strong>}
+    {run.buildTarget && <span>{PLANE_UNITY_BUILD_TARGETS[run.buildTarget]}</span>}
+    {!preview && <code title={run.commit}>{run.commit.slice(0, 10)}</code>}
+    <span data-tone={tone}>{label}</span>
+    {run.state === "recording" && <span>计划录制 {run.seconds} 秒</span>}
+  </div>;
+  const toggle = run.video && <button type="button" className="link-btn" aria-expanded={expanded} onClick={() => setShowVideo(!expanded)}>
+    {expanded ? "收起视频" : run.state === "failed" ? "查看诊断录像" : "查看视频"}
+  </button>;
+  const player = expanded && run.video && <Replay src={url("video")} failed={run.state === "failed"} />;
+  const details = <>
+    {!!timings.length && <dl className="plane-unity-timings" aria-label="运行耗时">
+      {timings.map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
+    </dl>}
+    {preview && directory && <div className="plane-unity-path-row"><span>Unity 工程目录</span><code>{directory}</code></div>}
+    {preview && run.method && <div className="plane-unity-path-row"><span>运行入口</span><code>{run.method}</code></div>}
     {run.project && <div className="plane-unity-path-row">
-      <span className="plane-unity-path-label">隔离工程</span>
-      <code className="plane-bot-path-box" title={run.project}>{run.project}</code>
-      <button type="button" className="btn-ghost small plane-unity-copy-btn" onClick={copyProjectPath}>{copiedPath ? "已复制" : "复制"}</button>
+      <span>隔离工程</span>
+      <code title={run.project}>{run.project}</code>
+      <button type="button" className="btn-ghost small" onClick={() => void copyProjectPath()} aria-live="polite">{copyStatus || "复制"}</button>
     </div>}
-    {playing && <video controls preload="metadata" src={url("video")} aria-label={run.state === "failed" ? "本轮 Unity 诊断录像" : "本版 Unity 验收录像"} />}
+    {preview?.environment && <div className="plane-unity-path-row"><span>验证环境</span><span>{preview.environment}</span></div>}
+  </>;
+  return <div className="plane-unity-evidence">
+    {preview ? <div className="plane-unity-stage" data-expanded={expanded}>
+      <div className="plane-unity-media">
+        {player}
+        <div className="plane-unity-run-head">{meta}{toggle}</div>
+      </div>
+      <div className="plane-unity-findings">{preview.summary}</div>
+    </div> : <>
+      <div className="plane-unity-run-head">{meta}<div className="plane-unity-actions">{toggle}{logs}</div></div>
+      {player}
+    </>}
+    {run.message && <p className={tone === "error" ? "form-error" : "side-note"}>{run.message}</p>}
+    {preview ? <div className="plane-unity-diagnostics">
+      <div className="plane-unity-run-head">
+        <button type="button" className="plane-unity-toggle" aria-controls={detailsId} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Clock3 size={16} aria-hidden="true" />运行详情
+          <span>{[directory, run.commit.slice(0, 10), run.timings?.editorMs !== undefined && `Editor 总耗时 ${(run.timings.editorMs / 1000).toFixed(1)} 秒`].filter(Boolean).join(" · ")}</span>
+          <ChevronDown size={15} aria-hidden="true" />
+        </button>
+        {logs}
+      </div>
+      <div id={detailsId} hidden={!open} className="plane-unity-details">{details}</div>
+    </div> : details}
   </div>;
 }
 
-export function PlaneUnityReview({ link, review, taskId, topicId, resultId, commit, available, onUpdate }: {
+export function PlaneUnityReview({ link, review, taskId, topicId, resultId, commit, available, pendingDecision, preview, onUpdate }: {
   link: HostLink; review: Review; taskId: string; topicId?: string | null; resultId: string; commit?: string; available: boolean;
+  pendingDecision: boolean; preview?: Preview | undefined;
   onUpdate: (job: Awaited<ReturnType<typeof queueReview>>) => void;
 }) {
   const current = review.current;
@@ -81,9 +135,16 @@ export function PlaneUnityReview({ link, review, taskId, topicId, resultId, comm
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [document, setDocument] = useState<{ id: string; body: string } | null>(null);
+  const [loadingDoc, setLoadingDoc] = useState(false);
+  const docRef = useRef<HTMLDivElement>(null);
   const report = review.botReport;
+  const showingDoc = !!report && document?.id === report.docId;
+  useEffect(() => {
+    if (showingDoc) docRef.current?.scrollIntoView({ block: "nearest" });
+  }, [showingDoc]);
   const openReport = async () => {
     if (!topicId || !report) return;
+    setLoadingDoc(true);
     setError("");
     try {
       const docs = await call(link, "GET /api/topics/:id/docs", { id: topicId });
@@ -91,6 +152,7 @@ export function PlaneUnityReview({ link, review, taskId, topicId, resultId, comm
       if (!doc) throw new Error("找不到本版验收文档，请刷新工单。");
       setDocument({ id: doc.id, body: doc.body });
     } catch (cause) { setError(teamBoardMessage(cause)); }
+    finally { setLoadingDoc(false); }
   };
   const queue = async () => {
     if (!commit) return;
@@ -105,32 +167,33 @@ export function PlaneUnityReview({ link, review, taskId, topicId, resultId, comm
     catch (cause) { setError(teamBoardMessage(cause)); }
     finally { setBusy(false); }
   };
+  const directory = review.projectDirectory === "." ? "Git 根目录" : review.projectDirectory;
+  const verdict = report && <div className="plane-unity-verdict" data-passed={report.passed}>
+    <strong>
+      {report.passed ? <CircleCheck size={22} aria-hidden="true" /> : <CircleX size={22} aria-hidden="true" />}
+      {!report.passed ? "机器人验收未通过" : pendingDecision && !preview ? "机器人验收通过，待人工最终验收" : "机器人验收通过"}
+    </strong>
+    {topicId && <button type="button" className="btn-ghost small" aria-expanded={showingDoc} disabled={loadingDoc}
+      onClick={() => showingDoc ? setDocument(null) : void openReport()}><FileText size={15} aria-hidden="true" />{loadingDoc ? "正在读取…" : showingDoc ? "收起验收文档" : "查看验收文档"}</button>}
+  </div>;
+  const summary = <>
+    {verdict}
+    {review.botVerification && !report && <p className="side-note plane-unity-wait" aria-live="polite">{current?.failureStage === "environment" ? "已保留本版候选，待环境恢复后重试。"
+      : current?.state === "failed" ? "本轮已结束，等待机器人处理失败结果。" : "等待机器人跑完游戏并生成验收文档。"}</p>}
+    {preview?.summary}
+  </>;
   return <section className="plane-unity-review" aria-label="共享 Unity 验收">
-    <div className="plane-unity-head">
+    {!preview && <div className="plane-unity-head">
       <strong>共享 Unity 验收</strong>
-      {review.projectDirectory && <span className="plane-unity-dir">Unity 工程目录 <code>{review.projectDirectory === "." ? "Git 根目录" : review.projectDirectory}</code></span>}
-    </div>
+      {directory && <span>Unity 工程目录 <code>{directory}</code></span>}
+    </div>}
     {review.blocked && <p className="form-error" role="alert">{review.blocked}</p>}
     {review.occupant && <p className="side-note">当前工单 {review.occupant.item} · {labels[review.occupant.state]}</p>}
     {review.position && <p className="side-note">本单排队第 {review.position} 位</p>}
-    {current && <RunEvidence key={current.id} link={link} taskId={taskId} run={current} />}
-    {review.botVerification && !report && <p className="side-note plane-unity-wait" aria-live="polite">{current?.failureStage === "environment" ? "已保留本版候选，待环境恢复后重试。"
-      : current?.state === "failed" ? "本轮已结束，等待机器人处理失败结果。" : "等待机器人跑完游戏并生成验收文档。"}</p>}
-    {report && <div className="plane-unity-verdict" data-passed={report.passed}>
-      <div className="plane-unity-verdict-row">
-        <div className="plane-unity-verdict-copy">
-          <span className="plane-unity-verdict-icon" aria-hidden="true">
-            {report.passed
-              ? <svg viewBox="0 0 16 16"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg>
-              : <svg viewBox="0 0 16 16"><path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" /></svg>}
-          </span>
-          <strong>{report.passed ? "机器人验收通过，待人工最终验收" : "机器人验收未通过"}</strong>
-        </div>
-        {topicId && <button type="button" className="btn-ghost small"
-          onClick={() => document?.id === report.docId ? setDocument(null) : void openReport()}>{document?.id === report.docId ? "收起验收文档" : "查看验收文档"}</button>}
-      </div>
-      {document?.id === report.docId && <div className="plane-unity-doc"><Markdown source={document.body} /></div>}
-    </div>}
+    {!preview && summary}
+    {current && <RunEvidence key={current.id} link={link} taskId={taskId} run={current} directory={directory}
+      preview={preview && { ...preview, summary }} />}
+    {showingDoc && document && <div className="plane-unity-doc" ref={docRef}><Markdown source={document.body} /></div>}
     {!review.botVerification && current?.awaitingRecord && available && <button type="button" className="btn-primary small" disabled={busy} onClick={() => void record(current.id)}>开始录制</button>}
     {!review.botVerification && review.requiresRecording && current?.state !== "ready" && <p className="side-note">请保存本版的共享验收录像，再通过交付。</p>}
     {!review.botVerification && !current && !review.blocked && <p className="side-note">本版待运行。验收用独立完整工作树和私有 Library。</p>}
@@ -147,11 +210,10 @@ export function PlaneUnityReview({ link, review, taskId, topicId, resultId, comm
       <button type="button" className="btn-ghost small" disabled={busy} onClick={() => setEditing(false)}>取消</button>
     </div> : <button type="button" className="btn-ghost small" onClick={() => setEditing(true)}>{current ? "重新排队运行" : "在共享验收树运行并录制"}</button>)}
     {error && <p className="form-error" role="alert">{error}</p>}
-    {!!review.history.length && <details className="plane-unity-history">
-      <summary>
-        <span>以前的运行记录 · {review.history.length} 项</span>
-        <svg className="plane-bot-disclosure-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" /></svg>
-      </summary>
+    {!!review.history.length && <details className="plane-unity-history" onToggle={event => {
+      if (!event.currentTarget.open) event.currentTarget.querySelectorAll("video").forEach(player => player.pause());
+    }}>
+      <summary className="plane-unity-toggle"><History size={16} aria-hidden="true" />以前的运行记录<span>{review.history.length} 项</span><ChevronDown size={15} aria-hidden="true" /></summary>
       <div className="plane-unity-history-list">{review.history.map((run) => <RunEvidence key={run.id} link={link} taskId={taskId} run={run} />)}</div>
     </details>}
   </section>;

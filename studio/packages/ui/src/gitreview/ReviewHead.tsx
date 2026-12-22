@@ -62,6 +62,7 @@ function ThemeButton() {
 
 /** The window's head: the commit or the branch, 历史, the range, display mode and layout, 刷新. */
 export function ReviewHead({
+  tools,
   workspaceName,
   worktreePath,
   commit,
@@ -81,6 +82,7 @@ export function ReviewHead({
   /** The head is the window's title bar (2026-10-29): it drags the window and ends with the window buttons; not
    * inside the viewer, whose own head is. */
   titleBar?: boolean;
+  tools?: React.ReactNode;
   workspaceName: string;
   worktreePath?: string;
   /** A commit's window. */
@@ -152,6 +154,7 @@ export function ReviewHead({
         </span>
       )}
       <span className="spacer" />
+      {tools}
       {(commit || status?.repo) && (
         <button type="button" className="btn-ghost small" onClick={onHistory} title="这个分支的提交（H）：搜索说明、hash 或作者，在新窗口查看" data-testid="review-history">
           历史

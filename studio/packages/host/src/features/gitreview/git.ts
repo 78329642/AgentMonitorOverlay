@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
-import { open, readFile, stat } from "node:fs/promises";
-import { isAbsolute, relative, resolve } from "node:path";
+import { lstat, open, readFile, realpath, stat } from "node:fs/promises";
+import { promisify } from "node:util";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import {
   diffHunks,
   GIT_BRANCHES_MAX,
@@ -228,15 +229,32 @@ export function insidePath(dir: string, path: string): string {
   return full;
 }
 
+/**
+ * Verifies that an existing working-tree file is a regular file (not a symlink) whose real path stays inside `dir`.
+ * Prevents symlinks/junctions inside a repo from reading files outside the workspace.
+ */
+async function safeWorktreeFile(dir: string, path: string): Promise<{ full: string; size: number } | null> {
+  try {
+    const full = insidePath(dir, path);
+    const linkInfo = await lstat(full);
+    if (linkInfo.isSymbolicLink() || !linkInfo.isFile()) return null;
+    const [rootReal, fileReal] = await Promise.all([realpath(dir), realpath(full)]);
+    const rel = relative(rootReal, fileReal);
+    if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) return null;
+    return { full: fileReal, size: linkInfo.size };
+  } catch {
+    return null;
+  }
+}
+
 async function untrackedFile(dir: string, path: string): Promise<GitChangedFile> {
   const file: GitChangedFile = { path, status: "added", untracked: true, additions: 0, deletions: 0, binary: false };
   try {
-    const full = insidePath(dir, path);
-    const info = await stat(full);
-    if (!info.isFile()) return file;
-    if (info.size > UNTRACKED_MAX_BYTES) {
+    const safe = await safeWorktreeFile(dir, path);
+    if (!safe) return file;
+    if (safe.size > UNTRACKED_MAX_BYTES) {
       // Large: only peek for binary content, the line count stays unknown (0).
-      const handle = await open(full, "r");
+      const handle = await open(safe.full, "r");
       try {
         const head = Buffer.alloc(8000);
         const { bytesRead } = await handle.read(head, 0, head.length, 0);
@@ -245,7 +263,7 @@ async function untrackedFile(dir: string, path: string): Promise<GitChangedFile>
         await handle.close();
       }
     }
-    const data = await readFile(full);
+    const data = await readFile(safe.full);
     if (looksBinary(data)) return { ...file, binary: true };
     return { ...file, additions: textLines(data.toString("utf8")).length };
   } catch {
@@ -332,11 +350,38 @@ function fileDiff(range: GitRange, path: string, oldPath: string | undefined, li
 const asLines = (text: string, kind: "context" | "add"): GitDiffLine[] =>
   textLines(text).map((t, i) => ({ kind, oldLine: kind === "context" ? i + 1 : null, newLine: i + 1, text: t }));
 
-/** The new side of a file in a range: the working tree, or the index for `staged`. */
+// Read raw bytes from the selected revision. The text git helper decodes stdout as UTF-8.
+async function imageDiff(dir: string, diff: GitFileDiff, base: string | null, data?: Buffer): Promise<GitFileDiff> {
+  const ext = /\.(png|jpe?g|webp|gif|bmp|ico|avif)$/i.exec(diff.path)?.[1]?.toLowerCase();
+  if (!ext) return diff;
+  const url = (bytes: Buffer) => `data:image/${ext === "jpg" ? "jpeg" : ext};base64,${bytes.toString("base64")}`;
+  async function read(ref: string | undefined, path: string) {
+    try {
+      if (ref !== undefined) {
+        const { stdout } = await promisify(execFile)("git", ["cat-file", "blob", `${ref}:./${path}`], {
+          cwd: dir, encoding: "buffer", maxBuffer: DIFF_MAX_BYTES, timeout: TIMEOUT_MS, windowsHide: true,
+        });
+        return url(stdout);
+      }
+      const safe = await safeWorktreeFile(dir, path);
+      if (safe && safe.size <= DIFF_MAX_BYTES) return url(await readFile(safe.full));
+    } catch {
+      // Added and deleted files have only one side.
+    }
+    return undefined;
+  }
+  const before = base ? await read(base, diff.oldPath ?? diff.path) : undefined;
+  const after = data ? url(data) : await read(diff.commit ?? (diff.range === "staged" ? "" : undefined), diff.path);
+  return before || after ? { ...diff, images: { before, after } } : diff;
+}
+
+/** The new side of a file in a range: the working tree (symlink-safe), or the index for `staged`. */
 async function newContent(dir: string, range: GitRange, path: string): Promise<Buffer | null> {
   try {
     if (range === "staged") return Buffer.from(await git(dir, ["show", `:./${path}`], DIFF_MAX_BYTES), "utf8");
-    return await readFile(insidePath(dir, path));
+    const safe = await safeWorktreeFile(dir, path);
+    if (!safe || safe.size > DIFF_MAX_BYTES) return null;
+    return await readFile(safe.full);
   } catch {
     return null;
   }
@@ -351,12 +396,12 @@ export async function readFileDiff(dir: string, range: GitRange, at: GitStatus |
   if (oldPath) insidePath(dir, oldPath);
   const isUntracked = range !== "staged" && (untracked ?? (await git(dir, ["ls-files", "--others", "--exclude-standard", "-z", "--", path])).length > 0);
   if (isUntracked) {
-    // Untracked: the file itself, every line added.
-    const full = insidePath(dir, path);
-    const info = await stat(full);
-    if (info.size > DIFF_MAX_BYTES) return fileDiff(range, path, undefined, [], { tooLarge: true });
-    const data = await readFile(full);
-    if (looksBinary(data)) return fileDiff(range, path, undefined, [], { binary: true });
+    // Untracked: the file itself, every line added; never follow symlinks outside the project folder.
+    const safe = await safeWorktreeFile(dir, path);
+    if (!safe) return fileDiff(range, path, undefined, [], { binary: false });
+    if (safe.size > DIFF_MAX_BYTES) return fileDiff(range, path, undefined, [], { tooLarge: true });
+    const data = await readFile(safe.full);
+    if (looksBinary(data)) return imageDiff(dir, fileDiff(range, path, undefined, [], { binary: true }), null, data);
     return fileDiff(range, path, undefined, asLines(data.toString("utf8"), "add"));
   }
   let out: string;
@@ -367,12 +412,13 @@ export async function readFileDiff(dir: string, range: GitRange, at: GitStatus |
     throw err;
   }
   const parsed = parseUnifiedDiff(out);
-  if (parsed.binary) return fileDiff(range, path, oldPath, [], { binary: true });
+  const binary = () => imageDiff(dir, fileDiff(range, path, oldPath, [], { binary: true }), typeof at === "string" ? at : rangeBase(range, at));
+  if (parsed.binary) return binary();
   if (!parsed.lines.length) {
     // No text change (a pure rename, a mode change): the file as it is.
     const data = await newContent(dir, range, path);
     if (data && data.length > DIFF_MAX_BYTES) return fileDiff(range, path, oldPath, [], { tooLarge: true });
-    if (data && looksBinary(data)) return fileDiff(range, path, oldPath, [], { binary: true });
+    if (data && looksBinary(data)) return binary();
     return fileDiff(range, path, oldPath, data ? asLines(data.toString("utf8"), "context") : []);
   }
   return fileDiff(range, path, oldPath, parsed.lines);
@@ -453,7 +499,142 @@ export async function readSessionHistory(dir: string, input: { operation: "log" 
   return { commit, output };
 }
 
-/** One commit and its changed files against its first parent (the empty tree for a root commit). */
+/**
+ * Probes whether `dir` is a Git repo and its current HEAD commit in a single git invocation (overall timeout <= `timeoutMs`).
+ * Strictly distinguishes `commit`, `empty-repo` (unborn HEAD), `non-git`, and `unavailable` (timeout/error) so timeouts
+ * can never be misclassified as an empty repository.
+ */
+export async function probeGitHead(
+  dir: string,
+  timeoutMs = TIMEOUT_MS,
+): Promise<{ state: "commit"; head: string } | { state: "empty-repo"; head: null } | { state: "non-git"; head: null } | { state: "unavailable"; head: null }> {
+  return new Promise((done) => {
+    execFile(
+      "git",
+      ["--literal-pathspecs", "-c", "core.quotepath=off", "-c", "color.ui=never", "rev-parse", "--is-inside-work-tree", "HEAD^{commit}"],
+      { cwd: dir, maxBuffer: 64 * 1024, timeout: timeoutMs, windowsHide: true, encoding: "utf8", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" } },
+      (err, stdout, stderr) => {
+        const lines = String(stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        if (!err) {
+          const sha = lines.find((l) => isObjectId(l));
+          if (lines[0] === "true" && sha) return done({ state: "commit", head: sha });
+          return done({ state: "unavailable", head: null });
+        }
+        const e = err as NodeJS.ErrnoException & { killed?: boolean };
+        if (e.code === "ENOENT" || e.killed) return done({ state: "unavailable", head: null });
+        const msg = String(stderr ?? e.message ?? "");
+        if (/not a git repository/i.test(msg)) return done({ state: "non-git", head: null });
+        if (lines[0] === "true" && /(?:unknown revision|ambiguous argument 'HEAD|needed a single revision|bad revision)/i.test(msg)) {
+          return done({ state: "empty-repo", head: null });
+        }
+        return done({ state: "unavailable", head: null });
+      },
+    );
+  });
+}
+
+/**
+ * Reads whether this repository explicitly treats paths in `dir` as case-insensitive (`core.ignorecase=true` locally).
+ * Returns false when unset, false, or unreadable so case-sensitive directories never silently cross-match (P0-B).
+ */
+export async function isRepoCaseInsensitive(dir: string): Promise<boolean> {
+  try {
+    const value = await maybe(dir, ["config", "--local", "--get", "--bool", "core.ignorecase"]);
+    return value === "true";
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `sha` still resolves to a commit (or EMPTY_TREE) in `dir`. */
+export async function hasCommit(dir: string, sha: string): Promise<boolean> {
+  if (sha === EMPTY_TREE) return true;
+  if (!isObjectId(sha)) return false;
+  try {
+    return (await maybe(dir, ["rev-parse", "--verify", "-q", `${sha}^{commit}`])) === sha;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Lightweight tracked-only `--name-status` listing (no untracked scan, no numstat), used to discover renames and
+ * exact Git casing without touching untracked files in huge workspaces. Returns null if the diff output exceeds maxBuffer.
+ */
+export async function readTrackedNameStatus(dir: string, range: GitRange, status: GitStatus): Promise<{ status: GitFileStatus; path: string; oldPath?: string }[] | null> {
+  if (!status.repo) return [];
+  try {
+    const out = await git(dir, [...rangeArgs(range, status), ...DIFF_OPTIONS, "--name-status", "-z"]);
+    return parseNameStatus(out);
+  } catch (err) {
+    if (err instanceof GitError && err.kind === "too-large") return null;
+    throw err;
+  }
+}
+
+/**
+ * Splits atomic path groups (e.g. `[oldPath, newPath]` rename pairs) into chunks bounded by both count and Windows
+ * CreateProcess command-line length, without ever splitting a group across chunks (P1-E).
+ */
+export function chunkPathGroups(groups: readonly (readonly string[])[], maxCount = 80, maxChars = 6000): string[][] {
+  const chunks: string[][] = [];
+  let cur: string[] = [];
+  let chars = 0;
+  for (const group of groups) {
+    const unique = [...new Set(group)];
+    if (!unique.length) continue;
+    const groupChars = unique.reduce((sum, p) => sum + p.length + 4, 0);
+    if (cur.length && (cur.length + unique.length > maxCount || chars + groupChars > maxChars)) {
+      chunks.push(cur);
+      cur = [];
+      chars = 0;
+    }
+    cur.push(...unique);
+    chars += groupChars;
+  }
+  if (cur.length) chunks.push(cur);
+  return chunks;
+}
+
+/** Targeted Git change lookup for explicit relative path groups (rename pairs stay in the same chunk). */
+export async function readChangesForPaths(dir: string, range: GitRange, status: GitStatus, pathGroups: readonly (readonly string[])[]): Promise<GitChangedFile[]> {
+  if (!status.repo || !pathGroups.length) return [];
+  const safeGroups: string[][] = [];
+  for (const group of pathGroups) {
+    const clean: string[] = [];
+    for (const p of group) {
+      try {
+        insidePath(dir, p);
+        clean.push(p);
+      } catch {
+        // Ignore paths outside the project root.
+      }
+    }
+    if (clean.length) safeGroups.push(clean);
+  }
+  if (!safeGroups.length) return [];
+  const base = rangeArgs(range, status);
+  const out = new Map<string, GitChangedFile>();
+  for (const chunk of chunkPathGroups(safeGroups)) {
+    const [names, nums, others] = await Promise.all([
+      git(dir, [...base, ...DIFF_OPTIONS, "--name-status", "-z", "--", ...chunk]),
+      git(dir, [...base, ...DIFF_OPTIONS, "--numstat", "-z", "--", ...chunk]),
+      range === "staged" ? Promise.resolve("") : git(dir, ["ls-files", "--others", "--exclude-standard", "-z", "--", ...chunk]),
+    ]);
+    const stats = parseNumstat(nums);
+    for (const f of parseNameStatus(names)) {
+      out.set(f.path, { ...f, ...(stats.get(f.path) ?? { additions: 0, deletions: 0, binary: false }) });
+    }
+    const untracked = split0(others).filter((p) => !out.has(p));
+    for (let j = 0; j < untracked.length; j += UNTRACKED_READS) {
+      for (const f of await Promise.all(untracked.slice(j, j + UNTRACKED_READS).map((p) => untrackedFile(dir, p)))) {
+        out.set(f.path, f);
+      }
+    }
+  }
+  return [...out.values()];
+}
+
 /** A ref another tool names (a branch, a tag, `HEAD~2`, an id) as a full commit id; never one that reads as an option. */
 export async function resolveCommit(dir: string, ref: string): Promise<string> {
   if (!/^[^\s\0-\x1f\x7f:*?[\]\\]{1,200}$/.test(ref) || ref.startsWith("-")) throw new GitError(`bad commit ${ref}`, "failed");
@@ -501,7 +682,8 @@ export async function readCommitFileDiff(dir: string, base: string, sha: string,
     throw err;
   }
   const parsed = parseUnifiedDiff(out);
-  if (parsed.binary) return of(fileDiff("working", path, oldPath, [], { binary: true }));
+  const binary = () => imageDiff(dir, of(fileDiff("working", path, oldPath, [], { binary: true })), base);
+  if (parsed.binary) return binary();
   if (parsed.lines.length) return of(fileDiff("working", path, oldPath, parsed.lines));
   // No text change (a pure rename, a mode change): the file as the commit has it.
   let text: string | null = null;
@@ -510,6 +692,6 @@ export async function readCommitFileDiff(dir: string, base: string, sha: string,
   } catch (err) {
     if (err instanceof GitError && err.kind === "too-large") return of(fileDiff("working", path, oldPath, [], { tooLarge: true }));
   }
-  if (text !== null && text.includes("\0")) return of(fileDiff("working", path, oldPath, [], { binary: true }));
+  if (text !== null && text.includes("\0")) return binary();
   return of(fileDiff("working", path, oldPath, text ? asLines(text, "context") : []));
 }

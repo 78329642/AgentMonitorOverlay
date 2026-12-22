@@ -2,6 +2,7 @@ import type { BotItemStatus, BotRequest } from "./bots.js";
 import type { TaskColumn } from "./entities.js";
 
 export interface DirectTask {
+  reviewId?:string; decisionIds?:string[];
   id:string; title:string; workspaceId:string; topicId?:string; column:TaskColumn; updatedAt:string;
   description?:string; lead?:boolean; managerId?:string; holder?:{id:string;name:string}; archived?:boolean;
 }

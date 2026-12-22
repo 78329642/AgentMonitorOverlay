@@ -1,9 +1,17 @@
 import { expect, test } from "@playwright/test";
+import { createServer } from "node:http";
+import { listenInStudioRange } from "@amo-studio/testkit";
 import type { IntakeCenterView } from "@amo-studio/protocol";
 import { launchStudio, screenshot } from "../support/studio.js";
 
 test("Focus opens Gorilla assignments, approvals and persistent intake errors", async () => {
-  const studio = await launchStudio();
+  // Keep the platform's session probe inside this test just like the mocked intake and chat endpoints.
+  const auth = createServer((request, response) => {
+    if (request.url?.startsWith("/ai/api/board/me")) response.writeHead(200, { "content-type": "application/json" }).end('{"visible":true}');
+    else response.writeHead(404).end();
+  });
+  const port = await listenInStudioRange(auth);
+  const studio = await launchStudio({ env: { AMO_STUDIO_TEST_GORILLA_ORIGIN: "http://127.0.0.1:" + port } }).catch(error => { auth.close(); throw error; });
   try {
     const { page, app, api } = studio;
     await api("PUT", "/api/settings", { teamTasksEnabled: true });
@@ -42,6 +50,7 @@ test("Focus opens Gorilla assignments, approvals and persistent intake errors", 
     await expect(needs).toHaveText("需要你 2");
     await expect(group).not.toContainText("#14");
   } finally {
+    auth.close();
     await studio.close();
   }
 });

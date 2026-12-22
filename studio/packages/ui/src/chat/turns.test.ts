@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionItem } from "@amo-studio/protocol";
-import { buildTranscript, closedTitle, foldable, formatDuration, formatTokens, liveTitle, outputSpeed, segmentWeight, sessionStats, turnLabel, windowStart, type ProcessMember } from "./turns.js";
+import { buildTranscript, closedTitle, foldable, formatDuration, formatTokens, liveTitle, outputSpeed, previousPlan, processStats, segmentWeight, sessionStats, turnLabel, windowStart, type ProcessMember } from "./turns.js";
 
 let seq = 0;
 const base = (turnId?: string) => ({ id: `i${++seq}`, sessionId: "s", seq, createdAt: "2026-10-13T00:00:00.000Z", ...(turnId ? { raw: { runtime: "codex" as const, method: "x", turnId } } : {}) });
@@ -16,6 +16,32 @@ const turn = (turnId: string, state: "running" | "completed" | "failed" | "inter
 const user = (text: string, t?: string): SessionItem => ({ ...base(t), type: "user", text });
 const agent = (markdown: string, t?: string, streaming = false): SessionItem => ({ ...base(t), type: "agent", markdown, streaming });
 const think = (text: string, t?: string, streaming = false): SessionItem => ({ ...base(t), type: "reasoning", text, streaming });
+
+it("carries only the latest unfinished plan in this session until completed, replaced or explicitly cleared", () => {
+  const first = agent("```amo-plan\n✓ 完成检查\n○ 回归测试\n```", "t1");
+  const history = [turn("t1"), first, turn("t2"), user("继续", "t2"), agent("收到", "t2"), turn("t3", "running"), user("进展", "t3")];
+  const active = buildTranscript(history, true);
+  expect(previousPlan(active, "s")?.item).toBe(first);
+  expect(previousPlan(active, "other", first)).toBeUndefined();
+  const update: SessionItem = { ...base("t3"), type: "tool", name: "update_plan", status: "completed", summary: "0/1 已完成", detail: "→ 新步骤" };
+  expect(previousPlan(buildTranscript([...history, { ...update, status: "failed" }], true), "s")?.item).toBe(first);
+  expect(previousPlan(buildTranscript([...history, update], true), "s")).toBeUndefined();
+  const next = [turn("t4"), agent("收到", "t4")];
+  expect(previousPlan(buildTranscript([...history, update, ...next], false), "s")?.item).toBe(update);
+  const done = { ...update, ...base("t3"), summary: "1/1 已完成", detail: "✓ 新步骤" };
+  expect(previousPlan(buildTranscript([...history, update, done, ...next], false), "s", first)).toBeUndefined();
+  const clear = { ...update, ...base("t3"), summary: "0/0 已完成", detail: "" };
+  expect(previousPlan(buildTranscript([...history, update, clear, ...next], false), "s", first)).toBeUndefined();
+});
+
+it("keeps a one-time proposal with the answer even when work is folded", () => {
+  const notice: SessionItem = { ...base(), type: "notice", message: "单次修改待确认", level: "info",
+    leadPatch: { state: "pending", scope: "scope", taskId: "task", cwd: "root", path: "README.md", line: 2, before: "错字", after: "正字", reason: "勘误", baseHash: "before", resultHash: "after" } };
+  const answer = agent("差异已备好", "t1");
+  const [seg] = buildTranscript([turn("t1"), user("勘误", "t1"), think("检查", "t1"), notice, answer], false);
+  expect(seg?.answer).toBe(answer);
+  expect(seg?.tail).toEqual([notice]);
+});
 const tool = (kind: "read" | "command" | "edit" | "search", summary: string, t?: string, status: "running" | "completed" = "completed"): SessionItem => ({
   ...base(t),
   type: "tool",
@@ -23,6 +49,14 @@ const tool = (kind: "read" | "command" | "edit" | "search", summary: string, t?:
   kind,
   summary,
   status,
+});
+
+it("counts process failures once and measures overlapping calls by elapsed time", () => {
+  const command = { ...base(), type: "tool", name: "shell", status: "failed", summary: "test", exitCode: 1, durationMs: 4000 } as const;
+  expect(processStats([command, { ...command, status: "completed", durationMs: 2500 }, { ...base(), type: "reasoning", text: "检查结果", streaming: false, durationMs: 500 }]))
+    .toEqual({ tools: 2, thoughts: 1, failures: 2, duration: 4000 });
+  expect(processStats([{ ...command, status: "declined", exitCode: null, durationMs: 0 }]))
+    .toEqual({ tools: 1, thoughts: 0, failures: 0, duration: null });
 });
 
 describe("buildTranscript", () => {
@@ -275,6 +309,13 @@ describe("titles", () => {
     // Turns recorded before the measure: no number rather than a wrong one.
     expect(outputSpeed(turn("t") as never)).toBeNull();
     expect(outputSpeed(undefined)).toBeNull();
+  });
+
+  it("uses only measured stream tokens and hides unfinished timing after a lost connection", () => {
+    const t = { ...(turn("t") as Extract<SessionItem, { type: "turn" }>), decode: { basis: "stream" as const, ms: 1500, tokens: 60 } };
+    expect(outputSpeed({ ...t, state: "running" })).toBe(40);
+    expect(outputSpeed({ ...t, state: "interrupted" })).toBeNull();
+    expect(outputSpeed({ ...t, timing: { wallMs: 7000, decodeMs: 1500, toolMs: 4000, waitMs: 1000, otherMs: 500, incomplete: true } })).toBe(40);
   });
 });
 

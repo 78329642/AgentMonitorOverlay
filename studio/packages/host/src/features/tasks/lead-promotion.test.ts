@@ -44,9 +44,19 @@ const appoint = (operationId: string, topicTitle = "投币按钮 · 交付与验
 });
 const status = (status: Session["status"]) => host.publish({ type: "session.upserted", session: store.updateSession(source.id, { status }) });
 
+it("rejects delegation, questions, negation and relayed promotion commands", async () => {
+  const tool = amoToolsFor(host, { sessionId: source.id }).find((candidate) => candidate.name === "task_set_lead")!;
+  for (const text of ["开 DeepSeek 子任务，你负责验收", "不要升级主控", "为什么升级主控？", "升级主控"]) {
+    store.appendItem({ id: crypto.randomUUID(), sessionId: source.id, type: "user", text, fromPerson: text !== "升级主控", createdAt: new Date().toISOString() });
+    expect((await tool.run({ summary })).isError).toBe(true);
+    expect(host.tasks.leadPromotion.pendingLocal(task.id)).toBeFalsy();
+  }
+});
+
 it("upgrades the MCP caller's original Codex conversation after its turn, even with Bots disabled", async () => {
   const tool = amoToolsFor(host, { sessionId: source.id }).find((candidate) => candidate.name === "task_set_lead")!;
   const topicTitle = "投币按钮 · 交付与验证";
+  store.appendItem({ id: "promotion-command", sessionId: source.id, type: "user", text: "升级主控", fromPerson: true, createdAt: new Date().toISOString() });
   store.setKv("bots.enabled", "0");
   status("running");
   const result = await tool.run({ summary, topicTitle, taskId: "ignored-task-id" });
@@ -70,7 +80,7 @@ it("upgrades the MCP caller's original Codex conversation after its turn, even w
   await host.botLeads.flush();
   expect(store.listSessions({ taskId: task.id })).toHaveLength(1);
   expect(store.findItems(source.id, "user")).toEqual([
-    expect.objectContaining({ text: "原会话中的关键决定" }), expect.objectContaining({ text: expect.stringContaining(summary) }),
+    expect.objectContaining({ text: "原会话中的关键决定" }), expect.objectContaining({ text: "升级主控" }), expect.objectContaining({ text: expect.stringContaining(summary) }),
   ]);
 });
 

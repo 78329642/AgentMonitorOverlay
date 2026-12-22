@@ -30,10 +30,10 @@ import { WorktreeReclaimPanel } from "./WorktreeReclaimPanel.js";
 import { WorktreesSettingsPanel } from "./WorktreesSettingsPanel.js";
 import "./worktrees.css";
 
-const STATES = { all: "全部", using: "正在使用", ready: "可删除", dirty: "有本地改动", unmerged: "待接入", blocked: "暂不可删",
+const STATES = { all: "全部", using: "正在使用", ready: "可删除", dirty: "有本地改动", unmerged: "待接入", retained: "永久保留", blocked: "暂不可删",
   removing: "后台删除中", "remove-failed": "删除失败" } as const;
 const STATE_PRIORITY: Record<Exclude<WorktreeFilter, "all">, number> = {
-  using: 0, dirty: 1, unmerged: 2, "remove-failed": 3, blocked: 4, removing: 5, ready: 6,
+  using: 0, dirty: 1, unmerged: 2, "remove-failed": 3, blocked: 4, removing: 5, ready: 6, retained: 7,
 };
 const KINDS = { task: "任务独立工作树", fork: "会话分支工作树", lead: "主控共享执行树", plane: "猩球工单执行树", unity: "Unity 全量验收树" } as const;
 const SHORT_KIND_LABELS: Record<StudioWorktreeKind, string> = {
@@ -53,12 +53,13 @@ const CHECKOUT_UUID_RE = /^.+?-amo-checkout-([0-9a-f]{8})-[0-9a-f-]{27}$/i;
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 type WorktreeDialog = { entry: StudioWorktreeEntry; mode: "details" | "remove" | "force"; error?: string };
-type WorktreeFilter = StudioWorktreeState | "all" | "removing" | "remove-failed";
+type WorktreeFilter = StudioWorktreeState | "all" | "retained" | "removing" | "remove-failed";
 type GroupByMode = "git" | "status";
 type SortByMode = "priority" | "created" | "released";
 
 function worktreeState(entry: StudioWorktreeEntry): Exclude<WorktreeFilter, "all"> {
   if (entry.removal) return entry.removal.error === undefined ? "removing" : "remove-failed";
+  if (entry.kind === "unity" && entry.state === "blocked") return "retained";
   return entry.state;
 }
 
@@ -75,7 +76,7 @@ function formatDateText(value: string | null | undefined): string {
 }
 
 function summarizeGroupStates(entries: readonly StudioWorktreeEntry[]): Array<{ state: Exclude<WorktreeFilter, "all">; count: number }> {
-  const order: Exclude<WorktreeFilter, "all">[] = ["using", "dirty", "unmerged", "ready", "blocked", "removing", "remove-failed"];
+  const order: Exclude<WorktreeFilter, "all">[] = ["using", "dirty", "unmerged", "ready", "retained", "blocked", "removing", "remove-failed"];
   const map = new Map<Exclude<WorktreeFilter, "all">, number>();
   for (const entry of entries) {
     const state = worktreeState(entry);
@@ -127,15 +128,15 @@ function WorktreeDetails({ entry, error }: { entry: StudioWorktreeEntry; error?:
       <dt>所属项目</dt><dd>{entry.workspace}</dd>
       {entry.repoPath && <><dt>Git 仓库</dt><dd><code>{entry.repoPath}</code></dd></>}
       {entry.remoteUrl && <><dt>远端地址</dt><dd><code>{entry.remoteUrl}</code></dd></>}
-      <dt>关联任务</dt><dd>{entry.owner}</dd>
-      {entry.bot && <><dt>依赖机器人</dt><dd><span className="worktree-bot-chip"><BotAvatar name={entry.bot.name} avatar={entry.bot.avatar} size={18} />{entry.bot.name}</span></dd></>}
+      <dt>{entry.kind === "unity" && entry.state !== "using" ? "上次验收" : "关联任务"}</dt><dd>{entry.owner}</dd>
+      {entry.bot && <><dt>{entry.kind === "unity" && entry.state !== "using" ? "上次使用" : "依赖机器人"}</dt><dd><span className="worktree-bot-chip"><BotAvatar name={entry.bot.name} avatar={entry.bot.avatar} size={18} />{entry.bot.name}</span></dd></>}
       <dt>类型</dt><dd>{KINDS[entry.kind]}</dd>
       <dt>分支</dt><dd>{entry.branch ?? "分离 HEAD"}</dd>
       <dt>提交</dt><dd title={entry.head}><code>{entry.head.slice(0, 12)}</code></dd>
       <dt>创建时间</dt><dd>{formatDateText(entry.createdAt)}</dd>
       <dt>释放时间</dt><dd><Release entry={entry} /></dd>
     </dl>
-    <p className="worktree-hint" data-state={entry.state} role={failure === entry.reason ? "alert" : undefined}>{entry.reason}</p>
+    <p className="worktree-hint" data-state={worktreeState(entry)} role={failure === entry.reason ? "alert" : undefined}>{entry.reason}</p>
     {failure && failure !== entry.reason && <p className="form-error worktree-delete-error" role="alert">{failure}</p>}
     {!!entry.occupants.length && <ul className="worktree-occupants">
       {entry.occupants.map((occupant, index) => <li key={index}><span>{occupant.name}</span><span className="worktree-muted">{occupant.status}</span></li>)}
@@ -143,9 +144,10 @@ function WorktreeDetails({ entry, error }: { entry: StudioWorktreeEntry; error?:
   </>;
 }
 
-export function WorktreesPage({ link, retentionDays, worktreeSettings, workspaces = [], initialProject = "", onOpenTask }: {
+export function WorktreesPage({ link, retentionDays, frameDays, worktreeSettings, workspaces = [], initialProject = "", onOpenTask }: {
   link: HostLink;
   retentionDays?: PlaneWorktreeRetentionDays | null;
+  frameDays?: PlaneWorktreeRetentionDays | null;
   worktreeSettings?: WorktreeSettings;
   workspaces?: Workspace[];
   initialProject?: string;
@@ -289,7 +291,7 @@ export function WorktreesPage({ link, retentionDays, worktreeSettings, workspace
   }>()).values()];
 
   // Build Status Priority Lanes from `shown`
-  const statusLanes = (["using", "dirty", "unmerged", "remove-failed", "blocked", "removing", "ready"] as const)
+  const statusLanes = (["using", "dirty", "unmerged", "remove-failed", "blocked", "removing", "ready", "retained"] as const)
     .map((state) => ({ state, entries: shown.filter((entry) => worktreeState(entry) === state) }))
     .filter((lane) => lane.entries.length > 0);
 
@@ -353,7 +355,7 @@ export function WorktreesPage({ link, retentionDays, worktreeSettings, workspace
 
         <div role="cell" className="wt-col-deps">
           {entry.bot && (
-            <span className="worktree-bot-chip" title={`依赖机器人：${entry.bot.name}`}>
+            <span className="worktree-bot-chip" title={`${entry.kind === "unity" && state !== "using" ? "上次使用" : "依赖机器人"}：${entry.bot.name}`}>
               <BotAvatar name={entry.bot.name} avatar={entry.bot.avatar} size={18} />
               <span className="worktree-bot-name">{entry.bot.name}</span>
             </span>
@@ -415,7 +417,7 @@ export function WorktreesPage({ link, retentionDays, worktreeSettings, workspace
                 跳到任务 →
               </button>
             )}
-            <button
+            {entry.kind !== "unity" && <button
               type="button"
               className="btn-ghost small worktree-action-btn worktree-delete-btn"
               aria-label={`${action} ${entry.name}`}
@@ -425,7 +427,7 @@ export function WorktreesPage({ link, retentionDays, worktreeSettings, workspace
             >
               <Trash2 size={13} aria-hidden="true" />
               {failure ? "重试" : ""}
-            </button>
+            </button>}
           </div>
         </div>
       </div>
@@ -462,6 +464,7 @@ export function WorktreesPage({ link, retentionDays, worktreeSettings, workspace
 
     {tab === "reclaim" ? (
       <WorktreeReclaimPanel
+        frameDays={frameDays}
         link={link}
         value={worktreeSettings}
         workspaces={workspaces}
@@ -523,7 +526,7 @@ export function WorktreesPage({ link, retentionDays, worktreeSettings, workspace
       {/* Unified Toolbar: Status chips + Git Address Group switcher + View/Sort/Search */}
       <div className="worktree-toolbar">
         <div role="group" aria-label="状态筛选" className="worktree-status-filters">
-          {(Object.keys(STATES) as WorktreeFilter[]).filter((state) => state === filter || counts.has(state) || (state !== "removing" && state !== "remove-failed"))
+          {(Object.keys(STATES) as WorktreeFilter[]).filter((state) => state === filter || counts.has(state) || (state !== "removing" && state !== "remove-failed" && state !== "retained"))
             .map((state) => {
               const count = counts.get(state) ?? 0;
               return (

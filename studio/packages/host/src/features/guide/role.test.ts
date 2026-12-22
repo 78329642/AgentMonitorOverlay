@@ -11,6 +11,9 @@ import { McpIdentities } from "../../mcp/identity.js";
 import { amoToolsFor } from "../../mcp/tools.js";
 import { isLocalLeadSession } from "../../core/bot-lead-access.js";
 import { managesTask } from "../../core/role.js";
+import { setTaskExecutionPermission } from "../../store/task-execution-permission.js";
+import { botSessionPrompt, botSessionPromptKey } from "../bots/data.js";
+import { SHARED_WORKTREE_INSTRUCTIONS } from "../worktrees/registry.js";
 import { HostService } from "../../service.js";
 import { Store } from "../../store/store.js";
 import { startLeadFixture } from "../botleads/lead.test-support.js";
@@ -71,6 +74,58 @@ const reference = (topicId: string, taskId: string) =>
   store.putCanvas({ ...emptyCanvas(topicId), nodes: [{ id: `r-${taskId}`, kind: "ref", taskId, groupId: null, pos: { x: 0, y: 0 } }] });
 
 describe("role card (2026-10-17)", () => {
+  it.each([
+    ["codex", "update_plan"], ["claude", "TaskCreate 和 TaskUpdate（旧版用 TodoWrite）"],
+    ["dsh", "todo_write"], ["deepseek", "mcp__amo__session_update_plan"],
+    ["pi", "session_update_plan"], ["antigravity", "原生计划工具（没有时用 AMO 工具 session_update_plan）"],
+  ] as const)("guides %s to keep multi-step work in the chat checklist", (runtime, tool) => {
+    const subject = { taskId: task.id, topicId: null, workspaceId: alpha.id, kind: "main", runtime } as const;
+    const card = roleCardFor(service, subject);
+    expect(card).toContain("多步任务开始前");
+    expect(card).toContain(tool);
+    expect(card).toContain("随进度更新");
+    expect(card).toContain("简单问答和单步操作跳过");
+    expect(card).toContain("不为清单创建看板任务");
+    expect(card).not.toContain("amo-plan");
+    expect(roleCardFor(service, { ...subject, kind: "sub" })).not.toContain("多步任务开始前");
+    expect(roleCardFor(service, { ...subject, runtime: "remote" })).not.toContain("多步任务开始前");
+  });
+
+  it("gives existing Codex threads the native checklist guidance once after delivery", async () => {
+    const session = await start(task.id);
+    const key = "role-stamp:" + session.id;
+    const old = JSON.parse(store.getKv(key)!.value);
+    delete old.executionPlan;
+    store.setKv(key, JSON.stringify(old));
+    expect(roleUpdate(service, session.id).lines.join("")).toContain("update_plan");
+    expect(splitRoleUpdate(await send(session, "继续")).update).toContain("update_plan");
+    expect(splitRoleUpdate(await send(session, "下一步")).update).toBeNull();
+  });
+
+  it("gives only the managed owner delivery instructions, including before the peer has a stored session", () => {
+    const lead = store.createTask({ title: "主控", workspaceId: alpha.id, topicId: topic.id, lead: true, leadMode: "local" });
+    const child = store.createTask({ title: "实现", workspaceId: alpha.id, topicId: topic.id, managerTaskId: lead.id });
+    const draft = { taskId: child.id, workspaceId: alpha.id, topicId: null, kind: "main", runtime: "codex" } as const;
+    setTaskExecutionPermission(store, child.id, "workspace-write");
+    const owner = roleCardFor(service, draft);
+    expect(owner).toContain("通知和询问回合不操作 Git");
+    expect(owner).toContain("执行卡不能用 task_message 上报");
+    expect(owner).toContain("自检通过留证后直接继续");
+    expect(owner).toContain("仍由主控先验收该阶段");
+    expect(owner).toContain("unity_editor_slot");
+    const peer = roleCardFor(service, { ...draft, startedBy: "session-owner" });
+    expect(peer).toContain("同卡只读助手");
+    expect(peer).toContain("update_plan");
+    expect(roleCardFor(service, { ...draft, runtime: "pi", startedBy: "session-owner" })).not.toContain("session_update_plan");
+    expect(peer).toContain("session-owner");
+    expect(peer).not.toMatch(/task_submit_result|task_git|decision_request|session_start|unity_editor_slot/);
+    const session = store.createSession({ ...draft, profileId: "p-ds", parentId: null, writer: "workbench", title: "只读复核", status: "idle", runtimeRef: null });
+    store.setSessionStartedBy(session.id, "session-owner");
+    expect(roleCard(service, session.id)).toContain(`（${session.id}，codex）`);
+    setTaskExecutionPermission(store, child.id, "read-only");
+    expect(roleCardFor(service, draft)).not.toMatch(/task_git|unity_editor_slot/);
+  });
+
   it("sends sparse checkout instructions with the native thread even when Goal supplies the first input", async () => {
     const git = (...args: string[]) => execFileSync("git", args, { cwd: alpha.path, windowsHide: true, stdio: "ignore" });
     git("init");
@@ -82,7 +137,39 @@ describe("role card (2026-10-17)", () => {
       const instructions = (call.params as { developerInstructions: string }).developerInstructions;
       expect(instructions).toContain("你在 AMO Studio 里的角色");
       expect(instructions.includes("git sparse-checkout add")).toBe(sparse);
+      if (sparse) {
+        const key = botSessionPromptKey(session!.id);
+        const legacy = "保留角色\n\n" + SHARED_WORKTREE_INSTRUCTIONS + "\n\n独立稀疏工作树的任务目录为 E:/old\n用 git rev-parse 查根\n在该根目录用 git sparse-checkout add 追加\n\n保留技能";
+        store.setKv(key, legacy);
+        const restored = botSessionPrompt(store, session!.id)!;
+        expect(restored).toContain("team_unity_verification(action=status)");
+        expect(restored).not.toContain("E:/old");
+        expect(restored).not.toContain("项目读写、构建和验证只使用");
+        expect(restored).toContain("保留角色");
+        expect(restored).toContain("保留技能");
+        expect(restored.split("工作树约束：")).toHaveLength(2);
+        expect(store.getKv(key)?.value).toBe(legacy);
+      }
     }
+  });
+
+  it("requires visible named reviews on Antigravity and delivers the rule once to existing threads", async () => {
+    const card = roleCardFor(service, { taskId: task.id, topicId: null, workspaceId: alpha.id, kind: "main", runtime: "antigravity" });
+    expect(card).toContain("使用 Codex 进行审核");
+    expect(card).toContain("session_start 开可见的 AMO 子对话");
+    expect(card).toContain("model 和 report: true，不填 route");
+    expect(card).toContain("禁止自行通过命令行");
+    expect(card).toContain("不得绕过或擅自换模型");
+    const session = await start(task.id);
+    const key = "role-stamp:" + session.id;
+    const old = JSON.parse(store.getKv(key)!.value);
+    delete old.amoDelegation;
+    store.setKv(key, JSON.stringify(old));
+    const change = roleUpdate(service, session.id);
+    expect(change.lines.join("\n")).toContain("使用 Codex 进行审核");
+    expect(roleUpdate(service, session.id).lines).toEqual(change.lines);
+    change.told();
+    expect(roleUpdate(service, session.id).lines).toEqual([]);
   });
 
   it("starts a Codex thread with the session's role card as developer instructions", async () => {
@@ -90,6 +177,8 @@ describe("role card (2026-10-17)", () => {
     const call = servers.fakes.get("p-ds")!.calls.find((c) => c.method === "thread/start")!;
     const instructions = (call.params as { developerInstructions?: string }).developerInstructions;
     expect(instructions).toContain("你在 AMO Studio 里的角色：执行");
+    expect(instructions?.match(/多步任务开始前/g)).toHaveLength(1);
+    expect(instructions).toContain("update_plan");
     expect(instructions).toContain("任务：装甲车");
     expect(instructions).toContain("新会话");
   });
@@ -184,6 +273,7 @@ describe("role card (2026-10-17)", () => {
     const tools = () => amoToolsFor(service, { sessionId: session.id });
     expect(tools().find((tool) => tool.name === "task_plan_propose")?.autoApprove).toBe(true);
     expect(tools().some((tool) => tool.name === "session_start")).toBe(false);
+    await expect(service.sessions.startPeer(session.id, { text: "尝试开执行会话", route: "fallback" })).rejects.toThrow(/主控的本地文件只读/);
 
     store.setKv("sessions.inbox.paused", JSON.stringify([session.id]));
     expect(isLocalLeadSession(store, session)).toBe(false);
@@ -209,9 +299,9 @@ describe("role card (2026-10-17)", () => {
     expect(store.getTask(lead.id)?.description).toBe(args.description);
   });
 
-  it("hides manual subsession model notes when a lead routing group is active and notifies running leads on runtime switch", async () => {
+  it("ignores retired sub-session notes and notifies running leads on runtime switch", async () => {
+    store.setKv("settings:subsession-notes", JSON.stringify([{ profileId: "p-ds", model: "ds-model", note: "手动选型参考" }]));
     service.config.updateSettings({
-      subsessionNotes: [{ profileId: "p-ds", model: "ds-model", note: "手动选型参考" }],
       routingConfig: {
         behaviors: [
           { id: "beh-quick", key: "quick", name: "快速取证", description: "核对目录" },
@@ -241,6 +331,6 @@ describe("role card (2026-10-17)", () => {
     service.config.updateSettings({ routingConfig: { behaviors: [], groups: [], defaultGroupId: null } });
     const disabled = splitRoleUpdate(await send(session, "停用派工组"));
     expect(disabled.update).toContain("主控派工组「组 B」已停用");
-    expect(roleCard(service, session.id)).toContain("人写的模型用法");
+    expect(roleCard(service, session.id)).not.toContain("手动选型参考");
   });
 });

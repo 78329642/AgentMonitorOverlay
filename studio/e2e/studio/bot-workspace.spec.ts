@@ -1,9 +1,183 @@
 import { expect, test } from "@playwright/test";
-import type { PlaneBotJob, Session, SessionItem, StudioBot } from "@amo-studio/protocol";
+import { execFileSync } from "node:child_process";
+import type { PlaneBotJob, Session, SessionItem, StudioBot, Workspace } from "@amo-studio/protocol";
 import { workbench as openBotsWorkbench } from "../support/bot-lead-local.js";
 import { launchStudio, screenshot } from "../support/studio.js";
 
-test("opens the Bots workbench from the sidebar without a Bots view tab", async () => {
+test("Bot Git Diff opens the recorded patch even with a clean Git workspace", async () => {
+  const studio = await launchStudio();
+  try {
+    const { app, page } = studio;
+    const cwd = studio.workspace("clean-project");
+    const git = (...args: string[]) => execFileSync("git", args, { cwd, windowsHide: true });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "initial");
+    const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: cwd });
+    const bot = await studio.api<StudioBot>("POST", "/api/bots", {
+      name: "审核员", purpose: "核对项目改动", memory: "", profileId: "codex-mock", workspaceId: ws.id, enabled: true,
+    });
+    const home = await studio.api<Session>("POST", `/api/bots/${bot.id}/home`, {});
+    const items: SessionItem[] = [{
+      id: "edit", sessionId: home.id, seq: 1, createdAt: "2026-12-17T00:00:00Z",
+      type: "tool", name: "edit", kind: "edit", summary: "recorded changes", status: "completed",
+      files: [{ path: `${cwd}/src/main.ts`, change: "update", added: 1, removed: 1, diff: "@@ -1 +1 @@\n-oldValue\n+recordedValue" }],
+    }];
+    await app.context().route(`**/api/sessions/${home.id}/items*`, route => route.fulfill({ json: items }));
+    await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
+    await page.getByTestId("bot-tab-changes").click();
+    const panel = page.getByTestId("bot-changes-panel");
+    await panel.getByTestId("bot-changes-scope-latest").click();
+    const opened = app.waitForEvent("window");
+    await panel.getByRole("button", { name: "Git Diff →" }).click();
+    const review = await opened;
+    await expect(review.getByTestId("turn-review").getByTestId("diff-lines")).toContainText("recordedValue");
+    await screenshot(app, "studio", "bot-recorded-git-diff", review, "review");
+  } finally {
+    await studio.close();
+  }
+});
+
+test("team station keeps memory edits with the selected Bot when filtering and switching avatars", async () => {
+  const studio = await launchStudio();
+  try {
+    const { page } = studio;
+    const create = (name: string) => studio.api<StudioBot>("POST", "/api/bots", {
+      name, purpose: "复核项目", memory: name + "的记忆", profileId: "codex-mock", workspaceId: null, enabled: true,
+    });
+    const a = await create("青柠");
+    const b = await create("薄荷");
+    await openBotsWorkbench(page);
+    const station = page.getByTestId("team-station");
+    const roster = page.getByRole("region", { name: "机器人列表" });
+    await roster.getByRole("button", { name: a.name, exact: true }).click();
+    await station.getByRole("button", { name: "记忆管理", exact: true }).click();
+    const memory = station.getByRole("textbox", { name: "记忆", exact: true });
+    await expect(memory).toHaveValue(a.memory);
+    await memory.fill("青柠负责回归验收");
+    await page.getByRole("searchbox", { name: "搜索机器人和群组" }).fill(b.name);
+    await expect(memory).toHaveValue("青柠负责回归验收");
+    await roster.getByRole("button", { name: b.name, exact: true }).click();
+    await expect(memory).toHaveValue(b.memory);
+    await expect.poll(async () => {
+      const rows = await studio.api<StudioBot[]>("GET", "/api/bots");
+      return [a,b].map(bot => rows.find(row => row.id === bot.id)?.memory);
+    }).toEqual(["青柠负责回归验收", b.memory]);
+    await page.getByRole("button", { name: "返回看板", exact: true }).click();
+    await expect(page.getByTestId("bots-nav")).toBeVisible();
+  } finally { await studio.close(); }
+});
+
+test("team overview searches groups and members, edits membership and keeps the station in context", async () => {
+  const studio = await launchStudio();
+  try {
+    const { page, app } = studio;
+    await studio.api("PUT", "/api/settings", { teamTasksEnabled: true });
+    const roster = [
+      ["薄荷", "负责界面设计、布局和交互验收", "B1"],
+      ["小紫", "跟进发版工单并检查交付记录", "A1"],
+      ["青柠", "核对工程改动和回归结果", "D1"],
+      ["阿橙", "整理产品文档和示例", "E1"],
+      ["小满", "分派问题，协调项目进度", "H1"],
+      ["巡检员", "检查每日构建与运行日志", "V110"],
+    ] as const;
+    const bots: StudioBot[] = [];
+    for (const [name, purpose, avatar] of roster) {
+      bots.push(await studio.api<StudioBot>("POST", "/api/bots", {
+        name, purpose, memory: "", profileId: bots.length % 2 ? "claude-mock" : "codex-mock", avatar: "mascot:" + avatar,
+        workspaceId: null, enabled: name !== "巡检员",
+      }));
+    }
+    const jobs: (PlaneBotJob & { id: string; botName: string })[] = [];
+    for (const [i, state] of (["review", "executing", "awaiting-approval"] as const).entries()) {
+      const bot = bots[i]!;
+      const home = await studio.api<Session>("POST", `/api/bots/${bot.id}/home`, {});
+      jobs.push({ jobId: "job-" + i, id: "job-" + i, botId: bot.id, botName: bot.name, botTaskId: home.taskId, botSessionId: home.id, itemId: "item-" + i,
+        item: { number: "QA-" + i, title: "核对发布记录" }, state, taskId: null, workspaceId: home.workspaceId });
+    }
+    await page.route("**/api/team-board/bot-attention", route => route.fulfill({ json: jobs }));
+    await page.route("**/api/team-board/bots/*/jobs*", route => route.fulfill({ json: jobs.filter(job => route.request().url().includes(job.botId)) }));
+    const group = (name: string, indices: number[]) => studio.api("POST", "/api/bot-groups", { name, memberIds: indices.map(i => bots[i]!.id) });
+    await group("交付验收", [0, 1, 2]);
+    await group("体验设计", [0, 3]);
+    await page.reload();
+    await openBotsWorkbench(page);
+    const overview = page.getByRole("region", { name: "机器人团队总览" });
+    const members = overview.getByRole("region", { name: "机器人列表" });
+    const groups = overview.getByRole("region", { name: "协作群组" });
+    const search = overview.getByRole("searchbox");
+    const rows = members.locator(".bot-team-member");
+    await expect(rows).toHaveCount(6);
+    await expect(members.getByRole("combobox").locator("option")).toHaveText(["全部 (6)", "待处理 (2)", "进行中 (1)", "空闲 (2)", "已暂停 (1)"]);
+    const dashboard = page.getByTestId("team-dashboard");
+    await expect(dashboard.locator(".team-person")).toHaveCount(6);
+    await expect(dashboard.locator(".team-attention button")).toHaveCount(2);
+    await screenshot(app, "studio", "bot-team-dashboard", page);
+    const station = page.getByTestId("team-station");
+    await members.getByRole("button", { name: "薄荷", exact: true }).click();
+    await expect(station.getByRole("heading", { name: "薄荷" })).toBeVisible();
+    await expect(station.getByText("QA-0")).toBeVisible();
+    await expect(page.getByTestId("bots-nav")).toBeHidden();
+    await expect(page.getByTestId("bot-action")).toHaveCount(0);
+    await screenshot(app, "studio", "bot-team-overview-dark", page);
+    await station.getByRole("button", {name:"档案", exact:true}).click();
+    await station.getByRole("button", {name:"成长", exact:true}).click();
+    await members.getByRole("button", { name: "小紫", exact: true }).click();
+    await expect(station.getByRole("heading", {name:"小紫", exact:true})).toBeVisible();
+    await expect(station.locator(".bot-astro")).toBeVisible();
+    await screenshot(app, "studio", "bot-team-growth-dark", page);
+    await station.getByRole("button", {name:"聊天", exact:true}).click();
+    await expect(station.getByText("QA-1")).toBeVisible();
+    await expect(station.getByText("QA-0")).toHaveCount(0);
+    await members.getByRole("button", {name:"薄荷", exact:true}).hover();
+    await page.mouse.down();
+    await members.getByRole("button", {name:"小紫", exact:true}).hover();
+    await page.mouse.up();
+    const duo = page.getByTestId("bot-action");
+    await expect(duo.getByTestId("lab-relay")).toBeVisible();
+    await expect(duo.getByLabel("小紫", { exact: true })).toBeChecked();
+    await expect(duo.getByLabel("薄荷", { exact: true })).toHaveCount(0);
+    await expect(duo.getByRole("button", { name: "分别发送给 1 位", exact: true })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(duo).toHaveCount(0);
+    await expect(station.getByText("QA-1")).toBeVisible();
+    await search.fill("体验设计");
+    await expect(rows).toHaveCount(2);
+    await expect(groups.getByText("交付验收")).toHaveCount(0);
+    await search.fill("回归结果");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("青柠");
+    await search.fill("找不到的名字");
+    await expect(overview.getByText("没有匹配的机器人或群组")).toBeVisible();
+    await overview.getByRole("button", {name:"清除筛选"}).click();
+    await groups.getByRole("button", {name:"管理成员 体验设计"}).click();
+    const edit = page.getByRole("dialog", {name:"管理群组成员"});
+    await edit.getByLabel("小满").check();
+    await edit.getByRole("button", {name:"保存群组"}).click();
+    await expect(groups.getByRole("button", {name:"打开群聊 体验设计"})).toContainText("小满");
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    await app.evaluate(({ BrowserWindow }, url) => { BrowserWindow.getAllWindows().find(win => win.webContents.getURL() === url)!.setSize(960, 680); }, page.url());
+    await expect.poll(() => overview.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await screenshot(app, "studio", "bot-team-overview-light-narrow", page);
+    const last = members.getByRole("button", { name: "巡检员", exact: true });
+    await last.scrollIntoViewIfNeeded();
+    const main = overview.locator(".bot-team-scroll");
+    const top = await main.evaluate(el => el.scrollTop);
+    await last.click();
+    await expect(last).toHaveAttribute("aria-pressed", "true");
+    await expect(station.getByRole("button", {name:"打开主聊天"})).toBeDisabled();
+    await expect(last).toBeFocused();
+    expect(await main.evaluate(el => el.scrollTop)).toBe(top);
+    await groups.getByRole("button", {name:"新建群组"}).click();
+    const create = page.getByRole("dialog", {name:"新建群组"});
+    await create.getByLabel("群组名称").fill("回归小组");
+    await create.getByLabel("薄荷").check();
+    await create.getByLabel("青柠").check();
+    await create.getByRole("button", {name:"创建群组"}).click();
+    await expect(page.getByRole("region", {name:"Bot 群组"})).toContainText("回归小组");
+  } finally { await studio.close(); }
+});
+
+test("opens the team overview and a station without a Bots view tab", async () => {
   const studio = await launchStudio();
   try {
     const { page, app } = studio;
@@ -14,15 +188,27 @@ test("opens the Bots workbench from the sidebar without a Bots view tab", async 
     await createBot("审核员");
     const viewTabs = page.getByRole("navigation", { name: "视图", exact: true }).getByRole("button");
     await expect(viewTabs).toHaveText(["看板", "画布"]);
-    await page.getByRole("button", { name: "深色模式", exact: true }).click();
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
     await openBotsWorkbench(page);
-    const workbench = page.getByRole("region", { name: "Bots 工作台" });
-    const roster = workbench.getByRole("complementary", { name: "Bot 列表" });
+    const workbench = page.getByRole("region", { name: "机器人团队总览" });
+    const roster = workbench.getByRole("region", { name: "机器人列表" });
     const alpha = roster.getByRole("button", { name: "Alpha", exact: true });
     const reviewer = roster.getByRole("button", { name: "审核员", exact: true });
-    await expect(alpha).toHaveAttribute("aria-pressed", "true");
+    await expect(alpha).toBeVisible();
+    const station = page.getByTestId("team-station");
+    await expect(page.getByTestId("team-dashboard")).toBeVisible();
+    await expect(station).toHaveCount(0);
+    await expect(workbench.getByText("聊天记录")).toHaveCount(0);
+    const search = workbench.getByRole("searchbox");
+    await search.fill("审核");
+    await expect(alpha).toHaveCount(0);
     await reviewer.click();
-    await workbench.getByRole("button", { name: "打开主聊天", exact: true }).click();
+    await expect(station).toHaveAccessibleName("机器人工位 · 审核员");
+    await expect(reviewer).toBeFocused();
+    await expect(search).toHaveValue("审核");
+    await expect(alpha).toHaveCount(0);
+    await reviewer.click();
+    await station.getByRole("button", { name: "打开主聊天", exact: true }).click();
     const conversation = page.locator(".bot-workspace-conversation");
     await expect(conversation.getByTestId("thread-head").locator(".bot-chat-identity")).toHaveText("审核员");
     await expect(conversation.getByTestId("bot-chat-model")).toBeVisible();
@@ -32,8 +218,9 @@ test("opens the Bots workbench from the sidebar without a Bots view tab", async 
     await expect(viewTabs).toHaveText(["看板", "画布"]);
     await screenshot(app, "studio", "bot-navigation-chat-dark", page);
     await page.getByTestId("nav-back").click();
-    await expect(reviewer).toHaveAttribute("aria-pressed", "true");
-    await expect(alpha).toHaveAttribute("aria-pressed", "false");
+    await expect(reviewer).toBeVisible();
+    await expect(alpha).toBeVisible();
+    await expect(station).toHaveAccessibleName("机器人工位 · 审核员");
     await screenshot(app, "studio", "bots-workbench-sidebar-dark", page);
   } finally {
     await studio.close();
@@ -70,7 +257,8 @@ test("restores the original main chat when the Bot task is archived", async () =
 
     await archive();
     await openBotsWorkbench(page);
-    await page.getByRole("region", { name: "Bots 工作台" }).getByRole("button", { name: "恢复任务并打开主聊天", exact: true }).click();
+    await page.getByRole("region", { name: "机器人团队总览" }).getByRole("button", { name: bot.name, exact: true }).click();
+    await page.getByTestId("team-station").getByRole("button", { name: "恢复任务并打开主聊天", exact: true }).click();
     await restored();
   } finally {
     await studio.close();
@@ -88,7 +276,7 @@ test("archives and restores a regular Bot chat from its context menu", async () 
     const message = "核对项目中所有界面的运行结果和回归用例，检查设置、登录和多语言界面在不同窗口大小下的布局，记录发现的问题以及可以稳定复现的步骤";
     const chat = await studio.api<Session>("POST", `/api/bots/${bot.id}/chat`, { id: "archive-chat-test", text: message });
     const chats = () => studio.api<Session[]>("GET", `/api/bots/${bot.id}/chats`);
-    await page.getByRole("button", { name: "深色模式", exact: true }).click();
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
     await page.getByTestId("bots-nav").getByRole("button", { name: "审核员", exact: true }).click();
     const panel = page.getByRole("complementary", { name: "审核员 的 Bot 侧栏" });
     await panel.getByRole("button", { name: "聊天", exact: true }).click();
@@ -125,7 +313,7 @@ test("archives and restores a regular Bot chat from its context menu", async () 
     await expect(reply).toBeVisible();
     await expect(page.getByText("已归档 · 只读", { exact: true })).toBeVisible();
     await expect(mainRow).toBeVisible();
-    await list.getByText("已归档", { exact: true }).click();
+    await list.locator("summary").filter({ hasText: "已归档" }).click();
     await expect(chatRow).toBeVisible();
     await chatRow.press("Shift+F10");
     const restore = menu.getByRole("menuitem", { name: "恢复", exact: true });
@@ -142,7 +330,7 @@ test("archives and restores a regular Bot chat from its context menu", async () 
   }
 });
 
-test("opens a Plane ticket row in a dedicated page and restores the ticket list", async () => {
+test("opens a homepage ticket in the station and preserves the conversation and ticket list", async () => {
   const studio = await launchStudio();
   try {
     const { page, app } = studio;
@@ -165,10 +353,24 @@ test("opens a Plane ticket row in a dedicated page and restores the ticket list"
     await page.route(`**/api/team-board/bots/${bot.id}/jobs*`, (route) => route.fulfill({ json: route.request().url().includes("unfinished=1") ? [] : jobs }));
     await page.getByTestId("bots-nav").getByRole("button", { name: "交付机器人", exact: true }).click();
     const panel = page.getByRole("complementary", { name: "交付机器人 的 Bot 侧栏" });
-    await panel.getByRole("button", { name: "工单", exact: true }).click();
-    const tickets = panel.getByRole("region", { name: "猩球工单" });
+    await panel.getByTestId("bot-tab-home").click();
+    const homeJobs = panel.getByRole("region", { name: "团队工单" });
+    await expect(homeJobs.locator(".station-job")).toHaveCount(3);
+    await expect(homeJobs.locator(".station-job").first()).toContainText("NONE-11");
+    const composer = page.getByRole("textbox", { name: "输入消息" });
+    await composer.fill("保留在主聊天的草稿");
+    await screenshot(app, "studio", "station-home-tickets", page);
+    await homeJobs.locator(".station-job").first().click();
+    const station = page.getByTestId("bot-action");
+    const tickets = station.getByRole("region", { name: "猩球工单" });
+    await expect(tickets.getByRole("heading", { name: review.item.title })).toBeVisible();
+    await screenshot(app, "studio", "station-ticket-open", page);
+    await page.keyboard.press("Escape");
+    await expect(station).toBeHidden();
+    await expect(composer).toHaveText("保留在主聊天的草稿");
+    await homeJobs.getByRole("button", { name: "查看全部" }).click();
     const row = tickets.getByRole("button", { name: /^NONE-11/ });
-    const scroller = panel.locator(".bot-workspace-page");
+    const scroller = station.locator(".lab-content");
     await row.scrollIntoViewIfNeeded();
     await row.focus();
     const position = await scroller.evaluate((element) => element.scrollTop);
@@ -180,7 +382,7 @@ test("opens a Plane ticket row in a dedicated page and restores the ticket list"
     const heading = tickets.getByRole("heading", { name: review.item.title });
     await expect(heading).toBeFocused();
     await expect(row).toBeHidden();
-    await expect(page.getByRole("textbox", { name: "输入消息" })).toBeHidden();
+    await expect(composer).toHaveText("保留在主聊天的草稿");
     await expect(tickets.getByText(review.delivery!.summary)).toBeVisible();
     await expect(tickets.getByRole("button", { name: "打开专题 Review" })).toBeVisible();
     await expect(tickets.getByRole("button", { name: "查看项目差异" })).toBeVisible();
@@ -193,13 +395,49 @@ test("opens a Plane ticket row in a dedicated page and restores the ticket list"
     expect(await scroller.evaluate((element) => element.scrollTop)).toBe(position);
     await expect(page.getByRole("textbox", { name: "输入消息" })).toBeVisible();
 
+    await page.keyboard.press("Escape");
     await app.evaluate(({ BrowserWindow }, url) => { BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === url)!.setSize(960, 740); }, page.url());
-    await page.getByRole("button", { name: "深色模式", exact: true }).click();
-    await row.click();
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+    await homeJobs.locator(".station-job").first().click();
     await expect(tickets.getByRole("button", { name: "返回工单列表" })).toBeVisible();
+    const grip = station.getByTestId("bot-action-resize-grip");
+    for (let i = 0; i < 4; i++) await grip.press("Shift+ArrowLeft");
     expect(await tickets.locator(".plane-bot-delivery-card").evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length)).toBe(1);
     expect(await scroller.evaluate((element) => element.scrollWidth)).toBe(await scroller.evaluate((element) => element.clientWidth));
     await screenshot(app, "studio", "plane-ticket-detail-narrow", page);
+    await page.keyboard.press("Escape");
+    await homeJobs.locator(".station-job").nth(1).click();
+    await expect(tickets.getByRole("heading", { name: "执行工单 0" })).toBeVisible();
+    await expect(tickets.locator(".plane-bot-job-list")).toBeHidden();
+    await station.getByRole("button", { name: "恢复默认大小" }).click();
+    await expect(tickets.locator(".plane-bot-job-list")).toBeVisible();
+    await tickets.getByRole("button", { name: /^DEMO-1 ·/ }).click();
+    await expect(tickets.getByRole("heading", { name: "执行工单 1", exact: true })).toBeFocused();
+    await screenshot(app, "studio", "station-jobs-split", page);
+    await page.keyboard.press("Escape");
+    await panel.getByRole("button", { name: "Bot 更多操作" }).click();
+    await page.getByRole("menuitem", { name: "打开工位" }).click();
+    await expect(station.locator(".station-job")).toHaveCount(3);
+    await screenshot(app, "studio", "station-overview-tickets", page);
+    await station.locator(".station-job").first().click();
+    await expect(tickets.getByRole("heading", { name: review.item.title })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await panel.getByTestId("bot-tab-memory").click();
+    await panel.getByRole("button", { name: "成长与技能" }).click();
+    await expect(station.getByTestId("bot-growth")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await panel.getByRole("button", { name: /自动化/ }).click();
+    await expect(station.getByRole("button", { name: "管理值守" })).toBeVisible();
+    await station.getByRole("button", { name: "返回 Bot 设置" }).click();
+    await expect(station.getByRole("button", { name: "机器人配置" })).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(composer).toHaveText("保留在主聊天的草稿");
+    jobs.length = 0;
+    await panel.getByTestId("bot-tab-chats").click();
+    await panel.getByTestId("bot-tab-home").click();
+    await expect(homeJobs).toContainText("暂无工单");
+    await homeJobs.getByRole("button", { name: "接单设置" }).click();
+    await expect(station.getByRole("switch", { name: "接收 猩球工单" })).toBeVisible();
   } finally {
     await studio.close();
   }
@@ -215,7 +453,7 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     const chats = () => studio.api<Session[]>("GET", `/api/bots/${bot.id}/chats`);
     const bots = () => studio.api<StudioBot[]>("GET", "/api/bots");
     const row = page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true });
-    await page.getByRole("button", { name: "深色模式", exact: true }).click();
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
     await row.click();
     const panel = page.getByRole("complementary", { name: `${bot.name} 的 Bot 侧栏` });
     const tabs = panel.getByRole("navigation", { name: "Bot 页面" });
@@ -239,10 +477,14 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await page.keyboard.press("Alt+p");
     await expect(page.getByTestId("options-tray")).toHaveCount(0);
     await expect(page.getByText("开始与 审核员 聊天")).toBeVisible();
-    await expect(panel.getByText("还没有事项")).toBeVisible();
-    await expect(panel.getByRole("button", { name: /^巡视/ })).toContainText("未启用");
-    await expect(panel.getByRole("button", { name: /^整理记忆/ })).toContainText("每天 03:00");
+    await expect(panel.getByTestId("bot-tab-chats")).toHaveAttribute("aria-current","page");
+    await expect(tabs.locator("[data-testid^=bot-tab-]")).toHaveText(["聊天","工作","档案"]);
+    await expect(panel.getByRole("button", { name: /自动化/ })).toHaveCount(0);
     await screenshot(app, "studio", "bot-workspace-home-dark", page);
+    await panel.getByTestId("bot-tab-memory").click();
+    await expect(panel.getByRole("button", { name: /自动化/ })).toContainText("巡视未开启");
+    await expect(panel.getByRole("button", { name: /自动化/ })).toContainText("记忆整理 每天 03:00");
+    await panel.getByTestId("bot-tab-home").click();
 
     await expect(page.getByRole("button", { name: "让审核员带队" })).toHaveCount(0);
     await row.click({ button: "right" });
@@ -259,31 +501,35 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await panel.getByRole("button", { name: "Bot 更多操作" }).click();
     const menu = page.getByRole("menu", { name: "Bot 更多操作" });
     await screenshot(app, "studio", "bot-workspace-menu-dark", page);
-    await menu.getByRole("menuitem", { name: "暂停 Bot" }).click();
+    await menu.getByRole("menuitem", { name: "暂停机器人" }).click();
     await expect(row).toContainText("已暂停");
     await panel.getByRole("button", { name: "Bot 更多操作" }).click();
-    await menu.getByRole("menuitem", { name: "继续 Bot" }).click();
+    await menu.getByRole("menuitem", { name: "继续机器人" }).click();
     await expect(row).not.toContainText("已暂停");
 
-    await panel.getByRole("button", { name: "Bot 设置", exact: true }).click();
-    await expect(panel.getByRole("button", { name: "权限", exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "机器人设置", exact: true }).click();
+    const station = page.getByTestId("bot-action");
+    await expect(station.getByRole("button", { name: "权限", exact: true })).toBeVisible();
     await screenshot(app, "studio", "bot-workspace-settings-dark", page);
-    await panel.getByRole("combobox", { name: "多久算长期未活动" }).selectOption("7");
+    await station.getByRole("combobox", { name: "多久算长期未活动" }).selectOption("7");
     await expect.poll(async () => (await bots())[0]?.preferences?.inactiveDays).toBe(7);
 
-    await tabs.getByRole("button", { name: "连接器" }).click();
-    await expect(panel.getByRole("button", { name: "猩球办公设置" })).toBeVisible();
-    await tabs.getByRole("button", { name: "文件" }).click();
-    const files = panel.getByRole("region", { name: "Bot 文件" });
+    await expect(station.getByRole("button", { name: "连接器" })).toBeVisible();
+    await station.getByRole("button", { name: "档案", exact: true }).click();
+    await station.getByRole("button", { name: "资料目录", exact: true }).click();
+    const files = station.getByRole("region", { name: "Bot 文件" });
     await files.getByRole("button", { name: "SOUL.md", exact: true }).click();
     await expect(files.getByRole("region", { name: "文件预览" })).toContainText(bot.purpose);
     await files.getByRole("button", { name: "关闭预览" }).click();
     await screenshot(app, "studio", "bot-workspace-files-dark", page);
-    await files.getByRole("button", { name: "内容", exact: true }).click();
-    await files.getByRole("searchbox", { name: "搜索文件内容" }).fill("先核对回归结果");
+    const fileSearch = files.getByRole("searchbox", { name: "搜索文件名或内容" });
+    await fileSearch.fill("soul.md");
+    await expect(files.getByRole("button", { name: "MEMORY.md", exact: true })).toHaveCount(0);
+    await fileSearch.fill("先核对回归结果");
     await expect(files.getByRole("button", { name: "MEMORY.md", exact: true })).toBeVisible();
     await expect(files.getByRole("button", { name: "SOUL.md", exact: true })).toHaveCount(0);
 
+    await page.keyboard.press("Escape");
     await tabs.getByRole("button", { name: "聊天", exact: true }).click();
     const chatList = panel.getByRole("region", { name: "Bot 聊天列表" });
     await expect(chatList.getByRole("button", { name: /^主聊天/ })).toHaveAttribute("aria-current", "true");
@@ -306,7 +552,7 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await expect(conversationPane.getByText("MOCK: 检查项目的回归用例", { exact: true })).toBeVisible();
     const chatRow = chatList.getByRole("button", { name: /检查项目的回归用例/ });
     await expect(chatRow).toHaveAttribute("aria-current", "true");
-    const search = chatList.getByRole("searchbox", { name: "搜索聊天和工作者" });
+    const search = chatList.getByRole("searchbox", { name: "搜索聊天" });
     await expect(chatList.getByText("MOCK: 检查项目的回归用例", { exact: true })).toHaveCount(0);
     await search.fill("MOCK: 检查项目的回归用例");
     await expect(chatRow).toBeVisible();
@@ -341,12 +587,13 @@ test("opens the main conversation and keeps Bot tools in the right panel", async
     await expect(panel).toHaveCount(0);
     await page.getByRole("button", { name: "展开 Bot 侧栏" }).click();
     await expect(tabs.getByRole("button", { name: "聊天", exact: true })).toHaveAttribute("aria-current", "page");
-    await page.getByRole("button", { name: "深色模式", exact: true }).click();
-    await tabs.getByRole("button", { name: "主页" }).click();
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    await tabs.getByRole("button", { name: "工作", exact: true }).click();
     await screenshot(app, "studio", "bot-workspace-home-light", page);
     await page.setViewportSize({ width: 960, height: 740 });
-    await tabs.getByRole("button", { name: "文件" }).click();
-    await expect(files.getByRole("button", { name: "SOUL.md", exact: true })).toBeVisible();
+    await panel.getByTestId("bot-tab-memory").click();
+    await panel.getByText("资料文件", { exact: true }).click();
+    await expect(panel.getByRole("button", { name: "SOUL.md", exact: true })).toBeVisible();
     await screenshot(app, "studio", "bot-workspace-files-narrow", page);
   } finally {
     await studio.close();
@@ -379,7 +626,8 @@ test("opens a sidebar Plane job when the running Host lacks the job detail route
     await page.getByRole("button", { name: /处理大师 · 1 张工单/ }).click();
     await page.getByRole("group", { name: "处理大师 的工单" }).getByRole("button", { name: /TALUO-25/ }).click();
     const dialog = page.getByRole("dialog", { name: "Bot 工单" });
-    await expect(dialog.getByRole("heading", { level: 2 })).toHaveText("处理大师 · TALUO-25");
+    await expect(dialog.getByRole("heading", { level: 2 })).toHaveText("处理大师");
+    await expect(dialog.getByText("TALUO-25", { exact: true })).toBeVisible();
     await expect(dialog.getByText(job.item.title, { exact: true })).toBeVisible();
     await expect(dialog.getByRole("alert")).toHaveCount(0);
     await screenshot(app, "studio", "plane-bot-sidebar-older-host", page);
@@ -404,7 +652,7 @@ test("shows one Plane job above the Bot composer and prioritizes actionable jobs
     const review = job("TALUO-11", "验证 Bot 请求重试不会重复派发", "review");
     let jobs: PlaneBotJob[] = [{ ...executing, manualIntake: true }];
     await page.route(`**/api/team-board/bots/${bot.id}/jobs*`, (route) => route.fulfill({ json: route.request().url().includes("unfinished=1") ? jobs : [] }));
-    await page.getByRole("button", { name: "深色模式", exact: true }).click();
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
     await page.getByTestId("bots-nav").getByRole("button", { name: "处理大师", exact: true }).click();
     const bar = page.getByTestId("plane-bot-conversation");
     const toggle = bar.getByRole("button", { name: /^猩球工单/ });
@@ -429,7 +677,8 @@ test("shows one Plane job above the Bot composer and prioritizes actionable jobs
     const openJob = rows.first().getByRole("button", { name: "查看工单" });
     await openJob.click();
     const dialog = page.getByRole("dialog", { name: "Bot 工单" });
-    await expect(dialog.getByRole("heading", { level: 2 })).toHaveText(`${bot.name} · ${executing.item.number}`);
+    await expect(dialog.getByRole("heading", { level: 2 })).toHaveText(bot.name);
+    await expect(dialog.getByText(executing.item.number, { exact: true })).toBeVisible();
     await expect(dialog.getByText(executing.item.title, { exact: true })).toBeVisible();
     await dialog.getByLabel("关闭", { exact: true }).click();
     await expect(openJob).toBeFocused();
@@ -444,7 +693,7 @@ test("shows one Plane job above the Bot composer and prioritizes actionable jobs
     await expectAboveComposer();
     await screenshot(app, "studio", "plane-bot-single-review-dark", page);
     await app.evaluate(({ BrowserWindow }, url) => { BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === url)!.setSize(960, 740); }, page.url());
-    await page.getByRole("button", { name: "深色模式", exact: true }).click();
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
     await expectAboveComposer();
     await screenshot(app, "studio", "plane-bot-single-review-light-narrow", page);
 
@@ -539,7 +788,7 @@ test("offers a next step when a manually accepted Plane job has a changed baseli
   }
 });
 
-test("folds long Markdown purpose and archived Plane jobs in the Bots workbench", async () => {
+test("shows team activity and opens long Markdown purpose and archived jobs only inside the station", async () => {
   const studio = await launchStudio();
   try {
     const { page, app } = studio;
@@ -574,36 +823,32 @@ test("folds long Markdown purpose and archived Plane jobs in the Bots workbench"
     }));
     await page.route(`**/api/team-board/bots/${intake.id}/jobs*`, (route) => route.fulfill({ json: jobs }));
     await page.reload();
-    await page.getByRole("button", { name: "深色模式", exact: true }).click();
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
     await openBotsWorkbench(page);
-    const workbench = page.getByRole("region", { name: "Bots 工作台" });
-    await workbench.getByRole("complementary", { name: "Bot 列表" }).getByRole("button", { name: "接单小能手", exact: true }).click();
-
-    await expect(workbench.locator(".bots-wb-hero").getByText("待验收", { exact: true })).toBeVisible();
-    await expect(workbench.locator(".bots-roster-status-tag[data-state='review']")).toHaveText("待验收");
-
-    const planeJobs = workbench.getByRole("region", { name: "猩球工单" });
-    await expect(planeJobs.getByText(/TALUO-44/)).toBeVisible();
-    await expect(planeJobs.getByText(/TALUO-43/)).toHaveCount(0);
-    await expect(planeJobs.getByRole("button", { name: /已归档工单（5 张）/ })).toBeVisible();
-    await screenshot(app, "studio", "bots-workbench-v1-rich", page);
-
-    await planeJobs.getByRole("button", { name: /已归档工单（5 张）/ }).click();
-    await expect(planeJobs.getByText(/TALUO-43/)).toBeVisible();
-
-    const expandCharter = workbench.getByRole("button", { name: /^展开完整职责/ });
-    await expect(expandCharter).toBeVisible();
-    await expandCharter.click();
-    const charterDoc = workbench.getByRole("region", { name: "完整职责说明" });
+    const workbench = page.getByRole("region", { name: "机器人团队总览" });
+    const member = workbench.getByRole("button", { name: intake.name, exact: true });
+    await expect(member).toContainText("待验收");
+    await expect(member).toContainText("1 张工单");
+    const filter = workbench.getByLabel("按状态筛选");
+    await filter.selectOption("待处理");
+    await member.click();
+    const station = page.getByTestId("team-station");
+    await expect(station.getByText("TALUO-44")).toBeVisible();
+    await station.getByRole("button", { name: "查看完整职责" }).click();
+    const charterDoc = station.getByRole("region", { name: "完整职责说明" });
     await expect(charterDoc.locator("table")).toBeVisible();
     await expect(charterDoc.getByText("轻量模型，低思考")).toBeVisible();
-    await screenshot(app, "studio", "bots-workbench-v1-charter-open", page);
-
-    await charterDoc.getByRole("button", { name: "全高侧栏阅读", exact: true }).click();
-    const sheet = page.getByRole("dialog", { name: "接单小能手 完整职责说明" });
-    await expect(sheet.locator("table")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(sheet).toHaveCount(0);
+    await screenshot(app, "studio", "bot-team-station-purpose", page);
+    await station.getByRole("button", { name: "收起职责" }).click();
+    await station.getByRole("button", { name: "查看全部" }).click();
+    const planeJobs = station.getByRole("region", { name: "猩球工单" });
+    await planeJobs.getByRole("button", { name: /未归档/ }).click();
+    await expect(planeJobs.getByText(/TALUO-44/)).toBeVisible();
+    await expect(planeJobs.getByText(/TALUO-43/)).toHaveCount(0);
+    await planeJobs.getByRole("button", { name: /已归档工单（5 张）/ }).click();
+    await expect(planeJobs.getByText(/TALUO-43/)).toBeVisible();
+    await station.getByRole("button", { name: "聊天", exact: true }).click();
+    await expect(filter).toHaveValue("待处理");
   } finally {
     await studio.close();
   }

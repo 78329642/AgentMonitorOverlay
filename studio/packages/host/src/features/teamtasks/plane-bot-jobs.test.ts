@@ -16,6 +16,8 @@ import { HostService } from "../../service.js";
 import { Store } from "../../store/store.js";
 import { GorillaTeamBoard, gorillaCardUrl, toWorkItemDetail } from "../gorilla/board.js";
 import { amoToolsFor } from "../../mcp/tools.js";
+import { roleCard } from "../guide/role.js";
+import { originalItemFacts, originalItemIndex, workerItemIndex } from "./dispatch-facts.js";
 
 const project = "pj_fixture";
 const itemId = "cd_fixtureone";
@@ -52,8 +54,83 @@ function start(root: string, deferWorkflows = false) {
   return { host, store, servers, runtime, close, jobs };
 }
 
+it("creates a local todo once per destination with a detachable read-only reference and no robot access", async () => {
+  const root = mkdtempSync(join(tmpdir(), "amo-studio-test-gorilla-todo-"));
+  cleanup.push(() => { removeTempDir(root); });
+  const { host, store } = start(root);
+  host.config.updateSettings({ teamTasksEnabled: true });
+  const board = host.teamTasks.board;
+  const card = { projectId: project, key: "DEMO-3", title: "核对原单", description: "原单说明".repeat(600) };
+  const workspaceId = store.addWorkspace({ name: "本地项目", path: root }).id;
+  const topicId = store.createTopic({ title: "独立专题" }).id;
+  expect(() => board.createTodo(itemId, card)).toThrow();
+  expect(() => board.createTodo(itemId, { ...card, topicId, workspaceId })).toThrow();
+  expect(() => board.createTodo("invalid", { ...card, workspaceId })).toThrow();
+  const local = board.createTodo(itemId, { ...card, topicId });
+  expect(local.existing).toBe(false);
+  expect(store.getTask(local.taskId)).toMatchObject({ title: card.title, topicId, workspaceId: host.commonWorkspace().id, column: "todo" });
+  expect(store.getTask(local.taskId)?.description).toMatch(/完整说明见猩球原单/);
+  expect(store.listSessions({ taskId: local.taskId })).toEqual([]);
+  expect(board.reference(local.taskId)).toEqual({ number: card.key, title: card.title, url: gorillaCardUrl(project, itemId) });
+  expect(board.contextInstruction(local.taskId)).toContain("team_task_get");
+  await expect(board.context(local.taskId, {})).rejects.toThrow(/打开 AMO Studio/);
+  host.liveWindows = 1;
+  const read = (query = {}) => {
+    const result = board.context(local.taskId, query);
+    const event = store.listEvents(0).at(-1)!;
+    if (event.type !== "gorilla.card.read") throw new Error("Expected desktop read");
+    return { result, id: event.requestId };
+  };
+  const raw = { card: { ...card, id: itemId, role: "doing", createdBy: { name: "策划", id: "u_a" }, sprint: "五月迭代",
+      subtasks: [{ title: "复核", done: false }], links: [{ kind: "web", url: "https://example.com/design" }] },
+    history: [{ action: "更新标题" }], members: [{ name: "小张" }], comments: [{ id: "c1", text: "核对".repeat(3500) }], token: "must-not-be-shared" };
+  const reply = (id: string, data: unknown) => board.desktop.finish(id, Buffer.from(JSON.stringify(data)), false);
+  const first = read({ section: "description" });
+  expect(board.desktop.target(first.id)).toEqual({ projectId: project, itemId });
+  reply(first.id, raw);
+  expect(await first.result).toMatchObject({ description: { text: card.description }, item: { state: "doing", creator: "策划" } });
+  expect(board.desktop.target(first.id)).toBeNull();
+  const tail = read({ section: "comment", commentId: "c1", offset: 6000 });
+  reply(tail.id, raw);
+  expect(await tail.result).toMatchObject({ comment: { text: "核对".repeat(500), nextOffset: null } });
+  const details = read({ section: "details" });
+  reply(details.id, { ...raw, comments: [] });
+  const full = JSON.stringify(await details.result);
+  expect(full).toContain("更新标题");
+  expect(full).toContain("小张");
+  expect(full).toContain("五月迭代");
+  expect(full).toContain("复核");
+  expect(full).toContain("https://example.com/design");
+  expect(full).not.toContain("must-not-be-shared");
+  const mismatch = read();
+  reply(mismatch.id, { ...raw, card: { ...raw.card, id: otherItemId } });
+  await expect(mismatch.result).rejects.toThrow(/找不到/);
+  expect(board.createTodo(itemId, { ...card, topicId })).toEqual({ ...local, existing: true });
+  const other = board.createTodo(itemId, { ...card, workspaceId });
+  expect(other.taskId).not.toBe(local.taskId);
+  board.detach(other.taskId);
+  expect(board.reference(other.taskId)).toBeNull();
+  expect(board.createTodo(itemId, { ...card, workspaceId }).existing).toBe(false);
+  const detached = read();
+  board.detach(local.taskId);
+  reply(detached.id, raw);
+  await expect(detached.result).rejects.toThrow(/关联已变更/);
+  expect(board.contextInstruction(local.taskId)).toBe("");
+  await expect(board.context(local.taskId, {})).rejects.toThrow(/没有关联/);
+  store.updateTopic(topicId, { archivedAt: new Date().toISOString() });
+  expect(() => board.createTodo(itemId, { ...card, topicId })).toThrow();
+});
+
 function gitAt(cwd: string, ...args: string[]): string {
   return execFileSync("git", ["-C", cwd, ...args], { windowsHide: true, encoding: "utf8" }).trim();
+}
+
+function seedOrigin(git: (...args: string[]) => string) {
+  const remote = join(git("rev-parse", "--show-toplevel"), ".git", "test-origin.git");
+  git("init", "--bare", "-q", remote);
+  git("remote", "add", "origin", remote);
+  git("push", "--quiet", "origin", "main");
+  return remote;
 }
 
 function prepare(writeback?: "lost-receipt", projectSubdir?: string, legacy = true) {
@@ -199,6 +276,9 @@ it.skipIf(process.platform !== "win32")("cleans only the registered shared Unity
     runDirectory = dir;
   });
   Object.assign(jobs.unityReviews, { startProcess: launched });
+  expect(await call({ action: "start", method: "UnityEditor.EditorApplication.QueuePlayerLoopUpdate", commit })).toMatchObject({ isError: true });
+  expect(await call({ action: "start", mode: "compile", method, commit })).toMatchObject({ isError: true });
+  expect(await call({ action: "start", mode: "test", commit })).toMatchObject({ isError: true });
   const started = value(await call({ action: "start", method, commit }));
   expect(started).toMatchObject({ commit, runId: expect.any(String) });
   // Preparing the checkout runs real Git commands. Avoid competing with them by querying status on every poll.
@@ -211,14 +291,30 @@ it.skipIf(process.platform !== "win32")("cleans only the registered shared Unity
   expect(value(await otherTool.run({ action: "status" }))).toMatchObject({ position: 1, outcome: { id: queued.runId, state: "queued" } });
   writeFileSync(join(repo, "Game", "Assets", "advanced.txt"), "new version");
   const advanced = commitHere(repo);
+  mkdirSync(join(runDirectory, "frames"));
+  for (const n of ["0000", "0001", "0002"]) writeFileSync(join(runDirectory, "frames", "frame-" + n + ".png"), "fixture");
   writeFileSync(join(runDirectory, "runtime.mp4"), "fixture recording bytes");
   writeFileSync(join(runDirectory, "status.json"), JSON.stringify({ state: "ready", video: true }));
-  await vi.waitFor(async () => expect(value(await call({ action: "status" }))).toMatchObject({ videoPath: join(runDirectory, "runtime.mp4"),
+  await vi.waitFor(async () => expect(value(await call({ action: "status" }))).toMatchObject({ videoPath: join(runDirectory, "runtime.mp4"), screenshotPaths: ["0000", "0001", "0002"].map((n) => join(runDirectory, "frames", "frame-" + n + ".png")),
     outcome: { id: started.runId, commit, state: "ready", complete: true, checks: [{ index: 1, passed: true, observed: "Matched fixture" }] } }), waitOptions);
   await vi.waitFor(async () => expect(value(await otherTool.run({ action: "status" }))).toMatchObject({ commit: advanced,
     history: [expect.objectContaining({ id: queued.runId, commit: base, state: "failed" })] }), waitOptions);
   expect(launched).toHaveBeenCalledTimes(1);
   expect(value(await call({ action: "log", runId: started.runId }))).toMatchObject({ commit, runId: started.runId, content: expect.stringContaining("Fixture log") });
+  for (const mode of ["compile", "test"] as const) {
+    const args = { action: "start", mode, commit, ...(mode === "test" ? { method } : {}) };
+    const check = value(await call(args));
+    expect(check).toMatchObject({ mode, commit, runId: expect.any(String) });
+    expect(check.runId).not.toBe(started.runId);
+    await vi.waitFor(() => expect(launched).toHaveBeenCalledTimes(mode === "compile" ? 2 : 3), { timeout: 25000 });
+    const launch = JSON.parse(readFileSync(join(runDirectory, "launch.json"), "utf8"));
+    expect(launch.mode).toBe(mode);
+    expect(launch.method).toBe(args.method);
+    expect(await call({ action: "start", mode: "visual", method, commit })).toMatchObject({ isError: true });
+    writeFileSync(join(runDirectory, "status.json"), JSON.stringify({ state: "ready" }));
+    await vi.waitFor(async () => expect(value(await call({ action: "status" })).outcome).toMatchObject({ mode, id: check.runId, complete: true, checks: [], state: "ready" }), waitOptions);
+    expect(value(await call(args)).runId).toBe(check.runId);
+  }
   const mismatched = session(task.id, root);
   expect(await verification(mismatched.id).run({ action: "start", method, commit })).toMatchObject({ isError: true });
   expect(boardCall).not.toHaveBeenCalled();
@@ -250,6 +346,7 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
   mkdirSync(join(game, "Packages"));
   mkdirSync(join(game, "ProjectSettings"));
   writeFileSync(join(game, "Assets", "seed.txt"), "base");
+  writeFileSync(join(repo, ".gitignore"), "JellybeanUnity/Assets/MagicWarrior/Tests/\n");
   writeFileSync(join(game, "Packages", "manifest.json"), "{}");
   writeFileSync(join(game, "ProjectSettings", "ProjectVersion.txt"), "m_EditorVersion: 6000.3.6f1\n");
   git("add", "--", ".");
@@ -268,7 +365,7 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
       expect(store.findItems(session!.id, "turn")).toContainEqual(expect.objectContaining({ state: "completed" }));
       return session!;
     }, later);
-    const task = { key: "first", title: name, firstMessage: name, permission: "workspace-write" as const, execution: { kind: "worktree" as const, baseCommit: intake.baseCommit!, sparsePaths: ["JellybeanUnity/Assets"] } };
+    const task = { key: "first", title: name, firstMessage: name, permission: "workspace-write" as const, execution: { kind: "worktree" as const, baseCommit: intake.baseCommit!, sparsePaths: ["JellybeanUnity/Assets/seed.txt"] } };
     // 总主控的共享执行树 (2026-12-02): the lead reads in the job's sparse tree from approval; the first card adds its paths.
     expect(lead.cwd).toMatch(/[\\/]worktree$/);
     expect(existsSync(join(lead.cwd!, "JellybeanUnity", "Assets", "seed.txt"))).toBe(false);
@@ -283,7 +380,7 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
       expect(session?.status).toBe("idle");
       return session!;
     }, later);
-    expect(await host.sessions.forkOptions(worker.id)).toEqual({ git: null, permissionLocked: true });
+    expect(await host.sessions.forkOptions(worker.id)).toEqual({ permissionLocked: true, git: null });
     expect(worker.cwd).toBe(lead.cwd);
     expect(readFileSync(join(worker.cwd!, "JellybeanUnity", "Assets", "seed.txt"), "utf8")).toBe("base");
     expect(fake.calls).toContainEqual(expect.objectContaining({ method: "turn/start", params: expect.objectContaining({
@@ -295,6 +392,20 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
       const fixtures = join(worker.cwd!, "JellybeanUnity/Assets/MagicWarrior/Tests");
       mkdirSync(fixtures, { recursive: true });
       writeFileSync(join(fixtures, "Probe.cs"), "fixture");
+      const paths = ["JellybeanUnity/Assets/MagicWarrior/Tests/Probe.cs"];
+      expect(gitAt(worker.cwd!, "check-ignore", "--", ...paths)).toBe(paths[0]);
+      for (const sessionId of [worker.id, lead.id]) {
+        const tool = amoToolsFor(host, { sessionId }).find(t => t.name === "task_git")!;
+        // A notification can be the last idle turn. Simulate the person's inquiry followed by explicit work.
+        queueMessagePurpose(store, sessionId, "inquiry", false);
+        expect((await tool.run({ action: "stage", paths, force: true })).isError).toBe(true);
+        queueMessagePurpose(store, sessionId, "work", false);
+        const result = await tool.run({ action: "stage", paths, force: true });
+        expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+        expect(gitAt(worker.cwd!, "diff", "--cached", "--name-only")).toBe(paths[0]);
+        expect((await tool.run({ action: "commit", paths, message: "forbidden" })).isError).toBe(true);
+      }
+      expect(git("diff", "--cached", "--name-only")).toBe("");
     }
     const leaf = host.orchestration.submit(worker.id, name, "核对自己的二进制文件", {
       acceptanceChecks: unityPlayModeTest
@@ -589,7 +700,16 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
     beforeSubmit();
     throw new HostError("runtime_error", "模拟摘要回执丢失");
   });
+  const origin = seedOrigin(git);
   git("switch", "-c", "feature-in-progress");
+  gitAt(origin, "config", "receive.denyCurrentBranch", "refuse");
+  gitAt(origin, "symbolic-ref", "HEAD", "refs/heads/main");
+  gitAt(origin, "config", "core.bare", "false");
+  await expect(jobs.originalReview(b.rootTaskId, { action: "integrate", resultId: b.resultId, commit: b.commit })).rejects.toThrow("推送");
+  expect(host.orchestration.results(b.rootTaskId).at(-1)?.state).toBe("submitted");
+  expect(() => host.orchestration.reviewByUser(b.rootTaskId, b.resultId, true, "仅标记通过")).toThrow("尚未确认远端推送");
+  expect(finish).not.toHaveBeenCalled();
+  gitAt(origin, "config", "core.bare", "true");
   await jobs.originalReview(b.rootTaskId, { action: "integrate", resultId: b.resultId, commit: b.commit });
   await vi.waitFor(async () => expect(await jobs.forTask(b.rootTaskId)).toMatchObject({ state: "sent", requesterReview: "waiting" }), later);
   expect(recordingPaths).toEqual([join(launches[1]!, "runtime.mp4")]);
@@ -599,9 +719,11 @@ it.skipIf(process.platform !== "win32")("shares each Plane execution tree, queue
   expect(git("rev-parse", "HEAD")).toBe(base);
   expect(git("branch", "--show-current")).toBe("feature-in-progress");
   const landing = git("rev-parse", "main");
+  expect(gitAt(origin, "rev-parse", "main")).toBe(landing);
   expect(git("diff", "--name-only", landing, b.commit!)).toBe("JellybeanUnity/Assets/MagicWarrior/Tests/Probe.cs");
   expect((await jobs.forTask(b.rootTaskId))?.originalReview).toMatchObject({ state: "integrated", commit: b.commit, integrationCommit: landing });
   expect(finish.mock.calls[0]![0].summary).toContain(landing);
+  expect(finish.mock.calls[0]![0].summary).toContain("已推送 origin/main");
   git("switch", "main");
   vi.spyOn(board, "readPlaneBotFeedback").mockResolvedValue({ status: "confirmed", commentId: "requester-confirmed-unity" });
   host.teamTasks.planeFeedback.refresh();
@@ -623,6 +745,8 @@ it("claims a new Plane item once and gives the accepting Bot its own topic and l
   const [first, duplicate] = await Promise.all([jobs.intake(itemId, { ...request, topicId: unrelated.id }), jobs.intake(itemId, request)]);
   expect(first).toMatchObject({ manualIntake: true, useWorktree: true, mode: "managed", state: "executing", taskId: null, rootTaskId: expect.any(String) });
   expect(duplicate.rootTaskId).toBe(first.rootTaskId);
+  expect(() => host.orchestration.setDeliveryMode(first.rootTaskId!, "delivery")).toThrow("仅本地");
+  expect(() => host.orchestration.completeManually(first.rootTaskId!, "old")).toThrow("正式验收");
   expect(first.topicId).not.toBe(unrelated.id);
   expect(store.getTopic(first.topicId!)?.title).toMatch(/DEMO-3/);
   expect(host.botLeads.currentTerm(first.rootTaskId!)).toMatchObject({ botId: request.botId });
@@ -669,10 +793,12 @@ it("restores an existing ticket's missing chat and scopes Bot tools to that tick
   await host.botLeads.flush();
   const firstLead = host.botLeads.currentTerm(first.rootTaskId!)!.sessionId;
   const secondLead = host.botLeads.currentTerm(second.rootTaskId!)!.sessionId;
+  await vi.waitFor(() => expect(store.getSession(firstLead!)?.status).toBe("idle"), waitOptions);
   const requestText = "请把工单的尺寸单位统一成像素。";
   store.appendItem({ id: "first-ticket-instruction", sessionId: first.botSessionId!, type: "user", text: requestText, createdAt: new Date().toISOString() });
   const relay = amoToolsFor(host, { sessionId: first.botSessionId! }).find((tool) => tool.name === "team_bot_feedback")!;
-  expect((await relay.run({ request: requestText })).isError).toBeUndefined();
+  expect((await relay.run({ jobId: second.jobId, request: requestText })).isError).toBe(true);
+  expect(JSON.parse((await relay.run({ request: requestText })).content[0]!.text)).toMatchObject({ delivered: true });
   expect((await relay.run({ request: requestText })).isError).toBeUndefined();
   expect(store.findItems(firstLead!, "user", {}, { limit: 20 }).filter((entry) => entry.type === "user" && entry.text.includes(requestText))).toHaveLength(1);
   expect(store.findItems(secondLead!, "user", {}, { limit: 20 }).some((entry) => entry.type === "user" && entry.text.includes(requestText))).toBe(false);
@@ -693,6 +819,37 @@ it("restores an existing ticket's missing chat and scopes Bot tools to that tick
   expect((await orders.run({ jobId: second.jobId })).isError).toBe(true);
   const feedback = tools.find((tool) => tool.name === "team_bot_feedback")!;
   expect((await feedback.run({ jobId: second.jobId, request: "请改另一张工单" })).isError).toBe(true);
+});
+
+it("limits held ticket instructions to the original chat and current lead, including manual resend", async () => {
+  const { host, jobs, request, store } = prepare(undefined, undefined, false);
+  const job = await jobs.intake(itemId, { ...request, useWorktree: false });
+  await host.botLeads.flush();
+  const lead = host.botLeads.currentTerm(job.rootTaskId!)!.sessionId!;
+  const chat = job.botSessionId!;
+  const inbox = host.sessions.inbox;
+  await vi.waitFor(() => expect(store.getSession(lead)?.status).toBe("idle"), waitOptions);
+  const blocked = vi.spyOn(inbox, "canAutoDispatch").mockReturnValue(false);
+  const text = "请继续原工单";
+  store.appendItem({ id: "ticket-retry", sessionId: chat, type: "user", text, createdAt: new Date().toISOString() });
+  const id = "plane-ticket-instruction:ticket-retry";
+  await jobs.sendTicketChatInstruction(chat, "ticket-retry", text);
+  expect(store.getItem(id)).toMatchObject({ delivery: "held", relayFromSessionId: chat, afterTurn: true });
+  await inbox.put(lead, text, chat, "ordinary-relay", { purpose: "work", afterTurn: true });
+  expect(store.getItem("ordinary-relay")).toMatchObject({ delivery: "expired" });
+  store.db.prepare("UPDATE plane_bot_jobs SET archived_at = ? WHERE id = ?").run(new Date().toISOString(), job.jobId!);
+  inbox.reconcile(lead);
+  expect(store.getItem(id)).toMatchObject({ delivery: "expired", deliveryReason: expect.stringContaining("工单") });
+  store.db.prepare("UPDATE plane_bot_jobs SET archived_at = NULL WHERE id = ?").run(job.jobId!);
+  await expect(inbox.resend(lead, id)).rejects.toMatchObject({ code: "read_only" });
+  store.appendItem({ id: "ticket-next", sessionId: chat, type: "user", text, createdAt: new Date().toISOString() });
+  await jobs.sendTicketChatInstruction(chat, "ticket-next", text);
+  const next = "plane-ticket-instruction:ticket-next";
+  expect(store.getItem(next)).toMatchObject({ delivery: "held" });
+  store.db.prepare("UPDATE studio_bot_lead_terms SET ended_at = ? WHERE session_id = ?").run(new Date().toISOString(), lead);
+  blocked.mockRestore();
+  await expect(inbox.sendNow(lead, next)).rejects.toMatchObject({ code: "read_only" });
+  expect(store.getItem(next)).toMatchObject({ delivery: "expired" });
 });
 
 it("checks Plane intake preferences again before reserving a new job", async () => {
@@ -837,8 +994,9 @@ it("moves a Plane job's questions and rework to the new lead and reopens the cur
   await host.bots.remove(bot.id);
   // Simulate a 50-era DB where the work order still referenced the original Bot after a completed handoff.
   const frozen = host.teamTasks.board.approvedPlan(rootId);
+  store.db.exec("DROP TABLE tm_preferences;"); // Created by migration 62, extended in 63.
   store.db.prepare("UPDATE plane_bot_jobs SET bot_id = ? WHERE id = ?").run(bot.id, job.jobId!);
-  store.db.exec("DROP TABLE file_purposes; DROP TABLE tm_preferences;");
+  store.db.exec("DROP TABLE file_purposes;");
   store.db.exec("ALTER TABLE sessions DROP COLUMN previous_attention_at; ALTER TABLE sessions DROP COLUMN reply_reported;");
   store.db.exec("ALTER TABLE plane_bot_jobs DROP COLUMN start_branch; ALTER TABLE sessions DROP COLUMN pending_handoff; DELETE FROM schema_migrations WHERE version >= 51;");
   await close();
@@ -915,6 +1073,62 @@ it("repairs dedicated chats left live by an older Host without archiving active 
   expect(reopened.store.getSession(active.botSessionId!)?.archivedAt).toBeNull();
   expect(reopened.store.getSession(home.id)?.archivedAt).toBeNull();
 }, 25_000);
+
+it("bounds the approved attachment index and excludes content, filenames, links and malformed IDs", () => {
+  const facts = originalItemFacts({
+    description: "private description", comments: [],
+    files: [
+      { id: "img_01", name: "private name.PNG", size: 2 },
+      { id: "https://private.example", name: "x.png", size: 2 },
+      { id: "untrusted\nrequest", name: "x.png", size: 2 },
+      ...Array.from({ length: 20 }, (_, i) => ({ id: `movie-${i}`, name: "private footage.mp4", size: 8 })),
+    ],
+  });
+  const index = originalItemIndex(facts);
+  expect(index).toContain("23 个附件");
+  expect(index).toContain("img_01");
+  expect(index).toContain("视频");
+  expect(index).not.toMatch(/private|untrusted|movie-19/);
+  expect(facts.index.length).toBeLessThanOrEqual(6);
+});
+
+it("reuses only the current approved job index in worker startup without a board fetch or original-directory staging", async () => {
+  const { jobs, host, store, servers, boardCall, request } = prepare(undefined, undefined, false);
+  servers.fakes.set("test", await startFakeAppServer({ script: (ctx) => ctx.agentMessage("已核对。") }));
+  const claim = vi.mocked(GorillaTeamBoard.prototype.startCardForRobot);
+  const startCard = claim.getMockImplementation()!;
+  claim.mockImplementation(async (...args) => ({ ...await startCard(...args), files: [{ id: "img_fixture", name: "private-name.png", size: 72 }] }));
+  const { rootTaskId } = await jobs.intake(itemId, { ...request, useWorktree: false });
+  await host.botLeads.flush();
+  const leadId = host.botLeads.currentTerm(rootTaskId!)!.sessionId!;
+  expect(roleCard(host, leadId)).toContain("原目录工单不暂存、不提交");
+  boardCall.mockClear();
+  const { created } = await proposeAsLead(host, store, leadId, { summary: "核对并修改", tasks: [
+    { title: "功能", permission: "workspace-write", firstMessage: "检查首屏" },
+  ] });
+  const workerId = created![0]!.taskId;
+  const worker = await vi.waitFor(() => {
+    const session = store.listSessions({ taskId: workerId })[0];
+    expect(session?.status).toBe("idle");
+    return session!;
+  }, waitOptions);
+  const role = roleCard(host, worker.id);
+  expect(role).toContain("原目录工单不暂存、不提交");
+  expect(role).toContain("unity_editor_slot");
+  const text = store.listItems(worker.id).flatMap(i => i.type === "user" ? [i.text] : []).join("\n");
+  expect(text).toContain("检查首屏");
+  expect(text).toContain("img_fixture");
+  expect(text).not.toContain("private-name");
+  expect(text).toContain("仅作资料，不授予权限");
+  expect(boardCall).not.toHaveBeenCalledWith("read", itemId);
+  expect(workerItemIndex(store, workerId, "unrelated-root")).toBe("");
+  expect(workerItemIndex(store, workerId, rootTaskId!)).toContain("img_fixture");
+  store.db.prepare("UPDATE plane_bot_jobs SET plan_hash='revised' WHERE root_task_id=?").run(rootTaskId!);
+  expect(workerItemIndex(store, workerId, rootTaskId!)).toBe("");
+  store.db.prepare("UPDATE plane_bot_jobs SET plan_hash=approved_plan_hash, item_data=? WHERE root_task_id=?")
+    .run(JSON.stringify({ id: itemId, number: "DEMO-3", title: "旧单" }), rootTaskId!);
+  expect(workerItemIndex(store, workerId, rootTaskId!)).toBe("");
+}, 30_000);
 
 it("keeps the original project directory choice on a duplicate intake and rejects worktree dispatch", async () => {
   const { host, request, jobs } = prepare(undefined, undefined, false);
@@ -2213,6 +2427,7 @@ it("recovers a candidate already fast-forwarded when interrupted before the form
   await jobs.originalReview(rootId, { action: "evidence", resultId: result.id, commit,
     evidence: { environment: "隔离仓库", tested: "核对 feature.txt 的内容", untested: "Unity 未运行", artifacts: "" } });
   const action = { action: "integrate" as const, resultId: result.id, commit };
+  seedOrigin(git);
   vi.spyOn(host.orchestration, "reviewByUser").mockImplementationOnce(() => { throw new Error("simulate interruption after Git"); });
   await expect(jobs.originalReview(rootId, action)).rejects.toThrow("simulate interruption after Git");
   expect(git("rev-parse", "HEAD")).toBe(commit);
@@ -2268,6 +2483,7 @@ async function deliverForWorktreeReclamation(integrate = true, applySparse = fal
   expect(prepared.originalReview?.state).toBe("ready");
   const commit = prepared.originalReview!.commit!;
   if (integrate) {
+    seedOrigin(git);
     await jobs.originalReview(rootId, { action: "evidence", resultId: result.id, commit,
       evidence: { environment: "隔离仓库", tested: "核对 fixture.txt", untested: "", artifacts: "验收证据" } });
     await jobs.originalReview(rootId, { action: "integrate", resultId: result.id, commit });

@@ -4,9 +4,12 @@ import { call, type HostLink } from "../host/client.js";
 import { IconFile } from "../attach/icons.js";
 import { openReview, useIsGitRepo } from "../gitreview/open.js";
 import { turnChanges, turnMoreTouched, type TurnFile as ChangedFile } from "./changes.js";
+import { RecentCommits } from "../gitreview/RecentCommits.js";
 import { useExistingPath } from "./exists.js";
 import { useFileLinks, type PreviewTarget } from "./FileLinks.js";
 import { fileName, folderOf } from "./paths.js";
+import { changeSetMaterial, changeSurface } from "../chat/materials.js";
+import { botSurface } from "../bots/botSurface.js";
 
 // Under a finished turn's reply (stage 12, S12-C, after DSH's changed-files card): the files the turn changed with
 // their line counts. A click shows the file's change in this turn in the quick look; 在 Review 里看 opens Git Review.
@@ -23,13 +26,19 @@ export function TurnChanges({ items }: { items: readonly SessionItem[] }) {
 
 function ChangesCard({ link, workspaceId, sessionId, turnItemId, files, more }: { link: HostLink; workspaceId: string | null; sessionId: string | null; turnItemId: string; files: ChangedFile[]; more: number }) {
   const ctx = useFileLinks()!;
-  const repo = useIsGitRepo(link, workspaceId);
-  const review = (repo || ctx.cwd) && workspaceId && sessionId ? (file?: string) => openReview({ workspaceId, sessionId, ...(ctx.cwd ? { worktreeSessionId: sessionId } : {}), ...(file ? { file } : {}) }) : null;
+  const repository = useIsGitRepo(ctx.link, sessionId ? workspaceId : null);
+  const [history, setHistory] = useState(false);
+  const review = (repository || ctx.cwd) && workspaceId && sessionId ? (file?: string) => openReview({ workspaceId, sessionId, ...(ctx.cwd ? { worktreeSessionId: sessionId } : {}), ...(file ? { file } : {}) }) : null;
   const showGit = more > 0 || files.some(f => f.byCommand);
   const added = files.reduce((n, f) => n + f.added, 0);
   const removed = files.reduce((n, f) => n + f.removed, 0);
+  const group = useMemo(() => {
+    if (ctx.remote) return {};
+    const material = changeSetMaterial(files, "本轮改动", `turn:${sessionId}:${turnItemId}`, ctx.cwd);
+    return botSurface(() => material);
+  }, [files, sessionId, turnItemId, ctx.remote, ctx.cwd]);
   return (
-    <div className="turn-changes" data-testid="turn-changes">
+    <div className="turn-changes" data-testid="turn-changes" {...group}>
       <div className="tc-head">
         <span className="tc-title">改动了 {files.length + more} 个文件</span>
         {(added > 0 || removed > 0) && (
@@ -38,12 +47,14 @@ function ChangesCard({ link, workspaceId, sessionId, turnItemId, files, more }: 
           </span>
         )}
         <span className="spacer" />
+        {repository && workspaceId && sessionId && <button type="button" className="tc-review" aria-expanded={history} onClick={() => setHistory(!history)} title="展开当前分支的最近提交，可拖入机器人审查">最近提交</button>}
         {workspaceId && sessionId && (!showGit || review) && (
-          <button type="button" className="tc-review" onClick={() => showGit && review ? review() : openReview({ workspaceId, sessionId, turnItemId, file: files[0]!.path })} data-testid="turn-changes-review">
+          <button type="button" className="tc-review" {...group} onClick={() => showGit && review ? review() : openReview({ workspaceId, sessionId, turnItemId, file: files[0]!.path })} data-testid="turn-changes-review">
             在 Review 里看
           </button>
         )}
       </div>
+      {repository && history && workspaceId && sessionId && <RecentCommits key={sessionId} link={ctx.link} workspaceId={workspaceId} sessionId={sessionId} cwd={ctx.cwd} />}
       {files.map((f) => (
         <ChangeRow key={f.path} file={f} turnItemId={turnItemId} review={review} />
       ))}
@@ -76,6 +87,7 @@ function ChangeRow({ file, review, turnItemId }: { file: ChangedFile; turnItemId
         type="button"
         className="tc-row"
         data-testid="turn-change"
+        {...(!ctx.remote && changeSurface(file, target.file.path))}
         title={`${found?.path ?? file.path}\n${file.byCommand ? "命令改的文件，" : ""}${inReview ? "点击在 Review 里看改动" : "点击查看这一轮的改动"} · 右键更多`}
         onClick={(e) => (e.ctrlKey || e.metaKey ? ctx.editor({ file: target.file }) : inReview ? inReview() : ctx.preview(file.edits > 0 ? target : { file: target.file }))}
         onContextMenu={(e) => {

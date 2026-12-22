@@ -1,6 +1,7 @@
 import type { ApprovalKind, FileDiff, Id, SessionItem, ToolFields, ToolKind, ToolStatus } from "@amo-studio/protocol";
 import { newId } from "../../store/store.js";
 import type { RuntimeCore } from "../runtime.js";
+import { acpPlan } from "../execution-plan.js";
 import { classifyCommand, fileDiff, formatInput, head, shortPath, tail, textDiff } from "../items.js";
 
 // Antigravity ACP (`agy acp`) `session/update` notifications mapped to Studio SessionItems.
@@ -9,6 +10,7 @@ import { classifyCommand, fileDiff, formatInput, head, shortPath, tail, textDiff
 
 export interface AgyAcpUpdate {
   sessionUpdate: string;
+  entries?: unknown;
   messageId?: string;
   content?: unknown;
   toolCallId?: string;
@@ -24,7 +26,7 @@ export interface AgyAcpUpdate {
 }
 
 export class AntigravityTranscript {
-  private turn: { turnId: string; itemId: Id } | null = null;
+  private turn: { turnId: string; itemId: Id; planId?: Id } | null = null;
   private last: { type: "agent" | "reasoning"; messageId: string | undefined; itemId: Id } | null = null;
   private readonly tools = new Map<string, { itemId: Id; name: string; kind?: string; rawInput: unknown }>();
 
@@ -77,6 +79,9 @@ export class AntigravityTranscript {
 
   update(u: AgyAcpUpdate): void {
     switch (u.sessionUpdate) {
+      case "plan":
+        if (acpPlan(this.core, this.sessionId, this.turn, u.entries)) this.finishStreaming();
+        return;
       case "agent_message_chunk":
       case "agent_thought_chunk": {
         const text = blockText(u.content);

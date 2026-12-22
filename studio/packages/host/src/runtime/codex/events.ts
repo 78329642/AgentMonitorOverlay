@@ -10,6 +10,7 @@ import { codexRetry, firstLineOf, type CodexRateWindow, type CodexTurnError } fr
 import { addUsage, describePlan, describeReview, describeTool, type CodexItem, type CodexReview } from "./describe.js";
 import { turnKey, type CodexCore, type ThreadLike } from "./state.js";
 import type { CodexTurnCharges } from "./turn-charges.js";
+import { clockFor, CodexTurnClock } from "./turn-clock.js";
 import { modelFailure } from "./failover.js";
 
 // What a Codex app-server's notifications become in Studio (stage 16 split out of codex-runtime.ts): turns, items
@@ -118,13 +119,13 @@ export class CodexEvents {
         if (!s) return;
         const st = this.core.sessionState(s.id);
         const turnId = turnKey(st, n.params.turn as { id: string; rootTurnId?: string | null });
+        if (s.taskId) startLeadTurn(this.core.store, s, turnId);
         st.activeTurnId = turnId;
         st.unconfirmedActive = false;
         st.turnEvents++;
         st.notices.clear();
-        st.callFirstAt = null;
         // Effort changes during generation apply to the next turn.
-        const id = this.openTurn(s.id, turnId, n.params.turn.startedAt, s.options.effort === "persistent");
+        const id = this.openTurn(s.id, turnId, n.params.turn.startedAt, s.options.effort === "persistent", true);
         this.turnCharges?.start(s.id, id, s.profileId);
         this.core.setStatus(s.id, "running");
         const queued = this.serverNotices.get(handle.profileId);
@@ -139,6 +140,7 @@ export class CodexEvents {
         if (!s) return;
         const st = this.core.sessionState(s.id);
         const turnId = turnKey(st, n.params.turn as { id: string; rootTurnId?: string | null });
+        if (s.taskId) endLeadTurn(this.core.store, s, turnId);
         const attempt = st.failover;
         delete st.failover;
         const eligible = attempt?.turnId === turnId && st.activeTurnId === turnId && !st.reviewTurns.has(turnId) && !st.compacting &&
@@ -180,15 +182,19 @@ export class CodexEvents {
       }
       case "item/started":
       case "item/completed": {
-        const type = (n.params.item as { type?: string }).type;
-        if (n.method === "item/started" && (type === "reasoning" || type === "agentMessage")) this.callOutput(n.params.threadId);
         return this.onItem(n.method, n.params.threadId, n.params.turnId, n.params.item as unknown as CodexItem);
+      }
+      case "item/plan/delta": {
+        const s = this.core.findByThread(n.params.threadId);
+        if (s && n.params.delta) clockFor(this.core.sessionState(s.id), n.params.turnId)?.output();
+        return;
       }
       case "item/agentMessage/delta": {
         const s = this.core.findByThread(n.params.threadId);
         if (!s) return;
         const st = this.core.sessionState(s.id);
-        this.callOutput(n.params.threadId);
+        delete st.failover;
+        if (n.params.delta) clockFor(st, n.params.turnId)?.output();
         // A review's own messages are its raw findings; exitedReviewMode brings the review as written for people.
         if (st.reviewTurns.has(n.params.turnId)) return;
         const itemId = this.ensureAgentItem(s.id, n.params.itemId, n.params.turnId);
@@ -202,7 +208,8 @@ export class CodexEvents {
         const s = this.core.findByThread(n.params.threadId);
         if (!s) return;
         const st = this.core.sessionState(s.id);
-        this.callOutput(n.params.threadId);
+        delete st.failover;
+        if (n.method !== "item/reasoning/summaryPartAdded" && n.params.delta) clockFor(st, n.params.turnId)?.output();
         const channel = n.method === "item/reasoning/textDelta" ? "content" : "summary";
         const itemId = this.ensureReasoningItem(s.id, n.params.itemId, n.params.turnId);
         const r = st.reasoning.get(n.params.itemId)!;
@@ -230,15 +237,14 @@ export class CodexEvents {
         const { last, modelContextWindow } = n.params.tokenUsage;
         if (last.inputTokens || last.outputTokens) this.turnCharges?.called(id);
         const st = this.core.sessionState(s.id);
-        const firstAt = st.callFirstAt;
-        st.callFirstAt = null;
-        const ms = firstAt === null ? 0 : Date.now() - firstAt;
+        const decode = clockFor(st, n.params.turnId)?.usage(last.outputTokens);
         this.core.updateItem(id, (it) =>
           it.type === "turn"
             ? {
                 ...it,
                 usage: addUsage(it.usage, last, modelContextWindow),
-                ...(firstAt !== null && last.outputTokens > 0 ? { decode: { ms: (it.decode?.ms ?? 0) + ms, tokens: (it.decode?.tokens ?? 0) + last.outputTokens } } : {}),
+                ...(decode ? { decode } : {}),
+                ...(it.timing && last.outputTokens > 0 ? { timing: { ...it.timing, incomplete: true } } : {}),
               }
             : it,
         );
@@ -251,6 +257,7 @@ export class CodexEvents {
         if (!s) return;
         const st = this.core.sessionState(s.id);
         const key = `review:${n.params.reviewId}`;
+        clockFor(st, n.params.turnId)?.wait(key, n.method === "item/autoApprovalReview/started");
         const row = describeReview(n.params as unknown as CodexReview, this.core.store.getWorkspace(s.workspaceId)?.path);
         const existing = st.items.get(key);
         if (existing) this.core.updateItem(existing, (it) => (it.type === "tool" ? { ...it, ...row } : it));
@@ -274,7 +281,10 @@ export class CodexEvents {
         const s = this.core.findByThread(n.params.threadId);
         if (!s) return;
         // A retry shows in the running status line (and goes away when the model answers), not as a row.
-        if (n.params.willRetry) this.setRetry(s.id, n.params.turnId, codexRetry(n.params.error as CodexTurnError));
+        if (n.params.willRetry) {
+          clockFor(this.core.sessionState(s.id), n.params.turnId)?.wait("retry", true);
+          this.setRetry(s.id, n.params.turnId, codexRetry(n.params.error as CodexTurnError));
+        }
         else if (this.core.sessionState(s.id).failover?.turnId !== n.params.turnId || !modelFailure(n.params.error as CodexTurnError))
           this.core.appendItem(s.id, { type: "error", message: n.params.error.message }, { method: n.method, turnId: n.params.turnId });
         return;
@@ -412,7 +422,10 @@ export class CodexEvents {
     if (item.type !== "userMessage") delete st.failover;
     const review = st.reviewTurns.has(turnId);
     // The model answered: a retry it was making is over.
-    if (item.type !== "userMessage" && st.retrying === turnId) this.setRetry(s.id, turnId, null);
+    if (item.type !== "userMessage" && st.retrying === turnId) {
+      clockFor(st, turnId)?.resume();
+      this.setRetry(s.id, turnId, null);
+    }
     switch (item.type) {
       case "userMessage": {
         // In review mode the message is Codex's own review prompt (the person's /code-review opened the turn).
@@ -481,6 +494,7 @@ export class CodexEvents {
         return;
       }
       case "contextCompaction": {
+        clockFor(st, turnId)?.wait(`compaction:${item.id}`, !done);
         const existing = st.items.get(item.id);
         if (!existing) {
           const before = this.lastContext(s.id);
@@ -515,6 +529,7 @@ export class CodexEvents {
       case "collabAgentToolCall":
       case "sleep":
       case "functionCallOutput": {
+        clockFor(st, turnId)?.tool(item.id, !done);
         const tool = describeTool(item, this.core.store.getWorkspace(s.workspaceId)?.path, done);
         const existing = st.items.get(item.id);
         if (!existing) {
@@ -571,12 +586,16 @@ export class CodexEvents {
     return found?.id;
   }
 
-  private openTurn(sessionId: Id, turnId: string, startedAt: number | null | undefined, persistent = false): Id {
+  private openTurn(sessionId: Id, turnId: string, startedAt: number | null | undefined, persistent = false, observedStart = false): Id {
     const existing = this.turnItemId(sessionId, turnId);
     if (existing) return existing;
     const started = startedAt ? new Date(startedAt * 1000) : this.core.now();
-    const item = this.core.appendItem(sessionId, { type: "turn", turnId, state: "running", startedAt: started.toISOString(), persistent }, { method: "turn/started", turnId });
-    this.core.sessionState(sessionId).turns.set(turnId, item.id);
+    const st = this.core.sessionState(sessionId);
+    if (observedStart) st.clock = new CodexTurnClock(turnId);
+    const request = st.acknowledged?.turnId === turnId ? st.acknowledged.request : undefined;
+    if (request) delete st.acknowledged;
+    const item = this.core.appendItem(sessionId, { type: "turn", turnId, state: "running", startedAt: started.toISOString(), persistent, ...(request ? { request } : {}) }, { method: "turn/started", turnId });
+    st.turns.set(turnId, item.id);
     return item.id;
   }
 
@@ -584,7 +603,15 @@ export class CodexEvents {
     const id = this.openTurn(sessionId, turn.id, turn.startedAt);
     const state: TurnState = turn.status === "failed" ? "failed" : turn.status === "interrupted" ? "interrupted" : "completed";
     const endedAt = (turn.completedAt ? new Date(turn.completedAt * 1000) : this.core.now()).toISOString();
-    this.core.updateItem(id, (it) => (it.type === "turn" ? { ...it, state, endedAt, ...(turn.error?.message ? { error: turn.error.message } : {}) } : it));
+    const st = this.core.sessionState(sessionId);
+    const timing = clockFor(st, turn.id)?.finish();
+    if (timing) delete st.clock;
+    this.core.updateItem(id, (it) => {
+      if (it.type !== "turn") return it;
+      // A turn resumed in a different Host has no continuous clock. Preserve its usage but drop partial speed.
+      const { decode, ...rest } = it;
+      return { ...rest, state, endedAt, ...(timing ? { timing } : {}), ...(decode && (timing || it.timing) ? { decode } : {}), ...(turn.error?.message ? { error: turn.error.message } : {}) };
+    });
     // Tools still running when the turn ends were cut off; streaming thinking stops with the turn.
     const from = (this.core.store.getItem(id)?.seq ?? 1) - 1;
     for (const item of this.core.store.listItems(sessionId, from)) {
@@ -595,12 +622,5 @@ export class CodexEvents {
     return id;
   }
 
-  /** The model call streaming in this thread gave output: its first one starts its generation time. */
-  private callOutput(threadId: string): void {
-    const s = this.core.findByThread(threadId);
-    if (!s) return;
-    const st = this.core.sessionState(s.id);
-    delete st.failover;
-    if (st.callFirstAt === null) st.callFirstAt = Date.now();
-  }
 }
+import { startLeadTurn, endLeadTurn } from "../../store/lead-turn.js";

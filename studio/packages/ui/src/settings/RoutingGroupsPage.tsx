@@ -74,7 +74,7 @@ function showModelDialog(dialog: HTMLDialogElement | null) {
   return () => dialog.close();
 }
 
-export function RoutingGroupsPage({ link, settings }: { link: HostLink; settings: StudioSettings | null }) {
+export function RoutingGroupsPage({ link, settings, initialGroupId }: { initialGroupId?: string; link: HostLink; settings: StudioSettings | null }) {
   const profiles = useProfiles(link);
   const bots = useBots(link);
   const [config, setConfig] = useState<RoutingConfig>(() => settings?.routingConfig ?? emptyConfig());
@@ -85,7 +85,7 @@ export function RoutingGroupsPage({ link, settings }: { link: HostLink; settings
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(() => settings?.routingConfig?.defaultGroupId ?? settings?.routingConfig?.groups[0]?.id ?? null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(() => initialGroupId ?? settings?.routingConfig?.defaultGroupId ?? settings?.routingConfig?.groups[0]?.id ?? null);
   const [editingPoolId, setEditingPoolId] = useState<string | null>(null);
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
   const [pickerLaneId, setPickerLaneId] = useState<string | null>(null);
@@ -174,7 +174,7 @@ export function RoutingGroupsPage({ link, settings }: { link: HostLink; settings
   function addBehaviorInPool() {
     const id = uid("beh");
     const idx = config.behaviors.length + 1;
-    const item: RoutingBehavior = { id, key: `route_${idx}`, name: `新行为 ${idx}`, description: "填写给主控看的触发条件" };
+    const item: RoutingBehavior = { id, key: `route_${idx}`, name: `新行为 ${idx}`, description: "填写选择这条路线的条件" };
     commit((cur) => ({ ...cur, behaviors: [...cur.behaviors, item] }), "已新建公用行为");
     setEditingPoolId(id);
     setExpandedCardId(null);
@@ -438,7 +438,7 @@ export function RoutingGroupsPage({ link, settings }: { link: HostLink; settings
                 onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== editingPoolItem.name && updateBehavior(editingPoolItem.id, { name: e.target.value.trim() })} />
             </label>
             <label className="rg-field-col">
-              <span>边界说明（给主控看 · 全局同步）</span>
+              <span>边界说明（主控与子会话共用）</span>
               <textarea className="field" rows={2} defaultValue={editingPoolItem.description} key={`pd-${editingPoolItem.id}-${editingPoolItem.description}`}
                 onBlur={(e) => e.target.value.trim() !== editingPoolItem.description && updateBehavior(editingPoolItem.id, { description: e.target.value.trim() })} />
             </label>
@@ -453,7 +453,7 @@ export function RoutingGroupsPage({ link, settings }: { link: HostLink; settings
       {!group ? (
         <div className="rg-empty-group">
           <h3 className="rg-section-title">还没有派工组</h3>
-          <p className="rg-hint">新建分组或用 AI 生成配置后，即可为主控选择派工组。</p>
+          <p className="rg-hint">新建分组或用 AI 生成配置后，即可在主控任务和子会话中使用派工组。</p>
         </div>
       ) : (
         <section className="rg-board" aria-labelledby="rg-board-title">
@@ -550,7 +550,7 @@ export function RoutingGroupsPage({ link, settings }: { link: HostLink; settings
                               <span>{b.name}</span>
                             </span>
                             <span className="rg-card-chevron"><IconChevronDown /></span>
-                            {!expanded && <span className="rg-card-preview">{b.description || "点击补充给主控看的边界说明"}</span>}
+                            {!expanded && <span className="rg-card-preview">{b.description || "点击补充选择此行为的条件"}</span>}
                           </button>
                           {expanded && (
                             <div className="rg-card-body">
@@ -560,7 +560,7 @@ export function RoutingGroupsPage({ link, settings }: { link: HostLink; settings
                                   onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== b.name && updateBehavior(b.id, { name: e.target.value.trim() })} />
                               </label>
                               <label className="rg-field-col">
-                                <span>边界说明（给主控看 · 全局同步）</span>
+                                <span>边界说明（主控与子会话共用）</span>
                                 <textarea className="field" rows={2} defaultValue={b.description} key={`cd-${b.id}-${b.description}`}
                                   onBlur={(e) => e.target.value.trim() !== b.description && updateBehavior(b.id, { description: e.target.value.trim() })} />
                               </label>

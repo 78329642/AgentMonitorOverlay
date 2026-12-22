@@ -109,13 +109,13 @@ export function BotChangesView({ link, session, summary, workspaces, variant, on
     if (session && summary.latestTurn) markBotReviewSeen(session.id, summary.latestTurn.turnItemId);
   }
 
-  function openTurnReview(filePath?: string) {
-    if (!session || !reviewWorkspaceId) return;
+  function openTurnReview(filePath?: string, workspaceId = reviewWorkspaceId) {
+    if (!session || !workspaceId) return;
     markSeen();
     if (active.turnItemId) {
-      openReview({ workspaceId: reviewWorkspaceId, sessionId: session.id, turnItemId: active.turnItemId, ...(filePath ? { file: filePath } : {}) });
+      openReview({ workspaceId, sessionId: session.id, turnItemId: active.turnItemId, ...(filePath ? { file: filePath } : {}) });
     } else {
-      openReview({ workspaceId: reviewWorkspaceId, sessionId: session.id, sessionChanges: true, ...(filePath ? { file: filePath } : {}) });
+      openReview({ workspaceId, sessionId: session.id, sessionChanges: true, ...(filePath ? { file: filePath } : {}) });
     }
     onOpened?.();
   }
@@ -234,8 +234,8 @@ export function BotChangesView({ link, session, summary, workspaces, variant, on
                     <button
                       type="button"
                       className="bot-changes-git-link"
-                      onClick={() => openGitReview(group.workspaceId!)}
-                      title={`打开 ${group.label} 的 Git Review`}
+                      onClick={() => openTurnReview(group.files[0]?.path, group.workspaceId)}
+                      title={`查看 ${group.label} 的${active.turnItemId ? "本轮" : "会话"}改动记录`}
                     >
                       Git Diff →
                     </button>

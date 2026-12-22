@@ -24,7 +24,7 @@ const PREVIEW_BOTS: ReadonlyArray<{ id: "N1" | "H1" | "S2" | "J1" | "A1"; name: 
   { id: "A1", name: "海豹", preview: "随时待命", selected: true, chats: [] },
 ];
 
-const PRIO: Record<ActiveBotStatus, number> = { help: 7, review: 6, archivable: 5, working: 4, queued: 3, waiting: 2 };
+const PRIO: Record<ActiveBotStatus, number> = { help: 8, review: 7, archivable: 6, working: 5, unread: 4, queued: 3, waiting: 2 };
 
 function summarizePreviewBot(chats: readonly ActiveBotStatus[], maxSegs: number) {
   const counts = new Map<ActiveBotStatus, number>();

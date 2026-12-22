@@ -7,7 +7,7 @@ import { GITHUB_RELEASES, GITHUB_REPO } from "@amo-studio/updates";
 import { removeTempDir } from "@amo-studio/testkit";
 import { GithubClient } from "../packages/updates/src/github.ts";
 import { ToolUpdater, currentProgram, updateHome } from "../packages/updates/src/updater.ts";
-import { branchMismatch, githubAssets, githubPublish } from "./github-release.mjs";
+import { branchMismatch, githubAssets, githubPublish, releaseBuildEnv } from "./github-release.mjs";
 import { androidAssets, androidCode, androidEnvironment } from "./android-release.mjs";
 import { failedAssertions, testFailureSummary } from "./release-test-report.mjs";
 
@@ -16,13 +16,22 @@ const request = { id: "studio", version: "1.0.12", sha, notes: "更新提示\n�
 const checkout = (repository) => (command) => command === "remote" ? `https://github.com/${repository}.git` : command === "branch" ? "Lin/BaseBranch" : sha;
 const git = checkout(GITHUB_REPO);
 const access = (repository) => ({ full_name: repository, visibility: "public", private: false, permissions: { push: true } });
-const mockGh = (reply, repository = GITHUB_REPO) => vi.fn((args) => args[3] === `repos/${repository}` ? JSON.stringify(access(repository)) : reply(args));
+const mockGh = (reply, repository = GITHUB_REPO) => vi.fn((args) => args[3] === `repos/${repository}` ? JSON.stringify(access(repository)) :
+  args[3]?.includes("/git/ref/tags/") ? JSON.stringify({ object:{type:"commit",sha} }) : reply(args));
 const release = (v, prerelease, tool = "studio") => {
   const tag = `amo-${tool}-v${v}`;
   return { tag_name: tag, prerelease, draft: false, body: "更新提示", assets: ["-standalone-win.zip", "-standalone.json"].map((suffix) => ({ name: tag + suffix, size: 1, state: "uploaded", digest: "sha256:" + sha + "a".repeat(24) })) };
 };
 
 describe("GitHub 公开发布", () => {
+  it("lets archived tests use Git pathspecs without changing the Host's literal file checks", () => {
+    const host = { GIT_LITERAL_PATHSPECS: "1", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", Path: "tools" };
+    const expected = { GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", Path: "tools" };
+    expect(releaseBuildEnv(host)).toEqual(expected);
+    expect(host.GIT_LITERAL_PATHSPECS).toBe("1");
+    expect(releaseBuildEnv({ ...expected, Git_Literal_Pathspecs: "1" })).toEqual(expected);
+  });
+
   it("publishes Android APK and metadata to a fork, without sending the signing key", async () => {
     const fork = "example/mobile";
     const github = mockGh((args) => args[3]?.includes("git/ref/heads/") ? JSON.stringify({ object: { sha } }) : "[]", fork);
@@ -148,6 +157,63 @@ describe("GitHub 公开发布", () => {
     await githubPublish({ ...request, dryRun: true }, deps);
     expect(build).not.toHaveBeenCalled();
     expect(github.mock.calls.every(([args]) => args[0] === "api")).toBe(true);
+  });
+
+  it("checks the upload proof and reads back the final state with a fake GitHub transport", async () => {
+    root=mkdtempSync(join(tmpdir(),"amo-release-proof-"));
+    const row=release(request.version,true);
+    const assets=row.assets.map(a=>{
+      const path=join(root,a.name);
+      writeFileSync(path,"x");
+      a.digest="sha256:"+createHash("sha256").update("x").digest("hex");
+      return path;
+    });
+    let state="new";
+    const stages=[];
+    const control={branch:"Lin/BaseBranch",async record(proof){stages.push(proof.status);control.proof=proof;}};
+    const github=mockGh(args=>{
+      if(args[0]==="release"){
+        if(args[1]==="create"){expect(state).toBe("new");state="preview";}
+        else {expect(state).toBe("preview");state="published";}
+        return "";
+      }
+      if (args[3].includes("git/ref/heads")) return JSON.stringify({object:{sha}});
+      if (args[3].includes("git/matching-refs/")) return "[]";
+      if (args[3].includes("/releases/tags/")) return JSON.stringify({...row,id:49,prerelease:state==="preview"});
+      throw Error("unknown endpoint");
+    });
+    const target={...request,notes:row.body,control};
+    const deps={github,git:(cmd,...args)=>cmd==="show"?JSON.stringify({version:"1.0.11"}):git(cmd,...args),build:async()=>assets};
+    await githubPublish({...target,dryRun:true},deps);
+    await githubPublish(target,deps);
+    await githubPublish({...target,promote:true},deps);
+    await githubPublish({...target,promote:true},deps);
+    expect(state).toBe("published");
+    expect(stages).toEqual(["uploading","preview","preview","promoting","published","published"]);
+    expect(github.mock.calls.filter(([args])=>args[0]==="release")).toHaveLength(2);
+  });
+
+  it("refuses a different final tag commit and reconciles an already promoted record without a second write", async () => {
+    const record = { ...release(request.version, false), id:77 };
+    const proof = { assets:record.assets, releaseId:77, status:"promoting" };
+    const control = { branch:"Lin/BaseBranch", proof, record:vi.fn() };
+    const target = { ...request, notes:record.body, promote:true, control };
+    let final = "d".repeat(40);
+    const github = vi.fn(args => {
+      const path=args[3];
+      if (path === "repos/"+GITHUB_REPO) return JSON.stringify(access(GITHUB_REPO));
+      if (path.includes("releases/tags")) return JSON.stringify(record);
+      if (path.includes("git/ref/heads")) return JSON.stringify({object:{sha}});
+      if (path.includes("git/ref/tags")) return JSON.stringify({object:{type:"tag",sha:"f".repeat(40)}});
+      if (path.includes("git/tags")) return JSON.stringify({object:{type:"commit",sha:final}});
+      throw Error("unexpected write");
+    });
+    await expect(githubPublish(target,{git,github})).rejects.toThrow("验收提交");
+    final=sha;
+    await githubPublish(target,{git,github});
+    expect(control.record).toHaveBeenCalledWith(expect.objectContaining({status:"published",releaseId:77}));
+    await expect(githubPublish({...target,control:{...control,proof:{...proof,assets:[]}}},{git,github})).rejects.toThrow("附件");
+    expect(github.mock.calls.every(([args])=>args[0]==="api")).toBe(true);
   });
 
   it("promotes only a complete prerelease, without replacing assets or rebuilding", async () => {

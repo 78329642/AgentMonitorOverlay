@@ -1,0 +1,19 @@
+.modal.wc-panel { width: min(680px, 100%); max-height: min(840px, 92dvh); gap: 14px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.wc-panel header, .wc-rule, .wc-row { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.wc-panel header strong { font-size: 18px; }
+.wc-panel header button, .wc-rule button { flex: none; }
+.wc-panel small { display: block; color: var(--text-dim); font-size: 12px; }
+.wc-panel .wc-body { overflow-y: auto; min-height: 0; overscroll-behavior: contain; padding-right: 5px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.wc-panel :is(section, article) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; border: 1px solid var(--border); background: var(--panel-raised); border-radius: 10px; padding: 14px; }
+.wc-panel .wc-row { flex-wrap: wrap; justify-content: flex-start; }
+.wc-panel select.field { flex: 1 1 150px; min-width: 0; }
+.wc-panel :is(input,textarea) { max-width: 100%; }
+.wc-panel input.field { width: 100%; margin-block: 6px; }
+.wc-panel h4, .wc-panel p { margin: 0; white-space: pre-wrap; }
+.wc-panel section > button, .wc-panel article > button { justify-self: start; }
+.wc-panel .wc-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.wc-line p { margin-block: 4px; color: var(--text-dim); }
+.wc-line img { max-width: 100%; max-height: 200px; display: block; }
+.wc-line [data-status] { color: var(--attention); min-width: 3em; }
+.wc-line [data-status="通过"] { color: var(--accent); }
+.wc-panel summary { cursor: pointer; color: var(--text-dim); margin-bottom: 8px; }

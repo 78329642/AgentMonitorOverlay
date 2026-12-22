@@ -1,16 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { coordinatedMessage } from "@amo-studio/protocol";
+import { useContext, useEffect, useRef, useState } from "react";
+import { Search, SlidersHorizontal } from "lucide-react";
+import { openWorkAccess } from "./botSurface.js";
+import { DispatchActions, DispatchBar, useAssignWork } from "./AssignWork.js";
+import { AssignmentPreview, useAssignmentPreview } from "./AssignmentPreview.js";
+import { WorkThread } from "./WorkThread.js";
 import { isCommon, projectWorkspaces, type BotRecipient, type Session, type StateSnapshot, type StudioBot } from "@amo-studio/protocol";
 import { AttachmentInput } from "../attach/AttachmentInput.js";
 import { ComposerAddMenu } from "../attach/ComposerAddMenu.js";
 import { FileSelector } from "../attach/FileSelector.js";
 import { PromptTemplateDialog } from "../attach/PromptTemplateDialog.js";
 import { MentionList, useComposerMentions } from "../attach/useMentions.js";
-import { sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
+import { RecipientNotice, sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
 import type { MentionPick } from "../attach/mentions.js";
 import { resourceMessage } from "../attach/inlineResources.js";
 import type { ResourceInputHandle } from "../attach/ResourceInput.js";
 import { useAttachments } from "../attach/useAttachments.js";
-import { IconArrowUp, IconChevronDown } from "../chat/icons.js";
+import { IconChevronDown } from "../chat/icons.js";
 import { SlashMenu, useSlashCommands } from "../chat/cli/SlashMenu.js";
 import { chatEnterAction, useEnterMode, useNewlineShortcut } from "../chat/inputPrefs.js";
 import { call, type HostLink } from "../host/client.js";
@@ -38,6 +44,7 @@ function readPicks(key: string): ReadonlyMap<string, MentionPick> {
 }
 
 export function BotChatEmpty({ bot }: { bot: StudioBot }) {
+  const work = useContext(WorkThread);
   const [expanded, setExpanded] = useState(false);
   const purpose = bot.purpose.trim();
   const long = isLongPurpose(purpose);
@@ -50,6 +57,15 @@ export function BotChatEmpty({ bot }: { bot: StudioBot }) {
       {expanded ? "收起职责" : "查看完整职责"}<IconChevronDown />
     </button>}
     {showFull && <section className="bot-chat-purpose" aria-label="完整职责说明"><Markdown source={purpose} /></section>}
+    {work?.enabled && work.projects && work.sessionId === bot.homeSessionId && <section className="bot-welcome-work" aria-label="主聊天工作入口">
+      {work.projects.length ? <>
+        <p>直接说想问什么，或把工作交给我。继续之前的工作时，可以提到原任务的名字。</p>
+        <div>
+          <button type="button" onClick={() => work.start("find")}><Search/>查找任务</button>
+        </div>
+      </> : <p>还没有可见项目。可以先聊天，或设置我能参与的项目。</p>}
+      <button type="button" className="welcome-scope" onClick={() => openWorkAccess(bot.id)}><SlidersHorizontal/>查看工作范围</button>
+    </section>}
   </div>;
 }
 
@@ -80,8 +96,10 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
   const [enterMode] = useEnterMode();
   const [newline] = useNewlineShortcut();
   const blocked = !bot.enabled ? "这个 Bot 已暂停" : !online ? "Host 已断开连接" : "";
-  const disabled = sending || !!blocked;
-  const canSend = !disabled && !!text.trim() && !attach.uploading && !attach.failed;
+  const assignment = useAssignWork(() => field.current?.focus());
+  const disabled = sending || !!blocked || assignment.busy;
+  const assignWork = assignment.action;
+  const canSend = !disabled && !assignment.blocked && !!text.trim() && !attach.uploading && !attach.failed;
   function savePicks(next: ReadonlyMap<string, MentionPick>) {
     setPicks(next);
     if (next.size) writeStoredJson(picksKey, Object.fromEntries(next));
@@ -102,9 +120,12 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
     bots: availableBots, picks: { value: picks, set: savePicks },
     onFile: (path) => attach.addFiles([path]), onMark: (ref) => attach.addRefs([ref]), onFind: setFinding, inlineFiles: true,
   });
-  const targets = useBotRecipients(link, availableBots, mentions.bots(text), sending, { destinationsKey });
+  const chain=!assignment.active && coordinatedMessage(text);
+  const targets = useBotRecipients(link, availableBots, mentions.bots(text), sending, { destinationsKey, draft: text });
+  const dispatchCount = targets.recipients.length && !chain && (assignment.active || !ticketDraftText(text)) ? targets.recipients.length : 0;
+  const preview = useAssignmentPreview(scope, targets, text, attach.images, mentions.preview, setError, [assignment.active, assignment.target, workspaceId]);
   const slash = useSlashCommands({ link, session: null, draft: { profileId: bot.profileId, workspaceId: bot.workspaceId }, text, setText: writeDraft,
-    actions: disabled ? [] : [{ name: "开工单", description: "创建本地工单", select: () => setTicket({ clearDraft: /^\s*\/开?工?单?\s*$/u.test(text) ? text : undefined }) }, ...mentions.actions],
+    actions: disabled ? [] : [{ name: "开工单", description: "让它带队，创建本地工单", select: () => setTicket({ clearDraft: /^\s*\/开?工?单?\s*$/u.test(text) ? text : undefined }) }, ...(assignWork ? [assignWork] : []), ...mentions.actions],
     onComplete: (caret) => requestAnimationFrame(() => field.current?.setSelectionRange(caret, caret)) });
 
   useEffect(() => {
@@ -126,13 +147,25 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
 
   async function send() {
     if (!canSend || inFlight.current) return;
+    if (preview.prepared) return preview.dispatch();
+    if (assignment.active) {
+      if (targets.recipients.length) return preview.open();
+      const message = resourceMessage(mentions.preview(text.trim()), attach.images);
+      try {
+        if (await assignment.send(message.text, message.ids, title => preview.duplicate(bot, message, title))) {
+          writeDraft("");
+          attach.reset();
+        }
+      } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+      return;
+    }
     const converted = ticketDraftText(text);
     if (converted) { setTicket({ text: converted, clearDraft: text }); return; }
-    const { recipients } = targets;
-    if (recipients.length && !attach.empty) { setError("Bot 提及目前只支持文字，请将附件另发。"); return; }
+    const recipients = chain ? [] : targets.recipients;
+    if (recipients.length && !attach.empty) return preview.open();
     const request = targets.requestText(text);
     if (recipients.length && !request) { setError("请输入要交给 Bot 的事。"); return; }
-    if (recipients.length !== targets.input.botMentions.length) { setError("提及的 Bot 已不可用，请移除后重试。"); return; }
+    if (targets.recipients.length !== targets.input.botMentions.length) { setError("提及的 Bot 已不可用，请移除后重试。"); return; }
     inFlight.current = true;
     setSending(true);
     setError("");
@@ -191,9 +224,12 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
           setDragging(false);
           if (!disabled && !event.defaultPrevented) attach.onDrop(event);
         }}>
+        {preview.notice()}
+        {!chain && !preview.prepared && !targets.recipients.length && <DispatchBar bot={bot} assignment={assignment} />}
         <div className="chat-input">
+          {chain ? <div className="composer-notice coordinated-message" role="status">发送后自动安排接力，前一步验收后再启动下一步。</div> : <RecipientNotice text={text} bots={availableBots} bound={targets.input.botMentions} pick={mentions.dropBot?.pick} disabled={!canSend} plain={() => void send()} />}
           {targets.menu}
-          <AttachmentInput ref={field} attach={attach} aria-label="聊天消息" placeholder={blocked || `给 ${bot.name} 发消息`} rows={2}
+          <AttachmentInput ref={field} attach={attach} aria-label="聊天消息" placeholder={blocked || (assignment.active ? "输入任务要求，发送后创建任务" : `给 ${bot.name} 发消息`)} rows={2}
             disabled={disabled} value={text} onChange={writeDraft} onSelect={(selection) => { mentions.track(selection); slash.track(selection); }}
             mentions={mentions.names} mentionKinds={mentions.kinds} {...targets.input} skills={slash.skills} onOpenSkill={slash.openSkill} onKeyDown={(event) => {
               if (slash.onKeyDown(event) || mentions.onKeyDown(event)) return;
@@ -211,16 +247,24 @@ export function BotWorkspaceChat({ link, bot, bots, onOpen, online = true, initi
         <SlashMenu slash={slash} />
         <div className="chat-bar">
           <div className="status-line">
-            <ComposerAddMenu attach={attach} fileInputId="bot-chat-attach-input" disabled={disabled} goal={{ detail: "当前会话暂不支持" }} onOpenTicket={() => setTicket({})}
+            <ComposerAddMenu attach={attach} fileInputId="bot-chat-attach-input" disabled={disabled} goal={{ detail: "当前会话暂不支持" }} onOpenTicket={() => setTicket({})} assignWork={assignWork}
               references={{ field, mentions, ...(workspaceId ? { find: () => setFinding("") } : {}) }} />
+            {assignment.tag}
           </div>
           <div className="chat-send-actions">
-            <span className="composer-hint">{sending ? "正在发送…" : attach.uploading ? "图片上传中…" : attach.failed ? "请移除上传失败的图片" : targets.recipients.length ? "仅发送给提及的 Bot" : ""}</span>
-            <button type="submit" className="round-btn send" aria-label="发送消息" title="发送消息" disabled={!canSend}><IconArrowUp /></button>
+            <span className="composer-hint">{sending ? "正在发送…" : attach.uploading ? "图片上传中…" : attach.failed ? "请移除上传失败的图片" : ""}</span>
+            <DispatchActions recipients={dispatchCount} requiresPreview={assignment.active || !attach.empty} prepared={preview.prepared}
+              onPreview={preview.open} disabled={!canSend || preview.changed || (dispatchCount > 0 && !targets.requestText(text))}
+              label={assignment.active ? "发送并创建任务" : "发送消息"} title={assignment.blocked ? "请先选择专题或项目" : assignment.active ? "发送并创建任务" : "发送消息"} />
           </div>
         </div>
       </div>
     </form>
+    {assignment.dialog}
+    {preview.recipients && <AssignmentPreview key={preview.key} prepared={preview.prepared} onPrepare={preview.prepare} scope={scope} link={link} tasks={tasks} topics={state.topics} workspaces={workspaces}
+      workspaceId={assignment.target?.workspaceId ?? workspaceId ?? undefined} topicId={assignment.target?.topicId}
+      recipients={preview.recipients} onTask={onOpenTask} onClose={preview.close}
+      onDone={() => { preview.close(); assignment.clear(); writeDraft(""); attach.reset(); }} />}
     {finding !== null && workspaceId && <FileSelector link={link} workspaceId={workspaceId} initialQuery={finding}
       onPick={(path) => attach.addFiles([path])} onMark={(path) => markFileMessage(link, path)}
       onClose={() => { setFinding(null); requestAnimationFrame(() => field.current?.focus()); }} />}

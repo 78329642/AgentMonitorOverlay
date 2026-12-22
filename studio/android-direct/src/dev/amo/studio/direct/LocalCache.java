@@ -20,8 +20,8 @@ final class LocalCache {
         this.devices = devices;
     }
     private String name(String key) throws Exception {
-        if ("prefs".equals(key)) return "prefs";
-        if (!key.matches("pc/[0-9a-f-]{36}/(list|(history|draft)/[A-Za-z0-9._:-]{1,160})")) throw new IOException("cache key");
+        if ("prefs".equals(key)||"focusPrefs".equals(key)) return key;
+        if (!key.matches("pc/[0-9a-f-]{36}/(list|focus|(history|draft)/[A-Za-z0-9._:-]{1,160})")) throw new IOException("cache key");
         String[] parts = key.split("/");
         String digest=Devices.hex(MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8)));
         return "pc-"+parts[1]+"-"+parts[2]+"-"+digest;

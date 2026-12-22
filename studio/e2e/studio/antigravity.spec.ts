@@ -84,6 +84,7 @@ test("Antigravity settings, session conversation, and approval card work via ACP
   await expect(dialog.getByTestId("channel-page")).toContainText("Gemini 4 Carbon");
   // Switching default / hiding models updates immediately from cached choices without refreshing the page.
   await dialog.getByRole("button", { name: "隐藏 Orchestrator (Neon)" }).click();
+  await dialog.locator("summary").filter({ hasText: "已隐藏的型号" }).click();
   await expect(dialog.getByRole("button", { name: "显示 Orchestrator (Neon)" })).toBeVisible({ timeout: 3000 });
   const carbonRow = dialog.getByTestId("model-order-row").filter({ hasText: "Gemini 4 Carbon" });
   await carbonRow.getByRole("button", { name: "设为默认" }).click();
@@ -135,16 +136,16 @@ test("Antigravity settings, session conversation, and approval card work via ACP
   await approval.getByRole("button", { name: "批准", exact: true }).click();
   await expect(page.getByTestId("msg-agent").last()).toContainText("MOCK-AGY APPROVED: npm test", { timeout: 30_000 });
 
-  // 4) 切深色主题截图核对样式与 badge
-  await page.getByRole("button", { name: "深色模式", exact: true }).click();
+  // 4) Studio 默认使用深色主题。
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await screenshot(app, "studio", "antigravity-session-dark", page);
 
   // 5) 新建 Bot 的模型列表包含 Antigravity，选择后展示其权限卡片与非只读提示
-  await page.getByRole("button", { name: "新建 Bot 或群组", exact: true }).click();
-  await page.getByRole("menu", { name: "新建 Bot 或群组" }).getByRole("menuitem", { name: "新建 Bot", exact: true }).click();
-  await page.getByRole("menu", { name: "新建 Bot", exact: true }).getByRole("menuitem", { name: "从空白开始" }).click();
-  const botDialog = page.getByRole("dialog", { name: "新建 Bot" });
+  await page.getByRole("button", { name: "新建机器人或群组", exact: true }).click();
+  await page.getByRole("menu", { name: "新建机器人或群组" }).getByRole("menuitem", { name: "新建机器人", exact: true }).click();
+  const botDialog = page.getByRole("dialog", { name: "新建机器人" });
   await botDialog.getByRole("button", { name: /^选择模型/ }).click();
+  await botDialog.getByRole("tab", { name: "Antigravity", exact: true }).click();
   const agyGroup = botDialog.getByTestId("model-drawer").getByRole("group", { name: "Antigravity", exact: true });
   await expect(agyGroup).toBeVisible({ timeout: 10_000 });
   await screenshot(app, "studio", "antigravity-bot-drawer-dark", page);

@@ -1,6 +1,7 @@
 // Git Review (stage 11, S11-D): a project's changes as git sees them, line comments on them, and the summary message
 // that sends the comments to a session. Shared by the Host (git, storage, sending) and the UI (views, preview).
-import type { Id } from "./entities.js";
+import type { FileDiff, Id } from "./entities.js";
+import type { ReviewBoardRoutes } from "./review-board.js";
 import type { ChangePurpose, FilePurpose } from "./chatfiles.js";
 
 /**
@@ -108,6 +109,7 @@ export interface GitDiffHunk {
 }
 
 export interface GitFileDiff {
+  images?: { before?: string; after?: string };
   /** The range of a working-tree diff; a commit's diff (`commit` set) says `working` and means nothing by it. */
   range: GitRange;
   /** A commit's diff (S13-B): the commit's full id. */
@@ -393,6 +395,77 @@ export interface GitCommitChanges {
   truncated: boolean;
 }
 
+// ---- Session / task scoped Git net changes (2026-12-22) --------------------------------------------------------
+
+/** Which recorded edits define the file list: the active session alone, or all same-directory sessions of its task. */
+export type SessionChangesScope = "session" | "task";
+
+/** Which Git baseline to compare the touched files against: current HEAD (`working`) or the recorded starting HEAD (`since-start`). */
+export type SessionGitRange = "working" | "since-start";
+
+export const isSessionChangesScope = (v: unknown): v is SessionChangesScope => v === "session" || v === "task";
+export const isSessionGitRange = (v: unknown): v is SessionGitRange => v === "working" || v === "since-start";
+
+export interface SessionChangeScript {
+  id: string;
+  sessionId: Id;
+  createdAt: string;
+  command: string;
+  result?: "changed" | "unchanged" | "conflict" | "unavailable";
+}
+
+export interface SessionChangeFile {
+  /** Path relative to the session/workspace root (forward slashes), or original path when `outsideRoot` is true. */
+  path: string;
+  /** Recorded patches and script leads from this session/task (for "编辑过程" view and non-Git fallback). */
+  recorded: {
+    change: "add" | "delete" | "update";
+    added: number;
+    removed: number;
+    edits: number;
+    patches: FileDiff[];
+    scripts: SessionChangeScript[];
+  };
+  /** Git net change for this file in the effective range, when inside a Git repo and currently changed. */
+  git?: GitChangedFile;
+  /** Inside the Git repo and recorded as touched, but currently has no net diff in the effective Git range (committed or reverted). */
+  gitClean?: boolean;
+  /** Outside the session/workspace root (e.g. a temp script path), so Git diff does not apply. */
+  outsideRoot?: boolean;
+  /** True when the entry comes only from unconfirmed script leads (conflict/unavailable/inferred) or has an ambiguous Git match. */
+  unconfirmed?: boolean;
+  /** Optional explanation when Git matching was skipped due to path ambiguity (e.g. renamed path recreated). */
+  ambiguityNote?: string;
+  /** Titles of other tasks in the same working tree that also recorded edits to this file. */
+  otherTasks?: string[];
+  /** Sessions within the active scope that touched this file. */
+  sessionIds: Id[];
+}
+
+export interface SessionChangesResponse {
+  sessionId: Id;
+  taskId: Id | null;
+  workspaceId: Id;
+  /** Effective working directory used for Git reads. */
+  root: string;
+  /** Set when the session runs in its own worktree (`session.cwd`), for passing `?worktree=` to Git diff/comment routes. */
+  worktreeSessionId?: Id;
+  scope: SessionChangesScope;
+  /** Number of local sessions of this task sharing the same working directory. */
+  taskSessionCount: number;
+  gitRange: SessionGitRange;
+  gitStatus: GitStatus;
+  /** Valid starting commit SHA (or GIT_EMPTY_TREE for a repo started with no commits) for the active scope, or null when unavailable/invalid. */
+  baseCommit: string | null;
+  /** How `baseCommit` was resolved: a commit SHA, an empty-repo starting baseline, or unavailable/incomplete. */
+  baseState?: "commit" | "empty-repo" | "missing";
+  /** Commit SHA passed as `?base=` to `GET /api/workspaces/:id/git/diff` (null outside a Git repo). */
+  diffBase: string | null;
+  /** Git range passed as `?range=` to `GET /api/workspaces/:id/git/diff`. */
+  diffRange: GitRange;
+  files: SessionChangeFile[];
+}
+
 // ---- Host routes (declared here, part of api.ts's HostRoutes) --------------------------------------------------
 
 /**
@@ -400,7 +473,9 @@ export interface GitCommitChanges {
  * folder that is not a git repository answers with `repo: false`, not an error.
  */
 /** Local Git reads and comment list/add/copy accept `?worktree=<session id>` to use that session's checkout. */
-export interface GitReviewRoutes {
+export interface GitReviewRoutes extends ReviewBoardRoutes {
+  /** Session or task touched files paired with their Git net diff status and recorded edit history. */
+  "GET /api/sessions/:id/changes": { req: void; res: SessionChangesResponse };
   "GET /api/workspaces/:id/git/status": { req: void; res: GitStatus };
   /** Changed files of a range, sorted by path. */
   "GET /api/workspaces/:id/git/changes": { req: void; res: GitChanges };

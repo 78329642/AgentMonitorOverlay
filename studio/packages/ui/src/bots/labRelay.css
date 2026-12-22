@@ -1,0 +1,5 @@
+.lab-relay.bot-duo .duo-roster label.duo-row { display: flex; cursor: pointer; transition: background-color 140ms ease; }
+.lab-relay.bot-duo .duo-roster label.duo-row:hover { background: var(--panel); }
+.lab-relay .duo-row input { accent-color: var(--primary); margin: 0; flex-shrink: 0; }
+.lab-relay .duo-row:has(input:checked) { background: var(--selected); color: var(--text); }
+.lab-relay .duo-bio { overflow-wrap: anywhere; }

@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { promisify } from "node:util";
-import { inTurn, isCommon, readOnlyBotPermission, supportsLeadRuntime, topicWorkspaceIds, type BotInput, type BotLeadConfigSnapshot, type BotLeadHandoffBlocker, type BotLeadOperationReceipt, type BotLeadOperationView, type BotLeadSource, type BotLeadTaskState, type BotLeadTaskView, type BotLeadTerm, type BotLeadTermRef, type BotTopicProposal, type Id, type Session, type SessionOptions, type Task, type TaskHolderView, TASK_PLAN_EXECUTION_PERMISSIONS } from "@amo-studio/protocol";
+import { reopenedCompletion, type ModelPrefs } from "@amo-studio/protocol";
+import { botWorkLoads, independentBotReview, inTurn, isCommon, readOnlyBotPermission, supportsLeadRuntime, topicWorkspaceIds, type BotInput, type BotLeadConfigSnapshot, type BotLeadHandoffBlocker, type BotLeadOperationReceipt, type BotLeadOperationView, type BotLeadSource, type BotLeadTaskState, type BotLeadTaskView, type BotLeadTerm, type BotLeadTermRef, type BotTopicProposal, type Id, type Session, type SessionOptions, type Task, type TaskHolderView, TASK_PLAN_EXECUTION_PERMISSIONS } from "@amo-studio/protocol";
 import { appointmentRequired, assertManagementSession, assertDistinctLeadChain, hasLeadAppointment, isLocalLeadSession, leadBotUnavailable, leadScopeIssue } from "../../core/bot-lead-access.js";
 import { forEachDispatch } from "../../core/dispatch-queue.js";
 import { Feature } from "../../core/feature.js";
+import { applyModelPrefs, fillDefaults, readModelPrefs } from "../../core/model-prefs.js";
 import { HostError, boundedText, handoffReference, textPreview } from "../../core/shared.js";
 import type { SessionRuntimeApi } from "../../runtime/runtime.js";
 import { BotLeadStore, botRequestSourceKey, botWorkerOperationId, leadFingerprint, leadSessionShape, leadTermSummary, matchesLeadTerm, type LeadDelivery, type LeadOperation, type LeadUpgrade } from "../../store/bot-leads.js";
@@ -26,6 +28,9 @@ import { resolveProjectBranch, switchProjectBranch } from "../sessions/fork-work
 
 const git = promisify(execFile);
 const deliveryId = () => newId("lead-input");
+
+// Appointments are synchronous transactions. Freeze only the relevant preferences until we can check the CLI catalog.
+type AppointmentSnapshot = BotLeadConfigSnapshot & { pendingDefaults?: Pick<ModelPrefs, "model" | "effort" | "fast" | "hidden" | "order"> };
 
 export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | "tasks" | "topics" | "taskPlans"> {
   openingRoleCard?: (task: Task, term: BotLeadTerm) => string;
@@ -152,6 +157,18 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
   }
 
   projectTask(task: Task, term = this.currentTerm(task.id), upgrade = this.records.pendingUpgrade(task.id), promotion = this.f.tasks.leadPromotion.status(task.id)): Task {
+    const policy = this.f.tasks.deliveryMode(task, term);
+    const latest = policy && (task.column === "review" || task.column === "done") ? this.f.tasks.latestDelivery(task.id) : undefined;
+    if (policy) {
+      task = { ...task, finalDelivery: { mode: policy.mode,
+        ...(latest?.state === "submitted" && !latest.managerTaskId && task.column === "review" ? { pendingId: latest.id } : {}),
+        ...(latest && task.column === "review" && reopenedCompletion(latest) ? { reopenedId: latest.id } : {}),
+        ...(latest?.state === "manual" ? { manual: true } : {}) } };
+    }
+    if (independentBotReview(task) && task.column === "review" && !task.archivedAt) {
+      const result = latest ?? this.f.tasks.latestDelivery(task.id);
+      if (result?.state === "submitted" && !result.managerTaskId) return { ...task, commissionedReview: { resultId: result.id, sessionId: result.sessionId } };
+    }
     const state = this.state(task, term, upgrade, promotion);
     return state ? { ...task, botLead: state } : task;
   }
@@ -230,7 +247,10 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     const proposal = proposals.get(botId, proposalId);
     if (proposal.status === "accepted") return proposal;
     const operationId = `bot-proposal-${proposal.id}`;
-    if (!this.records.operation(operationId)?.receipt) proposals.assertOpen(proposal);
+    if (!this.records.operation(operationId)?.receipt) {
+      proposals.assertOpen(proposal);
+      this.f.bots.work.assertProject(botId, proposal.workspaceId);
+    }
     const receipt = this.appoint({ operationId, source: { kind: "bot-proposal", proposalId: proposal.id }, intent: "create", botId, workspaceId: proposal.workspaceId,
       title: proposal.topicTitle, description: proposal.goal, topic: { topicTitle: proposal.topicTitle }, ...(proposal.useWorktree ? {} : { useWorktree: false }) });
     if (!receipt.topicId) throw new HostError("conflict", "专题还没建好，请稍后再试。");
@@ -483,6 +503,9 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     if (!session?.taskId) return;
     this.assertCurrentHolderSession(sessionId);
     this.f.tasks.leadPromotion.assertAvailable(session.taskId);
+    if (this.currentTerm(session.taskId)?.sessionId === session.id || isLocalLeadSession(this.store, session, { allowPaused: true })) {
+      throw new HostError("read_only", "该操作只适用于普通会话，当前会话是主控。");
+    }
     if (session.botLeadTerm || this.store.getTask(session.taskId)?.lead || hasLeadAppointment(this.store, session.taskId)) throw new HostError("read_only", "该操作不能用于任命主控或交接前的历史会话。");
   }
 
@@ -509,12 +532,21 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
 
   assertSessionOptions(sessionId: Id, options: SessionOptions): void {
     const session = this.store.getSession(sessionId);
-    if (!session || !isLocalLeadSession(this.store, session, { allowPaused: true })) {
+    const currentBot = session?.taskId && this.currentTerm(session.taskId)?.sessionId === sessionId;
+    if (!session || (!currentBot && !isLocalLeadSession(this.store, session, { allowPaused: true }))) {
       this.assertOrdinarySession(sessionId);
       return;
     }
-    if (options.permission !== session.options.permission || JSON.stringify(options.mcp) !== JSON.stringify(session.options.mcp)) {
-      throw new HostError("read_only", "主控会话的只读权限和 MCP 配置在启动后固定。");
+    if (currentBot) this.assertManagementSession(sessionId);
+    if (JSON.stringify(options.mcp) !== JSON.stringify(session.options.mcp)) throw new HostError("read_only", "主控的 MCP 配置在启动后固定。");
+    if (options.permission !== session.options.permission) {
+      if (session.runtime !== "codex" || !["read-only", "workspace-write", "full-auto"].includes(options.permission ?? "")) {
+        if (currentBot && session.runtime !== "codex") throw new HostError("read_only", "该操作不能用于任命主控。当前渠道的主控会话只支持只读权限。");
+        throw new HostError("read_only", "主控默认使用只读权限。只有 Codex 主控可切换为工作区可写或完全访问。");
+      }
+      if (session.status !== "idle" || session.goal?.status === "active" || this.store.findItems(session.id, "background", { state: "running" }).length) {
+        throw new HostError("conflict", "请先等主控空闲、暂停 Goal 并结束后台命令，再切换权限。");
+      }
     }
   }
 
@@ -768,13 +800,14 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
         const plane = term.source.kind === "plane" ? planeManagedScope(this.store, task.id) : undefined;
         const planId = term.source.kind === "task-plan" ? term.source.planId : undefined;
         this.host.dispatchTiming.log("lead-checkout-ready", { taskId: task.id, termId: term.termId, planId, appointedAt: term.startedAt, approvedAt: plane?.approved_at, hasWorktree: !!checkout, elapsedMs: Math.round(performance.now() - treeStart) });
+        const snapshot = await this.startSnapshot(term.snapshot);
         const session = await this.runtime.startSession({ taskId: task.id, topicId: null, workspace: this.project(task.workspaceId), ...(checkout ? { cwd: checkout.cwd } : {}),
-          profileId: term.snapshot.profileId, options: term.snapshot.options, title: task.title, leadSessionId: id,
+          profileId: snapshot.profileId, options: snapshot.options, title: task.title, leadSessionId: id,
           developerInstructions: this.instructions(task, term, !!checkout), beforeStart: () => {
             const current = this.currentTerm(task.id);
             if (!current || !matchesLeadTerm(current, term) || current.state !== "active" || current.runState !== "pending" || this.unavailable(current) ||
                 this.records.launch(term.termId).sessionId !== id) throw new HostError("conflict", "主控启动已被暂停或替代。");
-            this.setState(current, "starting");
+            this.setState(current, "starting", undefined, snapshot !== term.snapshot ? snapshot : undefined);
           } });
         const current = this.currentTerm(term.taskId);
         const stillCurrent = current && matchesLeadTerm(current, term);
@@ -1021,14 +1054,30 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     });
   }
 
-  private botSnapshot(id: Id): BotLeadConfigSnapshot {
+  private botSnapshot(id: Id): AppointmentSnapshot {
     const reason = leadBotUnavailable(this.store, id);
     if (reason) throw new HostError("read_only", reason);
     const bot = this.f.bots.bot(id);
     const runtime = this.profile(bot.profileId);
+    const { model, effort, fast, hidden, order } = readModelPrefs(this.store)[bot.profileId] ?? {};
+    const needsDefaults = (!bot.model && (model || hidden?.length)) || (!bot.effort && effort) || (bot.fast == null && fast === true);
     return { name: bot.name, avatar: bot.avatar, purpose: bot.purpose, profileId: bot.profileId,
+      ...(needsDefaults ? { pendingDefaults: { model, effort, fast, hidden, order } } : {}),
       runtime, skills: this.f.bots.configuredSkills(bot.skills), options: { permission: readOnlyBotPermission(runtime),
         ...(bot.model ? { model: bot.model } : {}), ...(bot.effort ? { effort: bot.effort } : {}), ...(bot.fast != null ? { fast: bot.fast } : {}) } };
+  }
+
+  private async startSnapshot(snapshot: AppointmentSnapshot): Promise<BotLeadConfigSnapshot> {
+    if (!snapshot.pendingDefaults) return snapshot;
+    const { pendingDefaults, ...pinned } = snapshot;
+    try {
+      const choices = applyModelPrefs(await this.runtime.choices(snapshot.profileId), pendingDefaults);
+      const options = fillDefaults(snapshot.options, choices, pendingDefaults);
+      return { ...pinned, options: { ...options, permission: snapshot.options.permission } };
+    } catch {
+      // Match TasksFeature.withDefaults on discovery failure. Do not re-read live settings on retries.
+      return pinned;
+    }
   }
 
   choices(sessionId: Id) {
@@ -1106,7 +1155,9 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     // Step 5: a planned card is checked against the 可接卡 list of the project it will land in.
     const planned = !card && typeof input.project === "string" && input.project.trim() ? this.f.sessions.workspaceByRef(input.project).id : undefined;
     const topicId = card?.topicId ?? own.topicId, workspaceId = card?.workspaceId ?? planned ?? own.workspaceId;
-    const open = this.store.listTasks().filter((task) => !task.archivedAt && !task.lead && !task.remote && task.column !== "done" && task.holderBot && task.id !== card?.id
+    const tasks = this.store.listTasks().filter(t => !t.archivedAt && !t.remote && !t.botId && t.id !== card?.id);
+    const loads = botWorkLoads(tasks, this.store.sessionsForTasks(tasks.filter(t => t.holderBot || t.capabilityBots?.length).map(t => t.id)));
+    const open = tasks.filter((task) => !task.lead && task.column !== "done" && task.holderBot
       && (topicId ? task.topicId === topicId : task.workspaceId === workspaceId));
     const bots = [];
     for (const bot of this.f.bots.list()) {
@@ -1117,7 +1168,7 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
         why = error.message;
       });
       const profile = this.profiles.find((item) => item.id === bot.profileId);
-      const held = open.filter((task) => task.holderBot!.id === bot.id).slice(0, 10).map((task) => {
+      const held = open.filter((task) => task.holderBot!.id === bot.id).map((task) => {
         const overlap = paths.length ? findOverlappingPaths(paths, taskOwnership(this.store, task.id)?.ownedPaths ?? []) : [];
         return { taskId: task.id, title: task.title, column: task.column, ...(overlap.length ? { overlap } : {}) };
       });
@@ -1126,10 +1177,12 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
       const deliveries = this.f.bots.deliveryRecord(bot.id, workspaceId);
       bots.push({
         botId: bot.id, name: bot.name, purpose: (bot.purpose.split("\n")[0] ?? "").slice(0, 200), skills: (bot.skills ?? []).map((skill) => skill.name),
-        model: [profile?.label ?? bot.profileId, bot.model].filter(Boolean).join(" / "), canHold: !why, ...(why ? { reason: why } : {}), heldCards: held,
+        model: [profile?.label ?? bot.profileId, bot.model].filter(Boolean).join(" / "), canHold: !why, ...(why ? { reason: why } : {}),
+        load: loads.get(bot.id) ?? { running: 0, waiting: 0, pending: 0 },
+        heldCards: [...busy, ...held.filter(task => !task.overlap)].slice(0, 10),
         ...(deliveries ? { deliveries } : {}),
 
-        ...(busy.length ? { alreadyWorking: `这件事已经有人在做：它持有的「${busy.map((task) => task.title).join("」「")}」写同样的路径。` } : {}),
+        ...(busy.length ? { alreadyWorking: `「${busy.slice(0, 3).map(t => t.title).join("」「")}」等 ${busy.length} 张卡涉及相同路径，请先核对目标和写入范围，必要时安排先后顺序。` } : {}),
       });
     }
     return { ...(card ? { card: { taskId: card.id, title: card.title, holderBotId: card.holderBot?.id ?? null } } : {}), bots,
@@ -1236,8 +1289,8 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     // A Plane Unity job's tree checks out only the docs at first: its cards still name the paths they need (2026-12-02).
     const plane = inTree ? planeManagedScope(this.store, task.id) : undefined;
     const dispatch = plane && usesPlaneSharedCheckout(this.store, plane) ? "派工时只在执行卡要用还没检出的路径时按工单说明写 execution.sparsePaths，其余情况省略 execution" : "派工时省略 execution";
-    const tree = inTree ? `本管理树使用总主控的共享执行树：你的会话在其中只读运行，下级任务都在同一棵树里执行。${dispatch}；修改同一批文件的任务用 dependsOn 排成先后，不要同时派。同目录拆多张可写卡时用 phase（scaffold / test-only / impl / prod-fix / review）和 ownedPaths 明确写入边界：共用夹具/底座先单独拆 scaffold，互不重叠目录的 test-only 卡可直接并行，待复现缺陷后再按共用文件串行派 prod-fix；Host 会自动拦截并行写入路径冲突。` : "";
-    return [`你是本任务的现任机器人主控 ${term.name}。本地文件只读。禁止开写入会话、操作用户级任命、代替用户做最终验收。`,
+    const tree = inTree ? `本管理树使用总主控的共享执行树：你的会话默认在其中只读运行，下级任务都在同一棵树里执行。${dispatch}；修改同一批文件的任务用 dependsOn 排成先后，不要同时派。同目录拆多张可写卡时用 phase（scaffold / test-only / impl / prod-fix / review）和 ownedPaths 明确写入边界：共用夹具/底座先单独拆 scaffold，互不重叠目录的 test-only 卡可直接并行，待复现缺陷后再按共用文件串行派 prod-fix；Host 会自动拦截并行写入路径冲突。` : "";
+    return [`你是本任务的现任机器人主控 ${term.name}。默认本地文件只读，只有用户可调整当前主控的文件权限。工作回合可用 task_git 按文件暂存或按用户要求本地提交，猩球工单只暂存。禁止开写入会话、操作用户级任命、代替用户做最终验收。`,
       "开工时直接采用启动指令和角色卡中的资料。需要刷新角色、任期或收到角色变更提示时，再调用 amo_whoami。工具未直接列出时，搜索要调用的工具名，例如 task_plan_propose 或 task_workflow。发现无结果或调用失败时，报告工具名和实际返回。",
       tree,
       `【任期】${term.termId} · 第 ${term.generation} 代\n【任务】${task.id} · ${task.title}\n【专题】${task.topicId}\n【项目】${task.workspaceId}`,
@@ -1249,9 +1302,9 @@ export class BotLeadsFeature extends Feature<"bots" | "canvases" | "sessions" | 
     this.host.transaction(() => { if (this.records.bindSession(term.termId, session.id)) this.changed(term.taskId); });
   }
 
-  private setState(term: BotLeadTerm, state: BotLeadTerm["runState"], reason?: string): void {
+  private setState(term: BotLeadTerm, state: BotLeadTerm["runState"], reason?: string, snapshot?: BotLeadConfigSnapshot): void {
     if (term.runState === state && term.reason === reason) return;
-    this.host.transaction(() => { this.records.setRunState(term.termId, state, reason); this.changed(term.taskId); });
+    this.host.transaction(() => { this.records.setRunState(term.termId, state, reason, snapshot); this.changed(term.taskId); });
   }
 
   private changed(taskId: Id): void {

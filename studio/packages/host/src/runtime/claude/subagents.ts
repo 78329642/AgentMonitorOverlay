@@ -77,7 +77,7 @@ export class ClaudeSubagents {
       }
     } else if (m.type === "user" && Array.isArray(m.message.content)) {
       for (const block of m.message.content) {
-        if (block.type === "tool_result") this.turns.settleToolCard(live, block.tool_use_id, block.content, block.is_error === true);
+        if (block.type === "tool_result") this.turns.settleToolCard(live, block.tool_use_id, block.content, block.is_error === true, (m as { tool_use_result?: unknown }).tool_use_result);
       }
     }
   }

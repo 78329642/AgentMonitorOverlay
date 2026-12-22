@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { gorillaBoardSource, planeTicketChatId, type GorillaChatPolicy, type GorillaChatStatus, type PlaneBotJob, type Session, type Task, type Workspace } from "@amo-studio/protocol";
 import { listenInStudioRange } from "@amo-studio/testkit";
 import { launchStudio, screenshot, studioRoot } from "../support/studio.js";
+import { items, snapshot, submitMessage } from "../support/bot-lead-local.js";
 
 function initGitWorkspace(dir: string) {
   const run = (...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args], { windowsHide: true, stdio: "ignore" });
@@ -268,7 +269,7 @@ test("猩球平台页未登录时全量拦截，登录后集中显示团队任�
   }
 });
 
-test("内嵌猩球原页跟随主题，右键卡片接入标准 Bot 工单向导并进入 Bots 工单列表", async () => {
+test("内嵌猩球原页跟随主题，右键卡片可创建本地待办或接入标准 Bot 工单向导", async () => {
   const projectId = "pj_gorillafixture", itemId = "cd_gorillafixture";
   const robot = { id: "rb_fixture", name: "猩球演练机器人" };
   const apiKey = "gbk_e2e_gorilla_bot_012345678901234567";
@@ -276,6 +277,10 @@ test("内嵌猩球原页跟随主题，右键卡片接入标准 Bot 工单向导
   let assignee = { id: "rb_previous", kind: "robot", name: "之前的机器人" };
   const assignments: unknown[] = [];
   const claims: string[] = [];
+  let extraComment = "";
+  let loginExpired = false;
+  const downloads: string[] = [];
+  const file = { id: "bf_todo", name: "核对清单.txt", mime: "text/plain", size: 5 };
   const fixture = createServer(async (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1");
     const signedIn = request.headers.cookie?.includes("gorilla_fixture=active");
@@ -283,14 +288,22 @@ test("内嵌猩球原页跟随主题，右键卡片接入标准 Bot 工单向导
     if (path.pathname === "/ai/api/board/me") return response.writeHead(signedIn ? 200 : 401, { "content-type": "application/json" }).end('{"visible":true}');
     if (path.pathname === "/api/v1/auth/login") return response.writeHead(302, { location: "/", "set-cookie": "gorilla_fixture=active; HttpOnly; Path=/" }).end();
     if (path.pathname === "/") return response.end("已登录猩球办公");
+    if (path.pathname.startsWith("/ai/api/board/files/") && signedIn) {
+      downloads.push(path.pathname);
+      return response.writeHead(200, { "content-type": "text/plain" }).end("hello");
+    }
     if (path.pathname === `/ai/api/board/cards/${itemId}` && signedIn) {
+      if (loginExpired) return response.writeHead(401).end();
       if (request.method === "PATCH") {
         let body = "";
         for await (const chunk of request) body += chunk;
         assignments.push({ header: request.headers["x-ai-request"], origin: request.headers.origin, body: JSON.parse(body) });
         assignee = { ...robot, kind: "robot" };
       }
-      return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ card: { projectId, id: itemId, key: "#1", title: "核对承接说明", role, assignee } }));
+      return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        comments: extraComment ? [{ id: "cm_todo", text: extraComment, files: [file] }] : [],
+        card: { projectId, id: itemId, key: "#1", title: "核对承接说明", description: "核对团队原单的任务说明。", role, assignee },
+      }));
     }
     // Agent API endpoints called by AMO Host
     if (path.pathname === "/ai/api/board/agent/me" && authedAgent) {
@@ -328,7 +341,7 @@ test("内嵌猩球原页跟随主题，右键卡片接入标准 Bot 工单向导
     initGitWorkspace(repoPath);
     const workspace = await studio.api<Workspace>("POST", "/api/workspaces", { path: repoPath });
     const bot = await studio.api<{ id: string }>("POST", "/api/bots", { name: "派工演练 Bot", purpose: "验证猩球工单接单", memory: "", profileId: "codex-mock", workspaceId: workspace.id, enabled: true });
-    await studio.api("POST", "/api/team-board/gorilla/connect", { key: apiKey });
+    const topic = await studio.api<{ id: string }>("POST", "/api/topics", { title: "验收流程", workspaceIds: [workspace.id] });
     const { task } = await studio.api<{ task: Task }>("POST", "/api/tasks", { title: "猩球原单关联", workspaceId: workspace.id });
     await page.route(`**/api/team-board/gorilla/local/${task.id}/reference`, (route) => route.fulfill({ json: { projectId, projectName: "原生项目", itemId, key: "#1", title: "核对承接说明" } }));
 
@@ -376,16 +389,16 @@ test("内嵌猩球原页跟随主题，右键卡片接入标准 Bot 工单向导
     await expect.poll(guestState).toMatchObject({ card: itemId, detail: true });
     await captureGuest("gorilla-native-original");
 
-    // 未右键选中卡片时直接调 assignCard 必须被拒绝
-    expect(await page.evaluate(async ({ itemId, robotId }) => {
+    // 只有明确选择「交给 AMO Bot」才能指派原单。
+    const tryAssign = () => page.evaluate(async ({ itemId, robotId }) => {
       const api = (window as Window & { amo?: { teamGorilla?: { assignCard(itemId: string, robotId: string): Promise<void> } } }).amo?.teamGorilla;
       if (!api) throw new Error("猩球派工桥接尚未加载");
       try { await api.assignCard(itemId, robotId); return "accepted"; }
       catch { return "rejected"; }
-    }, { itemId, robotId: robot.id })).toBe("rejected");
+    }, { itemId, robotId: robot.id });
+    expect(await tryAssign()).toBe("rejected");
 
-    // 右键卡片「交给 AMO Bot…」→ 打开标准两步 Bot 工单向导（选择机器人 → 选择项目 + 独立工作树）
-    const menuLabel = await app.evaluate(async ({ BrowserWindow, Menu, WebContentsView }) => {
+    const selectCard = (label: string) => app.evaluate(async ({ BrowserWindow, Menu, WebContentsView }, command) => {
       const window = BrowserWindow.getAllWindows()[0]!;
       const view = window.contentView.children.find((child) => child instanceof WebContentsView && child.webContents.getURL().includes("/ai/board/"));
       if (!(view instanceof WebContentsView)) throw new Error("没有找到猩球网页视图");
@@ -396,15 +409,73 @@ test("内嵌猩球原页跟随主题，右键卡片接入标准 Bot 工单向导
         Menu.prototype.popup = function () {
           clearTimeout(timeout);
           Menu.prototype.popup = original;
-          const item = this.items.find((entry) => entry.label === "交给 AMO Bot…");
-          if (!item) { reject(new Error("右键菜单缺少派工命令")); return; }
+          const item = this.items.find((entry) => entry.label === command);
+          if (!item) { reject(new Error("右键菜单缺少 " + command)); return; }
           Reflect.apply(item.click, item, [item, window, {}]);
           resolve(item.label);
         };
         view.webContents.emit("context-menu", {}, { ...point, isEditable: false });
       });
-    });
-    expect(menuLabel).toBe("交给 AMO Bot…");
+    }, label);
+
+    // 仅登录网页，尚未连接机器人。项目和专题均能直接创建，原单保留原有负责人。
+    const todo = page.getByRole("dialog", { name: "创建本地待办" });
+    await selectCard("创建本地待办…");
+    await expect(todo).toBeVisible();
+    expect(await tryAssign()).toBe("rejected");
+    await page.keyboard.press("Escape");
+    await expect(todo).toHaveCount(0);
+    await expect.poll(guestState).toMatchObject({ card: itemId, detail: true });
+    for (const destination of ["验收流程", "GorillaSource"]) {
+      await selectCard("创建本地待办…");
+      await expect(todo.getByText(/核对承接说明/)).toBeVisible();
+      if (destination === "验收流程") {
+        await screenshot(app, "studio", "gorilla-card-todo", page);
+        await todo.getByRole("searchbox").fill("验收");
+        await expect(todo.getByRole("region", { name: "项目" })).toHaveCount(0);
+      } else {
+        await page.emulateMedia({ colorScheme: "light" });
+        await screenshot(app, "studio", "gorilla-card-todo-light", page);
+        await page.emulateMedia({ colorScheme: "dark" });
+      }
+      await todo.getByRole("button", { name: new RegExp("^" + destination) }).click();
+      await expect(page.getByTestId("task-title")).toContainText("核对承接说明");
+      const state = await studio.api<{ tasks: Task[]; sessions: Session[] }>("GET", "/api/state");
+      expect(state.tasks.filter((t) => t.title === "核对承接说明")).toHaveLength(destination === "验收流程" ? 1 : 2);
+      const created = state.tasks.find((t) => t.title === "核对承接说明" && t.topicId === (destination === "验收流程" ? topic.id : null));
+      expect(created).toMatchObject({ workspaceId: workspace.id, column: "todo", description: "核对团队原单的任务说明。" });
+      expect(state.sessions.some((s) => s.taskId === created!.id)).toBe(false);
+      if (destination === "GorillaSource") {
+        // The session requests current data after creation, with the native board hidden and no Bot key.
+        extraComment = "建卡后补充的评论";
+        const session = await studio.api<Session>("POST", `/api/tasks/${created!.id}/sessions`, { profileId: "codex-mock" });
+        const read = async (args: object, expected: string) => {
+          const seen = new Set((await items(studio, session.id)).map((entry) => entry.id));
+          await submitMessage(studio, session.id, `[[mcp: team_task_get ${JSON.stringify(args)}]]`);
+          // The mock answer echoes only the first 200 characters. Check this turn's actual tool output.
+          await expect.poll(async () => JSON.stringify((await items(studio, session.id)).filter((entry) =>
+            !seen.has(entry.id) && entry.type === "tool")), { timeout: 25_000 }).toContain(expected);
+          await expect.poll(async () => (await snapshot(studio)).sessions.find((s) => s.id === session.id)?.status).toBe("idle");
+        };
+        await read({ section: "details" }, extraComment);
+        await read({ section: "attachment", fileId: "bf_other" }, "找不到这个附件");
+        expect(downloads).toEqual([]);
+        await read({ section: "attachment", fileId: file.id }, "核对清单.txt");
+        expect(downloads).toEqual(["/ai/api/board/files/bf_todo"]);
+        loginExpired = true;
+        await read({}, "重新登录猩球办公");
+        loginExpired = false;
+      }
+      await page.getByTestId("sidebar-activity").click();
+      await page.getByRole("button", { name: "查看猩球原单" }).click();
+      await expect.poll(guestState).toMatchObject({ card: itemId, detail: true });
+    }
+    expect(assignments).toEqual([]);
+    expect(claims).toEqual([]);
+    expect(role).toBe("todo");
+
+    await studio.api("POST", "/api/team-board/gorilla/connect", { key: apiKey });
+    expect(await selectCard("交给 AMO Bot…")).toBe("交给 AMO Bot…");
 
     const intake = page.getByRole("dialog", { name: "交给 Bot" });
     await expect(intake.getByText("#1")).toBeVisible();
@@ -438,7 +509,7 @@ test("内嵌猩球原页跟随主题，右键卡片接入标准 Bot 工单向导
     await page.getByTestId("bots-nav").getByRole("button", { name: "派工演练 Bot", exact: true }).press("Enter");
     await botPanel.getByRole("button", { name: "聊天", exact: true }).click();
     await expect(chats.getByRole("button", { name: /^主聊天/ })).toHaveAttribute("aria-current", "true");
-    const search = chats.getByRole("searchbox", { name: "搜索聊天和工作者" });
+    const search = chats.getByRole("searchbox", { name: "搜索聊天" });
     await search.fill("#1");
     await expect(ticketChat).toBeVisible();
     await ticketChat.click();

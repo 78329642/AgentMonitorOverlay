@@ -17,6 +17,8 @@ export type Row = { kind: "group"; key: string; members: ProcessMember[]; closed
 
 export interface Segment {
   key: string;
+  /** Includes an explicit empty update, even though it has no visible card. */
+  planUpdate?: { item: SessionItem; plan: ExecutionPlan };
   turn: TurnItem | null;
   /** The message(s) that opened the turn. */
   inputs: SessionItem[];
@@ -101,10 +103,15 @@ export function buildTranscript(items: readonly SessionItem[], sessionRunning: b
     let start = 0;
     while (start < part.items.length && part.items[start]!.type === "user") start++;
     const inputs = part.items.slice(0, start);
-    const body = part.items.slice(start).filter((i) => !isEmpty(i));
+    // A proposal often arrives before the final reply. Keep it outside folded work.
+    const proposals: SessionItem[] = [];
+    const body = part.items.slice(start).filter(i => {
+      if (i.type === "notice" && i.leadPatch) { proposals.push(i); return false; }
+      return !isEmpty(i);
+    });
     let end = body.length;
     while (end > 0 && isTail(body[end - 1]!)) end--;
-    const tail = body.slice(end);
+    const tail = proposals.concat(body.slice(end));
     const work = body.slice(0, end);
     const plans = new Map<SessionItem, ExecutionPlan>();
     let firstPlan: SessionItem | undefined;
@@ -156,10 +163,23 @@ export function buildTranscript(items: readonly SessionItem[], sessionRunning: b
     const lastGroup = rows.findLastIndex((r) => r.kind === "group");
     const waiting = rows.slice(lastGroup + 1).every((r) => r.kind === "item" && (r.item.type === "approval" || r.item.type === "question") && r.item.state === "pending");
     if (running && !answer && lastGroup >= 0 && waiting) (rows[lastGroup] as Extract<Row, { kind: "group" }>).closed = false;
-    const segment = { key: first.id, turn, inputs, rows, answer, tail, running, interleaved };
+    const segment = { key: first.id, turn, inputs, rows, answer, tail, running, interleaved,
+      ...(lastPlan && currentPlan ? { planUpdate: { item: lastPlan, plan: currentPlan } } : {}) };
     cache?.set(first, { items: part.items, segment });
     return segment;
   });
+}
+
+/** The latest turn renders its own plan inline. Only carry an earlier checklist forward when it still has unfinished steps. */
+export function previousPlan(segments: readonly Segment[], sessionId: string | undefined, earlier?: SessionItem): Segment["planUpdate"] {
+  if (!sessionId || segments.at(-1)?.planUpdate) return;
+  const hasUnfinished = (plan: { completed: number; steps: readonly unknown[] } | null | undefined) =>
+    !!plan && plan.steps.length > 0 && plan.completed < plan.steps.length;
+  const update = segments.findLast(segment => segment.planUpdate?.item.sessionId === sessionId)?.planUpdate;
+  if (update) return hasUnfinished(update.plan) ? update : undefined;
+  if (earlier?.sessionId !== sessionId) return;
+  const plan = readExecutionPlan(earlier);
+  if (hasUnfinished(plan)) return { item: earlier, plan: plan! };
 }
 
 /**
@@ -307,6 +327,23 @@ export function closedTitle(members: readonly ProcessMember[]): { title: string;
   return { title, activity: ranked[0]! };
 }
 
+/** Use the span of recorded work, since parallel calls can overlap. */
+export function processStats(members: readonly ProcessMember[]) {
+  let tools = 0, thoughts = 0, failures = 0;
+  let start = Infinity, end = -Infinity;
+  for (const item of members) {
+    if (item.type === "tool") {
+      tools++;
+      if (item.status === "failed" || !!item.exitCode) failures++;
+    } else if (item.type === "reasoning") thoughts++;
+    else continue;
+    const at = Date.parse(item.createdAt);
+    start = Math.min(start, at);
+    end = Math.max(end, at + (item.durationMs ?? 0));
+  }
+  return { tools, thoughts, failures, duration: end > start ? end - start : null };
+}
+
 /** A running group's title: what it is doing now, and on what. */
 export function liveTitle(members: readonly ProcessMember[]): { title: string; detail: string; activity: Activity } {
   const runningTool = [...members].reverse().find((m) => m.type === "tool" && m.status === "running") as ToolItem | undefined;
@@ -395,14 +432,13 @@ export function sessionStats(items: readonly SessionItem[]): { turns: number; st
 /** Every item of a segment's work (inside groups too). */
 export const segmentMembers = (seg: Segment): SessionItem[] => seg.rows.flatMap((r) => (r.kind === "group" ? r.members : [r.item]));
 
-/**
- * Output speed of a turn in tokens per second, as DSH measures it: the output tokens of its model calls over the time
- * each call spent generating (first output token to its end). Waiting for the first token, tools and approvals are not
- * in it. Null when there is too little to tell, and for turns recorded before Studio measured it.
- */
+export const MIN_SAMPLE_MS = 300;
+
+/** Only use tokens with a matching time span. In particular, never divide total usage by partial stream time. */
 export function outputSpeed(turn: TurnItem | undefined): number | null {
   const d = turn?.decode;
-  if (!d || !d.tokens || !(d.ms >= 300)) return null;
+  if (d?.basis === "stream" && turn?.state !== "running" && !turn?.timing) return null;
+  if (!d || !d.tokens || !(d.ms >= MIN_SAMPLE_MS)) return null;
   return Math.round((d.tokens / d.ms) * 1000);
 }
 

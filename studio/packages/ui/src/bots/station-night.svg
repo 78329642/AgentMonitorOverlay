@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 170" preserveAspectRatio="none">
+  <defs>
+    <pattern id="stars" width="307" height="127" patternUnits="userSpaceOnUse" fill="#fff">
+      <path opacity=".6" d="M21 88h1v1h-1zM57 11h2v2h-2zM74 70h1v1h-1zM146 42h1v1h-1zM207 58h2v2h-2zM234 81h1v1h-1zM282 16h1v1h-1zM120 94h2v2h-2z"/>
+      <path opacity=".34" d="M41 22h1v1h-1zM88 49h2v2h-2zM93 56h1v1h-1zM123 18h1v1h-1zM166 66h2v2h-2zM180 98h1v1h-1zM244 31h1v1h-1zM263 68h2v2h-2zM299 91h1v1h-1z"/>
+    </pattern>
+    <g id="forest" fill="#141e3d">
+      <path d="M0 103 267 170H0Z"/>
+      <path id="pines" d="M-6 108 0 70 6 108 11 83 16 109 23 78 29 112 33 95 38 114 44 83 51 116 55 99 60 119 66 95 71 122 77 99 83 125 89 105 94 127 99 109 105 133V141L-6 114Z"/>
+      <use href="#pines" transform="translate(103 26) scale(.9 1)"/>
+      <use href="#pines" transform="translate(195 83) scale(.75 .66)"/>
+    </g>
+  </defs>
+  <rect width="1100" height="170" fill="url(#stars)"/>
+  <path fill="#5e568d" d="M0 66 97 82 152 72 208 98 230 90 280 113 355 123 403 147 477 170H671L750 130 809 126 895 81 931 91 975 68 1100 104V170H0Z"/>
+  <path fill="#3d406f" d="M0 99 78 64 105 79 119 76 215 121 233 119 322 145 405 170H735L801 145 829 141 949 104 1021 65 1100 101V170H0Z"/>
+  <path fill="#232b50" d="M0 89 117 123 164 129 223 149 310 170H790L895 139 973 129 1100 88V170H0Z"/>
+  <use href="#forest"/>
+  <use href="#forest" transform="translate(1100 0) scale(-1 1)"/>
+</svg>

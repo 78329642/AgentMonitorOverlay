@@ -57,7 +57,28 @@ export interface TaskHolderSwitch { operationId: Id; to: TaskHolderBot | null; s
 /**
  * A task belongs to one workspace (the common space when no project was picked) and sits in at most one topic.
  */
+export interface TaskOrigin {
+  workspaceId: Id;
+  sessionId: Id;
+  taskId: Id;
+  itemId?: Id;
+  evidenceIds: Id[];
+  summary: string;
+  goal: string;
+}
+
 export interface Task {
+  originBrief?: TaskOrigin;
+  assignmentMode?: "follow" | "workspace-write" | "read-only";
+  requiredChecks?: { id: string; criterion: string }[];
+  /** Explicitly commissioned from a Bot's work list. Ordinary cards with participants keep delivering in chat. */
+  commissionedWork?: true;
+  /** The user opted this independent assignment out of formal delivery. Ownership and the original brief stay intact. */
+  commissionedReviewDisabled?: true;
+  /** Snapshot-only. Points to the actual submitted version in the existing review flow. */
+  commissionedReview?: { resultId: Id; sessionId: Id };
+  /** Host projection for local deliveries only. A board gesture must name the version it saw. */
+  finalDelivery?: { mode: "delivery" | "strict"; pendingId?: Id; reopenedId?: Id; manual?: true };
   id: Id;
   /** Ordered references only. An empty list explicitly revokes previously supplied context. */
   capabilityBots?: { id: Id; name: string }[];
@@ -73,6 +94,8 @@ export interface Task {
   executorBot?: TaskHolderBot;
   /** The Bot holding this card: a lead card's current term, otherwise its executor record. Absent: no Bot holds it. */
   holderBot?: TaskHolderBot;
+  /** Local launch snapshot for a holder or queued dispatch. A live session's own settings take precedence. */
+  plannedModel?: { profileId: Id; options: Pick<SessionOptions, "model" | "effort" | "fast"> };
   /** How the holder got the card; absent with holderBot absent. Older executor records read as "person". */
   holderSource?: TaskHolderSource;
   /** Why a lead picked another holder than the route's; shown on the card. */
@@ -177,6 +200,8 @@ export type SessionStatus = (typeof SESSION_STATUSES)[number];
 export type WriterState = "workbench" | "terminal-shared" | "terminal-handoff" | "archived";
 
 export interface ModelProfile {
+  /** Model IDs returned by a custom Codex channel's upstream catalog on the last successful refresh. */
+  upstreamModels?: string[];
   codexOverrides?: import("./channels.js").CodexModelOverride[];
   id: Id;
   label: string;
@@ -361,9 +386,13 @@ export interface FileDiff {
   diff?: string;
 }
 
-/** File edits reported by a tool that completed successfully. */
+/** Snapshots can capture partial writes even when a later step failed. */
 export function recordedFileEdits(item: SessionItem): readonly FileDiff[] {
-  if (item.type !== "tool" || item.status !== "completed") return [];
+  if (item.type !== "tool") return [];
+  if (item.name === "shell" && item.scriptWrites && (item.status === "completed" || item.status === "failed")) {
+    return item.files?.filter(file => item.scriptWrites!.some(write => write.path === file.path && write.result === "changed")) ?? [];
+  }
+  if (item.status !== "completed") return [];
   const kind = item.kind ?? (item.name === "edit" || item.name === "write" ? "edit" : null);
   return kind === "edit" ? item.files ?? [] : [];
 }
@@ -399,19 +428,37 @@ export interface TurnCharge {
   unit: string;
 }
 
-/**
- * Generation of a turn's model calls, for its speed (as DSH measures it): per call, the time from its first output
- * token to its end, and its output tokens; summed. Waiting for the first token, tools and approvals are not in it.
- */
+/** Only tokens paired with a timed sample. Billing and total token counts always use TurnUsage. */
 export interface TurnDecode {
   ms: number;
   tokens: number;
   /**
    * How `ms` was measured. Absent: from each call's first output token to its end (generation only). "request"
    * (2026-10-27, Claude subagents, whose stream Studio does not get): from the call's request to its last block, so it
-   * includes the wait for the first token and reads lower.
+   * includes the wait for the first token and reads lower. "stream" estimates speed from matched Codex output deltas.
    */
-  basis?: "request";
+  basis?: "request" | "stream";
+}
+
+/** Allowlisted fields from an acknowledged local turn/start, not the service's actual processing tier. */
+export interface TurnRequest {
+  profileId: Id;
+  channel: string;
+  model?: string;
+  effort?: string;
+  serviceTier?: string;
+}
+
+/** Observed by the Host. The four durations partition wallMs. firstOutputMs is a separate, overlapping milestone. */
+export interface TurnTiming {
+  wallMs: number;
+  firstOutputMs?: number;
+  decodeMs: number;
+  toolMs: number;
+  waitMs: number;
+  otherMs: number;
+  /** Some output or activity could not be matched to its boundaries. */
+  incomplete?: boolean;
 }
 
 export interface ToolFields {
@@ -427,6 +474,8 @@ export interface ToolFields {
   durationMs?: number;
   cwd?: string;
   files?: FileDiff[];
+  /** Live shell targets, relative to the session root. Only changed targets have a saved FileDiff. */
+  scriptWrites?: { path: string; result: "changed" | "unchanged" | "conflict" | "unavailable" }[];
   /**
    * 命令改的文件 (2026-12-14, the user: Review 和对话里的改动卡片都要看得到变更文件): what a command (kind "command")
    * changed in the project folder while it ran, as the Host saw it (runtime/touched.ts). Paths are relative to the
@@ -483,6 +532,24 @@ export type MessagePurpose = "inquiry" | "work" | "reopen" | "notification";
  */
 export type NoticeAction = { kind: "folder-access"; path: string; state: "offered" | "running" | "done" | "failed" };
 
+/** A document edit awaiting a person's decision. Never a runtime approval or a reusable session permission. */
+export interface LeadPatch {
+  taskId: Id;
+  cwd: string;
+  path: string;
+  line: number;
+  before: string;
+  after: string;
+  reason: string;
+  baseHash: string;
+  resultHash: string;
+  /** Binds this preview to its proposing thread, appointment, worktree and delivery version. */
+  scope: string;
+  state: "pending" | "applied" | "rejected" | "expired" | "unconfirmed";
+  decidedAt?: Timestamp;
+  detail?: string;
+}
+
 /**
  * A project folder as DSH's write sandbox needs it (设置 → 项目与目录 → DSH 沙箱权限, 2026-10-23). Setting it up
  * gives the person inherited full control (so DSH can label the folder and pass its grant on), labels it Low ahead of
@@ -531,7 +598,7 @@ export type SessionItem =
   | (ItemBase & { type: "reasoning"; text: string; streaming: boolean; durationMs?: number })
   | (ItemBase & { type: "tool" } & ToolFields)
   /** Metadata of one turn (not shown as a row): when it ran, how it ended, what it used. */
-  | (ItemBase & { type: "turn"; turnId: string; state: TurnState; startedAt: Timestamp; endedAt?: Timestamp; persistent?: boolean; usage?: TurnUsage; charge?: TurnCharge; decode?: TurnDecode; error?: string; retry?: TurnRetry; messagePurpose?: MessagePurpose })
+  | (ItemBase & { type: "turn"; turnId: string; state: TurnState; startedAt: Timestamp; endedAt?: Timestamp; interruptedByRestart?: true; persistent?: boolean; usage?: TurnUsage; charge?: TurnCharge; decode?: TurnDecode; timing?: TurnTiming; request?: TurnRequest; error?: string; retry?: TurnRetry; messagePurpose?: MessagePurpose })
   | (ItemBase & { type: "approval"; approvalId: string; kind: ApprovalKind; summary: string; detail?: string; state: ApprovalState })
   /** A question to the person, a form, or a plan to review (stage 12; see questions.ts). */
   | (ItemBase & { type: "question" } & QuestionFields)
@@ -541,7 +608,7 @@ export type SessionItem =
   | (ItemBase & { type: "delegation"; childSessionId: Id; title: string; profileId: Id; preview?: string })
   | (ItemBase & { type: "error"; message: string })
   /** `key`: notices with the same key (and runtime-repeated ones) update one row; `count` says how often it came. */
-  | (ItemBase & { type: "notice"; level: "info" | "warning"; message: string; key?: string; count?: number; action?: NoticeAction })
+  | (ItemBase & { type: "notice"; level: "info" | "warning"; message: string; key?: string; count?: number; action?: NoticeAction; leadPatch?: LeadPatch })
   /**
    * The conversation's context was summarised to free room (stage 12, S12-E): Claude's compact_boundary, Codex's
    * contextCompaction. `beforeTokens`: the context before it, when known.
@@ -651,6 +718,7 @@ export const TOPIC_DOC_TITLE_MAX = 120;
  * them on the topic's canvas with their dependencies, and tells the 主控 which tasks they became.
  */
 export interface TaskPlan {
+  team?: { name: string; roles: import("./bot-team.js").TeamRole[]; signature: string };
   planePlanHash?: string;
   /** Specific object and goal for a new topic; an existing topic is never renamed. */
   topicTitle?: string;

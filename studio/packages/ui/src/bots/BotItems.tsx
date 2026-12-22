@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BOT_ITEM_STATUS_LABEL, botItemClosed, type BotItem, type BotItemStatus, type StudioBot } from "@amo-studio/protocol";
+import { BOT_ITEM_STATUS_LABEL, botItemClosed, type BotItem, type BotItemStatus, type BotWorkCard, type StudioBot } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
 import { relativeTime } from "../lib/status.js";
@@ -38,7 +38,9 @@ type Patch = (next: Partial<CardState>) => void;
  * Bot 事项 (2026-12-10): what the Bot keeps track of for the person, by what it needs from them. Items waiting on the person
  * come first with their question; done and canceled ones stay folded for two weeks.
  */
-export function BotItemList({ link, bot, items, reload, onOpenChat }: {
+export function BotItemList({ link, bot, items, reload, onOpenChat, work, onOpenTask, showClosed }: {
+  showClosed?: boolean;
+  work?: readonly BotWorkCard[]; onOpenTask?(id: string): void;
   link: HostLink; bot: StudioBot; items: readonly BotItem[]; reload(): void; onOpenChat(sessionId: string): void;
 }) {
   // Kept here by item id rather than in each card: a card moves to another group when the Bot changes its status, React
@@ -46,6 +48,7 @@ export function BotItemList({ link, bot, items, reload, onOpenChat }: {
   const [cards, setCards] = useState<Readonly<Record<string, CardState>>>({});
   const closed = items.filter((item) => botItemClosed(item.status));
   const card = (item: BotItem) => <BotItemCard key={item.id} link={link} bot={bot} item={item} reload={reload} onOpenChat={onOpenChat}
+    work={work?.find(c => c.follow?.itemId === item.id && c.follow.state !== "stopped")} onOpenTask={onOpenTask}
     state={cards[item.id] ?? BLANK} set={(next) => setCards((cur) => ({ ...cur, [item.id]: { ...(cur[item.id] ?? BLANK), ...next } }))} />;
   return <>
     {GROUPS.map(({ label, statuses }) => {
@@ -55,14 +58,15 @@ export function BotItemList({ link, bot, items, reload, onOpenChat }: {
         {rows.map(card)}
       </div> : null;
     })}
-    {!!closed.length && <details className="bot-item-group bot-item-closed">
+    {!!closed.length && <details className="bot-item-group bot-item-closed" open={showClosed}>
       <summary>最近结束<span>{closed.length}</span></summary>
       {closed.map(card)}
     </details>}
   </>;
 }
 
-function BotItemCard({ link, bot, item, reload, onOpenChat, state, set }: {
+function BotItemCard({ link, bot, item, reload, onOpenChat, state, set, work, onOpenTask }: {
+  work?: BotWorkCard; onOpenTask?(id: string): void;
   link: HostLink; bot: StudioBot; item: BotItem; reload(): void; onOpenChat(sessionId: string): void; state: CardState; set: Patch;
 }) {
   const { busy } = state;
@@ -93,6 +97,8 @@ function BotItemCard({ link, bot, item, reload, onOpenChat, state, set }: {
       <time dateTime={item.updatedAt}>{relativeTime(item.updatedAt)}</time>
     </header>
     {item.doneMeans && <p className="bot-item-line"><span>完成标准</span>{item.doneMeans}</p>}
+    {work && onOpenTask && <button type="button" className="link-btn" onClick={() => onOpenTask(work.taskId)}>
+      {work.follow?.state === "watching" ? "跟进中" : "已汇报"} · {work.title} · {work.status}</button>}
     {item.status === "waiting" && item.waitNote && <p className="bot-item-line"><span>在等</span>{item.waitNote}</p>}
     {item.status === "canceled" && <p className="bot-item-line"><span>{item.canceledBy === "person" ? "你取消了" : "Bot 取消了"}</span>{item.reason ?? ""}</p>}
     {item.status === "needs_you" && <div className="bot-item-ask">

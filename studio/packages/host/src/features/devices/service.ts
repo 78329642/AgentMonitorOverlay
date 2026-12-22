@@ -6,15 +6,20 @@ import type { DeviceGrant, DevicePeer, DeviceState, DeviceResult } from "@amo-st
 import { Feature } from "../../core/feature.js";
 import { HostError } from "../../core/shared.js";
 import { StaticCredentialReader, WindowsCredentialReader } from "../../runtime/credentials.js";
+import { discover } from "./discovery.js";
+import { FocusWatch } from "./watch.js";
 import { offerPhone } from "./install-code.js";
 import { actionSchema, grantSchema, operate } from "./actions.js";
 import { addresses, checkCode, DeviceError, exchange, fail, hash, listen, pinOf } from "./transport.js";
+
+import { MobileState } from "./mobile.js";
 
 const code = z.string().regex(/^\d{6}$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const label = z.string().trim().min(1).max(50).regex(/^[^\p{C}]+$/u);
 const pair = z.object({ name: label, code, digest });
 const change = z.discriminatedUnion("op", [
+  z.object({op:z.literal("shareWindow"),id:z.uuid(),ticket:z.uuid(),image:z.string().max(1500000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/).optional()}),
   z.object({ op: z.literal("enable"), address: z.string() }),
   z.object({ op: z.enum(["disable", "invite", "cancel", "offer", "withdraw"]) }),
   z.object({ op: z.literal("allow"), id: z.uuid(), grant: grantSchema, personalConfirmed:z.boolean().optional(), check: z.string() }),
@@ -23,17 +28,25 @@ const change = z.discriminatedUnion("op", [
   z.object({ op: z.enum(["forget", "revoke"]), id: z.uuid() }),
   z.object({ op: z.literal("pair"), address: z.string(), name: label, code, pin: digest.optional() }),
 ]);
-type Trusted = DevicePeer & DeviceGrant & { digest: string; recent: string[] };
+type Trusted = DevicePeer & DeviceGrant & { digest: string; recent: string[]; confirmed?:string[] };
 type Registry = { identity?: { id: string; cert: string }; trusted: Trusted[]; peers: (DevicePeer & { pin: string })[] };
 const DEVICES_KEY = "devices.direct.v1";
 
-export class DevicesFeature extends Feature<"config" | "sessions" | "tasks" | "attachments" | "topics" | "bots" | "orchestration"> {
+export class DevicesFeature extends Feature<"config" | "sessions" | "tasks" | "attachments" | "topics" | "bots" | "orchestration" | "canvases"> {
+  private readonly mobile=new MobileState();
+  reading(raw:unknown){
+    const {session,item}=z.object({session:z.string().max(160),item:z.string().max(160).optional()}).parse(raw);
+    const enabled=!!this.server&&this.registry.trusted.some(p=>p.rights.includes("reading"));
+    return {enabled,spot:enabled?this.mobile.read(this.host,session,item,"desktop"):undefined};
+  }
   private readonly windows = new WindowsCredentialReader("AmoStudio/direct/");
   private get vault() {
     const credentials = this.options.credentials;
     return credentials instanceof StaticCredentialReader ? credentials : this.windows;
   }
   private get testing() { return this.vault instanceof StaticCredentialReader; }
+  private stopDiscovery?:()=>void;
+  private watch?:FocusWatch;
   private server?: Server;
   private pending?: NonNullable<DeviceState["pending"]> & { digest: string; check: string };
   private invitation?: DeviceState["invitation"];
@@ -55,12 +68,15 @@ export class DevicesFeature extends Feature<"config" | "sessions" | "tasks" | "a
     this.expire();
     const data = this.registry;
     const pending = this.pending;
-    return { name: hostname(), address: this.address, addresses: this.testing ? ["127.0.0.1"] : addresses(), invitation: this.invitation, offer:this.offer?.state(),
+    return { screenRequests:this.mobile.requests(), name: hostname(), address: this.address, addresses: this.testing ? ["127.0.0.1"] : addresses(), invitation: this.invitation, offer:this.offer?.state(),
       pending: pending && { id: pending.id, name: pending.name, address: pending.address, expires: pending.expires },
-      trusted: data.trusted.map(({ digest, recent, ...peer }) => peer), peers: data.peers.map(({ pin, ...peer }) => peer) };
+      trusted: data.trusted.map(({ digest, recent, confirmed, ...peer }) => peer), peers: data.peers.map(({ pin, ...peer }) => peer) };
   }
   stop() {
+    this.mobile.clear();
     this.epoch++;
+    this.stopDiscovery?.();this.stopDiscovery=undefined;
+    this.watch?.close();this.watch=undefined;
     this.offer?.close(); this.offer=undefined;
     this.pending = this.invitation = undefined;
     this.server?.close();
@@ -93,13 +109,15 @@ export class DevicesFeature extends Feature<"config" | "sessions" | "tasks" | "a
     }).catch(() => fail("无法开启连接，请检查内网地址和端口 47862"));
     if (epoch !== this.epoch) { server.close(); return; }
     this.server = server;
+    this.watch=new FocusWatch(this.host);
+    if(!this.testing)this.stopDiscovery=discover(ip,pinOf(data.identity.cert));
   }
   private validateGrant(g: DeviceGrant, confirmed?:boolean) {
     if (g.mode==="personal") {
       if(confirmed!==true) return fail("请在电脑上确认允许这台设备访问当前和未来的项目、专题与机器人");
       return;
     }
-    if(g.rights.some(r=>["dispatch","configureBots","reviewWork","organize"].includes(r))) return fail("此权限需要在电脑上确认「我的设备」");
+    if(g.rights.some(r=>["dispatch","configureBots","reviewWork","board","organize"].includes(r))) return fail("此权限需要在电脑上确认「我的设备」");
     for (const id of [g.workspaceId, ...g.extraWorkspaces ?? []]) if (this.requireLiveWorkspace(id).builtin) return fail("请选择普通项目");
     for (const id of [g.profileId, ...g.extraProfiles ?? []]) if (this.requireProfile(id).hidden) return fail("请选择可用模型");
   }
@@ -112,7 +130,13 @@ export class DevicesFeature extends Feature<"config" | "sessions" | "tasks" | "a
     try {
       this.expire();
       const data = this.registry;
+      if(c.op==="edit"||c.op==="revoke")this.mobile.forget(c.id);
       switch (c.op) {
+        case "shareWindow":{
+          if(!data.trusted.some(t=>t.id===c.id&&t.rights.includes("screen")))return fail("设备未获截图授权");
+          this.mobile.share(c.id,c.ticket,c.image);
+          break;
+        }
         case "enable": await this.enable(c.address); break;
         case "disable": this.stop(); break;
         case "offer": {
@@ -151,7 +175,7 @@ export class DevicesFeature extends Feature<"config" | "sessions" | "tasks" | "a
           const current = data.trusted.find(t => t.id === c.id);
           if (!current) return fail("授权已被撤销");
           // Replace all optional scopes, including when the user removes the last extra project.
-          Object.assign(current, { mode:"selected", extraProfiles: [], extraWorkspaces: [] }, c.grant);
+          Object.assign(current, { mode:"selected", extraProfiles: [], extraWorkspaces: [], confirmed:[] }, c.grant);
           this.save(data);
           break;
         }
@@ -218,7 +242,7 @@ export class DevicesFeature extends Feature<"config" | "sessions" | "tasks" | "a
     // Looking up a provider's model catalog can take seconds. Recheck the current authorization before
     // dispatching any deferred write, and never replace a newer registry with an old snapshot.
     const epoch=this.epoch;
-    const scope=({recent,...g}:Trusted)=>JSON.stringify(g);
+    const scope=({recent,confirmed,...g}:Trusted)=>JSON.stringify(g);
     const check=()=>{
       if(epoch!==this.epoch)throw new DeviceError("设备连接已关闭");
       const current=this.registry;
@@ -226,13 +250,25 @@ export class DevicesFeature extends Feature<"config" | "sessions" | "tasks" | "a
       if(!active||scope(active)!==scope(peer))throw new DeviceError("设备授权已变化，请刷新");
       return {current,active};
     };
-    const response=await operate(this.host, peer, hostname(), raw, requestId => {
+    const request=actionSchema.parse(raw);
+    if(request.op==="list"&&request.focus&&request.watch?.since){
+      await this.watch?.wait(request.watch.since);
+      check();
+    }
+    let submitted:string|undefined;
+    const response=await operate(this.host, peer, hostname(), request, requestId => {
       const {current,active}=check();
       if(active.recent.includes(requestId)) throw new DeviceError("操作已提交，请刷新确认");
+      submitted=requestId;
       active.recent=[requestId,...active.recent.slice(0,127)];
       this.save(current);
-    });
-    check();
+    },peer.confirmed,this.mobile,peer.id);
+    // Reserve before dispatch to prevent replay. Only successful writes get a receipt.
+    const {current,active}=check();
+    if(submitted&&active.recent.includes(submitted)){
+      active.confirmed=[submitted,...(active.confirmed??[]).filter(id=>active.recent.includes(id))];
+      this.save(current);
+    }
     return response;
   }
   async command(raw: unknown): Promise<DeviceResult> {

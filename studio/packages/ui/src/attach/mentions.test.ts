@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { FileMark, Session, Task, Workspace } from "@amo-studio/protocol";
-import { quickCommitBrief, mentionGroups, mentionSpans, nearbySessions, splitMentionRefs, subSessionName, subSessionSetups, subSessionTag, withMentionRefs } from "./mentions.js";
+import { sessionRoutingMention, type FileMark, type Session, type Task, type Workspace } from "@amo-studio/protocol";
+import { quickCommitBrief, mentionGroups, mentionSpans, nearbySessions, splitMentionRefs, routingMentions, routingMentionError, withMentionRefs } from "./mentions.js";
 
 const task = (id: string, title: string, extra: Partial<Task> = {}) => ({ id, title, column: "doing", archivedAt: null, workspaceId: "w1", topicId: null, ...extra }) as unknown as Task;
 const session = (id: string, title: string, extra: Partial<Session> = {}) =>
@@ -105,28 +105,34 @@ describe("mentionSpans", () => {
   });
 });
 
-describe("开子会话… (2026-10-26)", () => {
-  const sonnet = { profileId: "claude", modelId: "claude-sonnet", model: "Claude/claude-sonnet", modelName: "Sonnet", effort: "high", fast: true, permission: "write" as const, extra: "只改 ui 包" };
-  const deepseek = { profileId: "ds", modelId: null, model: "DeepSeek", modelName: "DeepSeek", note: "便宜，\n照计划做" };
+describe("派工组和快捷指令", () => {
+  const routingConfig = { groups: [{ id: "g1", name: "开发", lanes: [] }, { id: "g2", name: "开发 协作", lanes: [] }], behaviors: [], defaultGroupId: "g1" };
+  const picked = new Map([["派工组·开发", { kind: "routing" as const, id: "g1" }], ["派工组·开发 协作", { kind: "routing" as const, id: "g2" }]]);
 
-  it("tells the model to start it with session_start's setup, and sends the setup to the Host (2026-11-05)", () => {
-    const picked = new Map([
-      ["子会话·Sonnet·high·Fast", { kind: "subsession" as const, spec: sonnet }],
-      ["子会话·DeepSeek·默认强度", { kind: "subsession" as const, spec: deepseek }],
-    ]);
-    const out = withMentionRefs("接下来开子会话就用 @子会话·Sonnet·high·Fast", picked);
-    expect(out).toContain('子会话的设定（人设好的子会话：要开时用 AMO 的 session_start 带 setup: "名字"，不要用你自带的子 agent');
-    expect(out).toContain('- @子会话·Sonnet·high·Fast：session_start 带 setup: "子会话·Sonnet·high·Fast"（model "Claude/claude-sonnet"（Sonnet），思考强度 high，Fast 开，权限 write（可写），人补充了给它的话）');
-    // Only the ones still in the text; no report (the model decides).
-    expect(out).not.toContain("子会话·DeepSeek");
-    expect(out).not.toContain("report");
-    expect(withMentionRefs("@子会话·DeepSeek·默认强度 去查", picked)).toContain('setup: "子会话·DeepSeek·默认强度"（model "DeepSeek"（DeepSeek），思考强度 默认）。人对这个模型的说明：便宜， 照计划做');
-    expect(subSessionSetups("就用 @子会话·Sonnet·high·Fast", picked)).toEqual([{ name: "子会话·Sonnet·high·Fast", profileId: "claude", model: "claude-sonnet", effort: "high", fast: true, permission: "write", extra: "只改 ui 包" }]);
-    expect(subSessionSetups("@子会话·DeepSeek·默认强度", picked)).toEqual([{ name: "子会话·DeepSeek·默认强度", profileId: "ds", model: null }]);
-    // Read back: the tag is a name, the line behind it.
-    const back = splitMentionRefs(out);
-    expect(back.text).toBe("接下来开子会话就用 @子会话·Sonnet·high·Fast");
-    expect(back.names.get("子会话·Sonnet·high·Fast")).toContain('setup: "子会话·Sonnet·high·Fast"');
+  it("offers group and name searches, marks the default, and binds only a complete selected mention", () => {
+    const menu = (query: string) => mentionGroups({ query, tasks: [], sessions: [], current: null, files: [], routingConfig });
+    expect(menu("派工组")[0]?.options).toMatchObject([{ name: "派工组·开发", hint: expect.stringContaining("默认") }, { name: "派工组·开发 协作" }]);
+    expect(menu("协作")[0]?.options).toMatchObject([{ id: "g2" }]);
+    const text = "开一个子会话 @派工组·开发 协作";
+    const sent = withMentionRefs(text, picked);
+    expect(sessionRoutingMention(sent)).toMatchObject({ id: "g2", tag: "派工组·开发 协作" });
+    expect(sessionRoutingMention(sent.slice(0, 60))).toBeUndefined();
+    expect(splitMentionRefs(sent).text).toBe(text);
+    expect(splitMentionRefs(sent).names.get("派工组·开发 协作")).toContain("session_routes");
+    expect(splitMentionRefs(sent).names.get("派工组·开发 协作")).toContain("直接用 session_start 填 model");
+    const oldBlock = '\n\n子会话派工组（仅本条消息） "g2"\n- @派工组·开发 协作：先用 session_routes 查询本组的行为和模型，开 AMO 子会话时用 session_start 填 route。';
+    expect(sessionRoutingMention(text + oldBlock)).toEqual({ id: "g2", tag: "派工组·开发 协作", block: oldBlock });
+    expect(withMentionRefs("去掉了", picked)).toBe("去掉了");
+    expect(sessionRoutingMention(text)).toBeUndefined();
+    expect(routingMentionError(routingMentions(text, picked), routingConfig)).toBeNull();
+    expect(routingMentionError(routingMentions(text + " @派工组·开发", picked), routingConfig)).toContain("只能指定一个");
+    expect(routingMentionError(["deleted"], routingConfig)).toContain("已删除");
+  });
+
+  it("keeps retired setup references readable without turning them into routing instructions", () => {
+    const old = '用 @子会话·Sonnet·high\n\n子会话的设定（旧版）\n- @子会话·Sonnet·high：session_start 带 setup: "旧版"';
+    expect(splitMentionRefs(old).names.get("子会话·Sonnet·high")).toContain("旧版");
+    expect(sessionRoutingMention(old)).toBeUndefined();
   });
 
   it("「@快速提交」 tells the model to commit split by content, pull with a merge, push only when chosen, and ask about the unclear and conflicts (10-26)", () => {
@@ -144,14 +150,6 @@ describe("开子会话… (2026-10-26)", () => {
     expect(quickCommitBrief(true)).toContain("git push 到上游");
     expect(quickCommitBrief(true)).toContain("不要 --force");
     expect(withMentionRefs("算了", picked)).toBe("算了");
-  });
-
-  it("names them 子会话·模型·强度, numbered where the same is already there (the user, 2026-11-05)", () => {
-    expect(subSessionTag({ modelName: "Opus 5.5", effort: "high" })).toBe("子会话·Opus 5.5·high");
-    expect(subSessionTag({ modelName: "GPT-5.5", fast: true })).toBe("子会话·GPT-5.5·默认强度·Fast");
-    expect(subSessionName(sonnet, "", [])).toBe("子会话·Sonnet·high·Fast");
-    expect(subSessionName(sonnet, "用 @子会话·Sonnet·high·Fast", [])).toBe("子会话·Sonnet·high·Fast2");
-    expect(subSessionName(sonnet, "", ["子会话·Sonnet·high·Fast", "子会话·Sonnet·high·Fast2"])).toBe("子会话·Sonnet·high·Fast3");
   });
 
   it("reads a sent message back: the person's text, its @ names with what was said of them, and 快速提交 (2026-10-28)", () => {

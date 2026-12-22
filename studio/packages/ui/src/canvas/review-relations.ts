@@ -6,9 +6,10 @@ export function itemThreads(item: CanvasItem, sessions: readonly Session[]): Ses
   return sessions.filter((s) => ids.has(s.id)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-/** Continue the most recently used live discussion, never the session which posted the review. */
+/** Continue the most recently used live discussion, never the session which posted the review. A lead's discussion is a
+ * topic session (taskId: null), so topic-owned sessions continue too. */
 export function continuingThread(item: CanvasItem, sessions: readonly Session[]): Session | undefined {
-  return itemThreads(item, sessions).find((s) => !s.archivedAt && s.taskId);
+  return itemThreads(item, sessions).find((s) => !s.archivedAt && (s.taskId || s.topicId));
 }
 
 export interface ReviewRelationCard { id: string; rect: Rect; title: string; taskId?: string; sessionId?: string; lead?: boolean; session?: Session; missing?: boolean }
@@ -61,7 +62,7 @@ export function reviewRelations(doc: CanvasDoc, sessions: readonly Session[], ta
           const card = task && doc.nodes.find((n) => (n.kind === "task" || n.kind === "ref") && n.taskId === task.id);
           source = card ? rectOf(card) : place(target.x - 260, target.y);
           sources.set(sourceId, source);
-          if (!card) result.sources.push({ id: sourceId, rect: source, title: task?.title || (session ? "来源会话不在任务中" : "来源会话已不在"), taskId: task?.id, sessionId: task ? session?.id : undefined, lead: task?.lead, missing: !task });
+          if (!card) result.sources.push({ id: sourceId, rect: source, title: task?.title || (session && !session.archivedAt ? (session.title || "来源专题会话") : "来源会话已不在"), taskId: task?.id, sessionId: session?.id, lead: task?.lead, missing: !session });
         }
         result.lines.push({ id: relationId, from: source, to: target, label: "整理出" });
       }
@@ -72,7 +73,7 @@ export function reviewRelations(doc: CanvasDoc, sessions: readonly Session[], ta
         const session = bySession.get(id);
         const task = session?.taskId ? byTask.get(session.taskId) : undefined;
         const rect = place(group ? group.rect.x + group.rect.w + 40 : anchor.x + anchor.w + 80, anchor.y);
-        result.discussions.push({ id, rect, title: session?.title || (session ? "未命名讨论" : "讨论会话已不在"), taskId: task?.id, sessionId: session?.id, session, missing: !task });
+        result.discussions.push({ id, rect, title: session?.title || (session ? "未命名讨论" : "讨论会话已不在"), taskId: task?.id, sessionId: session?.id, session, missing: !session });
         result.lines.push({ id: `discussion:${item.id}:${id}`, from: anchor, to: rect, label: "讨论" });
       }
     }

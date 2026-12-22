@@ -73,6 +73,18 @@ function blockApprovalLookup() {
 }
 
 describe("CodexRuntime", () => {
+  it.each(["p-default", "p-ds"])("enables native plan updates on start, fork and resume for %s", async (profileId) => {
+    const s = await runtime.startSession({ taskId, topicId: null, profileId, workspace, text: "inspect" });
+    await until(idle(s.id));
+    await runtime.fork(s.id);
+    await runtime.archive(s.id);
+    await runtime.unarchive(s.id);
+    const calls = servers.fakes.get(profileId)!.calls;
+    for (const method of ["thread/start", "thread/fork", "thread/resume"]) {
+      expect(calls.filter((call) => call.method === method).at(-1)?.params).toMatchObject({ config: { "tools.update_plan.enabled": true } });
+    }
+  });
+
   it("only tries explicitly selected, visible Codex channels in order", () => {
     const profiles = [...PROFILES, { ...PROFILES[0]!, id: "hidden", hidden: true }, { ...PROFILES[0]!, id: "other" }];
     const prefs = { failover: true, fallbackProfiles: ["other", "hidden", "p-ds", "gone", "p-default", "other"] };
@@ -153,6 +165,21 @@ describe("CodexRuntime", () => {
     const s = await runtime.startSession({ taskId, topicId: null, profileId: "p-ds", workspace, text });
     await until(() => received.mock.calls.some(([id, body]) => id === s.id && body === text), "context delivery echo");
     expect(received).toHaveBeenCalledWith(s.id, text);
+  });
+
+  it("uses a human lead grant on work turns only, then restores read-only", async () => {
+    store.updateTask(taskId, { lead: true });
+    const s = await runtime.startSession({ taskId, topicId: null, profileId: "p-ds", workspace, text: "read" });
+    await until(idle(s.id), "lead idle");
+    const fake = servers.fakes.get("p-ds")!;
+    for (const [permission, purpose, expected] of [
+      ["workspace-write", "work", "workspaceWrite"], ["full-auto", "inquiry", "readOnly"], ["full-auto", "work", "dangerFullAccess"], ["read-only", "work", "readOnly"],
+    ] as const) {
+      await runtime.setOptions(s.id, { permission }, () => {});
+      await runtime.sendMessage(s.id, "check", [], { purpose });
+      await until(idle(s.id), "lead idle");
+      expect(fake.calls.filter(x => x.method === "turn/start").at(-1)!.params).toMatchObject({ sandboxPolicy: { type: expected } });
+    }
   });
 
   it("locks lead starts, forks, resumed threads and turns to read-only without escalation", async () => {
@@ -424,6 +451,16 @@ describe("CodexRuntime", () => {
     await until(idle(s.id));
     expect(servers.fakes.get("relay")!.calls.find(c => c.method === "turn/start")?.params).toMatchObject({ model: "gpt-astra", effort });
     expect(servers.fakes.get("codex-default")!.calls.some(c => c.method === "turn/start")).toBe(false);
+  });
+
+  it("offers an upstream-only model and sends its ID through the original Codex channel", async () => {
+    const profile: ModelProfile = { ...PROFILES[0]!, id: "relay", custom: true, model: null, upstreamModels: ["gpt-6.3-astra"] };
+    servers = new FakeServers([profile]);
+    runtime = new CodexRuntime({ store, servers, profiles: [profile] });
+    expect((await runtime.choices(profile.id)).models.map(m => m.id)).toEqual(["gpt-6.3-astra"]);
+    const s = await runtime.startSession({ taskId, topicId: null, profileId: profile.id, workspace, text: "test", options: { model: "gpt-6.3-astra" } });
+    await until(idle(s.id));
+    expect(servers.fakes.get(profile.id)!.calls.find(c => c.method === "turn/start")?.params).toMatchObject({ model: "gpt-6.3-astra" });
   });
 
   it("honors channel settings on an existing thread and drops stale choices after clearing them", async () => {

@@ -1,0 +1,48 @@
+export type ReleaseRole = "fix" | "git" | "publish" | `job${number}`;
+export interface CollaborationJob { botId:string; instruction:string; write:boolean }
+export function collaborationRoles(r:ReleaseRequest):ReleaseRole[] {
+  if (r.jobs) return r.jobs.map((_,i)=>`job${i}` as const);
+  const roles:ReleaseRole[]=["fix"];
+  if (r.commit) roles.push("git");
+  if (r.releases.length) roles.push("publish");
+  return roles;
+}
+export interface ReleaseRequest {
+  operation: string;
+  request: string;
+  managerId?: string;
+  members: Record<ReleaseRole, string>;
+  jobs?: CollaborationJob[];
+  paths: string[];
+  commit: boolean;
+  push: boolean;
+  releases: { product: "studio" | "android"; version: string; publish: boolean; promote: boolean }[];
+  notes: string;
+}
+export interface ReleaseProgress {
+  operation: string;
+  source: string;
+  original: string;
+  authorizedAt: string;
+  managerId?: string;
+  request: ReleaseRequest;
+  branch: string;
+  repository: string;
+  base: string;
+  sha?: string;
+  pushed?: string;
+  stopped?: boolean;
+  error?: string;
+  stages: { role: ReleaseRole; taskId: string; status: string; sessionId?: string; resultId?: string; evidence?: string }[];
+  publications: { product: string; status: string; url?: string }[];
+  preview?: string;
+  queued?: boolean;
+}
+export interface ReleaseDelegationRoutes {
+  "POST /api/sessions/:id/release-plan": {
+    req: { action:"preview" | "confirm"; input: ReleaseRequest; preview?: string } |
+      { action:"chat"; text:string; operation:string; members:ReleaseRequest["members"] } |
+      { action:"status" | "stop" | "retry"; operation?:string };
+    res: ReleaseProgress | null;
+  };
+}

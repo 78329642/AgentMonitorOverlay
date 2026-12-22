@@ -7,9 +7,10 @@
 .md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--text-dim); font-family: var(--font-code); }
 .md-copy { height: 22px; padding: 0 8px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--text-dim); font-size: 11.5px; cursor: pointer; }
 .md-copy:hover { color: var(--text); }
-.md-table-wrap { overflow-x: auto; }
-.md-table { border-collapse: collapse; font-size: 13px; }
-.md-table th, .md-table td { border: 1px solid var(--border); padding: 5px 10px; text-align: left; vertical-align: top; }
+.md-table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; }
+.md-table { max-width: 100%; border-collapse: collapse; font-size: 13px; }
+.md-table th, .md-table td { border: 1px solid var(--border); padding: 5px 10px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.md-table :is(th, td) .md-code { white-space: normal; overflow-wrap: anywhere; }
 .md-table th { background: var(--panel-raised); font-weight: 600; }
 a.md-link { cursor: pointer; }
 a.md-link[href] > svg:first-child { vertical-align: -2px; margin-right: 3px; color: var(--chat-file-icon, currentColor); }

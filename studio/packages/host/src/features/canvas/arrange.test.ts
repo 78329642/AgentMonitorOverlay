@@ -30,7 +30,7 @@ beforeEach(() => {
   topicId = service.topics.createTopic({ title: "专题" }).id;
   tasks = ["甲", "乙"].map((title) => store.createTask({ title, workspaceId: workspace.id, topicId }));
   sessionId = store.createSession({ taskId: tasks[0]!.id, topicId: null, parentId: null, kind: "main", runtime: "codex", profileId: "test", workspaceId: workspace.id, title: "", status: "idle", writer: "workbench", runtimeRef: null }).id;
-  service.canvases.saveCanvas(topicId, {
+  const saved = service.canvases.saveCanvas(topicId, {
     ...emptyCanvas(topicId),
     groups: [
       { id: "g1", title: "一组", workspaceId: workspace.id, rect: { x: 100, y: 100, w: 500, h: 320 }, color: "blue" },
@@ -43,9 +43,9 @@ beforeEach(() => {
       { id: "item", kind: "item", num: 1, title: "保留审阅", body: "内容", status: "discuss", conclusion: "待讨论", sessionId, groupId: null, pos: { x: 900, y: 1000 } },
       { id: "ref", kind: "ref", taskId: "other-task", groupId: "g2", pos: { x: 912, y: 242 } },
     ],
-    edges: [{ id: "edge", kind: "depends", from: tasks[0]!.id, to: tasks[1]!.id }],
     links: [{ id: "link", from: "a", to: "b", fromSide: "right", toSide: "left", label: "说明" }],
   });
+  store.putCanvas({ ...saved, edges: [{ id: "edge", kind: "depends", from: tasks[0]!.id, to: tasks[1]!.id }] });
 });
 
 afterEach(async () => {

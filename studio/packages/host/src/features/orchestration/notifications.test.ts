@@ -21,6 +21,23 @@ beforeEach(() => {
   topicId = service.topics.createTopic({ title: "隔离通知", workspaceIds: [workspaceId] }).id;
 });
 afterEach(async () => { vi.restoreAllMocks(); await servers.close(); store.close(); removeTempDir(folder); });
+
+it("reuses unchanged outbox history and observes replacements and rollbacks", () => {
+  const key = "orchestration.outbox", row = { id: "expired", targetSessionId: "s", expiredAt: "past" };
+  store.setKv(key, JSON.stringify([row]));
+  const reads = vi.spyOn(store, "getKv");
+  const validate = () => service.orchestration.validateMessage({ id: row.id, sessionId: "s" });
+  for (let i = 0; i < 5; i++) expect(validate).toThrow(/管理通知/);
+  expect(reads.mock.calls.filter(([k]) => k === key)).toHaveLength(1);
+  expect(() => store.transaction(() => {
+    store.setKv(key, "[]");
+    validate();
+    throw new Error("rollback");
+  })).toThrow("rollback");
+  expect(validate).toThrow(/管理通知/);
+  store.deleteKv(key);
+  validate();
+});
 function host() { return new HostService(store, new CodexRuntime({ store, servers, profiles }), profiles, { commonDir: join(folder, "common") }); }
 const task = (title: string, lead = false, managerTaskId: string | null = null) => store.createTask({ title, lead, managerTaskId, workspaceId, topicId });
 const session = (owner: Task) => bindLeadFixture(service, store.createSession({ taskId: owner.id, topicId: null, parentId: null, kind: "main", runtime: "codex", profileId: "test", workspaceId, title: owner.title, status: "running", writer: "workbench", runtimeRef: null }));

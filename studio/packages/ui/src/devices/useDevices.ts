@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeviceMessage, DevicePeer, DeviceResult, DeviceState, RemoteAction } from "@amo-studio/protocol";
-import { combine, initial, reason, replayAfter, type Bridge, type Connection, type Prefs } from "./model.js";
+import { combine, initial, reason, refreshDelay, replayAfter, type Bridge, type Connection, type Prefs } from "./model.js";
 
 export function useDevices(bridge:Bridge,enabled=true) {
   const [devices,setDevices]=useState<DeviceState>();
@@ -36,7 +36,7 @@ export function useDevices(bridge:Bridge,enabled=true) {
       catch(e) {
         // A transient socket reset during a Wi-Fi switch must not unmount an open form.
         // Only repeat this read. Never retry a submission or a trust / authorization error.
-        if(!valid()||!previous?.data||!/未能连接|超时|连接失败|断开|连接中断|网络/.test(reason(e)))throw e;
+        if(!valid()||!previous?.data||previous.offline||!/未能连接|超时|连接失败|断开|连接中断|网络/.test(reason(e)))throw e;
         await new Promise(resolve=>window.setTimeout(resolve,450));
         if(!valid())return;
         data=await fetchList();
@@ -90,12 +90,39 @@ export function useDevices(bridge:Bridge,enabled=true) {
   },[bridge,resync,enabled]);
   useEffect(()=>{
     if(!enabled||!devices?.peers.length) return;
-    const tick=()=>{if(!document.hidden)for(const p of devices.peers)void read(p);};
-    tick();
-    const timer=setInterval(tick,4000);
-    document.addEventListener("visibilitychange",tick);
-    return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",tick);};
-  },[devices,read,enabled]);
+    let live=true;
+    const timers=new Map<string,number>();
+    async function poll(peer:DevicePeer,failures=0,force=false){
+      if(document.hidden||!live)return;
+      const key=peer.id;
+      window.clearTimeout(timers.get(key));
+      const generation=++epoch.current;
+      versions.set(key,generation);
+      await read(peer,force);
+      if(!live||versions.get(key)!==generation||document.hidden)return;
+      const c=peers.current[key];
+      const delay=bridge.desktop?4000:refreshDelay(c,failures);
+      timers.set(key,window.setTimeout(()=>void poll(peer,c?.offline?failures+1:0),delay));
+    }
+    const versions=new Map<string,number>();
+    const wake=()=>{if(!document.hidden)for(const peer of devices.peers)void poll(peer,0,!bridge.desktop);};
+    for(const peer of devices.peers)void poll(peer);
+    const events=()=>{if(!document.hidden)for(const peer of devices.peers)void poll(peer);};
+    const relocated=()=>void bridge.state().then(state=>resync(state)).catch(e=>notify(reason(e)));
+    window.addEventListener("studio-address",relocated);
+    window.addEventListener("studio-events",events);
+    document.addEventListener("visibilitychange",wake);
+    window.addEventListener("online",wake);
+    window.addEventListener("studio-network",wake);
+    return ()=>{
+      live=false;timers.forEach(t=>window.clearTimeout(t));
+      document.removeEventListener("visibilitychange",wake);
+      window.removeEventListener("studio-events",events);
+      window.removeEventListener("studio-address",relocated);
+      window.removeEventListener("online",wake);
+      window.removeEventListener("studio-network",wake);
+    };
+  },[devices,read,enabled,bridge,resync,notify]);
   const refresh=useCallback(async()=>{
     if(!devices)return;
     setLoading(true);notify("");
@@ -104,10 +131,37 @@ export function useDevices(bridge:Bridge,enabled=true) {
   return {devices,connections,prefs,warning,notify,loading,change,resync,refresh,read,persist};
 }
 
+// A lost response is ambiguous. Recheck only the ID, never resubmit the operation.
+export function useReceipt(bridge:Bridge,peer:string,checkId:string|undefined,ready:boolean,confirmed:()=>void){
+  const callback=useRef(confirmed);
+  callback.current=confirmed;
+  useEffect(()=>{
+    if(!ready||!checkId||bridge.desktop)return;
+    let live=true,timer:number,attempt=0,pending=false;
+    const check=async()=>{
+      if(!live||pending||document.hidden)return;
+      pending=true;
+      try{
+        const reply=await bridge.run(peer,{op:"receipt",checkId});
+        if(!live)return;
+        if(reply.confirmed){callback.current();return;}
+        if(reply.confirmed===undefined)return;
+      }catch{ /* Manual confirmation stays available when the host has no receipts. */ }
+      finally{pending=false;}
+      if(live&&++attempt<4)timer=window.setTimeout(check,2000*attempt);
+    };
+    const wake=()=>{clearTimeout(timer);if(!document.hidden)void check();};
+    document.addEventListener("visibilitychange",wake);
+    void check();
+    return ()=>{live=false;clearTimeout(timer);document.removeEventListener("visibilitychange",wake);};
+  },[bridge,peer,checkId,ready]);
+}
+
 export type Feed = ReturnType<typeof useFeed>;
-export function useFeed(bridge:Bridge,conn:Connection,sessionId:string,cache:boolean,refresh:()=>void) {
+export function useFeed(bridge:Bridge,conn:Connection,sessionId:string,cache:boolean,refresh:()=>void,focusItem?:string) {
   const [rows,setRows]=useState<DeviceMessage[]>([]);
   const [outstanding,setOutstanding]=useState<DeviceMessage[]>([]);
+  const [synced,setSynced]=useState<{item?:string}>();
   const [older,setOlder]=useState(false);
   const [loaded,setLoaded]=useState(false);
   const [error,setError]=useState("");
@@ -116,7 +170,9 @@ export function useFeed(bridge:Bridge,conn:Connection,sessionId:string,cache:boo
   const current=useRef<DeviceMessage[]>([]);
   const pulling=useRef(false), writing=useRef(false), epoch=useRef(0);
   const id=conn.peer.id, version=conn.data?.edition, scope=conn.data?.scope;
-  const ready=!!conn.data&&!conn.error&&!conn.offline;
+  const connected=!!conn.data&&!conn.error&&!conn.offline;
+  // History can detect a lost link before the next directory refresh. Keep reads alive to recover.
+  const ready=connected&&(bridge.desktop||!/未能连接|超时|连接失败|断开|连接中断|网络/.test(error));
   const cacheKey="pc/"+id+"/history/"+sessionId;
   const store=useCallback((next:DeviceMessage[])=>{
     if(next===current.current)return;
@@ -129,7 +185,7 @@ export function useFeed(bridge:Bridge,conn:Connection,sessionId:string,cache:boo
     }
   },[bridge,cacheKey,cache,scope]);
   const fetchLatest=useCallback(async()=>{
-    if(!ready||pulling.current)return;
+    if(!connected||pulling.current)return;
     pulling.current=true;
     const seq=++epoch.current;
     try {
@@ -137,7 +193,7 @@ export function useFeed(bridge:Bridge,conn:Connection,sessionId:string,cache:boo
       let after=version===2?replayAfter(previous):undefined;
       let changed=previous;
       for(let pages=0;pages<50;pages++){
-        const result:DeviceResult=await bridge.run(id,{op:"history",sessionId,edition:2,after});
+        const result:DeviceResult=await bridge.run(id,{op:"history",sessionId,edition:2,after,focusItem});
         if(epoch.current!==seq)return;
         if(result.scope!==scope){refresh();return;}
         changed=combine(changed,result.messages??[]);
@@ -147,18 +203,21 @@ export function useFeed(bridge:Bridge,conn:Connection,sessionId:string,cache:boo
         after=result.cursor;
       }
       store(changed);
-      setLoaded(true);setError("");
+      setSynced(old=>old&&old.item===focusItem?old:{item:focusItem});setLoaded(true);setError("");
     }catch(err){if(seq===epoch.current)setError(reason(err));}
     finally{if(seq===epoch.current)pulling.current=false;}
-  },[bridge,id,sessionId,scope,version,store,ready,refresh]);
+  },[bridge,id,sessionId,scope,version,store,connected,refresh,focusItem]);
+  const running=conn.data?.sessions?.some(s=>s.id===sessionId&&s.status==="running");
   useEffect(()=>{
-    let live=true, timer:number;
+    let live=true, timer:number,cycle=0;
     async function poll(){
       if(!live)return;
+      const tick=++cycle;
       if(!document.hidden && !writing.current)await fetchLatest();
-      if(live)timer=window.setTimeout(poll,current.current.some(r=>r.streaming||r.operation?.status==="running")?1000:2800);
+      const streaming=current.current.some(r=>r.streaming||r.operation?.status==="running");
+      if(live&&tick===cycle&&connected&&!document.hidden)timer=window.setTimeout(poll,streaming?1000:running||bridge.desktop?2800:10000);
     }
-    const wake=()=>{if(!document.hidden)void fetchLatest();};
+    const wake=()=>{clearTimeout(timer);if(!document.hidden)void poll();};
     void (async()=>{
       if(!current.current.length && cache && bridge.vault) {
         const result=await bridge.vault.read<{scope?:string;rows:DeviceMessage[]}>(cacheKey).catch(()=>undefined);
@@ -170,8 +229,9 @@ export function useFeed(bridge:Bridge,conn:Connection,sessionId:string,cache:boo
       void poll();
     })();
     document.addEventListener("visibilitychange",wake);
-    return ()=>{live=false;clearTimeout(timer);epoch.current++;pulling.current=false;document.removeEventListener("visibilitychange",wake);};
-  },[fetchLatest,cache,bridge,cacheKey,scope]);
+    window.addEventListener("studio-events",wake);
+    return ()=>{window.removeEventListener("studio-events",wake);live=false;clearTimeout(timer);epoch.current++;pulling.current=false;document.removeEventListener("visibilitychange",wake);};
+  },[fetchLatest,cache,bridge,cacheKey,scope,running,connected]);
   async function more(){
     if(!ready||!current.current[0]||pageBusy)return;
     setPageBusy(true);
@@ -193,5 +253,5 @@ export function useFeed(bridge:Bridge,conn:Connection,sessionId:string,cache:boo
       return reply;
     }finally{writing.current=false;setBusy(false);}
   }
-  return {rows,outstanding,older,loaded,busy,pageBusy,error,ready,more,send,fetchLatest};
+  return {rows,outstanding,synced,older,loaded,busy,pageBusy,error,ready,more,send,fetchLatest};
 }

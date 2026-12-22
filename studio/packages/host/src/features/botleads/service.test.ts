@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DEFAULT_BOT_PREFERENCES, type BotLeadAppointmentInput, type BotLeadOperationReceipt, type BotLeadOperationView, type BotLeadTaskView, type HostErrorBody, type ModelProfile, type StudioBot, type Workspace } from "@amo-studio/protocol";
 import { mockCodexProvider, removeTempDir, startFakeAppServer, startMockModel } from "@amo-studio/testkit";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { writeModelPrefs } from "../../core/model-prefs.js";
 import { managesTask } from "../../core/role.js";
 import { HostError } from "../../core/shared.js";
 import { startHostServer, type HostServer } from "../../http/server.js";
@@ -78,6 +79,122 @@ const settled = async (operationId: string) => {
   await host.botLeads.flush();
   await vi.waitFor(() => expect(host.botLeads.operation(operationId).delivery?.stage).toBe("processed"));
 };
+
+it("checks configured lead access at dispatch, without changing the native read-only grant", async () => {
+  const expected = host.config.settings().leadFilePolicy!;
+  expect(expected).toEqual({ defaultMode: "readonly", overrides: [], botDefault: "project", botOverrides: {} });
+  const value = { ...expected, botOverrides: { [bot.id]: "autowrite" } };
+  host.config.updateSettings({ leadFilePolicy: { expected, value } });
+  expect(() => host.config.updateSettings({ leadFilePolicy: { expected, value } })).toThrow(/其他窗口/);
+  expect(() => host.config.updateSettings({ leadFilePolicy: { expected: value, value: { ...value, botDefault: "full-auto" } } })).toThrow(/格式/);
+  const { taskId } = host.botLeads.appoint(newRoot());
+  await settled("appoint");
+  const sessionId = host.botLeads.currentTerm(taskId)!.sessionId!;
+  const last = () => servers.fakes.get("local")!.calls.filter(c => c.method === "turn/start").at(-1)?.params;
+  expect(last()).toMatchObject({ sandboxPolicy: { type: "workspaceWrite", networkAccess: false, excludeSlashTmp: true } });
+  expect(store.getSession(sessionId)?.options.permission).toBe("read-only");
+  await vi.waitFor(() => expect(store.listKv("codex-lead-turn:")).toHaveLength(0));
+  for (const [purpose, fromPerson, type] of [["inquiry", true, "readOnly"], ["notification", false, "readOnly"], ["work", false, "readOnly"], ["work", true, "workspaceWrite"]] as const) {
+    await host.sessions.sendMessage(sessionId, "继续" + purpose, [], [], { purpose, fromPerson });
+    await vi.waitFor(() => expect(store.getSession(sessionId)?.status).toBe("idle"));
+    expect(last()).toMatchObject({ sandboxPolicy: { type } });
+  }
+  host.config.updateSettings({ leadFilePolicy: { expected: value, value: expected } });
+  await host.sessions.sendMessage(sessionId, "再次处理", [], [], { fromPerson: true });
+  await vi.waitFor(() => expect(last()).toMatchObject({ sandboxPolicy: { type: "readOnly" } }));
+});
+
+it("applies project overrides to a new local lead and yields to a writable child", async () => {
+  const expected = host.config.settings().leadFilePolicy!;
+  const value = { ...expected, overrides: [{ projectId: workspace.id, enabled: true, mode: "autowrite" }] };
+  host.config.updateSettings({ leadFilePolicy: { expected, value } });
+  const topicId = host.topics.createTopic({ title: "本地权限" }).id;
+  const { session, task } = await host.tasks.createTask({ title: "本地主控", lead: true, leadMode: "local", topicId, workspaceId: workspace.id, leadWorktree: false,
+    firstSession: { profileId: "local", text: "修改说明" } }, undefined, undefined, true);
+  const last = () => servers.fakes.get("local")!.calls.filter(c => c.method === "turn/start").at(-1)?.params;
+  await vi.waitFor(() => expect(last()).toMatchObject({ sandboxPolicy: { type: "workspaceWrite", networkAccess: false } }));
+  await vi.waitFor(() => expect(store.getSession(session!.id)?.status).toBe("idle"));
+  const card = store.createTask({ title: "执行", topicId, workspaceId: workspace.id, managerTaskId: task.id });
+  const { setTaskExecutionPermission } = await import("../../store/task-execution-permission.js");
+  setTaskExecutionPermission(store, card.id, "workspace-write");
+  await host.sessions.sendMessage(session!.id, "检查进度", [], [], { fromPerson: true });
+  await vi.waitFor(() => expect(last()).toMatchObject({ sandboxPolicy: { type: "readOnly" } }));
+});
+
+it("pins channel defaults at appointment and sends the same model, effort and tier as a Bot chat and held task", async () => {
+  const prefs = { model: "fake-model", effort: "low", fast: true, permission: "full-auto" };
+  writeModelPrefs(store, profiles, { local: prefs });
+  const home = await host.bots.home(bot.id);
+  const { session: held } = await host.tasks.createTask({ title: "委托", executorBotId: bot.id, workspaceId: workspace.id,
+    firstSession: { profileId: "local", text: "请分配编写使用说明" } });
+  expect(home.options).toMatchObject(prefs);
+  expect(held!.options).toMatchObject(prefs);
+
+  const { taskId } = host.botLeads.appoint({ ...newRoot(), start: false });
+  const expectedTerm = host.botLeads.currentTerm(taskId)!;
+  writeModelPrefs(store, profiles, { local: { model: "fake-slow", effort: "high" } });
+  host.bots.save({ changes: { fast: false, model: "fake-slow" } }, bot.id);
+  host.botLeads.control(taskId, { operationId: "resume", action: "resume", expectedTerm });
+  await settled("appoint");
+  const term = host.botLeads.currentTerm(taskId)!;
+  const expected = { ...prefs, permission: "read-only" };
+  expect(term.snapshot.options).toEqual(expected);
+  expect(term.snapshot).not.toHaveProperty("pendingDefaults");
+  const lead = store.getSession(term.sessionId!)!;
+  expect(lead.options).toMatchObject(expected);
+  for (const session of [held!, lead]) {
+    expect(servers.fakes.get("local")!.calls.filter(c => c.method === "turn/start").map(c => c.params))
+      .toContainEqual(expect.objectContaining({ threadId: session.runtimeRef, model: prefs.model, effort: prefs.effort, serviceTier: "priority" }));
+  }
+});
+
+it("keeps a Bot's explicit Fast off and skips unsupported defaults when appointing a lead", async () => {
+  writeModelPrefs(store, profiles, { local: { model: "fake-model", effort: "low", fast: true, permission: "full-auto" } });
+  host.bots.save({ changes: { fast: false, effort: "high" } }, bot.id);
+  const off = host.botLeads.appoint(newRoot("off"));
+  await settled("off");
+  const term = host.botLeads.currentTerm(off.taskId)!;
+  expect(term.snapshot.options).toEqual({ model: "fake-model", effort: "high", fast: false, permission: "read-only" });
+  expect(servers.fakes.get("local")!.calls.filter(c => c.method === "turn/start").at(-1)?.params).toMatchObject({ serviceTier: "default" });
+  const other = host.bots.save({ changes: { model: "fake-slow", fast: null, effort: null } }, bot.id);
+  const unsupported = host.botLeads.appoint({ ...newRoot("unsupported"), botId: other.id });
+  await settled("unsupported");
+  expect(host.botLeads.currentTerm(unsupported.taskId)!.snapshot.options).toEqual({ model: "fake-slow", permission: "read-only" });
+});
+
+it("reuses the resolved snapshot after a failed launch, cold restart and preference change", async () => {
+  const prefs = { model: "fake-model", effort: "low", fast: true };
+  writeModelPrefs(store, profiles, { local: prefs });
+  vi.spyOn(runtime, "startSession").mockImplementationOnce(async input => {
+    input.beforeStart?.();
+    throw new Error("failed after snapshot resolution");
+  });
+  const { taskId } = host.botLeads.appoint(newRoot());
+  await host.botLeads.flush();
+  const expectedTerm = host.botLeads.currentTerm(taskId)!;
+  expect(expectedTerm).toMatchObject({ runState: "failed", snapshot: { options: { ...prefs, permission: "read-only" } } });
+  await close();
+  await boot();
+  writeModelPrefs(store, profiles, { local: { model: "fake-slow" } });
+  host.botLeads.control(taskId, { operationId: "retry", action: "retry-start", expectedTerm });
+  await settled("appoint");
+  const term = host.botLeads.currentTerm(taskId)!;
+  expect(term.snapshot).toEqual(expectedTerm.snapshot);
+  expect(store.getSession(term.sessionId!)!.options).toMatchObject(expectedTerm.snapshot.options);
+  expect(servers.fakes.get("local")!.calls.filter(c => c.method === "turn/start").at(-1)?.params).toMatchObject({ serviceTier: "priority" });
+});
+
+it("does not apply later defaults to an existing appointment without model preferences", async () => {
+  const { taskId } = host.botLeads.appoint({ ...newRoot(), start: false });
+  const expectedTerm = host.botLeads.currentTerm(taskId)!;
+  writeModelPrefs(store, profiles, { local: { model: "fake-model", effort: "low", fast: true } });
+  host.botLeads.control(taskId, { operationId: "resume", action: "resume", expectedTerm });
+  await settled("appoint");
+  const term = host.botLeads.currentTerm(taskId)!;
+  expect(term.snapshot).toEqual(expectedTerm.snapshot);
+  expect(store.getSession(term.sessionId!)!.options.fast).toBeUndefined();
+  expect(servers.fakes.get("local")!.calls.filter(c => c.method === "turn/start").at(-1)?.params).not.toHaveProperty("serviceTier");
+});
 
 it("refuses to transfer a Bot's own chat task without archiving its home", async () => {
   const home = await host.bots.home(bot.id);
@@ -212,6 +329,7 @@ it("lets an opted-in incumbent Bot transfer the same work item through its MCP t
   const preferences = { ...DEFAULT_BOT_PREFERENCES, allowPeerCollaboration: true };
   host.bots.save({ changes: { preferences } }, bot.id);
   const next = makeBot("接任搭档");
+  host.bots.save({ changes: { preferences: { ...preferences, allowPeerCollaboration: false } } }, next.id);
   const root = host.botLeads.appoint(newRoot("bot-transfer"));
   await settled("bot-transfer");
   const term = host.botLeads.currentTerm(root.taskId)!;
@@ -1009,6 +1127,10 @@ it("builds a topic once from a Bot's own topic proposal and appoints that Bot as
   expect(() => host.bots.proposeTopic(chat.id, { operationId: "x", workspaceId: "missing", topicTitle: "t", goal: "g", split: "s" })).toThrow(/找不到这个项目/);
   expect(() => host.botLeads.settleTopicProposal(other.id, filed.proposal.id, "accept")).toThrow(/不存在/);
 
+  host.bots.save({ changes: { preferences: { ...DEFAULT_BOT_PREFERENCES, workProjectIds: [] } } }, bot.id);
+  expect(() => host.bots.proposeTopic(chat.id, { operationId: "y", workspaceId: workspace.id, topicTitle: "t", goal: "g", split: "s" })).toThrow("工作范围");
+  expect(() => host.botLeads.settleTopicProposal(bot.id, filed.proposal.id, "accept")).toThrow("工作范围");
+  host.bots.save({ changes: { preferences: { ...DEFAULT_BOT_PREFERENCES, workProjectIds: null } } }, bot.id);
   host.projects.updateWorkspace(workspace.id, { allowedBotIds: [other.id] });
   expect(() => host.botLeads.settleTopicProposal(bot.id, filed.proposal.id, "accept")).toThrow("可接卡 Bot");
   expect(host.bots.sessionTopicProposals(chat.id)[0]?.status).toBe("open");

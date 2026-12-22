@@ -1,5 +1,5 @@
 import { readOnlyBotPermission, supportsLeadRuntime, taskManagement, type BotLeadTerm, type BotLeadTermRef, type Id, type Session, type Task } from "@amo-studio/protocol";
-import { BotLeadStore, leadSessionShape, matchesLeadTerm } from "../store/bot-leads.js";
+import { BotLeadStore, leadSessionShape, manualLeadPermission, matchesLeadTerm } from "../store/bot-leads.js";
 import type { Store } from "../store/store.js";
 import { TASK_EXECUTOR_PREFIX } from "../store/kv-keys.js";
 import { HostError } from "./shared.js";
@@ -94,11 +94,11 @@ function managementPaused(store: Store, sessionId: Id): boolean {
     WHERE kv.key = 'sessions.inbox.paused' AND json_each.value = ?`).get(sessionId);
 }
 
-/** A manually created coordinator has one live primary session, secured by the runtime's read-only policy. */
+/** A manually created coordinator has one live primary session. */
 export function isLocalLeadSession(store: Store, session: Session, options?: { allowPaused?: boolean; allowArchived?: boolean }): boolean {
   const restoring = options?.allowArchived === true && !!session.archivedAt && session.writer === "archived";
   if (!session.taskId || session.kind !== "main" || session.parentId || (!restoring && (session.archivedAt || session.writer !== "workbench")) ||
-      session.botLeadTerm || !session.runtimeRef || !supportsLeadRuntime(session.runtime) || session.options.permission !== readOnlyBotPermission(session.runtime)) return false;
+      session.botLeadTerm || !session.runtimeRef || !supportsLeadRuntime(session.runtime) || (session.options.permission !== readOnlyBotPermission(session.runtime) && !manualLeadPermission(store, session))) return false;
   const task = store.getTask(session.taskId);
   if (!task?.lead || task.leadMode !== "local" || task.botId || session.workspaceId !== task.workspaceId ||
       leadScopeIssue(store, task, false) || hasLeadAppointment(store, task.id)) return false;

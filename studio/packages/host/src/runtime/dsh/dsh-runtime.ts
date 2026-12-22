@@ -13,6 +13,7 @@ import { DSH_DEFAULT_PERMISSION, DSH_PERMISSIONS, dshPermissionMode } from "../c
 import { botSessionPrompt, botTaskInstructions, isBotTask, isReadOnlyTask, newChatOptions, taskExecutor, updatedChatOptions } from "../../features/bots/data.js";
 import type { CredentialReader } from "../credentials.js";
 import { botContextBlock, RuntimeBase, STOP_GRACE_MS, type SendMode, type SendOptions, type SessionRuntimeApi } from "../runtime.js";
+import { planGuidance } from "../../core/plan-guidance.js";
 import { tracksInboxTurn, withDelivery } from "../items.js";
 import { currentMessagePurpose, isBotConversationInput, mergeMessagePurposes, queueMessagePurpose } from "../message-purpose.js";
 import { AcpConnection, AcpError } from "./acp.js";
@@ -50,6 +51,7 @@ const NO_KEY = "还没有 DeepSeek 的 API Key：在 设置 → 模型 → DeepS
 import { blockText, DshTranscript, toolOutput, type AcpUpdate } from "./transcript.js";
 import { DshSubagents } from "./subagents.js";
 import { grantFailurePath, windowsFolderAccess, type FolderAccess, type FolderAccessState } from "./folder-access.js";
+import { agentCommandProblem, guardAgentShell } from "../agent-shell.js";
 import { shellHelpEnv, withoutHostEnv } from "../agent-env.js";
 import { agentNetworkEnv } from "../network.js";
 import { acpServer, type McpLaunch, type McpSource } from "../mcp-launch.js";
@@ -300,7 +302,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     for (const s of this.store.listSessions()) {
       if (s.runtime === "dsh" && s.goal?.status === "active") this.updateSession(s.id, { goal: { ...s.goal, status: "paused", lastReason: "DSH 进程恢复后需明确继续目标。" } });
       if (s.runtime !== "dsh" || !inTurn(s.status)) continue;
-      this.settleLeftovers(s.id, { approvals: true });
+      this.settleLeftovers(s.id, { approvals: true, restart: true });
       this.setStatus(s.id, "interrupted");
     }
   }
@@ -425,7 +427,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     const extra = bot || readOnly || taskExecutionPermission(this.store, input.taskId) || taskExecutor(this.store, input.taskId) ? { list: [], key: "" } : this.extraMcp({ workspaceId: input.workspace.id, cwd, ...(options.mcp ? { mcp: options.mcp } : {}) });
     input.beforeStart?.();
     const conn = this.spawn(cwd, profile, permission, `new-${Date.now()}`, options.model);
-    const token = this.options.identities?.issue(bot, this.channelIds.has(conn));
+    const token = this.options.identities?.issue(bot, this.channelIds.has(conn) ? "vision" : undefined);
     let session: Session;
     let image = false;
     let initialModel: string | undefined;
@@ -439,6 +441,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       initialModel = selectedModel(created.configOptions);
       session = this.createSession({
         id: input.leadSessionId ?? input.chatSessionId,
+        ...input.managedPeer,
         taskId: input.taskId,
         topicId: input.topicId,
         parentId: null,
@@ -900,6 +903,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       args = [...launch.args, ...DSH_ACP_ARGS];
       Object.assign(env, launch.env);
     }
+    guardAgentShell(this.store, cwd, env);
     const goalBridge = new DshGoalBridge(this.options.dir, patch);
     env[DSH_GOAL_BRIDGE_ENV] = goalBridge.environment();
     if (!this.options.agent) args.push("--patch", goalBridge.patch);
@@ -1327,7 +1331,10 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     const persona = botTaskInstructions(this.store, session.taskId);
     const saved = botSessionPrompt(this.store, sessionId);
     // Bot chats keep the persona in their saved launch prompt already; add it only when it is missing there.
-    const launch = [saved, persona && !sent.some((id) => id.startsWith("bot-request:")) && !saved?.includes(persona) ? persona : undefined].filter(Boolean).join("\n\n");
+    // ACP may read server instructions before its session token has been bound to the role card.
+    const plan = planGuidance("dsh");
+    const launch = [saved, persona && !sent.some((id) => id.startsWith("bot-request:")) && !saved?.includes(persona) ? persona : undefined,
+      saved?.includes(plan) ? undefined : plan].filter(Boolean).join("\n\n");
     const botBlock = botContextBlock(botParts, launch);
     const due = this.launchDue(session, [launch, botBlock]);
     if (due && launch) text = `${launch}\n\n${text}`;
@@ -1562,6 +1569,11 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
       return { outcome: reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" } };
     }
     const shown = live.transcript.approvalText(p.toolCall?.toolCallId, p.toolCall);
+    const problem = shown.kind === "command" && agentCommandProblem(this.store, session.cwd, shown.summary);
+    if (problem) {
+      this.appendItem(sessionId, { type: "notice", level: "warning", message: problem }, { method });
+      return { outcome: { outcome: "cancelled" } };
+    }
     const approvalId = newId("ap");
     // Switched to 完全访问 while this process still runs under its old sandbox: what it asks is granted at once.
     const allow = (p.options ?? []).find((o) => o.kind === DSH_ALLOW);

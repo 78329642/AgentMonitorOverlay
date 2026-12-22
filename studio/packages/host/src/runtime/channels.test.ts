@@ -184,6 +184,19 @@ describe("ChannelRegistry", () => {
     expect(registry({ "glm-5.2": "g" }).r.balanceOf("claude-glm")).toMatchObject({ key: "g" });
   });
 
+  it("keeps the full upstream Codex catalog across reloads and invalidates it when the endpoint changes", () => {
+    const { r, store, credentials } = registry();
+    const channel = r.create({ kind: "codex", label: "Relay", baseUrl: "https://relay.example", key: "k" });
+    const models = Array.from({ length: 40 }, (_, i) => `model-${i}`);
+    r.beginModelSync(channel.id)(models);
+    const restored = new ChannelRegistry({ kv: store, credentials, builtins: BUILTINS, codexProviders: {}, claudeProviders: {} });
+    expect(restored.profiles.find(p => p.id === channel.id)?.upstreamModels).toEqual(models);
+    const pending = restored.beginModelSync(channel.id);
+    restored.update(channel.id, { baseUrl: "https://changed.example" });
+    expect(() => pending(models)).toThrow("渠道配置已更改");
+    expect(restored.profiles.find(p => p.id === channel.id)?.upstreamModels).toBeUndefined();
+  });
+
   it("syncs remote models onto a third-party DSH channel and clears Claude remote cache on baseUrl change", () => {
     const { r, store } = registry();
     const dsh = r.create({ kind: "dsh", label: "DSH Relay", baseUrl: "https://dsh.example", key: "k", models: ["old-model"] });

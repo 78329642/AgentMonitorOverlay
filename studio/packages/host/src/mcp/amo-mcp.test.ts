@@ -73,15 +73,15 @@ beforeAll(async () => {
   store.appendItem({ id: "i1", sessionId: main.id, createdAt: new Date().toISOString(), type: "agent", markdown: "x".repeat(400), streaming: false });
   configSessionId = store.createSession({ taskId: configTask.id, topicId: null, parentId: null, kind: "main", runtime: "codex", profileId: "p-ds", workspaceId: beta.id, title: "", status: "idle", writer: "workbench", runtimeRef: "t3" }).id;
   const canvas = service.canvases.canvas(topicId);
-  service.canvases.saveCanvas(topicId, {
+  const saved = service.canvases.saveCanvas(topicId, {
     ...canvas,
     groups: [{ id: "g1", title: "导入", workspaceId: alpha.id, rect: { x: 0, y: 0, w: 400, h: 300 } }],
     nodes: [
       { id: "n1", kind: "task", taskId: importTask.id, groupId: "g1", pos: { x: 10, y: 40 } },
       { id: "n2", kind: "task", taskId: configTask.id, groupId: null, pos: { x: 600, y: 40 } },
     ],
-    edges: [{ id: "e1", kind: "depends", from: configTask.id, to: importTask.id }],
   });
+  store.putCanvas({ ...saved, edges: [{ id: "e1", kind: "depends", from: configTask.id, to: importTask.id }] });
 });
 
 afterAll(async () => {
@@ -120,13 +120,42 @@ describe("AMO MCP", () => {
     const client = await connect();
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
-      "amo_guide", "amo_whoami", "board_list", "bot_ask", "canvas_arrange", "canvas_callout", "canvas_callout_close", "canvas_color", "canvas_depend", "canvas_group_create", "canvas_item_update", "canvas_items_post", "canvas_move", "canvas_place", "canvas_read", "checklist_check", "context_adopt", "context_apply", "context_get", "context_publish", "context_save", "decision_request", "duty_list", "duty_save", "duty_stop", "git_history", "gorilla_dm_send", "gorilla_group_inbox", "gorilla_group_members", "gorilla_group_send", "gorilla_group_watch", "gorilla_people_find", "handoff_submit", "list_file_marks",
-      "mailbox_read", "mailbox_send", "mcp_server_list", "mcp_server_save", "project_context", "prompt_template_delete", "prompt_template_list", "prompt_template_save", "review_open", "session_archive", "session_send", "session_start", "session_switch_worktree", "session_tree", "task_bots", "task_decision_answer", "task_describe", "task_get", "task_holder_set", "task_lead_bots", "task_management", "task_manager_set", "task_message", "task_network_access", "task_note_add", "task_plan_models", "task_plan_propose", "task_read_reply", "task_read_result", "task_review_result", "task_set_lead", "task_submit_result", "task_update", "task_workflow", "topic_doc_write", "topic_docs", "topic_get", "topic_list", "topic_memory_get", "topic_memory_history", "topic_memory_save", "topic_memory_search", "view_open",
+      "amo_guide", "amo_whoami", "board_list", "bot_ask", "bot_collaborate", "canvas_arrange", "canvas_callout", "canvas_callout_close", "canvas_color", "canvas_depend", "canvas_group_create", "canvas_item_update", "canvas_items_post", "canvas_move", "canvas_place", "canvas_read", "checklist_check", "context_adopt", "context_apply", "context_get", "context_publish", "context_save", "decision_request", "duty_list", "duty_save", "duty_stop", "git_history", "gorilla_dm_send", "gorilla_group_inbox", "gorilla_group_members", "gorilla_group_send", "gorilla_group_watch", "gorilla_people_find", "handoff_submit", "list_file_marks",
+      "mailbox_read", "mailbox_send", "mcp_server_list", "mcp_server_save", "project_context", "prompt_template_delete", "prompt_template_list", "prompt_template_save", "review_open", "session_archive", "session_routes", "session_send", "session_start", "session_switch_worktree", "session_tree", "task_bots", "task_command_recovery", "task_decision_answer", "task_describe", "task_get", "task_holder_set", "task_lead_bots", "task_management", "task_manager_set", "task_message", "task_network_access", "task_note_add", "task_plan_models", "task_plan_propose", "task_read_reply", "task_read_result", "task_review_result", "task_set_lead", "task_submit_result", "task_update", "task_workflow", "topic_doc_write", "topic_docs", "topic_get", "topic_list", "topic_memory_get", "topic_memory_history", "topic_memory_save", "topic_memory_search", "view_open",
     ]);
     expect(tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name).sort()).toEqual([
-      "amo_guide", "amo_whoami", "board_list", "canvas_read", "context_get", "duty_list", "git_history", "gorilla_group_inbox", "gorilla_group_members", "gorilla_people_find", "list_file_marks", "mcp_server_list", "project_context", "prompt_template_list", "session_tree", "task_bots", "task_get", "task_lead_bots", "task_management", "task_plan_models", "task_read_reply", "task_read_result", "task_workflow", "topic_docs", "topic_get", "topic_list", "topic_memory_get", "topic_memory_history", "topic_memory_search",
+      "amo_guide", "amo_whoami", "board_list", "canvas_read", "context_get", "duty_list", "git_history", "gorilla_group_inbox", "gorilla_group_members", "gorilla_people_find", "list_file_marks", "mcp_server_list", "project_context", "prompt_template_list", "session_routes", "session_tree", "task_bots", "task_get", "task_lead_bots", "task_management", "task_plan_models", "task_read_reply", "task_read_result", "task_workflow", "topic_docs", "topic_get", "topic_list", "topic_memory_get", "topic_memory_history", "topic_memory_search",
     ]);
     await client.close();
+  });
+
+  it("exposes route discovery and launches an AMO peer through the session-bound MCP transport", async () => {
+    const saved = service.config.routingConfig();
+    const own = store.createTask({ title: "会话路由", workspaceId: importTask.workspaceId });
+    const session = store.createSession({ ...store.getSession(mainSessionId)!, id: undefined, taskId: own.id, status: "idle", runtimeRef: null });
+    const client = await connect(MCP_TOKEN, identities.tokenFor(session.id));
+    try {
+      service.config.updateSettings({ routingConfig: {
+        behaviors: [{ id: "check", key: "review", name: "审查", description: "复核结果" }],
+        groups: [{ id: "daily", name: "开发", lanes: [{ id: "plain", profileId: "p-ds", model: "ds-model", behaviorIds: ["check"] }] }],
+        defaultGroupId: "daily",
+      } });
+      const start = (await client.listTools()).tools.find(t => t.name === "session_start")!;
+      expect(start.inputSchema.properties).toHaveProperty("route");
+      expect(start.inputSchema.properties).not.toHaveProperty("setup");
+      const direct = await call(client, "session_start", { model: "DS", text: "独立核查", permission: "read-only", report: true });
+      expect(direct.data).toMatchObject({ permission: "read-only", report: true });
+      expect(direct.data).not.toHaveProperty("route");
+      expect(store.getSession(direct.data.sessionId)).toMatchObject({ taskId: own.id, profileId: "p-ds", startedBy: session.id, reportTo: session.id });
+      expect((await call(client, "session_routes")).data).toMatchObject({ group: { id: "daily" }, routes: [{ route: "review", model: "ds-model" }, { route: "fallback" }] });
+      const peer = await call(client, "session_start", { route: "review", text: "复核结果", permission: "read-only" });
+      expect(peer.data).toMatchObject({ route: "review", model: "DS/ds-model", permission: "read-only" });
+      expect(store.getSession(peer.data.sessionId)).toMatchObject({ taskId: own.id, startedBy: session.id });
+    } finally {
+      service.config.updateSettings({ routingConfig: saved });
+      await client.close();
+      await service.tasks.archiveTask(own.id);
+    }
   });
 
   it("reads committed history for a read-only session in its own checkout", async () => {
@@ -213,17 +242,105 @@ describe("AMO MCP", () => {
     const client = await connect(MCP_TOKEN, token);
     const args = { requestId: "a".repeat(64), botId: "peer", text: "你在吗？" };
     try {
-      expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose"]);
+      expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_collaborate", "bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose", "bot_work_find", "bot_work_follow", "bot_work_start"]);
       expect(await call(client, "bot_group_ask", args)).toMatchObject({ isError: true });
       const bot = service.bots.save({ name: "群组工具测试", purpose: "检查工具作用域", profileId: "p-ds", memory: "", enabled: true, workspaceId: null });
       const chat = await service.bots.home(bot.id);
       try {
         identities.bind(token, chat.id);
-        expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose"]);
+        expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_collaborate", "bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose", "bot_work_find", "bot_work_follow", "bot_work_start"]);
+        expect((await call(client, "bot_peers", {})).data).toEqual(expect.any(Array));
+        service.bots.save({ ...bot, preferences: { allowPeerCollaboration: false, allowGroupAsk: true, inactiveDays: 7, notifications: { approval: false, completed: false, failed: false } } }, bot.id);
         expect((await call(client, "bot_peers", {})).content[0]?.text).toContain("开启主动协作");
         expect((await call(client, "bot_group_ask", args)).content[0]?.text).toContain("找不到本会话的群组请求");
       } finally { await service.tasks.archiveTask(chat.taskId!); }
     } finally { await client.close(); }
+  });
+
+  it("starts work in the explicitly named authorized project without switching the home project", async () => {
+    const preferences = { workProjectIds: [importTask.workspaceId, configTask.workspaceId], directWork: true, allowGroupAsk: true, inactiveDays: 7, notifications: { approval: false, completed: false, failed: false } };
+    const bot = service.bots.save({ name: "项目助理", purpose: "整理发布说明", profileId: "p-ds", workspaceId: importTask.workspaceId, memory: "", enabled: true, preferences });
+    const chat = await service.bots.home(bot.id);
+    const client = await connect(MCP_TOKEN, identities.tokenFor(chat.id, true));
+    const start = (request: string, workspaceId = configTask.workspaceId) => call(client, "bot_work_start", { workspaceId, title: "制作发布说明", request });
+    const assign = (id: string, text: string) => store.appendItem({ sessionId: chat.id, type: "user", createdAt: chat.createdAt, id, text, fromPerson: true });
+    try {
+      for (const [index, text] of ["请制作发布说明", "请在 betamax 项目制作发布说明", "请为 alpha 和 beta 制作发布说明", "请在 beta 先讨论发布说明", "不要在 beta 制作发布说明"].entries()) {
+        assign("reject-beta-" + index, text);
+        expect((await start(text)).isError).toBe(true);
+      }
+      assign("unknown-target", "请在 gamma 项目制作发布说明");
+      expect((await start("请在 gamma 项目制作发布说明", importTask.workspaceId)).isError).toBe(true);
+      const request = "请在 beta 项目独立制作一份发布说明";
+      assign("assign-beta", request);
+      expect((await call(client, "bot_work_find", { search: "beta" })).data).toMatchObject({ defaultProject: importTask.workspaceId, startProjectId: configTask.workspaceId, canStartIndependently: true });
+      expect((await start(request, importTask.workspaceId)).isError).toBe(true);
+      expect((await start("请在 beta 项目制作其他内容")).isError).toBe(true);
+      service.bots.save({ changes: { preferences: { ...preferences, workProjectIds: [importTask.workspaceId] } } }, bot.id);
+      expect((await call(client, "bot_work_find")).data.canStartIndependently).toBe(false);
+      expect((await start(request)).isError).toBe(true);
+      expect((await start(request, importTask.workspaceId)).isError).toBe(true);
+      service.bots.save({ changes: { preferences } }, bot.id);
+      expect(store.listTasks().some(t => t.holderBot?.id === bot.id)).toBe(false);
+      const created = await start(request);
+      expect(created.isError, created.content[0]!.text).not.toBe(true);
+      expect(created.data).toMatchObject({ repeated: false });
+      expect(store.getTask(created.data.taskId)).toMatchObject({ workspaceId: configTask.workspaceId, holderBot: { id: bot.id }, description: request });
+      expect(store.listSessions({ taskId: created.data.taskId })).toMatchObject([{ workspaceId: configTask.workspaceId, profileId: bot.profileId, options: { permission: bot.permission } }]);
+      expect(servers.fakes.get(bot.profileId)!.calls.filter(c => c.method === "thread/start").at(-1)?.params).toMatchObject({ cwd: join(root, "beta") });
+      expect((await start(request)).data).toEqual({ taskId: created.data.taskId, repeated: true });
+      expect(service.bots.bot(bot.id).workspaceId).toBe(importTask.workspaceId);
+      expect(store.getSession(chat.id)?.workspaceId).toBe(importTask.workspaceId);
+    } finally {
+      await client.close();
+      for (const task of store.listTasks().filter(task => task.holderBot?.id === bot.id || task.id === chat.taskId)) await service.tasks.archiveTask(task.id);
+    }
+  });
+
+  it("finds an eligible local project and follows a milestone from the current person's home chat only", async () => {
+    const preferences = { workProjectIds: [importTask.workspaceId], allowGroupAsk: true, inactiveDays: 7, notifications: { approval: false, completed: false, failed: false } };
+    const bot = service.bots.save({ name: "跟进助理", purpose: "关注交付", profileId: "p-ds", workspaceId: importTask.workspaceId, memory: "", enabled: true, preferences });
+    const chat = await service.bots.home(bot.id);
+    const client = await connect(MCP_TOKEN, identities.tokenFor(chat.id, true));
+    const home = { sessionId: chat.id, type: "user" as const, createdAt: chat.createdAt, text: "请帮我跟进导入任务" };
+    const follow = { taskId: importTask.id, when: "change" };
+    const change = { workspaceId: importTask.workspaceId, title: "独立跟进", request: home.text };
+    try {
+      expect((await call(client, "bot_work_find")).isError).toBe(true);
+      store.appendItem({ ...home, id: "remote-work", fromPerson: true, queuedFromDevice: { account: "someone", device: "other" } });
+      expect((await call(client, "bot_work_find")).isError).toBe(true);
+      store.appendItem({ ...home, id: "forward-work", fromPerson: true, botLetter: { kind: "request", heading: "询问", text: "查任务" } });
+      expect((await call(client, "bot_work_follow", follow)).isError).toBe(true);
+      store.appendItem({ ...home, id: "local-work", fromPerson: true });
+      const lookup = (await call(client, "bot_work_find", { search: "导入" })).data;
+      expect(lookup.cards).toContainEqual(expect.objectContaining({ taskId: importTask.id }));
+      expect((await call(client, "bot_work_find")).data.projects.map((p: { id: string }) => p.id)).toEqual([importTask.workspaceId]);
+      expect((await call(client, "bot_work_find", { taskId: configTask.id })).data.cards).toEqual([]);
+      expect((await call(client, "bot_work_follow", { ...follow, taskId: configTask.id })).isError).toBe(true);
+      const tracked = (await call(client, "bot_work_follow", follow)).data;
+      expect(tracked).toMatchObject({ when: "change", state: "watching" });
+      expect((await call(client, "bot_work_follow", follow)).data.id).toBe(tracked.id);
+      expect((await call(client, "bot_work_start", change)).isError).toBe(true);
+      service.bots.save({ ...bot, preferences: { ...preferences, directWork: true } }, bot.id);
+      expect((await call(client, "bot_work_start", change)).isError).toBe(true);
+      change.request = "导入任务进度怎么样了？";
+      store.appendItem({ ...home, id: "ask-work", text: change.request, fromPerson: true });
+      expect((await call(client, "bot_work_start", change)).isError).toBe(true);
+      change.request = "请独立制作一份导入说明";
+      change.title = "制作导入说明";
+      store.appendItem({ ...home, id: "assign-work", text: change.request, fromPerson: true });
+      expect((await call(client, "bot_work_start", { ...change, request: "另一条要求" })).isError).toBe(true);
+      const created = await call(client, "bot_work_start", change);
+      expect(created.data).toMatchObject({ repeated: false });
+      expect((await call(client, "bot_work_start", change)).data).toEqual({ taskId: created.data.taskId, repeated: true });
+      expect(store.getTask(created.data.taskId)?.holderBot?.id).toBe(bot.id);
+      store.appendItem({ ...home, id: "later-request" });
+      expect((await call(client, "bot_work_find")).isError).toBe(true);
+      expect((await call(client, "bot_work_start", change)).isError).toBe(true);
+    } finally {
+      await client.close();
+      for (const task of store.listTasks().filter(task => task.holderBot?.id === bot.id || task.id === chat.taskId)) await service.tasks.archiveTask(task.id);
+    }
   });
 
   it("routes the person's exact Plane feedback only from the owner Bot's home chat", async () => {
@@ -235,7 +352,7 @@ describe("AMO MCP", () => {
     const submit = vi.spyOn(service.teamTasks.planeFeedback, "submit").mockResolvedValue("root");
     const args = { jobId: "job", resultId: "result", request: "再看王工的反馈" };
     try {
-      expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose", "team_bot_feedback", "team_bot_orders"]);
+      expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_collaborate", "bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose", "bot_work_find", "bot_work_follow", "bot_work_start", "team_bot_feedback", "team_bot_orders"]);
       expect((await call(client, "team_bot_orders")).data).toEqual([]);
       const item = { sessionId: chat.id, type: "user" as const, createdAt: new Date().toISOString(), text: args.request };
       store.appendItem({ ...item, id: "relay-feedback", raw: { runtime: "codex", method: "user/inbox" } });
@@ -550,10 +667,15 @@ describe("AMO MCP", () => {
     const client = await connect(MCP_TOKEN, identities.tokenFor(mainSessionId));
     const made = (await call(client, "canvas_group_create", { title: "配置", workspace: "beta" })).data as { groupId: string };
     expect((await call(client, "canvas_group_create", { title: "x", workspace: "nope" })).isError).toBe(true);
-    // configTask already depends on nothing; importTask depends on configTask (seeded), so the reverse would cycle.
-    expect((await call(client, "canvas_depend", { fromTaskId: importTask.id, toTaskId: configTask.id })).content[0]!.text).toContain("依赖会形成循环");
+    // Reversing the historical prerequisite by adding the opposite edge would create a cycle.
+    const previous = service.canvases.canvas(topicId);
+    const cycle = await call(client, "canvas_depend", { fromTaskId: importTask.id, toTaskId: configTask.id });
+    expect(cycle.isError).toBe(true);
+    expect(cycle.content[0]!.text).toContain("依赖会形成循环");
+    expect(service.canvases.canvas(topicId)).toEqual(previous);
     expect((await call(client, "canvas_place", { taskId: configTask.id, groupId: made.groupId })).data).toMatchObject({ groupId: made.groupId });
     const canvas = service.canvases.canvas(topicId);
+    expect(canvas.edges).toEqual(previous.edges);
     expect(canvas.groups.find((g) => g.id === made.groupId)).toMatchObject({ title: "配置", workspaceId: expect.any(String) });
     expect(canvas.nodes.find((n) => n.kind === "task" && n.taskId === configTask.id)).toMatchObject({ groupId: made.groupId });
     await client.close();
@@ -650,6 +772,39 @@ describe("AMO MCP", () => {
     } finally {
       await client.close();
     }
+  });
+
+  it.each(["pi", "antigravity"] as const)("scopes %s fallback plans to the caller's running turn over HTTP", async (runtime) => {
+    const name = "session_update_plan";
+    const token = identities.issue(false, runtime === "antigravity" ? "plan" : undefined);
+    const s = store.createSession({ taskId: configTask.id, topicId: null, parentId: null, kind: "main", runtime, profileId: runtime, workspaceId: configTask.workspaceId, title: "", status: "running", writer: "workbench", runtimeRef: runtime });
+    if (runtime === "pi") identities.bind(token, s.id);
+    const client = await connect(MCP_TOKEN, token);
+    const plan = [{ step: "检查", status: "in_progress" }];
+    try {
+      expect((await client.listTools()).tools.map(t => t.name)).toContain(name);
+      if (runtime === "antigravity") {
+        expect((await call(client, name, { plan })).isError).toBe(true);
+        identities.bind(token, s.id);
+      }
+      expect((await call(client, name, { plan })).isError).toBe(true);
+      const createdAt = new Date().toISOString();
+      const turn = store.appendItem({ id: `turn-${runtime}`, sessionId: s.id, type: "turn", turnId: runtime, startedAt: createdAt, createdAt, state: "running" });
+      expect((await call(client, name, { plan })).data.progress).toBe("0/1 已完成");
+      expect((await call(client, name, { plan: [{ step: "检查", status: "completed" }] })).data.progress).toBe("1/1 已完成");
+      expect((await call(client, name, { plan: [{ step: " ", status: "completed" }] })).isError).toBe(true);
+      const plans = () => store.findItems(s.id, "tool", { name: "update_plan" });
+      expect(plans()).toMatchObject([{ input: "✓ 检查", raw: { turnId: runtime } }]);
+      expect(store.findItems(mainSessionId, "tool", { name: "update_plan" })).toEqual([]);
+      await call(client, name, { plan: [] });
+      expect(plans()).toMatchObject([{ input: "", summary: "0/0 已完成" }]);
+      await call(client, name, { plan });
+      if (turn.type === "turn") store.replaceItem({ ...turn, state: "completed" });
+      expect((await call(client, name, { plan })).isError).toBe(true);
+      store.appendItem({ id: `next-${runtime}`, sessionId: s.id, type: "turn", turnId: "next", startedAt: createdAt, createdAt, state: "running" });
+      await call(client, name, { plan: [] });
+      expect(plans()).toMatchObject([{ input: "→ 检查" }, { input: "", summary: "0/0 已完成", raw: { turnId: "next" } }]);
+    } finally { await client.close(); }
   });
 
   it("answers an unknown id with a readable tool error", async () => {

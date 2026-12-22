@@ -1,0 +1,100 @@
+/* LabPanel (机器人工位) — Carbon & Indigo resizable layout */
+.lab-panel {
+  width: 100%;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  container-type: inline-size;
+  container-name: lab-panel;
+}
+
+/* Segmented navigation bar */
+.lab-tabs {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.lab-tabs .btn-ghost.small {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font-weight: 500;
+}
+.lab-tabs .btn-ghost.small:hover:not(:disabled) {
+  background: var(--chip);
+  border-color: transparent;
+  color: var(--text);
+}
+.lab-tabs .btn-ghost.small[aria-pressed="true"] {
+  background: var(--selected);
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px var(--shadow-soft);
+}
+
+.lab-content {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 16px 18px 20px;
+  min-height: 0;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.station-options summary { cursor: pointer; font-weight: 500; }
+.station-options p { margin-block: 8px 12px; }
+.lab-switches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
+  gap: 8px;
+}
+.lab-switches label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-m);
+  padding: 8px 10px;
+  font-size: var(--fs-cap);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.lab-switches label:hover {
+  border-color: var(--border-strong);
+  background: var(--panel);
+}
+.lab-switches label:has(input:checked) {
+  border-color: color-mix(in srgb, var(--primary) 34%, var(--border));
+}
+.lab-switches input {
+  accent-color: var(--primary);
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.lab-meal { display: flex; flex-wrap: wrap; gap: 6px; }
+.lab-meal button { max-width: 155px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .lab-meal button { animation: bot-lift .2s ease-out; }
+}
+
+.station-materials { display: grid; gap: 12px; }
+.station-materials .field { width: 100%; min-width: 0; }
+.station-material { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding-block: 8px; border-top: 1px solid var(--border); }
+.station-material details { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.station-material summary { cursor: pointer; }
+.station-material p { white-space: pre-wrap; color: var(--text-dim); }

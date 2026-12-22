@@ -18,6 +18,7 @@ import { claudeAutoCompactEnv } from "../compact.js";
 import { spawnClaudeProcess } from "../priority.js";
 import { localClaudeHome, readClaudeLogin, rememberSessionLogin, sessionClaudeLogin } from "./claude-login.js";
 import { keepsProcess } from "./wake.js";
+import { agentCommandProblem, guardAgentShell } from "../agent-shell.js";
 import { shellHelpEnv } from "../agent-env.js";
 import { agentNetworkEnv } from "../network.js";
 import { agentsMdInstructions, botProjectInstructions } from "./project-instructions.js";
@@ -31,6 +32,7 @@ import { BLOCKED_COMMANDS, claudeCommands } from "./commands.js";
 import type { ClaudeCore } from "./core.js";
 import { newLive, type Live, type LiveInput } from "./live.js";
 import { appendSystemReminder, ClaudeRoleInput, ROLE_CARD_GUIDANCE } from "./role-input.js";
+import { planGuidance } from "../../core/plan-guidance.js";
 import { ClaudeMessages } from "./messages.js";
 import { askCommandList, askModels, CLI_SETTING_SOURCES, withTimeout } from "./probe.js";
 import { ClaudeSubagents } from "./subagents.js";
@@ -44,7 +46,7 @@ import { ClaudeAccounts, linkDirs } from "./accounts.js";
 import { ClaudeWake } from "./wake-control.js";
 import { adoptedKey, isCompactSummary, listOutsideSessions, previewOutsideSession, sameFolder } from "./outside.js";
 import { leadReadOnlyHooks, leadToolAllowed, LEAD_READ_ONLY_REASON } from "./lead-policy.js";
-import { taskExecutionPermission } from "../../store/task-execution-permission.js";
+import { isManagedPeer, taskExecutionPermission } from "../../store/task-execution-permission.js";
 import { isBotTask, botSessionPrompt, botTaskInstructions, isReadOnlyTask, newChatOptions, taskExecutor, updatedChatOptions, withBotContextGuidance } from "../../features/bots/data.js";
 import { currentMessagePurpose, isBotConversationInput, queueMessagePurpose } from "../message-purpose.js";
 import { claudeSkillPaths } from "./skill-paths.js";
@@ -263,6 +265,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     // Studio picks the Claude session id up front (SDK option `sessionId`), so the session is addressable at once.
     const session = this.createSession({
       id: input.leadSessionId ?? input.chatSessionId,
+      ...input.managedPeer,
       taskId: input.taskId,
       topicId: input.topicId,
       parentId: null,
@@ -1012,14 +1015,15 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     const ref = restart ? randomUUID() : original;
     const bot = isBotTask(this.store, session.taskId);
     const executor = !session.botLeadTerm && taskExecutor(this.store, session.taskId);
-    const isolated = bot || !!executor || !!taskExecutionPermission(this.store, session.taskId);
+    const isolated = bot || !!executor || !!taskExecutionPermission(this.store, session.taskId) || isManagedPeer(this.store, session);
     const project = bot ? null : executor ? botProjectInstructions(cwd) : agentsMdInstructions(cwd);
     const withRole = !bot && !!this.options.roleInstructions;
     // Some CLIs resume with the transcript's original system append, so only stable guidance belongs here.
     const savedPrompt = botSessionPrompt(this.store, session.id);
     const systemAppend = [project, botTaskInstructions(this.store, session.taskId),
       bot || executor || session.botLeadTerm ? withBotContextGuidance(savedPrompt) : savedPrompt,
-      withRole ? this.options.amoInstructions?.() : undefined, withRole ? ROLE_CARD_GUIDANCE : undefined].filter(Boolean).join("\n\n");
+      withRole ? this.options.amoInstructions?.() : undefined, withRole ? ROLE_CARD_GUIDANCE : undefined,
+      bot ? planGuidance("claude") : undefined].filter(Boolean).join("\n\n");
     // Before anything is set up: without a Claude Code the person is told so, not a spawn error.
     const exe = requireClaudeCode();
 
@@ -1040,7 +1044,10 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
 
     const plan = this.mcpPlan(session.id, home);
     const env = agentNetworkEnv(this.store, { ...shellHelpEnv(this.store), ...claudeEnv(profile, this.options.providers, this.options.credentials, home, this.options.baseEnv), ...(isolated && home.login === "local" && this.isSubscription(profile) ? claudeSettingsEnv(home.dir) : {}), ...claudeAutoCompactEnv(this.store, profile.id) });
+    guardAgentShell(this.store, cwd, env);
     const settingsEnv = !isolated && home.login === "local" ? claudeSettingsEnv(home.dir) : {};
+    // The SDK hides even deferred TaskCreate/TaskUpdate in non-interactive mode without this opt-in.
+    env.CLAUDE_CODE_ENABLE_TODO_TOOLS ??= settingsEnv.CLAUDE_CODE_ENABLE_TODO_TOOLS ?? "1";
     const secrets = [env, settingsEnv].flatMap((source) => [source.ANTHROPIC_API_KEY, source.ANTHROPIC_AUTH_TOKEN, source.CLAUDE_CODE_OAUTH_TOKEN]).filter((key): key is string => !!key);
     const live = newLive(
       (next) => {
@@ -1095,7 +1102,13 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
             ? Promise.resolve({ behavior: "deny" as const, message: LEAD_READ_ONLY_REASON })
             : this.asks.askPerson(session.id, live, toolName, toolInput, ctx);
         },
-        hooks: { PreToolUse: [...(leadReadOnlyHooks(() => this.readOnlyTask(session.id) || currentMessagePurpose(this.store, session.id) === "inquiry").PreToolUse ?? []), ...(STRIP_SUBAGENT_MODE.PreToolUse ?? [])] },
+        hooks: { PreToolUse: [...(leadReadOnlyHooks(() => this.readOnlyTask(session.id) || currentMessagePurpose(this.store, session.id) === "inquiry").PreToolUse ?? []), ...(STRIP_SUBAGENT_MODE.PreToolUse ?? []),
+          { matcher: "^(Bash|PowerShell)$", hooks: [async (input) => {
+            if (input.hook_event_name !== "PreToolUse") return {};
+            const command = (input.tool_input as { command?: unknown } | null)?.command;
+            const reason = typeof command === "string" && agentCommandProblem(this.store, cwd, command);
+            return reason ? { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } } : {};
+          }] }] },
         ...this.mcpOptions(session.id, plan, live),
         ...(isolated ? { ...(this.readOnlyTask(session.id) ? { tools: ["Read", "Glob", "Grep"] } : {}), plugins: [] } : {}),
         // MCP 设置 (2026-11-04): in the person's own config dir the CLI loads their servers itself (OAuth, plugins and
@@ -1261,7 +1274,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
       if (s.goal?.status === "active" && (s.writer === "workbench" || s.archivedAt)) this.goals.closed(s.id);
       // Only what was under way, picked out by SQLite (2026-10-20: every item of every session was read and parsed).
       for (const item of this.store.listUnfinishedItems(s.id)) if (item.type === "question" && item.state === "pending") this.asks.cancelQuestion(item.id);
-      this.settleLeftovers(s.id, { approvals: true });
+      this.settleLeftovers(s.id, { approvals: true, restart: true });
       if (inTurn(s.status)) {
         if (s.kind !== "sub") this.appendItem(s.id, { type: "notice", level: "warning", message: "Host 重启时这条会话的回复被中断了。发一条消息即可接着对话。" });
         this.setStatus(s.id, "interrupted");
@@ -1330,8 +1343,9 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
 
   /** The session's MCP servers now. `native`: it runs in the person's own config dir (the default account's). */
   private mcpPlan(sessionId: Id, home: ClaudeHome): McpLaunch {
-    const taskId = this.requireSession(sessionId).taskId;
-    if (isBotTask(this.store, taskId) || taskExecutor(this.store, taskId) || taskExecutionPermission(this.store, taskId)) return { explicit: {}, deny: [], enableJson: [], strict: true };
+    const session = this.requireSession(sessionId);
+    const taskId = session.taskId;
+    if (isBotTask(this.store, taskId) || taskExecutor(this.store, taskId) || taskExecutionPermission(this.store, taskId) || isManagedPeer(this.store, session)) return { explicit: {}, deny: [], enableJson: [], strict: true };
     const native = home.login === "local" && sameDir(home.dir, this.local.dir);
     return this.options.mcp?.launch(sessionId, native) ?? { explicit: {}, deny: [], enableJson: [], strict: home.login === "local" };
   }

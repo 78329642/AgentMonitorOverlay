@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { StateSnapshot } from "@amo-studio/protocol";
+import type { StateSnapshot, StudioBot, WorkHit } from "@amo-studio/protocol";
+import type { HostLink } from "../host/client.js";
+import { WorkSearch } from "./WorkSearch.js";
 import { relativeTime } from "../lib/status.js";
 import { markParts, searchAll, searchTokens, type SearchHit } from "./search.js";
 
@@ -7,7 +9,8 @@ import { markParts, searchAll, searchTokens, type SearchHit } from "./search.js"
  * 搜索 (stage 14), left of "+ 新任务": finds a task or a session by name, project or topic and opens it. Ctrl K from
  * anywhere puts the cursor here; ↑ ↓ choose, Enter opens, Esc clears and leaves.
  */
-export function SearchBox({ state, onOpen, disabled = false }: { state: StateSnapshot | null; onOpen(hit: SearchHit): void; disabled?: boolean }) {
+export function SearchBox({ state, onOpen, disabled = false, deep }: { state: StateSnapshot | null; onOpen(hit: SearchHit): void; disabled?: boolean; deep?: {link: HostLink; bots: readonly StudioBot[]; jump(hit: WorkHit): void} }) {
+  const [expanded, expand] = useState(false);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -97,8 +100,10 @@ export function SearchBox({ state, onOpen, disabled = false }: { state: StateSna
       <kbd className="search-kbd" aria-hidden="true">
         Ctrl K
       </kbd>
+      {deep && state && expanded && <WorkSearch {...deep} state={state} initial={query} close={() => expand(false)} jump={hit => { expand(false); deep.jump(hit); }} />}
       {open && state && (
         <div className="search-pop" id="search-results" role="listbox" aria-label="搜索结果" data-testid="search-results">
+          {deep && <button className="search-row" onClick={() => { setOpen(false); expand(true); }}>全局搜索 · 全文、成果、决定与经验</button>}
           {!tokens.length && hits.length > 0 && <div className="search-heading">最近</div>}
           {hits.map((hit, i) => (
             <button

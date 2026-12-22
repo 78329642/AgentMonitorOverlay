@@ -430,14 +430,7 @@ for (const action of ["button", "Ctrl+Shift+Enter"] as const) {
     await page.reload();
     await card.click();
     await expect(page.getByTestId("task-first-message")).toContainText(description);
-    await page.getByTestId("new-session-toggle").click();
     await page.getByRole("button", { name: "开始新会话" }).click();
-    const input = composer(page);
-    await expect(input).toContainText(description);
-    await expect(input.locator('.resource-image[data-state="ready"]')).toHaveCount(2);
-    if (action === "Ctrl+Shift+Enter") await expect(input.locator(".resource-file")).toHaveAttribute("title", reference);
-    if (action === "button") await screenshot(studio.app, "studio", "newtask-todo-images-restored", page);
-    await page.getByRole("button", { name: "发送", exact: true }).click();
     await expect(lastAgent(page)).toContainText(`MOCK: ${description}【图片 1：参考.png】【图片 2：改稿.png】`, { timeout: 30_000 });
     await expect(lastAgent(page)).toContainText("[images: 2]");
     if (action === "Ctrl+Shift+Enter") await expect(lastAgent(page)).toContainText(reference);
@@ -613,82 +606,48 @@ test("@ offers tasks, sessions and recent files; 找文件… and Ctrl+P open th
   await expect(bubble.getByTestId("msg-file").last()).toContainText("importer.py");
 });
 
-test("/ 开子会话…: the model's own options, its usage and this round's words; 「@子会话·模型·强度」 in the text; the setup goes to the Host", async () => {
+test("@派工组 selects only the current message and can be recalled", async () => {
   studio = await launchStudio();
   const { page } = studio;
-  const dir = studio.workspace("alpha");
-  const { session } = await openTask(studio, dir);
-  // 设置 → 子会话: per model, its usage note and its defaults as a sub-session (2026-11-05).
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const settingsDialog = page.getByRole("dialog", { name: "设置" });
-  await selectSettingsPage(settingsDialog, "子会话");
-  // A 版分栏：顶部选渠道，左侧选通用设置，右侧只显示当前配置。
-  const channel = settingsDialog.locator(`[data-testid="subsession-channel"][data-profile="${session.profileId}"]`);
-  await channel.click();
-  const common = settingsDialog.locator('[data-testid="subsession-chip"][data-model=""]');
-  await common.click();
-  await expect(common).toHaveAttribute("aria-current", "page");
-  await expect(settingsDialog.getByTestId("subsession-note-text")).toBeVisible();
-  await settingsDialog.getByTestId("subsession-note-text").fill("适合照计划改代码");
-  await settingsDialog.getByTestId("subsession-note-text").blur();
-  await expect.poll(async () => (await studio!.api<{ subsessionNotes: Array<{ note: string }> }>("GET", "/api/settings")).subsessionNotes.map((n) => n.note)).toEqual(["适合照计划改代码"]);
-  await expect(common).toHaveAttribute("aria-pressed", "true");
-  // Its default permission, saved at once.
-  await settingsDialog.getByTestId("subsession-defaults").getByRole("button", { name: "完全访问", exact: true }).click();
-  await expect.poll(async () => (await studio!.api<{ subsessionNotes: Array<{ permission?: string }> }>("GET", "/api/settings")).subsessionNotes.map((n) => n.permission)).toEqual(["full"]);
-  await screenshot(studio.app, "studio", "subsession-settings", page);
-  await settingsDialog.getByRole("button", { name: "关闭设置" }).click();
-  const menu = page.getByTestId("slash-menu");
-  await composer(page).pressSequentially("接下来开子会话就用 /");
-  await expect(menu.getByText("AMO 扩展功能")).toBeVisible();
-  await expect(menu.getByRole("option")).toHaveText([/开子会话…/, /快速提交/, /提示词模板…/, /goal/]);
-  await menu.getByRole("option", { name: /开子会话…/ }).click();
-  const dialog = page.getByTestId("subsession-dialog");
-  await expect(dialog).toBeVisible();
-  await expect(composer(page)).toHaveText("接下来开子会话就用 ");
-  // The session's model, starting from its defaults: the usage note shown, the permission from 设置 → 子会话.
-  await expect(dialog.getByTestId("subsession-note")).toContainText("适合照计划改代码");
-  await expect(dialog.locator(".subsession-more summary")).toContainText("现在：完全放开");
-  await expect(dialog.getByTestId("subsession-report")).toHaveCount(0);
-  // The mock Codex model has a Fast tier: Codex's own words, not Claude's billing note.
-  await expect(dialog.getByTestId("subsession-fast")).not.toBeChecked();
-  await expect(dialog.locator(".subsession-cost")).toHaveCount(0);
-  await dialog.getByTestId("subsession-extra").fill("只改数值表，改完跑校验");
-  await expect(dialog.getByTestId("subsession-preview")).toContainText(/@子会话·.+·默认强度$/);
-  await screenshot(studio.app, "studio", "subsession-dialog", page);
-  // A Claude model with fast mode: its Fast, saying it is billed as extra usage. The words stay.
-  await dialog.getByRole("button", { name: /mock-claude/ }).first().click();
-  await expect(dialog.getByTestId("subsession-fast")).toBeVisible();
-  await expect(dialog.locator(".subsession-cost")).toContainText("按额外用量");
-  await dialog.getByTestId("subsession-fast").check();
-  await expect(dialog.getByTestId("subsession-preview")).toContainText(/@子会话·.+·默认强度·Fast$/);
-  await expect(dialog.getByTestId("subsession-extra")).toHaveValue("只改数值表，改完跑校验");
-  await screenshot(studio.app, "studio", "subsession-dialog-claude-fast", page);
-  await dialog.getByTestId("subsession-ok").click();
-  await expect(dialog).toHaveCount(0);
-  await expect(composer(page)).toHaveText(/^接下来开子会话就用 @子会话·.+·默认强度·Fast $/);
-  const tag = (await composer(page).textContent())!.slice("接下来开子会话就用 @".length).trim();
-  await expect(composer(page).locator(".mention-token")).toHaveText(`@${tag}`);
-  await screenshot(studio.app, "studio", "subsession-composer-tag", page);
-  const posted = page.waitForRequest((r) => r.method() === "POST" && r.url().includes(`/api/sessions/${session.id}/messages`));
+  const lanes = [{ id: "worker", profileId: "codex-mock", model: null, behaviorIds: ["review"], isFallback: true }];
+  await studio.api("PUT", "/api/settings", { routingConfig: {
+    behaviors: [{ id: "review", key: "review", name: "代码审查", description: "检查变更和测试" }],
+    groups: [{ id: "daily", name: "日常开发", lanes }, { id: "audit", name: "专项审查", lanes }], defaultGroupId: "daily",
+  } });
+  const { session } = await openTask(studio, studio.workspace("alpha"));
+  await composer(page).pressSequentially("请开子会话复核代码 @派工组");
+  const menu = page.getByTestId("suggest");
+  await expect(menu.locator('[data-kind="routing"]')).toHaveCount(2);
+  await expect(menu.getByRole("option", { name: /日常开发/ })).toContainText("默认");
+  await screenshot(studio.app, "studio", "session-routing-menu", page);
+  await menu.getByRole("option", { name: /专项审查/ }).click();
+  const tag = "@派工组·专项审查";
+  await composer(page).locator(".mention-token").click();
+  await expect(page.getByRole("heading", { name: "模型分工" })).toBeVisible();
+  await expect(page.locator('input[value="专项审查"]')).toBeVisible();
+  await screenshot(studio.app, "studio", "routing-chip-settings", page);
+  await page.keyboard.press("Escape");
+  await expect(composer(page).locator(".mention-token")).toHaveText(tag);
+  await page.reload();
+  await expect(page.getByTestId("task-card").first().or(composer(page)).first()).toBeVisible();
+  if (!await composer(page).isVisible()) await page.getByTestId("task-card").first().click();
+  await expect(composer(page).locator(".mention-token")).toHaveText(tag);
+  const post = () => page.waitForRequest(r => r.method() === "POST" && r.url().includes(`/api/sessions/${session.id}/messages`));
+  const posted = post();
   await composer(page).press("Enter");
-  expect((await posted).postDataJSON().subsessions).toEqual([{ name: tag, profileId: expect.stringMatching(/claude/), model: null, fast: true, extra: "只改数值表，改完跑校验" }]);
-  await expect
-    .poll(async () => (await studio!.api<Array<{ type: string; text?: string }>>("GET", `/api/sessions/${session.id}/items`)).filter((i) => i.type === "user").at(-1)?.text ?? "", { timeout: 15_000 })
-    .toContain("子会话的设定（人设好的子会话：要开时用 AMO 的 session_start 带 setup");
-  const sent = (await studio.api<Array<{ type: string; text?: string }>>("GET", `/api/sessions/${session.id}/items`)).filter((i) => i.type === "user").at(-1)!.text!;
-  expect(sent).toContain(`- @${tag}：session_start 带 setup: "${tag}"`);
-  expect(sent).not.toContain("report");
-  // In the conversation: the tag coloured, the line under it says what was attached.
+  const body = (await posted).postDataJSON();
+  expect(body).not.toHaveProperty("subsessions");
+  expect(body.text).toContain('子会话派工组（仅本条消息） "audit"');
+  await expect(lastAgent(page)).toContainText("MOCK: 请开子会话复核代码", { timeout: 30_000 });
   const bubble = page.getByTestId("msg-user").last();
-  await expect(bubble.getByTestId("msg-mention")).toHaveText([`@${tag}`]);
-  await expect(bubble.getByTestId("msg-mention-brief")).toHaveText("AMO：已附上子会话设定");
-  await screenshot(studio.app, "studio", "subsession-sent", page);
+  await expect(bubble.getByTestId("msg-mention")).toHaveText([tag]);
+  await expect(bubble.getByTestId("msg-mention-brief")).toHaveText("AMO：已指定本条消息的子会话派工组");
+  await screenshot(studio.app, "studio", "session-routing-sent", page);
   await composer(page).press("ArrowUp");
-  await expect(composer(page).locator(".mention-token")).toHaveText(`@${tag}`);
-  const repeat = page.waitForRequest(r => r.method() === "POST" && r.url().includes(`/api/sessions/${session.id}/messages`));
+  await expect(composer(page).locator(".mention-token")).toHaveText(tag);
+  const repeat = post();
   await composer(page).press("Enter");
-  expect((await repeat).postDataJSON().subsessions).toEqual((await posted).postDataJSON().subsessions);
+  expect((await repeat).postDataJSON().text).toBe(body.text);
 });
 
 test("快速提交: from / or Ctrl+Shift+P, a choice of pushing too; the message tells how to commit, pull and merge", async () => {
@@ -697,8 +656,7 @@ test("快速提交: from / or Ctrl+Shift+P, a choice of pushing too; the message
   const { session } = await openTask(studio, studio.workspace("alpha"));
   const dialog = page.getByTestId("quickcommit-dialog");
   await composer(page).pressSequentially("改完了 /");
-  await expect(page.getByTestId("slash-menu").getByRole("option")).toHaveText([/开子会话…/, /快速提交/, /提示词模板…/, /goal/]);
-  await composer(page).press("ArrowDown");
+  await expect(page.getByTestId("slash-menu").getByRole("option")).toHaveText([/快速提交/, /提示词模板…/, /goal/]);
   await composer(page).press("Tab");
   await expect(dialog).toBeVisible();
   // The first choice (no push) is the default; Esc puts nothing in.

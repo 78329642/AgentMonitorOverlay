@@ -1,5 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, session, WebContentsView, type Rectangle } from "electron";
 import { GORILLA_BOARD_ORIGIN, GORILLA_ITEM_ID_PATTERN, GORILLA_PROJECT_ID_PATTERN, type GorillaCardSelection } from "@amo-studio/protocol";
+import { answerLinkedRead } from "./linked-read.js";
+import type { HostConnection } from "../../host-link.js";
 
 const officialOrigin = GORILLA_BOARD_ORIGIN;
 const authOrigin = "https://oa-platform.dxx.cn";
@@ -22,7 +24,7 @@ function applyBoardTheme(contents: Electron.WebContents, theme: Theme) {
   })()` }]).catch(() => undefined);
 }
 
-export function installTeamGorillaView(mainWindow: () => BrowserWindow | null): void {
+export function installTeamGorillaView(mainWindow: () => BrowserWindow | null, host: () => HostConnection | null): void {
   const testMode = !app.isPackaged && process.env.AMO_STUDIO_TEST === "1";
   const testOrigin = testMode ? URL.parse(process.env.AMO_STUDIO_TEST_GORILLA_ORIGIN ?? "") : null;
   const origin = testOrigin?.hostname === "127.0.0.1" && testOrigin.protocol === "http:" ? testOrigin.origin : officialOrigin;
@@ -30,6 +32,7 @@ export function installTeamGorillaView(mainWindow: () => BrowserWindow | null): 
   let guest: { view: WebContentsView; owner: BrowserWindow; url: string; id: string; theme: Theme; loaded: boolean; failed: boolean } | undefined;
   let login: BrowserWindow | undefined;
   let picked: { viewId: string; card: GorillaCardSelection } | undefined;
+  let selectionSeq = 0;
 
   function profileOf(): Electron.Session {
     if (profile) return profile;
@@ -77,11 +80,18 @@ export function installTeamGorillaView(mainWindow: () => BrowserWindow | null): 
   async function readCard(itemId: string): Promise<GorillaCardSelection> {
     const result = await profileOf().fetch(`${origin}/ai/api/board/cards/${itemId}`, { credentials: "include", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(7000) });
     if (!result.ok) throw new Error("无法读取这张猩球原单，请刷新并确认登录状态。");
-    const { card } = await result.json() as { card?: { id?: string; projectId?: string; key?: string; title?: string; role?: string; assignee?: GorillaCardSelection["assignee"] } };
+    const { card } = await result.json() as { card?: Partial<GorillaCardSelection> & { id?: string } };
     if (card?.id !== itemId || typeof card.projectId !== "string" || !projectPattern.test(card.projectId) ||
       typeof card.title !== "string" || typeof card.key !== "string" || typeof card.role !== "string") throw new Error("猩球办公返回了无法识别的原单。");
-    return { projectId: card.projectId, itemId, title: card.title, key: card.key, role: card.role, assignee: card.assignee ?? null };
+    return { projectId: card.projectId, itemId, title: card.title, key: card.key, role: card.role, assignee: card.assignee ?? null,
+      ...(typeof card.description === "string" ? { description: card.description } : {}) };
   }
+
+  ipcMain.on("amo:gorilla-read-linked", (event, requestId: unknown) => {
+    const link = host();
+    if (!ownerOf(event) || !link || (testMode && origin === officialOrigin) || typeof requestId !== "string" || !/^[a-f0-9-]{36}$/.test(requestId)) return;
+    void answerLinkedRead(link, requestId, profileOf(), origin).catch(() => undefined);
+  });
 
   ipcMain.handle("amo:gorilla-check-session", async (event) => {
     if (!ownerOf(event) || (testMode && origin === officialOrigin)) return "unavailable";
@@ -172,17 +182,23 @@ export function installTeamGorillaView(mainWindow: () => BrowserWindow | null): 
         `document.elementFromPoint(...${point})?.closest('[data-card]')?.getAttribute('data-card') ?? null`,
       }]).catch(() => null);
       if (guest !== current || !view.getVisible() || typeof itemId !== "string" || !itemPattern.test(itemId)) return;
-      Menu.buildFromTemplate([{ label: "交给 AMO Bot…", click: () => {
-        if (guest !== current || !view.getVisible()) return;
-        const viewId = current.id;
+      const viewId = current.id;
+      const select = (action: "dispatch" | "todo") => {
+        if (guest !== current || current.id !== viewId || !view.getVisible()) return;
+        picked = undefined;
+        const seq = ++selectionSeq;
         void readCard(itemId).then((card) => {
-          if (guest !== current || current.id !== viewId || !view.getVisible()) return;
-          picked = { viewId, card };
-          owner.webContents.send("amo:gorilla-card-dispatch", viewId, card);
+          if (seq !== selectionSeq || guest !== current || current.id !== viewId || !view.getVisible()) return;
+          if (action === "dispatch") picked = { viewId, card };
+          owner.webContents.send("amo:gorilla-card-dispatch", viewId, card, action);
         }, (error: unknown) => {
-          if (guest === current) owner.webContents.send("amo:gorilla-card-error", current.id, error instanceof Error ? error.message : "无法打开这张猩球原单。");
+          if (seq === selectionSeq && guest === current && current.id === viewId) owner.webContents.send("amo:gorilla-card-error", viewId, error instanceof Error ? error.message : "无法打开这张猩球原单。");
         });
-      } }]).popup({ window: owner });
+      };
+      Menu.buildFromTemplate([
+        { label: "交给 AMO Bot…", click: () => select("dispatch") },
+        { label: "创建本地待办…", click: () => select("todo") },
+      ]).popup({ window: owner });
     });
     contents.on("render-process-gone", () => {
       if (guest !== current) return;

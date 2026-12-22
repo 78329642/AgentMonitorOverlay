@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { centreIn, clampInto, displayFor, placeFocus, placeMain, refitFocus, type DisplayInfo } from "./placement.js";
+import { centreIn, clampInto, displayFor, placeBotDesktop, placeFocus, placeMain, refitFocus, type DisplayInfo } from "./placement.js";
 
 // Primary 1920x1080 at 100% (taskbar 40 high); a 4K monitor at 150% on its left (2560x1440 DIP, above the origin);
 // a 1280x1024 at 125% on its right.
@@ -10,6 +10,19 @@ const all = [primary, left4k, right];
 const focusSize = { width: 380, height: 560 };
 
 describe("placement", () => {
+  it("30 keeps desktop robots docked on mixed-DPI screens when folding and expanding", () => {
+    const size = { width: 396, height: 458 };
+    const old = { x: -930, y: 880, ...size };
+    const area = left4k.workArea;
+    const docked = placeBotDesktop(old, size, area, "right");
+    expect(docked).toEqual({ x: -396, y: 542, ...size });
+    const folded = placeBotDesktop(docked, { width: 248, height: 64 }, area, "fold");
+    expect(folded).toMatchObject({ x: -248, y: 542 });
+    expect(placeBotDesktop(folded, size, area, "expand")).toEqual(docked);
+    expect(placeBotDesktop(old, size, area, "left").x).toBe(area.x);
+    expect(placeBotDesktop(docked, size, primary.workArea, "expand").x).toBe(0);
+  });
+
   it("finds the display a window mostly lies on, or the nearest one", () => {
     expect(displayFor({ x: -300, y: 100, width: 400, height: 300 }, all).id).toBe(2);
     expect(displayFor({ x: 1800, y: 100, width: 400, height: 300 }, all).id).toBe(3);

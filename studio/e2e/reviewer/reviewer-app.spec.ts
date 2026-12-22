@@ -70,6 +70,61 @@ test("a local video opens and plays directly in standalone Reviewer", async () =
   await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0.1);
 });
 
+test("Git Review previews untracked and modified images inline", async () => {
+  root = mkdtempSync(join(tmpdir(), "amo-reviewer-e2e-"));
+  const repo = join(root, "game");
+  mkdirSync(repo);
+  git(repo, "init", "-q", "-b", "main");
+  const icon = (pkg: string) => join(studioRoot, "packages", pkg, "assets", "icon.png");
+  copyFileSync(icon("app"), join(repo, "old.png"));
+  git(repo, "add", ".");
+  git(repo, "commit", "-q", "-m", "base");
+  copyFileSync(icon("reviewer"), join(repo, "old.png"));
+  copyFileSync(icon("reviewer"), join(repo, "new.png"));
+  const launched = programLaunch("reviewer", MAIN);
+  app = await _electron.launch({ executablePath: launched.executablePath, args: [...launched.args, repo], env: { ...cleanEnv(join(root, "home")), AMO_LOCAL_HOME: join(root, "local") } });
+  const review = await windowAt(app, "reviewer.html#review");
+  const images = review.locator(".gr-images img");
+  for (const [name, count] of [["new.png", 1], ["old.png", 2]] as const) {
+    await review.getByTestId("review-file").filter({ hasText: name }).click();
+    await expect(images).toHaveCount(count);
+    await expect.poll(() => images.evaluateAll(nodes => nodes.every(node => (node as HTMLImageElement).naturalWidth > 0))).toBe(true);
+    await screenshot(app, "reviewer", "inline-" + count, review, "review");
+  }
+});
+
+test("独立 Reviewer 的组合选稿保留本地批注且不会误报送达", async () => {
+  root = mkdtempSync(join(tmpdir(), "amo-reviewer-e2e-"));
+  const name = "image.png";
+  copyFileSync(join(studioRoot, "packages", "reviewer", "assets", "icon.png"), join(root, name));
+  const launched = programLaunch("reviewer", MAIN);
+  const start = () => _electron.launch({ executablePath: launched.executablePath, args: [...launched.args, root, "--mode", "file", "--file", name], env: cleanEnv(join(root, "home")) });
+  app = await start();
+  const viewer = await windowAt(app, "reviewer.html#viewer");
+  await viewer.getByText("组合选稿", { exact: true }).click();
+  const modal = viewer.locator(".rb-visual");
+  await modal.getByText("加入当前图片").click();
+  const photo = modal.locator(".rb-photo").first();
+  await expect(photo).toBeVisible();
+  const box = (await photo.boundingBox())!;
+  await viewer.mouse.move(box.x + 4, box.y + 4);
+  await viewer.mouse.down();
+  await viewer.mouse.move(box.x + Math.min(115, box.width - 1), box.y + Math.min(90, box.height - 1));
+  await viewer.mouse.up();
+  await modal.getByLabel("区域批注").fill("保持图标");
+  await modal.getByLabel("期待结果").fill("保留现有比例");
+  await modal.getByText("保存批注").click();
+  await expect(modal.locator("article")).toContainText("保持图标");
+  await app.close();
+  app = await start();
+  const again = await windowAt(app, "reviewer.html#viewer");
+  await again.getByText("组合选稿", { exact: true }).click();
+  await expect(again.locator(".rb-visual article")).toContainText("保留现有比例");
+  await expect(again.locator(".rb-visual footer")).toContainText("未发送");
+  await expect(again.getByText("预览退回")).toHaveCount(0);
+  await screenshot(app, "reviewer", "review-board-local", again, "viewer");
+});
+
 test("standalone Reviewer copies an image at its original size", async () => {
   root = mkdtempSync(join(tmpdir(), "amo-reviewer-e2e-"));
   const name = "image.png";

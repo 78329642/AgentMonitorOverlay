@@ -30,7 +30,7 @@ test("派工组界面调用所选渠道，应用模型返回的分工并拒绝�
     await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
     await page.getByRole("button", { name: "设置", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "设置", exact: true });
-    await dialog.getByRole("tab", { name: "主控派工组", exact: true }).click();
+    await dialog.getByRole("tab", { name: "模型分工", exact: true }).click();
     const open = dialog.getByRole("button", { name: "AI 生成配置", exact: true });
     const model = dialog.getByRole("combobox", { name: "生成渠道", exact: true });
     const prompt = dialog.getByRole("textbox", { name: "模型分工要求", exact: true });

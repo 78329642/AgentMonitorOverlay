@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>协作工位 · 窗口适配对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0f1117;--panel:#191c24;--line:#2a3040;--text:#edf1fb;--sub:#bbc6da;--accent:#91b3ff;font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;color:var(--text);background:#07090e}
+body{margin:0;display:flex;flex-direction:column;height:100dvh}
+button,select{font:inherit;color:inherit;cursor:pointer;border:1px solid #394257;background:#191f2e;border-radius:7px;padding:6px 12px}
+button:hover,select:hover{background:#28324b}
+:focus-visible{outline:2px solid #99baff;outline-offset:3px}
+::selection{background:#38518e}
+svg{display:block;flex:none;width:16px;height:16px}
+.tool,.choice,.brand,.actions,.line,.level,.who,.tabs,.head,.nav,.ops,.item,h2,.ghost,.reset,.nav span{display:flex;align-items:center;gap:10px}
+.tool{padding:10px 16px;background:#14171f;border-bottom:1px solid var(--line);flex-wrap:wrap;gap:12px;font-size:13px}
+.tool strong{font-size:15px;margin-right:6px}
+.tool small,output{color:var(--sub);font-size:12px}
+.choice{gap:0;border:1px solid #3c475f;border-radius:8px;background:#0e121c;padding:3px}
+.choice button{border:0;padding:4px 14px;background:transparent;border-radius:5px}
+.choice button[aria-pressed=true]{background:#334c84;color:white}
+.choice button:hover{color:#b6ceff}
+.reset{margin-left:auto;gap:6px}
+output{font-variant-numeric:tabular-nums}
+.stage{flex:1;min-height:0;display:grid;place-items:center;overflow:hidden}
+.frame{container:station / size;overflow:hidden;background:var(--bg);border:1px solid #2c3140;border-radius:14px;display:flex;flex-direction:column}
+.head{min-height:65px;flex:none;padding:0 24px;gap:14px;color:var(--sub);background:#14171f;border-bottom:1px solid var(--line)}
+.brand{font-size:16px;color:var(--text);margin-right:clamp(14px,4cqw,72px)}
+.brand svg{width:30px;height:30px;padding:5px;border-radius:8px;background:#587bff;color:white}
+.nav{align-self:stretch;gap:6px;font-weight:500}
+.nav span{height:100%;padding:0 10px;gap:8px;position:relative}
+.nav .active{color:var(--accent)}
+.active:after{content:"";position:absolute;inset:auto 9px 0;height:3px;border-radius:4px;background:#739aff}
+.ops{margin-left:auto;gap:14px}
+.ops svg{width:15px;height:15px}
+.scroll{flex:1;min-height:0;overflow:auto;scrollbar-color:#43506a transparent;scrollbar-width:thin}
+.content{max-width:1192px;margin:auto;padding:28px 32px 38px;--delta:0px;--gap:20px;--col:18px;--pad:19px;--copy:14px;--small:13px}
+.profile{isolation:isolate;overflow:hidden;position:relative;display:flex;align-items:center;gap:18px;padding:18px 24px;border-radius:15px;border:1px solid #33405a;background:linear-gradient(105deg,#1c2437,#1a2236 50%,#202c49);min-height:calc(126px + var(--delta)*.19)}
+.wave{position:absolute;inset:0 0 0 auto;width:65%;height:100%;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 45%)}
+.avatar{width:66px;height:66px;border-radius:50%;background:#a4d3f5;box-shadow:0 0 0 4px #ffffff20;overflow:hidden;flex:none}
+.avatar svg{width:100%;height:100%}
+.title{min-width:0;overflow-wrap:anywhere}
+.who{flex-wrap:wrap;gap:10px}
+h1,h2,p{margin:0}
+h1{font-size:23px}
+.level{background:#21403f;color:#79e7c2;font-size:12px;padding:3px 9px;border-radius:20px;gap:6px}
+.level:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.level.off{background:#333b51;color:var(--sub)}
+.title p{color:var(--sub);margin-top:5px;font-size:var(--copy)}
+.title .source{color:#bdcbe7;font-size:calc(var(--small) - 1px)}
+.actions{margin-left:auto}
+.ghost{border:1px solid #414d66;background:#222c41;border-radius:8px;min-height:38px;padding:0 14px;gap:7px;justify-content:center;font-size:13px}
+.tabs{min-height:calc(64px + var(--delta)*.10);border-bottom:1px solid var(--line);margin-bottom:var(--gap);gap:24px;padding:10px 2px;color:var(--sub);font-size:15px}
+.tabs strong{color:var(--text)}
+.line{margin-left:auto;gap:8px}
+.stats,.groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--col)}
+.stats{margin-bottom:var(--gap)}
+.stats article{background:#192238;border-radius:12px;display:flex;flex-direction:column;justify-content:center;padding:16px 20px;color:#bac9e4;font-size:var(--small);line-height:1.55;min-height:calc(114px + var(--delta)*.17)}
+.stats b{margin:6px 0;color:var(--text);font-size:19px}
+.groups section{min-width:0;padding:0 var(--pad) 6px;background:var(--panel);border:1px solid var(--line);border-radius:13px}
+h2{font-size:16px;min-height:calc(64px + var(--delta)*.09)}
+h2 svg{width:30px;height:30px;padding:6px;color:#86abff;background:#273148;border-radius:9px}
+.run h2 svg{color:#63dac4;background:#1f373d}
+.item{min-height:calc(51px + var(--delta)*.095);border-top:1px solid var(--line);padding:7px 3px;font-size:var(--copy)}
+.item small,.item svg{color:var(--sub)}
+.item small{margin-left:auto;text-align:right;font-size:var(--small);overflow-wrap:anywhere}
+.item svg:last-of-type{width:14px}
+.item>span{flex:none}
+.run p{display:none}
+input{appearance:none;flex:none;width:34px;height:20px;margin:0 4px 0 0;background:#586176;border-radius:12px;cursor:pointer;position:relative}
+input:checked{background:#628cff}
+input:after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:white}
+input:checked:after{translate:14px}
+input:hover{box-shadow:0 0 0 4px #7097ff26}
+.frame[data-layout=old] .stats{gap:14px}
+/* 正文随工位宽度变化。只给双栏分配多余高度，矮窗口改用滚动。 */
+.frame[data-layout=fit] .content{max-width:none;padding-inline:clamp(18px,2.35cqw,52px);--col:clamp(16px,1.5cqw,28px);--pad:clamp(18px,1.7cqw,32px)}
+@container station (min-width: 840px){
+  .frame[data-layout=fit] .content{--delta:clamp(0px,100cqh - 752px,min(450px,25cqw));--gap:calc(20px + var(--delta)*.035);--copy:clamp(14px,1.1cqw,17px);--small:calc(var(--copy) - 1px)}
+  .frame[data-layout=fit] .profile{padding-inline:var(--pad);gap:22px}
+  .frame[data-layout=fit] .avatar{width:clamp(66px,5.5cqw,90px);height:auto;aspect-ratio:1}
+  .frame[data-layout=fit] .stats article{padding-inline:var(--pad)}
+  .frame[data-layout=fit] .stats b{font-size:clamp(19px,1.55cqw,24px)}
+  .frame[data-layout=fit] .run{display:grid;grid-template-rows:auto 1fr 1fr}
+  .frame[data-layout=fit] .run .item{display:grid;grid-template-columns:auto 1fr auto auto auto;grid-template-rows:auto auto;align-content:center;gap:8px 10px}
+  .frame[data-layout=fit] .run p{display:block;grid-column:2/-1;color:var(--sub);font-size:var(--small);max-width:38em;line-height:1.65;text-wrap:pretty}
+}
+@container station (min-width:840px) and (max-height:752px){
+  .frame[data-layout=fit] .content{padding-block:16px;--gap:14px}
+  .frame[data-layout=fit] .tabs{min-height:52px}
+  .frame[data-layout=fit] .profile{min-height:108px;padding-block:10px}
+  .frame[data-layout=fit] .stats article{min-height:100px;padding-block:9px}
+  .frame[data-layout=fit] h2{min-height:54px}
+}
+@container station (max-width: 920px){
+  .head{flex-wrap:wrap;row-gap:0;padding:10px 18px 0}
+  .nav{order:3;flex:1 1 100%;min-height:46px;flex-wrap:wrap}
+  .nav span{height:44px;padding:0 6px;gap:6px}
+  .content{padding:16px 18px 24px}
+  .tabs{flex-wrap:wrap;gap:12px;font-size:14px;padding-block:12px}
+}
+@container station (max-width: 839px){
+  .groups{grid-template-columns:1fr}
+  .content{--gap:14px}
+  .profile{padding:16px;gap:14px}
+}
+@container station (max-width: 660px){
+  .profile{flex-wrap:wrap}
+  .actions{width:100%}
+  .ghost{flex:1;padding:0 6px}
+  .nav span{font-size:13px}
+  .nav svg{display:none}
+  .nav{justify-content:space-between;gap:0}
+  .tabs{font-size:13px}
+  .stats{gap:10px}
+  .stats article{padding:12px 14px}
+  .stats b{font-size:16px}
+}
+@container station (max-width: 510px){
+  .content,.frame[data-layout=fit] .content{padding:12px;--pad:12px}
+  .stats{grid-template-columns:1fr}
+  .stats article{min-height:auto}
+  .nav span{padding:0 3px}
+  .tabs{gap:10px}
+  .tabs .line{margin-left:0}
+  h1{font-size:19px}
+  .avatar{width:50px;height:50px}
+  .item{gap:6px}
+  .item small{font-size:12px}
+  .title{flex:1}
+  .head{padding-inline:10px}
+}
+@media(max-width:930px){.tool small{display:none}.tool{gap:8px}.tool strong{display:none}}
+@media(max-width:570px){.tool{padding:6px 8px}.tool button,.tool select{padding:5px 6px}.reset{font-size:0;gap:0}.tool output{display:none}}
+</style>
+</head>
+<body>
+<div class="tool">
+  <strong>协作页适配对照</strong>
+  <div class="choice" role="group" aria-label="对比布局"><button aria-pressed="false" data-mode="old">原布局</button><button aria-pressed="true" data-mode="fit">自适应</button></div>
+  <select aria-label="工位尺寸"><option value="auto">跟随窗口</option><option value="1276,846">截图尺寸</option><option value="1600,1000">大窗口</option><option value="960,640">矮窗口</option><option value="580,760">窄窗口</option></select>
+  <output></output>
+  <small>仅预览布局和开关，改动不会保存</small>
+  <button class="reset"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>还原</button>
+</div>
+<div class="stage">
+<div class="frame" data-layout="fit">
+  <header class="head">
+    <strong class="brand"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bot" aria-hidden="true"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg>机器人工位</strong>
+    <div class="nav"><span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-grid" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"></rect><rect width="7" height="7" x="14" y="3" rx="1"></rect><rect width="7" height="7" x="14" y="14" rx="1"></rect><rect width="7" height="7" x="3" y="14" rx="1"></rect></svg>概览</span><span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-activity" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"></path></svg>工作</span><span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sprout" aria-hidden="true"><path d="M7 20h10"></path><path d="M10 20c5.5-2.5.8-6.4 3-10"></path><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"></path><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"></path></svg>成长</span><span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-book-open" aria-hidden="true"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></svg>资料与记忆</span><span class="active"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>协作</span><span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings2" aria-hidden="true"><path d="M20 7h-9"></path><path d="M14 17H5"></path><circle cx="17" cy="17" r="3"></circle><circle cx="7" cy="7" r="3"></circle></svg>设置</span></div>
+    <div class="ops" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-maximize2" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" x2="14" y1="3" y2="10"></line><line x1="3" x2="10" y1="21" y2="14"></line></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-minimize2" aria-hidden="true"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" x2="21" y1="10" y2="3"></line><line x1="3" x2="10" y1="21" y2="14"></line></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></div>
+  </header>
+  <div class="scroll"><main class="content">
+    <div class="profile">
+      <svg class="wave" viewBox="0 0 680 130" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="grid" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".9" fill="#acccff" opacity=".22"/></pattern></defs><rect width="100%" height="100%" fill="url(#grid)"/><g stroke="#769cff" stroke-width=".85" fill="none" stroke-opacity=".32" id="lines"></g></svg>
+      <div class="avatar" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><filter id="J1b" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="5"/></filter><filter id="J1b2" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="8"/></filter><filter id="J1r" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="2.5"/></filter><clipPath id="J1s"><path d="M0,476c0-5.7,0-11.3,0-17c2.6-0.1,10.2,0.4,12.1-1.1c2.1-1.8,8.3-17.6,12.7-22.7c3.2-3.8,18.1-13.4,18.9-15.2c1.7-3.5-3-15.6-3.5-20.1c-0.5-5-0.3-10.1,0.2-15c1.8-13.3,6.9-27.4,14.3-38.5c2.8-4.2,8.7-9.3,9.9-13.9c0.6-2-0.5-3.4-1.6-5c-8.8-12.2-10.5-26-5.8-40.1c1.1-3.4,4-7.8,3.7-11.3c-0.1-1.2-0.2-1.9-1.1-2.7c-8.3-7.7-16.2-11.3-23-21.2c-24.5-35.9-12.4-81.5,13.4-112.9C73.5,110.8,116.5,82.3,155.1,87c11.4,1.4,24.9,7.1,25.3,20.4c0.7,22.1-60.7,68.3-42.5,82c4,3,10.4-1.5,13.2-4.2c13.8-13.7,34.4-62,60.2-49.6c24.9,11.8,22.5,53,13.2,74.1c-5,11.4-13,21.6-21.6,30.4C189,254.6,168,264,149.6,271c-1.6,0.6-4.5,1.2-5,3c-0.5,1.9,1.4,2.6,3,2.4c12-2.3,23.7-8.2,36-10.8c32.2-6.7,65.2-4.1,97,3.7c34.8,8.5,68.6,25.6,93,52.2c1.8,1.9,8.4,9.3,8.4,11.6c2.5,0.4,7.5,1.3,5.2-3.4c-1.2-2.5-17.5-15.4-21.6-21.1c-21.6-29.1-19.4-72.3,5.8-98.9c5.2-5.5,13.9-10.4,21.6-9.7c30.1,2.7,21.9,48,35.5,64.3c1.6,1.9,4.4,4,7,2.5c8.4-4.7,5.7-19.2,3.4-26.6c-4.5-14.5-25.6-41.2-10.7-54.2c5.5-4.8,14.2-5.2,21.1-4.2C497.5,189.1,519.5,257,507.1,298.4c-6.7,22.6-23,39.8-44.8,48.5c-4.5,1.8-18.9,3.8-21.6,6.5c-1.4,1.4-5.8,17.4-10.4,23.2c-4.6,5.7-18.6,12.5-20.2,15.2c-2.1,3.4,1,15.8,1.2,20.1c0.1,3.6-3.6,24.1-3.2,24.6c1.9,2.8,11.7,4,14.9,5.1c16.1,5.5,34.1,16.7,38.4,34.3c1.9,7.5,1.2,14.9-3,21.4c-5.5,8.2-14.6,12.6-23.9,15c-23,6.1-68.7,6.9-90.8-1.8c-4.7-1.8-9.7-4.4-13.3-7.8c-1.7-1.6-4.3-6.7-6.2-7.2c-5.1-1.6-30.1,5-37.3,5.9c-8.4,1.1-17.6,1.4-26,1.6c-19.2,0.6-39.9-1.1-59-4.2c-8.4-1.4-18.8-5.3-27.1-5.4c-4.8-0.1-8.8,7.7-12.8,10.4c-4,2.7-8.3,4.5-12.8,6c-25.1,8.2-60.6,8.9-86.8,5.3c-13.6-1.9-26.9-6.2-37-15.8C20.4,494.6,14.5,478.6,11.9,477c-2.2-1.4-9.2-0.9-11.9-1Z" fill="#000"/></clipPath><radialGradient id="J1g" cx="38%" cy="22%" r="60%"><stop offset="0" stop-color="#ef9c6b" stop-opacity=".55"/><stop offset="1" stop-color="#ef9c6b" stop-opacity="0"/></radialGradient><clipPath id="J1c0"><path d="M409.5,424c0.6,12.6-8.8,24.7-17.3,33c-43.8,43.4-108.5,47.6-166.2,44.4c-12.5-0.7-41.1-3.4-52-8.4c-3.5-1.6-2.5-12.1-3.3-16.1c-3.8-18.3-18.8-33.8-33.9-43.8c-3.9-2.5-8-5-12.1-7.1c-5.2-2.6-10.6-4.9-16.1-6.7c-14.3-4.7-29.6-6.3-44.5-4c-2.5,0.3-14.8,4-15.7,1.6c-1.5-4.1,9.3-13.1,12-15.2c23.1-18.8,55.7-14.5,81.8-5.3c17.4,6.1,34.3,13.6,51.8,19.4c42,14.2,89.7,25.1,134.1,25.7c20.2,0.3,41.8,0.2,60.8-7.7c4.5-1.9,17.1-10.9,20.6-9.9Z" fill="#000"/></clipPath></defs><g id="bg"><rect width="128" height="128" style="fill:var(--avatar-bg,#b3dbf4)"/></g><g transform="scale(0.27) translate(-21.4 -40)"><g transform="translate(-12 -12)"><g id="rim" style="opacity:var(--avatar-rim,0)"><path d="M0,476c0-5.7,0-11.3,0-17c2.6-0.1,10.2,0.4,12.1-1.1c2.1-1.8,8.3-17.6,12.7-22.7c3.2-3.8,18.1-13.4,18.9-15.2c1.7-3.5-3-15.6-3.5-20.1c-0.5-5-0.3-10.1,0.2-15c1.8-13.3,6.9-27.4,14.3-38.5c2.8-4.2,8.7-9.3,9.9-13.9c0.6-2-0.5-3.4-1.6-5c-8.8-12.2-10.5-26-5.8-40.1c1.1-3.4,4-7.8,3.7-11.3c-0.1-1.2-0.2-1.9-1.1-2.7c-8.3-7.7-16.2-11.3-23-21.2c-24.5-35.9-12.4-81.5,13.4-112.9C73.5,110.8,116.5,82.3,155.1,87c11.4,1.4,24.9,7.1,25.3,20.4c0.7,22.1-60.7,68.3-42.5,82c4,3,10.4-1.5,13.2-4.2c13.8-13.7,34.4-62,60.2-49.6c24.9,11.8,22.5,53,13.2,74.1c-5,11.4-13,21.6-21.6,30.4C189,254.6,168,264,149.6,271c-1.6,0.6-4.5,1.2-5,3c-0.5,1.9,1.4,2.6,3,2.4c12-2.3,23.7-8.2,36-10.8c32.2-6.7,65.2-4.1,97,3.7c34.8,8.5,68.6,25.6,93,52.2c1.8,1.9,8.4,9.3,8.4,11.6c2.5,0.4,7.5,1.3,5.2-3.4c-1.2-2.5-17.5-15.4-21.6-21.1c-21.6-29.1-19.4-72.3,5.8-98.9c5.2-5.5,13.9-10.4,21.6-9.7c30.1,2.7,21.9,48,35.5,64.3c1.6,1.9,4.4,4,7,2.5c8.4-4.7,5.7-19.2,3.4-26.6c-4.5-14.5-25.6-41.2-10.7-54.2c5.5-4.8,14.2-5.2,21.1-4.2C497.5,189.1,519.5,257,507.1,298.4c-6.7,22.6-23,39.8-44.8,48.5c-4.5,1.8-18.9,3.8-21.6,6.5c-1.4,1.4-5.8,17.4-10.4,23.2c-4.6,5.7-18.6,12.5-20.2,15.2c-2.1,3.4,1,15.8,1.2,20.1c0.1,3.6-3.6,24.1-3.2,24.6c1.9,2.8,11.7,4,14.9,5.1c16.1,5.5,34.1,16.7,38.4,34.3c1.9,7.5,1.2,14.9-3,21.4c-5.5,8.2-14.6,12.6-23.9,15c-23,6.1-68.7,6.9-90.8-1.8c-4.7-1.8-9.7-4.4-13.3-7.8c-1.7-1.6-4.3-6.7-6.2-7.2c-5.1-1.6-30.1,5-37.3,5.9c-8.4,1.1-17.6,1.4-26,1.6c-19.2,0.6-39.9-1.1-59-4.2c-8.4-1.4-18.8-5.3-27.1-5.4c-4.8-0.1-8.8,7.7-12.8,10.4c-4,2.7-8.3,4.5-12.8,6c-25.1,8.2-60.6,8.9-86.8,5.3c-13.6-1.9-26.9-6.2-37-15.8C20.4,494.6,14.5,478.6,11.9,477c-2.2-1.4-9.2-0.9-11.9-1Z" fill="none" stroke="#ffffff" stroke-width="33" filter="url(#J1r)" opacity=".6"/></g><g id="outline"><g transform="translate(4.2 5.88)"><path d="M0,476c0-5.7,0-11.3,0-17c2.6-0.1,10.2,0.4,12.1-1.1c2.1-1.8,8.3-17.6,12.7-22.7c3.2-3.8,18.1-13.4,18.9-15.2c1.7-3.5-3-15.6-3.5-20.1c-0.5-5-0.3-10.1,0.2-15c1.8-13.3,6.9-27.4,14.3-38.5c2.8-4.2,8.7-9.3,9.9-13.9c0.6-2-0.5-3.4-1.6-5c-8.8-12.2-10.5-26-5.8-40.1c1.1-3.4,4-7.8,3.7-11.3c-0.1-1.2-0.2-1.9-1.1-2.7c-8.3-7.7-16.2-11.3-23-21.2c-24.5-35.9-12.4-81.5,13.4-112.9C73.5,110.8,116.5,82.3,155.1,87c11.4,1.4,24.9,7.1,25.3,20.4c0.7,22.1-60.7,68.3-42.5,82c4,3,10.4-1.5,13.2-4.2c13.8-13.7,34.4-62,60.2-49.6c24.9,11.8,22.5,53,13.2,74.1c-5,11.4-13,21.6-21.6,30.4C189,254.6,168,264,149.6,271c-1.6,0.6-4.5,1.2-5,3c-0.5,1.9,1.4,2.6,3,2.4c12-2.3,23.7-8.2,36-10.8c32.2-6.7,65.2-4.1,97,3.7c34.8,8.5,68.6,25.6,93,52.2c1.8,1.9,8.4,9.3,8.4,11.6c2.5,0.4,7.5,1.3,5.2-3.4c-1.2-2.5-17.5-15.4-21.6-21.1c-21.6-29.1-19.4-72.3,5.8-98.9c5.2-5.5,13.9-10.4,21.6-9.7c30.1,2.7,21.9,48,35.5,64.3c1.6,1.9,4.4,4,7,2.5c8.4-4.7,5.7-19.2,3.4-26.6c-4.5-14.5-25.6-41.2-10.7-54.2c5.5-4.8,14.2-5.2,21.1-4.2C497.5,189.1,519.5,257,507.1,298.4c-6.7,22.6-23,39.8-44.8,48.5c-4.5,1.8-18.9,3.8-21.6,6.5c-1.4,1.4-5.8,17.4-10.4,23.2c-4.6,5.7-18.6,12.5-20.2,15.2c-2.1,3.4,1,15.8,1.2,20.1c0.1,3.6-3.6,24.1-3.2,24.6c1.9,2.8,11.7,4,14.9,5.1c16.1,5.5,34.1,16.7,38.4,34.3c1.9,7.5,1.2,14.9-3,21.4c-5.5,8.2-14.6,12.6-23.9,15c-23,6.1-68.7,6.9-90.8-1.8c-4.7-1.8-9.7-4.4-13.3-7.8c-1.7-1.6-4.3-6.7-6.2-7.2c-5.1-1.6-30.1,5-37.3,5.9c-8.4,1.1-17.6,1.4-26,1.6c-19.2,0.6-39.9-1.1-59-4.2c-8.4-1.4-18.8-5.3-27.1-5.4c-4.8-0.1-8.8,7.7-12.8,10.4c-4,2.7-8.3,4.5-12.8,6c-25.1,8.2-60.6,8.9-86.8,5.3c-13.6-1.9-26.9-6.2-37-15.8C20.4,494.6,14.5,478.6,11.9,477c-2.2-1.4-9.2-0.9-11.9-1Z" fill="#75422a" stroke="#75422a" stroke-linejoin="round" stroke-width="9.8"/></g><path d="M0,476c0-5.7,0-11.3,0-17c2.6-0.1,10.2,0.4,12.1-1.1c2.1-1.8,8.3-17.6,12.7-22.7c3.2-3.8,18.1-13.4,18.9-15.2c1.7-3.5-3-15.6-3.5-20.1c-0.5-5-0.3-10.1,0.2-15c1.8-13.3,6.9-27.4,14.3-38.5c2.8-4.2,8.7-9.3,9.9-13.9c0.6-2-0.5-3.4-1.6-5c-8.8-12.2-10.5-26-5.8-40.1c1.1-3.4,4-7.8,3.7-11.3c-0.1-1.2-0.2-1.9-1.1-2.7c-8.3-7.7-16.2-11.3-23-21.2c-24.5-35.9-12.4-81.5,13.4-112.9C73.5,110.8,116.5,82.3,155.1,87c11.4,1.4,24.9,7.1,25.3,20.4c0.7,22.1-60.7,68.3-42.5,82c4,3,10.4-1.5,13.2-4.2c13.8-13.7,34.4-62,60.2-49.6c24.9,11.8,22.5,53,13.2,74.1c-5,11.4-13,21.6-21.6,30.4C189,254.6,168,264,149.6,271c-1.6,0.6-4.5,1.2-5,3c-0.5,1.9,1.4,2.6,3,2.4c12-2.3,23.7-8.2,36-10.8c32.2-6.7,65.2-4.1,97,3.7c34.8,8.5,68.6,25.6,93,52.2c1.8,1.9,8.4,9.3,8.4,11.6c2.5,0.4,7.5,1.3,5.2-3.4c-1.2-2.5-17.5-15.4-21.6-21.1c-21.6-29.1-19.4-72.3,5.8-98.9c5.2-5.5,13.9-10.4,21.6-9.7c30.1,2.7,21.9,48,35.5,64.3c1.6,1.9,4.4,4,7,2.5c8.4-4.7,5.7-19.2,3.4-26.6c-4.5-14.5-25.6-41.2-10.7-54.2c5.5-4.8,14.2-5.2,21.1-4.2C497.5,189.1,519.5,257,507.1,298.4c-6.7,22.6-23,39.8-44.8,48.5c-4.5,1.8-18.9,3.8-21.6,6.5c-1.4,1.4-5.8,17.4-10.4,23.2c-4.6,5.7-18.6,12.5-20.2,15.2c-2.1,3.4,1,15.8,1.2,20.1c0.1,3.6-3.6,24.1-3.2,24.6c1.9,2.8,11.7,4,14.9,5.1c16.1,5.5,34.1,16.7,38.4,34.3c1.9,7.5,1.2,14.9-3,21.4c-5.5,8.2-14.6,12.6-23.9,15c-23,6.1-68.7,6.9-90.8-1.8c-4.7-1.8-9.7-4.4-13.3-7.8c-1.7-1.6-4.3-6.7-6.2-7.2c-5.1-1.6-30.1,5-37.3,5.9c-8.4,1.1-17.6,1.4-26,1.6c-19.2,0.6-39.9-1.1-59-4.2c-8.4-1.4-18.8-5.3-27.1-5.4c-4.8-0.1-8.8,7.7-12.8,10.4c-4,2.7-8.3,4.5-12.8,6c-25.1,8.2-60.6,8.9-86.8,5.3c-13.6-1.9-26.9-6.2-37-15.8C20.4,494.6,14.5,478.6,11.9,477c-2.2-1.4-9.2-0.9-11.9-1Z" fill="#75422a" stroke="#75422a" stroke-linejoin="round" stroke-width="9.8"/></g><g id="body"><path d="M0,476c0-5.7,0-11.3,0-17c2.6-0.1,10.2,0.4,12.1-1.1c2.1-1.8,8.3-17.6,12.7-22.7c3.2-3.8,18.1-13.4,18.9-15.2c1.7-3.5-3-15.6-3.5-20.1c-0.5-5-0.3-10.1,0.2-15c1.8-13.3,6.9-27.4,14.3-38.5c2.8-4.2,8.7-9.3,9.9-13.9c0.6-2-0.5-3.4-1.6-5c-8.8-12.2-10.5-26-5.8-40.1c1.1-3.4,4-7.8,3.7-11.3c-0.1-1.2-0.2-1.9-1.1-2.7c-8.3-7.7-16.2-11.3-23-21.2c-24.5-35.9-12.4-81.5,13.4-112.9C73.5,110.8,116.5,82.3,155.1,87c11.4,1.4,24.9,7.1,25.3,20.4c0.7,22.1-60.7,68.3-42.5,82c4,3,10.4-1.5,13.2-4.2c13.8-13.7,34.4-62,60.2-49.6c24.9,11.8,22.5,53,13.2,74.1c-5,11.4-13,21.6-21.6,30.4C189,254.6,168,264,149.6,271c-1.6,0.6-4.5,1.2-5,3c-0.5,1.9,1.4,2.6,3,2.4c12-2.3,23.7-8.2,36-10.8c32.2-6.7,65.2-4.1,97,3.7c34.8,8.5,68.6,25.6,93,52.2c1.8,1.9,8.4,9.3,8.4,11.6c2.5,0.4,7.5,1.3,5.2-3.4c-1.2-2.5-17.5-15.4-21.6-21.1c-21.6-29.1-19.4-72.3,5.8-98.9c5.2-5.5,13.9-10.4,21.6-9.7c30.1,2.7,21.9,48,35.5,64.3c1.6,1.9,4.4,4,7,2.5c8.4-4.7,5.7-19.2,3.4-26.6c-4.5-14.5-25.6-41.2-10.7-54.2c5.5-4.8,14.2-5.2,21.1-4.2C497.5,189.1,519.5,257,507.1,298.4c-6.7,22.6-23,39.8-44.8,48.5c-4.5,1.8-18.9,3.8-21.6,6.5c-1.4,1.4-5.8,17.4-10.4,23.2c-4.6,5.7-18.6,12.5-20.2,15.2c-2.1,3.4,1,15.8,1.2,20.1c0.1,3.6-3.6,24.1-3.2,24.6c1.9,2.8,11.7,4,14.9,5.1c16.1,5.5,34.1,16.7,38.4,34.3c1.9,7.5,1.2,14.9-3,21.4c-5.5,8.2-14.6,12.6-23.9,15c-23,6.1-68.7,6.9-90.8-1.8c-4.7-1.8-9.7-4.4-13.3-7.8c-1.7-1.6-4.3-6.7-6.2-7.2c-5.1-1.6-30.1,5-37.3,5.9c-8.4,1.1-17.6,1.4-26,1.6c-19.2,0.6-39.9-1.1-59-4.2c-8.4-1.4-18.8-5.3-27.1-5.4c-4.8-0.1-8.8,7.7-12.8,10.4c-4,2.7-8.3,4.5-12.8,6c-25.1,8.2-60.6,8.9-86.8,5.3c-13.6-1.9-26.9-6.2-37-15.8C20.4,494.6,14.5,478.6,11.9,477c-2.2-1.4-9.2-0.9-11.9-1Z" fill="#df7f46"/><g clip-path="url(#J1s)"><rect width="560" height="560" fill="url(#J1g)"/><path d="M82,387c-4.2,5.5-22.4,13.1-30.4,21.5c-8.7,9.2-9.8-10.8-9.8-15.7c-0.1-14.2,5.2-29.3,11.9-41.6c2.5-4.6,13.1-15.4,13.1-19.6c-0.1-4.5-9.3-17-10-26.2c-0.8-10.3,7.3-23,6-30.6c-0.4-2.1-2.8-3.6-4.5-4.7C35.1,256.2,20.2,224.3,27,197.7c0.7-2.8,2.9-9.3,6-10.2c3.9-1,9.7,13.2,12.2,16.6c4.7,6.4,5.3,14.3,10.6,20.4c6.2,7.2,22.4,17.8,31.6,19.9c12.2,2.8,47.8-0.1,60.4-2.8c9.7-2,23.1-6,32.1-9.9c6.2-2.7,14.1-8.6,20.6-9.6c2.5-0.3,4.9,0.6,6.2,2.7c7.2,10.8-22.7,27.9-30.3,32.1c-9.5,5.3-24,8.2-32.1,14.2c-3.9,2.8,0.2,8.7-4.5,12.6c-5.1,4.3-11.8,6.8-17.3,10.6c-18.4,12.6-43.1,34.6-48.1,57.3c-3.3,14.7,9,26.2,7.7,35.4Z" fill="#bb6b3b" filter="url(#J1b2)" opacity=".75"/><path d="M359,280c8-2.6,41.1,26.9,50.6,32.1c6.2,3.4,13.4,5,20.3,5.8c7.2,0.9,15.8,1.6,23.1,0.5c5-0.8,47.2-21.4,40.6,1.5c-3.5,12.2-25.6,23.4-37,26.9c-5,1.5-12.7,2-16.9,5c-6.2,4.5-4.8,23-22.4,33.5c-3.4,1.9-8.2,5.2-12.3,3.6c-1.9-0.8-3.7-3.5-4.5-5.2c-2.7-6.2-3.4-13.9-5.8-20.4c-2.4-6.3-8.8-15.2-9.6-21.4c-0.7-5,6.3-8,3.6-12.7c-5-8.9-44.5-35.5-29.8-49.3Z" fill="#bb6b3b" filter="url(#J1b2)" opacity=".75"/><path d="M225,421.5c-0.1-3.2,1.6-4.5,4.8-4.6c5.2-0.2,10.9,2.7,16.1,3.8c5.5,1.1,10.7-0.2,16,0.8c9.8,1.9,19.4,6.1,29.4,7.5c8.2,1.2,19.4-1.2,28.3-1.4c6.8-0.1,12.4-3.8,19-4c10.7-0.4,19.3,5.5,30.1,1.1c4.7-1.9,11.6-4.9,15.7-7.7c4.9-3.3,7.3-10.9,13.6-11.6c5.3-0.5,10.3,5.9,10.4,11c0.1,7.8-15.6,14.8-21.7,17.1c-39.5,14.9-97.2,4.8-137.3-4c-7-1.5-19.7-2.4-24.4-8Z" fill="#bb6b3b" filter="url(#J1b2)" opacity=".75"/><path d="M168.2,486.9c2.9,5.3-0.8,10.2-4.8,13.7c-24.4,21.3-151.8,26.8-146.4-28.9c0.3-3.9,3.6-10.8,8.7-9.2c10.5,3.3,13.7,17.9,32.9,21.2c13.8,2.5,29.7,7.8,43.6,7.7c10.8-0.1,59.8-8.1,66.2-4.5Z" fill="#bb6b3b" filter="url(#J1b2)" opacity=".75"/><path d="M329.6,497.4c0.7-2.5,36-20.1,39-20.1c3.3,0.1,9.3,9.1,15.1,10.8c18.4,5.3,38.1,5.5,57.1,5.7c4.2,0.1,10.6,0,10.5,5.7c-0.1,4.8-7.7,7.9-11.4,9.3c-19.1,7-104,14.6-110.2-11.3Z" fill="#bb6b3b" filter="url(#J1b2)" opacity=".75"/><path d="M0,476c0-5.7,0-11.3,0-17c2.6-0.1,10.2,0.4,12.1-1.1c2.1-1.8,8.3-17.6,12.7-22.7c3.2-3.8,18.1-13.4,18.9-15.2c1.7-3.5-3-15.6-3.5-20.1c-0.5-5-0.3-10.1,0.2-15c1.8-13.3,6.9-27.4,14.3-38.5c2.8-4.2,8.7-9.3,9.9-13.9c0.6-2-0.5-3.4-1.6-5c-8.8-12.2-10.5-26-5.8-40.1c1.1-3.4,4-7.8,3.7-11.3c-0.1-1.2-0.2-1.9-1.1-2.7c-8.3-7.7-16.2-11.3-23-21.2c-24.5-35.9-12.4-81.5,13.4-112.9C73.5,110.8,116.5,82.3,155.1,87c11.4,1.4,24.9,7.1,25.3,20.4c0.7,22.1-60.7,68.3-42.5,82c4,3,10.4-1.5,13.2-4.2c13.8-13.7,34.4-62,60.2-49.6c24.9,11.8,22.5,53,13.2,74.1c-5,11.4-13,21.6-21.6,30.4C189,254.6,168,264,149.6,271c-1.6,0.6-4.5,1.2-5,3c-0.5,1.9,1.4,2.6,3,2.4c12-2.3,23.7-8.2,36-10.8c32.2-6.7,65.2-4.1,97,3.7c34.8,8.5,68.6,25.6,93,52.2c1.8,1.9,8.4,9.3,8.4,11.6c2.5,0.4,7.5,1.3,5.2-3.4c-1.2-2.5-17.5-15.4-21.6-21.1c-21.6-29.1-19.4-72.3,5.8-98.9c5.2-5.5,13.9-10.4,21.6-9.7c30.1,2.7,21.9,48,35.5,64.3c1.6,1.9,4.4,4,7,2.5c8.4-4.7,5.7-19.2,3.4-26.6c-4.5-14.5-25.6-41.2-10.7-54.2c5.5-4.8,14.2-5.2,21.1-4.2C497.5,189.1,519.5,257,507.1,298.4c-6.7,22.6-23,39.8-44.8,48.5c-4.5,1.8-18.9,3.8-21.6,6.5c-1.4,1.4-5.8,17.4-10.4,23.2c-4.6,5.7-18.6,12.5-20.2,15.2c-2.1,3.4,1,15.8,1.2,20.1c0.1,3.6-3.6,24.1-3.2,24.6c1.9,2.8,11.7,4,14.9,5.1c16.1,5.5,34.1,16.7,38.4,34.3c1.9,7.5,1.2,14.9-3,21.4c-5.5,8.2-14.6,12.6-23.9,15c-23,6.1-68.7,6.9-90.8-1.8c-4.7-1.8-9.7-4.4-13.3-7.8c-1.7-1.6-4.3-6.7-6.2-7.2c-5.1-1.6-30.1,5-37.3,5.9c-8.4,1.1-17.6,1.4-26,1.6c-19.2,0.6-39.9-1.1-59-4.2c-8.4-1.4-18.8-5.3-27.1-5.4c-4.8-0.1-8.8,7.7-12.8,10.4c-4,2.7-8.3,4.5-12.8,6c-25.1,8.2-60.6,8.9-86.8,5.3c-13.6-1.9-26.9-6.2-37-15.8C20.4,494.6,14.5,478.6,11.9,477c-2.2-1.4-9.2-0.9-11.9-1Z" fill="none" stroke="#b7683c" stroke-width="14" stroke-linejoin="round" filter="url(#J1b)" opacity="0.6"/></g><g clip-path="url(#J1s)"><path d="M409.5,424c0.6,12.6-8.8,24.7-17.3,33c-43.8,43.4-108.5,47.6-166.2,44.4c-12.5-0.7-41.1-3.4-52-8.4c-3.5-1.6-2.5-12.1-3.3-16.1c-3.8-18.3-18.8-33.8-33.9-43.8c-3.9-2.5-8-5-12.1-7.1c-5.2-2.6-10.6-4.9-16.1-6.7c-14.3-4.7-29.6-6.3-44.5-4c-2.5,0.3-14.8,4-15.7,1.6c-1.5-4.1,9.3-13.1,12-15.2c23.1-18.8,55.7-14.5,81.8-5.3c17.4,6.1,34.3,13.6,51.8,19.4c42,14.2,89.7,25.1,134.1,25.7c20.2,0.3,41.8,0.2,60.8-7.7c4.5-1.9,17.1-10.9,20.6-9.9Z" fill="#743f2f" stroke="#743f2f" stroke-width="2.5"/></g><g clip-path="url(#J1s)"><g clip-path="url(#J1c0)"><path d="M409.5,424c0.6,12.6-8.8,24.7-17.3,33c-43.8,43.4-108.5,47.6-166.2,44.4c-12.5-0.7-41.1-3.4-52-8.4c-3.5-1.6-2.5-12.1-3.3-16.1c-3.8-18.3-18.8-33.8-33.9-43.8c-3.9-2.5-8-5-12.1-7.1c-5.2-2.6-10.6-4.9-16.1-6.7c-14.3-4.7-29.6-6.3-44.5-4c-2.5,0.3-14.8,4-15.7,1.6c-1.5-4.1,9.3-13.1,12-15.2c23.1-18.8,55.7-14.5,81.8-5.3c17.4,6.1,34.3,13.6,51.8,19.4c42,14.2,89.7,25.1,134.1,25.7c20.2,0.3,41.8,0.2,60.8-7.7c4.5-1.9,17.1-10.9,20.6-9.9Z" fill="none" stroke="#62352a" stroke-width="12" stroke-linejoin="round" filter="url(#J1b)" opacity="0.55"/></g></g><g id="inner-lines" clip-path="url(#J1s)"><path d="M409.5,424c0.6,12.6-8.8,24.7-17.3,33c-43.8,43.4-108.5,47.6-166.2,44.4c-12.5-0.7-41.1-3.4-52-8.4c-3.5-1.6-2.5-12.1-3.3-16.1c-3.8-18.3-18.8-33.8-33.9-43.8c-3.9-2.5-8-5-12.1-7.1c-5.2-2.6-10.6-4.9-16.1-6.7c-14.3-4.7-29.6-6.3-44.5-4c-2.5,0.3-14.8,4-15.7,1.6c-1.5-4.1,9.3-13.1,12-15.2c23.1-18.8,55.7-14.5,81.8-5.3c17.4,6.1,34.3,13.6,51.8,19.4c42,14.2,89.7,25.1,134.1,25.7c20.2,0.3,41.8,0.2,60.8-7.7c4.5-1.9,17.1-10.9,20.6-9.9Z" fill="none" stroke="#75422a" stroke-linejoin="round" stroke-width="6"/><path d="M0,476c0-5.7,0-11.3,0-17c2.6-0.1,10.2,0.4,12.1-1.1c2.1-1.8,8.3-17.6,12.7-22.7c3.2-3.8,18.1-13.4,18.9-15.2c1.7-3.5-3-15.6-3.5-20.1c-0.5-5-0.3-10.1,0.2-15c1.8-13.3,6.9-27.4,14.3-38.5c2.8-4.2,8.7-9.3,9.9-13.9c0.6-2-0.5-3.4-1.6-5c-8.8-12.2-10.5-26-5.8-40.1c1.1-3.4,4-7.8,3.7-11.3c-0.1-1.2-0.2-1.9-1.1-2.7c-8.3-7.7-16.2-11.3-23-21.2c-24.5-35.9-12.4-81.5,13.4-112.9C73.5,110.8,116.5,82.3,155.1,87c11.4,1.4,24.9,7.1,25.3,20.4c0.7,22.1-60.7,68.3-42.5,82c4,3,10.4-1.5,13.2-4.2c13.8-13.7,34.4-62,60.2-49.6c24.9,11.8,22.5,53,13.2,74.1c-5,11.4-13,21.6-21.6,30.4C189,254.6,168,264,149.6,271c-1.6,0.6-4.5,1.2-5,3c-0.5,1.9,1.4,2.6,3,2.4c12-2.3,23.7-8.2,36-10.8c32.2-6.7,65.2-4.1,97,3.7c34.8,8.5,68.6,25.6,93,52.2c1.8,1.9,8.4,9.3,8.4,11.6c2.5,0.4,7.5,1.3,5.2-3.4c-1.2-2.5-17.5-15.4-21.6-21.1c-21.6-29.1-19.4-72.3,5.8-98.9c5.2-5.5,13.9-10.4,21.6-9.7c30.1,2.7,21.9,48,35.5,64.3c1.6,1.9,4.4,4,7,2.5c8.4-4.7,5.7-19.2,3.4-26.6c-4.5-14.5-25.6-41.2-10.7-54.2c5.5-4.8,14.2-5.2,21.1-4.2C497.5,189.1,519.5,257,507.1,298.4c-6.7,22.6-23,39.8-44.8,48.5c-4.5,1.8-18.9,3.8-21.6,6.5c-1.4,1.4-5.8,17.4-10.4,23.2c-4.6,5.7-18.6,12.5-20.2,15.2c-2.1,3.4,1,15.8,1.2,20.1c0.1,3.6-3.6,24.1-3.2,24.6c1.9,2.8,11.7,4,14.9,5.1c16.1,5.5,34.1,16.7,38.4,34.3c1.9,7.5,1.2,14.9-3,21.4c-5.5,8.2-14.6,12.6-23.9,15c-23,6.1-68.7,6.9-90.8-1.8c-4.7-1.8-9.7-4.4-13.3-7.8c-1.7-1.6-4.3-6.7-6.2-7.2c-5.1-1.6-30.1,5-37.3,5.9c-8.4,1.1-17.6,1.4-26,1.6c-19.2,0.6-39.9-1.1-59-4.2c-8.4-1.4-18.8-5.3-27.1-5.4c-4.8-0.1-8.8,7.7-12.8,10.4c-4,2.7-8.3,4.5-12.8,6c-25.1,8.2-60.6,8.9-86.8,5.3c-13.6-1.9-26.9-6.2-37-15.8C20.4,494.6,14.5,478.6,11.9,477c-2.2-1.4-9.2-0.9-11.9-1Z" fill="none" stroke="#75422a" stroke-linejoin="round" stroke-width="8.4"/></g><g id="border-fill"><path d="M0,476c0-5.7,0-11.3,0-17c2.6-0.1,10.2,0.4,12.1-1.1c2.1-1.8,8.3-17.6,12.7-22.7c3.2-3.8,18.1-13.4,18.9-15.2c1.7-3.5-3-15.6-3.5-20.1c-0.5-5-0.3-10.1,0.2-15c1.8-13.3,6.9-27.4,14.3-38.5c2.8-4.2,8.7-9.3,9.9-13.9c0.6-2-0.5-3.4-1.6-5c-8.8-12.2-10.5-26-5.8-40.1c1.1-3.4,4-7.8,3.7-11.3c-0.1-1.2-0.2-1.9-1.1-2.7c-8.3-7.7-16.2-11.3-23-21.2c-24.5-35.9-12.4-81.5,13.4-112.9C73.5,110.8,116.5,82.3,155.1,87c11.4,1.4,24.9,7.1,25.3,20.4c0.7,22.1-60.7,68.3-42.5,82c4,3,10.4-1.5,13.2-4.2c13.8-13.7,34.4-62,60.2-49.6c24.9,11.8,22.5,53,13.2,74.1c-5,11.4-13,21.6-21.6,30.4C189,254.6,168,264,149.6,271c-1.6,0.6-4.5,1.2-5,3c-0.5,1.9,1.4,2.6,3,2.4c12-2.3,23.7-8.2,36-10.8c32.2-6.7,65.2-4.1,97,3.7c34.8,8.5,68.6,25.6,93,52.2c1.8,1.9,8.4,9.3,8.4,11.6c2.5,0.4,7.5,1.3,5.2-3.4c-1.2-2.5-17.5-15.4-21.6-21.1c-21.6-29.1-19.4-72.3,5.8-98.9c5.2-5.5,13.9-10.4,21.6-9.7c30.1,2.7,21.9,48,35.5,64.3c1.6,1.9,4.4,4,7,2.5c8.4-4.7,5.7-19.2,3.4-26.6c-4.5-14.5-25.6-41.2-10.7-54.2c5.5-4.8,14.2-5.2,21.1-4.2C497.5,189.1,519.5,257,507.1,298.4c-6.7,22.6-23,39.8-44.8,48.5c-4.5,1.8-18.9,3.8-21.6,6.5c-1.4,1.4-5.8,17.4-10.4,23.2c-4.6,5.7-18.6,12.5-20.2,15.2c-2.1,3.4,1,15.8,1.2,20.1c0.1,3.6-3.6,24.1-3.2,24.6c1.9,2.8,11.7,4,14.9,5.1c16.1,5.5,34.1,16.7,38.4,34.3c1.9,7.5,1.2,14.9-3,21.4c-5.5,8.2-14.6,12.6-23.9,15c-23,6.1-68.7,6.9-90.8-1.8c-4.7-1.8-9.7-4.4-13.3-7.8c-1.7-1.6-4.3-6.7-6.2-7.2c-5.1-1.6-30.1,5-37.3,5.9c-8.4,1.1-17.6,1.4-26,1.6c-19.2,0.6-39.9-1.1-59-4.2c-8.4-1.4-18.8-5.3-27.1-5.4c-4.8-0.1-8.8,7.7-12.8,10.4c-4,2.7-8.3,4.5-12.8,6c-25.1,8.2-60.6,8.9-86.8,5.3c-13.6-1.9-26.9-6.2-37-15.8C20.4,494.6,14.5,478.6,11.9,477c-2.2-1.4-9.2-0.9-11.9-1Z" fill="none" stroke="#75422a" stroke-linejoin="round" stroke-width="8.4"/></g></g><g id="face"><path d="M292,353.5c2.6,20.8-40.5,23.4-37-4.5c0.1-1.2,1.4-1.9,2.6-2c3.7-0.3,33,4.5,34.5,6.6Z" fill="#703d2d"/><g transform="translate(202.3 328.9) scale(1.12) translate(-202.3 -328.9)"><path d="M221,322.5c3,27.5-27.9,39.7-36.5,13.6c-8-24,29.8-40,36.5-13.6Z" fill="#6b3a2b"/><path d="M204,318.5c4-5,12.1,0.6,8.5,5.8c-4,5.9-9.7-0.1-8.5-5.8Z" fill="#ffffff"/></g><g transform="translate(339.0 352.5) scale(1.12) translate(-339.0 -352.5)"><path d="M347.3,334.2c19.9,12.2,8.3,46.1-14.2,37.9c-23.9-8.7-8.4-48.5,14.2-37.9Z" fill="#6b3a2b"/><path d="M347.5,341c6.5,5.4-1.9,12.8-6.5,8c-4.8-4.9,1.8-9,6.5-8Z" fill="#ffffff"/></g></g></g></g></svg></div>
+      <div class="title"><div class="who"><h1>美化界面</h1><span class="level">已启用</span></div><p>gpt-6.3-astra　 ·　 本地 Windows</p><p class="source">本机数据　 ·　 2 项专用技能</p></div>
+      <div class="actions"><span class="ghost"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg>编辑名称</span><span class="ghost"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-share2" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"></line><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"></line></svg>导出摘要</span></div>
+    </div>
+    <div class="tabs"><strong>协作 · 工位快照</strong><span>邀请协作</span><span>群组</span><span class="line">全部设置 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></div>
+    <div class="stats" aria-live="polite">
+      <article>提问范围<b>允许协作的本机 Bot</b><span id="state">接收消息已开启</span></article>
+      <article>猩球工单<b id="order">允许接单</b>并发上限 2 单</article>
+    </div>
+    <div class="groups">
+      <section>
+        <h2><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-key-round" aria-hidden="true"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"></path><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"></circle></svg>访问与协作</h2>
+        <div class="item"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shield-check" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg><span>工作范围</span><small>3 个可见项目</small><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></div>
+        <div class="item"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-activity" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"></path></svg><span>自主工作</span><small>手动交办</small><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg><input aria-label="自主工作" type="checkbox" role="switch" checked></div>
+        <div class="item"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-globe" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg><span>连接器</span><small>猩球办公</small><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></div>
+        <div class="item"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg><span>谁可以提问</span><small>允许协作的本机 Bot</small><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></div>
+      </section>
+      <section class="run">
+        <h2><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-radio" aria-hidden="true"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path></svg>消息与运行</h2>
+        <div class="item"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-power" aria-hidden="true"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg><span>运行机器人</span><small>已开启</small><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg><input id="power" aria-label="运行机器人" type="checkbox" role="switch" checked><p>开启后可聊天、值守、担任主控和接收新工单。关闭后保留原设置。</p></div>
+        <div class="item"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-message-circle" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path></svg><span>接收消息</span><small>已开启</small><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg><input id="messages" aria-label="接收消息" type="checkbox" role="switch" checked><p>只控制 @、群聊和 Bot 提问。主聊天和值守不受影响。</p></div>
+      </section>
+    </div>
+  </main></div>
+</div>
+</div>
+<script>
+const $=s=>document.querySelector(s),frame=$('.frame'),stage=$('.stage'),size=$('select');
+for(let i=0;i<26;i++){
+ const path=document.createElementNS("http://www.w3.org/2000/svg","path");
+ path.setAttribute('d',`M0 ${42+i*4} C210 ${246-i*6} 240 ${-135+i*6} 442 ${42+i*4} S620 ${120-i*6} 720 ${10+i*4}`);
+ $('#lines').append(path)
+}
+function resize(){
+ const [w,h]=size.value==='auto'?[stage.clientWidth,stage.clientHeight]:size.value.split(',').map(Number)
+ const scale=Math.min(1,stage.clientWidth/w,stage.clientHeight/h)
+ Object.assign(frame.style,{width:w/.9+'px',height:h/.9+'px',zoom:scale*.9})
+ $('output').textContent=w+' × '+h+(scale<.995?' · '+Math.round(scale*100)+'%':'')
+}
+function mode(value){
+ frame.dataset.layout=value
+ document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===value)))
+ $('.scroll').scrollTop=0
+}
+function sync(){
+ const running=$('#power').checked,receive=$('#messages').checked
+ $('.level').classList.toggle('off',!running)
+ $('.level').textContent=running?'已启用':'已暂停'
+ $('#state').textContent=running?'接收消息已'+(receive?'开启':'关闭'):'机器人已暂停'
+ $('#order').textContent=running?'允许接单':'机器人已暂停'
+ document.querySelectorAll('.run input').forEach(input=>input.parentElement.querySelector('small').textContent=input.checked?'已开启':'已关闭')
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>mode(b.dataset.mode))
+document.querySelectorAll('input').forEach(input=>input.onchange=sync)
+$('.reset').onclick=()=>{size.value='auto';mode('fit');document.querySelectorAll('input').forEach(i=>i.checked=true);sync();resize()}
+size.onchange=resize
+new ResizeObserver(resize).observe(stage)
+resize()
+</script>
+</body></html>

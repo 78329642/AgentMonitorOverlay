@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- 收起状态讨论原型：十个方向都优先比较侧栏底部的收起形态。数据来自两张截图。 -->
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AMO · 收起状态 10 版</title>
+<style>
+*{box-sizing:border-box} :root{--w:260px;--bg:#e9edf3;--ink:#f2f3f7;--dim:#a8adb9;--line:#2b2e38;--card:#0b0c10;--panel:#14161b;--hot:#ff777e;--blue:#a8c2ff;--green:#43d3a2}
+body{margin:0;background:var(--bg);color:#27334a;font:14px/1.45 "Segoe UI","Microsoft YaHei UI",sans-serif}
+main{height:calc(100dvh - 68px);overflow:auto;padding:25px 16px 18px} header{max-width:calc(var(--w)*3 + 60px);margin:0 auto 20px;display:flex;align-items:end;justify-content:space-between;gap:14px;flex-wrap:wrap}h1{margin:0;font-size:22px}header p{margin:5px 0 0;color:#5f6c83;font-size:13px}.controls{display:flex;align-items:center;gap:8px;font-size:13px}select,.controls button{padding:7px 10px;border:1px solid #cad2df;border-radius:7px;background:white;color:#29354b}
+.layout{display:flex;align-items:start;justify-content:center;gap:18px;flex-wrap:wrap}article{width:var(--w);max-width:100%;container-type:inline-size}article[hidden]{display:none}h2{font-size:16px;margin:0 0 3px}h2 i{font:12px Consolas;color:#5875b0;margin-right:7px;font-style:normal}.desc{height:40px;margin:0 0 8px;color:#5f6c83;font-size:13px}.cap{display:flex;gap:8px;align-items:center;color:#6b7890;font-size:12px;margin:0 0 6px}.cap:after{content:"";height:1px;flex:1;background:#cbd3df}
+.shell{background:var(--card);color:var(--ink);border-radius:9px;overflow:hidden;box-shadow:0 5px 13px #18233c18;font-variant-numeric:tabular-nums}.closed{padding:10px 12px;min-height:46px;cursor:pointer}.closed:hover{background:#15171d}.row{display:flex;align-items:center;gap:7px}.push{margin-left:auto}.host{font-size:12px;color:#c8cbd4;white-space:nowrap}.host:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:6px}.hot{color:var(--hot);font-weight:700}.dim{color:var(--dim);font-size:12px}.chev{color:#aeb4c1;font-size:16px;line-height:1}.balance{font-weight:650;white-space:nowrap}.drawer{padding:10px 12px;border-top:1px solid var(--line);background:var(--panel);font-size:12px}.drawer[hidden]{display:none}.drawer .line{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #282b34}.drawer .line:last-child{border-bottom:0}.meter{display:flex;gap:2px;margin-top:7px}.meter i{height:7px;flex:1;background:#343741;border-radius:2px}.meter i.on{background:var(--hot)}.pill{display:inline-flex;align-items:center;min-height:23px;padding:2px 7px;border-radius:5px;background:#1b1d24;font-size:11px}.pill.hot{background:#302027}.split{display:grid;grid-template-columns:1fr 1fr;gap:7px}.split>span{min-width:0;padding:5px 7px;background:#171920;border-radius:5px}.split small{display:block;color:var(--dim);font-size:10px}.split b{display:block;margin-top:1px}.edge{display:grid;grid-template-columns:27px 1fr;min-height:27px;align-items:center}.edge strong{height:100%;display:grid;place-items:center;background:#311f26;color:var(--hot);font-size:12px}.edge>span{padding-left:9px}.ticker{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d4d7df}.ticker b{color:var(--hot)}.ringmini{width:26px;height:26px;display:grid;place-items:center;border-radius:50%;background:conic-gradient(var(--hot) 7%,#373a45 0);position:relative;flex:none}.ringmini:after{content:"";position:absolute;inset:4px;background:var(--card);border-radius:50%}.ringmini b{position:relative;z-index:1;font-size:9px}.v-A .closed{border-top:2px solid var(--hot)}.v-B .closed{border-left:4px solid var(--hot)}.v-C .closed{padding-block:8px}.v-D .closed{background:#111319}.v-E .closed{border-bottom:2px solid #6e8ed3}.v-F .closed{box-shadow:8px 5px 0 #d7dfeb}.v-G .closed{padding:0}.v-H .closed{border-radius:18px}.v-I .closed{border:1px solid #475776}.v-J .closed{background:#101217}
+@container(max-width:210px){.closed{padding-inline:8px}.host{font-size:11px}.dim{font-size:11px}.pill{padding-inline:5px}.split{gap:3px}.split>span{padding-inline:5px}.ticker{font-size:11px}.edge{grid-template-columns:23px 1fr}.edge>span{padding-left:6px}}
+.v-C .closed .row:last-child{flex-wrap:wrap}
+nav{height:48px;display:flex;align-items:center;justify-content:center;gap:4px;background:white;border:1px solid #cbd4e1;box-shadow:0 4px 15px #182a4318;margin:10px auto 20px;padding:4px;border-radius:24px;width:max-content}nav button{width:34px;height:34px;border-radius:50%;border:0;background:transparent;font-size:20px}nav output{width:145px;text-align:center;font-size:13px;font-weight:650}
+</style>
+<main><header><div><h1>收起状态 · 10 个方向</h1><p>只比较侧栏收起后的一两行信息。点击任意卡片可查看辅助展开内容。</p></div><div class="controls"><label>侧栏宽度 <select id="width"><option>180</option><option selected>224</option><option>320</option><option>420</option></select> px</label><button id="all">并排比较</button></div></header><div id="board" class="layout"></div></main>
+<nav><button id="prev" aria-label="上一个">‹</button><output id="which"></output><button id="next" aria-label="下一个">›</button></nav>
+<script>
+const $=s=>document.querySelector(s)
+const data={reset:'2 天 20 小时 27 分后重置'}
+const money=shot=>shot===1?[['DeepSeek','¥47.45'],['DxxGpt','$594.01'],['DxxClaude','$594.01']]:[['DeepSeek','¥47.45'],['DxxGpt','$555.48'],['DxxClaude','$555.48']]
+const variants=[
+['A','单行状态','最短，只保留 Host、最低额度和箭头。'],
+['B','警告标签','低额度变成一个明确的红色处理标签。'],
+['C','余额芯片','状态行下面固定露出三个余额芯片。'],
+['D','微型进度','把 7% 变成一条可扫读的红色刻度。'],
+['E','余额优先','左边说额度，右边给出最常用的渠道余额。'],
+['F','双栏摘要','订阅和渠道各占一半，避免串成一长句。'],
+['G','侧边数字','把 7% 做成左侧色带，右侧只放状态。'],
+['H','单行摘要','所有信息压成一行，超出部分省略。'],
+['I','分层两行','第一行 Host，第二行集中看关键数字。'],
+['J','环形状态','用小环表达 7%，文字保持最少。']
+]
+function host(){return '<span class="host">Host 运行中</span>'}
+function closed(k,shot){
+ const m=money(shot),all=m.map(x=>x[0]+' '+x[1]).join(' · ')
+ if(k==='A')return '<div class="row">'+host()+'<b class="hot push">GPT 剩 7%</b><span class="chev">⌃</span></div>'
+ if(k==='B')return '<div class="row">'+host()+'<span class="pill hot push">额度紧张 · 7%</span><span class="chev">⌃</span></div>'
+ if(k==='C')return '<div class="row">'+host()+'<span class="chev push">⌃</span></div><div class="row" style="margin-top:7px;gap:4px">'+m.map(x=>'<span class="pill">'+x[0]+' '+x[1]+'</span>').join('')+'</div>'
+ if(k==='D')return '<div class="row"><b>GPT</b><b class="hot push">剩 7%</b><span class="chev">⌃</span></div><span class="meter">'+Array.from({length:10},(_,i)=>'<i class="'+(i===0?'on':'')+'"></i>').join('')+'</span>'
+ if(k==='E')return '<div class="row">'+host()+'<span class="push"><b class="hot">7%</b> · '+m[0][1]+'</span><span class="chev">⌃</span></div>'
+ if(k==='F')return '<div class="split"><span><small>订阅</small><b class="hot">GPT 剩 7%</b></span><span><small>余额</small><b>'+m[0][1]+'</b></span></div>'
+ if(k==='G')return '<div class="edge"><strong>7%</strong><span><span class="row">'+host()+'<span class="chev push">⌃</span></span></span></div>'
+ if(k==='H')return '<div class="ticker">'+host()+' <b>GPT 7%</b> · '+all+' <span class="chev">⌃</span></div>'
+ if(k==='I')return '<div class="row">'+host()+'<span class="push"><b class="hot">GPT 7%</b> <span class="dim">· 3 个余额</span></span><span class="chev">⌃</span></div>'
+ return '<div class="row"><span class="ringmini"><b>7%</b></span><span><b>GPT</b><br><span class="dim">每周剩余</span></span><span class="push host">Host 运行中</span><span class="chev">⌃</span></div>'
+}
+function drawer(shot){return '<div class="drawer"><div class="line"><b>GPT</b><b class="hot">剩 7%</b></div><div class="line"><span>重置</span><span>'+data.reset+'</span></div><div class="line"><span>Claude</span><span>未登录</span></div>'+money(shot).map(x=>'<div class="line"><span>'+x[0]+'</span><b>'+x[1]+'</b></div>').join('')+'</div>'}
+function sample(k,shot){return '<div class="sample"><div class="cap">图 '+shot+' · 收起</div><div class="shell v-'+k+'" data-k="'+k+'" data-shot="'+shot+'"><div class="closed" data-open>'+closed(k,shot)+'</div><div class="drawer" hidden>'+drawer(shot).replace('<div class="drawer">','').replace(/<\/div>$/,'')+'</div></div></div>'}
+function render(){const mode=new URLSearchParams(location.search).get('variant');$('#board').innerHTML=variants.map(v=>'<article data-v="'+v[0]+'" '+(mode&&mode!==v[0]?'hidden':'')+'><h2><i>'+v[0]+'</i>'+v[1]+'</h2><p class="desc">'+v[2]+'</p>'+sample(v[0],1)+sample(v[0],2)+'</article>').join('');$('#which').textContent=mode?mode+' · '+variants.find(v=>v[0]===mode)[1]:'全部 10 版';$('#all').disabled=!mode}
+document.addEventListener('click',e=>{const trigger=e.target.closest('[data-open]');if(!trigger)return;const d=trigger.nextElementSibling;d.hidden=!d.hidden})
+const names=variants.map(v=>v[0]);function setMode(k){const u=new URL(location.href);if(k)u.searchParams.set('variant',k);else u.searchParams.delete('variant');history.replaceState(null,'',u);render()}function step(n){const cur=new URLSearchParams(location.search).get('variant'),i=cur?names.indexOf(cur):-1;setMode(names[(i+n+10)%10])}
+$('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);$('#all').onclick=()=>setMode('');$('#width').onchange=e=>document.documentElement.style.setProperty('--w',e.target.value+'px')
+document.addEventListener('keydown',e=>{if(e.target.closest('select,input,textarea'))return;if(e.key==='ArrowLeft'){e.preventDefault();step(-1)}if(e.key==='ArrowRight'){e.preventDefault();step(1)}})
+render()
+</script></html>

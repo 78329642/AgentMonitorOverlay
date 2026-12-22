@@ -3,18 +3,21 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ModelProfile, Session, Task, Workspace } from "@amo-studio/protocol";
+import { sessionRoutingRef, type ModelProfile, type Session, type Task, type Workspace } from "@amo-studio/protocol";
 import { removeTempDir } from "@amo-studio/testkit";
+import { startHostServer, type HostServer } from "../../http/server.js";
 import { amoToolsFor } from "../../mcp/tools.js";
 import { CLAUDE_PERMISSIONS } from "../../runtime/choices.js";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
 import { CodexRpcClient } from "../../runtime/codex/rpc-client.js";
 import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
 import { McpIdentities } from "../../mcp/identity.js";
-import { roleCardFor } from "../guide/role.js";
+import { saveTaskExecutor, taskExecutor } from "../bots/data.js";
+import { roleCard, roleCardFor } from "../guide/role.js";
 import { HostService } from "../../service.js";
 import { enableLeadTree } from "../../store/lead-tree.js";
 import { Store } from "../../store/store.js";
+import { isManagedPeer, setTaskExecutionPermission } from "../../store/task-execution-permission.js";
 import { SESSION_WORKTREE_SWITCH_PREFIX } from "../../store/kv-keys.js";
 import { recordedWorktrees, sessionWorktreeInstructions } from "../worktrees/registry.js";
 import { peerPermission } from "./service.js";
@@ -25,13 +28,17 @@ import { peerPermission } from "./service.js";
 const PROFILES: ModelProfile[] = [
   { id: "p-ds", label: "DS", runtime: "codex", provider: "amo-ds", model: "ds-model" },
   { id: "p-gpt", label: "GPT", runtime: "codex", provider: "amo-gpt", model: "gpt-model" },
+  { id: "p-fast", label: "Fast", runtime: "codex", provider: "openai", model: null },
   { id: "p-plain", label: "Plain", runtime: "codex", provider: "amo-plain", model: null },
+  { id: "p-offline", label: "Offline", runtime: "codex", provider: "amo-offline", model: null, unavailable: "离线" },
 ];
 
 let root: string;
 let store: Store;
 let servers: FakeServers;
 let service: HostService;
+let http: HostServer | undefined;
+let identities: McpIdentities;
 let alpha: Workspace;
 let task: Task;
 let caller: Session;
@@ -39,9 +46,10 @@ let caller: Session;
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), "amo-studio-test-peer-"));
   store = new Store(join(root, "studio.db"));
-  servers = new FakeServers(PROFILES);
+  servers = new FakeServers(PROFILES, { mcp: () => http ? { url: `${http.url}/mcp`, token: "model" } : null });
+  identities = new McpIdentities(store);
   // Role cards wired as host-process does: a worktree switch must keep the card in the thread's instructions.
-  const runtime = new CodexRuntime({ store, servers, profiles: PROFILES, identities: new McpIdentities(store),
+  const runtime = new CodexRuntime({ store, servers, profiles: PROFILES, identities,
     roleInstructions: (draft) => roleCardFor(service, { ...draft, kind: "main", runtime: "codex" }) });
   service = new HostService(store, runtime, PROFILES, { commonDir: join(root, "common") });
   mkdirSync(join(root, "alpha"));
@@ -52,6 +60,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await http?.close();
+  http = undefined;
   await servers.close();
   store.close();
   removeTempDir(root);
@@ -64,6 +74,100 @@ const until = async (pred: () => boolean) => {
 const userTexts = (sessionId: string) => store.listItems(sessionId).flatMap((i) => (i.type === "user" ? [i.text] : []));
 
 describe("session_start (开会话)", () => {
+  it("starts a managed assistant read-only before its first turn and reports to the executor on every turn", async () => {
+    http = await startHostServer({ service, token: "ui", mcpToken: "model", mcpIdentities: identities, port: 0 });
+    const lead = store.createTask({ title: "主控", workspaceId: alpha.id, lead: true });
+    const card = store.createTask({ title: "实现", workspaceId: alpha.id, managerTaskId: lead.id });
+    setTaskExecutionPermission(store, card.id, "workspace-write");
+    const owner = await service.tasks.addSession(card.id, { profileId: "p-ds" });
+    const tool = amoToolsFor(service, { sessionId: owner.id }).find(t => t.name === "session_start")!;
+    const reply = await tool.run({ text: "独立核对", model: "gpt", report: false });
+    expect(reply.isError, reply.content[0]!.text).not.toBe(true);
+    const result = JSON.parse(reply.content[0]!.text);
+    expect(result).toMatchObject({ report: true, permission: "read-only" });
+    const helper = store.getSession(result.sessionId)!;
+    expect(helper).toMatchObject({ startedBy: owner.id, reportTo: owner.id, options: { permission: "read-only" } });
+    expect(userTexts(helper.id)[0]).not.toContain("mailbox_send");
+    expect(isManagedPeer(store, helper)).toBe(true);
+    const fake = servers.fakes.get("p-gpt")!;
+    expect(fake.calls.find(x => x.method === "thread/start")!.params).toMatchObject({
+      approvalPolicy: "never", sandbox: "read-only", developerInstructions: expect.stringContaining("同卡只读助手"),
+    });
+    const reports = () => userTexts(owner.id).filter(t => t.includes(helper.id) && t.includes("这一轮做完了"));
+    await until(() => reports().length === 1);
+    expect(() => service.sessions.updateSessionOptions(helper.id, { permission: "workspace-write" })).toThrow();
+    await service.sessions.updateSessionOptions(helper.id, { model: helper.options.model });
+    await service.sessions.sendPeer(owner.id, { sessionId: helper.id, text: "继续核对" });
+    await until(() => reports().length === 2);
+    const turns = fake.calls.filter(x => x.method === "turn/start");
+    expect(turns).toHaveLength(2);
+    for (const turn of turns) expect(turn.params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "readOnly", networkAccess: false } });
+    expect(store.getSession(owner.id)?.options.permission).toBe("workspace-write");
+    await expect(service.sessions.startPeer(helper.id, { text: "继续分工", forPerson: true })).rejects.toThrow(/不能再开/);
+    await expect(service.sessions.fork(helper.id)).rejects.toThrow(/不能创建分支/);
+    await expect(service.sessions.terminal(helper.id, false)).rejects.toThrow(/不能交给终端/);
+    await until(() => store.getSession(owner.id)?.status === "idle");
+    const switched = await service.sessions.switchProfile(helper.id, { profileId: "p-plain" });
+    expect(switched.options.permission).toBe("read-only");
+    expect((await service.sessions.switchProfile(helper.id, { profileId: "p-gpt" })).options.permission).toBe("read-only");
+  });
+
+  it("keeps the managed Bot holder's model without inheriting its file permission", async () => {
+    http = await startHostServer({ service, token: "ui", mcpToken: "model", mcpIdentities: identities, port: 0 });
+    const lead = store.createTask({ title: "主管", workspaceId: alpha.id, lead: true });
+    const card = store.createTask({ title: "持卡执行", workspaceId: alpha.id, managerTaskId: lead.id });
+    const bot = service.bots.save({ name: "执行", profileId: "p-ds", purpose: "实现", memory: "", workspaceId: alpha.id, enabled: true });
+    setTaskExecutionPermission(store, card.id, "workspace-write");
+    saveTaskExecutor(store, card.id, { bot: { id: bot.id, name: bot.name, profileId: bot.profileId }, source: "lead", generation: 1, profileId: bot.profileId, options: { model: "ds-model", permission: "workspace-write" }, prompt: "执行", skills: [] });
+    const owner = await service.tasks.addSession(card.id, { profileId: "p-ds" });
+    const helper = await service.sessions.startPeer(owner.id, { text: "核对" });
+    expect(helper).toMatchObject({ profileId: "p-ds", options: { model: "ds-model", permission: "read-only" }, reportTo: owner.id });
+    await until(() => userTexts(owner.id).some(text => text.includes(helper.id)) && store.getSession(owner.id)?.status === "idle");
+    await service.sessions.updateSessionOptions(helper.id, { model: "other-model" });
+    expect(taskExecutor(store, card.id)?.options).toMatchObject({ model: "ds-model", permission: "workspace-write" });
+  });
+
+  it("reserves managed delegation to the owner and leaves the person's independent session alone", async () => {
+    http = await startHostServer({ service, token: "ui", mcpToken: "model", mcpIdentities: identities, port: 0 });
+    const lead = store.createTask({ title: "主控", workspaceId: alpha.id, lead: true });
+    const card = store.createTask({ title: "执行", workspaceId: alpha.id, managerTaskId: lead.id });
+    setTaskExecutionPermission(store, card.id, "workspace-write");
+    const owner = await service.tasks.addSession(card.id, { profileId: "p-ds" });
+    for (const permission of ["write", "full"]) await expect(service.sessions.startPeer(owner.id, { text: "想修改文件", permission })).rejects.toThrow(/协作子会话只读/);
+    expect(store.listSessions({ taskId: card.id })).toHaveLength(1);
+    const person = await service.sessions.startPeer(owner.id, { text: "给我单独开一个", forPerson: true });
+    expect(person.startedBy).toBeFalsy();
+    expect(person.reportTo).toBeFalsy();
+    expect(person.options.permission).toBe("workspace-write");
+    await expect(service.sessions.startPeer(person.id, { text: "再派" })).rejects.toThrow(/负责会话/);
+    await until(() => store.getSession(person.id)?.status === "idle");
+  });
+
+  it("allows the owner to submit only after both concurrent assistants' actual inbox reports arrive", async () => {
+    http = await startHostServer({ service, token: "ui", mcpToken: "model", mcpIdentities: identities, port: 0 });
+    const lead = store.createTask({ title: "主控", workspaceId: alpha.id, lead: true });
+    const card = store.createTask({ title: "运行中", workspaceId: alpha.id, managerTaskId: lead.id });
+    setTaskExecutionPermission(store, card.id, "workspace-write");
+    const owner = await service.tasks.addSession(card.id, { profileId: "p-ds" });
+    service.sessions.inbox.pause(owner.id);
+    const submit = amoToolsFor(service, { sessionId: owner.id }).find(t => t.name === "task_submit_result")!;
+    const deliver = () => submit.run({ summary: "已整合两份报告", verification: "逐条复核", acceptanceChecks: [{ criterion: "已核实", status: "verified", detail: "两项均通过" }] });
+    const peers = await Promise.all(["模型", "权限"].map(text => service.sessions.startPeer(owner.id, { text, model: "gpt" })));
+    for (const peer of peers) expect(amoToolsFor(service, { sessionId: peer.id }).every(t => t.readOnly)).toBe(true);
+    const reports = () => store.findItems(owner.id, "user", {}).filter(item => item.type === "user" && item.delegationReport);
+    await until(() => reports().length === 2 && peers.every(peer => store.getSession(peer.id)?.status === "idle"));
+    expect(reports().every(item => item.type === "user" && item.delivery === "held")).toBe(true);
+    const early = await deliver();
+    expect(early.isError).toBe(true);
+    expect(early.content[0]!.text).toMatch(/尚未送达/);
+    expect(service.orchestration.results(card.id)).toHaveLength(0);
+    service.sessions.inbox.resume(owner.id);
+    await until(() => reports().length === 2 && reports().every(item => item.type === "user" && !item.delivery) && store.getSession(owner.id)?.status === "idle");
+    const delivered = await deliver();
+    expect(delivered.isError, delivered.content[0]!.text).not.toBe(true);
+    expect(service.orchestration.results(card.id)).toMatchObject([{ sessionId: owner.id, state: "submitted" }]);
+  }, 15_000);
+
   it("starts a main session in the caller's task, marked as from it, on the caller's model unless named", async () => {
     const s = await service.sessions.startPeer(caller.id, { text: "只改数值表，别动界面", title: "改数值" });
     expect(s).toMatchObject({ taskId: task.id, kind: "main", parentId: null, startedBy: caller.id, profileId: "p-ds", title: "改数值" });
@@ -86,7 +190,7 @@ describe("session_start (开会话)", () => {
     await expect(service.sessions.startPeer(caller.id, { text: "x", model: "Plain", effort: "max" })).rejects.toThrow(/effort 只能是：low, high/);
     // A model its CLI does not know the efforts of (a third-party one): none to pick, as in the workbench.
     await expect(service.sessions.startPeer(caller.id, { text: "x", effort: "high" })).rejects.toThrow(/没有思考强度可选/);
-    // A particular model of an account (「@ 开子会话」, 10-26): "<account>/<model>" by id or name; efforts are that model's.
+    // A particular model of an account: "<account>/<model>" by id or name; efforts are that model's.
     const slow = await service.sessions.startPeer(caller.id, { text: "慢慢来", model: "Plain/Fake Slow" });
     expect(slow).toMatchObject({ profileId: "p-plain", options: { model: "fake-slow" } });
     await expect(service.sessions.startPeer(caller.id, { text: "x", model: "plain/fake-slow", effort: "high" })).rejects.toThrow(/没有思考强度可选/);
@@ -101,36 +205,152 @@ describe("session_start (开会话)", () => {
     expect(userTexts(caller.id).some((t) => t.includes("这一轮做完了"))).toBe(false);
   });
 
-  it("setup: the person's 子会话设定 sent with a message wins over the agent's arguments; its words go to the new session (2026-11-05)", async () => {
-    await expect(service.sessions.startPeer(caller.id, { text: "x", setup: "子会话·Plain·high" })).rejects.toThrow(/人还没在发给你的消息里 @ 过子会话/);
-    service.sessions.rememberSetups(caller.id, [{ name: "子会话·Plain·high", profileId: "p-plain", model: null, effort: "high", fast: true, permission: "full", extra: "只改数值表，改完跑校验" }]);
-    // The agent names another model, effort and permission: the person's setup stands. Full is not held to the
-    // caller's (default) permission: the person chose it. Fast is dropped where the model has none.
-    const s = await service.sessions.startPeer(caller.id, { text: "按计划改", setup: "@子会话·Plain·high", model: "GPT", effort: "low", permission: "read-only" });
-    expect(s).toMatchObject({ profileId: "p-plain", options: { effort: "high", permission: "full-auto" } });
-    expect(s.options.fast).toBeUndefined();
-    const first = userTexts(s.id)[0]!;
-    expect(first).toContain("按计划改\n\n【人对这个子会话补充的话（@子会话·Plain·high）】\n只改数值表，改完跑校验");
-    // A name it does not have: refused with the ones it has. A later setup of the same name replaces the earlier.
-    await expect(service.sessions.startPeer(caller.id, { text: "x", setup: "子会话·GPT" })).rejects.toThrow(/人发给你的有：「子会话·Plain·high」/);
-    service.sessions.rememberSetups(caller.id, [{ name: "子会话·Plain·high", profileId: "p-plain", model: null, effort: "low" }]);
-    expect((await service.sessions.startPeer(caller.id, { text: "再来", setup: "子会话·Plain·high" })).options).toMatchObject({ effort: "low" });
-    // The agent's own fast on a model without Fast is refused.
-    await expect(service.sessions.startPeer(caller.id, { text: "x", model: "Plain", fast: true })).rejects.toThrow(/没有 Fast/);
+  const routing = {
+    behaviors: [{ id: "b1", key: "review", name: "审查", description: "核对风险" }, { id: "b2", key: "art", name: "绘图", description: "" }],
+    groups: [
+      { id: "g1", name: "日常", lanes: [{ id: "l1", profileId: "p-plain", model: "fake-slow", behaviorIds: ["b1"] }] },
+      { id: "g2", name: "加速", lanes: [{ id: "l2", profileId: "p-fast", model: "fake-model", effort: "low", fast: true, behaviorIds: ["b1"] }] },
+    ],
+    defaultGroupId: "g1",
+  };
+  const marked = "请审查 @派工组·加速\n\n" + sessionRoutingRef("派工组·加速", "g2");
+
+  it("queries and starts on the delivered message's group, with full model, effort, Fast and permission checks", async () => {
+    service.config.updateSettings({ routingConfig: routing });
+    const { session, task: created } = await service.tasks.createTask({ workspaceId: alpha.id, firstSession: { profileId: "p-ds", text: marked } });
+    expect(created.title).toBe("请审查 @派工组·加速");
+    expect(store.getSession(session!.id)?.title).toBe(created.title);
+    const id = session!.id;
+    expect(roleCard(service, id)).toContain("session_routes");
+    const tools = amoToolsFor(service, { sessionId: id });
+    const catalog = await tools.find(t => t.name === "task_plan_models")!.run({ profile: "p-fast" });
+    expect(JSON.parse(catalog.content[0]!.text).models).toContainEqual(expect.objectContaining({ model: "p-fast/fake-model", isDefault: true, supportsFast: true }));
+    const query = tools.find(t => t.name === "session_routes")!;
+    expect(query.readOnly).toBe(true);
+    const result = await query.run({});
+    expect(JSON.parse(result.content[0]!.text)).toMatchObject({ group: { id: "g2" }, routes: [
+      { route: "review", description: "核对风险", profileId: "p-fast", model: "fake-model", effort: "low", fast: true, available: true },
+      { route: "fallback", profileId: "p-fast" },
+    ] });
+    await expect(service.sessions.startPeer(id, { text: "越权", route: "review", permission: "full" })).rejects.toThrow(/不能比你宽/);
+    const receipt = await tools.find(t => t.name === "session_start")!.run({ text: "核对风险", route: "review", permission: "read-only" });
+    const started = JSON.parse(receipt.content[0]!.text);
+    expect(started).toMatchObject({ route: "review", model: "Fast/fake-model", effort: "low", fast: true, permission: "read-only" });
+    const peer = store.getSession(started.sessionId)!;
+    expect(peer).toMatchObject({ taskId: session!.taskId, startedBy: id, options: { model: "fake-model", effort: "low", fast: true, permission: "read-only" } });
+    expect(roleCard(service, peer.id)).toContain("session_routes");
+    expect(service.sessions.peerRoutes(peer.id).group?.id).toBe("g1");
+    const next = await service.sessions.startPeer(peer.id, { text: "只读", route: "fallback" });
+    expect(next).toMatchObject({ profileId: "p-plain", startedBy: peer.id, options: { model: "fake-slow", permission: "read-only" } });
+    expect(store.getTask(session!.taskId!)?.routingGroupId).toBeFalsy();
   });
 
-  it("设置 → 子会话's defaults fill what the agent leaves out (2026-11-05)", async () => {
-    service.config.updateSettings({ subsessionNotes: [{ profileId: "p-plain", model: null, note: "", effort: "low", permission: "read-only" }] });
-    const s = await service.sessions.startPeer(caller.id, { text: "查一下", model: "Plain" });
-    expect(s.options).toMatchObject({ effort: "low", permission: "read-only" });
-    // What the agent names goes first; an agent's permission is still held to the caller's.
-    expect((await service.sessions.startPeer(caller.id, { text: "想深点", model: "Plain", effort: "high" })).options.effort).toBe("high");
-    // Another model of the account: the account's permission, not its effort (it fits the default model's list).
-    const slow = await service.sessions.startPeer(caller.id, { text: "慢慢来", model: "Plain/fake-slow" });
-    expect(slow.options).toMatchObject({ model: "fake-slow", permission: "read-only" });
-    expect(slow.options.effort).toBeUndefined();
-    // A note with only defaults is kept; the role card says them.
-    expect(service.config.subsessionNotes()).toEqual([{ profileId: "p-plain", model: null, note: "", effort: "low", permission: "read-only" }]);
+  it("does not let waiting inputs switch groups, old selections stick or a deleted mention silently fall back", async () => {
+    service.config.updateSettings({ routingConfig: routing });
+    const append = (id: string, text: string, delivery?: "held") => store.appendItem({ type: "user", id, text, delivery, sessionId: caller.id, createdAt: new Date().toISOString() });
+    const earlier = append("earlier", marked, "held");
+    append("immediate", "这条先发");
+    expect(service.sessions.peerRoutes(caller.id).group?.id).toBe("g1");
+    if (earlier.type === "user") store.replaceItem({ ...earlier, delivery: undefined });
+    expect(service.sessions.peerRoutes(caller.id).group?.id).toBe("g2");
+    append("waiting", "排在下一轮", "held");
+    expect(service.sessions.peerRoutes(caller.id).group?.id).toBe("g2");
+    service.config.updateSettings({ routingConfig: { ...routing, groups: routing.groups.slice(0, 1) } });
+    expect(() => service.sessions.peerRoutes(caller.id)).toThrow(/已删除/);
+    await expect(service.sessions.startPeer(caller.id, { text: "核查", route: "review" })).rejects.toThrow(/已删除/);
+    append("plain", "接下来走默认");
+    expect(service.sessions.peerRoutes(caller.id).group?.id).toBe("g1");
+  });
+
+  it("keeps a named review visible in the session tree with a return address despite a different default route", async () => {
+    service.config.updateSettings({ routingConfig: routing });
+    const tools = amoToolsFor(service, { sessionId: caller.id });
+    const start = tools.find(t => t.name === "session_start")!;
+    expect(start.description).toContain("使用 Codex 进行审核");
+    const receipt = await start.run({ model: "GPT", text: "独立审核改动", report: true, permission: "read-only" });
+    const review = JSON.parse(receipt.content[0]!.text);
+    expect(review).toMatchObject({ report: true, permission: "read-only" });
+    expect(store.getSession(review.sessionId)).toMatchObject({ profileId: "p-gpt", startedBy: caller.id, reportTo: caller.id });
+    const tree = await tools.find(t => t.name === "session_tree")!.run({ taskId: task.id });
+    // AMO peers use startedBy. The nested children field is for native branches and subagents.
+    expect(JSON.parse(tree.content[0]!.text).sessions).toContainEqual(expect.objectContaining({ id: review.sessionId, startedBy: caller.id }));
+    await until(() => userTexts(caller.id).some(text => text.includes(review.sessionId) && text.includes("这一轮做完了")));
+  });
+
+  it("starts a named channel or model outside the default group without changing subsequent routing", async () => {
+    service.config.updateSettings({ routingConfig: routing, modelPrefs: { "p-fast": { model: "fake-slow", fast: true } } });
+    const peer = await service.sessions.startPeer(caller.id, { text: "独立评估", model: " gpt ", report: true });
+    expect(peer).toMatchObject({ profileId: "p-gpt", startedBy: caller.id, reportTo: caller.id });
+    const specific = await service.sessions.startPeer(caller.id, { text: "复核", model: "p-fast/fake-model", effort: "high", fast: false });
+    expect(specific).toMatchObject({ profileId: "p-fast", options: { model: "fake-model", effort: "high", fast: false } });
+    await expect(service.sessions.startPeer(caller.id, { text: "x", model: "Plain/retired" })).rejects.toThrow(/没有型号/);
+    await expect(service.sessions.startPeer(caller.id, { text: "x", model: "Offline" })).rejects.toThrow(/当前不可用.*离线/);
+    await expect(service.sessions.startPeer(caller.id, { text: "x", model: "GPT", permission: "full" })).rejects.toThrow(/不能比你宽/);
+    expect((await service.sessions.startPeer(caller.id, { text: "按组复核", route: "review" })).profileId).toBe("p-plain");
+  });
+
+  it("uses a named model independently of a mentioned group even if the group was removed", async () => {
+    service.config.updateSettings({ routingConfig: routing });
+    store.appendItem({ type: "user", id: "mention", text: marked, sessionId: caller.id, createdAt: new Date().toISOString() });
+    const direct = await service.sessions.startPeer(caller.id, { text: "单独核查", model: "Plain" });
+    expect(direct.profileId).toBe("p-plain");
+    expect(direct.options.fast).toBeUndefined();
+    expect(direct.options.effort).toBeUndefined();
+    expect(service.sessions.peerRoutes(caller.id).group?.id).toBe("g2");
+    service.config.updateSettings({ routingConfig: { ...routing, groups: routing.groups.slice(0, 1) } });
+    expect((await service.sessions.startPeer(caller.id, { text: "独立评估", model: "GPT" })).profileId).toBe("p-gpt");
+  });
+
+  it("requires a route unless a model is named, never mixes both or appoints a Bot", async () => {
+    const bot = service.bots.save({ name: "画师", purpose: "画图", memory: "", workspaceId: null, profileId: "p-plain", model: null, enabled: true });
+    service.config.updateSettings({ routingConfig: { ...routing, groups: [{ ...routing.groups[0]!, botRoutes: [{ behaviorId: "b2", botId: bot.id }] }] } });
+    expect(service.sessions.peerRoutes(caller.id).routes).toContainEqual(expect.objectContaining({ route: "art", available: false }));
+    for (const args of [{ model: "GPT" }, { effort: "high" }, { fast: false }]) {
+      await expect(service.sessions.startPeer(caller.id, { text: "x", route: "review", ...args })).rejects.toThrow(/不要指定/);
+    }
+    await expect(service.sessions.startPeer(caller.id, { text: "x" })).rejects.toThrow(/须指定 route/);
+    await expect(service.sessions.startPeer(caller.id, { text: "x", model: "  " })).rejects.toThrow(/须指定 route/);
+    for (const args of [{ effort: "high" }, { fast: false }]) {
+      await expect(service.sessions.startPeer(caller.id, { text: "x", ...args })).rejects.toThrow(/不要指定/);
+    }
+    await expect(service.sessions.startPeer(caller.id, { text: "x", route: "typo" })).rejects.toThrow(/不包含路线/);
+    await expect(service.sessions.startPeer(caller.id, { text: "x", route: "art" })).rejects.toThrow(/Bot 持卡/);
+    expect(store.listSessions({ taskId: task.id })).toHaveLength(1);
+  });
+
+  it("pins a lane default explicitly, applies Fast false and catches invalid catalog choices", async () => {
+    const lane = routing.groups[1]!.lanes[0]!;
+    const use = (override: object) => service.config.updateSettings({
+      modelPrefs: { "p-fast": { model: "fake-slow", fast: true } },
+      routingConfig: { ...routing, groups: [{ ...routing.groups[0]!, lanes: [{ ...lane, fast: false, ...override }] }] },
+    });
+    use({});
+    const peer = await service.sessions.startPeer(caller.id, { text: "默认不加速", route: "review" });
+    expect(peer.options).toMatchObject({ model: "fake-model", effort: "low", fast: false });
+    use({ model: "fake-slow", effort: null, fast: true });
+    await expect(service.sessions.startPeer(caller.id, { text: "x", route: "review" })).rejects.toThrow(/没有 Fast/);
+    use({ effort: "unsupported" });
+    await expect(service.sessions.startPeer(caller.id, { text: "x", route: "review" })).rejects.toThrow(/effort 只能是/);
+    use({ model: "retired" });
+    await expect(service.sessions.startPeer(caller.id, { text: "x", route: "review" })).rejects.toThrow(/没有可用型号/);
+  });
+
+  it("ignores old notes and stored setups and keeps direct model calls without a default group", async () => {
+    const legacy = JSON.stringify([{ name: "旧", profileId: "p-plain", model: null, note: "旧用法", effort: "low", permission: "full" }]);
+    store.setKv("settings:subsession-notes", legacy);
+    store.setKv("subsession-setup:" + caller.id, legacy);
+    service.config.updateSettings({ routingConfig: { ...routing, defaultGroupId: null } });
+    expect(service.sessions.peerRoutes(caller.id).group).toBeNull();
+    expect(roleCard(service, caller.id)).not.toContain("旧用法");
+    await expect(service.sessions.startPeer(caller.id, { text: "x", route: "review" })).rejects.toThrow(/没有指定或默认派工组/);
+    await expect(service.sessions.startPeer(caller.id, { text: "x", model: "Plain", fast: true })).rejects.toThrow(/没有 Fast/);
+    const peer = await service.sessions.startPeer(caller.id, { text: "x", model: "Plain" });
+    expect(peer.options.permission).toBe("ask");
+    expect(peer.options.effort).not.toBe("low");
+    expect(store.getKv("settings:subsession-notes")?.value).toBe(legacy);
+    const start = amoToolsFor(service, { sessionId: caller.id }).find(t => t.name === "session_start")!;
+    expect(start.inputSchema).not.toHaveProperty("setup");
+    expect((await start.run({ text: "旧请求", setup: "旧" })).isError).toBe(true);
   });
 
   it("forPerson: a session the person works in, beside the caller rather than under it, not reporting back (2026-10-26)", async () => {

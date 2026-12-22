@@ -8,7 +8,7 @@ import { dispatchPermissionId } from "../../runtime/choices.js";
 import { TASK_EXECUTOR_PREFIX } from "../../store/kv-keys.js";
 import { planeBotWorkspaceId, planeManagedScope } from "../../store/plane-bot.js";
 import { taskExecutionNetworkAccess, taskExecutionPermission } from "../../store/task-execution-permission.js";
-import { saveTaskExecutor, taskExecutor, type TaskExecutor } from "../bots/data.js";
+import { enabledExecutorBot, saveTaskExecutor, taskExecutor, type TaskExecutor } from "../bots/data.js";
 import { directTaskCwd, recordedWorktrees, worktreePathKey } from "../worktrees/registry.js";
 
 /** What 换持卡人 borrows from the lead handover: when a card is idle, and how its handoff is written. */
@@ -84,7 +84,9 @@ export class HolderSwitches extends Feature<"sessions" | "tasks" | "taskPlans"> 
     if (record?.pending && record.pending.state !== "failed") throw new HostError("conflict", "这张卡已有一次换持卡人没有完成，请先取消它。");
     const executor = taskExecutor(this.store, taskId);
     if (input.botId === null && !executor) throw new HostError("bad_request", "这张卡没有持卡 Bot。");
-    if (input.botId !== null && input.botId === executor?.bot.id) throw new HostError("bad_request", "这个 Bot 已经持有这张卡。");
+    if (input.botId !== null && input.botId === executor?.bot.id &&
+        (actor.by !== "person" || actor.gorilla || (!executor.assignment && !enabledExecutorBot(this.store, input.botId).assignmentPolicy))) throw new HostError("bad_request", "这个 Bot 已经持有这张卡。");
+    this.f.taskPlans.assertTeamHolder(task,input.botId);
     const next = input.botId === null ? undefined : await this.target(task, input.botId, actor.by);
     // The check awaited the channel's choices: another request or the card may have moved meanwhile.
     const latest = holderSwitch(this.store, taskId);
@@ -160,6 +162,7 @@ export class HolderSwitches extends Feature<"sessions" | "tasks" | "taskPlans"> 
     // Starts again only where work was going on: a card in 待办 or the start queue just changes hands (decision 1).
     const latest = this.requireTask(task.id);
     this.assertSwitchable(latest);
+    this.f.taskPlans.assertTeamHolder(latest,pending.botId);
     if (pending.gorilla) {
       this.checkGorillaAssignment(latest, pending.gorilla, next);
       if (!next || !this.assignmentApproved?.(pending.gorilla.receiptKey, latest.id, next.bot.id)) {

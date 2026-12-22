@@ -16,7 +16,7 @@ export function BotNavMenu({ anchor, sort, filters, onSort, onFilter, onCreate, 
   const [secondary, setSecondary] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const options = anchor.type === "options";
-  const label = options ? "Bot 选项" : "新建 Bot 或群组";
+  const label = options ? "Bot 选项" : "新建机器人或群组";
   useLayoutEffect(() => {
     const panel = box.current?.querySelector(secondary ? ".bot-menu-subpanel" : ".bot-menu-panel");
     panel?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
@@ -60,30 +60,29 @@ export function BotNavMenu({ anchor, sort, filters, onSort, onFilter, onCreate, 
     onKeyDown={onKey} onClose={() => close(box.current?.contains(document.activeElement) ?? false)}>
     <div className="bot-menu-panel" role="group">
       <div className="bot-menu-title">{label}</div>
-      <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={secondary} onClick={() => setSecondary(!secondary)}>
-        {options ? <IconPlan /> : <IconAgent />}
-        <span>{options ? "排序方式" : "新建 Bot"}</span>{options && <small>{BOT_SORTS[sort]}</small>}<IconChevronRight />
-      </button>
       {options ? <>
+        <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={secondary} onClick={() => setSecondary(!secondary)}>
+          <IconPlan /><span>排序方式</span><small>{BOT_SORTS[sort]}</small><IconChevronRight />
+        </button>
         <hr className="menu-rule" />
         <div className="bot-menu-title">筛选条件</div>
         {filter("hidePaused", "隐藏已暂停的 Bots", <IconAgent />)}
         {filter("hideIdleWorkers", "隐藏休眠的工作者", <IconClock />)}
         <hr className="menu-rule" />
-        {action("打开 Bots 工作台", onWorkbench)}
+        {action("机器人团队总览", onWorkbench)}
         {action("Bots 设置", onSettings)}
-      </> : action("新建群组", () => onCreate("group"))}
-    </div>
-    {secondary && <div className="bot-menu-subpanel" role="menu" aria-label={options ? "排序方式" : "新建 Bot"}>
-      {options ? (Object.keys(BOT_SORTS) as BotSort[]).map((item) => <button key={item} type="button" role="menuitemradio" aria-checked={sort === item} onClick={() => { onSort(item); close(true); }}>
-        <span className="bot-menu-mark">{sort === item && <IconCheck />}</span><span>{BOT_SORTS[item]}</span>
-      </button>) : <>
-        {action("从空白开始", () => onCreate("blank"))}
-        <hr className="menu-rule" />
+      </> : <>
+        {action("新建机器人", () => onCreate("blank"))}
         {action("浏览模板", () => onCreate("templates"))}
-        {action("从链接创建…", () => onCreate("link"))}
-        {action("从其他应用导入…", () => onCreate("import"))}
+        {action("导入机器人…", () => onCreate("import"))}
+        <hr className="menu-rule" />
+        {action("新建群组", () => onCreate("group"))}
       </>}
+    </div>
+    {secondary && options && <div className="bot-menu-subpanel" role="menu" aria-label="排序方式">
+      {(Object.keys(BOT_SORTS) as BotSort[]).map((item) => <button key={item} type="button" role="menuitemradio" aria-checked={sort === item} onClick={() => { onSort(item); close(true); }}>
+        <span className="bot-menu-mark">{sort === item && <IconCheck />}</span><span>{BOT_SORTS[item]}</span>
+      </button>)}
     </div>}
   </ContextMenu>, document.body);
 }

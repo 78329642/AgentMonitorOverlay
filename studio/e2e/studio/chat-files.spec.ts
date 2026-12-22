@@ -534,12 +534,22 @@ test("会话改动汇总多轮文件记录，并随当前会话切换", async ()
   await sessionChanges.click();
   await expect(sessionReview.getByTestId("review-file")).toHaveCount(2);
   const sessionDiff = sessionReview.getByTestId("diff-lines");
+  // Default Git net diff merges repeated edits to DEMO_FILE and still excludes unrelated repo changes (aaa-other.txt).
+  await expect(sessionReview.getByTestId("review-file-head")).toContainText("已合并 2 次编辑");
+  await expect(sessionReview.getByTestId("review-file-head")).toContainText("+2");
+  await expect(sessionDiff).toContainText("retries=5");
+  await expect(sessionDiff).not.toContainText("retries=3");
+  await screenshot(app, "studio", "session-changes-review", sessionReview, "review");
+
+  // Switching to 编辑过程 still shows per-edit history in order.
+  await sessionReview.getByRole("button", { name: "编辑过程", exact: true }).click();
   await expect(sessionReview.getByTestId("review-file-head")).toContainText("记录了 2 次改动");
   await expect(sessionReview.getByTestId("review-file-head")).toContainText("+3");
   await expect(sessionDiff.getByTestId("diff-hunk").first()).toContainText("第 1 次改动");
   await expect(sessionDiff).toContainText("retries=3");
   await expect(sessionDiff).toContainText("retries=5");
-  await screenshot(app, "studio", "session-changes-review", sessionReview, "review");
+  await sessionReview.getByRole("button", { name: "Git 差异", exact: true }).click();
+
   await sessionReview.getByTestId("review-file").filter({ hasText: "retry-notes.md" }).click();
   await expect(sessionDiff).toContainText("Retries are now set to five.");
   await expect(sessionReview.getByTestId("review-file-head")).toContainText("+1");
@@ -554,20 +564,73 @@ test("会话改动汇总多轮文件记录，并随当前会话切换", async ()
   await page.getByTestId("session-row").filter({ hasText: "脚本写入文件" }).click();
   await approveUntilAnswered(page, "MOCK-DONE");
   await expect(page.getByTestId("turn-changes")).toContainText("script-edited.txt");
+  await expect(page.getByTestId("turn-changes")).toContainText("改动了 1 个文件");
   await expect(sessionChanges).toBeEnabled();
-  await expect(sessionChanges).toHaveAttribute("title", /当前会话没有已记录的文件改动.*工作区/);
-  const worktreeReview = await nextWindow(app, () => sessionChanges.click());
+  const scriptReview = await nextWindow(app, () => sessionChanges.click());
+  await expect(scriptReview.getByTestId("review-scope")).toHaveText("会话改动");
+  await expect(scriptReview.getByTestId("review-file")).toHaveText([/script-edited\.txt.*\+1/]);
+  await expect(scriptReview.getByTestId("diff-lines")).toContainText("shell change");
+  await expect(scriptReview.getByTestId("script-evidence")).toHaveCount(0);
+  await scriptReview.locator("summary").click();
+  await expect(scriptReview.locator("details pre")).toContainText("writeFileSync");
+  await screenshot(app, "studio", "session-changes-script", scriptReview, "review");
+
+  // Switching scope to 整个任务 aggregates files from both sessions of this task, still excluding aaa-other.txt.
+  await scriptReview.getByTestId("session-scope-switch").getByRole("button", { name: /整个任务/ }).click();
+  await expect(scriptReview.getByTestId("review-scope")).toHaveText("任务改动");
+  await expect(scriptReview.getByTestId("review-file")).toHaveCount(3);
+  await expect(scriptReview.getByTestId("review-file").filter({ hasText: "aaa-other.txt" })).toHaveCount(0);
+  await screenshot(app, "studio", "session-changes-task-scope", scriptReview, "review");
+
+  // Comments stay isolated per scope and stale comments do not revive when switching files (P1-G).
+  await scriptReview.getByTestId("review-file").filter({ hasText: DEMO_FILE }).click();
+  await scriptReview.locator(".gr-line.add").first().hover();
+  await scriptReview.locator(".gr-line.add").first().getByTestId("add-comment").click();
+  const commentDraft = scriptReview.getByTestId("comment-draft");
+  await commentDraft.getByRole("textbox").fill("任务范围批注");
+  await commentDraft.getByRole("button", { name: "保存" }).click();
+  await expect(scriptReview.getByTestId("review-draft-count")).toHaveText("草稿批注 1 条");
+  // Modify the commented line on disk and refresh: comment becomes stale and stays non-sendable even after switching to another file.
+  writeFileSync(join(dir, DEMO_FILE), "def fetch(url, retries=9):\n    pass\n");
+  await scriptReview.getByTestId("session-review-refresh").click();
+  await expect(scriptReview.getByTestId("review-draft-count")).toHaveText("草稿批注 0 条");
+  await scriptReview.getByTestId("review-file").filter({ hasText: "retry-notes.md" }).click();
+  await expect(scriptReview.getByTestId("review-draft-count")).toHaveText("草稿批注 0 条");
+  // Restore DEMO_FILE back to retries=5 and verify comment becomes valid again in task scope, while staying 0 in 当前会话.
+  writeFileSync(join(dir, DEMO_FILE), "def fetch(url, retries=5):\n    pass\n");
+  await scriptReview.getByTestId("session-review-refresh").click();
+  await expect(scriptReview.getByTestId("review-draft-count")).toHaveText("草稿批注 1 条");
+  await scriptReview.getByTestId("session-scope-switch").getByRole("button", { name: "当前会话" }).click();
+  await expect(scriptReview.getByTestId("review-draft-count")).toHaveText("草稿批注 0 条");
+
+  // Committing mid-task moves files to 无净改动 under 未提交, and 自开始至今 restores their net diff.
+  git(dir, "add", "script-edited.txt");
+  git(dir, "commit", "-q", "-m", "commit script change");
+  await scriptReview.getByTestId("session-review-refresh").click();
+  await expect(scriptReview.getByTestId("session-file-clean")).toBeVisible();
+  await scriptReview.getByTestId("session-git-range").getByRole("button", { name: "自开始至今" }).click();
+  await expect(scriptReview.getByTestId("diff-lines")).toContainText("shell change");
+  await scriptReview.getByTestId("session-git-range").getByRole("button", { name: "未提交" }).click();
+
+  // A later writer in the shared folder changes Git working diff, while 编辑过程 preserves this session's recorded patch.
+  writeFileSync(join(dir, "script-edited.txt"), "later unrelated change\n");
+  const worktreeReview = await nextWindow(app, () => page.getByTestId("task-review").click());
   const working = worktreeReview.getByRole("button", { name: "工作区改动", exact: true });
   await expect(working).toHaveAttribute("aria-pressed", "true");
   const shellFile = worktreeReview.getByTestId("review-file").filter({ hasText: "script-edited.txt" });
   await shellFile.click();
-  await expect(worktreeReview.getByTestId("diff-lines")).toContainText("shell change");
-  await screenshot(app, "studio", "session-changes-git-fallback", worktreeReview, "review");
+  await expect(worktreeReview.getByTestId("diff-lines")).toContainText("later unrelated change");
   await worktreeReview.getByRole("button", { name: "本分支全部", exact: true }).click();
   await expect(working).toHaveAttribute("aria-pressed", "false");
+  await scriptReview.close();
   await page.getByTestId("sidebar-collapse").click();
-  await railChanges.click();
-  await expect(working).toHaveAttribute("aria-pressed", "true");
+  const railReview = await nextWindow(app, () => railChanges.click());
+  await expect(railReview.getByTestId("review-file")).toHaveText([/script-edited\.txt/]);
+  await railReview.getByRole("button", { name: "编辑过程", exact: true }).click();
+  await expect(railReview.getByTestId("review-file")).toHaveText([/script-edited\.txt.*\+1/]);
+  await expect(railReview.getByTestId("diff-lines")).toContainText("shell change");
+  await expect(railReview.getByTestId("diff-lines")).not.toContainText("later unrelated change");
+  await expect(working).toHaveAttribute("aria-pressed", "false");
   await expect(sessionReview.getByTestId("review-file")).toHaveCount(2);
 });
 

@@ -47,7 +47,7 @@ export function BotAvatarPicker({ draft, busy, change, run }: { draft: Pick<BotI
   </>;
 }
 
-export function BotModelField({ link, profiles, draft, change, disabled }: { link: HostLink; profiles: readonly ModelProfile[]; draft: BotInput; change: ChangeBotDraft; disabled: boolean }) {
+export function BotModelField({ workspaces = [], link, profiles, draft, change, disabled, only }: { workspaces?: readonly Workspace[]; only?: "model" | "permission"; link: HostLink; profiles: readonly ModelProfile[]; draft: BotInput; change: ChangeBotDraft; disabled: boolean }) {
   const settings = useSettings(link);
   const choices = botProfiles(profiles);
   const current = profiles.find((profile) => profile.id === draft.profileId);
@@ -75,7 +75,7 @@ export function BotModelField({ link, profiles, draft, change, disabled }: { lin
     close();
   };
   return <>
-    <div className="bot-form-field" onKeyDown={(e) => {
+    {only !== "permission" && <><div className="bot-form-field" onKeyDown={(e) => {
       if (open && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
     }}>
       <span>模型</span>
@@ -99,36 +99,60 @@ export function BotModelField({ link, profiles, draft, change, disabled }: { lin
         fallback={model.defaultEffort} modelLabel={title} fastControl={<FastToggle {...fastProps} iconOnly />} disabled={disabled}
         onChange={(effort) => change("effort", effort)} onOpen={() => setOpen(false)} onModel={() => { setOpen(true); trigger.current?.focus(); }} />
         : <><small className="settings-hint">{effortHint}</small><FastToggle {...fastProps} small /></>}
-    </div>
-    <div className="bot-permission-panel">
+    </div></>}
+    {only !== "model" && <div className="bot-permission-panel">
       <div className="tray-h">权限 <span className="tray-note">{current?.runtime === "codex" ? "同渠道主聊天下一轮生效" : "新聊天生效"}</span></div>
       {catalog?.permissions.length ? <PermissionTiles choices={catalog} value={draft.permission ?? defaultPermission} onChange={(id) => change("permission", id)} disabled={disabled}
         descriptions={readOnlySupported ? { [defaultPermission]: "只读项目文件，不能写入" } : undefined} />
         : <small className="settings-hint">{loadingCatalog ? "正在读取…" : "暂无可选权限"}</small>}
       {!readOnlySupported && <small className="settings-hint">这里的权限用于聊天和执行任务。担任主控时使用只读会话。</small>}
-    </div>
+      {current?.runtime === "codex" && workspaces.length > 0 && <fieldset className="bot-assignment-policy" disabled={disabled}>
+        <legend>接单执行权限</legend>
+        <select aria-label="接单执行权限" value={draft.assignmentPolicy?.mode ?? ""} onChange={event => {
+          const mode = event.target.value as NonNullable<BotInput["assignmentPolicy"]>["mode"] | "";
+          change("assignmentPolicy", mode ? { mode, workspaceIds: [] } : null);
+        }}>
+          <option value="">沿用原有派工规则</option>
+          <option value="follow">跟随机器人权限</option>
+          <option value="workspace-write">工作区可写</option>
+          <option value="read-only">只读</option>
+        </select>
+        {draft.assignmentPolicy?.mode === "follow" && <>
+          <small>仅勾选的项目可使用上方权限。完全访问允许在沙箱外执行命令并联网，请只授权可信项目。</small>
+          {projectWorkspaces(workspaces).map(w => {
+            const ids = draft.assignmentPolicy!.workspaceIds;
+            return <label key={w.id}><input type="checkbox" checked={ids.includes(w.id)} onChange={event => change("assignmentPolicy", {
+              mode: "follow", workspaceIds: event.target.checked ? [...ids, w.id] : ids.filter(id => id !== w.id),
+            })} />{w.name}</label>;
+          })}
+        </>}
+        <small>新任务生效。主控和只读审核保持只读。跟随模式下未勾选的项目最多可写工作区。</small>
+      </fieldset>}
+    </div>}
     {error && <small className="form-error">{error}</small>}
   </>;
 }
 
-export function BotLocalFields({ workspaces, draft, change, disabled, routingConfig }: { workspaces: readonly Workspace[]; draft: BotInput; change: ChangeBotDraft; disabled: boolean; routingConfig?: RoutingConfig }) {
+export function BotLocalFields({ workspaces, draft, change, disabled, routingConfig, only }: { only?: "computer" | "project"; workspaces: readonly Workspace[]; draft: BotInput; change: ChangeBotDraft; disabled: boolean; routingConfig?: RoutingConfig }) {
   const groups = routingConfig?.groups ?? [];
   const defaultGroup = groups.find((g) => g.id === routingConfig?.defaultGroupId);
   return <div className="bot-form-grid">
-    <div className="bot-form-field"><span>运行位置</span><span className="bot-device-field"><IconEnvironment /> 本地 Windows</span></div>
-    <label className="bot-form-field">默认项目
-      <select className="field" value={draft.workspaceId ?? ""} disabled={disabled} onChange={(event) => change("workspaceId", event.target.value || null)}>
-        <option value="">公共目录</option>
-        {projectWorkspaces(workspaces).map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-      </select>
-    </label>
-    {groups.length > 0 && (
-      <label className="bot-form-field">主控派工组
-        <select className="field" value={draft.routingGroupId ?? ""} disabled={disabled} onChange={(event) => change("routingGroupId", event.target.value || null)}>
-          <option value="">{defaultGroup ? `沿用全局默认（${defaultGroup.name}）` : "沿用全局默认（未设置）"}</option>
-          {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+    {only !== "project" && <div className="bot-form-field"><span>运行位置</span><span className="bot-device-field"><IconEnvironment /> 本地 Windows</span></div>}
+    {only === "computer" ? <p className="settings-hint">这个机器人在本机运行。选择默认项目可以指定主聊天使用的目录。</p> : <>
+      <label className="bot-form-field">默认项目
+        <select className="field" value={draft.workspaceId ?? ""} disabled={disabled} onChange={(event) => change("workspaceId", event.target.value || null)}>
+          <option value="">公共目录</option>
+          {projectWorkspaces(workspaces).map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
         </select>
       </label>
-    )}
+      {groups.length > 0 && (
+        <label className="bot-form-field">主控派工组
+          <select className="field" value={draft.routingGroupId ?? ""} disabled={disabled} onChange={(event) => change("routingGroupId", event.target.value || null)}>
+            <option value="">{defaultGroup ? `沿用全局默认（${defaultGroup.name}）` : "沿用全局默认（未设置）"}</option>
+            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+        </label>
+      )}
+    </>}
   </div>;
 }

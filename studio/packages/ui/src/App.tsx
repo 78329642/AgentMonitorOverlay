@@ -11,7 +11,11 @@ import type { Scope } from "./board/Board.js";
 import { ScopeNav } from "./board/ScopeNav.js";
 import { canvasTopicFor } from "./canvas/topic.js";
 import { canvasBridgeView, leadCanvasView } from "./bots/lead-navigation.js";
-import { BotWorkspace } from "./bots/BotWorkspace.js";
+import { BotActivityProvider } from "./bots/BotActivity.js";
+import { openStation } from "./bots/botSurface.js";
+import { BotActions } from "./bots/BotActions.js";
+import { WatchLayer } from "./bots/BotWatch.js";
+import { BotWorkspace, botConversationView } from "./bots/BotWorkspace.js";
 import { BotLeadTopicsDialog } from "./bots/LeadConversation.js";
 import { useBots } from "./bots/roster.js";
 import { useHostState } from "./host/useHostState.js";
@@ -55,6 +59,8 @@ import { useMascotIcon } from "./focus/mascot.js";
 import { useSessionSeen, withGrants } from "./lib/sessionSeen.js";
 import { useTaskbarBadge } from "./focus/useTaskbarBadge.js";
 import { useLeadWorkStatus } from "./focus/leadAttention.js";
+import { connectOutcomeDrafts } from "./bots/outcomeDraftPins.js";
+import { receiveOutcomeReferences } from "./bots/outcomeDraft.js";
 import { showToast } from "./lib/toast.js";
 
 // The shell: the Host connection, the scope and the view in front, the top bar and the left column. Pages come from
@@ -66,7 +72,10 @@ const NO_LINK = { url: "", token: "" };
 export function App() {
   const host = useHostState();
   // Only a mounted workbench with a snapshot and a live event stream can confirm a restart.
-  const liveUrl = host.kind === "ready" && host.live ? host.link.url : null;
+  const draftHost = host.kind === "ready" && host.live ? host.link : null;
+  const liveUrl = draftHost?.url;
+  useEffect(() => draftHost ? connectOutcomeDrafts(draftHost) : undefined, [draftHost]);
+  useEffect(() => draftHost ? receiveOutcomeReferences(draftHost) : undefined, [draftHost]);
   useEffect(() => {
     if (!liveUrl) return;
     window.amo?.workbenchReady?.(liveUrl);
@@ -85,8 +94,9 @@ export function App() {
   const leadWork = useLeadWorkStatus(host.kind === "ready" ? host.link : NO_LINK, host.kind === "ready" ? host.state : null);
   useTaskbarBadge(host, planeJobs, leadWork.reviews);
   useEffect(() => onHostEvent((event) => {
+    if (event.type === "gorilla.card.read") window.amo?.teamGorilla?.readLinkedCard?.(event.requestId);
     if (event.type !== "bot.notification") return;
-    const label = { approval: "需要授权", completed: "已完成任务", failed: "未能完成任务" }[event.notice];
+    const label = { approval: "需要授权", completed: "已回复", failed: "回复失败" }[event.notice];
     showToast({ text: (paired ? computers.localName + " · " : "") + `${event.botName} · ${label}`, error: event.notice === "failed" });
   }), [paired, computers.localName]);
   // Where the workbench was left, again after a restart or reload (2026-10-15; shell/lastPlace).
@@ -172,7 +182,7 @@ export function App() {
     return () => setDutyOpener(null);
   }, []);
   // Open, and on which page when something asked for one; `at` remounts it there.
-  const [settingsOpen, setSettingsOpen] = useState<false | { page?: SettingsPage; botId?: string; worktreeProject?: string; gorilla?: GorillaSettingsTarget; at: number }>(false);
+  const [settingsOpen, setSettingsOpen] = useState<false | { page?: SettingsPage; routingId?: string; botId?: string; worktreeProject?: string; gorilla?: GorillaSettingsTarget; at: number }>(false);
   const versions = useToolVersions(!!settingsOpen);
   // 设置 on a page asked for from deep inside (the composer's MCP tray: 管理 MCP…).
   useEffect(() => {
@@ -445,7 +455,8 @@ export function App() {
     <FeaturesProvider disabled={disabled}>
     <MentionTopics.Provider value={state.topics}>
     <MentionNavigation.Provider value={(kind, id) => {
-      if (kind === "机器人") setView({ kind: "bots", botId: id });
+      if (kind === "派工组") setSettingsOpen({ page: "routing", routingId: id, at: Date.now() });
+      else if (kind === "机器人" && botsEnabled) openStation(id);
       else if (kind === "项目") setView({ kind: "board" }, { kind: "workspace", id });
       else if (kind === "专题") setView({ kind: "canvas" }, { kind: "topic", id });
       else if (kind === "任务") setView({ kind: "task", taskId: id, nav: Date.now() });
@@ -467,7 +478,7 @@ export function App() {
           views, view: shown, scope, onView: setView, taskBar,
           onNew: () => setView(canvasTopic ? { kind: "new", topicId: canvasTopic.id, back: { kind: "canvas" } } : { kind: "new" }),
           search: <div className="wb-search-tools">
-            <SearchBox state={navState} onOpen={openHit} />
+            <SearchBox state={navState} onOpen={openHit} deep={live ? { link, bots: availableBots, jump: h => h.topicId ? setView({ kind: "canvas" }, { kind: "topic", id: h.topicId }) : locateTask(h.taskId!,h.sessionId) } : undefined} />
             {paired ? <PendingButton mode="toolbar"/> : <ShortcutMenu label="待处理通知" icon={<BellGlyph />} items={() => waiting} empty="当前没有待处理事项" toolbar />}
           </div>,
         }}
@@ -481,7 +492,11 @@ export function App() {
         duty={{ on: duty?.items.filter((i) => i.enabled).length ?? 0, total: duty?.items.length ?? 0, running: (duty?.running.length ?? 0) > 0, open: () => setDutyOpen(true) }}
       />
       <DevUiBar link={link} dir={settings?.devUiDir ?? null} />
+      <BotActivityProvider enabled={botsEnabled} link={link} live={live} tasks={state.tasks} sessions={state.sessions} planeJobs={planeJobs} leadWork={leadWork} decisions={openDecisions}
+        activeBot={workspaceBot?.id} activeTask={shown.kind === "task" ? shown.taskId : undefined}
+        openWork={taskId => setView({ kind: "task", taskId, nav: Date.now() })}>
       <div className="body">
+        <Activity mode={shown.kind === "bots" && !shown.chat && !shown.groupId && !computers.inbox ? "hidden" : "visible"}>
         <ScopeNav
           link={link}
           workspaces={state.workspaces}
@@ -493,7 +508,6 @@ export function App() {
           live={live}
           teamBoard={teamTasksEnabled ? { open: !!team, toggle: () => setView(team ? lastLocalView.current : { kind: "team" }) } : undefined}
           bots={botsEnabled ? {
-            planeJobs, leadWork, decisions: openDecisions,
             current: shown.kind === "bots" || (shown.kind === "task" && (shown.back?.kind === "bots" || state.tasks.some((task) => task.id === shown.taskId && task.botId))),
             ...(shown.kind === "bots" ? { botId: shown.botId, groupId: shown.groupId } : {}),
             ...(shown.kind === "task" ? { taskId: shown.taskId, sessionId: shown.sessionId, botId: shown.botWorkspace } : {}),
@@ -532,20 +546,28 @@ export function App() {
           // 全景 (11-04): from the left column, not a tab; a task opened from it counts as in it.
           panorama={views.some((d) => d.kind === "panorama") ? { current: shown.kind === "panorama" || ("back" in shown && shown.back?.kind === "panorama"), open: () => setView({ kind: "panorama" }) } : undefined}
         />
+        </Activity>
         <div className="main-col">
           {/* A page that fails to render says so; the title bar, the left column and the sessions carry on. */}
           {computers.inbox && <DeviceInbox/>}
           <Activity mode={computers.inbox ? "hidden" : "visible"}>
+          {botsEnabled && !remote && !computers.inbox && <>
+            <BotActions context={ctx} onCanvas={(topicId, taskId, attention) => setView(leadCanvasView(topicId, taskId, attention, shown))} link={link} live={live} bots={availableBots} tasks={state.tasks} sessions={state.sessions} workspaces={state.workspaces} profiles={state.profiles}
+              onTask={(taskId, sessionId) => setView({ kind: "task", taskId, sessionId, nav: Date.now() })} onChat={(bot, session) => setView(botConversationView(bot, session))} onGroup={groupId => setView({ kind: "bots", groupId })} />
+            <WatchLayer link={link} bots={availableBots} tasks={state.tasks} sessions={state.sessions} topicId={canvasTopic?.id}
+              taskId={shown.kind === "task" ? shown.taskId : undefined} sessionId={shown.kind === "task" ? shown.sessionId : undefined}
+              onTask={(taskId, sessionId) => setView({ kind: "task", taskId, sessionId, nav: Date.now() })} />
+          </>}
           <main className="main">
             <PaneBoundary resetKey={team ? "team" : JSON.stringify(shown)}>
               {workspaceBot ? <BotWorkspace key={workspaceBot.id} bot={workspaceBot} context={ctx}
-                selectedSession={shown.kind === "task" ? shown.sessionId : undefined}
-                onCanvas={(topicId, taskId, attention) => setView(leadCanvasView(topicId, taskId, attention, shown))}>{content}</BotWorkspace> : content}
+                selectedSession={shown.kind === "task" ? shown.sessionId : undefined}>{content}</BotWorkspace> : content}
             </PaneBoundary>
           </main>
           </Activity>
         </div>
       </div>
+      </BotActivityProvider>
       </Activity>
       {remote && <DesktopWorkspace key={desk.selected} focus={focus} mark={mascot?.src} views={views.filter(v => v.kind === "board")}
         settingsOpen={!!settingsOpen} settings={() => setSettingsOpen({ at: Date.now() })}/>}
@@ -564,6 +586,7 @@ export function App() {
           state={state}
           settings={settings}
           {...(settingsOpen.page ? { page: settingsOpen.page } : {})}
+          startRoutingId={settingsOpen.routingId}
           startBotId={settingsOpen.botId}
           startWorktreeProject={settingsOpen.worktreeProject}
           gorillaTarget={settingsOpen.gorilla}
@@ -593,6 +616,7 @@ export function App() {
           link={link}
           state={state}
           onClose={() => setDutyOpen(false)}
+          onOpenBot={botsEnabled ? (id) => { setDutyOpen(false); openStation(id); } : undefined}
           onOpenTask={(taskId, sessionId) => {
             setDutyOpen(false);
             setView({ kind: "task", taskId, ...(sessionId ? { sessionId } : {}), nav: Date.now() });

@@ -1,10 +1,12 @@
 import { defaultBotPermission, readOnlyBotPermission, supportsReadOnlyBotRuntime, type BotInput, type BotSkillRef, type Id, type Session, type SessionOptions, type TaskHolderBot, type TaskHolderSource, type TaskModelOverride } from "@amo-studio/protocol";
 import type { Store } from "../../store/store.js";
 import { TASK_EXECUTOR_PREFIX } from "../../store/kv-keys.js";
-import { taskExecutionPermission } from "../../store/task-execution-permission.js";
+import { isManagedPeer, taskExecutionPermission } from "../../store/task-execution-permission.js";
 import { HostError } from "../../core/shared.js";
 import { ANTIGRAVITY_PERMISSIONS, claudePermissions, codexPermissions, DEEPSEEK_PERMISSIONS, dispatchPermissionId, DSH_PERMISSIONS, PI_PERMISSIONS } from "../../runtime/choices.js";
+import { replaceWorktreeInstructions, sessionWorktreeInstructions, SPARSE_RULE } from "../worktrees/registry.js";
 import { projectNoteText, readBotFiles } from "./files.js";
+import { lessonConflicts } from "./lessons.js";
 
 export const BOTS_ENABLED_KEY = "bots.enabled";
 export const CONFIRM_BOT_HOME_RESET_KEY = "bots.confirmHomeReset";
@@ -23,6 +25,7 @@ export const botsEnabled = (store: Store): boolean => store.getKv(BOTS_ENABLED_K
  */
 export interface TaskExecutor {
   bot: TaskHolderBot;
+  assignment?: { workspaceId: Id; mode: NonNullable<BotInput["assignmentPolicy"]>["mode"]; permission: string };
   source: TaskHolderSource;
   reason?: string;
   generation: number;
@@ -45,18 +48,28 @@ export function saveTaskExecutor(store: Store, taskId: Id, executor: TaskExecuto
 }
 
 /**
- * The person changed a held card's model or effort in a session (Bot 持卡 step 2, decision 2, 2026-12-11): same channel,
+ * The person changed a held card's model, effort or Fast in a session (Bot 持卡 step 2, decision 2, 2026-12-11): same channel,
  * so the Bot keeps the card. Later sessions use the new choice; modelOverride keeps the Bot's own model for 人工改 and
  * goes away when both model and effort are back to their original settings. Returns whether the record changed.
  */
 export function recordModelOverride(store: Store, taskId: Id, options: SessionOptions, previous?: SessionOptions): boolean {
   const executor = taskExecutor(store, taskId);
   if (!executor) return false;
+  const baseline = previous ?? executor.options;
+  const fastChanged = options.fast !== baseline.fast && options.fast !== executor.options.fast;
+  if (fastChanged) {
+    if (options.fast === undefined) delete executor.options.fast;
+    else executor.options.fast = options.fast;
+  }
+  // A Fast-only edit can repeat model and effort filled from the profile. Don't pin them or mark a manual model edit.
   const model = options.model ?? null;
   const effort = options.effort;
-  if ((executor.options.model ?? null) === model && executor.options.effort === effort) return false;
+  if ((options.model === baseline.model && effort === baseline.effort) ||
+      (executor.options.model === options.model && executor.options.effort === effort)) {
+    if (fastChanged) saveTaskExecutor(store, taskId, executor);
+    return fastChanged;
+  }
   // The first session may have inherited channel defaults. Legacy overrides only kept the original model.
-  const baseline = previous ?? executor.options;
   const original = executor.modelOverride?.from;
   const from = original
     ? { ...original, effort: original.effort === undefined ? executor.options.effort ?? null : original.effort }
@@ -76,6 +89,32 @@ export function enabledExecutorBot(store: Store, botId: Id): BotInput {
   if (!bot || bot.deletedAt) throw new HostError("not_found", "找不到选中的机器人，请重新选择。");
   if (!bot.enabled) throw new HostError("read_only", "选中的机器人已停用。");
   return bot;
+}
+
+/** Only a user-saved project grant can broaden the Codex sandbox. A review always stays read-only. */
+export function assignedExecutor(store: Store, executor: TaskExecutor, workspaceId: Id, scope?: string): TaskExecutor {
+  if (scope === "read-only") return executor;
+  const bot = enabledExecutorBot(store, executor.bot.id);
+  const policy = bot.assignmentPolicy;
+  if (bot.profileId !== executor.profileId) throw new HostError("conflict", "机器人渠道已变化，请重新派工。");
+  if (!policy) return executor;
+  const mode = policy.mode;
+  const permission = mode === "read-only" || bot.permission === "read-only" || !bot.permission ? "read-only"
+    : mode === "follow" && policy.workspaceIds.includes(workspaceId) ? bot.permission : "workspace-write";
+  return { ...executor, assignment: { workspaceId, mode, permission }, options: { ...executor.options, permission } };
+}
+
+export function assignmentPermission(store: Store, taskId: Id | null) {
+  const executor = taskExecutor(store, taskId);
+  if (!taskId || !executor?.assignment) return;
+  const task = store.getTask(taskId);
+  const { workspaceId, permission } = executor.assignment;
+  if (!task || task.lead || task.workspaceId !== workspaceId || taskExecutionPermission(store, taskId) === "read-only") return "read-only";
+  const live = assignedExecutor(store, executor, workspaceId);
+  const current = enabledExecutorBot(store, executor.bot.id);
+  if (!current.assignmentPolicy || current.profileId !== executor.profileId || live.assignment?.permission !== permission)
+    throw new HostError("conflict", "机器人接单权限已变化，请在当前项目重新指派后继续。");
+  return permission;
 }
 
 export function botPermission(value: unknown, runtime: Session["runtime"], claudeBaseUrl?: string): string {
@@ -123,9 +162,10 @@ export function hasPendingBotReply(store: Store, taskId: Id): boolean {
 export function newChatOptions(store: Store, taskId: Id | null, profileId: Id, runtime: string, options: SessionOptions = {}): SessionOptions {
   if (!taskId) return options;
   const fallback = defaultBotPermission(runtime);
-  if (store.getTask(taskId)?.lead) return { ...options, permission: readOnlyBotPermission(runtime) };
+  const task = store.getTask(taskId);
+  if (task?.lead || (task?.managerTaskId && options.permission === readOnlyBotPermission(runtime))) return { ...options, permission: readOnlyBotPermission(runtime) };
   const grant = taskExecutionPermission(store, taskId);
-  if (grant) return { ...options, permission: dispatchPermissionId(runtime, grant) };
+  if (grant) return { ...options, permission: assignmentPermission(store, taskId) ?? dispatchPermissionId(runtime, grant) };
   const executor = taskExecutor(store, taskId);
   if (executor) return { ...options, permission: executor.options.permission ?? fallback };
   const bot = store.db.prepare("SELECT json_extract(data, '$.profileId') AS profileId, json_extract(data, '$.permission') AS permission FROM studio_bots WHERE task_id = ?").get(taskId) as { profileId: string; permission: string | null } | undefined;
@@ -153,15 +193,16 @@ export function codexHomeChange(store: Store, session: Session) {
 export function updatedChatOptions(store: Store, session: Session, options: SessionOptions): SessionOptions {
   if (!session.taskId) return options;
   const fallback = defaultBotPermission(session.runtime);
-  if (store.getTask(session.taskId)?.lead) return { ...options, permission: readOnlyBotPermission(session.runtime) };
+  if (store.getTask(session.taskId)?.lead || isManagedPeer(store, session)) return { ...options, permission: readOnlyBotPermission(session.runtime) };
   const grant = taskExecutionPermission(store, session.taskId);
-  if (grant) return { ...options, permission: dispatchPermissionId(session.runtime, grant) };
+  if (grant) return { ...options, permission: assignmentPermission(store, session.taskId) ?? dispatchPermissionId(session.runtime, grant) };
   return isBotTask(store, session.taskId) || taskExecutor(store, session.taskId) ? { ...options, permission: session.options.permission ?? fallback } : options;
 }
 
 export function isReadOnlyTask(store: Store, taskId: Id | null, runtime: string, options: SessionOptions): boolean {
   if (!taskId) return false;
-  if (store.getTask(taskId)?.lead) return true;
+  const task = store.getTask(taskId);
+  if (task?.lead || (task?.managerTaskId && options.permission === readOnlyBotPermission(runtime))) return true;
   if (taskExecutionPermission(store, taskId) === "read-only") return true;
   if (!supportsReadOnlyBotRuntime(runtime)) return false;
   return (options.permission ?? defaultBotPermission(runtime)) === readOnlyBotPermission(runtime) && !!(isBotTask(store, taskId) || taskExecutor(store, taskId));
@@ -182,7 +223,7 @@ export function isBotHome(store: Store, id: Id): boolean {
 
 export function botInstructions(bot: { name: string; purpose: string; memory?: string }): string {
   return [`你是 ${bot.name}。`, `【职责】\n${bot.purpose.trim() || "尚未设置专门职责。"}`,
-    `【记忆】\n${bot.memory?.trim() || "目前没有保存的长期记忆。"}`].join("\n\n");
+    `【记忆】\n${bot.memory?.trim() || "目前没有保存的长期记忆。"}${bot.memory && lessonConflicts(bot.memory, bot.memory).length ? "\n适用规则有冲突时列出原文并请求确认。" : ""}`].join("\n\n");
 }
 
 /**
@@ -193,7 +234,7 @@ export function withProjectNote(store: Store, botId: Id, workspaceId: Id, instru
   const note = projectNoteText(store, botId, workspaceId);
   return note ? `${instructions}
 
-【你在这个工程的笔记】以下是你以前在这个工程验收通过的交付里记下的经验（人可能整理过），供参考：
+【你在这个工程的笔记】以下经验仅供参考。若同一任务适用的规则相互冲突且无法判断，请列出冲突和来源，按当前任务的决策流程确认后再执行。
 ${note}` : instructions;
 }
 
@@ -210,7 +251,11 @@ export function botTaskInstructions(store: Store, taskId: Id | null): string | u
 export const botSessionPromptKey = (id: Id): string => `bots.sessionPrompt:${id}`;
 
 export function botSessionPrompt(store: Store, id: Id): string | undefined {
-  return store.getKv(botSessionPromptKey(id))?.value;
+  const saved = store.getKv(botSessionPromptKey(id))?.value;
+  const session = store.getSession(id);
+  if (!session?.taskId || !session.cwd || session.runtime === "remote") return saved;
+  const current = sessionWorktreeInstructions(store, session.taskId, session.cwd);
+  return current.startsWith(SPARSE_RULE) ? replaceWorktreeInstructions(saved, current) : saved;
 }
 
 /** Prepend Bot instructions and session skill prompt for runtimes that carry Bot context in prompt text. */

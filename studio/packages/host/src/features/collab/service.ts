@@ -1,5 +1,6 @@
 import { inTurn, managementRoot, type Id, type TaskNote, type MailMessage, type MailRecipient, type DecisionRequest, type ChecklistItem, type MessagePurpose, type Session } from "@amo-studio/protocol";
 import { newId } from "../../store/store.js";
+import { isManagedPeer } from "../../store/task-execution-permission.js";
 import { HostError, boundedText, MAX_NOTE_CHARS, MAX_QUESTION_CHARS, MAX_OPTION_CHARS, MAX_DECISION_OPTIONS } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
 
@@ -111,6 +112,7 @@ export class CollabFeature extends Feature<"sessions"> {
 
   requestDecisionFromSession(sessionId: Id, questionIn: unknown, optionsIn: unknown, detailIn?: unknown, audienceIn?: unknown): DecisionRequest {
     const s = this.requireSession(sessionId);
+    if (isManagedPeer(this.store, s)) throw new HostError("read_only", "请把待确认事项写进回报，由执行主会话统一提问。");
     const question = boundedText(questionIn, "question", MAX_QUESTION_CHARS);
     const options = Array.isArray(optionsIn) ? optionsIn.filter((o): o is string => typeof o === "string" && !!o.trim()).map((o) => o.trim().slice(0, MAX_OPTION_CHARS)).slice(0, MAX_DECISION_OPTIONS) : [];
     const detail = typeof detailIn === "string" && detailIn.trim() ? boundedText(detailIn, "detail", MAX_NOTE_CHARS) : undefined;

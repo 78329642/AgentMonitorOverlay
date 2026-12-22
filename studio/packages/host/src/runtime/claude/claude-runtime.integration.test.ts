@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AccountUsage, ModelProfile, SessionItem, Task, Workspace } from "@amo-studio/protocol";
-import { MOCK_CLAUDE_MODEL, TINY_PNG_BASE64, removeTempDir, startMockAnthropic, type ClaudeMockServer, mockClaudeProvider } from "@amo-studio/testkit";
+import { MOCK_CLAUDE_MODEL, TINY_PNG_BASE64, defaultClaudeScript, removeTempDir, startMockAnthropic, type ClaudeMockServer, mockClaudeProvider } from "@amo-studio/testkit";
+import { readExecutionPlan } from "@amo-studio/protocol";
 import { Store } from "../../store/store.js";
 import { StaticCredentialReader } from "../credentials.js";
 import { ClaudeRuntime } from "./claude-runtime.js";
@@ -50,7 +51,18 @@ beforeAll(async () => {
   claudeHome = join(root, "claude-home");
   wsDir = join(root, "workspace");
   mkdirSync(wsDir, { recursive: true });
-  mock = await startMockAnthropic();
+  mock = await startMockAnthropic({ script(req) {
+    if (!req.tools.length || !JSON.stringify(req.body.messages).includes("native checklist")) return defaultClaudeScript(req);
+    if (!req.afterToolOutput && !req.tools.includes("TaskCreate") && req.tools.includes("ToolSearch"))
+      return { kind: "tool_use", name: "ToolSearch", input: { query: "select:TaskCreate,TaskUpdate,TodoWrite" } };
+    if (req.lastTool?.name === "TaskCreate") {
+      const taskId = /^Task #(\d+)/.exec(req.lastTool.result)?.[1];
+      return { kind: "tool_use", name: "TaskUpdate", input: { taskId, status: "completed" } };
+    }
+    if (req.afterToolOutput && req.lastTool?.name !== "ToolSearch") return { kind: "text", text: "checklist reply" };
+    if (req.tools.includes("TaskCreate")) return { kind: "tool_use", name: "TaskCreate", input: { subject: "Inspect", description: "Inspect the result" } };
+    return { kind: "tool_use", name: "TodoWrite", input: { todos: [{ content: "Inspect", activeForm: "Inspecting", status: "completed" }] } };
+  } });
   store = new Store(join(root, "studio.db"));
   runtime = startRuntime();
   workspace = store.addWorkspace({ path: wsDir, name: "ws" });
@@ -65,6 +77,12 @@ afterAll(async () => {
 });
 
 describe("ClaudeRuntime", () => {
+  it("records the native Claude checklist through the SDK", async () => {
+    const s = await runtime.startSession({ taskId: task.id, topicId: null, profileId: "claude-mock", workspace, text: "native checklist" });
+    await until(() => agentTexts(s.id).includes("checklist reply") && status(s.id) === "idle", "native plan reply", 20_000);
+    expect(items(s.id).map(readExecutionPlan).filter(Boolean)).toMatchObject([{ steps: [{ title: "Inspect", status: "completed" }] }]);
+  }, 60_000);
+
   it("reports transport delivery for the context after the CLI accepts input", async () => {
     const received = vi.fn();
     runtime.on("message-delivered", received);

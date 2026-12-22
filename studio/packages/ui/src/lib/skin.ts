@@ -26,8 +26,17 @@ export type SkinBotFrameStyle = "circle" | "squircle" | "double" | "none";
 export type SkinBotRailNameMode = "none" | "drawer" | "dock";
 export type SkinBotWorkingAnim = "spin" | "pulse" | "none";
 export type SkinBotExpandedMulti = "chips" | "dots" | "preview";
-/** 拖动机器人时可投递区域（输入框 / 新建任务加入区 / 右栏参与机器人）的动态框选皮肤（8 版）。 */
-export type SkinBotDragStyle = "marching" | "orbit" | "hud" | "radar" | "pulse" | "prism" | "beacon" | "stripe";
+/** 拖动机器人时可投递区域与空间感应高亮的动态皮肤（原 V1–V8 + 空间降噪 S1–S12）。 */
+export type SkinBotDragStyle =
+  | "marching" | "orbit" | "hud" | "radar" | "pulse" | "prism" | "beacon" | "stripe"
+  | "spotlight" | "tether" | "edge-magnet" | "sonar" | "compass" | "rim-light" | "firefly" | "prism-caustics" | "plasma-arc" | "stardust" | "aurora-ribbon" | "holo-scan";
+export const SPATIAL_BOT_DRAG_STYLES: ReadonlySet<SkinBotDragStyle> = new Set([
+  "spotlight", "tether", "edge-magnet", "sonar", "compass", "rim-light", "firefly", "prism-caustics", "plasma-arc", "stardust", "aurora-ribbon", "holo-scan",
+]);
+/** 拖动机器人时右键呼出的 GTA 风格径向轮盘皮肤（5 版）。 */
+export type SkinBotWheelStyle = "tactical" | "pills" | "orbs" | "airy-solid" | "aurora-jewel";
+/** 成长工坊星盘天赋树外观（2026-12-17 用户定，3 版精修：日食双轨 / 自由星座 / 琉璃天文馆）。 */
+export type SkinBotAstrolabeStyle = "eclipse" | "constellation" | "prism";
 export type SkinCanvasPattern = "dots" | "grid" | "plain";
 export type SkinCanvasEdge = "solid" | "dashed" | "glow";
 export type SkinComposerStyle = "floating" | "flat" | "accent";
@@ -88,6 +97,8 @@ export interface SkinBotStatusConfig {
   expandedMulti: SkinBotExpandedMulti;
   expandedRing: boolean;
   dragStyle: SkinBotDragStyle;
+  wheelStyle: SkinBotWheelStyle;
+  astrolabeStyle: SkinBotAstrolabeStyle;
   colors: SkinBotStatusColors;
 }
 
@@ -226,6 +237,32 @@ export const SKIN_BOT_DRAG_STYLES: ReadonlyArray<{ id: SkinBotDragStyle; code: s
   { id: "prism", code: "V6", name: "炫彩霓虹", desc: "高饱和多色光谱粗框高速流转，极高辨识度" },
   { id: "beacon", code: "V7", name: "能量信标", desc: "强对比实框 + 内外双环雷达波纹持续脉冲" },
   { id: "stripe", code: "V8", name: "警戒斜纹", desc: "机甲风高对比流动斜纹光带框 + 能量斜纹底" },
+  { id: "spotlight", code: "S1", name: "聚光探照灯", desc: "空间降噪：230px 距离衰减场，远处静默、近处浮现细框" },
+  { id: "tether", code: "S2", name: "最近三项雷达", desc: "空间降噪：最多只亮最近的 3 个目标并轻虚线牵引，绝不爆框" },
+  { id: "edge-magnet", code: "S3", name: "单边磁吸", desc: "空间降噪：只点亮目标面向机器人的那一条边，告别嵌套网格" },
+  { id: "sonar", code: "S4", name: "声呐水波纹", desc: "空间降噪：周期发出声呐环，波峰扫过目标短暂亮起余晖即灭" },
+  { id: "compass", code: "S5", name: "径向罗盘仪", desc: "空间降噪：远处零边框，机器人周围微罗盘刻度针指向最近目标" },
+  { id: "rim-light", code: "S6", name: "物理受光边", desc: "空间降噪：点光源打光，只照亮周围目标朝向光标的受光边缘" },
+  { id: "firefly", code: "S7", name: "流萤粒子桥", desc: "空间降噪：向最近 2 个目标释放沿弧线飞行的微光流萤粒子" },
+  { id: "prism-caustics", code: "S8", name: "棱镜折射光场", desc: "绚丽降噪：彩虹点光源折射朝光边，命中绽放完整彩虹流光与星芒" },
+  { id: "plasma-arc", code: "S9", name: "赛博电弧充能", desc: "绚丽降噪：向最近 2 个目标射出跳动霓虹电弧，命中化为等离子护盾" },
+  { id: "stardust", code: "S10", name: "星尘彗尾星环", desc: "绚丽降噪：拖动洒出流金紫粉星尘彗尾，命中绽放流金旋转星环" },
+  { id: "aurora-ribbon", code: "S11", name: "极光磁力丝带", desc: "绚丽降噪：向最近 3 个目标飘出青紫品红极光丝带，命中绽放极光流边" },
+  { id: "holo-scan", code: "S12", name: "全息脉冲扫描仪", desc: "绚丽降噪：自带青/品红全息雷达环与旋转扇叶，扫过目标短暂亮起残影" },
+];
+
+export const SKIN_BOT_WHEEL_STYLES: ReadonlyArray<{ id: SkinBotWheelStyle; code: string; name: string; desc: string }> = [
+  { id: "airy-solid", code: "R7", name: "零黑幕实心亮", desc: "不压暗背景，轻磨砂扇区 + 高对比实心高亮选中" },
+  { id: "tactical", code: "R1", name: "经典 GTA 盘", desc: "深色磨砂环形扇区，选中外弹高亮，辨识度高" },
+  { id: "pills", code: "R2", name: "玻璃胶囊环", desc: "围绕机器人头像的 4 颗悬浮圆角胶囊 + 指向光束" },
+  { id: "orbs", code: "R6", name: "能量星盘", desc: "4 颗悬浮能量球环绕，滑向即放大发光，遮挡最小" },
+  { id: "aurora-jewel", code: "R9", name: "极光宝石", desc: "深邃暗紫玻璃底 + 青紫粉极光渐变流光选中" },
+];
+
+export const SKIN_BOT_ASTROLABE_STYLES: ReadonlyArray<{ id: SkinBotAstrolabeStyle; code: string; name: string; desc: string }> = [
+  { id: "eclipse", code: "A01", name: "日食双轨星盘", desc: "深空曜蓝 + 60 分度天文刻环：内环阳轨放生效星核，外环月蚀暗轨承接休眠星核，单击丝滑跃迁" },
+  { id: "constellation", code: "A04", name: "自由星座星群", desc: "三色丝绸星云底幕（项目金 / 插件紫 / 全局青）+ 星座光丝连线，休眠星核缩为蚀月暗星自动断线" },
+  { id: "prism", code: "A05", name: "琉璃天文馆", desc: "Carbon & Indigo × 72 分度精密表盘与光学折射玻璃星核，深浅双主题均克制耐看" },
 ];
 
 export const DEFAULT_BOT_STATUS: SkinBotStatusConfig = {
@@ -243,6 +280,8 @@ export const DEFAULT_BOT_STATUS: SkinBotStatusConfig = {
   expandedMulti: "dots",
   expandedRing: false,
   dragStyle: "marching",
+  wheelStyle: "airy-solid",
+  astrolabeStyle: "eclipse",
   colors: {
     help: "#f59e0b",
     review: "#a78bfa",
@@ -798,7 +837,7 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
   out.push(`:root[data-skin] .thread-inner { font-size: ${skin.chatFontSize}px; line-height: ${skin.chatLineHeight}; }`);
   if (skin.panelStyle === "elevated") {
     const subtleEdge = skin.borderLevel === "subtle" ? " border-color: light-dark(rgba(24, 24, 27, 0.06), rgba(255, 255, 255, 0.035));" : "";
-    out.push(`:root[data-skin] :is(.card, .canvas-card, .composer-card, .draft-composer, .focus-panel, .settings-card-body, .settings-kpi-card, .settings-page-inner > .settings-section, .worktree-toolbar, .worktree-shared-project, .stats-card, .duty-item, .bot-request, .models-nav, .models-detail > .settings-section, .channel-page > .settings-section, .subsession-models, .subsession-editor) {${subtleEdge} box-shadow: 0 8px 24px ${ld("shadow")}, inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.035)); }`);
+    out.push(`:root[data-skin] :is(.card, .canvas-card, .composer-card, .draft-composer, .focus-panel, .settings-card-body, .settings-kpi-card, .settings-page-inner > .settings-section, .worktree-toolbar, .worktree-shared-project, .stats-card, .duty-item, .bot-request, .models-nav, .models-detail > .settings-section, .channel-page > .settings-section) {${subtleEdge} box-shadow: 0 8px 24px ${ld("shadow")}, inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.035)); }`);
     // 微立体卡片的选中态：保持干净炭灰底色 + 1.5px 亮青描边与克制外发光（其余侧栏/筛选保持中性底色不抢戏）。
     out.push(`:root[data-skin] :is(.settings-kpi-card[aria-pressed="true"], .settings-kpi-card.is-selected, .settings-visual-card[aria-checked="true"], .card[aria-current="true"], .card.selected, .canvas-card.selected) { background: var(--panel); border: 1.5px solid var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 18%, transparent), 0 0 16px color-mix(in srgb, var(--primary) 12%, transparent); }`);
   }
@@ -845,7 +884,7 @@ export function compileSkinCss(skin: SkinConfig, wallpaperUrl?: string): string 
   if (skin.navActiveStyle === "bar") out.push(`:root[data-skin] .nav-row[aria-current="true"] { border-inline-start: 2.5px solid var(--primary); }`);
   else if (skin.navActiveStyle === "outline") {
     out.push(`:root[data-skin] .nav-row[aria-current="true"] { background: var(--panel); border: 1.5px solid var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 18%, transparent), 0 0 14px color-mix(in srgb, var(--primary) 14%, transparent); }`);
-    out.push(`:root[data-skin] :is(.settings-tab[aria-selected="true"], .settings-foot-btn[aria-current="page"], .models-nav-item[aria-current="page"], .subsession-model[aria-current="page"], .worktree-tab[aria-selected="true"], .worktree-filter-pill[aria-pressed="true"], .wt-view-btn[aria-pressed="true"]) { background: var(--settings-card); border: 1.5px solid var(--primary); color: var(--text); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 18%, transparent), 0 0 14px color-mix(in srgb, var(--primary) 14%, transparent); }`);
+    out.push(`:root[data-skin] :is(.settings-tab[aria-selected="true"], .settings-foot-btn[aria-current="page"], .models-nav-item[aria-current="page"], .worktree-tab[aria-selected="true"], .worktree-filter-pill[aria-pressed="true"], .wt-view-btn[aria-pressed="true"]) { background: var(--settings-card); border: 1.5px solid var(--primary); color: var(--text); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 18%, transparent), 0 0 14px color-mix(in srgb, var(--primary) 14%, transparent); }`);
     out.push(`:root[data-skin] :is(.settings-kpi-card[aria-pressed="true"], .settings-kpi-card.is-selected, .wt-kpi-card[aria-pressed="true"], .settings-visual-card[aria-checked="true"], .settings-page .chip[aria-checked="true"], .settings-page .chip[aria-pressed="true"]) { background: var(--settings-card); border: 1.5px solid var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 22%, transparent), 0 0 18px color-mix(in srgb, var(--primary) 14%, transparent); }`);
     out.push(`:root[data-skin] :is(.settings-switch, .settings-page .feature-row input[type="checkbox"], .settings-page .quota-row input[type="checkbox"], .settings-page .duty-toggle input[type="checkbox"], .settings-page .mcp-actions input[type="checkbox"], .settings-page .channel-hide input[type="checkbox"], .settings-page .model-default-fast input[type="checkbox"]):checked { background: color-mix(in srgb, var(--primary) 18%, var(--settings-well)); border-color: var(--primary); box-shadow: 0 0 10px color-mix(in srgb, var(--primary) 20%, transparent); }`);
   }
@@ -913,7 +952,9 @@ function normalizeBotStatus(v: unknown): SkinBotStatusConfig {
     helpPulse: b.helpPulse === true,
     expandedMulti: oneOf(b.expandedMulti, ["chips", "dots", "preview"], DEFAULT_BOT_STATUS.expandedMulti),
     expandedRing: b.expandedRing !== false,
-    dragStyle: oneOf(b.dragStyle, ["marching", "orbit", "hud", "radar", "pulse", "prism", "beacon", "stripe"], DEFAULT_BOT_STATUS.dragStyle),
+    dragStyle: oneOf(b.dragStyle, SKIN_BOT_DRAG_STYLES.map((x) => x.id), DEFAULT_BOT_STATUS.dragStyle),
+    wheelStyle: oneOf(b.wheelStyle, SKIN_BOT_WHEEL_STYLES.map((x) => x.id), DEFAULT_BOT_STATUS.wheelStyle),
+    astrolabeStyle: oneOf(b.astrolabeStyle, SKIN_BOT_ASTROLABE_STYLES.map((x) => x.id), DEFAULT_BOT_STATUS.astrolabeStyle),
     colors: {
       help: hex(c.help, DEFAULT_BOT_STATUS.colors.help),
       review: hex(c.review, DEFAULT_BOT_STATUS.colors.review),
@@ -1138,7 +1179,10 @@ export function applySkin(skin: SkinConfig = activeSkin()): void {
   const lc = skin.linkConfig ?? DEFAULT_LINK_CONFIG;
   root.dataset.linkStyle = lc.style;
   root.dataset.linkIcons = lc.showIcon ? "on" : "off";
-  root.dataset.botDragStyle = (skin.botStatus ?? DEFAULT_BOT_STATUS).dragStyle;
+  const bs = skin.botStatus ?? DEFAULT_BOT_STATUS;
+  root.dataset.botDragStyle = bs.dragStyle;
+  root.dataset.botWheelStyle = bs.wheelStyle;
+  root.dataset.botAstrolabeStyle = bs.astrolabeStyle;
   if (typeof window !== "undefined") {
     const solidBg = deriveSkin(skin, skin.mode).bgSolid;
     (window as Window & { amo?: { setWindowBg?: (hex: string) => void } }).amo?.setWindowBg?.(solidBg);

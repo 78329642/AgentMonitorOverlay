@@ -1,8 +1,10 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
-import { CARD_H_DESC, LAYOUT, managementHeight, taskCardSize, taskWhere, type CanvasNode, type ModelProfile, type ProfileChoices, type Session, type SessionStatus, type StudioBot, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
+import { CARD_H_DESC, LAYOUT, managementHeight, taskCardSize, taskWhere, type CanvasNode, type ModelProfile, type ProfileChoices, type Session, type SessionStatus, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
 import { COLUMN_NAMES, needsPerson, relativeTime, SESSION_LOOK, taskSessionLook, taskSessions, taskStatus, type StatusLook } from "../lib/status.js";
 import type { ContextHint } from "./useContextHints.js";
 import { TaskRunner } from "../board/TaskRunner.js";
+import { taskSurface } from "../board/botMaterials.js";
+import { botSurface } from "../bots/botSurface.js";
 import { TaskModels } from "../lib/TaskModels.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
 import { HolderBadge, RouteDeclineMark } from "../task/HolderTag.js";
@@ -60,7 +62,7 @@ function cardColumnLook(column: TaskColumn | undefined, status: SessionStatus | 
   if (column && (!status || status === "idle" || status === "completed")) return COLUMN_LOOK[column];
 }
 
-export function TaskCard({ node, task, sessions, profiles, choices, workspaces, selected, flag, linking, handles, onOpen, onDetails, onMouseDown, onContextMenu, onMouseEnter, onMouseLeave, manager, management, dimmed, hoverDimmed, hoverFocused, radarActive, pingKind, onLocateManager, contextHint, runLabel, deliveryLabel, waitingOn, flowState, bots = [] }: CardEvents & CardModels & { node: CanvasNode; task: Task; bots?: readonly StudioBot[]; sessions: readonly Session[]; workspaces: readonly Workspace[]; linking: boolean; onOpen(): void; onDetails?(): void; onMouseEnter?(): void; onMouseLeave?(): void; manager?: Task; management?: { directLeadCount: number; workerCount: number; pending: number; toggle?: () => void; progress?: { done: number; total: number } }; dimmed?: boolean; hoverDimmed?: boolean; hoverFocused?: boolean; radarActive?: boolean; pingKind?: "running" | "review"; onLocateManager?(): void; contextHint?: ContextHint; runLabel?: string; deliveryLabel?: string; waitingOn?: string; flowState?: string }) {
+export function TaskCard({ node, task, sessions, profiles, choices, workspaces, selected, flag, linking, handles, onOpen, onDetails, onMouseDown, onContextMenu, onMouseEnter, onMouseLeave, manager, management, dimmed, hoverDimmed, hoverFocused, radarActive, pingKind, onLocateManager, contextHint, runLabel, deliveryLabel, waitingOn, flowState }: CardEvents & CardModels & { node: CanvasNode; task: Task; sessions: readonly Session[]; workspaces: readonly Workspace[]; linking: boolean; onOpen(): void; onDetails?(): void; onMouseEnter?(): void; onMouseLeave?(): void; manager?: Task; management?: { directLeadCount: number; workerCount: number; pending: number; toggle?: () => void; progress?: { done: number; total: number } }; dimmed?: boolean; hoverDimmed?: boolean; hoverFocused?: boolean; radarActive?: boolean; pingKind?: "running" | "review"; onLocateManager?(): void; contextHint?: ContextHint; runLabel?: string; deliveryLabel?: string; waitingOn?: string; flowState?: string }) {
   const own = taskSessions(task, sessions);
   const status = taskStatus(own);
   const sessionLook = taskSessionLook(own, status);
@@ -71,6 +73,7 @@ export function TaskCard({ node, task, sessions, profiles, choices, workspaces, 
   const where = taskWhere(task, workspaces);
   // An archived task keeps its card (2026-10-22): greyed, marked 已归档, so its links and dependencies still make sense.
   const archived = !!task.archivedAt;
+  const showHolder = !archived && (executionHolder(task) || task.holderSwitch);
   const term = task.botLead?.kind === "appointed" ? task.botLead.term : undefined;
   const size = taskCardSize(node, task);
   const lines = node.size ? descLines(size.h - managementHeight(task)) : 2;
@@ -92,6 +95,8 @@ export function TaskCard({ node, task, sessions, profiles, choices, workspaces, 
       tabIndex={0}
       aria-label={task.title || "未命名任务"}
       data-testid="canvas-card"
+      {...taskSurface(task, [where, workflowLabel || look?.label, management?.pending && `${management.pending} 项待确认`].filter(Boolean).join(" · "))}
+      data-bot-lasso=""
       data-node-id={node.id}
       data-group-id={node.groupId ?? ""}
       data-color={node.color}
@@ -135,7 +140,7 @@ export function TaskCard({ node, task, sessions, profiles, choices, workspaces, 
         )}
         {task.title || "未命名任务"}
       </span>
-      <span className="canvas-card-meta">
+      <span className="canvas-card-meta" title={showHolder ? where : undefined}>
         {archived ? (
           <span>{[where, task.archivedAt ? `${relativeTime(task.archivedAt)}归档` : ""].filter(Boolean).join(" · ")}</span>
         ) : (
@@ -144,13 +149,13 @@ export function TaskCard({ node, task, sessions, profiles, choices, workspaces, 
             <span style={{ color: look?.text ?? "var(--text-dim)" }} title={workflowLabel || (columnLook ? sessionLook?.label : undefined)}>{workflowLabel || look?.label || "未开始"}</span>
             {status === "running" && <TaskRunner sessions={own} />}
             <RouteDeclineMark task={task} />
-            <span title={where}>· {[where, !term && live ? `${live} 个会话` : ""].filter(Boolean).join(" · ")}</span>
+            {showHolder && <HolderBadge task={task} profiles={profiles} size={14} />}
+            <span className="canvas-card-where" title={where}><span>· {[where, !term && live ? `${live} 个会话` : ""].filter(Boolean).join(" · ")}</span></span>
             {contextHint && <span className="canvas-context-hint" data-testid="canvas-context-hint" title={contextHint.detail}>{contextHint.label}</span>}
           </>
         )}
       </span>
-      {/* A Bot-held execution card shows its holder (Bot · model) on the model line (Bot 持卡 step 2b, 2026-12-11). */}
-      {!archived && (executionHolder(task) || task.holderSwitch) ? <HolderBadge task={task} bots={bots} profiles={profiles} size={14} /> : <TaskModels sessions={own} profiles={profiles} choices={task.remote ? new Map() : choices} />}
+      <TaskModels sessions={own} profiles={profiles} choices={task.remote ? new Map() : choices} planned={task.plannedModel} />
       {task.managerTaskId && <button type="button" className="link-btn canvas-manager" title="定位直属主控" onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onLocateManager?.(); }}>直属：{manager?.title || "主控不可用"}</button>}
       {task.lead && management && <span className="canvas-management-summary" data-testid="canvas-management-summary">
         {term && <span className="canvas-lead-identity"><BotAvatar name={term.name} avatar={term.avatar} size={14} /><span title={term.name}>{task.managerTaskId ? "中控" : "总主控"} · {term.name}</span></span>}
@@ -190,6 +195,8 @@ export function RefCard({ node, target, topics, sessions, profiles, choices, wor
       aria-label={`引用 ${target?.title || "未命名任务"}`}
       title={gone ? "引用的任务已不在了；删掉这张卡片即可" : "引用卡片：任务属于别的专题，删掉卡片不影响任务"}
       data-testid="canvas-ref"
+      {...(target && taskSurface(target, home))}
+      data-bot-lasso=""
       data-node-id={node.id}
       data-group-id={node.groupId ?? ""}
       data-color={node.color}
@@ -209,7 +216,7 @@ export function RefCard({ node, target, topics, sessions, profiles, choices, wor
         {refStatus === "running" && <TaskRunner sessions={own} />}
         <span className="ref-home">{gone ? "可以删掉这张卡片" : `· ${home}`}</span>
       </span>
-      {!gone && <TaskModels sessions={own} profiles={profiles} choices={target?.remote ? new Map() : choices} />}
+      {!gone && <TaskModels sessions={own} profiles={profiles} choices={target?.remote ? new Map() : choices} planned={target?.plannedModel} />}
       {described && lines > 0 && (
         <span className="canvas-card-desc" title={target.description} style={lines !== 2 ? { WebkitLineClamp: lines } : undefined}>
           {target.description}
@@ -229,6 +236,8 @@ export function NoteCard({ node, selected, flag, handles, onMouseDown, onContext
       className={`canvas-note${size ? " is-sized" : ""}${selected ? " selected" : ""}`}
       style={size ? { left: node.pos.x, top: node.pos.y, width: size.w, height: size.h } : { left: node.pos.x, top: node.pos.y, width: NOTE_W, minHeight: NOTE_H }}
       data-testid="canvas-note"
+      {...(node.text.trim() && botSurface(() => ({ kind: "text", key: node.id, title: "画布便签", text: node.text, hint: "松手整理便签" })))}
+      data-bot-lasso=""
       data-node-id={node.id}
       data-group-id={node.groupId ?? ""}
       data-color={node.color}

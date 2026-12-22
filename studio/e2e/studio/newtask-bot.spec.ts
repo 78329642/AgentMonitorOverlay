@@ -1,7 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { defaultScript } from "@amo-studio/testkit";
 import type { BotSkillCatalog, StateSnapshot, StudioBot, Workspace } from "@amo-studio/protocol";
 import { fillDraftTitle, pickDraftProject } from "../support/newtask.js";
 import { launchStudio, screenshot } from "../support/studio.js";
@@ -16,7 +15,7 @@ test("new task sends its initial Bot mention once without joining", async () => 
     await input.pressSequentially("@");
     await page.getByRole("option", { name: /审核员/ }).click();
     await expect(input.locator(".bot-mention-chip")).toHaveCount(1);
-    await expect(page.getByRole("group", { name: "参与机器人" })).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "协作" })).toHaveCount(0);
     await page.keyboard.insertText("请检查交付。");
     const sends = () => studio.api<unknown[]>("GET", "/api/bot-requests");
     expect(await sends()).toHaveLength(0);
@@ -33,8 +32,8 @@ test("new task sends its initial Bot mention once without joining", async () => 
 });
 
 test("combines Bot capabilities in a single task and edits them without sending a Bot message", async () => {
-  const studio = await launchStudio({ taskSidebar: false, mockScript: req => req.lastUserText.includes("现在交付") || req.afterToolOutput
-    ? defaultScript({ ...req, lastUserText: '[[mcp: task_submit_result {"summary":"共同交付","verification":"已核对","acceptanceChecks":[{"criterion":"共同交付","status":"verified","detail":"已核对"}]}]]' })
+  const studio = await launchStudio({ taskSidebar: false, mockScript: req => req.lastUserText.includes("现在交付")
+    ? { kind: "text", text: "已核对交付记录。" }
     : { kind: "text", text: "已收到检查要求。" } });
   try {
     const { page, app } = studio;
@@ -71,8 +70,8 @@ test("combines Bot capabilities in a single task and edits them without sending 
     await expect(page.getByRole("option", { name: /停用机器人/ })).toHaveCount(0);
     await expect(page.getByRole("option", { name: /验收项目/ })).toBeVisible();
     await screenshot(app, "studio", "newtask-bot-mentions", page);
-    await page.getByRole("button", { name: "加入交付机器人" }).click();
-    const chips = page.getByRole("group", { name: "参与机器人" });
+    await page.getByRole("button", { name: "添加交付机器人协作" }).click();
+    const chips = page.getByRole("group", { name: "协作" });
     await expect(chips).toContainText("交付机器人");
     await expect(model).toContainText("Mock Model");
     await expect(permission).toHaveValue("read-only");
@@ -80,10 +79,10 @@ test("combines Bot capabilities in a single task and edits them without sending 
     await page.getByRole("button", { name: "移除交付机器人" }).click();
     await expect(chips).toHaveCount(0);
     await input.pressSequentially("@");
-    await page.getByRole("button", { name: "加入交付机器人" }).click();
+    await page.getByRole("button", { name: "添加交付机器人协作" }).click();
 
     await input.pressSequentially("@");
-    await page.getByTestId("suggest").getByRole("button", { name: "加入架构师" }).click();
+    await page.getByTestId("suggest").getByRole("button", { name: "添加架构师协作" }).click();
     const message = "检查当前项目的交付记录。";
     await page.keyboard.insertText(message);
     await expect(input).toHaveText(message);
@@ -119,31 +118,42 @@ test("combines Bot capabilities in a single task and edits them without sending 
     const panel = page.getByTestId("task-participants");
     const rows = panel.getByTestId("task-participant");
     await expect(rows).toHaveCount(2);
-    await expect(panel.getByText("已参与", { exact: true })).toHaveCount(2);
+    await expect(panel.getByText("协作", { exact: true })).toHaveCount(2);
+    const member = panel.getByRole("button", { name: "打开 架构师 的工位" });
+    await member.hover();
+    await screenshot(app, "studio", "task-participant-open", page);
+    await member.click();
+    const station = page.getByTestId("bot-action");
+    await expect(station).toContainText("架构师");
+    await page.keyboard.press("Escape");
+    await expect(station).toBeHidden();
+    await expect(rows).toHaveCount(2);
     await panel.getByRole("button", { name: "移除架构师" }).click();
+    await expect(station).toBeHidden();
     await expect(rows).toHaveCount(1);
-    await expect(panel).toContainText("曾参与");
+    await expect(panel).toContainText("曾协作");
     const composer = page.getByRole("textbox", { name: "输入消息" });
     await composer.pressSequentially("@");
     const list = page.getByTestId("suggest");
-    await expect(list.getByRole("button", { name: "加入架构师" })).toBeVisible();
+    await expect(list.getByRole("button", { name: "添加架构师协作" })).toBeVisible();
     await screenshot(app, "studio", "task-capabilities-picker", page);
-    await list.getByRole("button", { name: "加入架构师" }).click();
+    await list.getByRole("button", { name: "添加架构师协作" }).click();
     await expect(rows).toHaveCount(2);
     await expect(composer.locator(".bot-mention-chip")).toHaveCount(0);
     await screenshot(app, "studio", "task-capabilities", page);
     await panel.getByRole("button", { name: "移除交付机器人" }).click();
     await panel.getByRole("button", { name: "移除架构师" }).click();
     await expect(rows).toHaveCount(0);
-    await panel.getByRole("button", { name: "添加架构师" }).click();
+    await panel.getByRole("button", { name: "＋ 添加协作" }).click();
+    await panel.getByRole("button", { name: "添加架构师协作" }).click();
     await expect(rows).toHaveCount(1);
     await composer.fill("现在交付");
     await composer.press("Enter");
-    await page.getByTestId("root-delivery-open-modal").click({ timeout: 25000 });
-    await expect(page.getByText("本版参与机器人 · 交付机器人、架构师")).toBeVisible();
-    await screenshot(app, "studio", "task-participants-review", page);
-    await page.getByTestId("root-delivery-modal-accept").click();
-    await expect.poll(async () => (await studio.api<StateSnapshot>("GET", "/api/state")).tasks.find(t => t.id === task?.id)?.column).toBe("done");
+    await expect(page.getByText("已核对交付记录。").first()).toBeVisible({ timeout: 25000 });
+    expect(modelInput()).toContain("这是普通任务");
+    await expect(page.getByTestId("root-delivery-notice")).toHaveCount(0);
+    expect((await studio.api<StateSnapshot>("GET", "/api/state")).tasks.find(t => t.id === task?.id)?.column).not.toBe("review");
+    await screenshot(app, "studio", "task-participants-chat", page);
     expect((await studio.api<StateSnapshot>("GET", "/api/state")).sessions).toHaveLength(1);
   } finally { await studio.close(); }
 });

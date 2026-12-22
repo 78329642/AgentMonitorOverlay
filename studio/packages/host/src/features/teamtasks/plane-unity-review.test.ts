@@ -238,13 +238,11 @@ it.skipIf(process.platform !== "win32")("serializes a bot and an ordinary task o
     const runId = queue.enqueue(first, firstInput, true);
     expect(queue.enqueue(first, firstInput, true)).toBe(runId);
     const { key, checkout } = queue.worktreeCheckouts()[0]!;
-    const remove = vi.fn(async () => {});
     expect(existsSync(checkout)).toBe(false);
     const secondInput = { ...second, editor, method: "Fixture.Run", buildTarget: "win64" as const };
     const secondId = queue.enqueue(second, secondInput, true);
     expect(queue.enqueue(second, secondInput, true)).toBe(secondId);
-    await expect(queue.removeWorktree(key, remove)).rejects.toThrow("排队");
-    expect(remove).not.toHaveBeenCalled();
+    expect(queue.worktreeCheckouts().find(row => row.key === key)?.busy).toBe(true);
     const waitOptions = { timeout: 15_000 };
     await vi.waitFor(() => expect(queue.view(first)?.current?.state).toBe("recording"), waitOptions);
     expect(queue.view(second)).toMatchObject({ occupant: { item: "QA-1" }, position: 1 });
@@ -262,7 +260,7 @@ it.skipIf(process.platform !== "win32")("serializes a bot and an ordinary task o
     saveStatus(firstDir, { state: "playing", editorPid: process.pid, video: true });
     await vi.waitFor(() => expect(queue.view(first)?.current?.state).toBe("playing"), waitOptions);
     writeFileSync(asset("after-first-run.txt"), "Editor residue");
-    await expect(queue.removeWorktree(key, remove)).rejects.toThrow("正在运行");
+    expect(queue.worktreeCheckouts().find(row => row.key === key)?.busy).toBe(true);
     expect(queue.view(second)?.current?.state).toBe("queued");
     expect(launches).toHaveLength(1);
     expect(reviewRef(a.cwd)).toBe(first.commit);
@@ -296,8 +294,8 @@ it.skipIf(process.platform !== "win32")("serializes a bot and an ordinary task o
     saveStatus(secondDir, { state: "ready", video: true });
     await vi.waitFor(() => expect(queue.view(second)?.current?.state).toBe("ready"), waitOptions);
     const secondRun = queue.view(second)!.current!;
-    await queue.removeWorktree(key, remove);
-    expect(remove).toHaveBeenCalledOnce();
+    await queue.reclaimStorage(Date.now(), () => false, () => {});
+    expect(existsSync(checkout)).toBe(true);
     expect(secondRun.evidenceFiles).toEqual(["nunit", "frame-index"]);
     expect(readFileSync(queue.media(second.taskId, secondRun.id, "nunit").path, "utf8")).toBe("<test-run />");
     expect(() => queue.media(second.taskId, secondRun.id, "observations")).toThrow(/未保存/);

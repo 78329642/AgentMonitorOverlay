@@ -57,7 +57,36 @@ final class Devices {
     private static String hash(String s) throws Exception {
         return hex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));
     }
+    private static final Object mutations=new Object();
     JSONObject request(JSONObject input) throws Exception {
+        String op=input.optString("op");
+        if("pair".equals(op)||"forget".equals(op)||"relocate".equals(op))synchronized(mutations){return execute(input);}
+        return execute(input);
+    }
+    // Only look for an existing pairing. A datagram is a hint, never proof of identity.
+    String discover(String id) throws Exception {
+        JSONArray arr=read();
+        String pin=null;
+        for(int i=0;i<arr.length();i++)if(id.equals(arr.getJSONObject(i).getString("id")))pin=arr.getJSONObject(i).getString("pin");
+        if(pin==null)throw new Rejected("请先配对电脑");
+        try(MulticastSocket socket=new MulticastSocket()){
+            socket.setTimeToLive(1);
+            String nonce=UUID.randomUUID().toString().replace("-","");
+            byte[] bytes=("AMO-DISCOVER-050 "+nonce).getBytes(StandardCharsets.US_ASCII);
+            socket.send(new DatagramPacket(bytes,bytes.length,InetAddress.getByName("239.255.47.86"),47862));
+            long until=android.os.SystemClock.elapsedRealtime()+2000;
+            byte[] buffer=new byte[128];
+            while(android.os.SystemClock.elapsedRealtime()<until){
+                socket.setSoTimeout((int)Math.max(1,until-android.os.SystemClock.elapsedRealtime()));
+                DatagramPacket reply=new DatagramPacket(buffer,buffer.length);
+                try{socket.receive(reply);}catch(SocketTimeoutException end){break;}
+                if(reply.getAddress() instanceof Inet4Address&&("AMO-DIRECT-050 "+nonce+" "+pin).equals(new String(buffer,0,reply.getLength(),StandardCharsets.US_ASCII)))
+                    return reply.getAddress().getHostAddress()+":47862";
+            }
+        }
+        throw new Rejected("未找到原电脑，请检查同一局域网或手动填写地址");
+    }
+    private JSONObject execute(JSONObject input) throws Exception {
         JSONArray peers = read();
         String op = input.getString("op");
         if ("pair".equals(op)) {
@@ -87,7 +116,18 @@ final class Devices {
                     post(next,new Pin(peer.getString("pin")),peer.getString("secret"),new JSONObject().put("op","list"));
                     peer.put("address",next);
                     save(peers);
-                } else return post(peer.getString("address"),new Pin(peer.getString("pin")),peer.getString("secret"),input.getJSONObject("action"));
+                } else {
+                    String address=peer.getString("address"),pin=peer.getString("pin"),secret=peer.getString("secret");
+                    JSONObject action=input.getJSONObject("action");
+                    try { return post(address,new Pin(pin),secret,action); }
+                    catch (IOException e) {
+                        // Only replay a read interrupted in transit. Certificate failures and writes must surface immediately.
+                        String kind=action.optString("op");
+                        if (!"image".equals(kind)&&!"document".equals(kind)) throw e;
+                        if (e instanceof SSLException || !(e instanceof EOFException || e instanceof SocketException || e.getCause() instanceof SSLException)) throw e;
+                        return post(address,new Pin(pin),secret,action);
+                    }
+                }
             }
         } else if (!"state".equals(op)) throw new Rejected("操作不可用");
         for (int i=0;i<peers.length();i++) {
@@ -102,6 +142,7 @@ final class Devices {
     private static final class Pin implements X509TrustManager {
         final String expected;
         String actual;
+        boolean invalid;
         Pin(String pin) { expected = pin; }
         public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
         public void checkClientTrusted(X509Certificate[] chain,String auth) throws CertificateException { throw new CertificateException(); }
@@ -110,7 +151,7 @@ final class Devices {
                 chain[0].checkValidity();
                 actual = hex(MessageDigest.getInstance("SHA-256").digest(chain[0].getEncoded()));
                 if (!expected.isEmpty() && !expected.equals(actual)) throw new CertificateException();
-            } catch (GeneralSecurityException e) { throw new CertificateException(e); }
+            } catch (GeneralSecurityException e) { invalid=true;throw new CertificateException(e); }
         }
     }
     private static JSONObject post(String address, Pin trust, String secret, JSONObject data) throws Exception {
@@ -150,6 +191,10 @@ final class Devices {
                 if (status != 200) throw new Rejected(body.optString("error","请求未完成"));
                 return body;
             }
+        } catch (SSLException e) {
+            // TLS may be interrupted while switching networks. Only a trust failure invalidates the cache.
+            if(trust.invalid||e instanceof SSLPeerUnverifiedException)throw e;
+            throw new IOException("连接中断",e);
         } finally { c.disconnect(); }
     }
 }

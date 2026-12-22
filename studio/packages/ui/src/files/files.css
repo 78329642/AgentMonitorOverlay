@@ -139,3 +139,8 @@ a.file-link.file-chip:hover .file-chip-name { text-decoration: underline; text-u
 .tc-purpose-delete:hover:not(:disabled) { background: var(--chat-hover); color: var(--chat-error); }
 .tc-purpose-delete:disabled { cursor: default; opacity: 0.6; }
 .tc-purpose-removed { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.tc-commits { background: var(--panel); border-inline-start: 2px solid var(--primary); }
+.tc-commits .tc-head { font-size: var(--fs-cap); color: var(--chat-dim); }
+.tc-commits code { color: var(--primary); }
+.tc-commits strong, .tc-commits .tc-row span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tc-commits strong { max-width: 45%; }

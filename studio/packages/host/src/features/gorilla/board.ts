@@ -1,4 +1,4 @@
-import { DEFAULT_BOARD_REPLIES, type BoardReplySettings } from "@amo-studio/protocol";
+import { DEFAULT_BOARD_REPLIES, GORILLA_FILE_ID_PATTERN, type BoardReplySettings } from "@amo-studio/protocol";
 import { createHash } from "node:crypto";
 import { openAsBlob } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -29,6 +29,12 @@ const projectListSchema = z.union([
 ]);
 const robotSchema = z.object({ robot: z.object({ id: z.string(), name: z.string() }) });
 const cachedRobotSchema = z.object({ credentialId: z.string(), id: z.string(), name: z.string() });
+const personSchema = z.object({ id: z.string(), name: z.string(), kind: z.string().optional() });
+const dateSchema = z.union([z.string(), z.number()]).nullish().catch(undefined);
+const fileSchema = z.object({
+  id: z.string().regex(GORILLA_FILE_ID_PATTERN), name: z.string(), mime: z.string(), size: z.number().int().nonnegative(),
+  uploader: personSchema.optional().catch(undefined), createdAt: dateSchema,
+});
 const commentSchema = z.object({
   id: z.string().optional(),
   text: z.string().optional(),
@@ -36,8 +42,8 @@ const commentSchema = z.object({
   author: z.union([z.string(), z.object({ id: z.string().optional(), kind: z.string().optional(), name: z.string().optional() })]).optional(),
   createdAt: z.union([z.number(), z.string()]).optional(),
   at: z.number().optional(),
+  files: z.array(fileSchema).nullish(),
 });
-const fileSchema = z.object({ id: z.string().regex(/^bf_[a-zA-Z0-9_-]+$/), name: z.string(), mime: z.string(), size: z.number().int().nonnegative() });
 const cardResponseSchema = z.object({
   card: z.object({
     id: z.string().regex(GORILLA_ITEM_ID_PATTERN),
@@ -51,16 +57,60 @@ const cardResponseSchema = z.object({
     requester: z.object({ id: z.string(), name: z.string() }).nullish(),
     createdBy: z.object({ id: z.string(), kind: z.string().optional(), name: z.string() }).nullish(),
     review: z.object({ note: z.string().nullish(), status: z.string().nullish() }).nullish(),
+    priority: z.string().optional().catch(undefined), labels: z.array(z.union([z.string(), z.object({ name: z.string() })])).optional().catch(undefined),
+    startDate: dateSchema, dueDate: dateSchema, createdAt: dateSchema, updatedAt: dateSchema,
+    archived: z.boolean().optional().catch(undefined), columnId: z.string().optional().catch(undefined),
+    sprint: z.string().nullish().catch(undefined), subtasks: z.array(z.object({ title: z.string(), done: z.boolean() })).optional().catch(undefined),
+    progress: z.object({ text: z.string(), at: dateSchema }).nullish().catch(undefined),
+    links: z.array(z.object({ url: z.string(), kind: z.string().optional(), title: z.string().optional() })).optional().catch(undefined),
   }),
   project: z.object({ id: z.string().regex(GORILLA_PROJECT_ID_PATTERN), name: z.string() }),
   comments: z.array(commentSchema).optional(),
   files: z.array(fileSchema).optional(),
+  history: z.unknown().optional(), changes: z.unknown().optional(), members: z.unknown().optional(),
 });
 const taskListSchema = z.object({
   tasks: z.array(z.object({ id: z.string().regex(GORILLA_ITEM_ID_PATTERN), role: z.string().optional() })),
 });
 
 export type GorillaCardDetail = z.infer<typeof cardResponseSchema>;
+
+// Keep task data, never the surrounding web session, download URLs or authentication fields.
+const taskFields = new Set(("id key kind type name title text content value status role priority projectId columnId columnName column columns number description " +
+  "assignee assignees creator createdBy requester reviewer review note reason result summary actor author user userId memberId member roleId " +
+  "createdAt updatedAt editedAt at time startDate dueDate deadline completedAt archived archivedAt order position rank sort revision version " +
+  "labels tags color colorId relations parentId cardId commentId comments files size mime uploader mentions replyTo replyToId replyToCommentId " +
+  "history changes activities events logs action field from to before after oldValue newValue detail data message members project card " +
+  "checklist items checked done progress subtasks sprint links url label").split(" "));
+
+function detailText(value: unknown): string {
+  return JSON.stringify(value, function (key, field) {
+    if (this === value && !["card", "project", "members", "files", "comments", "history", "changes", "activities", "logs", "events"].includes(key)) return undefined;
+    if (key && !Array.isArray(this) && !taskFields.has(key)) return undefined;
+    if (key === "url" && (this.mime || typeof field !== "string" || !/^https?:\/\//i.test(field) || /[?&](token|sig|signature|key|auth)=/i.test(field))) return undefined;
+    return field;
+  });
+}
+
+export function parseDesktopCard(data: Buffer, projectId: string, itemId: string) {
+  let raw;
+  try { raw = JSON.parse(data.toString("utf8")); }
+  catch { throw new HostError("runtime_error", "猩球原单响应无效，请检查团队任务登录状态。"); }
+  const parsed = cardResponseSchema.safeParse({
+    ...raw, project: { id: projectId, name: "", ...raw?.project },
+    comments: raw?.comments ?? (Array.isArray(raw?.card?.comments) ? raw.card.comments : undefined),
+    files: raw?.files ?? (Array.isArray(raw?.card?.files) ? raw.card.files : undefined),
+  });
+  if (!parsed.success) throw new HostError("runtime_error", "无法识别猩球原单的资料格式，请在团队任务中查看原单。");
+  const detail = parsed.data;
+  if (detail.card.id !== itemId || detail.card.projectId !== projectId || detail.project.id !== projectId) {
+    throw new HostError("not_found", "猩球项目里找不到这张原单。");
+  }
+  const files = new Map((detail.files ?? []).map((file) => [file.id, file]));
+  for (const comment of detail.comments ?? []) for (const file of comment.files ?? []) files.set(file.id, file);
+  detail.files = [...files.values()];
+  return { detail, raw };
+}
 
 function credentialId(key: string): string {
   return createHash("sha256").update(key).digest("hex");
@@ -99,7 +149,7 @@ function mapComments(comments: GorillaCardDetail["comments"] = []) {
     author: commentAuthor(entry.author),
     text: entry.text ?? entry.content ?? "",
     at: commentTimestamp(entry),
-    files: [] as [],
+    files: entry.files ?? [],
     canEdit: false,
     canDelete: false,
   }));
@@ -507,9 +557,14 @@ export class GorillaTeamBoard extends Feature {
 
   async cardContext(itemId: string, projectId: string, robotId: string, query: PlaneContextQuery): Promise<Omit<PlaneItemContext, "viewerId">> {
     const { detail } = await this.readCardForRobot(itemId, projectId, robotId);
+    return this.presentCard(detail, query);
+  }
+
+  presentCard(detail: GorillaCardDetail, query: PlaneContextQuery, raw: unknown = detail): Omit<PlaneItemContext, "viewerId"> {
     const item = toWorkItemDetail(detail);
     const readAt = Date.now();
     const offset = query.offset ?? 0;
+    if (query.section === "details") return { readAt, details: textPage(detailText(raw), offset) };
     const summaryItem = {
       id: item.id,
       url: item.url,
@@ -517,21 +572,31 @@ export class GorillaTeamBoard extends Feature {
       title: item.title,
       state: item.stateId,
       assignees: detail.card.assignee ? [detail.card.assignee.name] : [],
-      priority: item.priority,
-      creator: item.creator,
-      labels: [],
-      startDate: null,
-      dueDate: null,
-      archived: false,
+      project: detail.project,
+      columnId: detail.card.columnId,
+      sprint: detail.card.sprint,
+      progress: detail.card.progress,
+      subtasks: detail.card.subtasks,
+      priority: detail.card.priority ?? item.priority,
+      creator: detail.card.createdBy?.name ?? item.creator,
+      requester: detail.card.requester,
+      review: detail.card.review,
+      labels: detail.card.labels ?? [],
+      startDate: detail.card.startDate ?? null,
+      dueDate: detail.card.dueDate ?? null,
+      createdAt: detail.card.createdAt,
+      updatedAt: detail.card.updatedAt,
+      archived: detail.card.archived ?? false,
       description: textPage(item.description, 0),
       files: detail.files ?? [],
       filesTotal: item.files.length,
       commentsTotal: item.comments.length,
-      relationsTotal: 0,
+      relationsTotal: detail.card.links?.length ?? 0,
+      details: "用 section=details 分页读取原单字段、成员和变更记录。",
     };
     if (query.section === "description") return { readAt, item: summaryItem, description: textPage(item.description, offset) };
     if (query.section === "comments") {
-      const items = [...item.comments].reverse().slice(offset, offset + 20);
+      const items = [...item.comments].reverse().slice(offset, offset + 20).map((entry) => ({ ...entry, ...textPage(entry.text) }));
       return { readAt, item: summaryItem, comments: { items, nextOffset: offset + items.length < item.comments.length ? offset + items.length : null } };
     }
     if (query.section === "comment") {
@@ -542,7 +607,7 @@ export class GorillaTeamBoard extends Feature {
     return {
       readAt,
       item: summaryItem,
-      comments: { items: [...item.comments].reverse().slice(0, 10), nextOffset: item.comments.length > 10 ? 10 : null },
+      comments: { items: [...item.comments].reverse().slice(0, 10).map((entry) => ({ ...entry, ...textPage(entry.text) })), nextOffset: item.comments.length > 10 ? 10 : null },
     };
   }
 

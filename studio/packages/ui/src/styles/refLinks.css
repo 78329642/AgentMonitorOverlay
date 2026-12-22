@@ -135,8 +135,9 @@
   opacity: 0.78;
 }
 
-/* 长会话在已发送消息气泡和预览中按 --amo-ref-session-max 自动单行省略，不撑散整段话 */
-:is(.msg-user, .msg-agent, .skin-mock) .amo-ref[data-ref-kind="session"] {
+/* 长会话在已发送消息气泡和预览中按 --amo-ref-session-max 自动单行省略，不撑散整段话；
+   消息顶部的来源标题（.bot-letter-heading）不带 .amo-ref-label，不按 24ch 截断折行（2026-12-22）。 */
+:is(.msg-user, .msg-agent, .skin-mock) .amo-ref[data-ref-kind="session"]:has(> .amo-ref-label) {
   display: inline-flex;
   align-items: center;
   max-width: min(var(--amo-ref-session-max, 24ch), 100%);

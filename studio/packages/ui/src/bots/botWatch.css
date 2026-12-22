@@ -1,0 +1,49 @@
+.bot-watch-pick, .bot-watch-strip, .bot-watch-token, .bot-watch-head, .bot-watch-filter, .bot-watch-foot {
+  display: flex; align-items: center; gap: 9px; color: var(--text-dim); font-size: var(--fs-cap);
+}
+.bot-watch-pick { margin-block: 4px; padding: 9px 10px; border-radius: 10px; background: var(--tint); line-height: 1.55; }
+.bot-watch-pick .btn-ghost { flex: none; background: var(--panel); }
+.bot-watch-pick b { font-variant-numeric: tabular-nums; color: var(--primary); margin-right: 2px; }
+.bot-watch-strip { flex: none; padding: 3px 12px; border-bottom: 1px solid var(--border); overflow: auto hidden; scrollbar-width: thin; background: var(--panel); }
+.bot-watch-token { border: 1px solid var(--border); background: var(--panel-raised); padding: 2px 9px 2px 3px; border-radius: 15px; white-space: nowrap; flex: none; }
+button.bot-watch-token { cursor: pointer; }
+button.bot-watch-token:hover { border-color: var(--primary); background: var(--tint); }
+.bot-watch-token strong, .bot-watch-title { max-width: 17em; overflow: hidden; text-overflow: ellipsis; }
+.bot-watch-token strong { color: var(--text); }
+.bot-watch-token .link-btn, .bot-watch-trace { font-size: inherit; color: var(--primary); }
+.bot-watch-token .link-btn:disabled { color: var(--text-dim); cursor: default; }
+.bot-watch-waiting { color: var(--attention); }
+.bot-watch-head strong { flex: 1; font-size: var(--fs-md, 15px); color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bot-watch-filter, .bot-watch-foot { flex-wrap: wrap; }
+.bot-watch-filter button { padding: 5px 9px; border: 0; border-radius: var(--r-btn); background: var(--chip); cursor: pointer; color: var(--text); font-size: var(--fs-cap); }
+.bot-watch-filter button[aria-pressed="true"] { color: var(--primary); background: var(--tint); font-weight: 600; }
+.bot-watch-filter span, .bot-watch-foot button { margin-left: auto; }
+.bot-watch-track { min-height: 68px; max-height: 48vh; overflow: auto; scrollbar-width: thin; padding-right: 5px; }
+.bot-watch-track p { color: var(--text-dim); text-align: center; font-size: var(--fs-sm); }
+.bot-watch-step { display: grid; grid-template-columns: 30px minmax(0,1fr) max-content; gap: 8px; align-items: center; }
+.bot-watch-marker { position: relative; display: grid; place-content: center; align-self: stretch; }
+.bot-watch-marker::before { content: ""; position: absolute; inset: 0 auto 0 50%; border-left: 1px dashed var(--border-strong); }
+.bot-watch-step:first-child .bot-watch-marker::before { top: 50%; }
+.bot-watch-step:last-child .bot-watch-marker::before { bottom: 50%; }
+.bot-watch-marker:empty::after { content: ""; position: relative; width: 6px; height: 6px; background: var(--border-strong); border-radius: 50%; box-shadow: 0 0 0 4px var(--panel); }
+.bot-watch-marker .bot-avatar { position: relative; box-shadow: 0 0 0 3px var(--panel); }
+.bot-watch-card { display: grid; gap: 4px; border: 0; border-radius: 8px; padding: 10px; background: transparent; color: var(--text); cursor: pointer; text-align: left; font-size: var(--fs-sm); }
+.bot-watch-card:hover { background: var(--panel-raised); }
+.bot-watch-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-watch-card span { color: var(--text-dim); font-size: var(--fs-cap); }
+.bot-watch-foot { border-top: 1px solid var(--border); padding-top: 12px; }
+.bot-watch-draw { flex: none; font-size: var(--fs-cap); }
+.bot-watch-stage, .bot-watch-line { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.bot-watch-line polyline { fill: none; stroke: var(--primary); stroke-dasharray: 3 7; stroke-linecap: round; stroke-width: 2.5px; }
+.bot-watch-pin, .bot-watch-face { position: absolute; display: grid; place-items: center; transform: translate(-50%, -50%); }
+.bot-watch-pin { min-width: 20px; height: 20px; padding-inline: 4px; border-radius: 12px; background: var(--primary); box-shadow: 0 0 0 2px var(--panel); color: var(--on-primary); font: 600 12px/1 var(--font-code); }
+.bot-watch-face { margin-left: 38px; border-radius: 50%; background: var(--panel); box-shadow: 0 0 0 2px var(--primary), 0 3px 9px var(--shadow); }
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-viewport[data-animate-flow="true"] .bot-watch-face { transition: top .46s ease, left .46s ease; }
+  .canvas-viewport[data-animate-flow="true"] .bot-watch-line polyline { animation: bot-watch-run 1.5s linear infinite; }
+  .bot-watch-token .bot-avatar, .bot-watch-marker .bot-avatar { animation: bot-watch-arrive .28s cubic-bezier(.22,.85,.33,1.4); }
+  .bot-watch-token .bot-watch-waiting { animation: bot-watch-lift .6s ease 2; }
+}
+@keyframes bot-watch-run { to { stroke-dashoffset: -30; } }
+@keyframes bot-watch-arrive { from { transform: translateY(-5px) scale(.75); opacity: 0; } }
+@keyframes bot-watch-lift { 45% { transform: translateY(-2px); } }

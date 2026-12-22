@@ -157,8 +157,7 @@ export function EffortBars({
 }
 
 /**
- * 「Fast」 (stage 13): the model's fast speed tier, on or off. Only for models that have one (GPT through the Codex
- * login); Codex's own note on it ("2x speed, increased usage") is the tooltip. Off when never chosen.
+ * Leaving Fast unselected delegates the tier to the runtime. Explicitly disabling it requests standard speed.
  */
 export function FastToggle({
   fast,
@@ -180,23 +179,26 @@ export function FastToggle({
 }) {
   if (!fast && !iconOnly) return null;
   const on = !!fast && value === true;
+  const state = !fast ? "不支持" : value === undefined ? "默认" : on ? "开" : "关";
   // Codex's own note ("2x speed, increased usage"), or Claude's (billed as extra usage, 2026-11-05).
   const note = fast?.description ?? "更快的响应速度";
+  const hint = fast ? `Fast 请求 · ${state}${value === undefined ? "（沿用默认设置）" : ""}。服务端实际档位未知。\n${note}${when ? `。${when}` : ""}` : "当前模型不支持 Fast 加速";
   return (
     <button
       type="button"
       className={iconOnly ? "effort-fast" : small ? "fast-toggle small" : "fast-toggle"}
       aria-label={iconOnly ? "Fast 加速" : undefined}
+      aria-description={hint}
       aria-pressed={on}
       disabled={disabled || !fast}
-      title={fast ? `Fast ${on ? "已开" : "已关"}：${note}${when ? `。${when}` : ""}` : "当前模型不支持 Fast 加速"}
+      title={hint}
       onClick={() => onChange(!on)}
       data-testid={iconOnly ? "effort-fast" : "fast-toggle"}
     >
       <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
         <path d="M7 1 2.5 7H6l-1 4 4.5-6H6z" fill="currentColor" />
       </svg>
-      {!iconOnly && "Fast"}
+      {!iconOnly && `Fast ${state}`}
     </button>
   );
 }
@@ -283,11 +285,11 @@ const SHORT: Record<string, string> = {
 };
 
 /** Larger permission tiles with a one-line description, for the session tray. */
-export function PermissionTiles({ choices, value, onChange, disabled, descriptions }: { choices: ProfileChoices; value: string | null; onChange(id: string): void; disabled?: boolean; descriptions?: Readonly<Record<string, string>> }) {
+export function PermissionTiles({ choices, value, onChange, disabled, descriptions, preserveOrder }: { choices: ProfileChoices; value: string | null; onChange(id: string): void; disabled?: boolean; descriptions?: Readonly<Record<string, string>>; preserveOrder?: boolean }) {
   const current = value ?? choices.defaultPermission;
   return (
     <div className="tray-row" role="group" aria-label="权限">
-      {orderedPermissions(choices.permissions).map((p) => (
+      {(preserveOrder ? choices.permissions : orderedPermissions(choices.permissions)).map((p) => (
         <button
           key={p.id}
           type="button"

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { leadBucketOf } from "../board/leadTree.js";
+import { readOnlyBotPermission } from "@amo-studio/protocol";
 import { CANVAS_LINK_LABEL_MAX, CANVAS_SIDES, ITEM_CARD, REVIEW_STATUSES, isManagedBy, taskManagement, workspacesActivity, type CanvasCallout, type CanvasColor, type CanvasDoc, type CanvasGroup, type CanvasItem, type CanvasLink, type CanvasNode, type CanvasSide, type Id, type Point, type ModelProfile, type Rect, type ReviewStatus, type Session, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
 import { call, HostApiError } from "../host/client.js";
+import { moveTask } from "../task/moveTask.js";
 import { useCallouts } from "./useCallouts.js";
 import { CalloutDialog, CalloutLayer, calloutFlags, ItemCard, ItemDetail, itemActivity, ITEM_MIN, TalkTab } from "./review.js";
+import { TopicSessionChat } from "./TopicSessionChat.js";
 import { TopicMemoryTab } from "./TopicMemoryTab.js";
 import { CanvasSidebar, sidebarTabs, type SidebarTab } from "./CanvasSidebar.js";
 import { CanvasDetail, type CanvasSelection } from "./CanvasDetail.js";
@@ -15,7 +18,7 @@ import { useCanvas } from "./useCanvas.js";
 import { RefPicker, type RefChoice } from "./RefPicker.js";
 import { CARD_H, CARD_MIN, CARD_W, managementHeight, NOTE_H, NOTE_MIN, NOTE_W, NoteCard, RefCard, refCardSize, TaskCard, taskCardSize } from "./cards.js";
 import { useChoicesFor } from "../lib/choices.js";
-import { taskModelSessions } from "../lib/task-models.js";
+import { taskModelSource } from "../lib/task-models.js";
 import { DeleteGroupDialog } from "./DeleteGroupDialog.js";
 import { DeleteSelectionDialog, type CanvasDeletion } from "./DeleteSelectionDialog.js";
 import { canvasLinePolylines, polylineIntersectsRect } from "./selection.js";
@@ -47,6 +50,8 @@ import { LeadRun, LeadWorkflowPanel, leadRunLabel } from "../bots/LeadWorkflow.j
 import { LegacyLeadIssues } from "../bots/LeadLifecycle.js";
 import type { LeadAttentionTarget } from "../bots/lead-navigation.js";
 import { useBots } from "../bots/roster.js";
+import { botSurface } from "../bots/botSurface.js";
+import { taskSurface } from "../board/botMaterials.js";
 import { HolderSwitchDialog } from "../task/HolderTag.js";
 import { holderSwitchBlock } from "../task/holder.js";
 import { CanvasEdgeBeacons, CanvasMinimap, CanvasRadarPill } from "./CanvasStatusRadar.js";
@@ -114,7 +119,7 @@ interface CanvasPageProps {
   workspaces: readonly Workspace[];
   onOpenTask(taskId: Id, sessionId?: Id, passage?: import("../host/client.js").Passage): void;
   /** "在专题里新建任务": the draft task page with this topic picked. */
-  onNewTask?(center?: Point): void;
+  onNewTask?(center?: Point, participant?: { id: string; name: string }): void;
   /** A question to open once the canvas has it (from Focus); `nav` changes with each ask. */
   openCallout?: { id: Id; nav: number };
   focusTask?: { id: Id; nav: number; attention?: LeadAttentionTarget };
@@ -177,7 +182,11 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const [showReviewRelations, setShowReviewRelations] = useState(() => readKey("amo.canvasReviewRelations") !== "0");
   const [expandedDiscussion, setExpandedDiscussion] = useState<{ topicId: string; itemId: string } | null>(null);
   const [allLevels, setAllLevels] = useState(true);
-  const [foldedBranches, setFoldedBranches] = useState<ReadonlySet<Id>>(new Set());
+  const foldKey = `${viewKey}.foldedBranches.${topic.id}`;
+  const [foldedBranches, setFoldedBranches] = useState<ReadonlySet<Id>>(() => {
+    const saved = readStoredJson(foldKey);
+    return new Set(Array.isArray(saved) ? saved.filter((id): id is Id => typeof id === "string") : []);
+  });
   const [leadSeed, setLeadSeed] = useState<LeadSeed>();
   const [legacyIssues, setLegacyIssues] = useState(false);
   const [awaitingCard, setAwaitingCard] = useState<Id>();
@@ -244,13 +253,16 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const [menu, setMenu] = useState<Menu | null>(null);
   const [linkFrom, setLinkFrom] = useState<Id | null>(null);
   const [describing, setDescribing] = useState<Id | null>(null);
-  // 换持卡人 from the card's right-click menu (Bot 持卡 step 2b): clicking the card itself drags it.
+  // 更换负责机器人 from the card's right-click menu (Bot 持卡 step 2b): clicking the card itself drags it.
   const [holderOf, setHolderOf] = useState<Id | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const plans = useTaskPlans(link).filter((p) => p.topicId === topic.id);
   // 画布审阅 (2026-10-27): the bubbles on the cards, the one open in its window, and a short notice (opening a session…).
   const callouts = useCallouts(link, topic.id);
   const [openedCallout, setOpenCallout] = useState<Id | null>(null);
+  // 主控讨论（就这条展开聊）的专题会话：taskId 为 null、归属本专题。面板画在画布上，关闭即回到原卡。
+  const [topicSession, setTopicSession] = useState<Session | null>(null);
+  const [discussionDrafts, setDiscussionDrafts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -329,7 +341,10 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const cardTaskById = new Map([...allTasks.filter((t) => t.archivedAt && t.topicId === topic.id), ...tasks].map((t) => [t.id, t]));
   const anyTaskById = useMemo(() => new Map(allTasks.map((t) => [t.id, t])), [allTasks]);
   const modelTaskIds = new Set((doc?.nodes ?? []).flatMap((n) => (n.kind === "task" || n.kind === "ref") && anyTaskById.has(n.taskId) && !anyTaskById.get(n.taskId)?.remote ? [n.taskId] : []));
-  const modelChoices = useChoicesFor(link, [...modelTaskIds].flatMap((id) => taskModelSessions(sessionsByTask.get(id) ?? []).map((s) => s.profileId)));
+  const modelChoices = useChoicesFor(link, [...modelTaskIds].flatMap((id) => {
+    const source = taskModelSource(sessionsByTask.get(id) ?? [], anyTaskById.get(id)?.plannedModel);
+    return source ? [source.profileId] : [];
+  }));
   const nodeSize = useCallback((n: CanvasNode) => n.kind === "task" ? taskCardSize(n, anyTaskById.get(n.taskId)) : n.kind === "ref" ? refCardSize(n, anyTaskById.get(n.taskId)) : n.size ?? (n.kind === "note" ? { w: NOTE_W, h: NOTE_H } : ITEM_CARD), [anyTaskById]);
   const rectOf = useCallback((n: CanvasNode) => ({ ...n.pos, ...(n.kind === "note" && !n.size ? { w: NOTE_W, h: noteHeights.get(n.id) ?? NOTE_H } : nodeSize(n)) }), [nodeSize, noteHeights]);
   const minSize = (n: CanvasNode) => (n.kind === "note" ? NOTE_MIN : n.kind === "item" ? ITEM_MIN : n.kind === "task" ? { ...CARD_MIN, h: CARD_MIN.h + managementHeight(anyTaskById.get(n.taskId)) } : CARD_MIN);
@@ -613,6 +628,10 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const selectedLead = selectedTask?.botLead;
   const pendingLegacyUpgrade = !selectedTask?.lead && selectedLead?.kind === "legacy" && selectedLead.state === "needs-bot" ? selectedLead : undefined;
   const rootByTask = useMemo(() => workflowRoots(tasks), [tasks]);
+  const canLinkTasks = (from: Id, to: Id) => {
+    const root = rootByTask.get(from);
+    return from !== to && !!root && root === rootByTask.get(to);
+  };
   const selectedRoot = selectedNode?.kind === "task" && selectedTask ? rootByTask.get(selectedTask.id) : null;
   const branch = selectedRoot && selectedTask && !foldedBranches.has(selectedTask.id) ? {
     rootId: selectedRoot, parentId: selectedTask.lead ? selectedTask.id : selectedTask.managerTaskId ?? selectedRoot,
@@ -621,6 +640,8 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const attentionFromNavigation = focusTask?.id === selectedTask?.id ? focusTask?.attention : undefined;
   const selectedTree = useMemo(() => selectedTask?.lead ? taskManagement(allTasks, selectedTask.id) : null, [allTasks, selectedTask]);
   const selectedScope = selectedTree && new Set([selectedTask!.id, ...selectedTree.descendants.map((t) => t.id)]);
+  const layoutTaskIds = new Set([...rootByTask].flatMap(([id, root]) => root && (!selectedScope || selectedScope.has(id)) ? [id] : []));
+  const canArrangeManagement = doc?.nodes.some((node) => node.kind === "task" && !node.groupId && layoutTaskIds.has(node.taskId));
   const collapsedTree = allLevels ? null : selectedTree;
   const collapsedManagerId = allLevels ? undefined : selectedTask?.id;
   const hiddenTasks = useMemo(() => {
@@ -654,11 +675,14 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
     locateTask(awaitingCard);
     setAwaitingCard(undefined);
   }, [doc, area.w, awaitingCard]);
-  const toggleFold = (id: Id) => setFoldedBranches((previous) => {
-    const next = new Set(previous);
+  const toggleFold = (id: Id) => {
+    const next = new Set(foldedBranches);
     if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
+    setFoldedBranches(next);
+    // 定位子任务时临时展开祖先，只有手动切换分支才保存。
+    if (next.size) writeStoredJson(foldKey, [...next]);
+    else writeStored(foldKey, null);
+  };
   const fitTree = () => {
     if (!shown || !selectedScope) return;
     const bounds = contentBounds({ ...shown, groups: [], nodes: shown.nodes.filter((node) => node.kind === "task" && selectedScope.has(node.taskId) && visibleNode(node)) }, nodeSize);
@@ -841,7 +865,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const link2 = (toTaskId: Id) => {
     const from = linkFrom;
     setLinkFrom(null);
-    if (!doc || !from) return;
+    if (!doc || !from || !canLinkTasks(from, toTaskId)) return;
     persist({ ...doc, edges: [...doc.edges, { id: newCanvasId("e"), kind: "depends", from, to: toTaskId }] });
   };
 
@@ -853,7 +877,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   };
   const setTaskColumn = (task: Task, column: TaskColumn) => {
     if (task.column === column) return;
-    void call(link, "PATCH /api/tasks/:id", { id: task.id }, { column })
+    void moveTask(link, task, column)
       .then((updated) => {
         if (updated.column !== column) setNotice({ text: `任务当前仍为「${COLUMN_NAMES[updated.column]}」（可能还有未完成的子任务或待验收交付）` });
       })
@@ -867,6 +891,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   // ---- 画布审阅 ---------------------------------------------------------------------------------------------------
 
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
+  const discussion = topicSession && sessionById.get(topicSession.id);
   const items = (shown?.nodes ?? []).filter((n): n is CanvasItem => n.kind === "item");
   const flags = calloutFlags(callouts);
   const openQuestions = callouts.filter((c) => c.kind === "question" && c.state === "open");
@@ -897,6 +922,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const openSession = (sessionId: Id) => {
     const s = sessionById.get(sessionId);
     if (s?.taskId) onOpenTask(s.taskId, s.id);
+    else if (s?.topicId === topic.id && !s.archivedAt && s.options.permission === readOnlyBotPermission(s.runtime)) setTopicSession(s);
     else setNotice({ text: "这个会话不在任何任务里，任务页打不开它", error: true });
   };
   const setItemStatus = (id: Id, status: ReviewStatus) => edit((d) => ({ ...d, nodes: d.nodes.map((n) => (n.id === id && n.kind === "item" ? { ...n, status } : n)) }));
@@ -922,6 +948,8 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
       .then((s) => {
         setNotice(null);
         if (s.taskId) onOpenTask(s.taskId, s.id);
+        else if (s.topicId === topic.id && !s.archivedAt && s.options.permission === readOnlyBotPermission(s.runtime)) setTopicSession(s);
+        else setNotice({ text: "讨论会话已建，但它不在任何任务或本专题里", error: true });
       })
       .catch(failed("没能开会话"))
       .finally(() => openingDiscussions.current.delete(it.id));
@@ -974,8 +1002,8 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
       ...(!task.remote ? [statusOf(task), SEP] : []),
       item(task.description ? "编辑说明…" : "添加说明…", () => setDescribing(task.id), { testId: "menu-describe" }),
       item("打开任务", () => onOpenTask(task.id)),
-      item("连依赖：选它之后的任务…", () => setLinkFrom(task.id), { hint: "再点一张任务卡片：那个任务要等这个做完才开始", testId: "menu-link" }),
-      ...(botsEnabled && !task.lead && !task.remote ? [item(task.holderBot ? "换持卡人…" : "交给 Bot…", () => setHolderOf(task.id), { disabled: !!holderSwitchBlock(task) || (!!task.holderSwitch && task.holderSwitch.state !== "failed"), hint: holderSwitchBlock(task) ?? (task.holderSwitch && task.holderSwitch.state !== "failed" ? "这张卡正在换持卡人，到任务页可以取消" : undefined), testId: "menu-holder" })] : []),
+      ...(doc?.nodes.some((candidate) => candidate.kind === "task" && canLinkTasks(task.id, candidate.taskId)) ? [item("连依赖：选它之后的任务…", () => setLinkFrom(task.id), { hint: "再点一张同一管理树的任务卡片：那个任务要等这个做完才开始", testId: "menu-link" })] : []),
+      ...(botsEnabled && !task.lead && !task.remote ? [item(task.holderBot ? "更换负责机器人…" : "交给机器人…", () => setHolderOf(task.id), { disabled: !!holderSwitchBlock(task) || (!!task.holderSwitch && task.holderSwitch.state !== "failed"), hint: holderSwitchBlock(task) ?? (task.holderSwitch && task.holderSwitch.state !== "failed" ? "这张卡正在更换负责机器人，到任务页可以取消" : undefined), testId: "menu-holder" })] : []),
       ...groupItems(node),
       centreItem(node),
       SEP,
@@ -1050,7 +1078,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
 
   const edgeMenu = (e: ReactMouseEvent, edgeId: Id, from: Id, to: Id) => {
     openMenu(e, "依赖", [
-      item("反过来", () => edit((d) => reverseEdge(d, edgeId)), { hint: `改成「${anyTaskById.get(to)?.title || "任务"}」先做` }),
+      ...(canLinkTasks(to, from) ? [item("反过来", () => edit((d) => reverseEdge(d, edgeId)), { hint: `改成「${anyTaskById.get(to)?.title || "任务"}」先做` })] : []),
       item("删除依赖", () => edit((d) => removeEdge(d, edgeId)), { danger: true }),
     ]);
   };
@@ -1241,6 +1269,19 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
   const detailAnchor = selectedRect && onScreen(selectedRect);
   // The other cards, which the box tries not to cover (the side covering least of them wins).
   const detailAvoid = selectedRect && !compact ? (shown?.nodes ?? []).filter((n) => !(selection?.kind === "node" && n.id === selection.id)).map((n) => onScreen(rectOf(n))) : [];
+  // The viewport also contains menus, controls and read-only cards. Only the background is a draft target.
+  const { ref: registerCanvas, ...canvasSurface } = botSurface(hit => {
+    if (!onNewTask || !botsEnabled || compact || topic.archivedAt || !doc || taskList ||
+      (hit !== viewport.current && hit !== world.current && !hit.classList.contains("canvas-group"))) return null;
+    return {
+      kind: "canvas", title: topic.title, text: topic.title, hint: "松手在此新建任务",
+      onDrop: (id, event) => {
+        const bot = bots.find(b => b.enabled && b.id === id);
+        if (!bot) return setNotice({ text: "机器人暂不可用，请重新选择。", error: true });
+        onNewTask(worldAt(event.clientX, event.clientY), { id, name: bot.name });
+      },
+    };
+  });
 
   return (
     <section className="canvas-page" aria-label="画布" data-task-list={taskList || undefined}>
@@ -1306,7 +1347,12 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
       <div className="canvas-row">
       <div
         className={drag?.kind === "pan" ? "canvas-viewport panning" : "canvas-viewport"}
-        ref={viewport}
+        {...canvasSurface}
+        ref={element => {
+          viewport.current = element;
+          const release = registerCanvas(element);
+          return () => { release?.(); viewport.current = null; };
+        }}
         style={gridStyle(view)}
         onMouseDown={startMarquee}
         onMouseMove={(e) => {
@@ -1565,11 +1611,11 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
                 waitingOn={taskFlow.rows.get(task.id)?.waitingForWorktree?.length ? "等待接入前置改动" : (prerequisites?.[task.id]?.length ? `等待「${anyTaskById.get(prerequisites[task.id]![0]!)?.title || "前置任务"}」${prerequisites[task.id]!.length > 1 ? `等 ${prerequisites[task.id]!.length} 项` : ""}` : undefined)}
                 selected={selected}
                 flag={flags.get(task.id) ?? flags.get(node.id)}
-                linking={!!linkFrom && linkFrom !== task.id && !task.archivedAt}
+                linking={!!linkFrom && canLinkTasks(linkFrom, task.id)}
                 handles={handlesOf(node.id)}
                 onOpen={() => onOpenTask(task.id)}
                 onMouseDown={(e) => {
-                  if (linkFrom && e.button === 0 && !task.archivedAt) {
+                  if (linkFrom && e.button === 0 && canLinkTasks(linkFrom, task.id)) {
                     e.preventDefault();
                     e.stopPropagation();
                     return link2(task.id);
@@ -1577,7 +1623,6 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
                   startDrag(e, "node", node.id);
                 }}
                 onContextMenu={(e) => taskMenu(e, node, task)}
-                bots={bots}
               />
             );
           })}
@@ -1627,7 +1672,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
               </div>
             );
           })}
-          {reviewModel && <ReviewRelations model={reviewModel} onOpen={onOpenTask} />}
+          {reviewModel && <ReviewRelations model={reviewModel} onOpen={(taskId, sessionId) => { if (taskId) onOpenTask(taskId, sessionId); else if (sessionId) openSession(sessionId); }} />}
           <CalloutLayer callouts={callouts} sessions={sessions} anchor={anchorOf} onOpen={focusCallout} onClose={closeCallout} onMore={() => showTab("talk")} />
           {selectionBox && <div className="canvas-selection-box" data-testid="canvas-selection-box" style={{ left: selectionBox.x, top: selectionBox.y, width: selectionBox.w, height: selectionBox.h }} />}
         </div>
@@ -1673,7 +1718,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
           <button type="button" className="btn-ghost small" onClick={() => newNote()} disabled={!doc}>
             + 便签
           </button>
-          <button type="button" className="btn-ghost small" title="排列选中管理树（未选中时排列全部未分组任务）：主控在上、子树居中；保留手工分组和归属" onClick={() => { setAllLevels(true); edit((d) => arrangeManagement(d, allTasks, nodeSize, selectedScope ?? undefined)); setSelection(null); }} disabled={!doc}>按管理层级排列</button>
+          <button type="button" className="btn-ghost small" title="排列选中的管理树，未选中时排列画布上的管理树。主控在上，子树居中。" onClick={() => { setAllLevels(true); edit((d) => arrangeManagement(d, allTasks, nodeSize, layoutTaskIds)); setSelection(null); }} disabled={!canArrangeManagement}>按管理层级排列</button>
           {window.amo?.openCanvasMini && (
             <button type="button" className="btn-ghost small" onClick={() => void window.amo?.openCanvasMini?.({ topicId: topic.id })} title="在一个置顶的小窗里看这张画布，做别的事时也能看到问题和进度" data-testid="canvas-open-mini">
               小窗
@@ -1692,7 +1737,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
 
         {linkFrom && (
           <div className="canvas-linking" role="status" data-testid="canvas-linking" onMouseDown={(e) => e.stopPropagation()}>
-            点另一张任务卡片：它要等「{anyTaskById.get(linkFrom)?.title || "这个任务"}」做完才开始
+            点同一管理树里的另一张任务卡片：它要等「{anyTaskById.get(linkFrom)?.title || "这个任务"}」做完才开始
             <button type="button" className="link-btn" onClick={() => setLinkFrom(null)}>
               取消（Esc）
             </button>
@@ -1746,7 +1791,9 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
             </>
           )}
         </div>
-        {!compact && <div className="canvas-hint">中键移动视角 · 左键拖动卡片 · 空白处框选 · Ctrl／Shift 点击或框选多选 · 滚轮缩放 · Del 删除 · 双击打开任务 · 右键更多操作</div>}
+        {!compact && <div className="canvas-hint"><span>中键移动视角 · 左键拖动卡片 · 空白处框选 · Ctrl／Shift 点击或框选多选 · 滚轮缩放 · Del 删除 · 双击打开任务 · 右键更多操作</span>
+          <span className="canvas-bot-hint">Ctrl 圈住卡片中心 · Shift 停留收集 · 空白处新建任务</span>
+        </div>}
         {!compact && !taskList && (
           <button
             type="button"
@@ -1772,7 +1819,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
             const task = cardTaskById.get(node.taskId);
             if (!task) return [];
             const status = leadRunLabel(task, sessionsByTask.get(task.id) ?? []);
-            return <button type="button" key={node.id} className="btn-ghost small" aria-pressed={selection?.kind === "node" && selection.id === node.id} onClick={() => locateTask(node.taskId)}>{task.title || "未命名任务"}{status && ` · ${status}`}</button>;
+            return <button type="button" key={node.id} className="btn-ghost small" {...taskSurface(task, status || undefined)} aria-pressed={selection?.kind === "node" && selection.id === node.id} onClick={() => locateTask(node.taskId)}>{task.title || "未命名任务"}{status && ` · ${status}`}</button>;
           })}
         </div>}
         {shown && selection && !compact && (
@@ -1786,6 +1833,7 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
             doc={shown}
             selection={selection}
             tasks={tasks}
+            dependencyCandidates={selectedTask ? tasks.filter((task) => canLinkTasks(task.id, selectedTask.id)) : []}
             allTasks={allTasks}
             topics={topics}
             sessions={sessions}
@@ -1892,9 +1940,15 @@ export function CanvasPage({ link, topic, tasks, allTasks = tasks, topics = [top
           callout={shownCallout}
           where={targetName(shownCallout.target)}
           author={shownCallout.sessionId ? sessionById.get(shownCallout.sessionId) : undefined}
-          onOpenSession={shownCallout.sessionId && sessionById.get(shownCallout.sessionId)?.taskId ? () => openSession(shownCallout.sessionId!) : undefined}
+          onOpenSession={shownCallout.sessionId && (sessionById.get(shownCallout.sessionId)?.taskId || sessionById.get(shownCallout.sessionId)?.topicId) ? () => openSession(shownCallout.sessionId!) : undefined}
           onClose={() => setOpenCallout(null)}
         />
+      )}
+      {topicSession?.topicId === topic.id && (
+        <TopicSessionChat key={topicSession.id} link={link} session={discussion ?? topicSession}
+          unavailable={!discussion || !!discussion.archivedAt || discussion.topicId !== topic.id || !!discussion.taskId || discussion.options.permission !== readOnlyBotPermission(discussion.runtime)}
+          draft={discussionDrafts[topicSession.id] ?? ""} updateDraft={value => setDiscussionDrafts(prev => ({ ...prev, [topicSession.id]: value }))}
+          onClose={() => setTopicSession(null)} />
       )}
     </section>
   );

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { BotRequest, SessionItem, StudioBot } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { BotAvatar, TranscriptBots } from "./BotAvatar.js";
+import { IconChevronRight, IconOpenWindow, IconReply } from "../chat/icons.js";
 import { Markdown } from "../lib/markdown.js";
 import { RequestLeadActions } from "./LeadConversation.js";
 import type { LeadDirectory } from "./LeadAppointment.js";
@@ -56,6 +57,7 @@ export function withBotReplies(items: readonly SessionItem[], rows: readonly Bot
 export function BotReply({ item }: { item: SessionItem }) {
   const { rows, onFollowUp, leadDirectory, onChanged } = useContext(BotConversation);
   const bots = useContext(TranscriptBots);
+  const [followUpOpen, setFollowUpOpen] = useState(false);
   const row = rows.find((r) => item.id === `bot-reply:${r.id}`);
   const letter = item.type === "user" && item.botLetter?.kind === "reply" ? item.botLetter : undefined;
   // Older letters outlive the request list's 100-row window. Their first line includes the original subject.
@@ -71,23 +73,33 @@ export function BotReply({ item }: { item: SessionItem }) {
   const result = row?.result ?? letter?.text;
   const status = letter?.peerStage === "accepted" ? "已接单" : letter?.peerStage === "progress" ? "进度回报"
     : letter?.peerStage === "completed" ? "已回报结果" : row ? BOT_REQUEST_STATUS[row.status] : "回信";
-  return <details className="bot-inline-reply" data-testid="bot-request">
-    <summary><BotAvatar name={name} avatar={bot?.avatar} size={18} /><strong>{name}</strong>
-      <span className="bot-reply-subject">{row?.status === "completed" ? "回复" : status}
-        {row?.peer ? ` · ${row.peer.kind === "handoff" ? "交接" : "提问"}` : ""}{subject ? ` · ${subject}` : ""}</span>
-      <span className="bot-reply-chevron" aria-hidden="true">›</span></summary>
+  const tone = row?.status ?? (letter?.peerStage === "accepted" || letter?.peerStage === "progress" ? "running" : "completed");
+  const canFollowUp = !!(row?.sessionId && row.status === "completed" && bot?.enabled && onFollowUp);
+  const canOpenSession = !!(row?.taskId && row.sessionId);
+  const hasFooter = canFollowUp || canOpenSession || !!(row && leadDirectory);
+  return <details className="bot-inline-reply" data-testid="bot-request" data-status={tone}>
+    <summary>
+      <BotAvatar name={name} avatar={bot?.avatar} size={20} />
+      <strong className="bot-reply-name">{name}</strong>
+      <span className="bot-reply-badge">{status}</span>
+      {row?.peer && <span className="bot-reply-peer">{row.peer.kind === "handoff" ? "交接" : "提问"}</span>}
+      {subject && <span className="bot-reply-subject">{subject}</span>}
+      <span className="bot-reply-chevron" aria-hidden="true"><IconChevronRight /></span>
+    </summary>
     <div className="bot-reply-body">
-      {row && <div className="settings-hint">{status} · {row.text}</div>}
-      {result && <Markdown source={result} />}
-      {row?.sessionId && row.status === "completed" && bot?.enabled && onFollowUp && <BotFollowUp row={row} send={onFollowUp} />}
-      {row?.taskId && row.sessionId && <button type="button" className="btn-ghost small" onClick={() => void window.amo?.openInWorkbench?.({ taskId: row.taskId!, sessionId: row.sessionId! })}>打开 Bot 会话 ↗</button>}
-      {row && leadDirectory && <RequestLeadActions directory={leadDirectory} row={row} onChanged={onChanged} />}
+      {row && <div className="bot-reply-context"><span className="bot-reply-context-label">原请求</span><span className="bot-reply-context-text">{row.text}</span></div>}
+      {result && <div className="bot-reply-content"><Markdown source={result} /></div>}
+      {canFollowUp && followUpOpen && <BotFollowUp row={row} send={onFollowUp} onClose={() => setFollowUpOpen(false)} />}
+      {hasFooter && <div className="bot-reply-footer">
+        {canFollowUp && !followUpOpen && <button type="button" className="btn-ghost small bot-reply-btn-primary" onClick={() => setFollowUpOpen(true)}><IconReply />追问 {row.botName}</button>}
+        {row && leadDirectory && <RequestLeadActions directory={leadDirectory} row={row} onChanged={onChanged} />}
+        {canOpenSession && <button type="button" className="btn-ghost small bot-reply-btn-open" onClick={() => void window.amo?.openInWorkbench?.({ taskId: row.taskId!, sessionId: row.sessionId! })}>打开 Bot 会话<IconOpenWindow /></button>}
+      </div>}
     </div>
   </details>;
 }
 
-function BotFollowUp({ row, send }: { row: BotRequest; send: FollowUp }) {
-  const [open, setOpen] = useState(false);
+function BotFollowUp({ row, send, onClose }: { row: BotRequest; send: FollowUp; onClose(): void }) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -100,20 +112,23 @@ function BotFollowUp({ row, send }: { row: BotRequest; send: FollowUp }) {
     setError("");
     try {
       await send(row, message, attempt.current.id);
-      setText(""); setOpen(false); attempt.current = null;
+      setText(""); onClose(); attempt.current = null;
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setPending(false); }
   }
-  if (!open) return <button type="button" className="btn-ghost small" onClick={() => setOpen(true)}>追问 {row.botName}</button>;
   return <form className="bot-followup" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-    <textarea autoFocus className="field" aria-label={`追问 ${row.botName}`} placeholder="继续这段对话…" maxLength={20000} rows={2} value={text} disabled={pending} onChange={(e) => setText(e.target.value)} />
-    <div className="settings-row"><button type="submit" className="btn-primary small" disabled={pending || !text.trim()}>发送追问</button>
-      <button type="button" className="btn-ghost small" disabled={pending} onClick={() => setOpen(false)}>收起</button></div>
+    <textarea autoFocus className="field" aria-label={`追问 ${row.botName}`} placeholder={`继续追问 ${row.botName}…`} maxLength={20000} rows={2} value={text} disabled={pending}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void submit(); } }} />
+    <div className="bot-followup-actions">
+      <button type="submit" className="btn-primary small" disabled={pending || !text.trim()}>发送追问</button>
+      <button type="button" className="btn-ghost small" disabled={pending} onClick={onClose}>收起</button>
+    </div>
     {error && <div className="form-error" role="alert">{error}</div>}
   </form>;
 }
 
-export function BotRequestList({ rows, bots, onOpen, leadDirectory, onChanged }: { rows: readonly BotRequest[]; bots: readonly StudioBot[]; onOpen?: (taskId: string, sessionId: string) => void; leadDirectory?: LeadDirectory; onChanged?(): void }) {
+export function BotRequestList({ rows, bots, onOpen, leadDirectory, onChanged, timeline }: { timeline?: boolean; rows: readonly BotRequest[]; bots: readonly StudioBot[]; onOpen?: (taskId: string, sessionId: string) => void; leadDirectory?: LeadDirectory; onChanged?(): void }) {
   if (!rows.length) return null;
   const avatars = new Map(bots.map((bot) => [bot.id, bot.avatar]));
   return <section className="bot-requests" aria-label="Bot 请求">
@@ -121,6 +136,8 @@ export function BotRequestList({ rows, bots, onOpen, leadDirectory, onChanged }:
       const firstLine = row.text.split(/\r\n?|\n/, 1)[0] ?? "";
       return <article key={row.id} className="bot-request" data-testid="bot-request" data-status={row.status}>
         <div className="bot-request-heading"><strong className="bot-identity"><BotAvatar name={row.botName} avatar={avatars.get(row.botId)} />@{row.botName}</strong><span className="bot-request-status" role="status">{BOT_REQUEST_STATUS[row.status]}</span></div>
+        {timeline && <small className="settings-hint">{row.sourceSessionId ? "关联任务请求" : "直接请求"}　{new Date(row.createdAt).toLocaleString("zh-CN", { hour12: false })}
+          {row.settledAt && "　·　用时 " + (Math.max(0, Date.parse(row.settledAt) - Date.parse(row.createdAt)) / 1000).toFixed(1) + " 秒"}</small>}
         {firstLine !== row.text || firstLine.length > 120
           ? <details className="bot-request-details"><summary>{firstLine.length > 120 ? `${firstLine.slice(0, 119)}…` : firstLine}</summary><div className="bot-request-result">{row.text}</div></details>
           : <div className="bot-request-text">{row.text}</div>}

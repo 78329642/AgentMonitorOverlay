@@ -34,8 +34,13 @@ test("a long session opens on its last turns; earlier ones on request, on a jump
   const rows = db.prepare("SELECT seq, id, type, created_at, body FROM items WHERE session_id = ? ORDER BY seq").all(session.id) as Array<{ seq: number; id: string; type: string; created_at: string; body: string }>;
   const turnId = (JSON.parse(rows.find((r) => r.type === "turn")!.body) as { turnId: string }).turnId;
   const insert = db.prepare("INSERT INTO items (session_id, seq, id, type, created_at, body) VALUES (?, ?, ?, ?, ?, ?)");
-  const top = rows.at(-1)!.seq;
+  // Only the original turn has a plan. It is outside both the renderer window and the Host's first page.
+  const top = rows.at(-1)!.seq + 1;
   db.exec("BEGIN");
+  insert.run(session.id, top, "old-plan", "tool", session.createdAt, JSON.stringify({
+    id: "old-plan", sessionId: session.id, createdAt: session.createdAt, type: "tool", kind: "plan", name: "update_plan",
+    status: "completed", summary: "1/1 已完成", detail: "✓ 核对首轮记录", raw: { runtime: "codex", method: "turn/plan/updated", turnId },
+  }));
   for (let k = 1; k <= TURNS; k++) {
     rows.forEach((r, n) => {
       const body = r.body.replaceAll(turnId, `${turnId}-${k}`).replaceAll(r.id, `${r.id}-${k}`).replaceAll("第0轮", `第${k}轮`);
@@ -61,6 +66,9 @@ test("a long session opens on its last turns; earlier ones on request, on a jump
   expect(drawn).toBeLessThan(TURNS + 1);
   const earlier = page.getByTestId("turn-earlier");
   await expect(earlier).toHaveText("显示更早的对话");
+  const recentPlan = page.getByRole("button", { name: "最近清单 1/1" });
+  await expect(recentPlan).toBeVisible();
+  await expect(page.getByTestId("execution-plan")).toHaveCount(1);
   expect(reads.some(url => url.searchParams.has("tail"))).toBe(true);
   expect(reads.some(url => !url.search)).toBe(false);
 
@@ -104,6 +112,8 @@ test("a long session opens on its last turns; earlier ones on request, on a jump
   await page.evaluate((id) => window.dispatchEvent(new CustomEvent("amo:reveal-item", { detail: id })), firstReply);
   await expect(page.locator(`[data-item-id="${firstReply}"]`)).toHaveCount(1);
   await expect(earlier).toHaveCount(0);
+  await expect(recentPlan).toHaveCount(1);
+  await expect(turns.first().getByTestId("execution-plan")).toHaveCount(1);
   expect(await turns.count()).toBe(TURNS + 1);
   expect(task.id).toBeTruthy();
 });
@@ -112,6 +122,8 @@ test("Focus reads only a session's latest items", async () => {
   studio = await launchStudio();
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
   const { session } = await studio.api<{ task: Task; session: Session }>("POST", "/api/tasks", { title: "尾部", workspaceId: ws.id, firstSession: { profileId: "codex-mock", text: "[[think]] 一" } });
+  // A newly created session can still be idle before its first turn starts.
+  await expect.poll(async () => (await studio!.api<SessionItem[]>("GET", `/api/sessions/${session.id}/items`)).some(i => i.type === "agent" && !i.streaming), { timeout: 30_000 }).toBe(true);
   await settled(studio, session.id);
   const all = await studio.api<SessionItem[]>("GET", `/api/sessions/${session.id}/items`);
   const tail = await studio.api<SessionItem[]>("GET", `/api/sessions/${session.id}/items?tail=2`);

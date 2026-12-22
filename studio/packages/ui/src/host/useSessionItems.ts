@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import type { HostEvent, SessionItem } from "@amo-studio/protocol";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { readExecutionPlan, type HostEvent, type SessionItem } from "@amo-studio/protocol";
 import { call, type HostLink } from "./client.js";
 import { onHostEvent, onHostReconnect } from "./events.js";
 
@@ -57,6 +57,8 @@ export const HISTORY_PAGE_SIZE = 500;
 
 export interface EarlierItems {
   loading: boolean;
+  /** Most recent plan outside the loaded history, kept separate from visible turns. */
+  plan?: SessionItem;
   error?: string;
   load(beforePublish: () => void, untilId?: string): void;
 }
@@ -65,7 +67,58 @@ interface HistoryPages {
   size: number;
   read(before: number): Promise<readonly SessionItem[]>;
   keep?: string;
+  recent?: ReturnType<typeof createRecentHistory>;
+  link?: HostLink;
 }
+
+// Retain at most one plan before the cached page. A clear also ends the search.
+function recentRows(items: readonly SessionItem[], size: number) {
+  if (items.length <= size) return items;
+  const rows = items.slice(-size);
+  for (let i = items.length - size - 1; i >= 0; i--) {
+    const item = items[i]!;
+    const plan = readExecutionPlan(item);
+    if (!plan) continue;
+    if (plan.steps.length) rows.unshift(item);
+    break;
+  }
+  return rows;
+}
+
+// Keep only the last few closed transcripts. Continue applying events while away so
+// a fast return also sees edits, resolved approvals and the current streaming text.
+export function createRecentHistory() {
+  const entries = new Map<string, { link: HostLink; size: number; items: readonly SessionItem[] }>();
+  const offReconnect = onHostReconnect(() => entries.clear());
+  const offEvent = onHostEvent(event => {
+    if (event.type === "data.purged") {
+      for (const id of event.sessionIds) entries.delete(id);
+    } else if (event.type === "items.reloaded") entries.delete(event.sessionId);
+    else if (event.type === "item.appended" || event.type === "item.updated" || event.type === "item.delta") {
+      const id = event.type === "item.delta" ? event.sessionId : event.item.sessionId;
+      const entry = entries.get(id);
+      if (entry) {
+        entry.items = applyItemEvent(entry.items, event, id);
+        if (event.type === "item.appended") entry.items = recentRows(entry.items, entry.size);
+      }
+    }
+  });
+  return {
+    get(link: HostLink, id: string, size: number) {
+      const entry = entries.get(id);
+      return entry && entry.link.url === link.url && entry.link.token === link.token && entry.size === size ? entry.items : undefined;
+    },
+    remove(id: string) { entries.delete(id); },
+    save(link: HostLink, id: string, size: number, items: readonly SessionItem[]) {
+      entries.delete(id);
+      if (!items.length) return;
+      entries.set(id, { link, size, items: recentRows(items, size) });
+      if (entries.size > 3) entries.delete(entries.keys().next().value!);
+    },
+    close() { offEvent(); offReconnect(); entries.clear(); },
+  };
+}
+const recentHistory = createRecentHistory();
 
 function mergeHistory(older: readonly SessionItem[], current: readonly SessionItem[]) {
   // The first tail may also contain much older pending approvals. Keep their live state.
@@ -106,16 +159,44 @@ function restoreStreamingText(fetched: readonly SessionItem[], current: readonly
 export function subscribeSessionItems(
   sessionId: string,
   readItems: () => Promise<readonly SessionItem[]>,
-  publish: (items: readonly SessionItem[], earlier?: EarlierItems) => void,
-  onError: (error: string) => void,
+  onPublish: (items: readonly SessionItem[], earlier?: EarlierItems) => void,
+  onError: (error: string, retry: () => void) => void,
   pages?: HistoryPages,
 ): () => void {
+  let before: number | undefined;
+  let earlier: EarlierItems | undefined;
+  const outsidePlans = new Set<string>();
+  const identifyPlans = (rows: readonly SessionItem[], boundary?: number) => {
+    outsidePlans.clear();
+    if (!boundary) return;
+    for (const row of rows) {
+      if (row.seq >= boundary) break;
+      if (readExecutionPlan(row)) outsidePlans.add(row.id);
+    }
+  };
+  // Keep out-of-page plans in the subscription for live updates and paging deduplication.
+  // Only expose them as normal rows once their own page has been loaded.
+  const publish = (rows: readonly SessionItem[], older = earlier) => {
+    if (!older || !before || !outsidePlans.size) return onPublish(rows, older);
+    const boundary = before;
+    let plan: SessionItem | undefined;
+    const visible = rows.filter(row => {
+      if (row.seq >= boundary || !outsidePlans.has(row.id)) return true;
+      if (readExecutionPlan(row)) plan = row;
+      return false;
+    });
+    onPublish(visible, plan ? { ...older, plan } : older);
+  };
   let items = emptyItems;
+  const recent = pages?.recent, link = pages?.link;
+  const cached = recent && link && pages ? recent.get(link, sessionId, pages.size) : undefined;
+  recent?.remove(sessionId);
+  let preview = pages?.keep && !cached?.some(row => row.id === pages.keep) ? undefined : cached;
+  // Keep the initial prefix separate. Buffered events are replayed once on the HTTP snapshot.
+  let prefix = preview;
   let cancelled = false;
   let loaded = false;
   let reads = 0;
-  let before: number | undefined;
-  let earlier: EarlierItems | undefined;
   const cursor = (rows: readonly SessionItem[]) => {
     const first = pages && rows.at(-pages.size);
     return first && first.seq > 1 ? first.seq : undefined;
@@ -144,6 +225,7 @@ export function subscribeSessionItems(
       earlier = before ? { loading: false, load: loadEarlier } : undefined;
       beforePublish();
       items = mergeHistory(older, items);
+      identifyPlans(items, before);
       publish(items, earlier);
     } catch (error) {
       if (cancelled || read !== reads) return;
@@ -153,6 +235,14 @@ export function subscribeSessionItems(
       if (read === reads) updates = undefined;
     }
   };
+  if (preview && pages) {
+    if (preview.length > pages.size) {
+      before = cursor(preview);
+      earlier = { loading: true, load: loadEarlier };
+      identifyPlans(preview, before);
+    }
+    publish(preview);
+  }
   const buffered: Array<HostEvent | Map<string, string>> = [];
   let pending = new Map<string, string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -168,10 +258,21 @@ export function subscribeSessionItems(
     const batch = pending;
     pending = new Map();
     if (loaded) update(applyDeltas(items, batch));
-    else buffered.push(batch);
+    else {
+      buffered.push(batch);
+      if (preview) publish(preview = applyDeltas(preview, batch));
+    }
   };
   const load = () => {
     flush();
+    if (reads && preview) {
+      // A reload invalidates the cached version even if its first read is still pending.
+      prefix = preview = undefined;
+      buffered.length = 0;
+      before = earlier = undefined;
+      outsidePlans.clear();
+      publish(emptyItems);
+    }
     loaded = false;
     const read = ++reads;
     updates = undefined;
@@ -192,17 +293,21 @@ export function subscribeSessionItems(
         if (missing) missing = !page.some(row => row.id === keep);
       }
       if (chunks.length) fetched = mergeHistory(chunks.reverse().flat(), fetched);
+      flush();
       before = boundary;
       earlier = before ? { loading: false, load: loadEarlier } : undefined;
-      flush();
-      let next = items.length ? restoreStreamingText(fetched, items) : fetched;
+      identifyPlans(fetched, boundary);
+      let next = items.length || prefix ? restoreStreamingText(fetched, prefix ?? items) : fetched;
+      prefix = preview = undefined;
       for (const event of buffered.splice(0)) {
         next = event instanceof Map ? applyDeltas(next, event) : applyItemEvent(next, event, sessionId);
       }
       loaded = true;
       update(next);
     }).catch((err: unknown) => {
-      if (!cancelled && read === reads) onError(err instanceof Error ? err.message : String(err));
+      if (!cancelled && read === reads) onError(err instanceof Error ? err.message : String(err), () => {
+        if (!cancelled && read === reads) load();
+      });
     });
   };
   // Subscribe before loading so nothing between the fetch and the subscription is lost.
@@ -217,14 +322,17 @@ export function subscribeSessionItems(
       case "item.delta":
         if (event.sessionId !== sessionId || !event.append) return;
         pending.set(event.itemId, (pending.get(event.itemId) ?? "") + event.append);
-        if (loaded) timer ??= setTimeout(flush, DELTA_INTERVAL_MS);
+        if (loaded || preview) timer ??= setTimeout(flush, DELTA_INTERVAL_MS);
         return;
       case "item.appended":
       case "item.updated":
         if (event.item.sessionId !== sessionId) return;
         if (event.type === "item.updated") updates?.set(event.item.id, event.item);
         flush();
-        if (!loaded) buffered.push(event);
+        if (!loaded) {
+          buffered.push(event);
+          if (preview) publish(preview = applyItemEvent(preview, event, sessionId));
+        }
         else update(applyItemEvent(items, event, sessionId));
         return;
     }
@@ -232,6 +340,7 @@ export function subscribeSessionItems(
   const offReconnect = onHostReconnect(load);
   load();
   return () => {
+    if (recent && link && pages && (loaded || preview)) recent.save(link, sessionId, pages.size, applyDeltas(preview ?? items, pending));
     cancelled = true;
     clearTimeout(timer);
     offEvent();
@@ -244,19 +353,21 @@ export function useSessionItems(link: HostLink, sessionId: string | null, tail?:
   const { url, token } = link;
   const [state, setState] = useState<{ link: HostLink; sessionId: string; tail: number | undefined; items: readonly SessionItem[]; error: string | null; earlier: EarlierItems | undefined }>();
 
-  useEffect(() => {
+  // Start history before the child panels' passive effects compete for Host connections.
+  // On a return visit, commit the preview before painting the empty conversation.
+  useLayoutEffect(() => {
     if (!sessionId) return;
-    // Reconnecting can yield a new link object for the same Host. Keep its live prefix until the reconnect read.
     const link = { url, token };
     return subscribeSessionItems(
       sessionId,
-      () => call(link, "GET /api/sessions/:id/items", { id: sessionId }, undefined, tail ? { tail: String(tail) } : undefined),
+      () => call(link, "GET /api/sessions/:id/items", { id: sessionId }, undefined, tail ? { tail: String(tail), ...(paged ? { includePlan: "1" } : {}) } : undefined),
       (items, earlier) => setState({ link, sessionId, tail, items, earlier, error: null }),
-      (error) => setState((prev) => ({
-        link, sessionId, tail, error, earlier: undefined,
-        items: prev?.link.url === url && prev.link.token === token && prev.sessionId === sessionId && prev.tail === tail ? prev.items : emptyItems,
-      })),
-      paged && tail ? { size: tail, ...(keep ? { keep } : {}), read: (before) => call(link, "GET /api/sessions/:id/items", { id: sessionId }, undefined, { tail: String(tail), before: String(before) }) } : undefined,
+      (error, retry) => setState((prev) => {
+        const same = prev?.link.url === url && prev.link.token === token && prev.sessionId === sessionId && prev.tail === tail;
+        const earlier = same && prev.earlier ? { ...prev.earlier, loading: false, error, load: retry } : undefined;
+        return { link, sessionId, tail, error, earlier, items: same ? prev.items : emptyItems };
+      }),
+      paged && tail ? { size: tail, recent: recentHistory, link, ...(keep ? { keep } : {}), read: (before) => call(link, "GET /api/sessions/:id/items", { id: sessionId }, undefined, { tail: String(tail), before: String(before) }) } : undefined,
     );
   }, [url, token, sessionId, tail, paged, keep]);
 

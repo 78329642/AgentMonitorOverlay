@@ -1,0 +1,75 @@
+/* 群组与邀请协作 */
+.bot-duo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  container-type: inline-size;
+  container-name: bot-duo;
+  min-width: 0;
+}
+.bot-duo p { margin: 0; line-height: 1.6; font-size: var(--fs-cap); overflow-wrap: anywhere; }
+.bot-duo p:not(.form-error), .duo-turn small { color: var(--text-dim); }
+.bot-duo label { display: grid; gap: 6px; font-weight: 600; font-size: var(--fs-cap); }
+.bot-duo .field { width: 100%; font-weight: 400; }
+.bot-duo textarea.field { height: auto; resize: vertical; min-height: 74px; padding: 8px 11px; line-height: 1.55; }
+.bot-duo summary { cursor: pointer; color: var(--primary); font-size: var(--fs-cap); font-weight: 500; }
+.bot-duo details {
+  padding: 8px 10px;
+  border-radius: var(--r-m);
+  border: 1px solid var(--border);
+  background: var(--panel-raised);
+}
+.duo-row { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.duo-row:empty { display: none; }
+.duo-row > button { max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.duo-row b { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.duo-row small { margin-left: auto; font-size: var(--fs-cap); }
+.duo-row strong { color: var(--primary); font-size: var(--fs-cap); white-space: nowrap; }
+
+.duo-roster {
+  border: 1px solid var(--border);
+  border-radius: var(--r-l);
+  background: var(--panel-raised);
+  max-height: 220px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.modal.bot-action.is-resized .duo-roster {
+  flex: 1 1 120px;
+  max-height: 45vh;
+}
+.duo-roster:empty { display: none; }
+.duo-roster .duo-row { flex-wrap: nowrap; padding: 9px 11px; }
+.duo-roster .duo-row + .duo-row { border-top: 1px solid var(--divider); }
+.duo-bio { flex: 1; min-width: 0; }
+.duo-bio b, .duo-bio p { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.duo-footer {
+  justify-content: flex-end;
+  padding-top: 10px;
+  margin-top: auto;
+  border-top: 1px solid var(--border);
+}
+.duo-footer > p { margin-right: auto; }
+.duo-turn {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-l);
+  background: var(--panel-raised);
+  display: grid;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.duo-turn[data-status=failed] small { color: var(--error-text); }
+.duo-result {
+  max-height: 36vh;
+  overflow: auto;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.modal.bot-action.is-resized .duo-result { max-height: 55vh; }
+.bot-duo details .duo-result { margin-top: 6px; color: var(--text-dim); }

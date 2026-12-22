@@ -242,6 +242,17 @@ export class NotesStore {
     return visibleScratchpad(doc, updatedAt);
   }
 
+  references(page: number, next?: Record<string, unknown>) {
+    if (!Number.isInteger(page) || page < 0 || !this.scratchpad().pages[page]) throw new NotesError("bad_request", "便签页已变化");
+    const path = join(this.folder, "task-links-" + page + ".json");
+    const current = readJson(path) ?? { refs: [] };
+    if (!next) return current;
+    if (current.revision !== next.revision || !Array.isArray(next.refs)) throw new NotesError("conflict", "其他窗口已更新，请重新打开本页");
+    const value = { refs: next.refs, draft: next.draft, revision: randomUUID() };
+    writeAtomic(path, JSON.stringify(value));
+    return value;
+  }
+
   scratchpad(): Scratchpad {
     const { doc, updatedAt } = this.stored();
     return visibleScratchpad(doc, updatedAt);
@@ -324,8 +335,17 @@ export class NotesStore {
   // ---- usage, cache -----------------------------------------------------------------------------------------------
 
   /** The images some page holds, the shown pages and the kept ones beyond the count. */
+  private referenceFiles() {
+    return existsSync(this.folder) ? readdirSync(this.folder).filter(name => /^task-links-\d+\.json$/.test(name)) : [];
+  }
+
   private usedImages(): Set<string> {
-    return new Set(this.stored().doc.pages.flatMap((p) => p.attachments));
+    const ids = new Set(this.stored().doc.pages.flatMap((p) => p.attachments));
+    for (const file of this.referenceFiles()) {
+      const draft = readJson(join(this.folder,file))?.draft as { images?: unknown } | undefined;
+      if (Array.isArray(draft?.images)) for (const id of draft.images) if (typeof id === "string") ids.add(id);
+    }
+    return ids;
   }
 
   private imageFiles(): Array<{ id: string; files: string[] }> {
@@ -348,7 +368,7 @@ export class NotesStore {
       if (used.has(id)) images += n;
       else unused += n;
     }
-    return { pages: sizeOf(this.pagesFile), images, cache: unused + sizeOf(this.cacheDir) };
+    return { pages: sizeOf(this.pagesFile) + this.referenceFiles().reduce((n,f) => n + sizeOf(join(this.folder,f)),0), images, cache: unused + sizeOf(this.cacheDir) };
   }
 
   /** Deletes the images no page holds and empties cache\; returns the bytes freed. */
@@ -377,7 +397,10 @@ export class NotesStore {
     mkdirSync(to, { recursive: true });
     if (move) {
       if (existsSync(join(to, "pages.json"))) throw new NotesError("conflict", "那个文件夹里已经有便签了：换一个空文件夹，或者选「不迁移」直接用它的");
+      const references = this.referenceFiles();
+      if (references.some(file => existsSync(join(to,file)))) throw new NotesError("conflict", "目标文件夹已有任务引用，请换一个空文件夹");
       if (existsSync(this.pagesFile)) cpSync(this.pagesFile, join(to, "pages.json"));
+      for (const file of references) cpSync(join(from,file),join(to,file));
       if (existsSync(this.imagesDir)) cpSync(this.imagesDir, join(to, "images"), { recursive: true });
     }
     mkdirSync(join(to, "cache"), { recursive: true });

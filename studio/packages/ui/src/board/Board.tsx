@@ -1,30 +1,38 @@
 import { ConfirmDialog } from "../lib/ConfirmDialog.js";
 import { ContextMenu } from "../lib/ContextMenu.js";
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from "react";
-import { TASK_COLUMNS, taskProject, type ModelProfile, type ProfileChoices, type Session, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent } from "react";
+import { Users, Zap } from "lucide-react";
+import { TASK_COLUMNS, taskProject, type ModelProfile, type ProfileChoices, type Session, type StudioBot, type Task, type TaskColumn, type Topic, type Workspace } from "@amo-studio/protocol";
 import { HostApiError, type HostLink } from "../host/client.js";
 import { copyStatus, type CopyStatus } from "../remote/remote.js";
 import { COLUMN_NAMES, relativeTime, SESSION_LOOK, taskSessions, taskStatus } from "../lib/status.js";
 import { ArchiveIcon } from "../task/Archived.js";
 import { ArchivedTasks } from "./ArchivedTasks.js";
+import { RecoveryCenter } from "./RecoveryCenter.js";
+import { Outcomes } from "../bots/Outcomes.js";
+import { ProjectOutcomes } from "../bots/OutcomeLibrary.js";
+import { BotAvatar } from "../bots/BotAvatar.js";
+import { useBots } from "../bots/roster.js";
 import { KindIcon } from "./KindIcon.js";
 import { setFoldLeadTrees, setGroupByTopic, useFoldLeadTrees, useGroupByTopic } from "./prefs.js";
 import { dutyOfTask, useDuty } from "../duty/duty.js";
 import { useBoardSelection } from "./useBoardSelection.js";
-import { useReviewUnseen } from "./reviewSeen.js";
+import { useMarkReviewSeen, useReviewUnseen } from "./reviewSeen.js";
 import { TaskRunner } from "./TaskRunner.js";
 import { useChoicesFor } from "../lib/choices.js";
-import { taskModelSessions } from "../lib/task-models.js";
+import { taskModelSource } from "../lib/task-models.js";
 import { TaskModels } from "../lib/TaskModels.js";
 import { Mark } from "../chat/pickers.js";
 import { boardCardSessions, boardProgressLook, boardSessionCapsules, boardStatusSummary } from "./cardSessions.js";
-import { showError } from "../lib/toast.js";
+import { showToast } from "../lib/toast.js";
+import { RootDeliveryReviewDialog, useRootDelivery } from "../task/RootDeliveryReview.js";
 import { useStoredIds } from "../lib/storedIds.js";
 import { usePrerequisites, waitingTitles, WAITING_HINT } from "../task/prerequisites.js";
 import { IconChevronDown, IconChevronRight } from "../chat/icons.js";
 import { buildRootLeadSummaries, type RootLeadSummary } from "./leadTree.js";
 import { LeadCommandModal, LeadSegBar } from "./LeadCommandModal.js";
 import { rectFromDom, type RectBox } from "./leadCardMotion.js";
+import { taskSurface, topicSurface } from "./botMaterials.js";
 
 /** What the board shows: everything, one topic's tasks, or one project's. Archived tasks are never on the board. */
 export type Scope = { kind: "all" } | { kind: "topic"; id: string } | { kind: "workspace"; id: string };
@@ -54,15 +62,16 @@ export function topicGroups(cards: readonly Task[], topics: readonly Topic[]): A
 }
 
 interface BoardProps {
+  botsEnabled: boolean;
   tasks: readonly Task[];
   sessions: readonly Session[];
   workspaces: readonly Workspace[];
   topics: readonly Topic[];
   profiles: readonly ModelProfile[];
   scope: Scope;
-  onOpen(task: Task): void;
+  onOpen(task: Task, sessionId?: string): void;
   onOpenCanvas?(task: Task): void;
-  onNew?(): void;
+  onNew?(column: "todo" | "doing"): void;
   /** A card dropped on another column (the person moves cards; agents never do). */
   onMove?(task: Task, column: TaskColumn): Promise<Task>;
   /** Unread mail and open decisions per task id. */
@@ -81,7 +90,9 @@ type CardMove = { column: TaskColumn; updatedAt: string; saved?: Task };
 const topicGroupKey = (column: TaskColumn, topicId?: string | null) => `${column}:${topicId ?? ""}`;
 
 /** Four columns; the person moves cards (drag a card onto another column), agents never do. */
-export function Board({ tasks, sessions, workspaces, topics, profiles, scope, onOpen, onOpenCanvas, onNew, onMove, mail, decisions, checklist, onArchive, onDelete, link }: BoardProps) {
+export function Board({ tasks, sessions, workspaces, topics, profiles, botsEnabled, scope, onOpen, onOpenCanvas, onNew, onMove, mail, decisions, checklist, onArchive, onDelete, link }: BoardProps) {
+  const bots = useBots(link, botsEnabled);
+  const botsById = useMemo(() => new Map(bots.map(bot => [bot.id, bot])), [bots]);
   const prerequisites = usePrerequisites(link);
   const [moves, setMoves] = useState<ReadonlyMap<string, CardMove>>(new Map());
   // The PATCH response and the live task update travel separately. Keep the saved position until the board catches up.
@@ -165,13 +176,30 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
     return !collapsedGroups.has(topicGroupKey(task.column, topicId));
   }) : boardVisible;
   const choiceTasks = activeLeadSummary ? [...shown, ...activeLeadSummary.items.map((i) => i.task)] : shown;
-  const choices = useChoicesFor(link, choiceTasks.filter((t) => !t.remote).flatMap((t) => taskModelSessions(taskSessions(t, sessions)).map((s) => s.profileId)));
+  const choices = useChoicesFor(link, choiceTasks.filter((t) => !t.remote).flatMap((t) => {
+    const own = taskSessions(t, sessions);
+    const visible = boardCardSessions(own);
+    if (visible.length) return visible.map(s => s.profileId);
+    const source = taskModelSource(own, t.plannedModel);
+    return source ? [source.profileId] : [];
+  }));
   const [dragging, setDragging] = useState<readonly Task[]>([]);
+  const [reviewId, setReviewId] = useState<string>();
+  const reviewTask = tasks.find(t => t.id === reviewId && !t.archivedAt && !t.remote && t.finalDelivery);
   const [over, setOver] = useState<TaskColumn | null>(null);
   const selection = useBoardSelection(`${scope.kind}:${"id" in scope ? scope.id : ""}`, onMove ? shown.filter((t) => !t.remote).map((t) => t.id) : []);
   const canMove = (task: Task) => !!onMove && !task.remote && !moves.has(task.id);
   const moveCards = (cards: readonly Task[], column: TaskColumn) => {
     if (!onMove || !cards.length) return;
+    if (column === "done") {
+      const strict = cards.filter(t => t.finalDelivery && (t.finalDelivery.pendingId || t.finalDelivery.reopenedId));
+      if (strict.length) {
+        if (cards.length === 1) return setReviewId(strict[0]!.id);
+        showToast({ key: "board-strict-review", text: `${strict.length} 项交付需要逐项验收，已保留在待审阅。` });
+        cards = cards.filter(t => !strict.includes(t));
+        if (!cards.length) return;
+      }
+    }
     const move: CardMove = { column, updatedAt: new Date().toISOString() };
     setMoves((current) => {
       const next = new Map(current);
@@ -188,7 +216,8 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
     for (const task of cards) {
       void onMove(task, column).then((saved) => settle(task.id, saved), (error: unknown) => {
         settle(task.id);
-        showError(error instanceof HostApiError ? error.message : "移动任务失败，请重试。");
+        const text = error instanceof HostApiError ? error.message : "移动任务失败，请重试。";
+        showToast({ key: "board-move:" + text, text, error: true });
       });
     }
   };
@@ -200,6 +229,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
     const content = <TaskCard
       key={task.id}
       task={task}
+      botsById={botsById}
       sessions={taskSessions(task, sessions)}
       profiles={profiles}
       choices={task.remote ? new Map() : choices}
@@ -210,6 +240,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
       topics={topics}
       selected={selection.selected.has(task.id)}
       leadSummary={leadSummary}
+      onReview={() => setReviewId(task.id)}
       onOpenLeadModal={(sourceRect) => openLeadModal(task.id, sourceRect)}
       {...(onDelete && !task.remote ? {
         onMenu: (e: MouseEvent<HTMLElement>) => {
@@ -259,13 +290,16 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
       </div> : wrapped;
   };
 
-  const showTools = canGroup || hasFoldableLeads;
-
   return (
-    <section ref={selection.board} className={showTools ? "board with-tools" : "board"} aria-label="看板" onPointerDown={selection.onPointerDown} onPointerMove={selection.onPointerMove} onPointerUp={selection.onPointerUp} onPointerCancel={selection.onLostPointerCapture} onLostPointerCapture={selection.onLostPointerCapture}>
+    <section ref={selection.board} className="board with-tools" aria-label="看板" onPointerDown={selection.onPointerDown} onPointerMove={selection.onPointerMove} onPointerUp={selection.onPointerUp} onPointerCancel={selection.onLostPointerCapture} onLostPointerCapture={selection.onLostPointerCapture}>
       {selection.box && <div className="board-selection-box" data-testid="board-selection-box" style={{ left: selection.box.x, top: selection.box.y, width: selection.box.width, height: selection.box.height }} />}
-      {showTools && (
         <div className="board-tools">
+          <RecoveryCenter link={link} tasks={tasks} workspaces={workspaces} onOpen={onOpen} />
+          {scope.kind === "workspace" && <div key={scope.id} className="board-outcomes">
+            <ProjectOutcomes link={link} workspaceId={scope.id} workspaces={workspaces} boardSessions={sessions}
+              onOpenTask={(id, sessionId) => { const task = tasks.find(t => t.id === id); if (task) onOpen(task, sessionId); }}/>
+            <Outcomes link={link} workspaceId={scope.id}/>
+          </div>}
           {hasFoldableLeads && (
             <label className="board-toggle" title="把二级主控和执行卡收拢到总主控卡里。点击卡片进入总主控任务，点击「打开指挥舱」查看下辖卡。">
               <input type="checkbox" checked={foldLeads} onChange={(e) => setFoldLeadTrees(e.target.checked)} data-testid="board-fold-leads" />
@@ -281,7 +315,6 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
             </label>
           )}
         </div>
-      )}
       {TASK_COLUMNS.map((col) => {
         const cards = boardVisible.filter((t) => t.column === col);
         const archivable = col === "done" && !!onArchive;
@@ -304,8 +337,9 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
             }}
             onDrop={(e) => {
               e.preventDefault();
-              const draggedIds = new Set(dragging.map((t) => t.id));
-              moveCards(shown.filter((t) => draggedIds.has(t.id) && canMove(t) && t.column !== col), col);
+              // A replacement report arriving mid-drag must not be completed by the original gesture.
+              const targets = new Set(shown.filter(t => canMove(t) && t.column !== col).map(t => t.id));
+              moveCards(dragging.filter(t => targets.has(t.id)), col);
               setDragging([]);
               setOver(null);
             }}
@@ -314,7 +348,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
               <span className="column-name">{COLUMN_NAMES[col]}</span>
               <span className="column-count">{cards.length}</span>
               {onNew && (col === "todo" || col === "doing") && (
-                <button type="button" className="bar-btn column-new" aria-label={`${COLUMN_NAMES[col]}：新建任务`} title="新建任务" onClick={onNew}>
+                <button type="button" className="bar-btn column-new" aria-label={`${COLUMN_NAMES[col]}：新建任务`} title="新建任务" onClick={() => onNew(col)}>
                   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
                 </button>
               )}
@@ -333,7 +367,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
                 return (
                   <div className="topic-group" key={key} data-testid="topic-group" data-topic={g.topic?.title ?? ""} data-group-index={i}>
                     <div className={g.topic ? "topic-group-head" : "topic-group-head none"}>
-                      <button type="button" className="topic-group-toggle" aria-expanded={!collapsed} title={`${collapsed ? "展开" : "折叠"}「${title}」`} onClick={() => {
+                      <button type="button" className="topic-group-toggle" {...(g.topic && topicSurface(g.topic, tasks))} aria-expanded={!collapsed} title={`${collapsed ? "展开" : "折叠"}「${title}」`} onClick={() => {
                         if (!collapsed) selection.setSelected((selected) => {
                           const next = new Set(selected);
                           for (const task of g.tasks) next.delete(task.id);
@@ -375,6 +409,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, scope, on
         </ContextMenu>
       )}
       {deleteTarget && onDelete && <DeleteTaskDialog task={deleteTarget} onDelete={onDelete} onClose={() => setDeleteTarget(null)} />}
+      {reviewTask && <BoardDelivery key={reviewTask.id} profiles={profiles} workspaces={workspaces} link={link} task={reviewTask} tasks={tasks} onOpen={onOpen} onClose={() => setReviewId(undefined)} />}
       {activeLeadSummary && leadModal && (
         <LeadCommandModal
           key={`${activeLeadSummary.root.id}:${leadModal.seq}`}
@@ -418,8 +453,69 @@ function DeleteTaskDialog({ task, onDelete, onClose }: { task: Task; onDelete(ta
   );
 }
 
+function BoardDelivery({ link, task, tasks, profiles, workspaces, onOpen, onClose }: Pick<BoardProps, "link" | "tasks" | "onOpen" | "profiles" | "workspaces"> & { task: Task; onClose(): void }) {
+  useMarkReviewSeen(task);
+  const delivery = useRootDelivery(link, task, tasks, true, true);
+  return <RootDeliveryReviewDialog link={link} task={task} tasks={tasks} delivery={delivery} workspaceName={workspaces.find(w => w.id === task.workspaceId)?.name} profiles={profiles} onClose={onClose}
+    onOpenTask={id => { const target = tasks.find(t => t.id === id); if (target) onOpen(target); }} />;
+}
+
+function cardBots(task: Task, botsById: ReadonlyMap<string, StudioBot>) {
+  // 只显示当前持卡人和成员。交接目标尚未接手，历史贡献也不代表仍在参与。
+  if (task.remote || (!task.holderBot && !task.capabilityBots?.length)) return null;
+  const holder = task.holderBot;
+  const owner = holder && (botsById.get(holder.id) ?? holder);
+  const members: Pick<StudioBot, "id" | "name" | "avatar">[] = task.capabilityBots?.filter(ref => ref.id !== holder?.id).map(ref => botsById.get(ref.id) ?? ref) ?? [];
+  const primary = owner ?? members[0];
+  if (!primary) return null;
+  const role = owner ? "负责" : "协作";
+  const detail = [owner && `${role}：${owner.name}`, members.length > 0 && `协作：${members.map(bot => bot.name).join("、")}`].filter(Boolean).join("\n");
+  return { owner, primary, role, members, detail } as const;
+}
+
+type CardTeam = NonNullable<ReturnType<typeof cardBots>>;
+
+// 两处入口共享原生浮层。点击只打开，避免鼠标悬停刚展开就被同一次点击关掉。
+function rosterTrigger(panelId: string) {
+  return {
+    interestfor: panelId, popoverTarget: panelId, popoverTargetAction: "show",
+    onClick: (event: MouseEvent<HTMLButtonElement>) => event.stopPropagation(),
+  } as const;
+}
+
+function BotRoleIcon({ role }: { role: CardTeam["role"] }) {
+  const Icon = role === "负责" ? Zap : Users;
+  return <span className="card-bot-role" data-role={role} aria-hidden="true"><Icon size={13} strokeWidth={2.2} /></span>;
+}
+
+function CardBots({ team, panelId }: { team: CardTeam; panelId: string }) {
+  const { owner, primary, role, members, detail } = team;
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="card-bots" data-role={role} data-testid="card-bots" {...rosterTrigger(panelId)}
+      aria-label={`查看任务机器人，${detail}`}>
+      <BotAvatar name={primary.name} avatar={primary.avatar} size={20} />
+      <span className="card-bot-name">{primary.name}</span>
+      {!owner && members.length > 1 && <span className="card-bot-more">+{members.length - 1}</span>}
+      <BotRoleIcon role={role} />
+    </button>
+    <span id={panelId} popover="auto" className="card-bot-list" role="region" aria-label="任务机器人"
+      onToggle={event => setOpen(event.newState === "open")} onClick={event => event.stopPropagation()}>
+      {open && (owner ? [owner, ...members] : members).map(bot => {
+        const memberRole = bot.id === primary.id ? role : "协作";
+        return <span key={bot.id} className="card-bot-row">
+          <BotAvatar name={bot.name} avatar={bot.avatar} size={24} />
+          <span>{bot.name}</span>
+          <span><BotRoleIcon role={memberRole} />{memberRole}</span>
+        </span>;
+      })}
+    </span>
+  </>;
+}
+
 function TaskCard({
   task,
+  botsById,
   sessions,
   profiles,
   choices,
@@ -438,9 +534,11 @@ function TaskCard({
   checklist,
   waitingOn = [],
   leadSummary = null,
+  onReview,
   onOpenLeadModal,
 }: {
   task: Task;
+  botsById: ReadonlyMap<string, StudioBot>;
   sessions: Session[];
   profiles: readonly ModelProfile[];
   choices: ReadonlyMap<string, ProfileChoices | null>;
@@ -462,6 +560,7 @@ function TaskCard({
   waitingOn?: string[];
   /** Aggregated management-tree summary when this card is a root lead with folded descendants (2026-12-14). */
   leadSummary?: RootLeadSummary | null;
+  onReview(): void;
   onOpenLeadModal(sourceRect: RectBox | null): void;
 }) {
   const status = taskStatus(sessions);
@@ -492,13 +591,34 @@ function TaskCard({
   // Collaboration hints are counts in the meta line, not a second status: the dot keeps one status per card.
   const asks = [decisions ? `${decisions} 个待决策` : "", mail ? `${mail} 条留言` : ""].filter(Boolean).join(" · ");
 
-  // 收拢时标题和指挥舱各用一个原生按钮，标题与其余卡面共用卡片的点击处理。
-  const Card = leadSummary ? "div" : "button";
-  const Title = leadSummary ? "button" : "span";
+  const team = cardBots(task, botsById);
+  const panelId = useId();
+  const inlineModel = team && !leadSummary && !isMulti;
+  const model = <TaskModels sessions={sessions} profiles={profiles} choices={choices} planned={task.plannedModel} />;
+  // 名单和指挥舱有各自的按钮，避免把按钮嵌进整张卡的打开按钮。
+  const pendingReport = task.column === "review" && (task.finalDelivery?.pendingId || task.finalDelivery?.reopenedId);
+  const Card = leadSummary || team || pendingReport ? "div" : "button";
+  const Title = Card === "div" ? "button" : "span";
   const taskButton = { type: "button", "aria-pressed": selected } as const;
+  const title = (
+    <Title className="card-title" {...(Title === "button" ? taskButton : {})}>
+      {task.lead && (
+        <span className={`lead-badge${!task.managerTaskId ? " root-lead-badge" : ""}`} title={!task.managerTaskId ? "总主控：管理树的最顶层主控，汇总下辖任务的交付" : "主控：管理明确归属的下辖任务"} data-testid="lead-badge">
+          {task.managerTaskId ? "主控" : "总主控"}
+        </span>
+      )}
+      {duty.length > 0 && (
+        <span className="duty-chip" title={`值守开着：${duty.map((i) => i.title).join("、")}。到点（检查到有事）会在这个任务里开会话`} data-testid="card-duty">
+          值守
+        </span>
+      )}
+      {task.title || "未命名任务"}
+    </Title>
+  );
   return (
     <Card
-      {...(leadSummary ? {} : taskButton)}
+      {...(Card === "button" ? taskButton : {})}
+      {...taskSurface(task, [look?.label, meta, asks].filter(Boolean).join(" · "))}
       className={`card${off ? " remote-off" : ""}${selected ? " selected" : ""}${unseen ? " review-unseen" : ""}${leadSummary ? " is-root-lead" : ""}${leadSummary && leadSummary.counts.blocked > 0 ? " has-lead-alert" : ""}`}
       onClick={(event) => onOpen(task, event)}
       onContextMenu={onMenu}
@@ -542,19 +662,12 @@ function TaskCard({
           )}
         </span>
       )}
-      <Title className="card-title" {...(leadSummary ? taskButton : {})}>
-        {task.lead && (
-          <span className={`lead-badge${!task.managerTaskId ? " root-lead-badge" : ""}`} title={!task.managerTaskId ? "总主控：管理树的最顶层主控，汇总下辖任务的交付" : "主控：管理明确归属的下辖任务"} data-testid="lead-badge">
-            {task.managerTaskId ? "主控" : "总主控"}
-          </span>
-        )}
-        {duty.length > 0 && (
-          <span className="duty-chip" title={`值守开着：${duty.map((i) => i.title).join("、")}。到点（检查到有事）会在这个任务里开会话`} data-testid="card-duty">
-            值守
-          </span>
-        )}
-        {task.title || "未命名任务"}
-      </Title>
+      {team ? (
+        <span className="card-heading">
+          {title}
+          <CardBots team={team} panelId={panelId} />
+        </span>
+      ) : title}
       <span className="card-status">
         {leadSummary ? (
           <>
@@ -596,10 +709,11 @@ function TaskCard({
         <span className="spacer" />
         <span>{relativeTime(task.updatedAt)}</span>
       </span>
-      {isMulti && multiCapsules ? (
+      {!inlineModel && model}
+      {isMulti && multiCapsules && (
         <span className="card-sessions" data-testid="card-sessions" aria-label={`${orderedSessions.length} 个会话`}>
           {multiCapsules.visible.map((c) => (
-            <span key={c.id} className="card-session-capsule" data-testid="card-session-capsule" data-status={c.tone} data-runtime={c.runtime} title={c.tooltip}>
+            <span key={c.id} className="card-session-capsule" data-testid="card-session-capsule" data-status={c.tone} data-runtime={c.runtime} title={c.tooltip} aria-label={c.tooltip}>
               <span className={`dot${c.status === "running" ? " is-running" : ""}`} style={{ background: c.look.dot }} aria-hidden="true" />
               {c.profile ? <Mark profile={c.profile} small /> : <span className="task-model-letter" aria-hidden="true">{c.letter}</span>}
             </span>
@@ -610,15 +724,13 @@ function TaskCard({
             </span>
           )}
         </span>
-      ) : (
-        <TaskModels sessions={sessions} profiles={profiles} choices={choices} />
       )}
       {leadSummary && (
         <>
           <LeadSegBar counts={leadSummary.counts} height={6} />
           <span className="lead-agg-pills" data-testid="lead-agg-pills">
             <span className="lead-agg-pill">
-              <strong>{leadSummary.counts.done}/{leadSummary.counts.total}</strong> 完成
+              <strong>{leadSummary.counts.done}/{leadSummary.counts.total}</strong> 执行卡已完成
             </span>
             {leadSummary.counts.doing > 0 && (
               <span className="lead-agg-pill doing">
@@ -645,8 +757,13 @@ function TaskCard({
           </span>
         </>
       )}
+      {pendingReport && <span className="card-delivery-actions" onClick={event => event.stopPropagation()}>
+        <button type="button" className="link-btn" onClick={onReview}>{task.finalDelivery?.reopenedId ? "查看上次交付" : "验收交付"}</button>
+      </span>}
+      {task.finalDelivery?.manual && !leadSummary && <span className="dim">用户手动完成</span>}
       <span className="card-footer">
-        <span className="card-meta">{leadSummary ? `挂靠 ${leadSummary.counts.total} 张执行卡` : meta}</span>
+        {inlineModel && model}
+        {(!leadSummary || !pendingReport) && <span className="card-meta">{leadSummary ? `挂靠 ${leadSummary.counts.total} 张执行卡` : meta}</span>}
         {unseen && <span className="card-review-unseen" data-testid="card-review-unseen" title="进入待审阅后还未打开过，点击任务查看后消失"><span className="dot" aria-hidden="true" />未查看</span>}
         {leadSummary && (
           <button type="button" className="lead-open-hint" aria-haspopup="dialog" onClick={(event) => {
@@ -654,6 +771,16 @@ function TaskCard({
             const cardEl = event.currentTarget.closest('[data-testid="task-card"]');
             onOpenLeadModal(rectFromDom(cardEl));
           }}>打开指挥舱 <span aria-hidden="true">→</span></button>
+        )}
+        {team?.owner && team.members.length > 0 && (
+          <button type="button" className="card-participants" data-testid="card-participants" {...rosterTrigger(panelId)}
+            aria-label={`查看 ${team.members.length} 位协作机器人`}>
+            <BotRoleIcon role="协作" />
+            <span className="card-bot-stack">
+              {team.members.slice(0, 3).map(bot => <BotAvatar key={bot.id} name={bot.name} avatar={bot.avatar} size={19} />)}
+              {team.members.length > 3 && <span className="card-bot-more">+{team.members.length - 3}</span>}
+            </span>
+          </button>
         )}
       </span>
       {asks && (

@@ -1,0 +1,11 @@
+.modal-backdrop.ws-layer { z-index: 4800; -webkit-app-region: no-drag; }
+.modal.ws-dialog { width: min(940px, 95vw); height: min(84vh, 880px); gap: 12px; color: var(--text); }
+.ws-dialog header, .ws-dialog section { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ws-dialog header { justify-content: space-between; }
+.ws-dialog section .field { flex: 1 1 120px; min-width: 105px; }
+.ws-list, .ws-dialog article { min-height: 0; overflow: auto; overflow-wrap: anywhere; }
+.ws-list button { display: grid; width: 100%; padding: 14px 10px; gap: 6px; text-align: left; border-bottom: 1px solid var(--border); color: var(--text); }
+.ws-list button:hover, .ws-list button:focus-visible { background: var(--panel-raised); }
+.ws-dialog small { display: block; color: var(--text-dim); }
+.ws-dialog pre { white-space: pre-wrap; }
+.ws-dialog img { max-width: 100%; }

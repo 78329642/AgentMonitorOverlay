@@ -4,9 +4,11 @@ import { App } from "./App.js";
 import { FocusApp } from "./focus/FocusApp.js";
 import { BotApp } from "./focus/BotApp.js";
 import { ReviewApp } from "./gitreview/ReviewApp.js";
+import { OutcomeWindow } from "./bots/OutcomeDetail.js";
 import { MarksApp } from "./marks/MarksApp.js";
 import { ViewerApp } from "./viewer/ViewerApp.js";
 import { CanvasMiniApp } from "./canvas/CanvasMiniApp.js";
+import { BotDesktopApp } from "./bots/BotDesktop.js";
 import "@fontsource-variable/noto-sans-sc";
 import "@fontsource-variable/noto-serif-sc";
 import "@fontsource-variable/jetbrains-mono";
@@ -60,6 +62,7 @@ import { startResizeTrace, traceFocusInput } from "./lib/resizeTrace.js";
 const focus = location.hash === "#focus";
 // The Git Review window (#review?workspace=…).
 const review = location.hash.startsWith("#review");
+const outcome = location.hash === "#outcome";
 // The saved theme before the first paint; the other window's changes follow.
 applyTheme();
 followThemeChanges();
@@ -75,10 +78,11 @@ const marks = location.hash.startsWith("#marks");
 const viewer = location.hash.startsWith("#viewer");
 // 画布小窗 (2026-10-27), loaded with #canvas-mini?topic=….
 const canvasMini = location.hash.startsWith("#canvas-mini");
+const botDesktop = location.hash.startsWith("#bot-desktop?");
 // The angry robot flying about the screen (2026-10-15 evening), loaded with #bot.
 const bot = location.hash === "#bot";
 if (bot) document.documentElement.classList.add("bot-mode");
-if (!focus && !bot && !review && !marks && !viewer && !canvasMini) document.body.classList.add("studio-workbench");
+if (!focus && !bot && !review && !outcome && !marks && !viewer && !canvasMini && !botDesktop) document.body.classList.add("studio-workbench");
 
 // Each window drag, summarised into logs/resize-trace.log (2026-10-15: the main window flickered when dragged).
 startResizeTrace();
@@ -88,8 +92,8 @@ const root = document.getElementById("root");
 if (!root) throw new Error("missing #root");
 createRoot(root).render(
   <StrictMode>
-    <WindowBoundary {...(focus || bot ? {} : { title: review ? "Git Review" : marks ? "书签" : viewer ? "查看器" : canvasMini ? "画布小窗" : "AMO Studio" })}>
-      {focus ? <FocusApp /> : bot ? <BotApp /> : review ? <ReviewApp /> : marks ? <MarksApp /> : viewer ? <ViewerApp /> : canvasMini ? <CanvasMiniApp /> : <App />}
+    <WindowBoundary {...(focus || bot ? {} : { title: review ? "Git Review" : outcome ? "成果预览" : marks ? "书签" : viewer ? "查看器" : canvasMini ? "画布小窗" : botDesktop ? "桌面助手" : "AMO Studio" })}>
+      {focus ? <FocusApp /> : bot ? <BotApp /> : review ? <ReviewApp /> : outcome ? <OutcomeWindow /> : marks ? <MarksApp /> : viewer ? <ViewerApp /> : canvasMini ? <CanvasMiniApp /> : botDesktop ? <BotDesktopApp /> : <App />}
       <Toaster />
       <BookmarkNotePrompt />
     </WindowBoundary>

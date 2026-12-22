@@ -6,6 +6,9 @@ import type { Store } from "../../store/store.js";
 import { MCP_SESSION_HEADER, type McpIdentities } from "../../mcp/identity.js";
 import { DeliveryToolsError, requiredDeliveryTools, sameHttpMcpLaunch, verifyHttpDeliveryTools, type HttpMcpLaunch } from "../delivery-tools.js";
 import { botContextBlock, RuntimeBase, STOP_GRACE_MS, type SendMode, type SendOptions, type SessionRuntimeApi } from "../runtime.js";
+import { guardAgentShell } from "../agent-shell.js";
+import { planGuidance } from "../../core/plan-guidance.js";
+import { isManagedPeer } from "../../store/task-execution-permission.js";
 import { shellHelpEnv, withoutHostEnv } from "../agent-env.js";
 import { agentNetworkEnv } from "../network.js";
 import { tracksInboxTurn, withDelivery } from "../items.js";
@@ -83,7 +86,7 @@ export class PiRuntime extends RuntimeBase implements SessionRuntimeApi {
     super(store, "pi", undefined, profiles);
     for (const session of store.listSessions()) {
       if (session.runtime !== "pi") continue;
-      const cut = this.settleLeftovers(session.id);
+      const cut = this.settleLeftovers(session.id, { restart: true });
       this.cancelStoredQuestions(session.id);
       if (cut || inTurn(session.status)) this.setStatus(session.id, "interrupted");
     }
@@ -348,6 +351,7 @@ export class PiRuntime extends RuntimeBase implements SessionRuntimeApi {
     const command = this.options.command ?? resolvePiCommand();
     if (!command) throw unsupported("没有找到 Pi：请先安装 Pi，并把 pi 加入 PATH，然后重新打开 Studio。");
     const env = agentNetworkEnv(this.store, { ...shellHelpEnv(this.store), ...withoutHostEnv(process.env), ...extraEnv });
+    guardAgentShell(this.store, cwd, env);
     return new PiRpc({ ...command, args: [...command.args, ...args] }, cwd, env);
   }
 
@@ -506,7 +510,8 @@ export class PiRuntime extends RuntimeBase implements SessionRuntimeApi {
       const current = this.writable(sessionId);
       this.checkAccess(current.taskId, current.options, item?.type === "user" ? item.messagePurpose : undefined);
       const promptText = botPromptText(this.store, sessionId, current.taskId, [queued.itemId], queued.text);
-      const accepted = await live.conn.request<Value>("prompt", { message: [promptText, botContextBlock(botParts, promptText)].filter(Boolean).join("\n\n"), ...(queued.images.length ? { images: queued.images } : {}) });
+      const plan = live.amoMcp && !isManagedPeer(this.store, current) && !queued.text.trimStart().startsWith("/") ? planGuidance("pi") : undefined;
+      const accepted = await live.conn.request<Value>("prompt", { message: [promptText, botContextBlock(botParts, promptText), plan && !promptText.includes(plan) ? plan : undefined].filter(Boolean).join("\n\n"), ...(queued.images.length ? { images: queued.images } : {}) });
       this.updateItem(queued.itemId, (item) => item.type === "user" ? withDelivery(item, undefined) : item);
       this.messagePurposeConsumed(sessionId, queued.itemId);
       this.emit("message-delivered", sessionId, promptText);

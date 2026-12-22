@@ -252,6 +252,13 @@ describe("AntigravityRuntime lifecycle (mock ACP)", () => {
     expect(store.listItems(session.id).filter(i => i.type === "turn").map(i => i.state)).toEqual(["failed", "completed"]);
   });
 
+  it("declines a model process before offering command approval", async () => {
+    const { store, ws, task, runtime } = setup();
+    const session = await runtime.startSession({ taskId: task.id, topicId: null, profileId: PROFILE.id, workspace: ws, text: "[[ask: $prompt | codex exec --ephemeral -s read-only -]]" });
+    await waitFor(() => store.listItems(session.id).some(i => i.type === "notice" && i.message.includes("session_start")));
+    expect(store.listItems(session.id).some(i => i.type === "approval")).toBe(false);
+  });
+
   it("shows approval card in default ask mode and auto-approves in full-access", async () => {
     const { store, ws, task, runtime } = setup();
     const session = await runtime.startSession({ taskId: task.id, topicId: null, profileId: "antigravity", workspace: ws, text: "执行 [[ask: npm test]]" });
@@ -346,6 +353,10 @@ describe("AntigravityRuntime lifecycle (mock ACP)", () => {
     const reply = store.listItems(session.id).find((i): i is Extract<SessionItem, { type: "agent" }> => i.type === "agent");
     expect(reply?.markdown).toContain("MCP_OK:");
     expect(reply?.markdown).toContain("Antigravity MCP 验证");
+    await runtime.sendMessage(session.id, "继续核对");
+    await waitFor(() => store.listItems(session.id).some(i => i.type === "agent" && i.markdown.includes("继续核对") && !i.streaming));
+    expect(store.listItems(session.id).filter(i => i.type === "agent").at(-1)).toMatchObject({ markdown: expect.stringContaining("原生计划工具（没有时用 AMO 工具 session_update_plan）") });
+    expect(store.listItems(session.id).filter(i => i.type === "user").at(-1)).toMatchObject({ text: "继续核对" });
 
     const lead = store.createTask({ title: "Antigravity 主控 MCP 验证", workspaceId: ws.id, lead: true, leadMode: "local" });
     const leadSession = await runtime.startSession({ taskId: lead.id, topicId: null, profileId: PROFILE.id, workspace: ws, text: "查自己 [[ask-mcp: amo_whoami]]" });

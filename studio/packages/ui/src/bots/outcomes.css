@@ -1,0 +1,29 @@
+.modal-backdrop.outcomes-layer { z-index: 4300; padding: 12px; align-items: center; }
+.outcomes-modal.modal {
+  width: 740px; max-width: 100%; max-height: calc(100dvh - 32px); padding: 18px; gap: 14px;
+  font-size: 13px; line-height: 1.55; color: var(--text); overflow-wrap: anywhere;
+}
+.outcomes-modal > header, .outcomes-modal footer, .outcome-list header, .outcome-images { display: flex; align-items: center; gap: 10px; }
+.outcomes-modal > header { justify-content: space-between; font-size: 16px; }
+.outcomes-modal footer { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; }
+.outcomes-modal button { cursor: pointer; }
+.outcomes-modal button:disabled { cursor: default; opacity: .5; }
+.outcome-body, .outcome-list { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.outcomes-modal small { display: block; font-size: 12px; color: var(--text-dim); }
+.outcome-meta, .outcome-list article, .outcome-confirm { padding: 12px 14px; background: var(--panel-raised); border: 1px solid var(--border); border-radius: 10px; }
+.outcome-list article + article { margin-top: 10px; }
+.outcome-list img, .outcome-images img { width: 76px; height: 54px; object-fit: contain; border-radius: 5px; background: var(--chip); }
+.outcome-tabs { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); margin: 12px 0; }
+.outcome-tabs button { text-align: left; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+.outcome-tabs button:last-child:enabled, .outcome-tabs button:enabled:hover { border-color: var(--accent); }
+.outcomes-modal summary { cursor: pointer; color: var(--text-dim); }
+.outcomes-modal iframe { display: block; width: 100%; height: min(38dvh, 340px); border: none; background: white; margin-bottom: 8px; }
+.outcome-picture { display: block; width: 100%; max-height: 38dvh; object-fit: contain; border-radius: 8px; background: var(--chip); margin-bottom: 6px; }
+.outcome-form { display: grid; gap: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); padding-top: 10px; }
+.outcome-form label { display: grid; gap: 5px; }
+.outcome-form .field { min-width: 0; width: 100%; }
+.outcomes-modal pre { padding: 12px; border-radius: 8px; background: var(--chip); white-space: pre-wrap; font: inherit; max-height: 34dvh; overflow: auto; }
+.outcome-images { flex-wrap: wrap; }
+.outcomes-modal p { margin: 7px 0; }
+.outcomes-modal [role="status"] { color: var(--accent); }
+.outcome-open { flex-shrink: 0; }

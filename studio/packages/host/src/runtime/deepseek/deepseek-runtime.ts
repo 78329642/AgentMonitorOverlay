@@ -6,6 +6,7 @@ import type { MessageParam, ToolResultBlockParam } from "@anthropic-ai/sdk/resou
 import { inTurn, type Attachment, type Id, type ModelProfile, type ProfileChoices, type Session, type SessionOptions, type SlashCommand, type SlashCommandList, type SlashCommandResult, type Workspace } from "@amo-studio/protocol";
 import { readSkillCatalog } from "../../features/cli/skill-catalog.js";
 import type { AmoTool } from "../../mcp/tool-kit.js";
+import { PLAN_TOOL } from "../../mcp/names.js";
 import type { Store } from "../../store/store.js";
 import type { CredentialReader } from "../credentials.js";
 import { DSH_KEY_CREDENTIAL } from "../dsh/install.js";
@@ -84,7 +85,7 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
   constructor(store: Store, private readonly profiles: readonly ModelProfile[], private readonly options: DeepSeekOptions) {
     super(store, "deepseek", undefined, profiles);
     for (const session of store.listSessions()) if (session.runtime === "deepseek") {
-      const cut = this.settleLeftovers(session.id);
+      const cut = this.settleLeftovers(session.id, { restart: true });
       if (cut || inTurn(session.status)) this.setStatus(session.id, "interrupted");
     }
   }
@@ -133,7 +134,7 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
     if (input.resumeFrom) throw fail("API 直连不能接续外部客户端会话。");
     const options = await this.validOptions(input.profileId, newChatOptions(this.store, input.taskId, input.profileId, "deepseek", input.options));
     input.beforeStart?.();
-    const session = this.createSession({ id: input.leadSessionId ?? input.chatSessionId, taskId: input.taskId, topicId: input.topicId, parentId: null, kind: "main", profileId: input.profileId, workspaceId: input.workspace.id, ...(input.cwd ? { cwd: input.cwd } : {}), title: input.title ?? "", runtimeRef: randomUUID(), options }, input.supplementalInstructions);
+    const session = this.createSession({ id: input.leadSessionId ?? input.chatSessionId, ...input.managedPeer, taskId: input.taskId, topicId: input.topicId, parentId: null, kind: "main", profileId: input.profileId, workspaceId: input.workspace.id, ...(input.cwd ? { cwd: input.cwd } : {}), title: input.title ?? "", runtimeRef: randomUUID(), options }, input.supplementalInstructions);
     if (session.taskId && this.store.getTask(session.taskId)?.lead) this.store.setKv(`deepseek-lead-readonly:${session.id}`, session.runtimeRef!);
     if (input.developerInstructions || input.supplementalInstructions) this.store.setKv(instructionsKey(session.id), [input.developerInstructions, input.supplementalInstructions].filter(Boolean).join("\n\n"));
     if (input.text) await this.sendMessage(session.id, input.text, [], { purpose: input.firstMessagePurpose, beforeDispatch: input.beforeDispatch, confirmedEarly: input.confirmedEarly });
@@ -215,7 +216,8 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
     const amo = (this.options.tools?.(session.id) ?? []).filter((tool) => {
       if (!readOnly) return tool.autoApprove;
       if (tool.readOnly) return true;
-      return !inquiry && tool.autoApprove && (lead || required.includes(tool.name));
+      // Even with file access limited to reads, the model can report the progress of its own turn.
+      return !inquiry && tool.autoApprove && (tool.name === PLAN_TOOL || lead || required.includes(tool.name));
     });
     assertDeliveryTools(required, amo.map((tool) => tool.name));
     return amo;
@@ -236,7 +238,7 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
       const inquiry = pending.options.purpose === "inquiry";
       const readOnly = session.options.permission !== "full-access" || inquiry || lead;
       const cwd = session.cwd ?? this.store.getWorkspace(session.workspaceId)!.path;
-      const tools = [...fileTools(cwd, readOnly), ...this.verifiedAmoTools(session, pending.options.purpose).map(amoDirectTool)];
+      const tools = [...fileTools(cwd, readOnly, this.store), ...this.verifiedAmoTools(session, pending.options.purpose).map(amoDirectTool)];
       const pro = session.options.model === "deepseek-v4-pro";
       tools.push({ name: "view_image", description: visionToolDescription, schema: z.toJSONSchema(visionToolSchema), run: async (args, signal) => {
         const { images, question } = visionToolSchema.parse(args);

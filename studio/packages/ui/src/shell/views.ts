@@ -19,7 +19,7 @@ export type View =
   /** 全景 (设置 → 测试功能, 2026-11-01): the topic in scope as a tilted map, one lane per task. */
   | { kind: "panorama" }
   /** `remote` (远程创建, 2026-10-29): opened in 「在别的设备上」 with that device picked. */
-  | { kind: "new"; topicId?: string; canvasCenter?: Point; back?: View; remote?: { account: string; device: string } }
+  | { kind: "new"; topicId?: string; todoOnly?: boolean; canvasCenter?: Point; participant?: { id: string; name: string }; back?: View; remote?: { account: string; device: string } }
   /**
    * `created`: opened right after the task was made (its session list starts folded). `passage`: a bookmarked passage
    * of `sessionId` to scroll to and flash (书签). `scroll`: where its conversation was read (后退 back to it).

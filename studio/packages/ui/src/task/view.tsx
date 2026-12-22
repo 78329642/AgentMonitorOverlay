@@ -1,3 +1,4 @@
+import { openStation } from "../bots/botSurface.js";
 import { TaskPage } from "./TaskPage.js";
 import { backTo, type ViewDef } from "../shell/views.js";
 import { leadCanvasView } from "../bots/lead-navigation.js";
@@ -31,7 +32,7 @@ export const taskView: ViewDef<"task"> = {
         backLabel={back.label}
         onBack={() => setView(back.view)}
         onOpenTask={(taskId, sessionId) => setView({ kind: "task", taskId, ...(sessionId ? { sessionId } : {}), back: view.back })}
-        onOpenBot={(botId) => setView({ kind: "bots", botId })}
+        onOpenBot={botsEnabled ? (botId) => openStation(botId) : undefined}
         onOpenCanvas={(topicId, taskId, review, sessionId) => setView(leadCanvasView(topicId, taskId, review, { ...view, ...(sessionId ? { sessionId } : {}) }))}
         onOpenGorillaOriginal={(reference) => setView({ kind: "team", gorillaProject: reference.projectId, gorillaItem: reference.itemId })}
       />

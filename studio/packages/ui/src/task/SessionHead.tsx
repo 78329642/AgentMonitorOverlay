@@ -3,6 +3,7 @@ import type { ModelProfile, Session } from "@amo-studio/protocol";
 import { HostApiError, type HostLink } from "../host/client.js";
 import { openMarks } from "../marks/open.js";
 import { CopyId } from "../lib/CopyId.js";
+import type { TaskModelBadge } from "../lib/task-models.js";
 import { openInEditor, revealInExplorer } from "../lib/openin.js";
 import { useVsCode } from "../files/FileLinks.js";
 import { Mark } from "../chat/pickers.js";
@@ -10,6 +11,7 @@ import { ArchiveIcon, formatDay } from "./Archived.js";
 import { EditableName } from "./EditableName.js";
 import { PopMenu, below, type Anchor } from "./TaskHead.js";
 import { SessionSwitcher } from "./SessionSwitcher.js";
+import { sessionSurface } from "../board/botMaterials.js";
 
 // The bar over a session's conversation and the banners under it (stage 16 split out of TaskPage.tsx).
 
@@ -31,6 +33,7 @@ export function SessionHead({
   profiles,
   topicId,
   model,
+  badge,
   workdir,
   busy,
   tracked,
@@ -54,6 +57,7 @@ export function SessionHead({
   topicId?: string | null;
   /** The model as shown ("Opus 5.5 · 高"). */
   model: string;
+  badge?: TaskModelBadge;
   /** The folder the session works in. */
   workdir: string | undefined;
   busy: boolean;
@@ -109,7 +113,7 @@ export function SessionHead({
           <svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
         </button>
       )}
-      <span className="thread-title">
+      <span className="thread-title" {...sessionSurface(session, model)}>
         <EditableName
           value={session.title}
           placeholder="新会话"
@@ -118,8 +122,10 @@ export function SessionHead({
           onSave={onRename}
         />
       </span>
-      <span className="thread-model" data-testid="thread-model">
-        {model}
+      <span className="thread-model" title={badge?.title}>
+        {badge && !(onSelectSession && switchableSessions.length) && <Mark profile={badge.profile} small />}
+        <span data-testid="thread-model">{model}</span>
+        {badge && <> · 思考 {badge.effort} · Fast {badge.fast}</>}
       </span>
       <CopyId id={session.id} label="会话" className="thread-id" testId="session-id" />
       {session.cwd && !remote && <span className="thread-model" title={session.cwd} data-testid="session-worktree">独立工作目录</span>}
@@ -273,7 +279,7 @@ export function SessionBanners({ session, taskArchived, busy, onRestore, onRecla
           {/* Bot 持卡 step 3 (2026-12-11): a session archived by a holder switch spoke for the old holder; the Host refuses restoring it. */}
           <span className="archived-banner-text">
             <b>已归档 · 只读</b>
-            <span>{session.holderRetired ? `${formatDay(session.archivedAt)} 换持卡人时归档。它是原来持卡人的会话，只能查看，不能恢复。` : `${formatDay(session.archivedAt)} 归档。这个会话只能查看，恢复后才能继续。`}</span>
+            <span>{session.holderRetired ? `${formatDay(session.archivedAt)} 交接时归档。它是原负责机器人的会话，只能查看，不能恢复。` : `${formatDay(session.archivedAt)} 归档。这个会话只能查看，恢复后才能继续。`}</span>
           </span>
           {!session.holderRetired && (
             <button type="button" className="btn-primary small" disabled={busy} onClick={onRestore} data-testid="session-unarchive">

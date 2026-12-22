@@ -1,0 +1,824 @@
+/* RPG Astrolabe Talent Tree for 成长工坊 (2026-12-17) — 3 skin editions: eclipse (A01), constellation (A04), prism (A05) */
+.bot-astro {
+  --astro-noise: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E");
+  --astro-shell: light-dark(#f8faff, #070913);
+  --astro-glass: light-dark(rgba(255, 255, 255, 0.86), rgba(12, 16, 30, 0.78));
+  --astro-glass-strong: light-dark(rgba(255, 255, 255, 0.96), rgba(13, 18, 34, 0.93));
+  --astro-card: light-dark(rgba(24, 40, 88, 0.035), rgba(255, 255, 255, 0.034));
+  --astro-card-hover: light-dark(rgba(59, 91, 219, 0.085), rgba(132, 164, 255, 0.10));
+  --astro-line: light-dark(rgba(42, 62, 120, 0.12), rgba(164, 188, 255, 0.125));
+  --astro-line-strong: light-dark(rgba(42, 62, 120, 0.24), rgba(164, 188, 255, 0.26));
+  --astro-specular: light-dark(rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.12));
+  --astro-gold: light-dark(#c67a0c, #f6c76e);
+  --astro-purple: light-dark(#7c3aed, #c59bff);
+  --astro-cyan: light-dark(#0d9488, #67f0dc);
+  --astro-rose: light-dark(#e11d48, #fb7185);
+  --astro-dormant: light-dark(#8e9bb8, #6b789a);
+  --astro-nebula:
+    radial-gradient(54% 52% at 50% 50%, color-mix(in srgb, var(--primary) 22%, transparent) 0%, color-mix(in srgb, var(--primary) 8%, transparent) 44%, transparent 74%),
+    radial-gradient(42% 36% at 18% 20%, color-mix(in srgb, var(--astro-gold) 10%, transparent) 0%, transparent 70%),
+    radial-gradient(44% 40% at 84% 82%, color-mix(in srgb, var(--astro-cyan) 9%, transparent) 0%, transparent 72%),
+    var(--astro-shell);
+
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--astro-shell);
+  color: var(--text);
+  overflow: hidden;
+  container-type: inline-size;
+  container-name: bot-astro;
+}
+@container bot-astro (min-width: 1020px) {
+  .astro-subbar .astro-hero { max-width: 100%; }
+  .astro-subbar .astro-seg { grid-column: 2; }
+  .bot-astro .astro-subbar { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); }
+  .astro-subbar-right { justify-self: end; }
+}
+
+.bot-astro .astro-main { margin: 12px; gap: 12px; }
+.bot-astro :is(.astro-sky,.astro-vault) { border-radius: 13px; border: 1px solid var(--astro-line-strong); }
+.astro-hero { max-width: 30%; }
+.astro-hero-title :is(strong,small) { text-overflow: ellipsis; overflow: hidden; }
+.astro-seg button { height: 32px; font-size: 13px; }
+.astro-seg button small { display: none; }
+.astro-subbar .astro-edition { height: 30px; min-height: 30px; width: auto; max-width: 145px; padding-block: 0; font-size: 12px; }
+.astro-sky-top .astro-power-btns { flex-wrap: wrap; }
+.astro-sky-top .astro-legend { flex-wrap: wrap; }
+.astro-subbar-right { flex-wrap: wrap; }
+@container bot-astro (min-width: 821px) {
+  .bot-astro .astro-main { grid-template-columns: minmax(0,1fr) clamp(285px,30cqw,390px); }
+}
+@container bot-astro (max-width: 760px) {
+  .astro-subbar .astro-seg { order: 3; flex: 1 1 100%; }
+  .astro-subbar .astro-seg button { flex: 1; justify-content: center; padding-inline: 5px; }
+  .astro-subbar .astro-hero { max-width: 48%; }
+  .astro-autosave.idle { display: none; }
+}
+@container astro-sky (max-width: 515px) {
+  .astro-sky-top .astro-legend { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .astro-motion { display: none; }
+}
+
+/* Edition: constellation (A04) */
+.bot-astro[data-edition="constellation"] {
+  --astro-shell: light-dark(#f7f8fe, #05050d);
+  --astro-glass: light-dark(rgba(255, 255, 255, 0.85), rgba(11, 11, 24, 0.80));
+  --astro-glass-strong: light-dark(rgba(255, 255, 255, 0.96), rgba(13, 13, 28, 0.94));
+  --astro-nebula:
+    radial-gradient(42% 40% at 24% 32%, color-mix(in srgb, var(--astro-gold) 15%, transparent) 0%, transparent 66%),
+    radial-gradient(42% 40% at 76% 32%, color-mix(in srgb, var(--astro-purple) 16%, transparent) 0%, transparent 66%),
+    radial-gradient(50% 38% at 50% 78%, color-mix(in srgb, var(--astro-cyan) 13%, transparent) 0%, transparent 68%),
+    var(--astro-shell);
+}
+
+/* Edition: prism (A05) — Carbon & Indigo Optical Glass */
+.bot-astro[data-edition="prism"] {
+  --astro-shell: light-dark(#fbfcfe, #090a0e);
+  --astro-glass: light-dark(rgba(255, 255, 255, 0.88), rgba(16, 18, 24, 0.86));
+  --astro-glass-strong: light-dark(rgba(255, 255, 255, 0.97), rgba(18, 20, 28, 0.96));
+  --astro-line: light-dark(rgba(24, 30, 48, 0.095), rgba(255, 255, 255, 0.085));
+  --astro-line-strong: light-dark(rgba(24, 30, 48, 0.19), rgba(255, 255, 255, 0.17));
+  --astro-nebula:
+    radial-gradient(52% 52% at 50% 50%, color-mix(in srgb, var(--primary) 13%, transparent) 0%, transparent 72%),
+    var(--astro-shell);
+}
+
+/* Top subbar inside Growth Workshop */
+.astro-subbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 16px;
+  background: var(--astro-glass-strong);
+  border-bottom: 1px solid var(--astro-line);
+  box-shadow: inset 0 1px 0 var(--astro-specular);
+  z-index: 10;
+}
+.astro-hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.astro-hero-orb {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--primary) 30%, transparent), var(--astro-shell) 76%);
+  border: 1.5px solid color-mix(in srgb, var(--primary) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.astro-hero-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.astro-hero-title strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.astro-hero-title small {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.astro-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--astro-card);
+  border: 1px solid var(--astro-line);
+}
+.astro-seg button {
+  height: 27px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font: 600 12px/1 var(--font-ui);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 150ms ease, color 150ms ease;
+  white-space: nowrap;
+}
+.astro-seg button:hover:not(:disabled) { color: var(--text); }
+.astro-seg button[aria-pressed="true"] {
+  background: var(--astro-card-hover);
+  color: var(--primary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 42%, transparent);
+}
+.astro-seg small {
+  font: 600 10.5px/1 var(--font-code);
+  opacity: 0.8;
+}
+
+.astro-subbar-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.astro-autosave {
+  font: 500 11px/1.3 var(--font-ui);
+  color: var(--astro-cyan);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--astro-cyan) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--astro-cyan) 28%, transparent);
+  transition: all 220ms ease;
+  white-space: nowrap;
+}
+.astro-autosave.idle {
+  color: var(--text-dim);
+  background: var(--astro-card);
+  border-color: var(--astro-line);
+}
+.astro-autosave.saving {
+  color: var(--primary);
+  background: var(--astro-card-hover);
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.astro-pill {
+  font: 600 10.5px/1.35 var(--font-code);
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--astro-line);
+  background: var(--astro-card);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.astro-pill.gold { color: var(--astro-gold); border-color: color-mix(in srgb, var(--astro-gold) 36%, transparent); background: color-mix(in srgb, var(--astro-gold) 11%, transparent); }
+.astro-pill.purple { color: var(--astro-purple); border-color: color-mix(in srgb, var(--astro-purple) 36%, transparent); background: color-mix(in srgb, var(--astro-purple) 11%, transparent); }
+.astro-pill.cyan { color: var(--astro-cyan); border-color: color-mix(in srgb, var(--astro-cyan) 36%, transparent); background: color-mix(in srgb, var(--astro-cyan) 11%, transparent); }
+.astro-pill.dormant { color: var(--text-dim); border-style: dashed; background: transparent; }
+
+/* Main split: Left Animated Astrolabe + Right Vault/Mind/Duty/Gear */
+.astro-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  overflow: hidden;
+}
+
+/* ==================== LEFT: ANIMATED SKY ASTROLABE ==================== */
+.astro-sky {
+  position: relative;
+  display: grid;
+  /* 简介长短不同，悬停切换时保持轨道半径不变。 */
+  container: astro-sky / size;
+  grid-template-rows: auto minmax(0, 1fr) clamp(78px, 18%, 120px);
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--astro-nebula);
+  border-right: 1px solid var(--astro-line);
+  user-select: none;
+  min-height: 360px;
+}
+.astro-sky::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background-image: var(--astro-noise), radial-gradient(circle at 50% 50%, transparent 56%, light-dark(rgba(30, 45, 95, 0.08), rgba(0, 0, 0, 0.34)) 100%);
+}
+.astro-sky.drop-ready::after {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border-radius: 16px;
+  pointer-events: none;
+  z-index: 18;
+  border: 1.5px dashed color-mix(in srgb, var(--primary) 85%, transparent);
+  box-shadow: inset 0 0 65px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .astro-sky.drop-ready::after { animation: astro-pulse-ring 1s ease-in-out infinite alternate; }
+}
+@keyframes astro-pulse-ring { from { opacity: 0.55; } to { opacity: 1; } }
+
+/* 把完整一圈留给技能，转到上下方时也能点到星核和名称。 */
+.astro-canvas, .astro-svg, .astro-core, .astro-star-layer { grid-area: 2 / 1 / 3 / 2; }
+.astro-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 2; }
+.astro-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+
+/* Center Sanctuary Core */
+.astro-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 8;
+  width: 102px;
+  height: 102px;
+  border-radius: 999px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background:
+    radial-gradient(circle at 30% 24%, color-mix(in srgb, var(--primary) 34%, transparent), transparent 58%),
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--astro-shell) 88%, var(--primary)), var(--astro-shell) 78%);
+  border: 1.5px solid color-mix(in srgb, var(--primary) 65%, rgba(255, 255, 255, 0.22));
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08) inset,
+    0 0 0 8px color-mix(in srgb, var(--primary) 7%, transparent),
+    0 0 42px color-mix(in srgb, var(--primary) 32%, transparent);
+  pointer-events: none;
+}
+/* 星核外圈虚线环画在 canvas 上（随墙钟时间旋转），这里不再用 ::before。 */
+.astro-core-active { font: 700 10.5px/1 var(--font-code); color: var(--primary); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.astro-core-dormant { font: 600 9.5px/1 var(--font-code); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
+/* Star Nodes — pure GPU transform positioning (0 layout/paint per frame) */
+.astro-star-layer { position: absolute; inset: 0; z-index: 10; pointer-events: none; contain: layout style; }
+.astro-star {
+  --gem-size: 36px;
+  translate: -50% calc(var(--gem-size) / -2);
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.astro-gem {
+  padding: 0;
+  cursor: pointer;
+  width: var(--gem-size);
+  height: var(--gem-size);
+  border-radius: 999px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.92) 0%, color-mix(in srgb, var(--gem) 95%, #fff) 24%, var(--gem) 52%, color-mix(in srgb, var(--gem) 28%, #070a14) 100%);
+  border: 1px solid color-mix(in srgb, var(--gem) 70%, #fff);
+  box-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.55),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.4),
+    0 0 0 4px color-mix(in srgb, var(--gem) 15%, transparent),
+    0 0 24px color-mix(in srgb, var(--gem) 56%, transparent);
+  transition: transform 200ms cubic-bezier(.22, 1, .36, 1), box-shadow 200ms ease;
+}
+.astro-gem::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--gem) 38%, transparent);
+  opacity: 0.72;
+  transition: transform 240ms ease, opacity 200ms ease;
+}
+.astro-gem::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 7px;
+  width: 9px;
+  height: 4.5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.65);
+  transform: rotate(-28deg);
+  filter: blur(0.5px);
+  pointer-events: none;
+}
+.astro-gem svg { width: 15px; height: 15px; color: #0a0e1a; position: relative; z-index: 2; opacity: 0.88; }
+
+/* Prism Edition Optical Glass Gem */
+.bot-astro[data-edition="prism"] .astro-gem {
+  background:
+    radial-gradient(circle at 30% 24%, color-mix(in srgb, var(--gem) 42%, rgba(255, 255, 255, 0.28)), transparent 62%),
+    linear-gradient(155deg, color-mix(in srgb, var(--gem) 20%, var(--astro-glass-strong)), var(--astro-glass-strong));
+  border: 1.5px solid color-mix(in srgb, var(--gem) 72%, rgba(255, 255, 255, 0.3));
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.3),
+    0 8px 20px rgba(0, 0, 0, 0.25),
+    0 0 20px color-mix(in srgb, var(--gem) 30%, transparent);
+}
+.bot-astro[data-edition="prism"] .astro-gem::after { opacity: 0.3; }
+.bot-astro[data-edition="prism"] .astro-gem svg { color: var(--gem); opacity: 1; }
+
+/* Dormant / Mounted-Standby Gem */
+.astro-star.is-dormant .astro-gem {
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--astro-dormant) 28%, var(--astro-shell)), var(--astro-shell));
+  border: 1.5px dashed color-mix(in srgb, var(--gem) 48%, var(--astro-dormant));
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.08), 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+.astro-star.is-dormant .astro-gem::before { opacity: 0.2; border-style: dotted; }
+.astro-star.is-dormant .astro-gem::after { opacity: 0; }
+.astro-star.is-dormant .astro-gem svg { color: var(--text-dim); opacity: 0.65; }
+.astro-star.is-dormant .astro-star-label {
+  color: var(--text-dim);
+  border-style: dashed;
+  border-color: var(--astro-line);
+  opacity: 0.85;
+}
+.astro-dormant-badge {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  z-index: 4;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--astro-shell);
+  border: 1px solid var(--astro-line-strong);
+  color: var(--text-dim);
+  font: 700 9px/14px var(--font-code);
+  font-style: normal;
+  text-align: center;
+}
+
+.astro-star:hover, .astro-star:focus-within { z-index: 1; }
+.astro-star:hover .astro-gem,
+.astro-star.is-selected .astro-gem {
+  transform: scale(1.15);
+  box-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.55),
+    0 0 0 6px color-mix(in srgb, var(--gem) 22%, transparent),
+    0 0 32px color-mix(in srgb, var(--gem) 76%, transparent);
+}
+.astro-star:hover .astro-gem::before,
+.astro-star.is-selected .astro-gem::before {
+  transform: scale(1.16);
+  opacity: 1;
+  border-color: var(--gem);
+}
+.astro-star-label {
+  cursor: pointer;
+  font: 600 11px/1.25 var(--font-ui);
+  color: var(--text);
+  padding: 2.5px 9px;
+  border-radius: 999px;
+  background: var(--astro-glass-strong);
+  border: 1px solid var(--astro-line-strong);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28), inset 0 1px 0 var(--astro-specular);
+  max-width: 148px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .astro-star.is-pop .astro-gem { animation: astro-star-pop 520ms cubic-bezier(.16, 1, .3, 1); }
+}
+@keyframes astro-star-pop {
+  0% { transform: scale(0.2); box-shadow: 0 0 0 30px color-mix(in srgb, var(--gem) 48%, transparent); }
+  65% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+
+/* Sky HUD overlays */
+.astro-sky-top {
+  grid-area: 1 / 1;
+  margin: 12px 14px -8px;
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+.astro-sky-top > * { pointer-events: auto; }
+.astro-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--astro-glass-strong);
+  border: 1px solid var(--astro-line);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.astro-legend i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+.astro-power-btns { display: inline-flex; gap: 6px; align-items: center; }
+
+.astro-drop-callout {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: var(--astro-glass-strong);
+  border: 1px solid var(--primary);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+.astro-sky.drop-ready .astro-drop-callout { opacity: 1; }
+
+/* Bottom Floating Inspector — avoid backdrop-filter over live 60fps canvas to keep frame times < 2ms */
+.astro-inspector {
+  grid-area: 3 / 1;
+  margin: 8px 14px 12px;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 14px;
+  border-radius: 13px;
+  background: var(--astro-glass-strong);
+  border: 1px solid var(--astro-line-strong);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.30), inset 0 1px 0 var(--astro-specular);
+}
+.astro-insp-left { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1; height: 100%; }
+.astro-insp-gem {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.9), var(--gem) 48%, color-mix(in srgb, var(--gem) 30%, #090d1a) 100%);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--gem) 48%, transparent);
+}
+.astro-insp-gem svg { width: 14px; height: 14px; color: #0a0e1a; }
+.astro-insp-gem.is-dormant {
+  background: var(--astro-card);
+  border: 1.5px dashed var(--gem);
+  box-shadow: none;
+}
+.astro-insp-gem.is-dormant svg { color: var(--text-dim); }
+.astro-insp-info { min-width: 0; flex: 1; max-height: 100%; overflow: auto; }
+.astro-insp-info b {
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.astro-insp-info p {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.astro-insp-acts { display: flex; gap: 6px; flex: none; }
+
+@container astro-sky (max-height: 445px) {
+  .astro-sky-top { margin: 6px 10px -9px; }
+  .astro-inspector { margin: 9px 10px 6px; padding: 4px 10px; }
+  .astro-star { --gem-size: 28px; gap: 3px; }
+  .astro-star-label { padding: 1px 5px; max-width: 96px; }
+  .astro-core { width: 72px; height: 72px; }
+}
+
+/* ==================== RIGHT: 120-SKILL VAULT & ROLE PANELS ==================== */
+.astro-vault {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--astro-glass);
+  position: relative;
+}
+.astro-vault.unequip-ready::after {
+  content: "松手彻底卸下，放回星库";
+  position: absolute;
+  inset: 10px;
+  z-index: 25;
+  border-radius: 14px;
+  border: 1.5px dashed var(--astro-rose);
+  background: color-mix(in srgb, var(--astro-rose) 12%, var(--astro-glass-strong));
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  color: var(--astro-rose);
+  font-size: 13px;
+  pointer-events: none;
+}
+.astro-vault-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 8px 10px 0;
+  border-bottom: 1px solid var(--astro-line);
+  overflow-x: hidden;
+}
+.astro-vault-tabs button {
+  flex: none;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font: 600 11.5px/1 var(--font-ui);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: color 140ms ease, border-color 140ms ease;
+  white-space: nowrap;
+}
+.astro-vault-tabs button:hover { color: var(--text); }
+.astro-vault-tabs button[aria-pressed="true"] {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.astro-vault-head {
+  flex: none;
+  padding: 11px 14px 10px;
+  border-bottom: 1px solid var(--astro-line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.astro-vault-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.astro-filters {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.astro-fp {
+  padding: 3.5px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--astro-line);
+  background: var(--astro-card);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+.astro-fp:hover { color: var(--text); border-color: var(--astro-line-strong); }
+.astro-fp[aria-pressed="true"] {
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  background: var(--astro-card-hover);
+  font-weight: 600;
+}
+.astro-hide-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.astro-hide-toggle input { accent-color: var(--primary); margin: 0; }
+
+/* Generous non-shrinking 120-skill list */
+.astro-vault-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--astro-line-strong) transparent;
+}
+.astro-vcard {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px 11px 14px;
+  border-radius: 12px;
+  background: var(--astro-card);
+  border: 1px solid var(--astro-line);
+  cursor: grab;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+  user-select: none;
+  position: relative;
+  overflow: hidden;
+}
+.astro-vcard::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 99px;
+  background: var(--gem, var(--primary));
+  opacity: 0.65;
+  transition: opacity 150ms ease;
+}
+.astro-vcard:hover:not(.is-disabled) {
+  border-color: color-mix(in srgb, var(--gem, var(--primary)) 50%, var(--astro-line-strong));
+  background: var(--astro-card-hover);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+}
+.astro-vcard:hover:not(.is-disabled)::before { opacity: 1; }
+.astro-vcard.is-disabled { opacity: 0.44; cursor: not-allowed; }
+.astro-vcard.is-dormant { border-style: dashed; opacity: 0.84; }
+
+.astro-vico {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--gem, var(--primary)) 13%, var(--astro-shell));
+  border: 1px solid color-mix(in srgb, var(--gem, var(--primary)) 32%, transparent);
+  color: var(--gem, var(--primary));
+}
+.astro-vico svg { width: 14px; height: 14px; }
+.astro-vinfo {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.astro-name {
+  background: none;
+  border: 0;
+  color: inherit;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  max-width: 100%;
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.3;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.astro-name:hover, .astro-star-label:hover { color: var(--primary); text-decoration: underline; }
+/* Keep the list laid out so returning preserves its scroll position. */
+.astro-vault:has(> .astro-detail) > :not(.astro-detail) { visibility: hidden; }
+.astro-detail { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; }
+.astro-detail-tools { display: flex; align-items: center; gap: 4px; padding: 10px; border-bottom: 1px solid var(--astro-line); }
+.astro-detail-tools button:first-child { margin-right: auto; }
+.astro-detail-body { overflow: auto; overflow-wrap: anywhere; padding: 16px; line-height: 1.65; user-select: text; }
+.astro-detail-body > code { display: block; margin: 6px 0 14px; color: var(--text-dim); font-size: 11px; }
+.astro-detail-body > details { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--astro-line); font-size: 12px; color: var(--text-dim); }
+.astro-detail-body > details summary { cursor: pointer; }
+.astro-detail-body > details pre { white-space: pre-wrap; }
+.astro-vinfo small {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.astro-vacts { display: flex; gap: 5px; flex: none; }
+.astro-vmini {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--astro-line);
+  background: var(--astro-shell);
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: all 140ms ease;
+  white-space: nowrap;
+}
+.astro-vmini:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--astro-card-hover);
+}
+.astro-vmini:disabled { opacity: 0.45; cursor: default; }
+
+/* Mounted skills */
+.astro-panel-pad {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 13px 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--astro-line-strong) transparent;
+}
+.astro-alert {
+  flex: none;
+  margin: 0 14px 8px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--error-border);
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Subpages container (24 孵化 / 25 拜师 / 26 家谱) */
+.astro-subpage {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 20px 20px;
+  background: var(--panel);
+}
+
+@container bot-astro (max-width: 820px) {
+  .astro-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(320px, 1fr) minmax(240px, 0.9fr); }
+  .astro-sky { border-right: 0; border-bottom: 1px solid var(--astro-line); }
+}

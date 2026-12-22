@@ -27,6 +27,7 @@ test("a Bot chat restores a historical message receipt by task id across same-na
   const input = "请把窄屏也纳入临时验收";
   await submitMessage(own, home.id, input);
   await workbench(page);
+  await page.getByRole("region", { name: "机器人列表" }).getByRole("button", { name: bot.name, exact: true }).click();
   await page.getByRole("button", { name: "打开主聊天", exact: true }).click();
   const row = page.locator(".msg-user-row").filter({ hasText: input });
   await expect(row).toBeVisible();
@@ -114,6 +115,28 @@ test("concurrent canvas drags preserve both formally appointed cards and merge s
   await page.locator(`[data-node-id="${left!.id}"]`).click();
   await expect(page.getByTestId("canvas-detail").getByRole("button", { name: "收起分支", exact: true })).toBeVisible();
   await evidence(info, "canvas-concurrency", { before, saved: await canvas(), statuses: [200, 409] });
+});
+
+test("canvas remembers folded and reopened branches across reloads", async () => {
+  studio = await launchStudio();
+  const fixture = await seedCanvasPerformance(studio, 7);
+  const { page } = studio;
+  const reopen = async () => {
+    await page.reload();
+    await page.getByTestId(`scope-topic-${fixture.topic.title}`).click();
+    await page.getByRole("button", { name: "画布", exact: true }).click();
+  };
+  const root = page.locator('[data-node-id="perf-root-0"]');
+  await reopen();
+  await root.getByTitle("收起分支").click();
+  await expect(page.getByTestId("canvas-card")).toHaveCount(26);
+  await reopen();
+  await expect(root.getByTitle("展开分支")).toBeVisible();
+  await expect(page.getByTestId("canvas-card")).toHaveCount(26);
+  await page.screenshot({ path: "screenshots/studio/canvas-fold-reload.png" });
+  await root.getByTitle("展开分支").click();
+  await reopen();
+  await expect(page.getByTestId("canvas-card")).toHaveCount(50);
 });
 
 test("opening one branch in the 302-card fixture fetches only that branch's root-scoped summary", async ({}, info) => {

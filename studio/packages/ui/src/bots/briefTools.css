@@ -1,0 +1,36 @@
+.brief-use, .brief-tools > label, .brief-cost { display: flex; align-items: center; gap: 6px; font-size: var(--fs-cap); }
+.brief-use { align-self: flex-start; }
+.brief-use select { color: var(--text); border: 1px solid var(--border); border-radius: var(--r-m); background: var(--panel); padding: 3px 7px; font: inherit; }
+.brief-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 10px 12px;
+  border-radius: var(--r-l);
+  border: 1px solid var(--border);
+  background: var(--panel-raised);
+}
+.brief-tools > label { cursor: pointer; }
+.brief-tools input { accent-color: var(--primary); margin: 0; }
+.brief-tools p, .brief-extra .bot-brief-picks { grid-column: 1 / -1; font-size: var(--fs-cap); color: var(--text-dim); }
+.brief-extra {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  background: var(--panel-raised);
+  border-radius: var(--r-l);
+}
+.brief-extra label { min-width: 0; font-size: var(--fs-cap); font-weight: 600; }
+.bot-brief .brief-extra textarea { margin-top: 6px; height: 68px; min-height: 54px; padding: 8px 10px; }
+.brief-cost { color: var(--text-dim); flex-wrap: wrap; gap: 8px; font-variant-numeric: tabular-nums; }
+.brief-cost progress { accent-color: var(--primary); flex: 1; min-width: 48px; height: 6px; border-radius: 999px; }
+.bot-brief-pairs label { min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+.bot-brief-pairs input { margin: 0; accent-color: var(--primary); }
+.bot-brief-pairs strong { max-width: 55%; flex-shrink: 0; }
+@container bot-action (max-width: 460px) {
+  .bot-brief-doc:has(.brief-use) { flex-wrap: wrap; }
+  .bot-brief-doc:has(.brief-use) details { flex-basis: 100%; }
+}

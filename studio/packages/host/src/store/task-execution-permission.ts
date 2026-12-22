@@ -1,13 +1,26 @@
-import { TASK_PLAN_EXECUTION_PERMISSIONS, type Id, type TaskPlanExecutionPermission } from "@amo-studio/protocol";
+import { TASK_PLAN_EXECUTION_PERMISSIONS, type Id, type Session, type TaskPlanExecutionPermission } from "@amo-studio/protocol";
 import type { Store } from "./store.js";
 
 const executionPermissionKey = (taskId: Id) => `task.execution-permission:${taskId}`;
 const executionNetworkKey = (taskId: Id) => `task.execution-network:${taskId}`;
 
+/** AMO assistants are main sessions, unlike a runtime's native subagents. A conversation opened for the person has no startedBy. */
+export function isManagedPeer(store: Store, session: Pick<Session, "taskId" | "startedBy">): boolean {
+  if (!session.taskId || !session.startedBy) return false;
+  const task = store.getTask(session.taskId);
+  return !!task?.managerTaskId && !task.lead;
+}
+
 export function taskExecutionPermission(store: Store, taskId: Id | null): TaskPlanExecutionPermission | undefined {
   const value = taskId ? store.getKv(executionPermissionKey(taskId))?.value : undefined;
   if (value === "full-access") return "workspace-write";
   return TASK_PLAN_EXECUTION_PERMISSIONS.find((permission) => permission === value);
+}
+
+/** One indexed prefix range for a checkout-wide conflict check, instead of one query per card. */
+export function writableExecutionTaskIds(store: Store): Set<Id> {
+  const prefix = executionPermissionKey("");
+  return new Set(store.listKv(prefix).filter(row => row.value === "workspace-write" || row.value === "full-access").map(row => row.key.slice(prefix.length)));
 }
 
 export function setTaskExecutionPermission(store: Store, taskId: Id, permission: TaskPlanExecutionPermission): void {

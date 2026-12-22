@@ -52,6 +52,93 @@ async function connect(rights: DeviceRight[]) {
   return { command, server, client, devices, seed, store, id: pending.id, address, peer:peer! };
 }
 
+it("searches earlier user and agent messages within the grant and transfers a reading position in both directions",async()=>{
+  const {command,store,seed,devices}=await connect(["reading"]);
+  const s=seed(),outside=seed(store.addWorkspace({path:"outside",name:"其他"}).id);
+  for(const session of [s,outside])for(let i=0;i<38;i++)store.appendItem({sessionId:session.id,id:session.id+"-"+i,type:"agent",markdown:"完整消息 "+i,createdAt:s.createdAt,streaming:false});
+  const first=await command({op:"mobile",command:{type:"search",query:"完整消息"}});
+  expect(first.hits).toHaveLength(30);
+  expect(first.hits?.every(r=>r.session===s.id)).toBe(true);
+  const second=await command({op:"mobile",command:{type:"search",query:"完整消息",before:first.cursor}});
+  expect(second.hits).toHaveLength(8);
+  const item=second.hits![0]!.item;
+  expect((await command({op:"mobile",command:{type:"context",session:s.id,item}})).messages?.some(m=>m.id===item)).toBe(true);
+  await expect(command({op:"mobile",command:{type:"context",session:outside.id,item:outside.id+"-0"}})).rejects.toThrow();
+  await command({op:"mobile",command:{type:"reading",session:s.id,item}});
+  expect(devices.reading({session:s.id}).spot).toMatchObject({item,origin:"phone"});
+  devices.reading({session:s.id,item:s.id+"-2"});
+  expect((await command({op:"mobile",command:{type:"reading",session:s.id}})).spot).toMatchObject({item:s.id+"-2",origin:"desktop"});
+});
+
+it("requires a local window approval, consumes a single image and drops requests on grant changes",async()=>{
+  const {command,devices,seed,id}=await connect(["screen"]);
+  const s=seed(),ticket=randomUUID();
+  const request={type:"screen",ticket} as const;
+  expect((await command({op:"mobile",command:{...request,start:true}})).screenState).toBe("waiting");
+  expect(devices.state().screenRequests).toEqual([{peer:id,ticket}]);
+  const image="data:image/jpeg;base64,/9j/";
+  await devices.configure({op:"shareWindow",ticket,id,image});
+  expect((await command({op:"mobile",command:request})).image).toBe(image);
+  expect((await command({op:"mobile",command:request})).image).toBeUndefined();
+  await command({op:"mobile",command:{...request,start:true}});
+  await devices.configure({op:"edit",id,grant:{workspaceId:s.workspaceId,profileId:"test",rights:[]}});
+  expect(devices.state().screenRequests).toEqual([]);
+  await expect(command({op:"mobile",command:request})).rejects.toThrow("未授权");
+});
+
+it("limits project browsing to an authorized workspace and ordinary text files",async()=>{
+  const {command,seed,store,devices,id}=await connect(["source"]);
+  const root=mkdtempSync(join(tmpdir(),"studio-source-"));
+  try{
+    const w=store.addWorkspace({name:"项目",path:root});
+    const s=seed();
+    const read=(path:string)=>command({op:"mobile",command:{type:"source",workspace:w.id,path}});
+    writeFileSync(join(root,"visible.ts"),"const visible = true;");
+    writeFileSync(join(root,".env"),"hidden");
+    writeFileSync(join(root,"credentials.json"),"{}");
+    await expect(read("visible.ts")).rejects.toThrow();
+    await devices.configure({op:"edit",id,grant:{workspaceId:s.workspaceId,profileId:"test",extraWorkspaces:[w.id],rights:["source"]}});
+    const tree=await command({op:"mobile",command:{type:"files",workspace:w.id,path:""}});
+    expect(tree.entries).toEqual([{name:"visible.ts",directory:false}]);
+    expect((await read("visible.ts")).content).toContain("const visible");
+    for(const name of ["../visible.ts","credentials.json",".env","..\\visible.ts","C:/visible.ts"])await expect(read(name)).rejects.toThrow();
+  }finally{removeTempDir(root);}
+});
+
+it("stages bounded attachment chunks before a single message, refusing skipped offsets and missing rights",async()=>{
+  const {server,command,seed,devices,id}=await connect(["send","upload"]);
+  const sessionId=seed().id,token=randomUUID();
+  const send=vi.spyOn(server.sessions,"sendMessage").mockResolvedValue({mode:"start"});
+  const part={type:"upload",name:"手机.png",mime:"image/png",token,offset:0,data:"iVBORw0K"} as const;
+  await command({op:"mobile",command:part});
+  await expect(command({op:"mobile",command:{...part,offset:12}})).rejects.toThrow("中断");
+  await command({op:"mobile",command:{...part,data:"Ggo=",offset:8}});
+  expect(send).not.toHaveBeenCalled();
+  const action={op:"send",sessionId,upload:token,text:"查看截图",requestId:randomUUID()} as const;
+  await command(action);
+  const image=send.mock.calls[0]![2]![0]!;
+  try{
+    expect(server.attachments.get(image).size).toBe(8);
+    await expect(command({...action,requestId:randomUUID()})).rejects.toThrow("失效");
+    expect(send).toHaveBeenCalledTimes(1);
+    await devices.configure({op:"edit",id,grant:{workspaceId:seed().workspaceId,profileId:"test",rights:["send"]}});
+    await expect(command({op:"mobile",command:part})).rejects.toThrow("未授权");
+  }finally{server.attachments.remove(image);}
+});
+
+it("shows the authorized canvas and adds a note linked to the selected card",async()=>{
+  const {server,store,devices,id,seed,command}=await connect([]);
+  const s=seed(),topic=store.createTopic({title:"画布",workspaceIds:[s.workspaceId]}).id;
+  const read={type:"canvas",topic} as const;
+  await expect(command({op:"mobile",command:read})).rejects.toThrow();
+  await devices.configure({op:"edit",id,personalConfirmed:true,grant:{mode:"personal",workspaceId:s.workspaceId,profileId:"test",rights:["board"]}});
+  server.canvases.mutateCanvas(topic,d=>({...d,nodes:[...d.nodes,{id:"test",kind:"note",text:"审阅目标",groupId:null,pos:{x:0,y:0}}]}));
+  const r=await command({op:"mobile",command:{type:"comment",topic,node:"test",text:"我的批注",requestId:randomUUID()}});
+  const rows=(await command({op:"mobile",command:read})).board!;
+  expect(rows.find(n=>n.id==="test")?.links).toContain(r.entityId);
+  expect(rows.find(n=>n.id===r.entityId)?.title).toContain("我的批注");
+});
+
 it("restricts private IPv4 and refuses wildcard binds, public URLs and expired invitations", async () => {
   expect(["0.0.0.0", "localhost", "10.0.0.1.evil", "10.0.999.0", "8.8.8.8", "127.0.0.1", "169.254.169.254"].some(privateIP)).toBe(false);
   expect(["192.168.1.2", "100.64.0.1", "172.31.4.1", "10.1.0.1"].every(privateIP)).toBe(true);
@@ -85,15 +172,68 @@ it("prevents duplicate writes and rejects cross-session approvals", async () => 
   const approve = vi.spyOn(server.sessions, "respondApproval").mockResolvedValue();
   const a = seed(), b = seed();
   const msg = { op: "send", sessionId: a.id, text: "继续", requestId: randomUUID() } as const;
+  const receipt=()=>command({op:"receipt",checkId:msg.requestId});
+  expect((await receipt()).confirmed).toBe(false);
   await command(msg);
+  expect((await receipt()).confirmed).toBe(true);
+  expect(JSON.stringify(server.devices.state())).not.toContain(msg.requestId);
   await expect(command(msg)).rejects.toThrow("已提交");
   expect(send).toHaveBeenCalledTimes(1);
   store.appendItem({ sessionId: a.id, id: "a", createdAt: a.createdAt, type: "approval", approvalId: "req", kind: "command", summary: "操作", state: "pending" });
+  const pending=await command({op:"list",edition:2,directory:true,focus:true});
+  expect(pending.focusSnapshot).toBe(true);
+  expect(pending.sessions?.find(s=>s.id===a.id)?.requests).toEqual([{id:"a",type:"approval"}]);
   const op = { op: "approve", itemId: "a", decision: "accept", requestId: randomUUID() } as const;
   await expect(command({ ...op, sessionId: b.id })).rejects.toThrow("失效");
+  expect((await command({op:"receipt",checkId:op.requestId})).confirmed).toBe(false);
   await command({ ...op, sessionId: a.id, requestId: randomUUID() });
   expect(approve).toHaveBeenCalledWith(a.id, "req", "accept");
   await expect(command({ op: "stop", sessionId: a.id, requestId: randomUUID() })).rejects.toThrow("未授权");
+});
+
+it("keeps independent request IDs, prioritizing a notification outside the normal history window",async()=>{
+  const {command,store,seed}=await connect(["approve"]);
+  const s=seed(),other=seed();
+  for(let i=0;i<10;i++)store.appendItem({sessionId:s.id,id:"approve-"+i,type:"approval",approvalId:"req-"+i,createdAt:s.createdAt,kind:"command",summary:"确认",state:"pending"});
+  for(let i=0;i<70;i++)store.appendItem({sessionId:s.id,id:"reply-"+i,type:"agent",markdown:String(i),createdAt:s.createdAt,streaming:false});
+  for(const focus of [false,true]){
+    const data=await command({op:"list",edition:2,directory:true,focus});
+    expect(data.sessions?.find(row=>row.id===s.id)?.requests).toHaveLength(10);
+  }
+  const history={op:"history",sessionId:s.id,edition:2,focusItem:"approve-9"} as const;
+  const page=await command(history);
+  expect(page.messages?.some(m=>m.id===history.focusItem)).toBe(false);
+  expect(page.outstanding?.[0]?.id).toBe(history.focusItem);
+  expect((await command({...history,sessionId:other.id})).outstanding).toEqual([]);
+});
+
+it("does not report a failed send as received, or run it twice",async()=>{
+  const {command,server,seed}=await connect(["send"]);
+  const send=vi.spyOn(server.sessions,"sendMessage").mockRejectedValue(new Error("failed"));
+  const action={op:"send",sessionId:seed().id,text:"继续",requestId:randomUUID()} as const;
+  await expect(command(action)).rejects.toThrow();
+  expect((await command({op:"receipt",checkId:action.requestId})).confirmed).toBe(false);
+  await expect(command(action)).rejects.toThrow("已提交");
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("wakes a waiting phone, replays authorized missed events and handles a pruned cursor",async()=>{
+  const {command,server,store,seed}=await connect(["send"]);
+  const a=seed(),hidden=seed(store.addWorkspace({path:"private",name:"other"}).id);
+  const initial=server.publish({type:"session.upserted",session:a});
+  const list={op:"list",edition:2,directory:true,focus:true} as const;
+  const view=await command(list);
+  const watch={...list,watch:{since:initial.seq,scope:view.scope!}};
+  const waiting=command(watch);
+  await new Promise(r=>setTimeout(r,100));
+  const event=server.publish({type:"session.upserted",session:{...a,status:"error",endedAt:"2026-12-01T02:00:00Z"}});
+  expect((await waiting).eventSeq).toBe(event.seq);
+  server.publish({type:"session.upserted",session:{...hidden,status:"error",endedAt:"2026-12-01T02:00:00Z"}});
+  const replay=await command(watch);
+  expect(replay.missed).toEqual([expect.objectContaining({session:a.id,label:"运行出错"})]);
+  expect((await command({...list,watch:{...watch.watch,scope:"old"}})).missed).toBeUndefined();
+  store.pruneEvents(1);
+  expect((await command(watch)).gap).toBe(true);
 });
 
 it("checks the pinned certificate at a new address before saving, without changing credentials", async () => {
@@ -133,7 +273,13 @@ it("allows ordinary answers, isolates secret questions and requires the correct 
   store.appendItem({...question,id:"secret",questions:[{...prompt,secret:true}]});
   const answer=vi.spyOn(server.sessions,"answerQuestion").mockResolvedValue();
   const replies=[{id:"name",selected:[],other:"继续"}];
-  await command({op:"answer",sessionId:session.id,itemId:"q",answers:replies,requestId:randomUUID()});
+  const list=await command({op:"list",edition:2,directory:true,focus:true});
+  const prompts=list.sessions!.find(s=>s.id===session.id)!.requests!;
+  expect(prompts.find(p=>p.id==="q")).toMatchObject({reply:"name",prompt:"怎么做？"});
+  expect(prompts.find(p=>p.id==="secret")?.reply).toBeUndefined();
+  const inline={op:"answer",sessionId:session.id,itemId:"q",answers:replies} as const;
+  await expect(command({...inline,inlineScope:"0".repeat(64),requestId:randomUUID()})).rejects.toThrow("提问已变化");
+  await command({...inline,inlineScope:list.scope,requestId:randomUUID()});
   expect(answer).toHaveBeenCalledWith(session.id,"q",{action:"answer",answers:replies});
   await expect(command({op:"answer",sessionId:session.id,itemId:"secret",answers:replies,requestId:randomUUID()})).rejects.toThrow("电脑");
   expect(answer).toHaveBeenCalledTimes(1);

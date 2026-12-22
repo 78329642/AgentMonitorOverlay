@@ -1,5 +1,7 @@
 // Invoked by release.mjs. Build an archive of the confirmed Git commit, never the Studio currently running.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -56,6 +58,11 @@ export async function githubAssets(id, version, notes, dir, output, repository) 
   return [zip, json];
 }
 
+// Host pins the authorized file list literally. In the archived build, tests need Git's :(glob) and :(literal) syntax.
+export function releaseBuildEnv(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => key.toUpperCase() !== "GIT_LITERAL_PATHSPECS"));
+}
+
 async function build({ id, version, sha, notes, output, run, tests, repository, stage, signing }) {
   stage("install");
   const archive = join(output, "source.tar");
@@ -81,7 +88,20 @@ async function build({ id, version, sha, notes, output, run, tests, repository, 
   return githubAssets(id, version, notes, join(cwd, "release", "standalone", TOOLS[id].name), output, repository);
 }
 
-export async function githubPublish({ id, version, sha, promote, notes = "", dryRun = false, run, tests, expectedRepo, stage = () => {} }, deps = {}) {
+function checkTag(api, tag, sha) {
+  let ref = api("git/ref/tags/" + tag).object;
+  for (let depth = 0; ref?.type === "tag" && depth < 8; depth++) ref = api("git/tags/" + ref.sha).object;
+  if (!/^[a-f0-9]{40}$/.test(sha) || ref?.type !== "commit" || ref.sha !== sha) throw new Error("标签实际提交与验收提交不一致。");
+}
+
+async function assetProof(file) {
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of createReadStream(file)) { hash.update(chunk); size += chunk.length; }
+  return { name: basename(file), size, digest: "sha256:" + hash.digest("hex") };
+}
+
+export async function githubPublish({ id, version, sha, promote, notes = "", dryRun = false, run, tests, expectedRepo, stage = () => {}, control }, deps = {}) {
   stage("verify");
   const android = id === "android";
   if ((!android && !Object.hasOwn(TOOLS, id)) || !releaseVersion(version)) throw new Error("请指定 AMO 工具和 X.Y.Z 版本号。");
@@ -108,14 +128,76 @@ export async function githubPublish({ id, version, sha, promote, notes = "", dry
   verifyTarget();
   const tag = githubTag(id, version);
   const url = `${githubReleases(repository)}/tag/${tag}`;
+  const checkBranch = () => {
+    const branch = local("branch", "--show-current");
+    if (!branch || control.branch !== branch || local("rev-parse", "HEAD") !== sha ||
+        api("git/ref/heads/" + encodeURIComponent(branch)).object?.sha !== sha) throw new Error("验收后分支或提交已变化。");
+  };
+  const checkVersion = () => {
+    const versionParts = v => v.split(".").map(Number);
+    const next = versionParts(version);
+    const ahead = v => {
+      const previous = versionParts(v);
+      const index = next.findIndex((n,i) => n !== previous[i]);
+      return index >= 0 && next[index] > previous[index];
+    };
+    const base = android ? local("show", sha+":studio/android-direct/AndroidManifest.xml").match(/android:versionName="([^"]+)"/)?.[1]
+      : JSON.parse(local("show",sha+":studio/packages/"+TOOLS[id].pkg+"/package.json")).version;
+    if (!releaseVersion(base) || !ahead(base)) throw new Error("版本须高于已验收源码的版本。");
+    const prefix = "refs/tags/amo-"+id+"-v";
+    const tags = api("git/matching-refs/tags/amo-"+id+"-v");
+    if (!Array.isArray(tags) || tags.some(r => {
+      const prev = r.ref?.startsWith(prefix) && r.ref.slice(prefix.length);
+      return releaseVersion(prev) && !ahead(prev);
+    })) throw new Error("版本已被占用或低于已发布版本，请重新预览。");
+  };
+  const readBack = (proof) => {
+    const record = api("releases/tags/" + tag);
+    const release = githubRelease(record);
+    checkTag(api, tag, sha);
+    if (!release || release.tag !== tag || release.notes.trim() !== notes.trim() || !record.id ||
+        (proof.releaseId && record.id !== proof.releaseId) || proof.assets?.length !== 2 ||
+        ![release.zip,release.manifest].every(a => proof.assets.some(b => b.name === a.name && b.size === a.size && b.digest === a.digest)))
+      throw new Error("发布记录、公开说明或附件与本次验收不一致。");
+    return { ...proof, releaseId: record.id, url, status: release.prerelease ? "preview" : "published" };
+  };
+  if (control) {
+    checkBranch();
+    if (control.proof?.status === "uploading" && !control.proof.releaseId && dryRun) {
+      const refs = api("git/matching-refs/tags/" + tag);
+      if (!Array.isArray(refs)) throw new Error("无法核实上次上传结果。");
+      if (!refs.some(r => r.ref === "refs/tags/" + tag)) {
+        // No tag after an interrupted upload. A new attempt still runs both preflights and the final tag check.
+        await control.record({ status:"waiting" });
+      }
+    }
+    if (control.proof?.assets) {
+      const actual = readBack(control.proof);
+      await control.record(actual);
+      if (actual.status === "published" || !promote) return url;
+    } else if (promote) throw new Error("缺少本次上传的附件凭据，不能转正。");
+    else checkVersion();
+  }
   if (promote) {
     stage("assets");
     const release = githubRelease(api(`releases/tags/${tag}`));
     if (!release?.prerelease || release.tag !== tag) throw new Error(android ? "找不到包含完整 APK 和清单的公开预发布版。" : "找不到包含完整 ZIP 和清单的公开预发布版。");
+    if (sha) checkTag(api, tag, sha);
     if (!dryRun) {
       stage("promote");
       verifyTarget();
+      if (control) {
+        checkBranch();
+        const pending = readBack(control.proof);
+        if (pending.status !== "preview") throw new Error("预发布状态已变化。");
+        await control.record({ ...pending, status: "promoting" });
+      }
       gh(["release", "edit", tag, "--repo", repo, "--prerelease=false", ...(android ? ["--latest=false"] : [])]);
+      if (control) {
+        const actual = readBack(control.proof);
+        if (actual.status !== "published") throw new Error("正式状态待核对。");
+        await control.record(actual);
+      }
     }
   } else {
     const branch = local("branch", "--show-current");
@@ -136,8 +218,16 @@ export async function githubPublish({ id, version, sha, promote, notes = "", dry
         const assets = await (deps.build ?? build)({ id, version, sha, notes: body, output, run, tests, repository, stage, signing });
         stage("upload");
         verifyTarget();
+        if (control) {
+          const proof = { status: "uploading", assets: await Promise.all(assets.map(assetProof)) };
+          checkVersion();
+          checkBranch();
+          if (api("git/matching-refs/tags/" + tag).some(r => r.ref === "refs/tags/" + tag)) throw new Error("构建期间已存在同名标签。");
+          await control.record(proof);
+        }
         console.log(`正在上传到 GitHub · ${repository} · ${tag}`);
         gh(["release", "create", tag, ...assets, "--repo", repo, "--target", sha, "--title", title, "--prerelease", "--notes-file", "-"], body);
+        if (control) await control.record(readBack(control.proof));
       } finally {
         try {
           if (dirname(resolve(output)) === base && basename(output).startsWith("amo-github-release-")) rmSync(output, { recursive: true, force: true, maxRetries: 3 });

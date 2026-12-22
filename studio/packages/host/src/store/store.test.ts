@@ -111,6 +111,16 @@ function seed(store: Store) {
 const GOAL: SessionGoal = { threadId: "thread-goal", objective: "Complete the assigned task", status: "active", tokenBudget: 50000, tokensUsed: 1234, timeUsedSeconds: 42, createdAt: 1794825600, updatedAt: 1794825642 };
 
 describe("Store", () => {
+  it("persists the assistant owner and reply target on the initial session insert", () => {
+    const path = tempDbPath(), store = makeStore(path);
+    const { main } = seed(store);
+    const peer = store.createSession({ taskId: main.taskId, topicId: null, workspaceId: main.workspaceId, parentId: null, kind: "main",
+      runtime: main.runtime, profileId: main.profileId, status: "idle", writer: "workbench", title: "核查", runtimeRef: null,
+      startedBy: main.id, reportTo: main.id, options: { permission: "read-only" } });
+    open.pop()!.close();
+    expect(makeStore(path).getSession(peer.id)).toMatchObject({ startedBy: main.id, reportTo: main.id, options: { permission: "read-only" } });
+  });
+
   it("applies migrations once", () => {
     const path = tempDbPath();
     expect(makeStore(path).schemaVersion()).toBe(MIGRATIONS.length);
@@ -315,8 +325,14 @@ describe("Store", () => {
     expect(worker.holderReason).toBeUndefined();
     expect(worker.modelOverride).toBeUndefined();
     const override = { from: { profileId: "p", model: null }, to: { profileId: "q", model: "m" }, at: "2026-12-11T00:00:00Z" };
-    store.setKv(`bots.taskExecutor:${task.id}`, JSON.stringify({ bot, source: "route", reason: "更熟悉动画", generation: 3, modelOverride: override, profileId: "p", options: {}, prompt: "", skills: [] }));
+    store.setKv(`bots.taskExecutor:${task.id}`, JSON.stringify({ bot, source: "route", reason: "更熟悉动画", generation: 3, modelOverride: override, profileId: "p", options: { model: "m", effort: "medium", fast: false, permission: "full-auto", mcp: { internal: true } }, prompt: "private", skills: [] }));
     expect(store.getTask(task.id)).toMatchObject({ holderBot: bot, holderSource: "route", holderReason: "更熟悉动画", holderGeneration: 3, modelOverride: override });
+    const expected = { profileId: "p", options: { model: "m", effort: "medium", fast: false } };
+    expect(store.getTask(task.id)?.plannedModel).toEqual(expected);
+    expect(store.listTasks().find(row => row.id === task.id)?.plannedModel).toEqual(expected);
+    expect(store.updateTask(task.id, { archivedAt: task.createdAt }).plannedModel).toBeUndefined();
+    expect(store.updateTask(task.id, { archivedAt: null }).plannedModel).toEqual(expected);
+    expect(store.updateTask(task.id, { remote: { account: "a", device: "d", name: "remote", state: "revoked", profiles: [], allowed: [], grantedAt: task.createdAt } }).plannedModel).toBeUndefined();
 
     // A lead card is held by its current term only; the executor record stays as it was and does not make it a holder.
     const lead = store.createTask({ title: "主控", workspaceId: ws.id, lead: true });
@@ -325,9 +341,10 @@ describe("Store", () => {
     expect(store.getTask(lead.id)?.holderBot).toBeUndefined();
     store.db.prepare("INSERT INTO studio_bots (id, name_key, data) VALUES (?, ?, '{}')").run("whale", "whale");
     const appoint = store.db.prepare("INSERT INTO studio_bot_lead_terms (id, task_id, bot_id, generation, snapshot, source, handoff, started_at) VALUES (?, ?, 'whale', ?, ?, ?, '', '2026-12-11T00:00:00Z')");
-    const snapshot = JSON.stringify({ name: "小鲸鱼", avatar: "whale.png", profileId: "q" });
+    const snapshot = JSON.stringify({ name: "小鲸鱼", avatar: "whale.png", profileId: "q", options: { fast: true, permission: "read-only" } });
     appoint.run("term-1", lead.id, 1, snapshot, JSON.stringify({ kind: "plane", jobId: "job" }));
     expect(store.getTask(lead.id)).toMatchObject({ holderBot: { id: "whale", name: "小鲸鱼", profileId: "q", avatar: "whale.png" }, holderSource: "intake", holderGeneration: 1, executorBot: bot });
+    expect(store.getTask(lead.id)?.plannedModel).toEqual({ profileId: "q", options: { fast: true } });
     expect(store.listTasks().filter((t) => t.id === lead.id)).toHaveLength(1);
     store.db.prepare("UPDATE studio_bot_lead_terms SET ended_at = '2026-12-11T01:00:00Z' WHERE id = 'term-1'").run();
     appoint.run("term-2", lead.id, 2, snapshot, JSON.stringify({ kind: "task-plan", planId: "plan", taskKey: "t1" }));
@@ -339,6 +356,7 @@ describe("Store", () => {
     store.db.prepare("UPDATE studio_bot_lead_terms SET ended_at = '2026-12-11T03:00:00Z' WHERE id = 'term-3'").run();
     const ended = store.getTask(lead.id)!;
     expect(ended.holderBot).toBeUndefined();
+    expect(ended.plannedModel).toBeUndefined();
     expect(ended.holderSource).toBeUndefined();
     expect(ended.executorBot).toEqual(bot);
   });

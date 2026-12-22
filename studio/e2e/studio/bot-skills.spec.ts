@@ -82,5 +82,16 @@ test("adds shared and project skills and shows a cached plugin as unavailable", 
     expect(codex()).toContain("文档检索/SKILL.md");
     await expect.poll(claude, { timeout: 30_000 }).toMatch(/文档检索\/SKILL\.md/);
     expect(claude()).not.toContain("项目提交规范/SKILL.md");
+    await page.getByRole("button", {name:"关闭设置"}).click();
+    await page.getByTestId("bots-nav").getByRole("button",{name:reviewer.name,exact:true}).click();
+    await page.getByTestId("bot-tab-memory").click();
+    const skills = page.getByTestId("profile-skills");
+    await skills.locator("summary").click();
+    await expect(skills).toContainText("所有机器人共有 · 1");
+    await expect(skills).toContainText("此机器人专用 · 1");
+    await expect(skills).toContainText("默认项目和渠道可用 2 项");
+    await expect(skills).toContainText("文档检索");
+    await expect(skills).toContainText("项目提交规范");
+    await screenshot(app, "studio", "bot-profile-skills", page);
   } finally { await studio.close(); }
 });

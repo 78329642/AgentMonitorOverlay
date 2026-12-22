@@ -18,7 +18,7 @@ test("派工画布缩放后移动卡片，分组记住位置，顺位单独保�
     await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
     await page.getByRole("button", { name: "设置", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "设置", exact: true });
-    await dialog.getByRole("tab", { name: "主控派工组" }).click();
+    await dialog.getByRole("tab", { name: "模型分工" }).click();
     const node = dialog.locator('.rg-node[data-id="quick"]');
     const grip = node.locator(".rg-lane-top .rg-grip");
     await dialog.getByRole("button", { name: "展开画布" }).click();

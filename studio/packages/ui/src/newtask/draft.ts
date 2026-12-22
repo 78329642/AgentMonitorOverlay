@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { readOnlyBotPermission, supportsLeadRuntime, type HostRoutes, type ModelProfile, type NewTaskInput, type Session, type SessionOptions, type SubsessionSetup, type Task } from "@amo-studio/protocol";
+import { readOnlyBotPermission, supportsLeadRuntime, type HostRoutes, type ModelProfile, type NewTaskInput, type Session, type SessionOptions, type Task } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink } from "../host/client.js";
 import { defaultProfile, rememberProfile, rememberWorkspace, repick } from "../lib/profiles.js";
 import { isHiddenPick, rememberPick, type ModelPick } from "../lib/recents.js";
-import { subSessionSetups, withMentionRefs, type MentionPick, type SubSessionSpec } from "../attach/mentions.js";
+import { withMentionRefs, type MentionPick } from "../attach/mentions.js";
 import { readStoredJson, writeStoredJson } from "../lib/stored.js";
 import { activateDraftGoal, draftGoalInput, readPendingGoalStart, savePendingGoalStart, type DraftGoal } from "./goalStart.js";
 
@@ -75,22 +75,13 @@ function load(profiles: readonly ModelProfile[]): TaskDraft {
   }
 }
 
-const isSpec = (v: unknown): v is SubSessionSpec => {
-  const o = v as Partial<SubSessionSpec> | null;
-  return !!o && typeof o === "object" && typeof o.profileId === "string" && typeof o.model === "string" && typeof o.modelName === "string" && (o.modelId === null || typeof o.modelId === "string");
-};
-
-/** Stored picks that still make sense (a project, task or session with its id, or a sub-session setup). */
+/** Ignore retired sub-session setups in older drafts, leaving the person's text intact. */
 function cleanRefs(refs: object): Record<string, MentionPick> {
   const out: Record<string, MentionPick> = {};
   for (const [name, p] of Object.entries(refs) as Array<[string, Partial<MentionPick> | null]>) {
-    // 开子会话 (2026-11-05: offered on the new-task page too): its setup, as the dialog made it.
-    if (p && typeof p === "object" && p.kind === "subsession" && "spec" in p && isSpec(p.spec)) {
-      out[name] = { kind: "subsession", spec: p.spec };
-      continue;
-    }
     if (!p || typeof p !== "object" || !("id" in p) || typeof p.id !== "string") continue;
-    if (p.kind === "task") out[name] = { kind: "task", id: p.id };
+    if (p.kind === "routing") out[name] = { kind: "routing", id: p.id };
+    else if (p.kind === "task") out[name] = { kind: "task", id: p.id };
     else if (p.kind === "topic") out[name] = { kind: "topic", id: p.id };
     else if (p.kind === "session") out[name] = { kind: "session", id: p.id, taskId: typeof p.taskId === "string" ? p.taskId : null };
     else if (p.kind === "project" && typeof p.path === "string") out[name] = { kind: "project", id: p.id, path: p.path };
@@ -167,7 +158,7 @@ export type CreateTaskFromDraft = (input: NewTaskInput) => Promise<{ task: Task;
 export const LOCAL_LEAD_MODEL_REQUIRED = "请选择可用的本机模型来启动主控任务。";
 export const supportsLocalLead = (runtime?: ModelProfile["runtime"]): boolean => !!runtime && supportsLeadRuntime(runtime);
 
-export async function submitDraft(link: HostLink, draft: TaskDraft & Pick<NewTaskInput, "canvasCenter">, file: boolean, attachments: readonly string[] = [], resumeFrom?: string, subsessions?: readonly SubsessionSetup[], runtime?: ModelProfile["runtime"], worktree?: WorktreeChoice, create?: CreateTaskFromDraft): Promise<{ task: Task; session: Session | null }> {
+export async function submitDraft(link: HostLink, draft: TaskDraft & Pick<NewTaskInput, "canvasCenter">, file: boolean, attachments: readonly string[] = [], resumeFrom?: string, runtime?: ModelProfile["runtime"], worktree?: WorktreeChoice, create?: CreateTaskFromDraft): Promise<{ task: Task; session: Session | null }> {
   if ((!create || draft.goal) && readPendingGoalStart()) throw new Error("已有一次 Goal 开启尚未完成，请回到新建任务页重试或进入已建会话。");
   const capabilityBotIds = draft.capabilityBots?.map(bot => bot.id);
   if (capabilityBotIds?.length && (resumeFrom || draft.goal || create)) throw new Error("请在普通新任务中引用机器人能力。");
@@ -179,8 +170,6 @@ export async function submitDraft(link: HostLink, draft: TaskDraft & Pick<NewTas
   const text = draftText(draft);
   if (draft.goal && (file || resumeFrom || attachments.length)) throw new Error(file ? "Goal 需要直接开始，不能放进待办。" : resumeFrom ? "接续已有会话请在会话内开启 Goal。" : "Goal 直接启动暂不带图片，请关闭 Goal 发送图片，再在会话内开启。");
   const goal = draft.goal ? draftGoalInput(text, draft.goal, runtime) : undefined;
-  // 子会话设定 named in the first message (2026-11-05): kept by the Host for the task's first session.
-  const setups = subsessions ?? (draft.refs ? subSessionSetups(draft.text, new Map(Object.entries(draft.refs))) : []);
   const options: SessionOptions = { ...draft.options, ...(draft.pick.model ? { model: draft.pick.model } : {}) };
   if (localLead) options.permission = readOnlyBotPermission(runtime ?? "");
   const request: NewTaskInput = {
@@ -201,7 +190,7 @@ export async function submitDraft(link: HostLink, draft: TaskDraft & Pick<NewTas
     // 放进待办 (2026-11-05): the sentence is kept on the task for its first session; it used to be cut to the title.
     ...(file
       ? { firstMessage: attachments.length ? { text, attachments: [...attachments] } : text }
-      : { firstSession: { profileId: draft.pick.profileId, ...(!goal && text ? { text } : {}), ...(Object.keys(options).length ? { options } : {}), ...(attachments.length ? { attachments: [...attachments] } : {}), ...(resumeFrom ? { resumeFrom } : {}), ...(setups.length ? { subsessions: [...setups] } : {}) } }),
+      : { firstSession: { profileId: draft.pick.profileId, ...(!goal && text ? { text } : {}), ...(Object.keys(options).length ? { options } : {}), ...(attachments.length ? { attachments: [...attachments] } : {}), ...(resumeFrom ? { resumeFrom } : {}) } }),
   };
   let created: Awaited<ReturnType<CreateTaskFromDraft>>;
   try {

@@ -157,6 +157,9 @@
 .worktree-status:is([data-state="using"], [data-state="dirty"]), .worktree-hint:is([data-state="using"], [data-state="dirty"]) { color: var(--attention); background: var(--attention-bg); border-color: var(--attention-border); }
 .worktree-status:is([data-state="blocked"], [data-state="remove-failed"]), .worktree-hint[data-state="blocked"] { color: var(--error-text); background: var(--error-bg); border-color: var(--error-border, transparent); }
 
+.wt-row[data-state="retained"]::before, .worktree-filter-pill[data-state="retained"] .worktree-filter-dot { background: var(--primary); }
+.worktree-mini-pill[data-state="retained"], .worktree-status[data-state="retained"], .worktree-hint[data-state="retained"] { color: var(--primary); background: var(--tint); border-color: var(--border); }
+
 /* Reclaim Settings Panel */
 .worktree-reclaim-panel { display: flex; flex-direction: column; gap: 14px; }
 .worktree-preset-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }

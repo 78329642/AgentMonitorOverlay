@@ -14,6 +14,18 @@ export function withEffort(options: SessionOptions, effort: string | null): Sess
 
 const labelOf = (effort: string | null) => effort === null ? "默认" : effort === "ultra" ? "Ultra" : effortLabel(effort);
 
+function highestLevel(level: string | null, efforts: readonly string[] | undefined, isGpt = false) {
+  if (isGpt && level === "persistent") return true;
+  if (!efforts?.length) return level === "ultra" || level === "max";
+  return level === efforts.at(-1) && (efforts.length > 1 || level === "ultra" || level === "max");
+}
+
+export function EffortSummary({ level, available, isGpt }: { level: string | null; available?: readonly string[]; isGpt: boolean }) {
+  const efforts = isGpt ? available?.filter(e => e !== "persistent") : available;
+  const highest = highestLevel(level, efforts, isGpt);
+  return <span className="effort-summary" data-highest={highest}>思考 {labelOf(level)}</span>;
+}
+
 // Either picker (including its keyboard shortcuts) can complete the combination.
 export function useUltraGuard(scope: string | null, effort: string | undefined, permission: string | undefined, fallback: string | undefined,
   changeEffort: (value: string | null) => void | Promise<void>, changePermission: (value: string) => void) {
@@ -82,7 +94,7 @@ export function EffortPicker({ efforts: available, value, fallback, modelLabel, 
   const level = pulled ? "persistent" : preview === null ? current : efforts[index] ?? null;
   const label = labelOf(level);
   const ultraHint = isGpt && level === "ultra" ? "使用额度消耗更快" : undefined;
-  const highest = (isGpt && level === "persistent") || index === max && (max > 0 || level === "ultra" || level === "max");
+  const highest = highestLevel(level, efforts, isGpt);
   const percent = (isGpt && level === "persistent") || max === min ? 1 : (index - min) / (max - min);
   const tint = { "--effort-mix": `${percent * 100}%` } as CSSProperties;
 

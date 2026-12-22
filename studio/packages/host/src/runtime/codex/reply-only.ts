@@ -13,7 +13,7 @@ async function replyConfig(client: CodexRpcClient, cwd: string): Promise<CodexCo
   if (!config || !origins || typeof servers !== "object" || Array.isArray(servers)) throw new Error("无法确认 Codex 的工具已关闭，未启动文本推理。");
   const result: CodexConfig = {
     web_search: "disabled", project_doc_max_bytes: 0,
-    "agents.enabled": false, "multi_agent_v2.disable_native_tools": true, "tools.update_plan.enabled": false,
+    "agents.enabled": false, "tools.update_plan.enabled": false,
   };
   // Model metadata can still declare built-in apply_patch. The read-only sandbox rejects writes from it.
   for (const feature of ["hooks", "plugins", "shell_tool", "unified_exec", "code_mode_host", "view_image", "image_generation", "apps", "browser_use", "browser_use_external", "in_app_browser", "in_app_local_automation", "computer_use", "multi_agent", "multi_agent_v2", "memories", "goals", "skill_search", "skill_mcp_dependency_install", "artifact"]) {

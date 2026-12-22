@@ -120,6 +120,8 @@ export function leadHeadline(root: Task, rootSessions: readonly Session[], count
   if (rootBlocked && counts.blocked > 0) return { tone: "blocked", text: `需要你处理 · 主控及 ${counts.blocked} 张子卡阻塞`, pulse: false };
   if (rootBlocked) return { tone: "blocked", text: blockedReasonFor(rootStatus, rootDecisions) ?? "主控需要你处理", pulse: false };
   if (counts.blocked > 0) return { tone: "blocked", text: `需要你处理 · ${counts.blocked} 张子卡阻塞`, pulse: false };
+  if (root.finalDelivery?.manual && (root.column === "done" || root.column === "review")) return { tone: "done", text: "用户手动完成", pulse: false };
+  if (root.column === "review" && root.finalDelivery?.reopenedId) return { tone: "review", text: "任务已重开 · 暂无新交付", pulse: false };
   if (root.column === "review") return { tone: "review", text: "总交付已提交 · 待你验收", pulse: false };
   if (root.column === "done") return { tone: "done", text: counts.total ? `已验收完成 · ${counts.done}/${counts.total}` : "已验收完成", pulse: false };
   if (rootStatus === "running" && counts.activeRunning > 0) return { tone: "doing", text: `主控调度中 · ${counts.activeRunning} 张子卡运行中`, pulse: true };

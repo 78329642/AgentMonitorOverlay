@@ -27,6 +27,7 @@ import type { TeamBoardHostRoutes } from "./team-board.js";
 import type { GorillaRoutes } from "./gorilla.js";
 import type { ViewPackRoutes } from "./viewpacks.js";
 import type { SessionGoal, SessionGoalState, SessionGoalUpdate } from "./goals.js";
+import type { LeadFilePolicy } from "./lead-policy.js";
 import type { RoutingConfig, RoutingGenerateInput, RoutingGenerateResult } from "./routing.js";
 
 export interface SkinGenerateInput {
@@ -83,8 +84,6 @@ export interface NewSessionInput {
    * imported; the original is left as it is. Claude subscription only.
    */
   resumeFrom?: string;
-  /** 子会话设定 named in the first message (see SubsessionSetup): kept for the new session. */
-  subsessions?: SubsessionSetup[];
   /**
    * The person confirmed starting a task whose prerequisites are not finished (2026-11-17, plans/done/task-dependencies.md):
    * without it the task's first session is refused. GET /api/tasks/:id/prerequisites says which wait.
@@ -322,6 +321,8 @@ export interface StudioSettings {
   teamTasksEnabled?: boolean;
   /** Days after local topic archive. Null means retain the execution worktrees. */
   planeWorktreeRetentionDays?: PlaneWorktreeRetentionDays | null;
+  /** Only generated PNGs from successful Unity reviews. null keeps them indefinitely. */
+  unityFrameRetentionDays?: PlaneWorktreeRetentionDays | null;
   /** 工作树创建、分支命名与自动清理设置（2026-12-07，支持按项目覆盖）。 */
   worktrees?: WorktreeSettings;
   botsEnabled?: boolean;
@@ -382,10 +383,9 @@ export interface StudioSettings {
   projectGroups: ProjectGroup[];
   /** 专题分组 (2026-10-27): the left column's topic groups, in order, like the project groups. */
   topicGroups: TopicGroup[];
-  /** 设置 → 子会话 (2026-10-26): notes on models as sub-sessions, for the main model. */
-  subsessionNotes: SubsessionNote[];
   /** 设置 → 主控派工组 (2026-12-05): shared behavior pool & routing groups for lead dispatch. */
   routingConfig: RoutingConfig;
+  leadFilePolicy?: LeadFilePolicy;
 }
 
 /**
@@ -432,52 +432,6 @@ export interface QuickModel {
 }
 
 export const MAX_QUICK_MODELS = 6;
-
-/**
- * 设置 → 子会话 (2026-10-26): the person's note on a model as a sub-session — what it suits, how to brief it — for the
- * main model: in the role card (amo_whoami) and with 「@子会话N」. `model` null: the whole account (10-26: all its
- * models, a model's own note going before it).
- */
-export interface SubsessionNote {
-  profileId: Id;
-  model: string | null;
-  note: string;
-  /**
-   * 2026-11-05 (the user: 「每种模型可能都要有自己的设置方式」): the model's own defaults as a sub-session — the first
-   * choice in @ 开子会话…, and what session_start uses when the agent leaves them out. Absent: 设置 → 模型's default.
-   * A whole account's entry (`model` null) has no effort (its models' lists differ).
-   */
-  effort?: string;
-  fast?: boolean;
-  permission?: SubsessionPermission;
-}
-export const MAX_SUBSESSION_NOTES = 30;
-export const SUBSESSION_NOTE_MAX = 1000;
-
-/** session_start's permission levels (each runtime maps them to its own setting). */
-export const SUBSESSION_PERMISSIONS = ["read-only", "write", "full"] as const;
-export type SubsessionPermission = (typeof SUBSESSION_PERMISSIONS)[number];
-
-/**
- * 子会话设定 (2026-11-05, plans/done/subsession-mention-2026-11-05.md): a sub-session set up with @ 开子会话…, sent with the
- * message that names it (「@子会话·Opus 5.5·high」). The Host keeps it under the session it was sent to; that session's
- * session_start with `setup: name` takes the model and options from it, and `extra` goes to the new session word for
- * word. What the person set wins over what the agent writes.
- */
-export interface SubsessionSetup {
-  /** The name in the text, without "@". */
-  name: string;
-  profileId: Id;
-  /** One of the profile's models; null: its default. */
-  model: string | null;
-  effort?: string;
-  fast?: boolean;
-  permission?: SubsessionPermission;
-  /** 这一轮补充: the person's words for the sub-session. */
-  extra?: string;
-}
-export const MAX_SUBSESSION_SETUPS = 10;
-export const SUBSESSION_EXTRA_MAX = 4000;
 
 /** Where one account's quota shows: the bottom of the left column (default on) and the Focus window (default off). */
 export interface QuotaDisplay {
@@ -746,6 +700,8 @@ export interface HostRoutes
    * shows how it went.
    */
   "POST /api/sessions/:id/folder-access": { req: void; res: { ok: true } };
+  /** A human may decide on the stored preview only. The request never supplies a file path or replacement text. */
+  "POST /api/sessions/:id/lead-patches/:itemId": { req: { decision: "apply" | "reject"; baseHash: string; resultHash: string }; res: SessionItem };
   /**
    * 设置 → 项目与目录 (2026-10-23): each project's folder, read for what DSH's write sandbox needs. `available` is
    * false where Studio cannot read or fix them (not Windows).
@@ -793,7 +749,7 @@ export interface HostRoutes
   /** The file itself; also accepts `?token=` so an <img> can load it. */
   "GET /api/attachments/:id": { req: void; res: Blob };
   /** `commonDir`: moves the common space to this folder (created if missing; it must not be a registered project). */
-  "PUT /api/settings": { req: { network?: NetworkSettings; commonDir?: string; devUiDir?: string | null; presets?: SessionPreset[]; disabledFeatures?: OptionalFeature[]; experimentalFeatures?: ExperimentalFeature[]; teamTasksEnabled?: boolean; planeWorktreeRetentionDays?: PlaneWorktreeRetentionDays | null; worktrees?: WorktreeSettings; botsEnabled?: boolean; confirmBotHomeReset?: boolean; shellHelp?: boolean; scratchpadShortcut?: string; filePurposeModel?: FilePurposeModel | null; modelPrefs?: Record<string, ModelPrefs | null>; scratchpadSafeNewlines?: boolean; quotaDisplay?: Record<string, QuotaDisplay | null>; quickModels?: QuickModel[]; autoCompactTokens?: number | null; autoCompactProfiles?: Record<string, AutoCompactChoice | null>; projectGroups?: Array<Omit<ProjectGroup, "id"> & { id?: Id }>; topicGroups?: Array<Omit<TopicGroup, "id"> & { id?: Id }>; subsessionNotes?: SubsessionNote[]; routingConfig?: RoutingConfig }; res: StudioSettings };
+  "PUT /api/settings": { req: { network?: NetworkSettings; commonDir?: string; devUiDir?: string | null; presets?: SessionPreset[]; disabledFeatures?: OptionalFeature[]; experimentalFeatures?: ExperimentalFeature[]; teamTasksEnabled?: boolean; planeWorktreeRetentionDays?: PlaneWorktreeRetentionDays | null; unityFrameRetentionDays?: PlaneWorktreeRetentionDays | null; worktrees?: WorktreeSettings; botsEnabled?: boolean; confirmBotHomeReset?: boolean; shellHelp?: boolean; scratchpadShortcut?: string; filePurposeModel?: FilePurposeModel | null; modelPrefs?: Record<string, ModelPrefs | null>; scratchpadSafeNewlines?: boolean; quotaDisplay?: Record<string, QuotaDisplay | null>; quickModels?: QuickModel[]; autoCompactTokens?: number | null; autoCompactProfiles?: Record<string, AutoCompactChoice | null>; projectGroups?: Array<Omit<ProjectGroup, "id"> & { id?: Id }>; topicGroups?: Array<Omit<TopicGroup, "id"> & { id?: Id }>; routingConfig?: RoutingConfig; leadFilePolicy?: { expected: LeadFilePolicy; value: LeadFilePolicy } }; res: StudioSettings };
     /** AI-assisted generation of a lead routing group from a natural-language description (2026-12-05). */
   "POST /api/routing/generate": { req: RoutingGenerateInput; res: RoutingGenerateResult };
   /** AI-assisted generation of a custom appearance skin from a natural-language description (2026-12-15). */
@@ -814,6 +770,11 @@ export interface HostRoutes
     req: NewTaskInput;
     res: { task: Task; session: Session | null };
   };
+  /** File a note selection once, or recover its receipt without starting a session. */
+  "POST /api/tasks/from-note": {
+    req: { operationId: string; workspaceId: string; action: "check" | "confirm"; text: string; attachments: string[] };
+    res: { taskId?: string; repeated: boolean };
+  };
   /** A separate route ensures an older Host cannot silently start a plain model session. */
   "POST /api/tasks/with-capabilities": { req: NewTaskInput & { capabilityBotIds: Id[] }; res: { task: Task; session: Session | null } };
   "PATCH /api/tasks/:id/capabilities": { req: { add: Id } | { remove: Id }; res: Task };
@@ -830,6 +791,9 @@ export interface HostRoutes
   "GET /api/tasks/:id/network-access": { req: void; res: TaskNetworkAccess };
   "PATCH /api/tasks/:id/network-access": { req: { enabled: boolean }; res: TaskNetworkAccess };
   "GET /api/tasks/:id/workflow": { req: void; res: TaskWorkflow };
+  "PATCH /api/tasks/:id/workflow/commissioned-review": { req: { enabled: boolean; pendingResultId?: Id }; res: Task };
+  "PATCH /api/tasks/:id/workflow/delivery-mode": { req: { mode: "delivery" | "strict" }; res: Task };
+  "POST /api/tasks/:id/workflow/manual-complete": { req: { resultId: Id }; res: Task };
   /** The task's prerequisites not finished yet (2026-11-17, plans/done/task-dependencies.md). */
   "GET /api/tasks/:id/prerequisites": { req: void; res: Task[] };
   /** Every live task still waiting for prerequisites: task id → their ids (the board, the task page, the canvas). */
@@ -838,7 +802,7 @@ export interface HostRoutes
   "POST /api/tasks/:id/workflow/submit": { req: { sessionId: Id } & Pick<TaskResult, "summary" | "verification" | "acceptanceChecks" | "worktrees" | "unityPlayModeTest"> & ContextSubmissionInput; res: TaskResult };
   "POST /api/tasks/:id/workflow/review": { req: { sessionId: Id; resultId: Id; accept: boolean; review: string; contextExplanation?: string }; res: TaskResult };
   /** Studio user only, guarded by the REST credential, never exposed as an AI tool. */
-  "POST /api/tasks/:id/workflow/user-review": { req: { resultId: Id; accept: boolean; review: string; contextExplanation?: string }; res: TaskResult };
+  "POST /api/tasks/:id/workflow/user-review": { req: { resultId: Id; accept: boolean; review: string; contextExplanation?: string; continuationIds?: Id[] }; res: TaskResult };
   "GET /api/tasks/:id/context": { req: void; res: SharedContextView };
   "POST /api/shared-context/save": { req: ContextSaveInput & { sessionId: Id }; res: SharedContext };
   "POST /api/shared-context/publish": { req: { sessionId: Id; contextId: Id; baseRevision: number }; res: SharedContext };
@@ -885,6 +849,7 @@ export interface HostRoutes
    * Use the oldest of the last n rows (ignoring extra pending items) as the first backward cursor.
    * `?edits=1`: only items with recorded file edits, independent of paging. Add `&first=1` to stop at the first match. */
   "GET /api/sessions/:id/items": { req: void; res: SessionItem[] };
+  "GET /api/sessions/:id/work-alerts": { req: void; res: { failed: number; paths: string[] } };
   /** Starts a turn when idle, steers the running turn otherwise. */
   /** `queue`: a Claude session was mid-turn; the message runs as the next turn. Codex steers the running turn instead. */
   /**
@@ -896,7 +861,7 @@ export interface HostRoutes
    * `now` (立即发送, 2026-11-02; Claude and Codex): while a turn runs, the model reads the message at once — the turn's
    * current step gives way (Ctrl+Enter); `mode` stays what the message would have been without it.
    */
-  "POST /api/sessions/:id/messages": { req: { text: string; attachments?: Id[]; annotations?: Id[]; now?: boolean; afterTurn?: boolean; purpose?: "inquiry" | "work" | "reopen"; subsessions?: SubsessionSetup[]; restartClaudeRef?: string }; res: { mode: "start" | "steer" | "queue" } };
+  "POST /api/sessions/:id/messages": { req: { text: string; attachments?: Id[]; annotations?: Id[]; now?: boolean; afterTurn?: boolean; purpose?: "inquiry" | "work" | "reopen"; restartClaudeRef?: string }; res: { mode: "start" | "steer" | "queue" } };
   "POST /api/sessions/:id/interrupt": { req: void; res: { ok: true } };
   /** 立即发送 on a message still waiting (delivery `waiting`): the running turn gives way and the model reads it now. Nothing when it is not waiting any more. */
   "POST /api/sessions/:id/items/:itemId/send-now": { req: void; res: { ok: true } };
@@ -906,6 +871,7 @@ export interface HostRoutes
   "POST /api/sessions/:id/items/:itemId/resend": { req: void; res: { mode: "start" | "steer" | "queue" } };
   /** Claude (stage 15): stop the session's loop, or switch going on by itself after a usage limit (Session.wake). */
   "POST /api/sessions/:id/wake": { req: { stopLoop: true } | { autoContinue: boolean }; res: Session };
+  "GET /api/sessions/:id/lead-file-status": { req: void; res: { automatic: boolean; reserved: boolean } };
   "GET /api/sessions/:id/goal": { req: void; res: SessionGoalState };
   "PUT /api/sessions/:id/goal": { req: SessionGoalUpdate; res: SessionGoalState };
   "DELETE /api/sessions/:id/goal": { req: void; res: SessionGoalState };
@@ -1010,6 +976,7 @@ export type HostEvent = { seq: number } & (
   | { type: "bots.changed" }
   | { type: "bot-lead.changed"; taskId: Id; topicId: Id | null; state: BotLeadTaskState | null }
   | { type: "gorilla.intake.changed" }
+  | { type: "gorilla.card.read"; requestId: string }
   | { type: "gorilla.chat.changed" }
   | { type: "plane.bot.changed"; itemId: Id; taskId: Id | null; rootTaskId?: Id | null }
   | { type: "bot-files.changed"; botId: Id }

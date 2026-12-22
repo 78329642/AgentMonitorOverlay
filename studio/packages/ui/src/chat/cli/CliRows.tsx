@@ -8,6 +8,8 @@ import { AttachLink } from "../../attach/MessageAttachments.js";
 import { useFileLinks, viewFile } from "../../files/FileLinks.js";
 import { IconChevronDown, IconChevronUp, IconTerminal } from "../icons.js";
 import { formatDuration, formatTokens } from "../turns.js";
+import { botSurface } from "../../bots/botSurface.js";
+import { imageSurface } from "../materials.js";
 
 // Rows for what the CLIs report besides replies and tool calls (stage 12, S12-E): a compaction, the output of a
 // command that ran without the model, a notice (with how often it came), and images a tool showed.
@@ -27,7 +29,8 @@ export function compactionLabel(item: CompactionItem): string {
 
 export function CompactionRow({ item }: { item: CompactionItem }) {
   return (
-    <div className={`msg-compaction ${item.state}`} data-testid="compaction" data-state={item.state} role={item.state === "failed" ? "alert" : undefined}>
+    <div className={`msg-compaction ${item.state}`} data-testid="compaction" data-state={item.state} role={item.state === "failed" ? "alert" : undefined}
+      {...(item.state === "failed" && botSurface(() => ({ kind: "error", title: "上下文压缩失败", text: compactionLabel(item), hint: "松手排查压缩失败" })))}>
       <span className="msg-compaction-rule" aria-hidden="true" />
       <span className={`msg-compaction-text${item.state === "running" ? " shimmer" : ""}`}>{compactionLabel(item)}</span>
       <span className="msg-compaction-rule" aria-hidden="true" />
@@ -151,7 +154,8 @@ export function CommandRecord({ item }: { item: CommandItem }) {
 
 export function NoticeRow({ item }: { item: NoticeItem }) {
   return (
-    <div className={item.level === "warning" ? "msg-notice warning" : "msg-notice"} data-testid="msg-notice">
+    <div className={item.level === "warning" ? "msg-notice warning" : "msg-notice"} data-testid="msg-notice"
+      {...(item.level === "warning" && botSurface(() => ({ kind: "error", title: "会话警告", text: item.message, hint: "松手分析这条警告" })))}>
       <span className={`state-dot ${item.level === "warning" ? "warn" : "info"}`} aria-hidden="true" />
       <span>{item.message}</span>
       {item.count && item.count > 1 ? (
@@ -202,7 +206,8 @@ export function ToolImages({ images }: { images: readonly MessageImage[] }) {
       {images.map((img) => {
         const url = rawFileUrl(link, { path: img.path });
         return (
-          <button key={img.path} type="button" className="msg-image" title={`${img.path}\n查看大图`} onClick={() => viewFile({ file: { path: img.path } }, files?.workspaceId ?? null, files?.sessionId)}>
+            <button key={img.path} type="button" className="msg-image" title={`${img.path}\n查看大图`} onClick={() => viewFile({ file: { path: img.path } }, files?.workspaceId ?? null, files?.sessionId)}
+              {...(!files?.remote && imageSurface(img))}>
             <img src={url} alt={img.path.split(/[\\/]/).at(-1) ?? ""} loading="lazy" />
           </button>
         );

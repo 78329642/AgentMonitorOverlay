@@ -1,6 +1,7 @@
 // Sandboxed preload (CommonJS). Exposes only what the UI needs to reach the Host; the token never appears in
 // command-line arguments or URLs.
 import electron = require("electron");
+import type { OutcomeReferenceRequest, OutcomeWindowTarget } from "@amo-studio/protocol";
 import type { GorillaCardSelection } from "@amo-studio/protocol";
 
 /** A bookmarked passage of a reply (书签, 2026-10-19): the workbench scrolls to it and flashes it. */
@@ -18,6 +19,12 @@ function onDesktopEvent<T extends unknown[]>(channel: string, cb: (...args: T) =
 electron.contextBridge.exposeInMainWorld("amo", {
   host: (): Promise<{ url: string; token: string } | null> => electron.ipcRenderer.invoke("amo:host"),
   workbenchReady: (url: string) => electron.ipcRenderer.send("amo:workbench-ready", url),
+  openOutcome: (target: OutcomeWindowTarget) => electron.ipcRenderer.invoke("amo:open-outcome", target),
+  currentOutcome: () => electron.ipcRenderer.invoke("amo:outcome-current"),
+  onOutcome: (cb: (target: OutcomeWindowTarget | null) => void) => onDesktopEvent("amo:outcome-target", cb),
+  referenceOutcome: (req: OutcomeReferenceRequest) => electron.ipcRenderer.invoke("amo:outcome-reference", req),
+  onOutcomeAppend: (cb: (id: number, req: OutcomeReferenceRequest) => void) => onDesktopEvent("amo:outcome-append", cb),
+  outcomeReply: (id: number, error?: string) => electron.ipcRenderer.send("amo:outcome-reply", id, error),
   versions: {
     status: () => electron.ipcRenderer.invoke("amo:versions"),
     update: (action: unknown) => electron.ipcRenderer.invoke("amo:versions-update", action),
@@ -30,6 +37,7 @@ electron.contextBridge.exposeInMainWorld("amo", {
     start: (token: string) => electron.ipcRenderer.invoke("amo:versions-start", token),
   },
   teamGorilla: {
+    readLinkedCard: (requestId: string): void => electron.ipcRenderer.send("amo:gorilla-read-linked", requestId),
     checkSession: (): Promise<"ready" | "login" | "unavailable"> => electron.ipcRenderer.invoke("amo:gorilla-check-session"),
     signIn: (): Promise<void> => electron.ipcRenderer.invoke("amo:gorilla-sign-in"),
     show: (id: string, target: GorillaTarget, region: TeamBoardRegion, theme: TeamBoardTheme): Promise<boolean> => electron.ipcRenderer.invoke("amo:gorilla-show", id, target, region, theme),
@@ -40,7 +48,7 @@ electron.contextBridge.exposeInMainWorld("amo", {
     onSignInClosed: (cb: () => void): (() => void) => onDesktopEvent("amo:gorilla-sign-in-closed", cb),
     onViewError: (cb: (id: string) => void): (() => void) => onDesktopEvent("amo:gorilla-view-error", cb),
     onHelp: (cb: () => void): (() => void) => onDesktopEvent("amo:gorilla-help", cb),
-    onCardDispatch: (cb: (id: string, card: GorillaCardSelection) => void): (() => void) => onDesktopEvent("amo:gorilla-card-dispatch", cb),
+    onCardDispatch: (cb: (id: string, card: GorillaCardSelection, action: "dispatch" | "todo") => void): (() => void) => onDesktopEvent("amo:gorilla-card-dispatch", cb),
     onCardError: (cb: (id: string, error: string) => void): (() => void) => onDesktopEvent("amo:gorilla-card-error", cb),
     assignCard: (itemId: string, robotId: string): Promise<void> => electron.ipcRenderer.invoke("amo:gorilla-assign-card", itemId, robotId),
   },
@@ -163,11 +171,26 @@ electron.contextBridge.exposeInMainWorld("amo", {
   openViewer: (target: { path: string; pack?: string; item?: string; workspaceId?: string; line?: number; endLine?: number; mode?: "file" | "changes"; sessionId?: string; remote?: string; cwd?: string }): Promise<void> =>
     electron.ipcRenderer.invoke("amo:open-viewer", target),
   /** Viewer windows only: 固定 this window (the next file opens another), and whether it is. */
+  mobileWindow: (id?:string) => electron.ipcRenderer.invoke("amo:mobile-window",id),
+  captureOutcome: (rect: Electron.Rectangle): Promise<string> => electron.ipcRenderer.invoke("amo:outcome-frame", rect),
   pinViewer: (): Promise<boolean> => electron.ipcRenderer.invoke("amo:viewer-pin"),
   viewerState: (): Promise<{ pinned: boolean }> => electron.ipcRenderer.invoke("amo:viewer-state"),
   /** 画布小窗 (2026-10-27): a topic's canvas in the small window on top; and, there, whether it stays on top. */
   openCanvasMini: (target: { topicId?: string }): Promise<void> => electron.ipcRenderer.invoke("amo:open-canvas-mini", target),
   canvasMiniTop: (on?: boolean): Promise<boolean> => electron.ipcRenderer.invoke("amo:canvas-mini-top", on),
+  openBotDesktop: (id: string): Promise<void> => electron.ipcRenderer.invoke("amo:open-bot-desktop", id),
+  outsideGhost: (icon: string | null, name?: string, style?: string) => electron.ipcRenderer.send("outside:ghost",icon,name,style),
+  onReviewDrag: (cb: (drag: import("./outside-view.js").ReviewDrag | null) => void) => onDesktopEvent("outside:review", cb),
+  finishReviewDrop: (ticket: string, item: unknown) => electron.ipcRenderer.send("outside:review-result",ticket,item),
+  outsideDrop: (id:string,pick:import("./outside-view.js").OutsidePick,icon:string,capture:boolean) => electron.ipcRenderer.invoke("outside:drop",id,pick,icon,capture),
+  outsideTake: () => electron.ipcRenderer.invoke("outside:take"),
+  outsideMedia: (token:string) => electron.ipcRenderer.invoke("outside:media",token),
+  onOutside: (cb:()=>void) => {
+    const listen = () => cb();
+    electron.ipcRenderer.on("outside:available",listen);
+    return () => electron.ipcRenderer.removeListener("outside:available",listen);
+  },
+  dockBotDesktop: (action: "left" | "right" | "fold" | "expand"): Promise<void> => electron.ipcRenderer.invoke("amo:dock-bot-desktop", action),
   openInWorkbench: (target: { taskId?: string; sessionId?: string; show?: boolean; passage?: Passage; topicId?: string; calloutId?: string }): Promise<void> =>
     electron.ipcRenderer.invoke("amo:open-in-workbench", target),
   onNavigate: (cb: (target: { taskId: string; sessionId?: string; passage?: Passage; topicId?: string; calloutId?: string }) => void): (() => void) => {

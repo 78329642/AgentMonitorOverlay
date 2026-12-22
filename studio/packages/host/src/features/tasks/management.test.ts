@@ -239,10 +239,10 @@ describe("stored management ownership", () => {
     const top = task("总主控", true);
     const sub = task("下级主控", true, top.id);
     const worker = task("执行", false, sub.id);
-    await expect(service.tasks.archiveTask(top.id)).rejects.toThrow(/直属任务/);
-    await service.tasks.archiveTask(worker.id);
-    await service.tasks.archiveTask(sub.id);
+    await service.orchestration.archiveTaskByUser(top.id);
+    for (const member of [top, sub, worker]) expect(store.getTask(member.id)?.archivedAt).toBeTruthy();
     await expect(service.tasks.unarchiveTask(worker.id)).rejects.toThrow(/有效/);
+    await service.tasks.unarchiveTask(top.id);
     await service.tasks.unarchiveTask(sub.id);
     await service.tasks.unarchiveTask(worker.id);
     const archived = await service.topics.archiveTopic(topic.id);
@@ -252,6 +252,19 @@ describe("stored management ownership", () => {
     expect(restored.tasks.map((t) => t.id)).toEqual([top.id, sub.id, worker.id]);
     expect(store.getTask(worker.id)?.managerTaskId).toBe(sub.id);
     expect(service.tasks.management(top.id)).toMatchObject({ directLeadCount: 1, workerCount: 1 });
+  });
+
+  it("archives only the selected branch and keeps earlier archives intact", async () => {
+    const top = task("总主控", true);
+    const sub = task("下级主控", true, top.id);
+    const peer = task("其他执行", false, top.id);
+    const old = task("已归档", false, sub.id);
+    const worker = task("执行", false, sub.id);
+    const before = await service.tasks.archiveTask(old.id);
+    await service.tasks.archiveTask(sub.id);
+    expect(store.getTask(worker.id)?.archivedAt).toBeTruthy();
+    expect(store.getTask(old.id)?.archivedAt).toBe(before.archivedAt);
+    for (const member of [top, peer]) expect(store.getTask(member.id)?.archivedAt).toBeNull();
   });
 
   it("rechecks a pending relay's authority when the person delivers it after a transfer", async () => {

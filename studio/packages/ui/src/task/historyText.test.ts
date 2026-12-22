@@ -9,6 +9,14 @@ test.each([true, false])("older messages preserve session IDs and quick commit p
   expect(historyText(withMentionRefs(text, picks))).toEqual({ text, picks });
 });
 
+test("recalled routing mentions carry the original ID even with file references and role updates", () => {
+  const text = "请开子会话 @派工组·排查";
+  const picks = new Map<string, MentionPick>([["派工组·排查", { kind: "routing", id: "group-debug" }]]);
+  const files = ["C:/project/a.ts"];
+  const message = composeRoleUpdate(withFileRefs(withMentionRefs(text, picks), files), ["变更"]);
+  expect(historyText(message)).toEqual({ text: withFileRefs(text, files), picks });
+});
+
 test("history removes AMO context in reverse order while preserving typed mentions and files", () => {
   const context = "[AMO_SHARED_CONTEXT:abc]\n共同需求轻量引用。\n{}";
   const files = ["C:/project/a.ts"];

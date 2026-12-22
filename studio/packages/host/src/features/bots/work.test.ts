@@ -1,0 +1,1226 @@
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { withFileRefs } from "@amo-studio/protocol";
+import { validateMaterials } from "./assignment.js";
+import { BotChecks } from "./checks.js";
+import { workSearch } from "./work-search.js";
+import { repeatedFailure, parallelSignal, screenSignal } from "./checkSignals.js";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { removeTempDir } from "@amo-studio/testkit";
+import { DEFAULT_BOT_PREFERENCES, type ModelProfile, type Task, type TaskResult } from "@amo-studio/protocol";
+import { afterEach, expect, it, vi } from "vitest";
+import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
+import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
+import { HostService } from "../../service.js";
+import { recordRole, roleCard, roleUpdate } from "../guide/role.js";
+import { Store } from "../../store/store.js";
+import { BOT_COMMISSION_PREFIX } from "../../store/kv-keys.js";
+import { setWorkspaceAllowedBots } from "../../store/workspace-bots.js";
+
+const dispose: (() => Promise<void>)[] = [];
+afterEach(async () => { for (const close of dispose.splice(0)) await close(); });
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), "amo-bot-work-"));
+  const store = new Store(join(root, "studio.db"));
+  const profiles: ModelProfile[] = [{ id: "work-mock", label: "本机模拟", runtime: "codex", provider: null, model: null }];
+  const servers = new FakeServers(profiles);
+  const host = new HostService(store, new CodexRuntime({ store, servers, profiles }), profiles, { commonDir: join(root, "common") });
+  dispose.push(async () => { host.duty.stop(); await servers.close(); store.close(); await removeTempDir(root); });
+  const project = host.projects.addWorkspace({ path: root, name: "Jellybean" });
+  const input = { name: "项目助理", purpose: "跟进验收", workspaceId: project.id, enabled: true, profileId: "work-mock", memory: "" };
+  const bot = host.bots.save(input);
+  const topic = store.createTopic({ title: "库存" });
+  const task = store.createTask({ workspaceId: project.id, title: "背包 UI", topicId: topic.id, column: "doing" });
+  const formal = () => store.setKv(BOT_COMMISSION_PREFIX + task.id, "1");
+  const work = host.bots.work;
+  const move = (column: Task["column"]) => host.publish({ type: "task.upserted", task: store.updateTask(task.id, { column }) });
+  const submit = (state: TaskResult["state"]) => {
+    const result = { id: "version-one", taskId: task.id, sessionId: "test", managerTaskId: null, summary: "旧存档通过", verification: "3/3", state, updatedAt: task.updatedAt };
+    store.setKv("task-results:" + task.id, JSON.stringify([result]));
+    move(state === "submitted" ? "review" : "done");
+  };
+  return { store, bot, host, project, task, topic, work, move, submit, formal, servers, root, profiles };
+}
+
+it("limits inherited Codex access to opted-in projects and never widens a read-only review", async () => {
+  const { host, bot, project, root } = fixture();
+  mkdirSync(join(root, "other"));
+  const other = host.projects.addWorkspace({ name: "Other", path: join(root, "other") });
+  const grant = { mode: "follow", workspaceIds: [project.id] };
+  host.bots.save({ changes: { permission: "full-auto", assignmentPolicy: grant } }, bot.id);
+  const resolve = async (workspaceId: string, executionPermission: "read-only" | "workspace-write") =>
+    (await host.taskPlans.holderExecutor(bot.id, { workspaceId, managerTaskId: null, executionPermission }, "person")).options.permission;
+  expect(await resolve(project.id, "workspace-write")).toBe("full-auto");
+  expect(await resolve(other.id, "workspace-write")).toBe("workspace-write");
+  expect(await resolve(project.id, "read-only")).toBe("read-only");
+  host.bots.save({ changes: { assignmentPolicy: { mode: "read-only", workspaceIds: [] } } }, bot.id);
+  expect(await resolve(project.id, "workspace-write")).toBe("read-only");
+});
+
+it("opens one repair card after first-project confirmation and links its original chat message", async () => {
+  const { host, work, bot, store, project, root } = fixture();
+  expect(bot.preferences).not.toHaveProperty("homeWorkMode");
+  const chat = await host.bots.home(bot.id);
+  store.appendItem({type:"agent",id:"button-error",sessionId:chat.id,createdAt:new Date().toISOString(),markdown:"登录按钮点击无响应，复现失败日志见原会话。",streaming:false});
+  const input = { sessionId: chat.id, operationId: "first", text: "请修复登录按钮" };
+  const plan = work.homePreview(bot.id, input);
+  expect(plan).toMatchObject({ kind: "execute", project: { id: project.id }, confirmation: true });
+  const dispatch = (changes: Record<string, unknown> = {}) => work.dispatchHome(bot.id, {
+    ...input, action: "execute", revision: plan.revision, ...changes,
+  }, () => { throw new Error("ordinary work must not appoint a lead"); });
+  const before = store.listTasks().length;
+  await expect(dispatch()).rejects.toThrow("授权");
+  await expect(dispatch({ confirm: true, text: "请更新按钮样式" })).rejects.toThrow("授权");
+  expect(store.listTasks()).toHaveLength(before);
+  const [first, retry] = await Promise.all([dispatch({ confirm: true }), dispatch({ confirm: true })]);
+  expect(retry).toMatchObject({ repeated: true, taskId: first.taskId });
+  const card = store.getTask(first.taskId)!;
+  expect(card.holderBot?.id).toBe(bot.id);
+  expect(card.originBrief).toMatchObject({sessionId:chat.id,itemId:"button-error",goal:input.text});
+  expect(card.requiredChecks).toHaveLength(4);
+  expect(roleCard(host,store.listSessions({taskId:card.id})[0]!.id)).toContain("登录按钮点击无响应");
+  expect(card.lead).toBeFalsy();
+  expect(card.commissionedReviewDisabled).toBeFalsy();
+  expect(store.listSessions({ taskId: card.id })).toHaveLength(1);
+  const linked = work.board(bot.id).cards.find(row => row.taskId === card.id)!;
+  expect(linked.sourceSessionId).toBe(chat.id);
+  expect(store.getItem(linked.sourceItemId!)).toMatchObject({ type: "notice", message: input.text });
+  const next = { ...input, operationId: "next", text: "请实现订单导出" };
+  expect(work.homePreview(bot.id, next)).toMatchObject({ kind: "execute", confirmation: false });
+  mkdirSync(join(root, "second"));
+  const other = host.projects.addWorkspace({ name: "Second", path: join(root, "second") });
+  expect(work.homePreview(bot.id, { ...next, workspaceId: other.id })).toMatchObject({ kind: "execute", confirmation: true });
+  const old = work.homePreview(bot.id, next);
+  expect(work.homeGrants(bot.id)).toEqual([{ workspaceId: project.id, kind: "execute" }]);
+  host.bots.save({ changes: { preferences: { ...bot.preferences!, workProjectIds: [other.id] } } }, bot.id);
+  await expect(work.dispatchHome(bot.id, { ...next, revision: old.revision, action: "execute" }, () => { throw new Error("revoked"); })).rejects.toThrow("授权");
+  host.bots.save({ changes: { preferences: { ...bot.preferences!, workProjectIds: null } } }, bot.id);
+  expect(work.homePreview(bot.id, next)).toMatchObject({ kind: "execute", confirmation: true });
+  expect(work.homeGrants(bot.id)).toEqual([]);
+});
+
+it.each(["chat", "execute", "lead"])("infers the request for a bot with obsolete mode %s without granting permission", async mode => {
+  const { host, work, bot, store } = fixture();
+  const chat = await host.bots.home(bot.id);
+  store.db.prepare("UPDATE studio_bots SET data=json_set(data,'$.preferences.homeWorkMode',?) WHERE id=?").run(mode, bot.id);
+  const preview = (text: string) => work.homePreview(bot.id, { sessionId: chat.id, operationId: "example", text });
+  expect(preview("这个报错是什么意思？").kind).toBe("chat");
+  expect(preview("请修复登录按钮")).toMatchObject({ kind: "execute", confirmation: true });
+  expect(preview("请开发一套完整的商城系统")).toMatchObject({ kind: "lead", confirmation: true });
+  expect(work.homeGrants(bot.id)).toEqual([]);
+});
+
+it("separately confirms autonomous lead work, creating a new management root with a chat link", async () => {
+  const { host, work, bot, store } = fixture();
+  const chat = await host.bots.home(bot.id);
+  const ordinary = { sessionId: chat.id, operationId: "ordinary", text: "请修复库存排序" };
+  const request = { ...ordinary, operationId: "team", text: "请开发一套完整的商城系统" };
+  const appoint: Parameters<typeof work.dispatchHome>[2] = (input, record) => host.transaction(() => {
+    const result = host.botLeads.appoint({ ...input, useWorktree: false });
+    record(result);
+    return result;
+  });
+  expect(work.homePreview(bot.id, request).kind).toBe("lead");
+  await work.dispatchHome(bot.id, { ...ordinary, action: "execute", confirm: true, revision: work.homePreview(bot.id, ordinary).revision }, appoint);
+  const plan = work.homePreview(bot.id, request);
+  expect(plan).toMatchObject({ kind: "lead", confirmation: true });
+  await expect(work.dispatchHome(bot.id, { ...request, action: "execute", revision: plan.revision, confirm: true }, appoint)).rejects.toThrow("授权");
+  await expect(work.dispatchHome(bot.id, { ...request, action: "lead", revision: plan.revision }, appoint)).rejects.toThrow("授权");
+  const receipt = await work.dispatchHome(bot.id, { ...request, action: "lead", revision: plan.revision, confirm: true }, appoint);
+  const task = store.getTask(receipt.taskId)!;
+  expect(task).toMatchObject({ lead: true, managerTaskId: null });
+  expect(host.botLeads.currentTerm(task.id)?.botId).toBe(bot.id);
+  const row = work.board(bot.id).cards.find(card => card.taskId === task.id)!;
+  expect(row.sourceSessionId).toBe(chat.id);
+  expect(store.getItem(row.sourceItemId!)).toMatchObject({ type: "notice", message: request.text });
+  const nextLead = { ...request, operationId: "another", text: "请开发一套完整的仓储系统" };
+  const prior = work.homePreview(bot.id, nextLead);
+  expect(prior).toMatchObject({ kind: "lead", confirmation: false });
+  work.revokeHomeGrant(bot.id, { workspaceId: task.workspaceId, kind: "lead" });
+  expect(work.homePreview(bot.id, nextLead)).toMatchObject({ kind: "lead", confirmation: true });
+  await expect(work.dispatchHome(bot.id, { ...nextLead, action: "lead", revision: prior.revision }, appoint)).rejects.toThrow("授权");
+  expect(work.homePreview(bot.id, { ...ordinary, operationId: "query", text: "请修复任务图标" })).toMatchObject({ kind: "execute", confirmation: false });
+  await host.botLeads.flush();
+});
+
+it("rejects ambiguous project, existing tasks, conversational intent and non-home sources", async () => {
+  const { host, work, bot, store, project, task, root } = fixture();
+  const chat = await host.bots.home(bot.id);
+  const draft = { sessionId: chat.id, operationId: "preview" };
+  const preview = (text: string) => work.homePreview(bot.id, { ...draft, text });
+  for (const text of ["帮我看下排行榜改到哪了", "只聊报表设计，不要创建任务", "你能修复登录按钮吗？", "请提醒我修复订单"]) {
+    expect(preview(text).kind, text).toBe("chat");
+  }
+  expect(preview("请在 Unknown 项目修复订单").kind).toBe("project");
+  mkdirSync(join(root, "other"));
+  const other = host.projects.addWorkspace({ name: "Other", path: join(root, "other") });
+  setWorkspaceAllowedBots(store, other.id, ["someone-else"]);
+  expect(preview("请在 Other 项目修复订单").kind).toBe("project");
+  expect(preview("请修复订单，参考 Other 的校验规则").kind).toBe("project");
+  expect(preview("请继续 " + task.id + "，补充边界测试")).toMatchObject({ kind: "existing", candidates: [{ taskId: task.id }] });
+  expect(preview("请修改背包 UI")).toMatchObject({ kind: "existing", candidates: [{ taskId: task.id }] });
+  const chat2 = await host.bots.newChat(bot.id, { id: "chat-2", text: "你好" });
+  expect(() => work.homePreview(bot.id, { ...draft, sessionId: chat2.id, text: "请修复订单" })).toThrow("当前机器人主聊天");
+  setWorkspaceAllowedBots(store, project.id, ["someone-else"]);
+  expect(preview("请修复订单").kind).toBe("project");
+});
+
+it("appends a home commission to the explicitly chosen original card once", async () => {
+  const { host, work, bot, store, project } = fixture();
+  const chat = await host.bots.home(bot.id);
+  const { taskId } = await work.start(bot.id, { title: "结算修复", text: "核对结算逻辑", workspaceId: project.id, operationId: "original" });
+  const session = store.listSessions({ taskId })[0]!;
+  const draft = { sessionId: chat.id, operationId: "append-home", text: `继续 ${taskId}，补充边界测试` };
+  const plan = work.homePreview(bot.id, draft);
+  expect(plan).toMatchObject({ kind: "existing", candidates: [{ taskId, canAppend: true }] });
+  const input = { ...draft, revision: plan.revision, action: "append", taskId };
+  const neverLead = () => { throw new Error("must not appoint a lead"); };
+  await expect(work.dispatchHome(bot.id, { ...input, action: "lead" }, neverLead)).rejects.toThrow("重新核对");
+  expect(await work.dispatchHome(bot.id, input, neverLead)).toMatchObject({ taskId, repeated: false });
+  expect(await work.dispatchHome(bot.id, input, neverLead)).toMatchObject({ taskId, repeated: true });
+  await expect.poll(() => store.findItems(session.id, "user", {}).length).toBe(2);
+  expect(store.listTasks().filter(row => row.title === "结算修复")).toHaveLength(1);
+});
+
+it("project-scoped search cannot leak another project's session in a shared topic", () => {
+  const { host, store, project, root, bot } = fixture();
+  const other = store.addWorkspace({ path: join(root, "other"), name: "other" });
+  const topic = store.createTopic({ title: "共同专题", workspaceIds: [project.id, other.id] });
+  const session = store.createSession({ taskId: null, topicId: topic.id, parentId: null, kind: "main", profileId: bot.profileId,
+    runtime: "codex", runtimeRef: null, workspaceId: other.id, title: "另外一个项目", status: "idle", writer: "workbench" });
+  const text = "仅属于第二个工程的结论";
+  store.appendItem({ type: "user", id: "topic-message", sessionId: session.id, text, createdAt: session.createdAt });
+  const query = { text, open: "item/topic-message" };
+  expect(workSearch(host, { ...query, workspaceId: other.id }).source?.detail).toContain(text);
+  expect(workSearch(host, { ...query, workspaceId: project.id })).toMatchObject({ hits: [], total: 0 });
+  expect(workSearch(host, { ...query, workspaceId: project.id }).source).toBeUndefined();
+});
+
+it("search resolves a past requirement to selected F and newer delivery separately, hiding every hit and jump on revocation", async () => {
+  const { host, store, work, bot, project, root } = fixture();
+  const { taskId } = await work.start(bot.id,{workspaceId:project.id,operationId:"search-1",title:"界面",text:"底部高度保持不变"});
+  const session = store.listSessions({taskId})[0]!;
+  store.appendItem({type:"user",id:"earlier",sessionId:session.id,text:"旧要求选 F",createdAt:session.createdAt});
+  const file = join(root,"choice.md");
+  writeFileSync(file,"方案 F 原文");
+  const saved = host.outcomes.preview({taskId,path:"choice.md",sessionId:session.id});
+  const selected = host.outcomes.choose({source:saved.source,revision:saved.revision,decision:"use",reason:"F 最合适"});
+  writeFileSync(file,"更新后的交付");
+  host.outcomes.captureDelivery(store.getTask(taskId)!, {id:"later",sessionId:session.id,taskId,summary:"[交付](choice.md)",verification:"合格",updatedAt:new Date().toISOString()} as TaskResult);
+  const q = {text:"旧要求选 F",botId:bot.id,kind:"成果"};
+  const before = workSearch(host,q);
+  expect(before.total).toBe(2);
+  expect(before.hits.some(h => h.version.includes("最新"))).toBe(true);
+  const open = "version/" + selected.id;
+  const original = workSearch(host,{...q,choice:"已选用",open});
+  expect(original.total).toBe(1);
+  expect(original.source?.detail).toContain("方案 F 原文");
+  expect(original.source?.detail).not.toContain("更新后的交付");
+  expect(workSearch(host,{...q,open:"item/deleted",parentId:taskId}).parent?.taskId).toBe(taskId);
+  host.bots.save({...bot,preferences:{...DEFAULT_BOT_PREFERENCES,workProjectIds:[]}},bot.id);
+  for (const botId of [bot.id,undefined]) {
+    const hidden = workSearch(host,{...q,botId,open,parentId:taskId});
+    expect(hidden).toEqual({total:0,hits:[],source:undefined});
+  }
+});
+
+it("edits project notes, stores personal preferences locally, and checks project scope and revisions on reuse", async () => {
+  const { host, bot, project, root } = fixture();
+  const api = host.practices;
+  const scope = { workspaceId: project.id, botId: bot.id };
+  host.bots.saveProjectNote(bot.id, project.id, { expected: null, text: "## 项目约定\n- 必须使用蓝色" });
+  const first = api.library(scope);
+  const rule = first.rules[0]!;
+  const second = api.practice({ ...scope, revision: first.revision, id: rule.id, text: "必须检查窄窗", enabled: true });
+  expect(second.rules[0]!.history[0]!.text).toBe(rule.text);
+  const disabled = api.practice({ ...scope, id: rule.id, revision: second.revision, text: "必须检查窄窗", enabled: false });
+  expect(host.bots.projectNote(bot.id, project.id).text).not.toContain("检查窄窗");
+  const restored = api.practice({ ...scope, id: rule.id, revision: disabled.revision, text: rule.text, enabled: true });
+  const personal = api.practice({ ...scope, revision: restored.revision, text: "先列摘要", personal: true, enabled: true });
+  expect(personal.rules).toHaveLength(2);
+  expect(host.bots.projectNote(bot.id, project.id).text).not.toContain("先列摘要");
+  mkdirSync(join(root, "other"));
+  const other = host.projects.addWorkspace({ name: "Other", path: join(root, "other") });
+  expect(api.library({ ...scope, workspaceId: other.id }).rules).toEqual([]);
+});
+
+it("suggests repeated returns only to their holder and transfers only explicitly confirmed, sanitized project rules", async () => {
+  const { host, bot, store, root, project } = fixture();
+  const api = host.practices;
+  const scope = { workspaceId: project.id, botId: bot.id };
+  const { taskId } = await host.bots.work.start(bot.id, { operationId: "loop", workspaceId: project.id, title: "修正布局", text: "核对" });
+  store.setKv("task-results:" + taskId, JSON.stringify(["one", "two"].map(id => ({
+    id, taskId, state: "returned", review: "Jellybean 底部变高", reviewedBy: "user", submittedByBotId: bot.id,
+  }))));
+  const before = api.library(scope);
+  expect(before.candidates).toHaveLength(1);
+  expect(before.rules).toHaveLength(0);
+  const after = api.practice({ ...scope, revision: before.revision, candidate: before.candidates[0], text: "核对底部高度", enabled: true });
+  expect(after.candidates).toHaveLength(0);
+  expect(after.rules[0]?.reason?.count).toBe(2);
+  mkdirSync(join(root, "Second"));
+  const destination = host.projects.addWorkspace({ name: "Second", path: join(root, "Second") }).id;
+  const transfer = { ...scope, id: after.rules[0]!.id, destination, text: "检查底部布局" };
+  expect(() => api.copy({ ...transfer, text: "Jellybean 底部变高" })).toThrow("私有信息");
+  const preview = api.copy(transfer);
+  const target = { botId: bot.id, workspaceId: destination };
+  expect(api.library(target).rules).toHaveLength(0);
+  expect(() => api.copy({ ...transfer, revision: preview.revision, text: "不同内容" })).toThrow("已变化");
+  setWorkspaceAllowedBots(store, destination, ["other"]);
+  expect(() => api.copy({ ...transfer, revision: preview.revision })).toThrow("工作范围");
+  setWorkspaceAllowedBots(store, destination, []);
+  expect(api.copy({ ...transfer, revision: preview.revision }).applied).toBe(true);
+  expect(host.bots.projectNote(bot.id, destination).text).toContain(transfer.text);
+  expect(JSON.stringify(api.library(target).rules)).not.toContain("Jellybean");
+  const personal = api.practice({ ...scope, revision: after.revision, personal: true, enabled: true, text: "使用中文注释" });
+  expect(() => api.copy({ ...transfer, id: personal.rules.find(r => r.personal)!.id })).toThrow("项目经验");
+});
+
+it("keeps three like-named image results separate and never changes a choice on later delivery", async () => {
+  const { host, store, project, root } = fixture();
+  const file = join(root, "screen.png");
+  const api = host.outcomes;
+  const cards = Array.from({ length: 3 }, () => store.createTask({ title: "同名图片", workspaceId: project.id, column: "doing" }));
+  const deliver = (task: Task, id: string) => {
+    writeFileSync(file, Buffer.from(id));
+    const sender = store.createSession({ taskId: task.id, topicId: null, parentId: null, kind: "main", profileId: "work-mock",
+      runtime: "codex", runtimeRef: null, workspaceId: project.id, title: "设计", status: "completed", writer: "workbench" });
+    api.captureDelivery(task, { id, taskId: task.id, managerTaskId: null, sessionId: sender.id, summary: "[设计](screen.png)", verification: "已核对", state: "submitted", createdAt: task.createdAt, updatedAt: task.updatedAt });
+  };
+  for (const [i, task] of cards.entries()) deliver(task, "version-" + i);
+  const groups = api.list({ workspaceId: project.id });
+  expect(groups).toHaveLength(3);
+  for (const [i, task] of cards.entries()) {
+    const versionId = groups.find(g => g.taskId === task.id)!.versions[0]!.id;
+    const preview = api.preview({ taskId: task.id, versionId });
+    expect(readFileSync(host.attachments.get(preview.image!).path, "utf8")).toBe("version-" + i);
+  }
+  const task = cards[0]!;
+  const taskId = task.id;
+  const first = api.preview({ taskId, versionId: groups.find(g => g.taskId === taskId)!.versions[0]!.id });
+  const chosen = api.choose({ ...first, decision: "use", reason: "保留边框" });
+  deliver(task, "next");
+  expect(api.list({ taskId })[0]!.versions.find(v => v.selected)?.id).toBe(chosen.id);
+  const next = api.preview({ taskId, versionId: api.list({ taskId })[0]!.versions[0]!.id });
+  api.choose({ ...next, decision: "use", reason: "采用新版" });
+  const versions = api.list({ taskId })[0]!.versions;
+  expect(versions.filter(v => v.selected)).toHaveLength(1);
+  expect(versions.find(v => v.id === chosen.id)).toMatchObject({ selected: false, reason: "保留边框" });
+  expect(() => api.preview({ taskId: cards[1]!.id, versionId: chosen.id })).toThrow("版本");
+  expect(store.getTask(taskId)?.column).toBe("doing");
+});
+
+it("freezes Markdown, checks access and cleanup references, and replays a continuation only once", async () => {
+  const { host, project, root, store, task, bot } = fixture();
+  const api = host.outcomes, taskId = task.id;
+  const path = join(root, "稿件.md");
+  writeFileSync(path, "初稿");
+  const preview = api.preview({ taskId, path });
+  writeFileSync(path, "第二稿");
+  expect(() => api.choose({ ...preview, decision: "use" })).toThrow("变化");
+  const ref = api.preview({ taskId, path });
+  api.choose({ ...ref, decision: "reject", reason: "不用红色" });
+  const versionId = api.choose({ ...ref, decision: "use", keep: "保留底部", reason: "采用结构" }).id;
+  renameSync(path, path + ".bak");
+  expect(api.preview({ taskId, versionId }).text).toBe("第二稿");
+  expect(api.list({ taskId })[0]!.currentAt).toBeUndefined();
+  const input = { taskId, versionId, text: "调整间距", botId: bot.id, title: "修改稿件", operationId: "transfer" };
+  const plan = api.plan(input);
+  expect(plan.text).toContain("第二稿");
+  expect(plan.text).toContain("不用红色");
+  expect(plan.text).not.toContain(root);
+  setWorkspaceAllowedBots(store, project.id, ["other"]);
+  await expect(api.continue({ ...input, revision: plan.revision })).rejects.toThrow("工作范围");
+  setWorkspaceAllowedBots(store, project.id, []);
+  const request = { ...input, revision: plan.revision };
+  const receipt = await api.continue(request);
+  expect(await api.continue(request)).toEqual(receipt);
+  expect(store.listTasks().filter(t => t.title === input.title)).toHaveLength(1);
+  const action = { taskId, versionId, action: "unselect" };
+  await api.change({ ...action, revision: (await api.change(action)).revision });
+  const clean = { ...action, action: "clean" };
+  const check = await api.change(clean);
+  expect(check.blocked).toBe(true);
+  await expect(api.change({ ...clean, revision: check.revision })).rejects.toThrow("引用状态");
+  expect(api.preview({ taskId, versionId }).version.references).toEqual([receipt.taskId]);
+});
+
+it("continues in the original session once and retains a commissioned task's original image order", async () => {
+  const { host, root, project, store, work, bot } = fixture();
+  const attachments = ["a", "b", "c"].map(name => host.attachments.save(Buffer.from("89504e470d0a1a0a", "hex"), { name, mime: "image/png" }).id);
+  const { taskId } = await work.start(bot.id, { operationId: "create", workspaceId: project.id, title: "测试接手", text: "初始消息", attachments });
+  const session = store.listSessions({ taskId })[0]!;
+  await expect.poll(() => store.getSession(session.id)?.status).toBe("idle");
+  const path = join(root, "layout.md");
+  writeFileSync(path, "文案原文");
+  const api = host.outcomes;
+  const versionId = api.choose({ ...api.preview({ taskId, path, sessionId: session.id }), decision: "use" }).id;
+  const input = { taskId, versionId, text: "调整标题", operationId: "original" };
+  const plan = api.plan(input);
+  expect(plan.attachments).toEqual(attachments);
+  const request = { ...input, revision: plan.revision };
+  const file = host.attachments.get(attachments[1]!).path;
+  const bytes = readFileSync(file);
+  writeFileSync(file, Buffer.from("different image"));
+  await expect(api.continue(request)).rejects.toThrow("已变化");
+  writeFileSync(file, bytes);
+  const receipt = await api.continue(request);
+  expect(receipt.status).toBe("已送到原会话");
+  expect(await api.continue(request)).toEqual(receipt);
+  await expect.poll(() => store.findItems(session.id, "user").length).toBe(2);
+  const key = "bots.taskExecutor:" + taskId;
+  store.setKv(key, JSON.stringify({ ...JSON.parse(store.getKv(key)!.value), generation: 2 }));
+  expect(() => api.plan(input)).toThrow("不可直接继续");
+});
+
+it("requires a fresh cleanup confirmation, preserves the original file and protects the original session", async () => {
+  const { host, root, project, store } = fixture();
+  const { task, session } = await host.tasks.createTask({ title: "图稿", workspaceId: project.id, firstSession: { profileId: "work-mock" } });
+  const taskId = task.id, api = host.outcomes;
+  const path = join(root, "logo.png");
+  writeFileSync(path, Buffer.from("89504e470d0a1a0a", "hex"));
+  const selected = api.choose({ ...api.preview({ taskId, path, sessionId: session!.id }), decision: "use" });
+  const input = { taskId, versionId: selected.id, text: "继续", operationId: "same" };
+  const plan = api.plan(input);
+  expect(plan.target).toContain("原会话");
+  store.archiveSubtree(session!.id);
+  await expect(api.continue({ ...input, revision: plan.revision })).rejects.toThrow("不可直接继续");
+  const blob = host.attachments.get(api.preview(input).image!).path;
+  const clean = { ...input, action: "clean" };
+  const before = await api.change(clean);
+  expect(before.blocked).toBe(true);
+  const unselect = { ...input, action: "unselect" };
+  await api.change({ ...unselect, revision: (await api.change(unselect)).revision });
+  await expect(api.change({ ...clean, revision: before.revision })).rejects.toThrow("已变化");
+  await api.change({ ...clean, revision: (await api.change(clean)).revision });
+  expect(existsSync(blob)).toBe(false);
+  expect(existsSync(path)).toBe(true);
+  expect(() => api.preview(input)).toThrow("清理");
+  expect(() => api.preview({ taskId, path: join(root, "..", "outside.md") })).toThrow("来源项目");
+});
+
+it("rechecks the project, file and channel before dispatch and does not disclose paths", async () => {
+  const { host, project, work, root, bot, store, profiles } = fixture();
+  const file = join(root, "要求.md");
+  writeFileSync(file, "v1");
+  const data = { title: "首页", workspaceId: project.id, text: withFileRefs("检查", [{ path: file }]), attachments: [], operationId: "files" };
+  const { revision } = work.preview(bot.id, data);
+  writeFileSync(file, "longer version");
+  await expect(work.dispatch(bot.id, { ...data, revision })).rejects.toThrow("重新核对");
+  expect(() => work.preview(bot.id, { ...data, attachments: ["missing"] })).toThrow("图 1");
+  expect(() => validateMaterials(project, { ...data, attachments: ["image"] }, profiles[0]!, "deepseek-chat", () => true)).toThrow("不支持");
+  const hidden = join(tmpdir(), "private.md");
+  expect(() => work.preview(bot.id, { ...data, text: withFileRefs("核对", [{ path: hidden }]) })).toThrow(/^文件 1 [^a-z]+$/u);
+  const other = join(root, "other");
+  mkdirSync(other);
+  const remote = host.projects.addWorkspace({ path: other });
+  store.createTask({ workspaceId: remote.id, title: data.title, column: "doing" });
+  expect(work.preview(bot.id, data).candidates).toEqual([]);
+  setWorkspaceAllowedBots(store, project.id, ["other"]);
+  expect(() => work.preview(bot.id, data)).toThrow("工作范围");
+  expect(store.listTasks().filter(t => t.workspaceId === project.id && t.title === data.title)).toHaveLength(0);
+});
+
+it("routes a managed supplement only to the current lead and requires an unambiguous main session", async () => {
+  const { store, topic, project, work, bot, host } = fixture();
+  const parent = store.createTask({ workspaceId: project.id, title: "界面主控", column: "doing", topicId: topic.id, lead: true, leadMode: "local" });
+  const child = store.createTask({ workspaceId: project.id, title: "界面设计", column: "doing", topicId: topic.id, managerTaskId: parent.id });
+  store.setKv("bots.taskExecutor:" + child.id, JSON.stringify({ bot: { id: bot.id, name: bot.name, profileId: bot.profileId }, profileId: bot.profileId, options: {}, prompt: "", skills: [] }));
+  const main = (taskId: string) => store.createSession({ taskId, topicId: null, parentId: null, kind: "main", profileId: bot.profileId,
+    runtime: "codex", runtimeRef: null, workspaceId: project.id, title: "主会话", status: "idle", writer: "workbench", options: {} });
+  main(child.id);
+  const data = { workspaceId: project.id, title: child.title, text: "补充说明", operationId: "managed", attachments: [] };
+  expect(work.preview(bot.id, data).candidates[0]?.target).toBeUndefined();
+  const lead = main(parent.id);
+  const preview = work.preview(bot.id, data);
+  expect(preview.candidates[0]?.target).toMatchObject({ taskId: parent.id, sessionId: lead.id });
+  const sent = vi.spyOn(host.sessions, "sendMessage").mockResolvedValue({ mode: "start" });
+  await work.dispatch(bot.id, { ...data, revision: preview.revision, appendTo: child.id });
+  expect(sent.mock.calls.map(args => args[0])).toEqual([lead.id]);
+  main(parent.id);
+  expect(work.preview(bot.id, { ...data, operationId: "other" }).candidates[0]?.target).toBeUndefined();
+});
+
+it("preserves the image order, appends once to the selected original and rejects stale and completed targets", async () => {
+  const { host, project, work, bot, store } = fixture();
+  const attachments = [3, 1, 2].map(i => host.attachments.save(Buffer.from("89504e470d0a1a0a", "hex"), { name: i + ".png", mime: "image/png" }).id);
+  const data = { title: "布局", workspaceId: project.id, text: "核对三个位置", attachments, operationId: "layout" };
+  const first = { ...data, revision: work.preview(bot.id, data).revision };
+  const { taskId } = await work.dispatch(bot.id, first);
+  expect(await work.dispatch(bot.id, first)).toMatchObject({ taskId, repeated: true });
+  const session = store.listSessions({ taskId })[0]!;
+  const messages = () => store.findItems(session.id, "user", {});
+  await expect.poll(() => messages().length).toBe(1);
+  expect(messages()[0]).toMatchObject({ images: attachments.map(id => ({ id })) });
+  const extra = { ...data, operationId: "extra", text: "补一处说明" };
+  const preview = work.preview(bot.id, extra);
+  expect(preview.candidates).toMatchObject([{ taskId, target: { sessionId: session.id }, thumbnail: attachments[0] }]);
+  await expect(work.dispatch(bot.id, { ...extra, revision: preview.revision })).rejects.toThrow("同名");
+  const append = { ...extra, revision: preview.revision, appendTo: taskId };
+  expect(await work.dispatch(bot.id, append)).toMatchObject({ taskId, repeated: false, state: "delivered" });
+  expect(await work.dispatch(bot.id, append)).toMatchObject({ taskId, repeated: true });
+  await expect.poll(() => messages().length).toBe(2);
+  const stale = { ...extra, operationId: "stale" };
+  const beforeSwitch = work.preview(bot.id, stale).revision;
+  const key = "bots.taskExecutor:" + taskId;
+  store.setKv(key, JSON.stringify({ ...JSON.parse(store.getKv(key)!.value), generation: 3 }));
+  await expect(work.dispatch(bot.id, { ...stale, revision: beforeSwitch, appendTo: taskId })).rejects.toThrow("重新核对");
+  const revision = work.preview(bot.id, stale).revision;
+  store.updateTask(taskId, { column: "done" });
+  await expect(work.dispatch(bot.id, { ...stale, revision, appendTo: taskId })).rejects.toThrow("重新核对");
+  expect(work.preview(bot.id, stale).candidates[0]?.reason).toContain("重开");
+  expect(messages()).toHaveLength(2);
+});
+
+it("finds by topic or title, excludes hidden work and never mistakes an idle card for a running session", async () => {
+  const { host, store, bot, task, project, work } = fixture();
+  expect(work.board(bot.id).cards).toHaveLength(0);
+  expect(work.board(bot.id, { search: "背包ui" }).cards).toMatchObject([{ activity: "idle", title: "背包 UI" }]);
+  expect(work.board(bot.id, { search: "Jellybean 背包" }).cards[0]?.taskId).toBe(task.id);
+  expect(work.board(bot.id, { search: "库存" }).cards[0]?.taskId).toBe(task.id);
+  expect(work.board(bot.id, { workspaceId: "other", taskId: task.id }).cards).toEqual([]);
+  expect(() => work.follow(bot.id, { taskId: task.id, when: "accepted" })).toThrow("普通任务没有正式验收");
+  const home = await host.bots.home(bot.id);
+  expect(work.board(bot.id, { taskId: home.taskId! }).cards).toEqual([]);
+  setWorkspaceAllowedBots(store, project.id, ["somebody"]);
+  expect(work.board(bot.id, { search: "" })).toMatchObject({ projects: [], topics: [], cards: [] });
+  expect(() => work.follow(bot.id, { taskId: task.id, when: "review" })).toThrow("没有可读取");
+  setWorkspaceAllowedBots(store, project.id, []);
+  host.bots.save({ ...bot, preferences: { ...DEFAULT_BOT_PREFERENCES, workProjectIds: [] } }, bot.id);
+  expect(work.board(bot.id, { search: "" }).projects).toHaveLength(0);
+});
+
+it("replays once, reports from the original card and keeps its state independent from clearing the reminder", async () => {
+  const { host, store, bot, work, task, move } = fixture();
+  const args = { taskId: task.id, when: "review" };
+  const a = work.follow(bot.id, args);
+  expect(work.follow(bot.id, args)).toEqual(a);
+  expect(() => work.follow(bot.id, { taskId: task.id, when: "change" })).toThrow("已在跟进");
+  move("review"); move("review"); work.recover();
+  await Promise.resolve();
+  const follow = work.board(bot.id).cards[0]?.follow;
+  expect(follow).toMatchObject({ id: a.id, state: "notified", report: "待审阅" });
+  expect(host.bots.sidebar().workUpdates?.[bot.id]).toBe(1);
+  work.recover();
+  expect(work.reminders()).toEqual([{ id: a.id, when: "review", taskId: task.id, workspaceId: task.workspaceId, botId: bot.id }]);
+  work.action(bot.id, a.id, "seen");
+  work.recover();
+  await Promise.resolve();
+  expect(work.updates(bot.id)).toBe(0);
+  expect(work.board(bot.id).cards[0]?.follow?.reportedAt).toBe(follow?.reportedAt);
+  expect(work.reminders()).toEqual([]);
+  const again = work.follow(bot.id, { taskId: task.id, when: "change" });
+  work.action(bot.id, again.id, "stop");
+  move("doing");
+  await Promise.resolve();
+  expect(work.board(bot.id).cards).toHaveLength(0);
+  expect(store.getTask(task.id)?.column).toBe("doing");
+});
+
+it("cancellation of a linked item prevents a continuation and cannot cancel the task", async () => {
+  const { host, bot, work, task, submit, store, formal } = fixture();
+  formal();
+  const item = host.bots.items.add(bot.id, null, { title: "等验收" });
+  work.follow(bot.id, { taskId: task.id, itemId: item.id, when: "accepted", afterAcceptance: "生成说明" });
+  host.bots.items.setStatus(bot.id, item.id, { status: "canceled" });
+  host.bots.currentWorkAccepted = () => true;
+  submit("accepted");
+  await Promise.resolve();
+  expect(work.board(bot.id).cards).toHaveLength(0);
+  expect(store.getTask(task.id)?.column).toBe("done");
+});
+
+it("does not start on drag, stale acceptance, or while autonomous work is off, then resumes once", async () => {
+  const { bot, host, store, work, task, move, submit, formal } = fixture();
+  formal();
+  const f = work.follow(bot.id, { taskId: task.id, when: "accepted", afterAcceptance: "补充升级说明" });
+  expect(work.afterAcceptancePreview(task.id)).toEqual([{ id: f.id, title: "补充升级说明" }]);
+  move("done"); await Promise.resolve();
+  expect(work.board(bot.id).cards[0]?.follow?.state).toBe("watching");
+  host.bots.currentWorkAccepted = () => false;
+  submit("accepted"); await Promise.resolve();
+  expect(work.board(bot.id).cards[0]?.follow?.state).toBe("watching");
+  const save = (autonomousWork: boolean) => host.bots.save({ ...bot, preferences: { ...DEFAULT_BOT_PREFERENCES, receiveMessages: false, autonomousWork } }, bot.id);
+  save(false);
+  host.bots.currentWorkAccepted = () => true;
+  submit("accepted"); await Promise.resolve();
+  expect(store.listTasks()).toHaveLength(1);
+  save(true); work.recover(); work.schedule(); work.schedule();
+  await expect.poll(() => store.listSessions().length).toBe(1);
+  work.recover(); await Promise.resolve();
+  const cards = work.board(bot.id).cards;
+  expect(cards.find(c => c.follow?.id === f.id)?.follow).toMatchObject({ state: "notified", continuedTaskId: expect.any(String) });
+  expect(cards.filter(c => c.origin === "autonomous")).toMatchObject([{ ownerId: bot.id, title: "补充升级说明" }]);
+  expect(store.listTasks()).toHaveLength(2);
+});
+
+it("does not expose a moved or revoked task or run deferred work after an access change", async () => {
+  const { bot, host, store, project, work, task, submit, formal } = fixture();
+  formal();
+  work.follow(bot.id, { taskId: task.id, when: "accepted", afterAcceptance: "生成验收记录" });
+  setWorkspaceAllowedBots(store, project.id, ["other"]);
+  host.bots.currentWorkAccepted = () => true;
+  submit("accepted");
+  await Promise.resolve();
+  expect(work.board(bot.id).cards).toHaveLength(0);
+  expect(work.updates(bot.id)).toBe(0);
+  setWorkspaceAllowedBots(store, project.id, []);
+  work.recover(); await Promise.resolve();
+  expect(store.listTasks()).toHaveLength(1);
+  expect(work.board(bot.id).cards[0]?.follow?.report).toContain("未启动");
+});
+
+it("requires an explicit eligible target without a default and accepts a project ID to disambiguate names", async () => {
+  const { bot, host, store, project, work } = fixture();
+  host.bots.save({ changes: { workspaceId: null } }, bot.id);
+  host.bots.save({ changes: { preferences: { ...DEFAULT_BOT_PREFERENCES, directWork: true } } }, bot.id);
+  const chat = await host.bots.home(bot.id);
+  const start = (sourceItemId: string, text: string) => {
+    store.appendItem({ id: sourceItemId, sessionId: chat.id, type: "user", createdAt: chat.createdAt, text, fromPerson: true });
+    return work.start(bot.id, { sessionId: chat.id, sourceItemId, operationId: sourceItemId, workspaceId: project.id, title: "整理接口", text });
+  };
+  await expect(start("unnamed", "请独立整理接口")).rejects.toThrow("目标");
+  setWorkspaceAllowedBots(store, project.id, ["another-bot"]);
+  await expect(start("blocked", "请在 Jellybean 项目整理接口")).rejects.toThrow("工作范围");
+  setWorkspaceAllowedBots(store, project.id, []);
+  store.addWorkspace({ name: "Jellybean", path: join(project.path, "another") });
+  await expect(start("ambiguous", "请在 jellybean 项目整理接口")).rejects.toThrow("同名");
+  const result = await start("explicit", "请在项目 " + project.id + " 整理接口");
+  expect(store.listSessions({ taskId: result.taskId })[0]?.workspaceId).toBe(project.id);
+  await expect(start("chat-only", "请在项目 " + project.id + " 修复结算\n\n（仅聊天，不要建卡。）")).rejects.toThrow("没有明确委托");
+  expect(host.bots.bot(bot.id).workspaceId).toBeNull();
+});
+
+it("keeps a single active subscription per bot and task while a delivery receipt is pending", async () => {
+  const { bot, project, work } = fixture();
+  const { taskId } = await work.start(bot.id, { operationId: "receipt-only", title: "准备联调", text: "准备联调", workspaceId: project.id });
+  const receipt = work.board(bot.id).cards.find(c => c.taskId === taskId)?.follow;
+  expect(receipt).toMatchObject({ state: "watching", delivery: true });
+  expect(work.follow(bot.id, {taskId, when:"review"}).id).toBe(receipt!.id);
+  expect(() => work.follow(bot.id, {taskId, when:"change"})).toThrow("已在跟进");
+  expect(() => work.follow(bot.id, {taskId, when:"accepted"})).toThrow("普通任务没有正式验收");
+  expect(work.followingCounts()[bot.id]).toBeUndefined();
+});
+
+it("reuses the operation and protects the original execution against duplicate requests and malformed inputs", async () => {
+  const { bot, store, project, work } = fixture();
+  const req = { operationId: "first", title: "物品预览", text: "调查物品预览", workspaceId: project.id };
+  const one = await work.start(bot.id, req);
+  expect(await work.start(bot.id, req)).toMatchObject({ taskId: one.taskId, repeated: true });
+  await expect(work.start(bot.id, { ...req, text: "替换原委托" })).rejects.toThrow("同一条消息");
+  await expect(work.start(bot.id, { ...req, operationId: "second" })).rejects.toThrow("已有同名工作");
+  await expect(work.start(bot.id, { ...req, workspaceId: "foreign" })).rejects.toThrow("工作范围");
+  expect(store.listSessions({ taskId: one.taskId })[0]?.options.permission).toBe("read-only");
+  expect(work.board(bot.id).cards.map(c => c.roles)).toEqual([["execute"]]);
+  expect(work.board(bot.id).cards[0]?.executionSessionId).toBe(store.listSessions({ taskId: one.taskId })[0]?.id);
+});
+
+it("projects the current Codex plan on the active execution without treating it as delivery progress", async () => {
+  const { bot, store, host, project, work } = fixture();
+  const { taskId } = await work.start(bot.id, { workspaceId: project.id, operationId: "plan-ui", title: "方案工作", text: "执行" });
+  const session = store.listSessions({ taskId })[0]!;
+  store.appendItem({ id: "turn-plan", sessionId: session.id, type: "turn", state: "running", turnId: "turn-plan", startedAt: session.createdAt, createdAt: session.createdAt });
+  store.updateSession(session.id, { status: "running" });
+  store.appendItem({ id: "plan-progress", sessionId: session.id, type: "tool", kind: "plan", name: "update_plan", status: "completed",
+    summary: "1/3 已完成", input: "✓ 检查工作范围\n→ 执行兼容修改\n○ 复核结果", detail: "执行", createdAt: session.createdAt });
+  const board = work.board(bot.id);
+  expect(board.cards[0]).toMatchObject({ activity: "running", plan: { completed: 1, total: 3, current: "执行兼容修改" } });
+  expect(host.bots.sidebar().work?.[bot.id]?.[0]?.plan).toEqual(board.cards[0]!.plan);
+  expect(board.cards[0]?.progress).toBeUndefined();
+  store.appendItem({ id: "turn-next", sessionId: session.id, type: "turn", state: "running", turnId: "turn-next", startedAt: session.createdAt, createdAt: session.createdAt });
+  expect(work.board(bot.id).cards[0]?.plan).toBeUndefined();
+});
+
+it("reports a new commission as an ordinary task once and never grants acceptance on a move", async () => {
+  const { bot, store, host, project, work } = fixture();
+  const { taskId } = await work.start(bot.id, { workspaceId: project.id, operationId: "ordinary", title: "说明", text: "整理说明" });
+  const session = store.listSessions({ taskId })[0]!;
+  store.updateSession(session.id, { status: "completed" });
+  const task = store.getTask(taskId)!;
+  expect(task).toMatchObject({ commissionedWork: true, commissionedReviewDisabled: true, holderBot: { id: bot.id } });
+  expect(host.botLeads.projectTask(task).finalDelivery).toBeUndefined();
+  expect(roleCard(host, session.id)).toContain("独立普通任务");
+  expect(() => host.orchestration.setCommissionedReview(taskId, true)).toThrow("普通任务");
+  expect(() => host.orchestration.submit(session.id, "摘要", "已核对")).toThrow(/关闭交付与验收|普通任务/);
+  store.appendItem({ type: "turn", state: "completed", sessionId: session.id, id: "reply-turn", turnId: "reply", startedAt: session.createdAt, createdAt: session.createdAt });
+  store.appendItem({ type: "agent", markdown: "重复注册了回调。", sessionId: session.id, id: "ordinary-reply", streaming: false, createdAt: session.createdAt });
+  host.tasks.patchTask(taskId, { column: "review" });
+  await Promise.resolve();
+  expect(work.board(bot.id).cards[0]).toMatchObject({ status: "待审阅", formalReview: false, replyPreview: "重复注册了回调。", follow: { state: "notified" } });
+  expect(() => work.follow(bot.id, { taskId, when: "accepted", afterAcceptance: "执行下一项" })).toThrow();
+  host.tasks.patchTask(taskId, { column: "done" });
+  await Promise.resolve();
+  expect(work.board(bot.id).cards[0]).toMatchObject({ activity: "done", status: "已完成" });
+  expect(host.orchestration.results(taskId)).toEqual([]);
+  expect(work.updates(bot.id)).toBe(0);
+});
+
+it("keeps an independent Bot report without credit when completed manually", async () => {
+  const { bot, store, host, project, work } = fixture();
+  const { taskId } = await work.start(bot.id, { workspaceId: project.id, operationId: "manual-delivery", title: "整理棋盘", text: "整理验证记录" });
+  store.setKv(BOT_COMMISSION_PREFIX + taskId, "1"); // Pre-simplification, explicitly reviewable commission.
+  const session = store.listSessions({ taskId })[0]!;
+  store.updateSession(session.id, { status: "completed" });
+  const api = host.orchestration;
+  const result = api.submit(session.id, "已整理", "3/3", { acceptanceChecks: [{ criterion: "记录", detail: "已核对", status: "verified" }] });
+  await Promise.resolve();
+  expect(work.updates(bot.id)).toBe(1);
+  expect(() => api.completeManually(taskId, result.id)).toThrow(/正式验收/);
+  api.setDeliveryMode(taskId, "delivery");
+  api.completeManually(taskId, result.id);
+  await Promise.resolve();
+  expect(work.updates(bot.id)).toBe(0);
+  expect(work.board(bot.id).cards[0]).toMatchObject({ activity: "done", status: "用户手动完成" });
+  expect(api.results(taskId).at(-1)).toMatchObject({ state: "manual", verification: "3/3" });
+  expect(api.readResult(taskId, result.id).acceptedCurrent).toBe(false);
+  api.setDeliveryMode(taskId, "strict");
+  expect(work.board(bot.id).cards[0]).toMatchObject({ activity: "done" });
+});
+
+it("switches a single commission to chat and back without counting a withdrawal as a review", async () => {
+  const { bot, store, host, project, work } = fixture();
+  const { taskId } = await work.start(bot.id, { workspaceId: project.id, operationId: "chat", title: "说明", text: "做个说明" });
+  store.setKv(BOT_COMMISSION_PREFIX + taskId, "1"); // Pre-simplification, explicitly reviewable commission.
+  const session = store.listSessions({ taskId })[0]!;
+  store.updateSession(session.id, { status: "completed" });
+  const api = host.orchestration;
+  const submit = () => api.submit(session.id, "第一版", "3/3", { acceptanceChecks: [{ criterion: "说明", detail: "已核对", status: "verified" }] });
+  recordRole(host, session.id);
+  const first = submit();
+  await Promise.resolve();
+  expect(host.botLeads.projectTask(store.getTask(taskId)!).commissionedReview?.resultId).toBe(first.id);
+  expect(() => api.setCommissionedReview(taskId, false)).toThrow("已变化");
+  expect(() => api.setCommissionedReview(taskId, false, "stale")).toThrow("已变化");
+  expect(api.results(taskId)[0]?.state).toBe("submitted");
+  const disabled = api.setCommissionedReview(taskId, false, first.id);
+  await Promise.resolve();
+  expect(disabled).toMatchObject({ commissionedWork: true, commissionedReviewDisabled: true, column: "doing", holderBot: { id: bot.id } });
+  expect(host.botLeads.projectTask(store.getTask(taskId)!).commissionedReview).toBeUndefined();
+  expect(api.results(taskId)[0]).toMatchObject({ id: first.id, state: "returned", withdrawn: true, verification: "3/3", review: expect.stringContaining("历史记录") });
+  expect(api.pendingForAgent(taskId).results).toEqual([]);
+  expect(api.results(taskId)[0]?.reviewedBy).toBeUndefined();
+  expect(() => api.reviewByUser(taskId, first.id, true, "旧窗口")).toThrow();
+  expect(() => submit()).toThrow("关闭交付与验收");
+  expect(roleCard(host, session.id)).toContain("独立普通任务");
+  const delta = roleUpdate(host, session.id);
+  expect(delta.lines.join("")).toContain("关闭交付与验收");
+  delta.told();
+  expect(work.board(bot.id).cards[0]).toMatchObject({ formalReview: false, executionSessionId: session.id });
+  expect(work.updates(bot.id)).toBe(0);
+  host.tasks.patchTask(taskId, { column: "review" });
+  await Promise.resolve();
+  expect(work.updates(bot.id)).toBe(0);
+  host.tasks.patchTask(taskId, { column: "done" });
+  expect(work.board(bot.id).cards[0]).toMatchObject({ activity: "done", formalReview: false });
+  expect(api.readResult(taskId, first.id).acceptedCurrent).toBe(false);
+  host.tasks.patchTask(taskId, { column: "doing" });
+  api.setCommissionedReview(taskId, true);
+  expect(store.getTask(taskId)?.commissionedReviewDisabled).toBeUndefined();
+  expect(roleUpdate(host, session.id).lines.join("")).toContain("开启交付与验收");
+  expect(api.pendingForAgent(taskId).results).toEqual([]);
+  expect(() => host.tasks.patchTask(taskId, { column: "done" })).toThrow("用户验收");
+  const next = submit();
+  expect(next.id).not.toBe(first.id);
+  expect(api.reviewByUser(taskId, next.id, true, "通过").state).toBe("accepted");
+  api.setCommissionedReview(taskId, false);
+  expect(store.getTask(taskId)?.column).toBe("done");
+  expect(api.results(taskId).map(r => r.state)).toEqual(["returned", "accepted"]);
+  api.setCommissionedReview(taskId, true);
+  expect(api.readResult(taskId, next.id).acceptedCurrent).toBe(true);
+  // Filing an accepted task in 待审阅 and changing the setting must not rewrite the person's decision.
+  host.tasks.patchTask(taskId, { column: "review" });
+  api.setCommissionedReview(taskId, false);
+  expect(api.results(taskId).at(-1)).toMatchObject({ state: "accepted", reviewedBy: "user" });
+  api.setCommissionedReview(taskId, true);
+  expect(api.readResult(taskId, next.id).acceptedCurrent).toBe(true);
+});
+
+it("only lets a person change the review mode of a live independent commission", () => {
+  const { host, store, task, formal } = fixture();
+  const change = () => host.orchestration.setCommissionedReview(task.id, false);
+  expect(change).toThrow("独立任务");
+  formal();
+  expect(() => host.orchestration.setCommissionedReview(task.id, "false")).toThrow("请指定");
+  expect(change().commissionedReviewDisabled).toBe(true);
+  expect(change().commissionedReviewDisabled).toBe(true);
+  host.orchestration.setCommissionedReview(task.id, true);
+  store.updateTask(task.id, { lead: true });
+  expect(change).toThrow("独立任务");
+  const manager = store.createTask({ workspaceId: task.workspaceId, topicId: task.topicId, title: "主控", lead: true });
+  store.updateTask(task.id, { lead: false, managerTaskId: manager.id });
+  expect(change).toThrow("独立任务");
+  store.updateTask(task.id, { managerTaskId: null, archivedAt: task.updatedAt });
+  expect(change).toThrow("独立任务");
+});
+
+it("lets the person review a standalone assignment without giving it management authority", async () => {
+  const { bot, store, host, project, work } = fixture();
+  const { taskId } = await work.start(bot.id, { workspaceId: project.id, operationId: "deliver", title: "联调说明", text: "给我说明" });
+  store.setKv(BOT_COMMISSION_PREFIX + taskId, "1"); // Pre-simplification, explicitly reviewable commission.
+  const session = store.listSessions({ taskId })[0]!;
+  store.updateSession(session.id, { status: "completed" });
+  const checks = { acceptanceChecks: [{ criterion: "有说明", detail: "已核对", status: "verified" as const }] };
+  const result = host.orchestration.submit(session.id, "第一版", "3/3", checks);
+  expect(store.getTask(taskId)).toMatchObject({ column: "review", managerTaskId: null });
+  expect(() => host.tasks.patchTask(taskId, { column: "done" })).toThrow("用户验收");
+  expect(() => host.orchestration.review(session.id, result.id, true, "自验")).toThrow();
+  await Promise.resolve();
+  expect(work.board(bot.id).cards[0]).toMatchObject({ status: "等你验收", follow: { state: "notified" } });
+  work.action(bot.id, work.board(bot.id).cards[0]!.follow!.id, "seen");
+  host.collab.addTaskNote(taskId, { text: "补了一条备注" });
+  await Promise.resolve();
+  expect(work.updates(bot.id)).toBe(0);
+  const rejected = host.orchestration.reviewByUser(taskId, result.id, false, "补一条说明");
+  await Promise.resolve();
+  expect(work.board(bot.id).cards[0]!.follow).toMatchObject({ state: "watching" });
+  expect(rejected.state).toBe("returned");
+  expect(store.getTask(taskId)?.column).toBe("doing");
+  store.updateSession(session.id, { status: "completed" });
+  const next = host.orchestration.submit(session.id, "补充说明", "4/4", checks);
+  await Promise.resolve();
+  expect(work.updates(bot.id)).toBe(1);
+  expect(work.board(bot.id).cards[0]!.follow?.report).toContain("补充说明");
+  expect(next.id).not.toBe(result.id);
+  expect(() => host.orchestration.reviewByUser(taskId, result.id, true, "不应接受旧版")).toThrow();
+  expect(host.orchestration.reviewByUser(taskId, next.id, true, "通过").state).toBe("accepted");
+  await Promise.resolve();
+  expect(work.updates(bot.id)).toBe(0);
+  expect(work.board(bot.id).cards[0]).toMatchObject({ activity: "accepted", evidence: { id: next.id, verification: "4/4" } });
+  const shown = host.bots.sidebar().work?.[bot.id]?.[0];
+  expect(shown).toMatchObject({ taskId, status: "验收通过", acceptedAt: expect.any(String) });
+  expect(shown).not.toHaveProperty("evidence");
+  expect(shown).not.toHaveProperty("executionSessionId");
+  expect(host.orchestration.results(taskId).map(r => r.state)).toEqual(["returned", "accepted"]);
+});
+
+it("explains verified progress and never double counts a shared task or reports unrelated project activity", async () => {
+  const { host, bot, store, work, task, project } = fixture();
+  const other = host.bots.save({ name: "小陈", profileId: bot.profileId, enabled: true, workspaceId: project.id, purpose: "联调", memory: "" });
+  host.tasks.changeCapability(task.id, { add: bot.id });
+  host.tasks.changeCapability(task.id, { add: other.id });
+  work.follow(bot.id, { taskId: task.id, when: "change" });
+  work.follow(other.id, { taskId: task.id, when: "change" });
+  store.putChecklistItem({ taskId: task.id, id: "progress-1", text: "确认范围", done: true, doneBySessionId: null, doneAt: task.createdAt, source: "", position: 0 });
+  store.putChecklistItem({ taskId: task.id, id: "progress-2", text: "核对旧存档", done: false, doneBySessionId: null, doneAt: null, source: "", position: 1 });
+  host.collab.addTaskNote(task.id, { text: "客户端已经拿到测试包" });
+  await Promise.resolve();
+  const cards = work.board(bot.id).cards;
+  expect(cards).toHaveLength(1);
+  expect(cards[0]).toMatchObject({ checklist: { completed: 1, total: 2, next: "核对旧存档" }, latestNote: { text: "客户端已经拿到测试包" },
+    follow: { state: "notified", report: "暂无运行会话 · 已核对 1/2 项 · 客户端已经拿到测试包" } });
+  // Collaborators remain searchable and still get opted-in reminders, without owning work.
+  expect(work.brief(bot.id).stopped?.count).toBe(0);
+  expect(work.board(bot.id).load).toEqual({ running: 0, waiting: 0, pending: 0 });
+  expect(work.brief(bot.id, "foreign").stopped?.count).toBe(0);
+  expect(work.updates(other.id)).toBe(1);
+  const directory = host.bots.sidebar().work!;
+  for (const id of [bot.id, other.id]) {
+    expect(directory[id]).toMatchObject([{ taskId: task.id, roles: ["member", "follow"], checklist: { total: 2, completed: 1 }, unread: true }]);
+    expect(directory[id]![0]).not.toHaveProperty("follow");
+  }
+  setWorkspaceAllowedBots(store, project.id, [other.id]);
+  expect(host.bots.sidebar().work?.[bot.id] ?? []).toEqual([]);
+  expect(host.bots.sidebar().work?.[other.id]).toHaveLength(1);
+  expect(work.brief(bot.id).stopped?.count).toBe(0);
+  expect(work.updates(bot.id)).toBe(0);
+});
+
+function checkFixture() {
+  const f = fixture();
+  const { host, work, task, formal, submit, bot } = f;
+  formal();
+  work.follow(bot.id, { taskId: task.id, when: "accepted" });
+  const scope = { botId: bot.id, taskId: task.id };
+  const board = () => host.checks.board(scope);
+  const change = (raw: Record<string, unknown>) => host.checks.change({ ...scope, revision: board().revision, ...raw });
+  const rule = (mode: string, enabled = true) => change({ action: "rule", rule: { mode, enabled, trigger: "delivery", instruction: "核对版本" }, authorize: true });
+  submit("submitted");
+  return { ...f, board, change, rule, scope };
+}
+
+it("checks each result once, keeps a seen alert active, and resets evidence only for a new submission", async () => {
+  const { host, store, task, board, change, rule, scope, move } = checkFixture();
+  rule("analyze");
+  expect(host.checks.board({ botId: scope.botId }).scheduled).toMatchObject([{ taskId: task.id, trigger: "delivery", mode: "analyze" }]);
+  await host.checks.scan(task.id);
+  const event = board().events[0]!;
+  expect(event.owner).toBe(""); // The Bot requested a check. Nobody assigned it the task.
+  expect(event.lines[0]!.state).toBe("未验证");
+  change({ action: "seen", eventId: event.id });
+  expect(host.checks.focus()).toMatchObject([{ id: event.id, seen: true }]);
+  const restarted = new BotChecks(host);
+  restarted.recover();
+  await restarted.scan(task.id);
+  expect(restarted.board(scope).events).toHaveLength(1);
+  change({ action: "resolve", eventId: event.id });
+  await host.checks.scan(task.id);
+  expect(host.checks.focus()).toEqual([]);
+  expect(host.orchestration.results(task.id)[0]?.state).toBe("submitted");
+  const next = { ...host.orchestration.results(task.id)[0]!, id: "v2", acceptanceChecks: [{ criterion: "按钮", status: "failed", detail: "被遮挡" }] };
+  store.setKv("task-results:" + task.id, JSON.stringify([next]));
+  await host.checks.scan(task.id);
+  expect(host.checks.focus()).toMatchObject([{ resultId: "v2", lines: [{ state: "有问题" }] }]);
+  move("doing");
+  await host.checks.scan(task.id);
+  expect(host.checks.focus()).toEqual([]);
+  expect(board().events).toHaveLength(2);
+});
+
+it("does not dispatch a second delivery check to a Bot already assigned the original recheck", async () => {
+  const {host,store,task,rule,board} = checkFixture();
+  rule("execute");
+  const before = store.listTasks().length;
+  vi.spyOn(host.orchestration,"hasTeamRecheck").mockReturnValue(true);
+  await host.checks.scan(task.id);
+  await vi.waitFor(()=>expect(board().events[0]?.dispatch).toBe("blocked"));
+  expect(store.listTasks()).toHaveLength(before);
+});
+
+it.each(["stop", "revoke", "manual", "transfer", "return"])("rechecks queued execution before creating a card after %s", async action => {
+  const { host, store, task, project, rule, change, board, move } = checkFixture();
+  expect(() => change({ action: "rule", rule: { trigger: "delivery", mode: "execute", enabled: true } })).toThrow(/本人确认/);
+  rule("execute");
+  const queued = host.checks.scan(task.id);
+  const e = board().events[0]!;
+  expect(e.dispatch).toBe("queued");
+  if (action === "stop") rule("execute", false);
+  if (action === "manual") change({ action: "resolve", eventId: e.id });
+  if (action === "return") move("doing");
+  if (action === "revoke") {
+    const other = host.bots.save({ name: "接任", purpose: "复核", profileId: "work-mock", enabled: true, workspaceId: project.id, memory: "" });
+    host.projects.updateWorkspace(project.id, { allowedBotIds: [other.id] });
+    host.projects.updateWorkspace(project.id, { allowedBotIds: [] });
+  }
+  if (action === "transfer") {
+    const get = store.getTask.bind(store);
+    vi.spyOn(store, "getTask").mockImplementation(key => key === task.id ? { ...get(key)!, holderGeneration: 2 } : get(key));
+  }
+  await queued;
+  await host.checks.scan(task.id);
+  await new Promise(resolve => setImmediate(resolve));
+  expect(store.listTasks()).toHaveLength(1);
+  expect(board().events[0]?.dispatch).not.toBe("started");
+});
+
+it("stops between recording the work card and sending its first message when the user disables the rule", async () => {
+  const { host, store, task, rule, board } = checkFixture();
+  const start = host.tasks.startSession.bind(host.tasks);
+  vi.spyOn(host.tasks, "startSession").mockImplementationOnce((...args) => {
+    rule("execute", false);
+    return start(...args);
+  });
+  rule("execute");
+  await host.checks.scan(task.id);
+  await vi.waitFor(() => expect(board().events[0]?.dispatch).toBe("blocked"));
+  const created = board().events[0]!.executionTaskId!;
+  expect(created).toBeTruthy();
+  expect(store.listSessions({ taskId: created })).toHaveLength(0);
+  const recovered = new BotChecks(host);
+  recovered.recover();
+  await recovered.scan(task.id);
+  expect(store.listTasks()).toHaveLength(2);
+  expect(store.listSessions({ taskId: created })).toHaveLength(0);
+});
+
+it("starts authorized work once and ignores the same delivery after a recovery and a new rule", async () => {
+  const { host, store, task, rule, board } = checkFixture();
+  rule("execute");
+  await host.checks.scan(task.id);
+  await vi.waitFor(() => expect(board().events[0]?.dispatch).toBe("started"), { timeout: 5000 });
+  const recovered = new BotChecks(host);
+  recovered.recover();
+  await recovered.scan(task.id);
+  rule("execute", false);
+  rule("execute");
+  await host.checks.scan(task.id);
+  expect(store.listTasks()).toHaveLength(2);
+  expect(board().events).toHaveLength(1);
+  expect(store.listSessions({ taskId: board().events[0]!.executionTaskId! })).toHaveLength(1);
+});
+
+it("requires confirmation for proposals and never starts twice on recovery", async () => {
+  const { host, store, task, rule, change, board } = checkFixture();
+  rule("propose");
+  await host.checks.scan(task.id);
+  expect(store.listTasks()).toHaveLength(1);
+  const eventId = board().events[0]!.id;
+  change({ action: "confirm", eventId });
+  expect(() => change({ action: "confirm", eventId })).toThrow();
+  await vi.waitFor(() => expect(board().events[0]?.dispatch).toBe("started"), { timeout: 5000 });
+  const restarted = new BotChecks(host);
+  restarted.recover();
+  await restarted.scan(task.id);
+  expect(store.listTasks()).toHaveLength(2);
+  expect(host.orchestration.results(task.id)[0]?.state).toBe("submitted");
+});
+
+it("ties screenshot gaps to the submitted version and a specific size and state", () => {
+  const { host, task, store, project } = checkFixture();
+  const result = host.orchestration.results(task.id)[0]!;
+  result.acceptanceChecks = [{ criterion: "界面 320×350 深色", status: "verified", detail: "见深色.png" }];
+  const png = Buffer.alloc(24);
+  png.write("89504e470d0a1a0a", "hex"); png.writeUInt32BE(320, 16); png.writeUInt32BE(350, 20);
+  const blob = host.attachments.save(png, { mime: "image/png" }).id;
+  const add = (resultId: string, path: string) => store.setKv("outcomes:" + task.id, JSON.stringify([{ resultId, path, blob, kind: "image", workspaceId: project.id }]));
+  add("older", "深色.png");
+  expect(screenSignal(host, task, result)?.lines[0]?.title).toContain("深色");
+  add(result.id, "浅色.png");
+  expect(screenSignal(host, task, result)).toBeTruthy();
+  add(result.id, "深色.png");
+  expect(screenSignal(host, task, result)).toBeUndefined();
+  result.acceptanceChecks[0]!.criterion = "界面 640×700 深色";
+  expect(screenSignal(host, task, result)).toBeTruthy();
+});
+
+it("distinguishes a repeated step from unrelated errors and reports the affected patch and owner", () => {
+  const failed = (id: string, summary: string) => ({ id, type: "tool" as const, name: "shell", summary, status: "failed" as const,
+    sessionId: "s", seq: 1, createdAt: "2026-12-21", detail: "错误 " + id });
+  const first = failed("a", "build"), last = failed("b", "build");
+  expect(repeatedFailure([first, failed("other", "test")])).toBeUndefined();
+  expect(repeatedFailure([first, last])?.lines.map(l => l.detail).join()).toMatch(/错误 a.*错误 b/);
+  expect(repeatedFailure([first, last, { ...last, status: "completed" }])).toBeUndefined();
+  const piece = { path: "x.ts", line: 7, patch: "-a\n+b", sources: ["a", "b"].map(taskId => ({ taskId, title: taskId, sessionId: "s", itemId: "tool" })) };
+  const result = parallelSignal("a", { unchanged: true, branch: "main", root: ".", head: "abc", parts: [{ ...piece, status: "record" }, { ...piece, status: "overlap" }] });
+  expect(result?.related?.map(t => t.taskId)).toEqual(["a", "b"]);
+  expect(result?.lines[0]?.detail).toContain("+b");
+});
+
+it("does not let restoring a project roster resurrect a revoked execution, even in the same turn", async () => {
+  const { bot, host, store, project, work, task, formal, submit } = fixture();
+  formal();
+  const other = host.bots.save({ name: "另一位助理", purpose: "独立检查", profileId: bot.profileId, enabled: true, workspaceId: project.id, memory: "" });
+  work.follow(bot.id, { taskId: task.id, when: "accepted", afterAcceptance: "更新验收记录" });
+  host.projects.updateWorkspace(project.id, { allowedBotIds: [other.id] });
+  host.projects.updateWorkspace(project.id, { allowedBotIds: [] });
+  host.bots.currentWorkAccepted = () => true;
+  submit("accepted"); await Promise.resolve();
+  expect(store.listTasks()).toHaveLength(1);
+  expect(work.board(bot.id).cards[0]?.follow?.report).toContain("未启动");
+});
+
+it("stops a deferred action if the bot loses its scope while paused and requires a new grant after changing defaults", async () => {
+  const { bot, host, store, project, work, task, formal, submit } = fixture();
+  formal();
+  const prefs = { ...DEFAULT_BOT_PREFERENCES, directWork: true, workProjectIds: [project.id] };
+  host.bots.save({ changes: { preferences: prefs } }, bot.id);
+  work.follow(bot.id, { taskId: task.id, when: "accepted", afterAcceptance: "整理联调报告" });
+  host.bots.save({ changes: { enabled: false, preferences: { ...prefs, workProjectIds: [] } } }, bot.id);
+  await Promise.resolve();
+  expect(work.board(bot.id).unavailable).toMatchObject([{ reason: expect.stringContaining("提醒已失效") }]);
+  expect(host.bots.bot(bot.id).preferences?.directWork).toBe(false);
+  host.bots.currentWorkAccepted = () => true;
+  submit("accepted");
+  host.bots.save({ changes: { enabled: true, preferences: { ...prefs, directWork: false, workProjectIds: null } } }, bot.id);
+  work.recover();
+  await Promise.resolve();
+  expect(store.listTasks()).toHaveLength(1);
+  expect(work.board(bot.id).cards[0]?.follow?.report).toContain("未启动");
+  const invalid = work.board(bot.id).cards[0]?.follow;
+  expect(invalid).toMatchObject({ state: "notified", invalid: true });
+  expect(invalid).not.toHaveProperty("grant");
+  expect(invalid).not.toHaveProperty("baseline");
+  expect(invalid).not.toHaveProperty("afterAcceptance");
+  host.bots.save({ changes: { preferences: prefs } }, bot.id);
+  host.bots.save({ changes: { workspaceId: null } }, bot.id);
+  expect(host.bots.bot(bot.id).preferences?.directWork).toBe(false);
+});
+
+it("allows a new reminder on a later change and never restarts a canceled one from the same source", async () => {
+  const { bot, task, move, work } = fixture();
+  const args = { taskId: task.id, when: "change" };
+  const first = work.follow(bot.id, args, "one");
+  move("review"); await Promise.resolve();
+  expect(work.follow(bot.id, args, "one").id).toBe(first.id);
+  const second = work.follow(bot.id, args, "two");
+  expect(second.id).not.toBe(first.id);
+  work.action(bot.id, second.id, "stop");
+  expect(() => work.follow(bot.id, args, "two")).toThrow("已停止");
+  move("doing"); work.recover(); await Promise.resolve();
+  expect(work.updates(bot.id)).toBe(0);
+});
+
+it("marks inactive work from the last verifiable update and lets execution take priority over a patrol", async () => {
+  const { work, task, bot, host, project, store } = fixture();
+  const ago = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  store.db.prepare("UPDATE tasks SET updated_at = ? WHERE id = ?").run(ago, task.id);
+  work.follow(bot.id, { taskId: task.id, when: "review" });
+  expect(work.board(bot.id).cards[0]?.roles).toEqual(["follow"]);
+  expect(work.board(bot.id).cards[0]?.inactiveDays).toBeUndefined();
+  expect(work.board(bot.id, { taskId: task.id }).cards[0]?.inactiveDays).toBe(8);
+  host.collab.addTaskNote(task.id, { text: "已有新进展" });
+  expect(work.board(bot.id, { taskId: task.id }).cards[0]?.inactiveDays).toBeUndefined();
+  const direct = await work.start(bot.id, { operationId: "active", workspaceId: project.id, title: "验证交付优先级", text: "验证" });
+  const chat = store.listSessions({ taskId: direct.taskId })[0]!;
+  store.updateSession(chat.id, { status: "running" });
+  const run = () => host.bots.dutyJob().run({ kind: "bot", botId: bot.id, prompt: "核对项目进展" },
+    { itemId: "inspect", startedAt: new Date().toISOString(), endedAt: null, ok: null, summary: "" }, new AbortController().signal);
+  expect(await run()).toMatchObject({ skipped: true, summary: expect.stringContaining("交办") });
+  host.bots.save({ changes: { preferences: { ...DEFAULT_BOT_PREFERENCES, autonomousWork: false } } }, bot.id);
+  expect(await run()).toMatchObject({ skipped: true, summary: "自主工作已关闭。" });
+  expect(store.listSessions()).toHaveLength(1);
+});
+
+it("reports interruptions and keeps the link to the same task after a successful retry", async () => {
+  const { work, store, host, bot, project } = fixture();
+  const { taskId } = await work.start(bot.id, { operationId: "abort", workspaceId: project.id, title: "整理发布流程", text: "整理" });
+  const session = store.listSessions({ taskId })[0]!;
+  host.publish({ type: "session.upserted", session: store.updateSession(session.id, { status: "interrupted" }) });
+  await Promise.resolve();
+  expect(work.board(bot.id).cards[0]?.follow?.report).toContain("已中断");
+  host.publish({ type: "session.upserted", session: store.updateSession(session.id, { status: "running" }) });
+  await Promise.resolve();
+  expect(work.updates(bot.id)).toBe(0);
+  expect(work.board(bot.id).cards[0]?.follow).toMatchObject({ taskId, state: "watching" });
+});
+
+// 2026-12-20, task 01.1: the complete commission survives a failed start and a database reload, and a retry
+// delivers it once on the same card.
+it("keeps a 2409-character commission with its image across a failed start, a reload and a retry on the same card", async () => {
+  const f = fixture();
+  const { store, bot, host, project, work } = f;
+  const image = host.attachments.save(Buffer.from("89504e470d0a1a0a", "hex"), { name: "界面截图.png", mime: "image/png" });
+  const long = "核对库存页面的筛选、分页和导出。".repeat(151).slice(0, 2409);
+  expect(long).toHaveLength(2409);
+  const spy = vi.spyOn(host.runtime, "startSession").mockRejectedValueOnce(new Error("模拟启动失败"));
+  const req = { workspaceId: project.id, operationId: "op-reload", title: "库存页核对", text: long, attachments: [image.id] };
+  const receipt = await work.start(bot.id, req);
+  expect(receipt).toMatchObject({ repeated: false, startupFailed: true, state: "failed" });
+  const taskId = receipt.taskId;
+  // The complete commission is kept, and the task description stays within its own limit.
+  const saved = JSON.parse(store.getKv("bots.work:" + bot.id)!.value) as { starts: { text: string; attachments?: string[] }[] };
+  expect(saved.starts[0]).toMatchObject({ text: long, attachments: [image.id] });
+  expect(store.getTask(taskId)!.description?.length ?? 0).toBeLessThanOrEqual(2000);
+  expect(store.listSessions({ taskId })).toHaveLength(0);
+  // A repeated click with the same operation id reports the real state instead of filing again.
+  expect(await work.start(bot.id, req)).toMatchObject({ repeated: true, state: "failed" });
+  expect(store.listTasks().filter(t => t.title === "库存页核对")).toHaveLength(1);
+  // Reload the database like a Host restart: a fresh Store connection over the same file.
+  const { root, profiles } = f;
+  // Model the restart with a new transport. Sharing one server sends every notification to both runtimes.
+  const servers = new FakeServers(profiles);
+  const store2 = new Store(join(root, "studio.db"));
+  const host2 = new HostService(store2, new CodexRuntime({ store: store2, servers, profiles }), profiles, { commonDir: join(root, "common") });
+  dispose.unshift(async () => { host2.duty.stop(); await servers.close(); store2.close(); });
+  const work2 = host2.bots.work;
+  work2.recover();
+  expect(work2.board(bot.id).cards.find(c => c.taskId === taskId)).toMatchObject({ commission: { state: "failed", imageCount: 1 } });
+  const resume = vi.spyOn(host2.bots, "resumeCommissionedWork");
+  const [retry, other] = await Promise.all([work2.retry(bot.id, { taskId }), work2.retry(bot.id, { taskId })]);
+  expect(resume).toHaveBeenCalledTimes(1);
+  expect(other.taskId).toBe(taskId);
+  expect(retry.taskId).toBe(taskId);
+  expect(["delivered", "started"]).toContain(retry.state);
+  expect(store2.listTasks().filter(t => t.title === "库存页核对")).toHaveLength(1);
+  const sessions = store2.listSessions({ taskId });
+  expect(sessions).toHaveLength(1);
+  await expect.poll(() => store2.hasWorkInput(sessions[0]!.id)).toBe(true);
+  const input = store2.findItems(sessions[0]!.id, "user", {})[0]!;
+  if (input.type !== "user") throw new Error("未收到委托");
+  expect(input.text).toBe(long);
+  expect(store2.listItems(sessions[0]!.id).filter(i => i.type === "user")).toEqual([input]);
+  expect(input.images?.map(i => i.id)).toEqual([image.id]);
+  expect(store2.getKv("bots.work:" + bot.id)?.value).toContain(`"deliveredAt"`);
+  expect(spy).toHaveBeenCalledTimes(1);
+});
+
+it("does not resend after a lost receipt and never files two cards for concurrent requests", async () => {
+  const { bot, store, project, work } = fixture();
+  const req = { workspaceId: project.id, operationId: "once", title: "原卡送达", text: "完整要求" };
+  const one = await work.start(bot.id, req);
+  const session = store.listSessions({ taskId: one.taskId })[0]!;
+  store.appendItem({ id: "confirmed-input", sessionId: session.id, type: "user", createdAt: session.createdAt, text: "完整要求" });
+  const inputCount = store.listItems(session.id).filter(i => i.type === "user").length;
+  const again = await work.start(bot.id, req);
+  // Delivered is the default success shape: older callers keep seeing exactly { taskId, repeated: true }.
+  expect(again).toEqual({ taskId: one.taskId, repeated: true });
+  expect(store.listSessions({ taskId: one.taskId })).toHaveLength(1);
+  expect(store.listItems(session.id).filter(i => i.type === "user")).toHaveLength(inputCount);
+  const results = await Promise.allSettled([
+    work.start(bot.id, { workspaceId: project.id, operationId: "c1", title: "并发卡", text: "同一要求" }),
+    work.start(bot.id, { workspaceId: project.id, operationId: "c2", title: "并发卡", text: "同一要求" }),
+  ]);
+  expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+  expect(store.listTasks().filter(t => t.title === "并发卡")).toHaveLength(1);
+});
+
+it("reports an uncertain state instead of resending while a session runs without confirmed input", async () => {
+  const { bot, store, project, work } = fixture();
+  const { taskId } = await work.start(bot.id, { workspaceId: project.id, operationId: "unc", title: "结果不明", text: "要求" });
+  const session = store.listSessions({ taskId })[0]!;
+  store.db.prepare("DELETE FROM items WHERE session_id = ?").run(session.id);
+  store.updateSession(session.id, { status: "running" });
+  expect(await work.retry(bot.id, { taskId })).toMatchObject({ taskId, state: "unknown" });
+  expect(store.db.prepare("SELECT COUNT(*) AS n FROM items WHERE session_id = ?").get(session.id)?.n).toBe(0);
+});
+
+it("refuses to resume after a revocation, a move, an archive or a missing attachment", async () => {
+  const { bot, store, host, project, work, root } = fixture();
+  const image = host.attachments.save(Buffer.from("89504e470d0a1a0a", "hex"), { name: "s.png", mime: "image/png" });
+  const spy = vi.spyOn(host.runtime, "startSession").mockRejectedValueOnce(new Error("模拟启动失败"));
+  const { taskId } = await work.start(bot.id, { workspaceId: project.id, operationId: "guard", title: "保护卡", text: "要求", attachments: [image.id] });
+  expect(work.original(bot.id, taskId)).toEqual({ text: "要求", attachments: [image.id] });
+  expect(JSON.stringify(work.board(bot.id))).not.toContain(image.id);
+  setWorkspaceAllowedBots(store, project.id, ["other"]);
+  expect(() => work.original(bot.id, taskId)).toThrow("工作范围");
+  await expect(work.retry(bot.id, { taskId })).rejects.toThrow("工作范围");
+  setWorkspaceAllowedBots(store, project.id, []);
+  store.updateTask(taskId, { archivedAt: new Date().toISOString() });
+  await expect(work.retry(bot.id, { taskId })).rejects.toThrow("归档");
+  store.updateTask(taskId, { archivedAt: null });
+  const elsewhere = join(root, "elsewhere");
+  mkdirSync(elsewhere);
+  const other = host.projects.addWorkspace({ path: elsewhere, name: "别处" });
+  store.updateTask(taskId, { workspaceId: other.id });
+  await expect(work.retry(bot.id, { taskId })).rejects.toThrow("移出");
+  store.updateTask(taskId, { workspaceId: project.id });
+  host.attachments.remove(image.id);
+  await expect(work.retry(bot.id, { taskId })).rejects.toThrow("图片已不存在");
+  expect(spy).toHaveBeenCalledTimes(1);
+  expect(work.original(bot.id, taskId).missingImages).toEqual([0]);
+  const replacement = host.attachments.save(Buffer.from("89504e470d0a1a0a", "hex"), { name: "s.png", mime: "image/png" });
+  await expect(work.retry(bot.id, { taskId, replacements: [replacement.id], expected: [] })).rejects.toThrow("图片已变化");
+  expect(await work.retry(bot.id, { taskId, replacements: [replacement.id], expected: [image.id] })).toMatchObject({ state: "delivered" });
+  expect(work.original(bot.id, taskId).attachments).toEqual([replacement.id]);
+});
+
+it("rejects removed, unrelated and archived topic targets before filing a card", async () => {
+  const { store, bot, project, work, root } = fixture();
+  const other = store.addWorkspace({ name: "服务端", path: join(root, "server") });
+  const topic = store.createTopic({ title: "联调", workspaceIds: [other.id] });
+  const request = { workspaceId: project.id, topicId: topic.id, title: "核对客户端", operationId: "choose", text: "客户端", linkedProject: true };
+  await expect(work.start(bot.id, request)).rejects.toThrow("专题关联");
+  store.updateTopic(topic.id, { workspaceIds: [] });
+  await expect(work.start(bot.id, request)).rejects.toThrow("专题关联");
+  store.updateTopic(topic.id, { archivedAt: new Date().toISOString() });
+  await expect(work.start(bot.id, request)).rejects.toThrow("归档");
+  expect(store.listTasks().some(t => t.topicId === topic.id)).toBe(false);
+  store.updateTopic(topic.id, { archivedAt: null, workspaceIds: [other.id, project.id] });
+  const receipt = await work.start(bot.id, request);
+  expect(store.getTask(receipt.taskId)).toMatchObject({ topicId: topic.id, workspaceId: project.id });
+});
+
+it("never resends when the first input is queued, missing after receipt or unrelated", async () => {
+  const { store, bot, project, work } = fixture();
+  const { taskId } = await work.start(bot.id, { workspaceId: project.id, operationId: "delivery", title: "核对首条输入", text: "委托原文" });
+  const session = store.listSessions({ taskId })[0]!;
+  store.updateSession(session.id, { status: "idle" });
+  for (const delivery of ["held", "waiting", undefined] as const) {
+    store.db.prepare("DELETE FROM items WHERE session_id = ?").run(session.id);
+    store.appendItem({ type: "user", id: "unrelated", sessionId: session.id, text: delivery ? "委托原文" : "另一条输入", createdAt: session.createdAt, delivery });
+    expect(await work.retry(bot.id, { taskId })).toMatchObject({ state: "unknown" });
+    expect(store.listSessions({ taskId })).toHaveLength(1);
+    expect(store.listItems(session.id)).toHaveLength(1);
+  }
+});
+
+it("keeps legacy commission records readable and refuses to resend them blindly", async () => {
+  const { bot, store, project, work } = fixture();
+  const task = store.createTask({ workspaceId: project.id, title: "旧委托", column: "doing" });
+  store.setKv(BOT_COMMISSION_PREFIX + task.id, "1");
+  const legacy = { follows: [], starts: [{ taskId: task.id, workspaceId: project.id, operationId: "legacy", autonomous: false, fingerprint: "legacy-fp" }] };
+  store.setKv("bots.work:" + bot.id, JSON.stringify(legacy));
+  work.recover();
+  expect(work.board(bot.id).cards.find(c => c.taskId === task.id)?.commission).toMatchObject({ state: "carded" });
+  await expect(work.retry(bot.id, { taskId: task.id })).rejects.toThrow("完整保存");
+  expect(store.listSessions({ taskId: task.id })).toHaveLength(0);
+});

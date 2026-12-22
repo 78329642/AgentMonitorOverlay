@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { codexAgentShell } from "../agent-shell.js";
+import { rememberDirectWorktree } from "../../features/worktrees/registry.js";
+import { Store } from "../../store/store.js";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,6 +72,34 @@ afterAll(async () => {
   await mock.close();
   removeTempDir(root);
 }, 60_000);
+
+it.skipIf(process.platform !== "win32")("protects a full-access Codex shell in a sparse Unity session", async () => {
+  const cwd = join(root, "guarded");
+  const store = new Store(join(root, "guard.db"));
+  const local = manager(join(root, "guard-server"));
+  try {
+    mkdirSync(join(cwd, "Game", "ProjectSettings"), { recursive: true });
+    writeFileSync(join(cwd, "Game", "ProjectSettings", "ProjectVersion.txt"), "fixture");
+    const git = (...args: string[]) => execFileSync("git", args, { cwd, windowsHide: true, encoding: "utf8" });
+    git("init", "-q");
+    git("add", ".");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "baseline");
+    git("sparse-checkout", "set", "--no-cone", "--", "/AGENTS.md");
+    const project = store.addWorkspace({ name: "fixture", path: cwd });
+    rememberDirectWorktree(store, { checkout: cwd, directory: root, cwd, sparse: true }, project, "task", "task");
+    const server = await local.ensure(PROFILE.id);
+    const config = codexAgentShell(store, cwd);
+    const { thread } = await server.client.request("thread/start", { cwd, approvalPolicy: "never", sandbox: "danger-full-access", config } as never);
+    expect((await runTurn(server, thread.id, "[[shell: git sparse-checkout add -- '/Game/']]")).status).toBe("completed");
+    expect(mock.requests.at(-1)?.lastTool?.output).toMatch(/64|稀疏开发树/);
+    expect(git("sparse-checkout", "list").trim()).toBe("/AGENTS.md");
+    expect((await runTurn(server, thread.id, "[[shell: git rev-parse HEAD]]")).status).toBe("completed");
+    expect(mock.requests.at(-1)?.lastTool?.output).toContain(git("rev-parse", "HEAD").trim());
+  } finally {
+    store.close();
+    await local.stopAll();
+  }
+}, 60000);
 
 describe("CodexServerManager", () => {
   let first: CodexServerManager;

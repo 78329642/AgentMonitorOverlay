@@ -22,6 +22,7 @@ export function managementRoot(tasks: readonly Task[], taskId: Id, { includeComp
 
 /** Each result records the submitter's evidence, gap or specific action requested of the reviewer. */
 export interface TaskAcceptanceCheck {
+  requiredId?: string;
   criterion: string;
   status: "verified" | "failed" | "unverified" | "needs-human";
   detail: string;
@@ -38,6 +39,20 @@ export interface TaskResultLessons {
 
 /** A submitted delivery is separate from a session ending and from a manager accepting it. */
 export interface TaskResult {
+  /** Latest delivered report from each same-card assistant when the executor submitted. No reply text is copied. */
+  assistantReportIds?: Id[];
+  /** Local lead only. Frozen, sorted set of the accepted descendants' result ids at submission. */
+  includedResultIds?: Id[];
+  /** Captured at submission/review. Older records cannot infer either value from current settings. */
+  effort?: string | null;
+  reviewedByBot?: { id: Id; name: string; avatar?: string };
+  /** One human grant, stored on the original inspection. Never inferred from a title or a historical return. */
+  recheck?: {
+    planId: Id; sourceTaskId: Id; sourceResultId: Id; managerSessionId: Id; checkerGeneration: number;
+    scope: string; requestedAt: Timestamp; targetResultId?: Id; stopped?: string;
+  };
+  recheckOf?: { checkId: Id; targetResultId: Id };
+  correction?: { checkId: Id; previousReview?: string; at: string };
   /** The user-approved Plane scope in force when this delivery was filed. */
   planePlanHash?: string;
   id: Id;
@@ -76,17 +91,35 @@ export interface TaskResult {
   /** Submission is saved even when its declared evidence needs a manager's decision. */
   contextMismatch?: string;
   contextResolution?: ContextResolution;
-  state: "submitted" | "accepted" | "returned";
+  state: "submitted" | "accepted" | "returned" | "manual";
+  /** Kept on reopen for history. Never counts as a review or an accepted prerequisite. */
+  manuallyCompletedAt?: Timestamp;
+  /** The task resumed work after this delivery. Older Hosts saved only the system review text. */
+  reopened?: true;
+  /** Closing formal review invalidates the submission without a reviewer's request for changes. */
+  withdrawn?: true;
   review?: string;
   /** Explicit reviewer of this result; absent on historical records. A root's final review belongs to the user. */
   reviewedBy?: "user" | "manager";
   /** Original human decision, retained if subsequent work invalidates this result. Never inferred from board moves. */
   userReview?: { state: "accepted" | "returned"; review: string; reviewedAt: Timestamp };
+  reviewImages?: { workspaceId: Id; ids: Id[] };
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
 
+export const REOPENED_DELIVERY = "交付后任务重新开始，须重新提交验证和验收。";
+
+/** Only a previous human/manual completion can be closed again. A user return still needs revision. */
+export function reopenedCompletion(result: TaskResult): boolean {
+  return result.state === "returned" && !result.reviewedBy && !result.withdrawn && !result.managerTaskId &&
+    !!(result.userReview?.state === "accepted" || result.manuallyCompletedAt) && !!(result.reopened || result.review === REOPENED_DELIVERY);
+}
+
 export interface TaskWorkflow {
+  rootReviewGate?: { resultId: Id; blockers: string[]; nextTasks?: Array<{ taskId: Id; title: string }>; continuationIds?: Id[] };
+  /** Only populated by the full local workflow endpoint. A stale report still belongs in history. */
+  staleResultIds?: Id[];
   rootTaskId: Id | null;
   results: TaskResult[];
   decisions: DecisionRequest[];
@@ -152,7 +185,43 @@ export interface TaskWorkflowSummaryPage {
 
 export interface TaskResultPageQuery { offset?: number }
 
+export type RecoveryKind = "network" | "restart" | "review" | "command" | "stopped" | "error";
+export interface RecoveryIssue {
+  id: Id;
+  taskId: Id;
+  sessionId: Id;
+  kind: RecoveryKind;
+  since: Timestamp;
+  detail: string;
+  /** A blocker also prevents a manual send. */
+  blocked?: string;
+  automaticAt?: Timestamp;
+  manualReason?: string;
+  ignored?: boolean;
+  relatedTaskIds?: Id[];
+}
+export interface RecoveryRecord {
+  id: Id;
+  issueId: Id;
+  taskId: Id;
+  sessionId: Id;
+  kind: RecoveryKind;
+  at: Timestamp;
+  automatic: boolean;
+  outcome: "sending" | "queued" | "sent" | "failed" | "ignored" | "unknown";
+  detail: string;
+}
+export interface RecoverySnapshot {
+  enabledSince: Timestamp | null;
+  checkedAt: Timestamp;
+  issues: RecoveryIssue[];
+  history: RecoveryRecord[];
+}
+export type RecoveryAction = { action: "configure"; enabled: boolean } | { action: "recover" | "ignore"; issueId: Id };
+
 export interface TaskWorkflowRoutes {
+  "GET /api/task-recovery": { req: void; res: RecoverySnapshot };
+  "POST /api/task-recovery": { req: RecoveryAction; res: RecoverySnapshot };
   "GET /api/tasks/:id/workflow/summary": { req: void; res: TaskWorkflowSummaryPage };
   "GET /api/tasks/:id/workflow/results/:resultId": { req: void; res: TaskResultPage };
 }

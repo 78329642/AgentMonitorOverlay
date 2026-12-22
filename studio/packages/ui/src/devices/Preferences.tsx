@@ -57,6 +57,10 @@ function Address({connection,bridge,close,save}:{connection:Connection;bridge:Br
       <label>新地址<input value={address} onChange={e=>edit(e.target.value)} autoComplete="off" spellCheck={false} required placeholder="内网 IP 或 IP:端口"/></label>
       <p className="rw-hint">在电脑「设备连接」中先切换监听地址。验证电脑证书和现有授权通过后才会修改，失败时保留原地址。</p>
       {error&&<div role="alert" className="rw-alert">{error}</div>}
+      {bridge.discover&&<button className="rw-link" type="button" disabled={busy} onClick={()=>{
+        setBusy(true);show("");
+        void bridge.discover!(connection.peer.id).then(v=>edit(v.address)).catch(e=>show(reason(e))).finally(()=>setBusy(false));
+      }}>在局域网查找这台电脑</button>}
       <button className="rw-primary" disabled={!raw||busy}>{busy?"正在核对电脑…":"验证并保存"}</button>
     </form>
   </Sheet>;

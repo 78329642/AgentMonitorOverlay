@@ -26,6 +26,7 @@ test("Bot 新聊天收起长职责，首条消息支持提及、搜索文件和�
     await expect(welcome).not.toContainText("##");
     await expect(welcome).toContainText("跟进工单从接收到交付的全过程");
     await expect(welcome).not.toContainText("复查改动");
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
     await screenshot(app, "studio", "bot-chat-start-light", page);
     await welcome.getByRole("button", { name: "查看完整职责" }).click();
     const doc = welcome.getByRole("region", { name: "完整职责说明" });
@@ -34,7 +35,7 @@ test("Bot 新聊天收起长职责，首条消息支持提及、搜索文件和�
     await expect(doc).toHaveCSS("text-align", "left");
     await expect(input).toBeInViewport();
     await screenshot(app, "studio", "bot-chat-purpose-light", page);
-    await page.getByRole("button", { name: "深色模式", exact: true }).click();
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
     const resize = (width: number, height: number) => app.evaluate(({ BrowserWindow }, { url, width, height }) => {
       BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === url)!.setSize(width, height);
     }, { url: page.url(), width, height });
@@ -46,7 +47,7 @@ test("Bot 新聊天收起长职责，首条消息支持提及、搜索文件和�
     await welcome.getByRole("button", { name: "收起职责" }).click();
     await screenshot(app, "studio", "bot-chat-start-dark-narrow", page);
     await resize(1440, 900);
-    await page.getByRole("button", { name: "深色模式", exact: true, pressed: true }).click();
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
 
     const add = page.getByRole("button", { name: "添加", exact: true });
     await add.click();
@@ -87,7 +88,7 @@ test("Bot 新聊天输入 @ 可直接选择另一位 Bot 的目标聊天，不�
     const create = (name: string, purpose: string) => studio.api<StudioBot>("POST", "/api/bots", { name, purpose, memory: "", profileId: "codex-mock", workspaceId: null, enabled: true });
     const bot = await create("项目助理", "协调任务和跟进交付");
     const reviewer = await create("界面审核员", "检查布局和可读性");
-    await page.getByRole("button", { name: "深色模式", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
     const sidebar = page.getByRole("complementary", { name: "项目助理 的 Bot 侧栏" });
     await sidebar.getByRole("button", { name: "聊天", exact: true }).click();
@@ -124,7 +125,7 @@ test("Bot 新聊天识别网址并把添加的图片随首条消息发送", asyn
     });
     const home = await studio.api<Session>("POST", `/api/bots/${bot.id}/home`, {});
     const chats = () => studio.api<Session[]>("GET", `/api/bots/${bot.id}/chats`);
-    await page.getByRole("button", { name: "深色模式", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     const main = page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true });
     await main.click();
     const sidebar = page.getByRole("complementary", { name: `${bot.name} 的 Bot 侧栏` });

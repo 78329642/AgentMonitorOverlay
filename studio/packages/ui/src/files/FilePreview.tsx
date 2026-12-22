@@ -14,6 +14,8 @@ import { openViewer } from "../viewer/open.js";
 import { ImageZoom } from "../viewer/ImageZoom.js";
 import { readStored, writeStored } from "../lib/stored.js";
 import { ChangePurposeDialog, type ChangeRef } from "./ChangePurposeDialog.js";
+import { botSurface } from "../bots/botSurface.js";
+import { changeSurface } from "../chat/materials.js";
 
 // The quick look (stage 12, S12-C, after DSH's document preview): a file beside the conversation without leaving it.
 // Code with line numbers and colours, scrolled to and marking a line; Markdown rendered or as source; images; a
@@ -331,7 +333,10 @@ export function FilePreview({ link, file, line, endLine, column, diff, change, o
           {notice}
         </div>
       )}
-      <div className="fp-body">
+      <div className="fp-body" {...(mode === "diff" && diff ? changeSurface(diff, absolute) : botSurface(() => {
+        const where = at.line ? `:${at.line}${at.endLine ? `-${at.endLine}` : ""}` : "";
+        return { kind: "file", title: fileName(absolute), text: absolute + where, hint: isImage(absolute) ? "松手引用图片路径" : "松手引用文件路径" };
+      }))}>
         {mode === "diff" && diff ? (
           <DiffBody diff={diff} path={file.path} onLine={(l) => showFile(l)} />
         ) : (

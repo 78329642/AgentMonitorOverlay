@@ -1,7 +1,6 @@
 import type { HostService } from "../../service.js";
 import { EncodedJsonReply, route, type Route, str, obj } from "../../http/route.js";
 import { boundedText, HostError, sessionOptions } from "../../core/shared.js";
-import { checkSetups } from "./setups.js";
 import { publicMessagePurpose } from "../../core/public-message-purpose.js";
 
 /** The HTTP routes of this feature (see protocol/src/api.ts for each route's request and response). */
@@ -11,6 +10,7 @@ export function sessionsRoutes(service: HostService): Route[] {
     route("GET /api/tasks/:id/archive-children", ({ params }) => service.sessions.finishedChildren(params.id!)),
     route("POST /api/tasks/:id/archive-children", ({ params, body }) => service.sessions.archiveChildren(params.id!, obj(body))),
     route("POST /api/tasks/:id/restore-children", ({ params, body }) => service.sessions.restoreChildren(params.id!, obj(body))),
+    route("GET /api/sessions/:id/lead-file-status", ({ params }) => leadFileStatus(service, params.id!)),
     route("GET /api/sessions/:id/goal", ({ params }) => service.sessions.getGoal(params.id!)),
     route("PUT /api/sessions/:id/goal", ({ params, body }) => service.sessions.setGoal(params.id!, body)),
     route("DELETE /api/sessions/:id/goal", ({ params }) => service.sessions.clearGoal(params.id!)),
@@ -18,6 +18,7 @@ export function sessionsRoutes(service: HostService): Route[] {
     route("PATCH /api/sessions/:id/options", ({ params, body }) => service.sessions.updateSessionOptions(params.id!, body)),
     // 远程副本 (remoteCopy, http/route.ts): renamed on A (RemoteCopies.renameSession, 2026-10-30); its options are A's.
     route("PATCH /api/sessions/:id", ({ params, body }) => service.sessions.renameSession(params.id!, obj(body).title), { remoteCopy: "forward" }),
+    route("GET /api/sessions/:id/work-alerts", ({ params }) => service.sessions.workAlerts(params.id!)),
     route("GET /api/sessions/:id/items", ({ params, query }) => {
       if (query.has("edits")) {
         if (query.get("edits") !== "1" || query.has("before") || query.has("tail") || query.has("after")) throw new HostError("bad_request", "请单独使用 edits=1 查询文件改动。");
@@ -32,7 +33,7 @@ export function sessionsRoutes(service: HostService): Route[] {
         }
         return service.sessions.itemsBefore(params.id!, before, tail);
       }
-      return tail > 0 ? service.sessions.items(params.id!, after, tail) : new EncodedJsonReply(service.sessions.itemsJson(params.id!, after));
+      return tail > 0 ? service.sessions.items(params.id!, after, tail, query.get("includePlan") === "1") : new EncodedJsonReply(service.sessions.itemsJson(params.id!, after));
     }),
     route("POST /api/sessions/:id/messages", ({ params, body }) => {
       const b = obj(body);
@@ -43,9 +44,6 @@ export function sessionsRoutes(service: HostService): Route[] {
       if (b.now !== undefined && typeof b.now !== "boolean") throw new HostError("bad_request", "now must be true or false");
       if (b.afterTurn !== undefined && typeof b.afterTurn !== "boolean" || b.afterTurn === true && b.now === true) throw new HostError("bad_request", "请选择排队或立即发送。");
       const purpose = publicMessagePurpose(b.purpose);
-      // 子会话设定 named in the message (2026-11-05): kept for this session's session_start before it reads the message.
-      const setups = checkSetups(b.subsessions);
-      if (setups.length) service.sessions.rememberSetups(params.id!, setups);
       return service.sessions.sendMessage(params.id!, b.text === undefined && (attachments.length || annotations.length) ? "" : str(b.text, "text"), attachments as string[], annotations as string[], { fromPerson: true, now: b.now === true, afterTurn: b.afterTurn === true, ...(purpose ? { purpose } : {}), ...(b.restartClaudeRef !== undefined ? { restartClaudeRef: str(b.restartClaudeRef, "restartClaudeRef") } : {}) });
     }, { remoteCopy: "forward" }),
     // 立即发送 / 重新发送 (2026-11-02): on a copy, done on A, like a message.
@@ -106,3 +104,4 @@ export function sessionsRoutes(service: HostService): Route[] {
     }),
   ];
 }
+import { leadFileStatus } from "../tasks/lead-patch-scope.js";

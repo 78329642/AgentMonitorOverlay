@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFil
 import { createServer } from "node:net";
 import { constants, getPriority, setPriority } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { activate, commitStage, createStage, discardStage, verifyStage } from "./restart-files.mjs";
+import { activate, commitStage, createStage, discardStage, rotateRestartBackups, verifyStage } from "./restart-files.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -172,12 +172,14 @@ async function buildCandidate(stage) {
 }
 
 function backupDatabase() {
+  if (!existsSync(join(dataDir, "studio.db"))) return;
   const backupDir = join(dataDir, `backup-before-restart-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   for (const name of ["studio.db", "studio.db-wal", "studio.db-shm", "studio.db-journal"]) {
     if (!existsSync(join(dataDir, name))) continue;
     mkdirSync(backupDir, { recursive: true });
     copyFileSync(join(dataDir, name), join(backupDir, name));
   }
+  return backupDir;
 }
 
 async function launch(kept, preferredPort, attempt, signature) {
@@ -272,7 +274,7 @@ async function restart() {
     }
 
     if (!hasDesktop && alive(currentShell()?.pid)) throw new Error("工作台已重新打开，未切换版本。");
-    let rollback;
+    let rollback, snapshot;
     const attempt = {};
     try {
       if (kept) {
@@ -280,7 +282,7 @@ async function restart() {
       } else {
         checkOwner(null);
         if (alive(currentHost()?.pid) || alive(currentHost()?.runtimePid)) throw new Error("另一个后台已启动，未切换版本。");
-        backupDatabase();
+        snapshot = backupDatabase();
         await successor?.verifyFinal();
       }
       if (install) rollback = activate(studioRoot, stage, !!kept, swapHost, changed);
@@ -345,6 +347,9 @@ async function restart() {
     if (install) {
       committed = true;
       try { await commitStage(studioRoot, stage); } catch (error) { note("旧构建暂未清理：" + error.message); }
+    }
+    if (snapshot) {
+      try { await rotateRestartBackups(dataDir, snapshot); } catch (error) { note("旧备份暂未清理：" + error.message); }
     }
     note(swapHost ? "Host 和界面已重启，原执行服务仍在运行。" : kept ? "界面已重启，原后台仍在运行。" : `重启完成。源码目录 ${studioRoot}`);
   } finally {

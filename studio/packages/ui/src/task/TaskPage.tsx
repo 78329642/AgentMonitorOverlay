@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { LibraryBig } from "lucide-react";
 import { useContentFade } from "../shell/motion.js";
-import { planeTicketChatJobId } from "@amo-studio/protocol";
-import { isManagedBy, projectWorkspaces, selectLeadRoutingGroup, supportsLeadRuntime, type Annotation, type BotTopicProposal, type ApprovalDecision, type ChecklistItem, type GorillaBoardReference, type ModelProfile, type Session, type SessionOptions, type SubsessionSetup, type Task, type TaskColumn, type TodoView, type Topic, type Workspace } from "@amo-studio/protocol";
+import { planeTicketChatJobId, type Id } from "@amo-studio/protocol";
+import { isManagedBy, projectWorkspaces, selectLeadRoutingGroup, supportsLeadRuntime, type Annotation, type BotTopicProposal, type ApprovalDecision, type ChecklistItem, type GorillaBoardReference, type ModelProfile, type Session, type SessionOptions, type Task, type TaskColumn, type TodoView, type Topic, type Workspace } from "@amo-studio/protocol";
 import { call, HostApiError, type HostLink, type Passage } from "../host/client.js";
 import { HISTORY_PAGE_SIZE, useReviewItems, useSessionItems } from "../host/useSessionItems.js";
 import { useLiveResource } from "../host/live.js";
@@ -11,10 +12,13 @@ import { rememberSession } from "../shell/lastPlace.js";
 import { navHistory } from "../shell/navHistory.js";
 import { shortModel } from "../lib/profiles.js";
 import { StartingCover } from "../lib/StartingCover.js";
-import { effortLabel, sessionModel, sessionModelName, useProfileChoices } from "../lib/choices.js";
+import { sessionModelName, useProfileChoices } from "../lib/choices.js";
+import { modelBadge, taskModelSource } from "../lib/task-models.js";
+import { TaskModelPill } from "../lib/TaskModels.js";
 import { ForkFromReply } from "../chat/Transcript.js";
 import { ForkDialog } from "./ForkDialog.js";
 import { SessionTree } from "./SessionTree.js";
+import { NewSessionCard, NewSessionPopover } from "./NewSessionCard.js";
 import { Thread } from "./Thread.js";
 import { BotAvatar } from "../bots/BotAvatar.js";
 import { BotReviewCapsule } from "../bots/BotChangesView.js";
@@ -24,7 +28,6 @@ import { useBots } from "../bots/roster.js";
 import { BotTopicProposalCards } from "../bots/BotTopicProposalCards.js";
 import { flash } from "./ReplyNav.js";
 import { annotationRange, flashAnnotation, flashRange, highlightsSupported, scrollToBox } from "../review/highlights.js";
-import { Mark } from "../chat/pickers.js";
 import { REVEAL_ITEM_EVENT, type DeliveryAction } from "../chat/Transcript.js";
 import { useSettings } from "../settings/useSettings.js";
 import { showToast } from "../lib/toast.js";
@@ -42,7 +45,8 @@ import { bookmarkPassage, openMarks } from "../marks/open.js";
 import { BookmarkCancelled } from "../marks/NotePrompt.js";
 import { MarkButton } from "../marks/MarkButton.js";
 import { FileLinks, type PreviewTarget } from "../files/FileLinks.js";
-import { recordedEdits } from "../files/changes.js";
+import { taskInfoSurface, taskSurface, topicSurface } from "../board/botMaterials.js";
+import { marksSurface, reviewSurface, sessionChangesSurface } from "./botTargets.js";
 import { IconFile } from "../attach/icons.js";
 import { FilePreview } from "../files/FilePreview.js";
 import { ArchiveIcon, formatDay, TaskArchivedDialog } from "./Archived.js";
@@ -61,11 +65,13 @@ import { copyStatus } from "../remote/remote.js";
 import { useStoredIds } from "../lib/storedIds.js";
 import { PINNED_KEY } from "../focus/pins.js";
 import { readStored, writeStored } from "../lib/stored.js";
-import { readSessionDraft, writeSessionDraft } from "./sessionDraft.js";
-import { restoreMessageDraft } from "../attach/useAttachments.js";
+import { TaskOutcomes } from "../bots/OutcomeLibrary.js";
+import { clearPendingOutcomeDraft, movePendingOutcomeDraft, pendingOutcomeDraft } from "../bots/outcomeDraft.js";
 import { TaskManagement } from "./TaskManagement.js";
+import { Team } from "../bots/Team.js";
 import { TaskContext } from "./TaskContext.js";
 import { RootDeliveryNotice, RootDeliveryReviewDialog, consumeJumpToRootDelivery, rootResultStatusBadge, useRootDelivery } from "./RootDeliveryReview.js";
+import { moveTask } from "./moveTask.js";
 import { usePrerequisites, waitingTitles, WAITING_HINT } from "./prerequisites.js";
 import { ConfirmDialog } from "../lib/ConfirmDialog.js";
 import { decisionNeedsPerson } from "../focus/managedAttention.js";
@@ -86,7 +92,7 @@ import type { LeadAttentionTarget } from "../bots/lead-navigation.js";
 const SIDEBAR_KEY = "amo.taskSidebar";
 const SIDEBAR_VIEW_KEY = "amo.taskSidebarView";
 const HUB_COMPACT_KEY = "amo.taskHubCompact";
-type SidebarView = "environment" | "activity" | "lead" | "description";
+type SidebarView = "environment" | "activity" | "lead" | "outcomes" | "description";
 /** Whether the embedded session list in the right hub is folded. */
 const SESSIONS_KEY = "amo.sessionsFolded";
 const readFlag = (key: string): boolean => readStored(key) === "1";
@@ -144,11 +150,13 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
 
   useEffect(() => {
+    // The session event may arrive before the create response stores the filed input and its group.
+    if (!selected && busy && (task.firstMessage || task.firstMessageAttachments?.length)) return;
     if (!selected || !own.some((s) => s.id === selected)) {
       const first = firstSession();
       if (first) setSelected(first.id);
     }
-  }, [selected, own]);
+  }, [selected, own, busy, task.firstMessage, task.firstMessageAttachments]);
 
   const session = own.find((s) => s.id === selected) ?? null;
   const conversation = useContentFade(session?.id ?? null);
@@ -196,25 +204,17 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const annotationRefs = useAnnotationRefs(session?.id ?? null, annotations);
   // The model by name ("GPT-6.1 Sol", "Opus 5.5"), also when it is the profile's default.
   const { choices: sessionChoices } = useProfileChoices(link, session?.profileId);
+  const sessionBadge = session && modelBadge(session, profiles, sessionChoices);
+  const holderSource = !task.remote && (task.holderBot || task.lead) ? taskModelSource(own, task.plannedModel) : undefined;
+  const sameChannel = holderSource?.profileId === session?.profileId;
+  const { choices: holderChoices } = useProfileChoices(link, sameChannel ? null : holderSource?.profileId);
+  const holderBadge = holderSource && modelBadge(holderSource, profiles, sameChannel ? sessionChoices : holderChoices);
   const modelText = session ? sessionModelName(sessionChoices, session.options) : null;
   const profile = (id: string) => profiles.find((p) => p.id === id);
-  const activeSessionModel = session && sessionChoices ? sessionModel(sessionChoices, session.options) : undefined;
-  const sessionProfile = session ? profile(session.profileId) : undefined;
-  const chatModelLabel = session ? (modelText ?? (shortModel(sessionProfile) || null)) : null;
-  const chatEffortId = session
-    ? activeSessionModel
-      ? (activeSessionModel.efforts.length > 0 ? (session.options.effort ?? activeSessionModel.defaultEffort ?? null) : null)
-      : (session.options.effort ?? null)
-    : null;
-  const chatEffortLabel = chatEffortId ? effortLabel(chatEffortId) : null;
   const copy = copyStatus(task);
   const [planeBotJob, setPlaneBotJob] = usePlaneBotJob(link, teamTasksEnabled && !copy ? task.id : null);
   const localSessionId = copy ? null : session?.id ?? null;
   const reviewItems = useReviewItems(link, earlier ? localSessionId : null, items);
-  const hasSessionChanges = useMemo(() => {
-    // The previous session's items can still be present on the first render after switching.
-    return !!localSessionId && reviewItems[0]?.sessionId === localSessionId && reviewItems.some((item) => recordedEdits(item).length > 0);
-  }, [reviewItems, localSessionId]);
   const prerequisites = usePrerequisites(link);
   const waitingOn = !copy && task.column === "todo" ? waitingTitles(prerequisites, task.id, tasks) : [];
   // 追踪 on the session bar (2026-11-03, 问题 #15): Focus's own 置顶 list, followed across windows.
@@ -228,20 +228,18 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const sessionBranch = sessionWorkspaceId === task.workspaceId ? git : otherSessionGit;
   const reviewSession = session && !session.archivedAt ? session : latestMainSession(sessions, task.id);
   const reviewWorkspaceId = reviewSession?.workspaceId ?? task.workspaceId;
+  const reviewTarget = reviewSurface(link, task, workspaces.find(w => w.id === reviewWorkspaceId), reviewSession);
+  const marksTarget = marksSurface(link, task, taskTopic);
+  const changesTarget = useMemo(() => sessionChangesSurface(task, session, reviewItems, session?.cwd || sessionWorkspace?.path),
+    [task, session, reviewItems, sessionWorkspace?.path]);
   const gitRepo = useIsGitRepo(link, copy ? null : reviewWorkspaceId);
-  const otherSessionRepo = useIsGitRepo(link, localSessionId && sessionWorkspaceId !== reviewWorkspaceId ? sessionWorkspaceId : null);
-  const canReviewSessionGit = !!localSessionId && (!!session?.cwd || (sessionWorkspaceId === reviewWorkspaceId ? gitRepo : otherSessionRepo));
   const sessionChangesAction = {
-    title: hasSessionChanges
-      ? "查看当前会话所有已记录的文件改动"
-      : canReviewSessionGit
-        ? `当前会话没有已记录的文件改动。打开 Git Review 查看${session?.cwd ? "工作树" : "工作区"}改动。`
-        : "当前会话没有已记录的文件改动",
-    disabled: !hasSessionChanges && !canReviewSessionGit,
+    ...changesTarget,
+    title: localSessionId ? "查看当前会话所有已记录的文件改动" : "当前未选择会话",
+    disabled: !localSessionId,
     onClick: () => {
       if (!session) return;
-      if (hasSessionChanges) openReview({ workspaceId: session.workspaceId, sessionId: session.id, sessionChanges: true });
-      else if (canReviewSessionGit) openReview({ workspaceId: session.workspaceId, sessionId: session.id, ...(session.cwd ? { worktreeSessionId: session.id } : {}) });
+      openReview({ workspaceId: session.workspaceId, sessionId: session.id, sessionChanges: true });
     },
     "data-testid": "task-session-changes",
   };
@@ -258,7 +256,15 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const lastDeliveryTaskId = useRef(task.id);
   const rootDelivery = useRootDelivery(link, task, tasks, !copy && !inBotWorkspace && !planeBotJob, deliveryReviewOpen);
   const rootDeliveryPending = rootDelivery.isRoot && !!rootDelivery.pendingReview && !planeBotJob;
+  const closedOrdinary = task.column === "done" && !task.lead && !task.managerTaskId && !task.finalDelivery &&
+    !task.botId && !task.remote && !task.archivedAt && !copy && !inBotWorkspace && !planeBotJob && !session?.botLeadTerm;
   const rootDeliveryBadge = rootResultStatusBadge(rootDelivery.latestRootResult);
+  const deliveryTarget = taskInfoSurface(task, "交付与验收", [rootDelivery.version > 0 && `第 ${rootDelivery.version} 版交付`, rootDeliveryBadge.text].filter(Boolean).join(" · "), "松手引用交付状态 · 不验收");
+  const manager = tasks.find(t => t.id === task.managerTaskId);
+  useEffect(() => {
+    if (!rootDelivery.isRoot) setDeliveryReviewOpen(false);
+  }, [rootDelivery.isRoot]);
+  const management = task.lead && !task.managerTaskId ? "总主控" : manager ? `直属主控 · ${manager.title || "未命名主控"} · ${manager.id}` : task.managerTaskId ? "直属主控 · 暂不可读" : "直属主控 · 未分配";
   useEffect(() => {
     if (lastDeliveryTaskId.current === task.id) return;
     lastDeliveryTaskId.current = task.id;
@@ -290,7 +296,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const sidebarW = useDragWidth("amo.taskSidebarWidth", 324, 272, 540, true);
   const [sidebarView, setSidebarViewState] = useState<SidebarView>(() => {
     const stored = readStored(SIDEBAR_VIEW_KEY);
-    return stored === "activity" || stored === "lead" || stored === "description" ? stored : "environment";
+    return stored === "activity" || stored === "lead" || stored === "outcomes" || stored === "description" ? stored : "environment";
   });
   const setSidebarView = (view: SidebarView) => {
     setSidebarViewState(view);
@@ -298,9 +304,9 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   };
   // Active Plane Bot tasks show their local description from the original-work-item menu.
   const showDescriptionTab = !planeBotJob || !!task.archivedAt;
-  // 2026-12-16: unified「机器人」sidebar tab covers lead cards, Bot-held execution cards, pending switches, and
-  // ordinary cards when at least one enabled Bot exists (hidden when Bots are unused so plain workspaces stay quiet).
-  const showLeadTab = !copy && (localLead || !!task.botLead || (!inBotWorkspace && (!!task.capabilityBots?.length || !!task.botParticipation?.length || (botsEnabled && (!!executor || !!task.holderSwitch || bots.some((bot) => bot.enabled))))));
+  const showOutcomesTab = !copy && !task.archivedAt && !task.botId && workspaces.some(w => w.id === task.workspaceId && !w.archivedAt);
+  // Paused robots may still have reminders to cancel. Keep the tab available even when the last one is paused.
+  const showLeadTab = !copy && (localLead || !!task.botLead || (!inBotWorkspace && (!!task.capabilityBots?.length || !!task.botParticipation?.length || (botsEnabled && (!!executor || !!task.holderSwitch || bots.length > 0)))));
   const botTabLabel = localLead && !task.botLead ? "主控" : "机器人";
   const botTabDotTone = (task.holderSwitch && task.holderSwitch.state !== "failed") || task.botLead?.kind === "pending-upgrade" || (task.botLead?.kind === "appointed" && task.botLead.term.state === "handing-off")
     ? "attention"
@@ -311,7 +317,8 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
         : executor
           ? "muted"
           : undefined;
-  const activeSidebarView = (sidebarView === "description" && !showDescriptionTab) || (sidebarView === "lead" && !showLeadTab) ? "environment" : sidebarView;
+  const activeSidebarView = (sidebarView === "description" && !showDescriptionTab) || (sidebarView === "lead" && !showLeadTab) ||
+    (sidebarView === "outcomes" && !showOutcomesTab) ? "environment" : sidebarView;
   // A task just made opens with its list hidden (it has one session: nothing to choose between); otherwise the list is
   // as the person last left it. The page is keyed by task, so this is read once per task opened.
   const [sessionsHidden, setSessionsHiddenState] = useState(() => inBotWorkspace || (!justCreated && readFlag(SESSIONS_KEY)));
@@ -331,8 +338,11 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
       setSessionsHidden(false);
     }
   };
-  // The new-session form in the session list, opened from 新会话 in the head.
+  // The new-session wide popover beside the sidebar, opened from 新会话 (2026-12-22).
   const [creating, setCreating] = useState(false);
+  const sessionsSectionRef = useRef<HTMLElement>(null);
+  const sessionProfiles = localLead ? profiles.filter((profile) => supportsLeadRuntime(profile.runtime)) : profiles;
+  const remoteSpec = copy ? { name: copy.name, allowed: task.remote!.allowed, blocked: copy.blocked } : undefined;
 
   /** A save from the annotation bubble: true once stored, else the error as a notice (the bubble keeps the draft). */
   async function annotationCall(fn: () => Promise<unknown>): Promise<boolean> {
@@ -357,7 +367,10 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
     }
   }
 
-  const setColumn = (column: TaskColumn) => run(() => call(link, "PATCH /api/tasks/:id", { id: task.id }, { column }));
+  const setColumn = (column: TaskColumn) => {
+    if (column === "done" && task.finalDelivery && (rootDeliveryPending || task.finalDelivery.pendingId || task.finalDelivery.reopenedId)) return setDeliveryReviewOpen(true);
+    return run(() => moveTask(link, task, column));
+  };
   /** 转移: into another topic, or out of its topic (null). */
   const setTopic = (topicId: string | null) =>
     topicId === task.topicId ? Promise.resolve() : run(() => call(link, "PATCH /api/tasks/:id", { id: task.id }, { topicId }));
@@ -401,8 +414,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
       setStarting(null);
     }
   };
-  // A task filed with a first sentence (放进待办, 2026-11-05): the new session's composer starts with it, to be read
-  // and sent (not sent by itself: the person may have picked a model or want to add to it), and the task lets it go.
+  // Send the filed message with session creation so the Host starts work and updates the board together.
   // Not started and its prerequisites not finished (2026-11-17, plans/done/task-dependencies.md): asked first, and started only
   // once confirmed — the Host refuses the first session otherwise.
   const [early, setEarly] = useState<{ input: { profileId: string; options?: SessionOptions }; waiting: string[] } | null>(null);
@@ -411,16 +423,19 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
       const waiting = await call(link, "GET /api/tasks/:id/prerequisites", { id: task.id }).catch(() => []);
       if (waiting.length) return setEarly({ input, waiting: waiting.map((t) => t.title || t.id) });
     }
-    return run(starts(input.profileId, () => call(link, "POST /api/tasks/:id/sessions", { id: task.id }, confirmed ? { ...input, confirmed } : input)), (s) => {
-      if ((task.firstMessage || task.firstMessageAttachments?.length) && !copy) {
-        const images = (task.firstMessageAttachments ?? []).map((id) => ({ id }));
-        const draft = restoreMessageDraft(task.firstMessage ?? "", images);
-        writeSessionDraft(s.id, draft);
-        if (readSessionDraft(s.id) === draft) {
-          void call(link, "PATCH /api/tasks/:id", { id: task.id }, { firstMessage: "" }).catch(() => undefined);
-        }
-      }
+    const filed = !copy && (task.firstMessage || task.firstMessageAttachments?.length);
+    const request = {
+      ...input,
+      ...(confirmed ? { confirmed } : {}),
+      ...(filed && task.firstMessage ? { text: task.firstMessage } : {}),
+      ...(filed && task.firstMessageAttachments?.length ? { attachments: task.firstMessageAttachments } : {}),
+    };
+    return run(starts(input.profileId, () => call(link, "POST /api/tasks/:id/sessions", { id: task.id }, request)), (s) => {
       setSelected(s.id);
+      if (!copy && s.workspaceId === task.workspaceId) {
+        try { movePendingOutcomeDraft(task.workspaceId, task.id, s.id); }
+        catch { setToast({ text: "会话已创建。成果引用仍保留在任务草稿。", error: true }); }
+      }
     });
   };
   const restore = (id: string) => run(() => call(link, "POST /api/sessions/:id/unarchive", { id }), () => setSelected(id));
@@ -547,11 +562,11 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const approve = (approvalId: string, decision: ApprovalDecision) =>
     session ? run(() => call(link, "POST /api/approvals/:approvalId", { approvalId }, { sessionId: session.id, decision })) : Promise.resolve();
   const interrupt = (id: string) => run(() => call(link, "POST /api/sessions/:id/interrupt", { id }));
-  async function send(text: string, attachments: string[], { now, afterTurn }: { now: boolean; afterTurn: boolean }, subsessions: SubsessionSetup[]): Promise<boolean> {
+  async function send(text: string, attachments: string[], { now, afterTurn }: { now: boolean; afterTurn: boolean }): Promise<boolean> {
     if (!session) return false;
     try {
       const referred = annotationRefs.list.map((a) => a.id);
-      const post = (restartClaudeRef?: string) => call(link, "POST /api/sessions/:id/messages", { id: session.id }, { text, ...(session.botLeadTerm ? { purpose: "inquiry" } : {}), ...(attachments.length ? { attachments } : {}), ...(referred.length ? { annotations: referred } : {}), ...(now ? { now: true } : {}), ...(afterTurn ? { afterTurn: true } : {}), ...(subsessions.length ? { subsessions } : {}), ...(restartClaudeRef ? { restartClaudeRef } : {}) });
+      const post = (restartClaudeRef?: string) => call(link, "POST /api/sessions/:id/messages", { id: session.id }, { text, ...(session.botLeadTerm ? { purpose: "work" } : closedOrdinary ? { purpose: "inquiry" } : {}), ...(attachments.length ? { attachments } : {}), ...(referred.length ? { annotations: referred } : {}), ...(now ? { now: true } : {}), ...(afterTurn ? { afterTurn: true } : {}), ...(restartClaudeRef ? { restartClaudeRef } : {}) });
       try {
         await post();
       } catch (err) {
@@ -560,9 +575,9 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
         await post(err.details.ref);
       }
       annotationRefs.sent();
-      if (rootDeliveryPending) {
+      if (rootDeliveryPending && !session.botLeadTerm) {
         setSentPulseKey((n) => n + 1);
-        setToast({ text: `普通对话已发送：第 ${rootDelivery.version} 版最终交付仍为「待审阅」，如需返工请点「退回修改」。` });
+        setToast({ text: `普通对话已发送：第 ${rootDelivery.version} 版最终交付仍为「待审阅」，如需返工请点「继续修改」。` });
       }
       return true;
     } catch (err) {
@@ -593,6 +608,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const appointed = task.botLead?.kind === "appointed";
   const requiredCard = appointed || !!task.managerTaskId && tasks.some((item) => item.botLead?.kind === "appointed" && !item.archivedAt && item.topicId === task.topicId && isManagedBy(tasks, task.id, item.id));
   const changingLead = (task.lead && (!localLead || !!localMain)) || task.botLead?.kind === "pending-upgrade";
+  const canCreateSession = !inBotWorkspace && !task.archivedAt && (!executor || !!copy) && !(copy && copy.state === "revoked") && !changingLead;
   const topicIsLive = !!task.topicId && !!taskTopic && !taskTopic.archivedAt;
   const continueLegacyUpgrade = async () => {
     if (preparingHandoff || !canContinueLegacyUpgrade) return;
@@ -637,7 +653,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
         <StatusMenu
           at={statusAt}
           value={task.column}
-          {...(rootDeliveryPending ? { extraAction: { label: "去「交付与验收」审核…", onClick: () => setDeliveryReviewOpen(true), testId: "status-open-delivery-review" } } : {})}
+          {...(rootDeliveryPending ? { extraAction: { label: "验收交付…", onClick: () => setDeliveryReviewOpen(true), testId: "status-open-delivery-review" } } : {})}
           onPick={(c) => void setColumn(c)}
           onClose={() => setStatusAt(null)}
         />
@@ -648,6 +664,8 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
           task={task}
           tasks={tasks}
           delivery={rootDelivery}
+          workspaceName={workspaces.find(w => w.id === task.workspaceId)?.name}
+          profiles={profiles}
           onOpenTask={(id) => openTask(id)}
           onOpenManagement={() => setManagementOpen(true)}
           onClose={() => setDeliveryReviewOpen(false)}
@@ -724,7 +742,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
 
       {describing && <DescriptionDialog link={link} task={task} onClose={() => setDescribing(false)} />}
       {managedDescription && <DescriptionDialog link={link} task={managedDescription} onClose={() => setManagedDescription(null)} />}
-      {managementOpen && <div className="task-management-panel"><TaskManagement link={link} task={task} tasks={tasks} onOpenTask={(id) => onOpenTask ? onOpenTask(id) : void window.amo?.openInWorkbench?.({ taskId: id })} onDescribe={(id) => setManagedDescription(tasks.find((t) => t.id === id) ?? null)} /></div>}
+      {managementOpen && <div className="task-management-panel"><TaskManagement link={link} task={task} tasks={tasks} onReview={rootDelivery.isRoot && !planeBotJob ? () => setDeliveryReviewOpen(true) : undefined} onOpenTask={(id) => onOpenTask ? onOpenTask(id) : void window.amo?.openInWorkbench?.({ taskId: id })} onDescribe={(id) => setManagedDescription(tasks.find((t) => t.id === id) ?? null)} /></div>}
       {todoBind && <TodoBindDialog view={todoBind.view} target={todoBind.target} onClose={() => setTodoBind(null)} />}
       <PlanBanner link={link} plans={plans} tasks={tasks} workspaces={workspaces} profiles={profiles} />
       <RelayBanner link={link} relays={relays} tasks={tasks} />
@@ -752,18 +770,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                 <BotAvatar name={chatBot.name} avatar={chatBot.avatar} size={20} />
                 <span className="bot-chat-name">{chatBot.name}{ticketChatTitle && ` · ${ticketChatTitle}`}</span>
               </span>
-              {(chatModelLabel || chatEffortLabel) && (
-                <span
-                  className="bot-chat-model"
-                  data-testid="bot-chat-model"
-                  title={[sessionProfile?.label, chatModelLabel && chatModelLabel !== sessionProfile?.label ? chatModelLabel : null, chatEffortLabel && `思考强度 ${chatEffortLabel}`].filter(Boolean).join(" · ")}
-                >
-                  <Mark profile={sessionProfile} small />
-                  {chatModelLabel && <span className="bot-chat-model-name">{chatModelLabel}</span>}
-                  {chatModelLabel && chatEffortLabel && <span className="bot-chat-model-sep" aria-hidden="true">·</span>}
-                  {chatEffortLabel && <span className="bot-chat-effort">{chatEffortLabel}</span>}
-                </span>
-              )}
+              {sessionBadge && <span className="bot-chat-model" data-testid="bot-chat-model"><TaskModelPill model={sessionBadge} /></span>}
             </div>
           ) : session && (
             <SessionHead
@@ -778,6 +785,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
               } : {})}
               topicId={task.topicId}
               model={[shortModel(profile(session.profileId)), modelText].filter(Boolean).join(" · ")}
+              badge={sessionBadge ?? undefined}
               workdir={workdir}
               busy={busy}
               {...(!task.archivedAt ? { tracked: focusPins.has(task.id), onTrack: () => focusPins.toggle(task.id) } : {})}
@@ -791,9 +799,32 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
           )}
           {session && <SessionBanners session={session} taskArchived={!!task.archivedAt} busy={busy} onRestore={() => void restore(session.id)} onReclaim={() => void reclaim(session.id)} />}
           {session && session.cwd && !copy && <WorktreeBar link={link} session={session} onArchiveSession={() => void archive(session.id)} />}
+          {!session && !copy && pendingOutcomeDraft(task.workspaceId, task.id) && <div className="task-outcome-pending" role="status">
+            任务草稿已引用成果。新建会话后可在输入框查看和编辑。
+            <button type="button" className="link-btn" onClick={() => {
+              const cleared = clearPendingOutcomeDraft(task.workspaceId, task.id);
+              setToast({ text: cleared ? "已清空任务草稿" : "无法清空任务草稿，请检查本地存储。", error: !cleared });
+            }}>清空任务草稿</button>
+          </div>}
           <FileLinks link={link} workspaceId={session?.workspaceId ?? task.workspaceId} sessionId={session?.id ?? null} cwd={session?.cwd} onPreview={setPreview} onError={showError} {...(copy ? { remoteTask: task.id } : {})}>
             <ForkFromReply.Provider value={openReplyFork}>
             <Thread
+              emptyAction={liveCount === 0 && canCreateSession ? (
+                <NewSessionCard
+                  link={link}
+                  task={task}
+                  profiles={sessionProfiles}
+                  busy={busy}
+                  localLead={localLead}
+                  {...(task.firstMessage ? { firstMessage: task.firstMessage } : {})}
+                  {...(remoteSpec ? { remote: remoteSpec } : {})}
+                  variant="stage"
+                  onStart={(input) => {
+                    void newSession(input);
+                    setCreating(false);
+                  }}
+                />
+              ) : undefined}
               onShowParticipants={() => { setSidebar(true); setSidebarView("lead"); }}
               reviewCapsule={session && !copy && (
                 <BotReviewCapsule
@@ -806,7 +837,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                 />
               )}
               leadReadOnly={leadReadOnly}
-              lockPermission={localLead}
+              lockPermission={!!task.lead && (leadReadOnly || session?.runtime !== "codex")}
               link={link}
               {...(ownerBot && proposalChatId ? { turnAction: (turnId: string | undefined, latest: boolean) => <BotTopicProposalCards key={`${proposalChatId}:${turnId ?? "latest"}`}
                 link={link} bot={ownerBot} rows={topicProposals} turnId={turnId} latest={latest} onOpenTopic={(proposal) => openCanvas(proposal.topicId!, proposal.taskId!)} onChanged={reloadTopicProposals} /> } : {})}
@@ -825,7 +856,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
               {...(task.firstMessage ? { firstMessage: task.firstMessage } : {})}
               {...(session && profile(session.profileId) ? { profile: profile(session.profileId)! } : {})}
               profiles={profiles}
-              subsessionNotes={settings?.subsessionNotes ?? []}
+              routingConfig={routingConfig}
               tasks={tasks}
               sessions={sessions}
               // A remote task runs on the other computer: this one's projects mean nothing there.
@@ -850,7 +881,10 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
               annotationRefs={annotationRefs}
               decisions={session ? decisions.filter((d) => d.sessionId === session.id) : []}
               composerNotice={
-                teamTasksEnabled && botsEnabled && ownerBot && !copy
+                closedOrdinary ? <div className="ordinary-complete-notice">
+                  <span>任务已完成，可以继续追问。</span>
+                  <button type="button" className="link-btn" disabled={busy} onClick={() => void setColumn("doing")}>继续修改</button>
+                </div> : teamTasksEnabled && botsEnabled && ownerBot && !copy
                   ? <PlaneBotConversation key={ownerBot.id} link={link} bot={ownerBot} session={session} sessions={own} tasks={tasks} onOpen={(id, sessionId) => onOpenTask?.(id, sessionId)} />
                   : <RootDeliveryNotice link={link} delivery={rootDelivery} hidden={deliveryReviewOpen || managementOpen} pulseKey={sentPulseKey} defaultQuickReject={jumpQuickReject} onOpenModal={() => setDeliveryReviewOpen(true)} onJumpRoot={(id) => openTask(id)} />
               }
@@ -880,7 +914,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
         <div className="task-side-slot" style={inBotWorkspace ? undefined : { "--task-side-width": `${sidebarW.width}px` } as CSSProperties}>
           {sidebar && <aside className={inBotWorkspace ? "task-sidebar" : "task-sidebar task-hub"} aria-label="任务侧栏">
             {!inBotWorkspace && (
-              <section className={hubCompact ? "task-hub-card compact" : "task-hub-card"} aria-label="任务信息与操作">
+              <section className={hubCompact ? "task-hub-card compact" : "task-hub-card"} aria-label="任务信息与操作" {...taskSurface(task)}>
                 <div className="task-hub-top">
                   <button
                     type="button"
@@ -891,11 +925,12 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                     aria-label={`状态：${COLUMN_NAMES[task.column]}`}
                     onClick={(e) => setStatusAt(below(e.currentTarget))}
                     data-testid="task-status"
+                    {...taskInfoSurface(task, "任务状态", `当前状态 · ${COLUMN_NAMES[task.column]}`, `松手引用状态 · ${COLUMN_NAMES[task.column]}（不更改）`)}
                   >
                     <span className="meta-dot" style={{ background: task.archivedAt ? "var(--text-faint)" : STATUS_DOT[task.column] }} />
                     {task.archivedAt ? "已归档" : COLUMN_NAMES[task.column]}
                   </button>
-                  <CopyId id={task.id} label="任务" className="task-hub-id" testId="task-id" />
+                  <span {...taskInfoSurface(task, "任务编号", "", "松手引用完整任务编号")}><CopyId id={task.id} label="任务" className="task-hub-id" testId="task-id" /></span>
                   <span className="spacer" />
                   <button
                     type="button"
@@ -933,7 +968,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                   </button>
                 </div>
 
-                <h1 className="task-title task-hub-title" data-testid="task-title">
+                <h1 className="task-title task-hub-title" data-testid="task-title" {...taskSurface(task, undefined, "松手引用任务名与任务说明")}>
                   {ownerBot && <BotAvatar name={ownerBot.name} avatar={ownerBot.avatar} size={24} />}
                   <EditableName
                     value={task.title}
@@ -949,13 +984,14 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                   )}
                   {!copy && ((botsEnabled && ((task.lead && task.botLead?.kind === "appointed") || !!executor || !!task.holderSwitch)) || (!!task.holderReason && !task.holderBot && !task.lead)) && (
                     <span className="task-hub-holder-row">
-                      {botsEnabled && task.lead && <LeadHolderTag directory={directory} task={task} />}
+                      {botsEnabled && task.lead && <LeadHolderTag directory={directory} task={task} model={holderBadge} />}
                       <RouteDeclineMark task={task} />
-                      {botsEnabled && <HolderTag link={link} task={task} tasks={tasks} bots={bots} profiles={profiles} running={own.some((s) => !s.archivedAt && s.status === "running")} onError={showError} />}
+                      {botsEnabled && <HolderTag link={link} task={task} tasks={tasks} bots={bots} profiles={profiles} model={holderBadge} running={own.some((s) => !s.archivedAt && s.status === "running")} onError={showError} />}
                     </span>
                   )}
                 </h1>
 
+                {botsEnabled && task.lead && !task.managerTaskId && !task.remote && !task.archivedAt && !copy && <Team key={task.id} taskId={task.id} link={link} profiles={profiles} openTask={onOpenTask}/>}
                 {leadRoutingLabel && (
                   <button
                     type="button"
@@ -971,6 +1007,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                       setRoutingMenu((current) => (current ? null : { at: below(trigger), trigger }));
                     }}
                     data-testid="task-routing-group"
+                    {...taskInfoSurface(task, "主控派工组", leadRoutingLabel)}
                   >
                     <span>主控派工组</span>
                     <strong>{leadRoutingLabel}</strong>
@@ -988,6 +1025,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                     className="task-hub-review-chip"
                     onClick={() => setDeliveryReviewOpen(true)}
                     data-testid="task-hub-compact-review"
+                    {...deliveryTarget}
                   >
                     <span>● 待你审核 · 第 {rootDelivery.version} 版交付</span>
                     <span className="task-hub-review-chip-cta">
@@ -1005,6 +1043,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                       task={task}
                       workspace={taskWorkspace}
                       topic={taskTopic}
+                      tasks={tasks}
                       branch={git}
                       hideStatus
                       hideId
@@ -1028,6 +1067,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                             });
                           }}
                           data-testid="task-review"
+                          {...reviewTarget}
                         >
                           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
                             <path d="M3 2.5h7l3 3v8H3z" />
@@ -1049,6 +1089,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                           title="书签：这个专题记下的文件和对话片段（Ctrl+Shift+M）"
                           onClick={() => openMarks({ topicId: task.topicId ?? "none", workspaceId: task.workspaceId, taskId: task.id })}
                           data-testid="task-marks"
+                          {...marksTarget}
                         >
                           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
                             <path d="M4.5 2.5h7v11l-3.5-2.6-3.5 2.6z" />
@@ -1064,6 +1105,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                           disabled={busy}
                           onClick={() => void archiveTask()}
                           data-testid="task-archive"
+                          {...taskInfoSurface(task, "归档前检查", `当前状态 · ${COLUMN_NAMES[task.column]}，尚未归档。请只分析归档前需要核对的事项。`, "松手预览归档前检查 · 不会归档")}
                         >
                           <ArchiveIcon size={14} />
                           归档
@@ -1072,27 +1114,31 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                     </div>
                     <div className="task-hub-gov">
                       {rootDelivery.isRoot && !copy && !planeBotJob && (
-                        <button
-                          type="button"
-                          className="task-hub-gov-delivery"
-                          data-pending={rootDeliveryPending ? "true" : undefined}
-                          onClick={() => setDeliveryReviewOpen(true)}
-                          data-testid="task-delivery-review-open"
-                        >
-                          <span>
-                            <strong>交付与验收</strong>
-                            {rootDelivery.version > 0 ? ` · 第 ${rootDelivery.version} 版` : ""}
-                          </span>
-                          <span className="root-delivery-pill" data-tone={rootDeliveryBadge.tone}>{rootDeliveryBadge.text}</span>
-                        </button>
+                        <div className="task-delivery-row">
+                            <button
+                              type="button"
+                              className="task-hub-gov-delivery"
+                              data-pending={rootDeliveryPending ? "true" : undefined}
+                              onClick={() => setDeliveryReviewOpen(true)}
+                              data-testid="task-delivery-review-open"
+                              {...deliveryTarget}
+                            >
+                              <span>
+                                <strong>交付与验收</strong>
+                                {rootDelivery.version > 0 && <span className="task-delivery-version"> · 第 {rootDelivery.version} 版</span>}
+                              </span>
+                              <span className="root-delivery-pill" data-tone={rootDeliveryBadge.tone}>{rootDeliveryBadge.text}</span>
+                            </button>
+                        </div>
                       )}
-                      <button type="button" className="link-btn" aria-expanded={managementOpen} onClick={() => setManagementOpen(!managementOpen)} data-testid="task-management-toggle">
-                        {task.lead && !task.managerTaskId ? "总主控 · 查看管理与交付" : <>直属主控：{tasks.find((t) => t.id === task.managerTaskId)?.title || "未分配"}{task.lead ? " · 查看管理与交付" : " · 设置归属"}</>}
+                      <button type="button" className="link-btn" aria-expanded={managementOpen} onClick={() => setManagementOpen(!managementOpen)} data-testid="task-management-toggle"
+                        {...taskInfoSurface(task, "主控归属", management, "松手引用主控归属 · 不更改")}>
+                        {task.lead && !task.managerTaskId ? "总主控 · 查看管理与交付" : <>直属主控：{manager?.title || "未分配"}{task.lead ? " · 查看管理与交付" : " · 设置归属"}</>}
                       </button>
                       {!copy && <TaskContext link={link} task={task} tasks={tasks} session={session} />}
-                      {!copy && topicIsLive && !task.archivedAt && <button type="button" className="link-btn" onClick={() => openCanvas(task.topicId!, task.id)}>在专题画布定位</button>}
+                      {!copy && topicIsLive && !task.archivedAt && <button type="button" className="link-btn" {...topicSurface(taskTopic!, tasks)} onClick={() => openCanvas(task.topicId!, task.id)}>在专题画布定位</button>}
                       {waitingOn.length > 0 && (
-                        <span className="task-waiting" data-testid="task-waiting" title={WAITING_HINT}>
+                        <span className="task-waiting" data-testid="task-waiting" title={WAITING_HINT} {...taskInfoSurface(task, "等待前置", waitingOn.join("、"))}>
                           等待前置：{waitingOn.join("、")}
                         </span>
                       )}
@@ -1103,7 +1149,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
             )}
 
             {!inBotWorkspace && (
-              <section className={creating ? "task-hub-sessions creating" : "task-hub-sessions"} aria-label="任务会话">
+              <section ref={sessionsSectionRef} className={creating ? "task-hub-sessions creating" : "task-hub-sessions"} aria-label="任务会话">
                 <div className="task-hub-sessions-head">
                   <button
                     type="button"
@@ -1139,18 +1185,33 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                     task={task}
                     sessions={own}
                     workspaces={workspaces}
-                    profiles={localLead ? profiles.filter((profile) => supportsLeadRuntime(profile.runtime)) : profiles}
+                    profiles={sessionProfiles}
                     selected={selected}
                     busy={busy}
                     onSelect={setSelected}
-                    onNewSession={(input) => void newSession(input)}
                     onRestore={(id) => void restore(id)}
                     unread={unread}
-                    creating={creating}
-                    onCreating={setCreating}
                     onCollapse={() => setSessionsHidden(true)}
-                    {...(copy ? { remote: { name: copy.name, allowed: task.remote!.allowed, blocked: copy.blocked } } : {})}
+                    remote={!!copy}
                   />
+                )}
+                {(liveCount > 0 || !!session) && creating && canCreateSession && (
+                  <NewSessionPopover anchorRef={sessionsSectionRef} onClose={() => setCreating(false)}>
+                    <NewSessionCard
+                      link={link}
+                      task={task}
+                      profiles={sessionProfiles}
+                      busy={busy}
+                      localLead={localLead}
+                      {...(remoteSpec ? { remote: remoteSpec } : {})}
+                      variant="popover"
+                      onStart={(input) => {
+                        void newSession(input);
+                        setCreating(false);
+                      }}
+                      onCancel={() => setCreating(false)}
+                    />
+                  </NewSessionPopover>
                 )}
               </section>
             )}
@@ -1163,6 +1224,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                   {showActivityBadge && <span className="sidebar-count" aria-hidden="true">{sideCount}</span>}
                 </button>
                 {showLeadTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "lead"} aria-controls="task-sidebar-lead" onClick={() => setSidebarView("lead")} data-testid="sidebar-lead">{botTabDotTone && <span className="sidebar-bot-dot" data-tone={botTabDotTone} aria-hidden="true" />}{botTabLabel}</button>}
+                {showOutcomesTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "outcomes"} aria-controls="task-sidebar-outcomes" onClick={() => setSidebarView("outcomes")} data-testid="sidebar-outcomes"><LibraryBig size={14} aria-hidden="true"/>成果</button>}
                 {showDescriptionTab && <button type="button" className="btn-ghost small" aria-pressed={activeSidebarView === "description"} aria-controls="task-sidebar-description" onClick={() => setSidebarView("description")} data-testid="sidebar-description">任务说明</button>}
               </div>
               {inBotWorkspace && <button type="button" className="session-list-fold" aria-label="折叠侧栏" aria-expanded={true} title="折叠侧栏" onClick={() => setSidebar(false)} data-testid="sidebar-collapse">›</button>}
@@ -1205,6 +1267,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
             {showLeadTab && <div id="task-sidebar-lead" className="task-sidebar-body" hidden={activeSidebarView !== "lead"}>
               <TaskBotPanel
                 link={link}
+                model={holderBadge}
                 task={task}
                 sessions={sessions}
                 tasks={tasks}
@@ -1225,11 +1288,29 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                 }) : undefined}
               />
             </div>}
+            {showOutcomesTab && <div id="task-sidebar-outcomes" className="task-sidebar-body" hidden={activeSidebarView !== "outcomes"}>
+              {activeSidebarView === "outcomes" && <TaskOutcomes key={task.workspaceId} link={link} task={task} workspaceId={task.workspaceId} workspaces={workspaces}
+                onOpenTask={(id, sessionId) => {
+                  if (id === task.id) { if (sessionId) setSelected(sessionId); else setSidebar(false); }
+                  else onOpenTask?.(id, sessionId);
+                }}/>}
+            </div>}
             {showDescriptionTab && <section id="task-sidebar-description" className="task-sidebar-description" aria-label="任务说明" hidden={activeSidebarView !== "description"}>
               {!task.archivedAt && !copy && <div className="task-sidebar-description-actions">
                 <button type="button" className="btn-ghost small" onClick={() => setDescribing(true)}>{task.description ? "编辑" : "添加说明"}</button>
               </div>}
               <div className="task-sidebar-body" tabIndex={0}>
+                {task.holderBot && session && <p className="side-note">当前会话权限 · {sessionChoices?.permissions.find(p => p.id === session.options.permission)?.label ?? session.options.permission ?? "渠道默认"}{task.assignmentMode && <><br />权限来源 · 机器人接单设置</>}</p>}
+                {task.originBrief && task.originBrief.workspaceId === task.workspaceId && <details className="task-origin-brief">
+                  <summary>来源与背景</summary>
+                  <p className="task-sidebar-description-text">{task.originBrief.goal}</p>
+                  {task.originBrief.summary && <p className="task-sidebar-description-text">{task.originBrief.summary}</p>}
+                  <button type="button" className="btn-ghost small" onClick={() => onOpenTask?.(task.originBrief!.taskId, task.originBrief!.sessionId)}>打开原会话 · {task.originBrief.evidenceIds.length} 条工具记录</button>
+                </details>}
+                {task.requiredChecks?.length && <details className="task-origin-brief" open>
+                  <summary>必须验收项 · {task.requiredChecks.length}</summary>
+                  <ol>{task.requiredChecks.map(row => <li key={row.id}>{row.criterion}</li>)}</ol>
+                </details>}
                 {task.description ? <p className="task-sidebar-description-text" data-testid="task-description">{task.description}</p> : <p className="side-note">还没有说明。</p>}
               </div>
             </section>}
@@ -1244,6 +1325,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                 title={`最终交付待你审核（第 ${rootDelivery.version} 版）· 点击查看或退回`}
                 onClick={() => setDeliveryReviewOpen(true)}
                 data-testid="rail-delivery-review"
+                {...deliveryTarget}
               >
                 <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
                   <path d="M2.5 9.5 4 3.5h8l1.5 6v3h-11zM2.5 9.5h3.2l1 1.5h2.6l1-1.5h3.2" />
@@ -1257,7 +1339,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
               </button>
             )}
             {!inBotWorkspace && !copy && (gitRepo || reviewSession?.cwd) && (
-              <button type="button" className="rail-quick-btn" aria-label="Review" title="Git Review" onClick={() => openReview({ workspaceId: reviewWorkspaceId, ...(reviewSession ? { sessionId: reviewSession.id } : {}), ...(reviewSession?.cwd ? { worktreeSessionId: reviewSession.id } : {}) })} data-testid="task-review">
+              <button type="button" className="rail-quick-btn" aria-label="Review" title="Git Review" {...reviewTarget} onClick={() => openReview({ workspaceId: reviewWorkspaceId, ...(reviewSession ? { sessionId: reviewSession.id } : {}), ...(reviewSession?.cwd ? { worktreeSessionId: reviewSession.id } : {}) })} data-testid="task-review">
                 <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3zM6 7.5h4M8 5.5v4M6 11.5h4" /></svg>
               </button>
             )}
@@ -1267,7 +1349,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
               </button>
             )}
             {!inBotWorkspace && !copy && (
-              <button type="button" className="rail-quick-btn" aria-label="书签" title="书签" onClick={() => openMarks({ topicId: task.topicId ?? "none", workspaceId: task.workspaceId, taskId: task.id })} data-testid="task-marks">
+              <button type="button" className="rail-quick-btn" aria-label="书签" title="书签" {...marksTarget} onClick={() => openMarks({ topicId: task.topicId ?? "none", workspaceId: task.workspaceId, taskId: task.id })} data-testid="task-marks">
                 <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h7v11l-3.5-2.6-3.5 2.6z" /></svg>
               </button>
             )}

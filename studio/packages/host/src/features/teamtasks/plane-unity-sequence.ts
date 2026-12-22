@@ -44,7 +44,7 @@ export async function ensureUnityShortPath(target: string, aliasBase?: string): 
   return alias;
 }
 
-export async function runSequenceEditor(dir: string, spec: UnityLaunch, test: string, started: (pid: number) => Promise<void>): Promise<void> {
+export async function runSequenceEditor(dir: string, spec: UnityLaunch, test: string | undefined, started: (pid: number) => Promise<void>): Promise<void> {
   if ((await readdir(dir)).some((name) => name !== "launch.json" && name !== "owner.json")) throw new Error("本轮运行目录已有测试或录制产物，请重新排队。");
   const cwd = await ensureUnityShortPath(spec.cwd);
   await runEditor(dir, spec, cwd, test, started);
@@ -61,9 +61,15 @@ export function sequenceEditorEnv(dir: string, spec: Pick<UnityLaunch, "runId" |
   };
 }
 
-async function runEditor(dir: string, spec: UnityLaunch, cwd: string, test: string, started: (pid: number) => Promise<void>): Promise<void> {
-  const args = ["-batchmode", "-projectPath", cwd, "-logFile", join(dir, "editor.log"), ...(spec.buildTarget ? ["-buildTarget", spec.buildTarget] : []),
-    "-runTests", "-testPlatform", "PlayMode", "-testFilter", test, "-testResults", join(dir, "tests.xml")];
+export function unityBatchArgs(dir: string, spec: UnityLaunch, cwd: string, test?: string) {
+  if (spec.mode === "compile" ? !!test || !!spec.method : !test) throw new Error("Unity 验证模式与测试方法不匹配。");
+  return ["-batchmode", "-projectPath", cwd, "-logFile", join(dir, "editor.log"), ...(spec.buildTarget ? ["-buildTarget", spec.buildTarget] : []),
+    ...(test ? ["-runTests", "-testPlatform", "PlayMode", "-testFilter", test, "-testResults", join(dir, "tests.xml")] : ["-quit"])];
+}
+
+async function runEditor(dir: string, spec: UnityLaunch, cwd: string, test: string | undefined, started: (pid: number) => Promise<void>): Promise<void> {
+  const compile = spec.mode === "compile";
+  const args = unityBatchArgs(dir, spec, cwd, test);
   const checkBuild = watchUnityBuild(dir, cwd, Date.now());
   const editor = spawn(spec.editor, args, { cwd, windowsHide: true, stdio: "ignore", env: sequenceEditorEnv(dir, spec) });
   let failure: UnityBuildFailure | undefined, checking: Promise<void> | undefined;
@@ -79,8 +85,8 @@ async function runEditor(dir: string, spec: UnityLaunch, cwd: string, test: stri
   const exit = new Promise<void>((accept, reject) => {
     editor.once("error", reject);
     editor.once("exit", (code, signal) => {
-      if (expired) reject(new Error("Unity PlayMode 测试超时。"));
-      else if (code !== 0) reject(new Error(`Unity PlayMode 测试退出码为 ${code ?? signal}，请查看 tests.xml 和 Editor 日志。`));
+      if (expired) reject(new Error(compile ? "Unity 编译超时。" : "Unity PlayMode 测试超时。"));
+      else if (code !== 0) reject(new Error(compile ? `Unity 编译退出码为 ${code ?? signal}，请查看 Editor 日志。` : `Unity PlayMode 测试退出码为 ${code ?? signal}，请查看 tests.xml 和 Editor 日志。`));
       else accept();
     });
   });

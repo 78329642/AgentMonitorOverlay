@@ -50,16 +50,45 @@ export function planeBotStatus(job: Pick<PlaneBotJob, "state" | "systemPauseReas
   return status[job.state];
 }
 
-export function PlaneBotCanvasLink({ job }: { job: PlaneBotJob }) {
+export function PlaneBotCanvasLink({ job, onOpen }: { job: PlaneBotJob; onOpen?(): void }) {
   const { rootTaskId, topicId } = job;
   if (!rootTaskId || !topicId || !window.amo?.openInWorkbench) return null;
-  return <button type="button" className="btn-ghost small" onClick={() => void window.amo?.openInWorkbench?.(focusCanvasTarget(topicId, rootTaskId,
-    !job.manualIntake && job.state === "review" && job.delivery ? { resultId: job.delivery.resultId } : undefined))}>{job.manualIntake ? "查看执行画布" : "打开专题画布"}</button>;
+  return <button type="button" className="btn-ghost small plane-bot-canvas-link" onClick={() => { onOpen?.(); void window.amo?.openInWorkbench?.(focusCanvasTarget(topicId, rootTaskId,
+    !job.manualIntake && job.state === "review" && job.delivery ? { resultId: job.delivery.resultId } : undefined)); }}>
+    <svg className="plane-bot-btn-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>
+    {job.manualIntake ? "查看执行画布" : "打开专题画布"}
+  </button>;
 }
 
-export function PlaneBotExecutionLocation({ job }: { job: PlaneBotJob }) {
+export function PlaneBotExecutionLocation({ job, layout = "inline" }: { job: PlaneBotJob; layout?: "inline" | "grid" }) {
   if (!job.manualIntake) return null;
-  return <p className="side-note">执行位置：{job.useWorktree === false ? "项目原目录" : "独立工作树"}{job.startBranch ? ` · 起始分支 ${job.startBranch}` : ""} · 接单后已锁定</p>;
+  const location = job.useWorktree === false ? "项目原目录" : "独立工作树";
+  if (layout === "grid") {
+    return <dl className="plane-bot-meta-grid" data-columns={job.startBranch ? "3" : "2"}>
+      <div className="plane-bot-meta-cell">
+        <dt className="plane-bot-meta-label">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" /></svg>
+          执行位置
+        </dt>
+        <dd className="plane-bot-meta-value">{location}</dd>
+      </div>
+      {job.startBranch && <div className="plane-bot-meta-cell">
+        <dt className="plane-bot-meta-label">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M18 9a9 9 0 0 1-9 9" /></svg>
+          起始分支
+        </dt>
+        <dd className="plane-bot-meta-value plane-bot-meta-branch" title={job.startBranch}>{job.startBranch}</dd>
+      </div>}
+      <div className="plane-bot-meta-cell">
+        <dt className="plane-bot-meta-label">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+          分支状态
+        </dt>
+        <dd className="plane-bot-meta-value">接单后已锁定</dd>
+      </div>
+    </dl>;
+  }
+  return <p className="side-note">执行位置：{location}{job.startBranch ? ` · 起始分支 ${job.startBranch}` : ""} · 接单后已锁定</p>;
 }
 
 export function PlaneBotWritebackHistory({ job }: { job: PlaneBotJob }) {
@@ -229,7 +258,7 @@ export function PlaneBotDeliveryCard({ link, job, onJobChange, onReload, onOpen,
       {canCheck && <button className="btn-ghost small" type="button" disabled={busy} onClick={() => void start()}>{busy ? "正在发送…" : check ? "再让 Bot 检查" : "让 Bot 对照检查"}</button>}
       {check?.taskId && check.sessionId && <button className="btn-ghost small" type="button" onClick={() => onOpen(check.taskId!, check.sessionId!)}>打开 Bot 聊天</button>}
     </div>;
-  const originalReview = job.originalReview && <PlaneOriginalReview key={job.originalReview.commit ?? job.originalReview.resultId} link={link} job={job} onJobChange={onJobChange} onReload={onReload} onOpen={onOpen} hidePrimaryDecision={splitDelivery} />;
+  const originalReview = job.originalReview && <PlaneOriginalReview key={job.originalReview.commit ?? job.originalReview.resultId} link={link} job={job} onJobChange={onJobChange} onReload={onReload} onOpen={onOpen} hidePrimaryDecision={splitDelivery} showReplay={!!pageActions} />;
   const review = job.originalReview;
   const runtimeNotice = splitDelivery && review && (
     job.unityEnvironment ? { tone: "error" as const, text: job.unityEnvironment.message, action: "查看诊断与日志" }

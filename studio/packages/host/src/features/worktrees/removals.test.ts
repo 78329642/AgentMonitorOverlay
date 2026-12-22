@@ -45,6 +45,15 @@ it.each([false, true])("resumes a persisted deletion and checks the directory id
     const workspace = store.addWorkspace({ path: repo, name: "Worktree test" });
     rememberDirectWorktree(store, { checkout: path, cwd: path, directory }, workspace, undefined, "task");
 
+    const runner = vi.spyOn(first.teamTasks.planeBots.unityReviews, "worktreeCheckouts").mockReturnValue([{
+      key: "runner", taskId: "previous-job", source: repo, name: "共享验收树", checkout: path, cwd: path, busy: false, releasedAt: new Date().toISOString(),
+    }]);
+    await expect(first.worktrees.list()).resolves.toMatchObject([{ kind: "unity", state: "blocked", reason: expect.stringContaining("永久保留") }]);
+    await expect(first.worktrees.remove(id, { head })).rejects.toThrow("永久保留");
+    await expect(first.worktrees.queueRemoval(id, { head })).rejects.toThrow("永久保留");
+    expect(existsSync(path)).toBe(true);
+    runner.mockRestore();
+
     await expect(first.worktrees.queueRemoval(id, { head })).resolves.toEqual({ ok: true, queued: true });
     expect(first.worktrees.removals()).toEqual([{ id, error: undefined }]);
     await expect(first.worktrees.list()).resolves.toEqual([expect.objectContaining({ id, removal: { id } })]);

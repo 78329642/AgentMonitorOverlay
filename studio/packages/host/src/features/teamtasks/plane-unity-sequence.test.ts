@@ -45,6 +45,18 @@ it("reads Editor import and NUnit durations from their own artifacts", async () 
   } finally { removeTempDir(dir); }
 });
 
+it("only quits immediately for compilation and always passes a specific filter for PlayMode", () => {
+  const spec = { cwd: "project", editor: "Unity.exe", seconds: 20, commit: "fixture" };
+  const compile = sequence.unityBatchArgs("run", { ...spec, mode: "compile" }, spec.cwd);
+  expect(compile).toEqual(["-batchmode", "-projectPath", spec.cwd, "-logFile", join("run", "editor.log"), "-quit"]);
+  for (const mode of ["test", "visual"] as const) {
+    const args = sequence.unityBatchArgs("run", { ...spec, mode }, spec.cwd, method);
+    expect(args.slice(-7)).toEqual(["-runTests", "-testPlatform", "PlayMode", "-testFilter", method, "-testResults", join("run", "tests.xml")]);
+    expect(args).not.toContain("-quit");
+    expect(() => sequence.unityBatchArgs("run", { ...spec, mode }, spec.cwd)).toThrow(/不匹配/);
+  }
+});
+
 it("recognizes the explicit PlayMode selector without changing a normal Editor entry point", () => {
   expect(sequenceTestName("UnityTests.PlayMode." + method)).toBe(method);
   expect(sequenceTestName("MagicWarrior.Editor.StealResultCoinVerification.Run")).toBeUndefined();
@@ -331,6 +343,34 @@ it.each([true, false])("classifies an archive failure without masking the PlayMo
     encode.mockRestore();
     nunit.mockRestore();
     editor.mockRestore();
+    removeTempDir(dir);
+  }
+});
+
+it.each(["compile", "test", "visual", "compile-error"])("keeps the evidence requirements separate for %s", async (scenario) => {
+  const dir = mkdtempSync(join(tmpdir(), "amo-unity-mode-"));
+  const mode = scenario === "compile-error" ? "compile" : scenario;
+  const editor = vi.spyOn(sequence, "runSequenceEditor").mockImplementation(async (_dir, _spec, _test, started) => {
+    await started(process.pid);
+    writeFileSync(join(dir, "editor.log"), scenario === "compile-error" ? "Assets/Test.cs(1,2): error CS1002: ; expected" : "Batchmode quit successfully invoked - shutting down!");
+  });
+  const nunit = vi.spyOn(sequence, "verifySequenceResults").mockResolvedValue(undefined);
+  const encode = vi.spyOn(sequence, "encodeSequence").mockResolvedValue(undefined);
+  const archive = vi.spyOn(generatedOutput, "archiveSequenceEditorOutput").mockResolvedValue(undefined);
+  const restore = vi.spyOn(generatedOutput, "restoreTrackedEditorModifications").mockResolvedValue([]);
+  try {
+    writeFileSync(join(dir, "launch.json"), JSON.stringify({ cwd: dir, mode, automated: true, commit: "fixture", method: mode === "compile" ? undefined : "UnityTests.PlayMode." + method }));
+    await runUnityReviewProcess(dir);
+    const status = JSON.parse(readFileSync(join(dir, "status.json"), "utf8"));
+    expect(status.state).toBe(scenario === "compile-error" || mode === "visual" ? "failed" : "ready");
+    expect(status.video).toBeUndefined();
+    expect(editor.mock.calls[0]?.[2]).toBe(mode === "compile" ? undefined : method);
+    expect(nunit).toHaveBeenCalledTimes(mode === "compile" ? 0 : 1);
+    expect(encode).not.toHaveBeenCalled();
+    expect(restore).toHaveBeenCalledOnce();
+    if (scenario === "compile-error") expect(status.message).toContain("CS1002");
+  } finally {
+    for (const spy of [editor, nunit, encode, archive, restore]) spy.mockRestore();
     removeTempDir(dir);
   }
 });

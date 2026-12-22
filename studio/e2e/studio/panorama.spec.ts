@@ -1,6 +1,7 @@
 import { selectSettingsPage } from "../support/settings.js";
 import { expect, test, type Page } from "@playwright/test";
 import type { CanvasDoc, Session, StateSnapshot, Task, Topic, Workspace } from "@amo-studio/protocol";
+import { seedLegacyDependency } from "../support/canvas-history.js";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
 // 全景 (设置 → 测试功能, 2026-11-01): off by default; turned on, it shows every live topic's tasks as lanes on a deck.gl
@@ -67,16 +68,17 @@ test("全景: off by default, turned on in 测试功能, opened from the left co
   await expect
     .poll(async () => (await studio!.api<StateSnapshot>("GET", "/api/state")).sessions.filter((s) => s.status === "awaiting-approval").length, { timeout: 30_000 })
     .toBe(2);
-  // On the canvas, c waits for a: an arc from a's goal to c's start.
+  // A historical dependency makes c wait for a: an arc from a's goal to c's start.
   const doc = await studio.api<CanvasDoc>("GET", `/api/topics/${topic.id}/canvas`);
-  await studio.api("PUT", `/api/topics/${topic.id}/canvas`, {
+  const saved = await studio.api<CanvasDoc>("PUT", `/api/topics/${topic.id}/canvas`, {
     ...doc,
     nodes: [
       { id: "n-a", kind: "task", taskId: a.task.id, groupId: null, pos: { x: 40, y: 40 } },
       { id: "n-c", kind: "task", taskId: c.task.id, groupId: null, pos: { x: 400, y: 40 } },
     ],
-    edges: [{ id: "e1", kind: "depends", from: a.task.id, to: c.task.id }],
   });
+  const legacy = { id: "e1", kind: "depends" as const, from: a.task.id, to: c.task.id };
+  expect((await seedLegacyDependency(studio, saved, legacy)).edges).toEqual([legacy]);
 
   // Off by default: no entry in the left column, and no tab either.
   const entry = page.getByTestId("nav-panorama");

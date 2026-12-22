@@ -13,7 +13,8 @@ export function useLeadWorkStatus(link: HostLink, state: StateSnapshot | null) {
   const roots = tasks.filter((task) => task.column === "review" && task.lead && !task.managerTaskId && !task.archivedAt && !task.remote && task.botLead?.kind === "appointed" && !!task.topicId &&
     state?.topics.some((topic) => topic.id === task.topicId && !topic.archivedAt));
   const flow = useTaskFlow(link, tasks, null, roots.map((root) => root.id));
-  const reviews: LeadReviewAttention[] = [];
+  const reviews: LeadReviewAttention[] = tasks.flatMap(task => task.commissionedReview && !task.remote && !task.archivedAt &&
+    (!task.topicId || state?.topics.some(t => t.id === task.topicId && !t.archivedAt)) ? [{ task, ...task.commissionedReview }] : []);
   const unfinished = new Set<Id>();
   for (const task of roots) {
     const resultId = flow.homes.get(task.id)?.pendingUserReviewResultId;

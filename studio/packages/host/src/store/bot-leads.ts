@@ -154,11 +154,12 @@ export class BotLeadStore {
       WHERE id = ? AND launch_session_id = ? AND ended_at IS NULL AND run_state = 'starting'`).run(sessionId, termId, sessionId).changes === 1;
   }
 
-  setRunState(termId: Id, state: BotLeadTerm["runState"], reason?: string): void {
+  setRunState(termId: Id, state: BotLeadTerm["runState"], reason?: string, snapshot?: BotLeadConfigSnapshot): void {
     this.store.db.prepare(`UPDATE studio_bot_lead_terms SET run_state = ?, reason = ?,
+      snapshot = COALESCE(?, snapshot),
       session_id = CASE WHEN ? = 'pending' THEN NULL ELSE session_id END,
       launch_session_id = CASE WHEN ? = 'pending' THEN NULL ELSE launch_session_id END
-      WHERE id = ? AND ended_at IS NULL`).run(state, reason ?? null, state, state, termId);
+      WHERE id = ? AND ended_at IS NULL`).run(state, reason ?? null, snapshot ? JSON.stringify(snapshot) : null, state, state, termId);
   }
 
   operation(id: Id): LeadOperation | null {
@@ -252,9 +253,26 @@ export class BotLeadStore {
   }
 }
 
+// A manual grant is valid for one native thread only. New appointments still use the read-only snapshot.
+export function manualLeadPermission(store: Store, session: Session): boolean {
+  return session.runtime === "codex" && !!session.runtimeRef && (session.options.permission === "workspace-write" || session.options.permission === "full-auto")
+    && store.getKv(`codex-lead-grant:${session.id}`)?.value === `${session.runtimeRef}:${session.options.permission}`;
+}
+
+/** A manual lead grant covers the whole checkout. Ignore receipts retired by a thread or role change. */
+export function grantedLeadSessions(store: Store): Session[] {
+  const prefix = "codex-lead-grant:";
+  return store.listKv(prefix).flatMap(({ key }) => {
+    const s = store.getSession(key.slice(prefix.length));
+    if (!s?.taskId || s.archivedAt || s.kind !== "main" || s.parentId || s.writer !== "workbench" || !manualLeadPermission(store, s)) return [];
+    const task = store.getTask(s.taskId);
+    return task?.lead && !task.archivedAt && !task.remote && task.workspaceId === s.workspaceId ? [s] : [];
+  });
+}
+
 export function leadSessionShape(store: Store, session: Session, term: BotLeadTerm): boolean {
   const nativeProof = session.runtime === "claude" ? session.runtimeRef : store.getKv(`${session.runtime}-lead-readonly:${session.id}`)?.value;
   return session.taskId === term.taskId && session.kind === "main" && !session.parentId && !session.archivedAt && session.writer === "workbench"
-    && !!session.runtimeRef && session.profileId === term.snapshot.profileId && session.runtime === term.snapshot.runtime && session.options.permission === term.snapshot.options.permission
+    && !!session.runtimeRef && session.profileId === term.snapshot.profileId && session.runtime === term.snapshot.runtime && (session.options.permission === term.snapshot.options.permission || manualLeadPermission(store, session))
     && nativeProof === session.runtimeRef && matchesLeadTerm(session.botLeadTerm ?? null, term);
 }

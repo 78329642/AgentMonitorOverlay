@@ -7,6 +7,7 @@ import type { SessionsFeature } from "./service.js";
 import { HostError, isRemoteCopy } from "../../core/shared.js";
 import { managesTask } from "../../core/role.js";
 import { BotLeadStore } from "../../store/bot-leads.js";
+import { PLANE_TICKET_INSTRUCTION, planeTicketChatForRoot } from "../../store/plane-bot.js";
 import { isBotHome } from "../bots/data.js";
 
 // 会话收件箱 (2026-11-04, plans/done/message-delivery.md): messages from agents and from Studio itself — a 中转 reply, 值守
@@ -439,14 +440,30 @@ export class SessionInbox extends Feature<"sharedContext"> {
     }
   }
 
+  private relaySourceError(item: Extract<SessionItem, { type: "user" }>, taskId?: Id | null): string | undefined {
+    if (item.id.startsWith(PLANE_TICKET_INSTRUCTION)) {
+      // The ticket chat relays the person's request to its own lead. It never manages the execution tree.
+      const invalid = "工单聊天或主控已变更，或工单已停止执行。请在当前工单中重新发送。";
+      if (!taskId || this.store.getTask(taskId)?.column !== "doing" || item.messagePurpose !== "work" || !item.afterTurn) return invalid;
+      const chat = planeTicketChatForRoot(this.store, taskId);
+      if (!chat || chat.archivedAt || chat.id !== item.relayFromSessionId) return invalid;
+      const term = new BotLeadStore(this.store).currentTerm(taskId);
+      if (term?.state !== "active" || term.sessionId !== item.sessionId) return invalid;
+      return;
+    }
+    if (item.relayFromSessionId && (!taskId || !managesTask(this.host, item.relayFromSessionId, taskId))) return "原主控已不在此任务的管理范围，这条待送传话已失效；请由当前主控重新发送。";
+  }
+
   /** Rechecked at actual dispatch, including held messages surviving a Host restart or manual retry. */
   checkSource(item: SessionItem): void {
     this.validateProducerMessage(item);
     if (item.type === "user" && item.delivery === "expired") throw new HostError("read_only", item.deliveryReason ?? "这条通知已过期，不能重新发送。");
     if (!this.f.sharedContext.validateMessage(item.sessionId, item.id)) { this.expire(item.id, "共同需求通知已失效，请读取当前任务的共同需求。"); throw new HostError("read_only", "共同需求通知已失效，请读取当前任务的共同需求。"); }
-    if (item.type !== "user" || !item.relayFromSessionId) return;
-    const taskId = this.store.getSession(item.sessionId)?.taskId;
-    if (!taskId || !managesTask(this.host, item.relayFromSessionId, taskId)) { this.expire(item.id, "原主控已不在此任务的管理范围，这条待送传话已失效；请由当前主控重新发送。"); throw new HostError("read_only", "原主控已不在此任务的管理范围，这条待送传话已失效；请由当前主控重新发送。"); }
+    if (item.type !== "user") return;
+    if (item.id.startsWith(PLANE_TICKET_INSTRUCTION)) this.host.requireTeamTasks();
+    else if (!item.relayFromSessionId) return;
+    const error = this.relaySourceError(item, this.store.getSession(item.sessionId)?.taskId);
+    if (error) { this.expire(item.id, error); throw new HostError("read_only", error); }
   }
 
   /** Permanent transport terminal state; frozen historical text remains inspectable. */
@@ -474,7 +491,8 @@ export class SessionInbox extends Feature<"sharedContext"> {
       const automatic = !item.relayFromSessionId && (item.rebaseOnContextUpgrade || this.store.listTaskPlans().some((p) => p.fromSessionId === sessionId && p.fromTaskId === session.taskId && item.id.startsWith(`i-taskplan-${p.id}-`)) || this.store.listRelays().some((r) => r.fromSessionId === sessionId && r.fromTaskId === session.taskId && item.id.startsWith(`i-relay-receipt-${r.id}`)));
       if (!item.messagePurpose && (automatic || item.id.startsWith("i-context-") && this.f.sharedContext.validateMessage(sessionId, item.id))) this.store.replaceItem({ ...item, messagePurpose: "notification", ...(automatic ? { rebaseOnContextUpgrade: true } : {}) });
       const token = [...item.text.matchAll(/^\[AMO_SHARED_CONTEXT:([^\]]+)\]\r?$/gm)].map((m) => m[1]);
-      const validSource = !item.relayFromSessionId || !!session.taskId && managesTask(this.host, item.relayFromSessionId, session.taskId);
+      const sourceError = this.relaySourceError(item, session.taskId);
+      const validSource = !sourceError;
       if (validSource && this.f.sharedContext.validateMessage(sessionId, item.id)) continue;
       const view = session.taskId ? this.f.sharedContext.get(session.taskId) : null;
       const old = this.f.sharedContext.receipts(sessionId).find((r) => token.includes(r.requirementId));
@@ -482,11 +500,11 @@ export class SessionInbox extends Feature<"sharedContext"> {
       // Legacy receipt rows can be recognised by their persisted producer, never by guessing message intent.
       const replace = (!!item.relayFromSessionId || automatic) && validSource && view?.validBinding && view.binding && !!old && old.rootTaskId === root && view.binding.rootTaskId === root && old.requirementId !== view.binding.id;
       this.store.transaction(() => {
-        this.expire(item.id, validSource ? "共同需求已升级或原绑定已失效；此通知保留为历史。" : "原主控已不在当前管理范围；此通知永久撤回。");
+        this.expire(item.id, sourceError ?? "共同需求已升级或原绑定已失效；此通知保留为历史。");
         if (replace && !session.archivedAt && session.writer !== "archived") {
           const start = item.text.search(/^\[AMO_SHARED_CONTEXT:/m);
           const business = start < 0 ? item.text : item.text.slice(0, start).trimEnd();
-          void this.put(sessionId, business, item.relayFromSessionId, `${item.id}-context-${view.binding!.id}`, { purpose: automatic ? "notification" : item.messagePurpose, replacesItemId: item.id, images: item.images, delegationReport: item.delegationReport, ...(automatic ? { rebaseOnContextUpgrade: true } : {}) }).catch((error: unknown) => this.log(`replacement inbox: ${String(error)}`));
+          void this.put(sessionId, business, item.relayFromSessionId, `${item.id}-context-${view.binding!.id}`, { purpose: automatic ? "notification" : item.messagePurpose, replacesItemId: item.id, afterTurn: item.afterTurn, images: item.images, delegationReport: item.delegationReport, ...(automatic ? { rebaseOnContextUpgrade: true } : {}) }).catch((error: unknown) => this.log(`replacement inbox: ${String(error)}`));
         }
       });
     }

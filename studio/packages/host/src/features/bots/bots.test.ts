@@ -54,6 +54,38 @@ it("migrates old memory to one directory per Bot and uses on-disk Markdown witho
   expect(existsSync(host.bots.files(other.id).folder)).toBe(true);
 });
 
+it("checks concurrent skill edits inside the Bot save queue before writing any files", async () => {
+  const { host } = start();
+  const bot = host.bots.save(input);
+  const expectedSkills = { profileId: bot.profileId, workspaceId: bot.workspaceId, skills: [] };
+  const first = { id: "first", name: "检查", source: "global", label: "本机" };
+  const second = { ...first, id: "second", name: "整理" };
+  const [accepted, stale] = await Promise.allSettled([
+    host.bots.updateSettings({ changes: { skills: [first] }, expectedFiles: {}, expectedSkills }, bot.id),
+    host.bots.updateSettings({ changes: { skills: [second], memory: "不能写入" }, expectedFiles: { memory: bot.memory }, expectedSkills }, bot.id),
+  ]);
+  expect(accepted).toMatchObject({ status: "fulfilled", value: { skills: [first] } });
+  expect(stale).toMatchObject({ status: "rejected", reason: { code: "conflict", message: expect.stringContaining("技能已变化") } });
+  expect(host.bots.bot(bot.id)).toMatchObject({ memory: bot.memory, skills: [first] });
+
+  await host.bots.updateSettings({ changes: { memory: "独立更新" }, expectedFiles: { memory: bot.memory } }, bot.id);
+  const cleared = await host.bots.updateSettings({ changes: { skills: [] }, expectedFiles: {}, expectedSkills: { ...expectedSkills, skills: [first] } }, bot.id);
+  expect(cleared).toMatchObject({ memory: "独立更新", skills: [] });
+});
+
+it("rejects stale skill scopes and still accepts clients without a skill baseline", async () => {
+  const { host, root } = start();
+  const bot = host.bots.save(input);
+  const project = host.projects.addWorkspace({ path: root });
+  const expectedSkills = { profileId: bot.profileId, workspaceId: bot.workspaceId, skills: [] };
+  const changes = { skills: [{ id: "test", name: "检查", source: "global", label: "本机" }] };
+  await host.bots.updateSettings({ changes: { workspaceId: project.id }, expectedFiles: {} }, bot.id);
+  await expect(host.bots.updateSettings({ changes, expectedFiles: {}, expectedSkills }, bot.id)).rejects.toMatchObject({ code: "conflict" });
+  await host.bots.updateSettings({ changes: { workspaceId: null, profileId: "dsh-memory-fixture" }, expectedFiles: {} }, bot.id);
+  await expect(host.bots.updateSettings({ changes, expectedFiles: {}, expectedSkills }, bot.id)).rejects.toMatchObject({ code: "conflict" });
+  await expect(host.bots.updateSettings({ changes, expectedFiles: {} }, bot.id)).resolves.toMatchObject(changes);
+});
+
 it("keeps notes in the owning Bot folder and rejects stale writes and traversal", () => {
   const { host } = start();
   const bot = host.bots.save(input);
@@ -680,7 +712,8 @@ it("counts a return once and attributes rework to the Bots who worked on that ve
   const { host, store } = start();
   const a = host.bots.save(input);
   const b = host.bots.save({ ...input, name: "复查" });
-  const { task, session } = await host.tasks.createTask({ capabilityBotIds: [a.id, b.id], firstSession: { profileId: "mock", text: "开始" } });
+  const topicId = host.topics.createTopic({ title: "复查" }).id;
+  const { task, session } = await host.tasks.createTask({ topicId, lead: true, leadMode: "local", capabilityBotIds: [a.id, b.id], firstSession: { profileId: "mock", text: "开始" } });
   const id = session!.id;
   const acceptanceChecks = [{ criterion: "完成", status: "verified" as const, detail: "已检查" }];
   await vi.waitFor(() => expect(store.getSession(id)?.status).toBe("idle"));
@@ -706,7 +739,8 @@ it("credits only actual work, freezes each delivery, and shares accepted lessons
   const a = host.bots.save(input);
   const b = host.bots.save({ ...input, name: "架构" });
   const c = host.bots.save({ ...input, name: "旁观" });
-  const { task } = await host.tasks.createTask({ title: "协作", capabilityBotIds: [a.id, b.id] });
+  const topicId = host.topics.createTopic({ title: "协作" }).id;
+  const { task } = await host.tasks.createTask({ title: "协作", topicId, lead: true, leadMode: "local", capabilityBotIds: [a.id, b.id] });
   host.tasks.changeCapability(task.id, { add: c.id });
   host.tasks.changeCapability(task.id, { remove: c.id });
   expect(store.getTask(task.id)?.botParticipation).toBeUndefined();
@@ -755,6 +789,9 @@ it("combines task capabilities per turn without adopting an identity, private me
   const last = () => JSON.stringify(servers.fakes.get("mock")!.calls.filter(c => c.method === "turn/start").at(-1)?.params);
   expect(last()).toContain(first.purpose);
   expect(last()).toContain(second.purpose);
+  expect(last()).toContain("这是普通任务");
+  expect(last()).not.toContain("task_submit_result");
+  expect(() => host.orchestration.submit(session.id, "提交", "检查")).toThrow("有效管理树");
   expect(last()).toContain("与本次请求相关的职责转化为具体步骤和验收条件");
   expect(last()).toContain("交付前逐项核对验收条件");
   expect(last()).toContain("项目经验仅供参考");
@@ -847,6 +884,26 @@ it("keeps a held card's manual override until both model and effort have been re
   expect(override()).toBeUndefined();
 });
 
+it("keeps a held card's Fast choice across sessions without pinning inherited model fields or changing its Bot", async () => {
+  const { host, store } = start();
+  const bot = host.bots.save({ ...input, fast: true, permission: "read-only" });
+  const { task, session } = await host.tasks.createTask({ executorBotId: bot.id, firstSession: { profileId: "mock", text: "审核" } });
+  store.updateSession(session!.id, { options: { ...session!.options, model: "fake-model", effort: "high" } });
+  await host.sessions.updateSessionOptions(session!.id, { fast: false, permission: "full-auto" });
+  expect(taskExecutor(store, task.id)!.options).toEqual({ fast: false, permission: "read-only" });
+  expect(store.getTask(task.id)?.modelOverride).toBeUndefined();
+  const next = await host.tasks.addSession(task.id, { profileId: "mock" });
+  expect(next.options).toMatchObject({ fast: false, permission: "read-only" });
+  await host.sessions.updateSessionOptions(next.id, { fast: true, model: "fake-model", effort: "low" });
+  expect(taskExecutor(store, task.id)!.options).toMatchObject({ model: "fake-model", effort: "low", fast: true });
+  const override = store.getTask(task.id)?.modelOverride;
+  expect(override?.to.model).toBe("fake-model");
+  await host.sessions.updateSessionOptions(next.id, { fast: null });
+  expect(taskExecutor(store, task.id)!.options).not.toHaveProperty("fast");
+  expect(store.getTask(task.id)?.modelOverride).toEqual(override);
+  expect(host.bots.bot(bot.id).fast).toBe(true);
+});
+
 it("ignores unrelated option edits and preserves the original model on a legacy override", async () => {
   const { host, store } = start();
   const bot = host.bots.save(input);
@@ -917,6 +974,8 @@ it("lets only the originating agent dispatch a mention and delivers one reply ba
   expect(store.getItem(`bot-request:${request.id}`)).toMatchObject({ text: expect.stringContaining("来源任务") });
   const itemId = `bot-reply:${request.id}`;
   await vi.waitFor(() => expect(store.getItem(itemId)).toMatchObject({ sessionId: source, text: expect.stringContaining(question.slice(0, 60)) }));
+  // The inbox item is visible before inbox.put resolves and the sender records its delivery.
+  await vi.waitFor(() => expect(host.bots.requests(source).find(r => r.id === request.id)?.reported).toBe(true));
   const letter = store.getItem(itemId);
   expect(store.getSession(request.sessionId!)?.previousAttentionAt).toBeNull();
   if (letter?.type !== "user" || !letter.botLetter) throw new Error("Missing Bot reply");
@@ -1038,12 +1097,12 @@ it("starts a real isolated Git worktree for an approved result once", async () =
   expect(host.bots.workerHandoff(first.task.id, "unrelated-request")).toBeUndefined();
 });
 
-it("delivers an opted-in Bot question once, refuses a handoff, acknowledges it and sends progress to the actual source", async () => {
+it("delivers an allowed Bot question once, refuses a handoff, acknowledges it and sends progress to the actual source", async () => {
   const { host, store } = start();
   const preferences = { ...DEFAULT_BOT_PREFERENCES, allowPeerCollaboration: true };
   const alpha = host.bots.save({ ...input, preferences });
   const beta = host.bots.save({ ...input, preferences, name: "开发搭档" });
-  const outsider = host.bots.save({ ...input, name: "私人机器人" });
+  const outsider = host.bots.save({ ...input, name: "私人机器人", preferences: { ...DEFAULT_BOT_PREFERENCES, allowPeerCollaboration: false } });
   const home = await host.bots.home(alpha.id);
   await host.sessions.sendMessage(home.id, "请处理协作 [[slow]]", [], [], { fromPerson: true });
   await vi.waitFor(() => expect(store.getSession(home.id)?.status).toBe("running"));

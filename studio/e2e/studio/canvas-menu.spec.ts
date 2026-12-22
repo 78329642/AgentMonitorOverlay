@@ -12,7 +12,7 @@ test.afterEach(async () => {
   studio = undefined;
 });
 
-test("canvas right-click: descriptions, colour marks, 连依赖, notes and groups (2026-10-17)", async () => {
+test("canvas right-click: descriptions, colour marks, ordinary completion, notes and groups", async () => {
   studio = await launchStudio();
   const { page } = studio;
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
@@ -64,33 +64,12 @@ test("canvas right-click: descriptions, colour marks, 连依赖, notes and group
   await expect(card("装甲车").getByTestId("canvas-card-desc")).toHaveText("迁移装甲车和弹射闪电");
   expect((await studio.api<{ tasks: Task[] }>("GET", "/api/state")).tasks.find((t) => t.id === tank.id)?.description).toBe("迁移装甲车和弹射闪电");
 
-  // 连依赖: the card picked second waits for the first (the cards apart first, so the line between them can be clicked).
-  const box = (await card("装甲车").boundingBox())!;
-  await page.mouse.move(box.x + 40, box.y + 20);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 200, box.y + 120, { steps: 6 });
-  await page.mouse.move(box.x + 360, box.y + 220, { steps: 6 });
-  await page.mouse.up();
-  await expect.poll(async () => (await canvas()).nodes.find((n) => n.kind === "task" && n.taskId === tank.id)?.pos.x).toBeGreaterThan(300);
+  // Independent tasks retain their status and editing actions without an execution dependency entry point.
   await card("伤害统计").click({ button: "right" });
-  await menu.getByTestId("menu-link").click();
-  await expect(page.getByTestId("canvas-linking")).toContainText("伤害统计");
-  await card("装甲车").click();
-  await expect(page.getByTestId("canvas-linking")).toHaveCount(0);
-  await expect(page.getByTestId("canvas-edge")).toHaveCount(1);
-  await expect.poll(async () => (await canvas()).edges.map((e) => [e.from, e.to])).toEqual([[damage.id, tank.id]]);
+  await expect(menu.getByTestId("menu-link")).toHaveCount(0);
+  expect((await canvas()).edges).toEqual([]);
   await screenshot(studio.app, "stage-16", "S16-B-canvas-marks", page);
-
-  // The line's own menu: reverse it, then delete it (the selected card's 详情框 put away first: it floats over the line).
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("canvas-detail")).toHaveCount(0);
-  await page.getByTestId("canvas-edge-hit").click({ button: "right" });
-  await expect(menu).toHaveAttribute("aria-label", "依赖");
-  await menu.getByRole("menuitem", { name: "反过来" }).click();
-  await expect.poll(async () => (await canvas()).edges.map((e) => [e.from, e.to])).toEqual([[tank.id, damage.id]]);
-  await page.getByTestId("canvas-edge-hit").click({ button: "right" });
-  await menu.getByRole("menuitem", { name: "删除依赖" }).click();
-  await expect(page.getByTestId("canvas-edge")).toHaveCount(0);
 
   // The empty canvas: a note where it was clicked; its menu marks it, copies it, deletes it.
   const vbox = (await page.getByTestId("canvas-viewport").boundingBox())!;
@@ -115,16 +94,16 @@ test("canvas right-click: descriptions, colour marks, 连依赖, notes and group
   await menu.getByRole("menuitem", { name: "删除便签" }).click();
   await expect(notes).toHaveCount(1);
 
-  // A group from the empty canvas. Place the center low enough that the group header clears the canvas toolbar.
-  await page.mouse.click(vbox.x + vbox.width / 2, vbox.y + 220, { button: "right" });
+  // The menu click sets the group's center. Leave room above it for the header to clear the radar.
+  await page.mouse.click(vbox.x + vbox.width / 2, vbox.y + 310, { button: "right" });
   await menu.getByTestId("menu-new-group").click();
   const group = page.getByTestId("canvas-group");
   await expect(group).toHaveCount(1);
-  await group.locator(".canvas-group-bar").click({ button: "right" });
+  await group.locator(".group-title").click({ button: "right" });
   await expect(menu).toHaveAttribute("aria-label", "分组");
   await menu.getByRole("menuitemradio", { name: "标蓝色" }).click();
   await expect(group).toHaveAttribute("data-color", "blue");
-  await group.locator(".canvas-group-bar").click({ button: "right" });
+  await group.locator(".group-title").click({ button: "right" });
   await menu.getByTestId("menu-delete-group").click();
   await expect(page.getByTestId("delete-group-confirm")).toHaveCount(0);
   await expect(group).toHaveCount(0);

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { newCanvasRelationIssues, canvasRelationMessage, canvasRelationDiagnostic } from "@amo-studio/protocol";
+import { newCanvasRelationIssues, canvasRelationMessage, canvasRelationDiagnostic, managementRoot } from "@amo-studio/protocol";
 import type { BotLeadTerm, BotLeadTermRef, CanvasDoc, CanvasNode, Id, Point, Task } from "@amo-studio/protocol";
 import { addDependency, addGroupAuto, CANVAS_COLORS, CanvasLayoutError, canvasGroupAt, canvasNodeExtent as nodeExtent, canvasOutline, emptyCanvas, isCanvasColor, pruneLinks, isCommon, LAYOUT, placeTask, refsToCard, removeTask, taskCardSize, taskManagement, unplaceTask, validateCanvas } from "@amo-studio/protocol";
 import { newId } from "../../store/store.js";
@@ -83,6 +83,10 @@ export class CanvasFeature extends Feature {
   }
 
   saveCanvas(topicId: Id, input: unknown, actorSessionId?: Id): CanvasDoc {
+    return this.validateAndSaveCanvas(topicId, input, actorSessionId);
+  }
+
+  private validateAndSaveCanvas(topicId: Id, input: unknown, actorSessionId?: Id, authorizedDispatch = false): CanvasDoc {
     let doc = input as CanvasDoc;
     if (!doc || typeof doc !== "object" || !recordArray(doc.groups) || !recordArray(doc.nodes) || !recordArray(doc.edges)) {
       throw new HostError("bad_request", "canvas needs groups, nodes and edges arrays");
@@ -108,7 +112,20 @@ export class CanvasFeature extends Feature {
       throw new HostError("bad_request", errors.slice(0, 5).map((error) => messages.get(error) ?? error).join("; "));
     }
     this.checkManagementScope(topicId, current, doc, actorSessionId);
-    if (JSON.stringify(current.edges) !== JSON.stringify(doc.edges)) checkWaitGraph(known, current.edges, known, doc.edges);
+    if (JSON.stringify(current.edges) !== JSON.stringify(doc.edges)) {
+      checkWaitGraph(known, current.edges, known, doc.edges);
+      if (!authorizedDispatch) {
+        const previous = new Map(current.edges.map((edge) => [edge.id, edge]));
+        for (const edge of doc.edges) {
+          const old = previous.get(edge.id);
+          if (old?.kind === edge.kind && old.from === edge.from && old.to === edge.to) continue;
+          const root = managementRoot(known, edge.from);
+          if (!root || root.id !== managementRoot(known, edge.to)?.id) {
+            throw new HostError("bad_request", "只能在同一棵主控管理树内新建或调整执行依赖。");
+          }
+        }
+      }
+    }
     // A legacy missing card is repaired by the Host, outside the actor's requested edit and authorization scope.
     return this.persistCanvas(current, fillFormalCards(doc, required), actorSessionId);
   }
@@ -205,7 +222,8 @@ export class CanvasFeature extends Feature {
     const from = this.requireTask(String(fromTaskId));
     const to = this.requireTask(String(toTaskId));
     if (!from.topicId || from.topicId !== to.topicId) throw new HostError("bad_request", "dependencies connect two tasks of the same topic");
-    this.mutateCanvas(from.topicId, (doc) => addDependency(doc, from.id, to.id, newId("e")), actorSessionId);
+    // Host dispatch flows call this without an actor after recording their own authorization.
+    this.mutateCanvas(from.topicId, (doc) => addDependency(doc, from.id, to.id, newId("e")), actorSessionId, !actorSessionId);
     return { from: from.id, to: to.id };
   }
 
@@ -361,7 +379,7 @@ export class CanvasFeature extends Feature {
   }
 
   /** Applies a change to the latest canvas and saves it (one synchronous read-modify-write, so no version race here). */
-  mutateCanvas(topicId: Id, change: (doc: CanvasDoc) => CanvasDoc, actorSessionId?: Id): CanvasDoc {
+  mutateCanvas(topicId: Id, change: (doc: CanvasDoc) => CanvasDoc, actorSessionId?: Id, authorizedDispatch = false): CanvasDoc {
     const current = this.canvas(topicId);
     let next: CanvasDoc;
     try {
@@ -370,7 +388,7 @@ export class CanvasFeature extends Feature {
       if (err instanceof CanvasLayoutError) throw new HostError("bad_request", err.message);
       throw err;
     }
-    return this.saveCanvas(topicId, { ...next, version: current.version }, actorSessionId);
+    return this.validateAndSaveCanvas(topicId, { ...next, version: current.version }, actorSessionId, authorizedDispatch);
   }
 
   /** Validate the complete prospective write before persisting: moving a group must not move another team's cards. */

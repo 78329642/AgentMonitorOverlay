@@ -33,7 +33,8 @@ test("新建任务可搜索分支，回车选择后再应用", async () => {
     localStorage.setItem("amo.taskDraft", JSON.stringify({ pick: { profileId: "codex-mock", model: null } }));
     document.documentElement.dataset.theme = "dark";
   });
-  await page.getByRole("button", { name: "+ 新任务" }).click();
+  await page.getByTestId("column-todo").locator(".column-new").click();
+  await expect(page.getByTestId("draft-start")).toHaveCount(0);
   await pickDraftProject(page, workspace!.name);
   const scopeHint = page.getByTestId("scope-hint");
   await expect(scopeHint).toHaveText(`在 ${workspace!.name}（当前分支 · main） 里运行`);
@@ -311,7 +312,8 @@ test("files a task into 待办 in the topic in scope, without starting a session
   await expectDraftTopic(page, "掉落表重构");
   await pickDraftProject(page, "beta");
   await page.getByLabel("第一句话").fill("Elite 掉落表补单元测试\n先补边界：0 掉落和满背包");
-  await page.getByRole("button", { name: "放进待办" }).click();
+  await screenshot(studio.app, "studio", "todo-only-create", page);
+  await page.getByLabel("第一句话").press("Enter");
 
   // Back on the board, in 待办; nothing ran.
   const card = page.getByTestId("column-todo").getByTestId("task-card");
@@ -323,13 +325,13 @@ test("files a task into 待办 in the topic in scope, without starting a session
   expect(task).toMatchObject({ workspaceId: beta!.id, topicId: topic.id, column: "todo", firstMessage: "Elite 掉落表补单元测试\n先补边界：0 掉落和满背包" });
   expect(state.sessions.filter((s) => s.taskId === task.id)).toEqual([]);
 
-  // The task page shows it; a new session's composer starts with it, and the task lets it go.
+  // Starting sends the saved message once without a second Enter.
   await card.click();
   await expect(page.getByTestId("task-first-message")).toContainText("先补边界：0 掉落和满背包");
   await screenshot(studio.app, "studio", "filed-first-message", page);
-  await page.getByTestId("new-session-toggle").click();
   await page.getByRole("button", { name: "开始新会话" }).click();
-  await expect(page.getByLabel("输入消息")).toHaveText("Elite 掉落表补单元测试\n先补边界：0 掉落和满背包");
+  await expect(page.getByTestId("msg-agent")).toContainText("先补边界：0 掉落和满背包", { timeout: 30_000 });
+  await expect(page.getByTestId("msg-user")).toHaveCount(1);
   await expect.poll(async () => (await studio!.api<StateSnapshot>("GET", "/api/state")).tasks.find((t) => t.id === task.id)!.firstMessage).toBeUndefined();
 });
 
@@ -549,37 +551,70 @@ test("专题提及打开对应画布", async () => {
   await expect(page.locator(".nav-scope-row[aria-current=true]")).toContainText("联调专题");
 });
 
-test("/ 开子会话… on the new-task page: the setup goes with the first sentence and survives leaving the page", async () => {
+test("@派工组 stays bound when a filed first message starts automatically", async () => {
   studio = await launchStudio();
   const { page } = studio;
+  const lanes = [{ id: "fallback", profileId: "codex-mock", model: null, behaviorIds: [], isFallback: true }];
+  await studio.api("PUT", "/api/settings", { routingConfig: { behaviors: [], defaultGroupId: null, groups: [{ id: "later", name: "待办复查", lanes }] } });
+  await page.getByRole("button", { name: "+ 新任务" }).click();
+  await page.getByLabel("第一句话").pressSequentially("晚点复查 @派工组");
+  await page.getByRole("option", { name: /待办复查/ }).click();
+  await page.getByTestId("draft-file").click();
+  await page.getByTestId("column-todo").getByTestId("task-card").first().click();
+  await expect(page.getByTestId("task-first-message")).not.toContainText("session_routes");
+  const posted = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/sessions"));
+  await page.getByRole("button", { name: "开始新会话" }).click();
+  const text = (await posted).postDataJSON().text;
+  expect(text).toContain("晚点复查 @派工组·待办复查");
+  expect(text).toContain('子会话派工组（仅本条消息） "later"');
+  expect((await posted).postDataJSON().text).toContain('子会话派工组（仅本条消息） "later"');
+});
+
+test("@派工组 quick start attaches a stable group to the first message", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  const lanes = [{ id: "fallback", profileId: "codex-mock", model: null, behaviorIds: [], isFallback: true }];
+  await studio.api("PUT", "/api/settings", { routingConfig: { behaviors: [], defaultGroupId: "daily", groups: [{ id: "daily", name: "团队默认", lanes }, { id: "triage", name: "问题排查", lanes }] } });
+  await page.keyboard.press("Control+N");
+  const quick = page.getByRole("dialog", { name: "快速新任务" });
+  const text = quick.getByLabel("快速新任务");
+  await text.pressSequentially("复核修复 @派工组");
+  await quick.getByRole("option", { name: /问题排查/ }).click();
+  await expect(text.locator(".mention-token")).toHaveText("@派工组·问题排查");
+  await screenshot(studio.app, "studio", "quick-start-routing", page);
+  const posted = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/tasks"));
+  await text.press("Enter");
+  expect((await posted).postDataJSON().firstSession.text).toContain('子会话派工组（仅本条消息） "triage"');
+  await expect(page.getByTestId("msg-user").first().getByTestId("msg-mention")).toHaveText("@派工组·问题排查");
+});
+
+test("@派工组 on the new-task page survives leaving the page and goes with the first message", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  const lanes = [{ id: "fallback", profileId: "codex-mock", model: null, behaviorIds: [], isFallback: true }];
+  await studio.api("PUT", "/api/settings", { routingConfig: { behaviors: [], defaultGroupId: null, groups: [{ id: "triage", name: "问题排查", lanes }] } });
   await page.getByRole("button", { name: "+ 新任务" }).click();
   const text = page.getByLabel("第一句话");
-  await text.pressSequentially("先查原因 /子");
-  const menu = page.getByTestId("slash-menu");
-  await expect(menu.getByRole("option", { name: /开子会话…/ })).toBeVisible();
+  await text.pressSequentially("先查原因 @排查");
+  await expect(page.getByTestId("suggest").locator('[data-kind="routing"]')).toHaveCount(1);
   await text.press("Enter");
-  const dialog = page.getByTestId("subsession-dialog");
-  await expect(dialog).toBeVisible();
-  await dialog.getByTestId("subsession-extra").fill("只看日志，不改代码");
-  await screenshot(studio.app, "studio", "newtask-subsession-dialog", page);
-  await dialog.getByTestId("subsession-ok").click();
-  await expect(text).toHaveText(/^先查原因 @子会话·.+·默认强度 $/);
-  const tag = (await text.textContent())!.slice("先查原因 @".length).trim();
+  const tag = "派工组·问题排查";
+  await expect(text).toHaveText(`先查原因 @${tag} `);
+  await screenshot(studio.app, "studio", "newtask-routing-mention", page);
   // Back to the board and in again: the pick is kept with the draft.
   await page.getByRole("button", { name: "返回看板" }).click();
   await page.getByRole("button", { name: "+ 新任务" }).click();
   await expect(text).toHaveText(`先查原因 @${tag} `);
-  // A filed task has no session to keep it for: refused, saying so.
-  await page.getByTestId("draft-file").click();
-  await expect(page.getByRole("alert")).toContainText("放进待办不带子会话设定");
   await text.press("End");
   const posted = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/tasks"));
   await text.press("Enter");
-  expect((await posted).postDataJSON().firstSession.subsessions).toEqual([{ name: tag, profileId: "codex-mock", model: null, extra: "只看日志，不改代码" }]);
+  const body = (await posted).postDataJSON();
+  expect(body.firstSession).not.toHaveProperty("subsessions");
+  expect(body.firstSession.text).toContain('子会话派工组（仅本条消息） "triage"');
   await expect(page.getByTestId("msg-agent")).toContainText(`MOCK: 先查原因 @${tag}`, { timeout: 30_000 });
   const bubble = page.getByTestId("msg-user").first();
   await expect(bubble.getByTestId("msg-mention")).toHaveText([`@${tag}`]);
-  await expect(bubble.getByTestId("msg-mention-brief")).toHaveAttribute("title", /session_start 带 setup/);
+  await expect(bubble.getByTestId("msg-mention-brief")).toHaveAttribute("title", /session_routes/);
 });
 
 test("设置 → 默认路径: 选择文件夹 starts there when adding a project (2026-10-17, in place of 默认项目)", async () => {

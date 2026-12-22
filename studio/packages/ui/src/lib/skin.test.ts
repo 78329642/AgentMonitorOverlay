@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BUILTIN_SKINS, compileSkinCss, contrastRatio, customSkins, DEFAULT_LINK_COLORS, deriveSkin, ensureContrast, normalizeHex, normalizeSkin, SKIN_BOT_DRAG_STYLES, SKIN_LINK_STYLES, type SkinConfig } from "./skin.js";
+import { BUILTIN_SKINS, compileSkinCss, contrastRatio, customSkins, DEFAULT_LINK_COLORS, deriveSkin, ensureContrast, normalizeHex, normalizeSkin, SKIN_BOT_ASTROLABE_STYLES, SKIN_BOT_DRAG_STYLES, SKIN_BOT_WHEEL_STYLES, SKIN_LINK_STYLES, type SkinConfig } from "./skin.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -137,8 +137,19 @@ describe("normalizeSkin", () => {
     expect(s.botStatus.style).toBe("split");
     expect(s.botStatus.railName).toBe("drawer");
     expect(s.botStatus.dragStyle).toBe("orbit");
-    expect(SKIN_BOT_DRAG_STYLES.map((x) => x.id)).toEqual(["marching", "orbit", "hud", "radar", "pulse", "prism", "beacon", "stripe"]);
+    expect(SKIN_BOT_DRAG_STYLES.map((x) => x.id)).toEqual([
+      "marching", "orbit", "hud", "radar", "pulse", "prism", "beacon", "stripe",
+      "spotlight", "tether", "edge-magnet", "sonar", "compass", "rim-light", "firefly", "prism-caustics", "plasma-arc", "stardust", "aurora-ribbon", "holo-scan",
+    ]);
+    expect(normalizeSkin({ brand: "#5b7cfa", base: "black", botStatus: { dragStyle: "prism-caustics" } })!.botStatus.dragStyle).toBe("prism-caustics");
     expect(normalizeSkin({ brand: "#5b7cfa", base: "black", botStatus: { dragStyle: "unknown" } })!.botStatus.dragStyle).toBe("marching");
+    expect(SKIN_BOT_WHEEL_STYLES.map((x) => x.id)).toEqual(["airy-solid", "tactical", "pills", "orbs", "aurora-jewel"]);
+    expect(normalizeSkin({ brand: "#5b7cfa", base: "black", botStatus: { wheelStyle: "aurora-jewel" } })!.botStatus.wheelStyle).toBe("aurora-jewel");
+    expect(normalizeSkin({ brand: "#5b7cfa", base: "black", botStatus: { wheelStyle: "bad" } })!.botStatus.wheelStyle).toBe("airy-solid");
+    expect(SKIN_BOT_ASTROLABE_STYLES.map((x) => x.id)).toEqual(["eclipse", "constellation", "prism"]);
+    expect(normalizeSkin({ brand: "#5b7cfa", base: "black", botStatus: { astrolabeStyle: "constellation" } })!.botStatus.astrolabeStyle).toBe("constellation");
+    expect(normalizeSkin({ brand: "#5b7cfa", base: "black", botStatus: { astrolabeStyle: "prism" } })!.botStatus.astrolabeStyle).toBe("prism");
+    expect(normalizeSkin({ brand: "#5b7cfa", base: "black", botStatus: { astrolabeStyle: "bad" } })!.botStatus.astrolabeStyle).toBe("eclipse");
     expect(s.botStatus.thickness).toBe(3.8);
     expect(s.botStatus.glow).toBe(0);
     expect(s.botStatus.maxSegments).toBe(8);

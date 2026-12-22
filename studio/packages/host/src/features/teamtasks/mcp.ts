@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { TEAM_CONTEXT_SECTIONS, PLANE_UNITY_BUILD_TARGETS, type PlaneUnityBuildTarget } from "@amo-studio/protocol";
 import { HostError } from "../../core/shared.js";
-import { fail, json, type AmoTool, type ToolContext } from "../../mcp/tool-kit.js";
+import { fail, json, write, type AmoTool, type ToolContext } from "../../mcp/tool-kit.js";
+import { canUseUnityEditorSlot } from "./unity-editor-slot.js";
 
 export function teamTasksTools({ caller, service }: ToolContext): AmoTool[] {
   const boardEnabled = service.teamTasksEnabled();
@@ -40,30 +41,46 @@ export function teamTasksTools({ caller, service }: ToolContext): AmoTool[] {
     query: z.string().trim().min(1).max(200).optional().describe("For action=log: case-insensitive substring filter returning matching lines with line numbers."),
   });
   const local = verification.pick({ method: true, seconds: true, buildTarget: true, runId: true, file: true, offset: true, limit: true, tail: true, query: true })
-    .extend({ action: z.enum(["status", "start", "log"]), commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).optional()
+    .extend({ action: z.enum(["status", "start", "log"]), mode: z.enum(["compile", "test", "visual"]).optional().describe("compile: Editor batch compilation only, no method. test: one PlayMode method and NUnit results. visual (default): PlayMode with AMO checks, screenshots and video."), commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).optional()
       .describe("For start, the exact candidate commit returned by status. The scope is always the calling task.") }).strict();
   const ordinary: AmoTool[] = caller && service.teamTasks.planeBots.canVerifyTaskUnity(caller.sessionId) ? [{
     name: "team_unity_verification",
     title: "运行和查看本任务的共享 Unity 验收",
-    description: "Use status to read this local task's candidate commit and shared Unity tree status. Start with that exact commit and a UnityTests.PlayMode.<namespace.class.method> test. The task execution tree must be clean. Host queues behind other runs for the project, including a bot run creating the shared tree, and cleans the shared tree before testing. Status shows the run, checks, and saved evidence; log reads only your task's runs. If the shared tree is unavailable, report the Host error. Do not create a checkout, worktree or validation project.",
+    description: "Use status to read this local task's candidate commit and shared Unity tree status. Start with that exact commit. Use mode=compile without a method, or mode=test (NUnit only) or visual (checks and recording) with UnityTests.PlayMode.<namespace.class.method>. Never start Unity or expand the whole project in a sparse task tree. Missing tests do not block development. The task execution tree must be clean. Host queues behind other runs for the project, including a bot run creating the shared tree, and cleans the shared tree before testing. Status shows the run, checks, and saved evidence; log reads only your task's runs. If the shared tree is unavailable, report the Host error. Do not create a checkout, worktree or validation project.",
     inputSchema: local.shape,
     readOnly: false,
     autoApprove: false,
     run: async (args) => {
       const parsed = local.safeParse(args);
-      if (!parsed.success) return fail("请使用本任务的 status、start 或 log。启动需填写完整候选提交和 PlayMode 测试名称。");
+      if (!parsed.success) return fail("请使用本任务的 status、start 或 log。启动需指定完整提交，测试和画面验收还需指定 PlayMode 方法。");
       const input = parsed.data;
       try {
         if (input.action === "status") return json(await service.teamTasks.planeBots.verifyUnityForTask(caller.sessionId, { action: "status" }));
         if (input.action === "log") return json(await service.teamTasks.planeBots.verifyUnityForTask(caller.sessionId, { ...input, action: "log" }));
-        if (!input.method || !input.commit) return fail("启动需填写 status 返回的完整候选提交和 PlayMode 测试名称。");
-        return json(await service.teamTasks.planeBots.verifyUnityForTask(caller.sessionId, { ...input, action: "start", method: input.method }));
+        if (!input.commit) return fail("请先用 status 查询完整候选提交。");
+        return json(await service.teamTasks.planeBots.verifyUnityForTask(caller.sessionId, { ...input, action: "start", method: input.method ?? "" }));
       } catch (error) {
         if (error instanceof HostError) return fail(error.message);
         throw error;
       }
     },
   }] : [];
+  if (caller && canUseUnityEditorSlot(service.store, caller.sessionId)) {
+    const slot = z.object({
+      action: z.enum(["acquire", "status", "release", "cancel"]),
+      projectPath: z.string().trim().min(1).max(1024).optional().describe("Unity project folder under the registered project. Defaults to the project root or its same-named subfolder."),
+    }).strict();
+    ordinary.push({
+      name: "unity_editor_slot", title: "协调原项目 Unity Editor 占用",
+      description: "Cooperative queue for a shared local Unity Editor. Call acquire before using it. Only acquired permits use this turn. If queued continue independent work or end the turn; on notification acquire again. Restore state and release before ending, or cancel if no longer needed. Does not provide permission to change a user's game or replace formal verification.",
+      inputSchema: slot.shape, readOnly: false, autoApprove: true,
+      run: args => write(caller, c => {
+        const parsed = slot.safeParse(args);
+        if (!parsed.success) throw new HostError("bad_request", "请使用 acquire、status、release 或 cancel。");
+        return service.teamTasks.editorSlots.request(c.sessionId, parsed.data.action, parsed.data.projectPath);
+      }),
+    });
+  }
   if (!boardEnabled) return ordinary;
   return [
     ...ordinary,
@@ -97,7 +114,7 @@ export function teamTasksTools({ caller, service }: ToolContext): AmoTool[] {
     {
       name: "team_task_get",
       title: "读取猩球原单",
-      description: "Read the linked Gorilla card for current status, description, comments and attachment metadata in item.files. To read an attachment, use section=attachment with its fileId, then open the returned local path (use an image viewer for images). Read the local task's frozen approved plan with section=approved-plan and continue it with its planHash and nextOffset. Long descriptions and comments support paging.",
+      description: "Read the linked Gorilla card for status, description, comments and item.files. For all available card fields, history and members, read section=details and concatenate details.text pages using details.nextOffset. Use section=description, comments or comment (with commentId) and nextOffset for long text. To read an attachment, use section=attachment with its fileId and open the returned local path. Local todos use the signed-in Studio board in read-only mode. For a frozen approved plan, use section=approved-plan with planHash and nextOffset.",
       inputSchema: get.shape,
       readOnly: true,
       autoApprove: true,

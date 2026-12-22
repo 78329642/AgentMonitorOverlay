@@ -5,7 +5,7 @@ import { BotAvatar } from "./BotAvatar.js";
 import { BotDialogHeader } from "./BotDialogHeader.js";
 import { BOT_TEMPLATES, BOT_TEMPLATE_CATEGORIES, type BotTemplate } from "./templates.js";
 
-export function BotTemplatesDialog({ onUse, onBlank, onLink, onClose }: { onUse(template: BotTemplate): void; onBlank(): void; onLink(): void; onClose(): void }) {
+export function BotTemplatesDialog({ onUse, onBlank, onImport, onClose }: { onUse(template: BotTemplate): void; onBlank(): void; onImport(): void; onClose(): void }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("全部");
   const [picked, setPicked] = useState(BOT_TEMPLATES[0]!.id);
@@ -16,8 +16,8 @@ export function BotTemplatesDialog({ onUse, onBlank, onLink, onClose }: { onUse(
     <BotDialogHeader title="Bot 模板" onClose={onClose} />
     <div className="bot-template-tools">
       <label className="bot-search-box"><IconSearch /><input autoFocus value={query} aria-label="搜索模板" placeholder="搜索模板" onChange={(event) => setQuery(event.target.value)} /></label>
-      <button type="button" className="btn-ghost small" onClick={onLink}>从链接创建</button>
-      <button type="button" className="btn-ghost small" onClick={onBlank}>空白 Bot</button>
+      <button type="button" className="btn-ghost small" onClick={onImport}>导入机器人</button>
+      <button type="button" className="btn-ghost small" onClick={onBlank}>从空白开始</button>
     </div>
     <div className="bot-template-categories" role="group" aria-label="模板分类">
       {["全部", ...BOT_TEMPLATE_CATEGORIES].map((item) => <button key={item} type="button" aria-pressed={category === item} className="btn-ghost small" onClick={() => setCategory(item)}>{item}</button>)}

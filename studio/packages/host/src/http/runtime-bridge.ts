@@ -8,7 +8,8 @@ import type { FileReply, RouteContext, RouteOptions } from "./route.js";
 export const HOST_BRIDGE_VERSION = 1;
 export type Binding = Omit<DesktopOptions, "extraRoutes"> & {
   mcpPort: number;
-  routes: (RouteOptions & { method: string; path: string })[];
+  // Older resident runtimes only describe the path. Wildcard routes also need the original captures and their names.
+  routes: (RouteOptions & { method: string; path: string; matcher?: { source: string; flags: string; keys: string[] } })[];
 };
 export type ApiRequest =
   | { kind: "ui" }

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Session, Task, Workspace } from "@amo-studio/protocol";
+import type { Session, SessionItem, Task, Workspace } from "@amo-studio/protocol";
 import { defaultClaudeScript, defaultScript } from "@amo-studio/testkit";
 import { launchStudio, screenshot, type Studio } from "../support/studio.js";
 
@@ -35,10 +35,12 @@ for (const [profileId, other] of [["claude-mock", "codex-mock"], ["codex-mock", 
     await page.getByTestId("task-card").first().click();
     const thread = page.getByTestId("thread");
     // The caller's conversation gets the report once the new session's turn ends.
-    await expect(thread).toContainText(`【你开的会话「数表」（${started.id}）这一轮做完了】`, { timeout: 60_000 });
-    await expect(thread).toContainText("MOCK:");
-    await expect(thread.getByTestId("delegation-row")).toContainText("数表");
-    await expect(thread.getByTestId("delegation-row")).toContainText("本轮已回传");
+    const delegation = thread.getByTestId("delegation-row");
+    await expect(delegation.locator(".delegation-state")).toHaveText("已回传", { timeout: 60_000 });
+    await expect(delegation).toContainText("数表");
+    await expect(thread.getByTestId("msg-user").filter({ hasText: "【你开的会话" })).toHaveCount(0);
+    await delegation.locator(".delegation-chevron").click();
+    await expect(delegation.locator(".delegation-report")).toContainText("MOCK:");
     // In the list it hangs under the caller, with the 委派 icon and its own model's mark.
     const row = page.locator('[data-testid="session-row"][title^="数表"]');
     await expect(row).toHaveAttribute("data-depth", "1");
@@ -58,6 +60,110 @@ for (const [profileId, other] of [["claude-mock", "codex-mock"], ["codex-mock", 
     if (profileId === "claude-mock") await screenshot(studio.app, "stage-18", "S18-session-start", page);
   });
 }
+
+test("session tree groups interleaved child conversations and SubAgents and folds them independently", async () => {
+  studio = await launchStudio({
+    claudeMockScript: (request) => defaultClaudeScript(request.lastUserText === "核对自动开卡流程" ? { ...request, lastUserText: "[[spawn: metrics: check metrics]]" } : request),
+  });
+  const { page, app } = studio;
+  const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
+  const { session } = await studio.api<{ session: Session }>("POST", "/api/tasks", {
+    title: "检查自动开卡",
+    workspaceId: ws.id,
+    firstSession: { profileId: "claude-mock", text: "核对自动开卡流程", options: { permission: "bypassPermissions" } },
+  });
+  await page.getByTestId("task-card").filter({ hasText: "检查自动开卡" }).click();
+  const waitForTurn = async (count: number) => {
+    await expect.poll(async () => (await studio!.api<SessionItem[]>("GET", `/api/sessions/${session.id}/items`)).filter(item => item.type === "turn" && item.state === "completed").length, { timeout: 30_000 }).toBe(count);
+  };
+  await waitForTurn(1);
+  await studio.api("POST", `/api/sessions/${session.id}/messages`, { text: '[[mcp: session_start {"text":"核对开卡条件","title":"独立评审 · 自动开卡","model":"codex-mock"}]]' });
+  await waitForTurn(2);
+  await studio.api("POST", `/api/sessions/${session.id}/messages`, { text: "[[spawn: dispatchprefs: check preferences]]" });
+  await waitForTurn(3);
+
+  const tree = page.getByRole("tree", { name: "会话树" });
+  const chats = tree.getByRole("button", { name: "子对话 1" });
+  const agents = tree.getByRole("button", { name: "SubAgent 2" });
+  const rows = tree.locator(".tree-row.child");
+  await expect(rows.locator(".srow-title")).toHaveText(["独立评审 · 自动开卡", /metrics/, /dispatchprefs/]);
+  await expect(chats).toBeVisible();
+  await expect(agents).toBeVisible();
+  await screenshot(app, "studio", "session-tree-groups", page);
+  await chats.click();
+  await expect(rows).toHaveCount(2);
+  await expect(tree.locator('[data-kind="sub"]')).toHaveCount(2);
+  await agents.click();
+  await expect(rows).toHaveCount(0);
+  await page.reload();
+  await expect(chats).toHaveAttribute("aria-expanded", "false");
+  await expect(agents).toHaveAttribute("aria-expanded", "false");
+  await page.getByTestId("msg-subagent").first().getByRole("button", { name: "查看" }).click();
+  await expect(agents).toHaveAttribute("aria-expanded", "true");
+  await expect(chats).toHaveAttribute("aria-expanded", "false");
+  await expect(tree.locator('[data-kind="sub"][aria-current="true"]')).toHaveCount(1);
+});
+
+test("a report queued during the caller's turn can be sent directly from its delegation", async () => {
+  studio = await launchStudio({
+    transcriptView: "compact",
+    mockScript: (request) => request.afterToolOutput ? { kind: "text", text: "正在汇总", waitMs: 30_000 }
+      : request.lastUserText.includes("【你开的会话") ? { kind: "text", text: "主会话已收到检查结果" } : defaultScript(request),
+    claudeMockScript: (request) => request.lastUserText.includes("检查掉落表") ? { kind: "text", text: "已核对 3 张掉落表，未发现重复配置。" } : defaultClaudeScript(request),
+  });
+  const { app, page } = studio;
+  const workspace = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
+  const text = `[[mcp: session_start ${JSON.stringify({ text: "检查掉落表", title: "掉落表检查", model: "claude-mock", report: true })}]]`;
+  await studio.api("POST", "/api/tasks", { title: "检查数值配置", workspaceId: workspace.id, firstSession: { profileId: "codex-mock", text } });
+  await page.getByTestId("task-card").first().click();
+  const row = page.getByTestId("delegation-row");
+  const state = row.locator(".delegation-state");
+  await expect(state).toHaveText("已完成 · 等待主会话接收", { timeout: 40_000 });
+  await expect(page.getByTestId("delegation-summary")).toContainText("1 个结果等待主会话接收");
+  await expect(page.getByTestId("msg-user").filter({ hasText: "已核对 3 张" })).toHaveCount(0);
+  await expect(row.locator(".delegation-report")).toBeHidden();
+  await state.click();
+  await expect(row.locator(".delegation-report")).toContainText("已核对 3 张");
+  await expect(row.getByTestId("msg-delivery")).toContainText("主会话本轮结束后自动送达");
+  await screenshot(app, "studio", "delegation-report-queued", page);
+  await row.getByTestId("send-now").click();
+  await expect(state).toHaveText("已回传", { timeout: 20_000 });
+  await expect(row.getByTestId("msg-delivery")).toHaveCount(0);
+  await expect(row.locator(".delegation-report")).toBeVisible();
+  await expect(page.getByTestId("thread")).toContainText("主会话已收到检查结果", { timeout: 20_000 });
+  await screenshot(app, "studio", "delegation-report-delivered", page);
+});
+
+test("the delegation keeps previous results and retries only the failed message", async () => {
+  studio = await launchStudio();
+  const { page } = studio;
+  const workspace = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("alpha") });
+  const text = `[[mcp: session_start ${JSON.stringify({ text: "核对配置", title: "配置检查", model: "claude-mock", report: true })}]]`;
+  const { session } = await studio.api<{ session: Session }>("POST", "/api/tasks", { title: "历史回传", workspaceId: workspace.id, firstSession: { profileId: "codex-mock", text } });
+  const path = `/api/sessions/${session.id}/items`;
+  const items = () => studio!.api<SessionItem[]>("GET", path);
+  await expect.poll(async () => (await items()).filter(item => item.type === "turn" && item.state === "completed").length, { timeout: 40_000 }).toBe(2);
+  const history = await items();
+  const original = history.find(item => item.type === "user" && item.delegationReport);
+  if (original?.type !== "user") throw new Error("Missing delegation report");
+  // Simulate a later transport failure without breaking the shared test runtime.
+  const failed = { ...original, id: "retry-report", seq: history.at(-1)!.seq + 1, text: "再次核对完成", delivery: "unsent", deliveryReason: "连接断开" };
+  await page.route(`**${path}**`, route => route.fulfill({ json: [...history, failed] }));
+  const retry = `**${path}/${failed.id}/resend`;
+  await page.route(retry, route => route.fulfill({ json: { mode: "sent" } }));
+  await page.getByTestId("task-card").first().click();
+  const row = page.getByTestId("delegation-row");
+  await expect(row.locator(".delegation-state")).toHaveText("回传失败");
+  await row.locator(".delegation-chevron").click();
+  const reports = row.locator(".delegation-report");
+  await expect(reports).toHaveCount(2);
+  await expect(reports.first().getByTestId("resend")).toHaveCount(0);
+  await expect(reports.last()).toContainText("再次核对完成");
+  await expect(reports.last()).toContainText("连接断开");
+  const request = page.waitForRequest(retry);
+  await reports.last().getByTestId("resend").click();
+  expect((await request).method()).toBe("POST");
+});
 
 test("the caller shows a live child above the composer while it is idle", async () => {
   studio = await launchStudio({ transcriptView: "compact", mockScript: (request) => request.lastUserText.includes("[[delegation-delay]]")
@@ -89,8 +195,15 @@ test("the caller shows a live child above the composer while it is idle", async 
   await page.getByRole("button", { name: "后退", exact: true }).click();
   await expect(row).not.toHaveAttribute("open", "");
   await expect(composer).toHaveText("动画再快一点");
-  await expect(row).toContainText("本轮已回传", { timeout: 25_000 });
+  await expect(row).toContainText("已回传", { timeout: 25_000 });
   await expect(progress).toHaveCount(0, { timeout: 20_000 });
+  await row.locator(".delegation-chevron").click();
+  await expect(row.locator(".delegation-details")).toBeVisible();
+  await expect(row.locator(".delegation-report")).toContainText("接入代码已完成");
+  await row.locator(".delegation-chevron").click();
+  await expect(row.locator(".delegation-details")).toBeHidden();
+  await row.locator(".delegation-name").click();
+  await expect(page.getByTestId("thread")).toContainText("[[delegation-delay]]");
 });
 
 test("a question in a delegated session can be opened from the caller's summary", async () => {

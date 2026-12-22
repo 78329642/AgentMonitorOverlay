@@ -1,4 +1,6 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { setTaskExecutionPermission } from "../store/task-execution-permission.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -45,12 +47,78 @@ afterEach(async () => {
 });
 
 describe("主控文件只读、分配工作与管理任务画布", () => {
+  it("allows the current lead's human to grant and revoke without losing the appointment", async () => {
+    appoint();
+    for (const permission of ["workspace-write", "full-auto", "read-only"]) {
+      const updated = await service.sessions.updateSessionOptions(sessionId, { permission });
+      expect(updated.options.permission).toBe(permission);
+      expect(service.botLeads.assertManagementSession(sessionId).sessionId).toBe(sessionId);
+    }
+    store.updateSession(sessionId, { status: "running" });
+    await expect(service.sessions.updateSessionOptions(sessionId, { permission: "workspace-write" })).rejects.toThrow(/空闲/);
+    store.updateSession(sessionId, { status: "idle" });
+    store.archiveSubtree(sessionId);
+    await expect(service.sessions.updateSessionOptions(sessionId, { permission: "full-auto" })).rejects.toThrow(/现任主控/);
+  });
+
+  it("stages ignored files as a read-only lead and commits only the named files", async () => {
+    appoint();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true }).trim();
+    git("init", "-q");
+    git("config", "user.name", "AMO Test");
+    git("config", "user.email", "test@example.invalid");
+    git("config", "commit.gpgsign", "false");
+    writeFileSync(join(root, ".gitignore"), "fixture.cs\n");
+    writeFileSync(join(root, "fixture.cs"), "test");
+    git("add", ".gitignore");
+    git("commit", "-qm", "base");
+    writeFileSync(join(root, "other"), "unrelated");
+    git("add", "other");
+    const tool = amoToolsFor(service, { sessionId }).find(t => t.name === "task_git")!;
+    for (const path of ["../file", ".git/config", ".", "*", ":(top)other"]) expect((await tool.run({ action: "stage", paths: [path] })).isError).toBe(true);
+    const paths = ["fixture.cs"];
+    expect((await tool.run({ action: "stage", paths, force: true })).isError).toBeFalsy();
+    expect(git("diff", "--cached", "--name-only")).toBe("fixture.cs\nother");
+    writeFileSync(join(root, "fixture.cs"), "another change");
+    expect((await tool.run({ action: "commit", paths, message: "partial" })).isError).toBe(true);
+    expect(git("show", ":fixture.cs")).toBe("test");
+    writeFileSync(join(root, "fixture.cs"), "test");
+    expect((await tool.run({ action: "commit", paths, message: "only fixture" })).isError).toBeFalsy();
+    expect(git("show", "--pretty=", "--name-only", "HEAD")).toBe("fixture.cs");
+    expect(git("diff", "--cached", "--name-only")).toBe("other");
+    store.archiveSubtree(sessionId);
+    expect((await tool.run({ action: "stage", paths })).isError).toBe(true);
+  });
+
+  it("rechecks workspace-write for an execution card even for a cached Git tool", async () => {
+    const manager = store.createTask({ title: "主控", workspaceId: store.getTask(taskId)!.workspaceId, topicId: store.getTask(taskId)!.topicId, lead: true }).id;
+    store.updateTask(taskId, { managerTaskId: manager });
+    setTaskExecutionPermission(store, taskId, "workspace-write");
+    const tool = amoToolsFor(service, { sessionId }).find(t => t.name === "task_git")!;
+    setTaskExecutionPermission(store, taskId, "read-only");
+    expect((await tool.run({ action: "stage", paths: ["test"] })).isError).toBe(true);
+    expect(amoToolsFor(service, { sessionId }).some(t => t.name === "task_git")).toBe(false);
+  });
+
+  it("preserves a local coordinator's identity and refuses an old session's settings", async () => {
+    const original = store.getSession(sessionId)!;
+    store.updateTask(taskId, { lead: true, leadMode: "local" });
+    store.updateSession(sessionId, { runtimeRef: "local", options: { permission: "read-only" } });
+    store.setKv(`codex-lead-readonly:${sessionId}`, "local");
+    const old = store.createSession({ taskId, topicId: null, parentId: null, kind: "main", runtime: "codex", profileId: "test", workspaceId: original.workspaceId,
+      title: "历史会话", status: "idle", writer: "workbench", runtimeRef: "old" });
+    await expect(service.sessions.updateSessionOptions(old.id, { permission: "full-auto" })).rejects.toThrow(/历史会话/);
+    for (const permission of ["workspace-write", "read-only"]) {
+      expect((await service.sessions.updateSessionOptions(sessionId, { permission })).options.permission).toBe(permission);
+      expect(amoToolsFor(service, { sessionId }).some(t => t.name === "task_git")).toBe(true);
+    }
+  });
   it("exposes management tools without approval while keeping execution and settings tools hidden", async () => {
     appoint();
     const tools = amoToolsFor(service, { sessionId });
     expect(tools.filter((t) => !t.readOnly).map((t) => t.name).sort()).toEqual([
-      "bot_ask", "bot_contact", "bot_peer_reply", "bot_work_item_reassign", "canvas_arrange", "canvas_callout", "canvas_callout_close", "canvas_color", "canvas_depend", "canvas_group_create", "canvas_item_update", "canvas_items_post", "canvas_move", "canvas_place",
-      "checklist_check", "context_adopt", "context_apply", "context_publish", "context_save", "decision_request", "handoff_submit", "mailbox_read", "mailbox_send", "task_decision_answer", "task_describe", "task_holder_set", "task_manager_set", "task_message", "task_network_access", "task_note_add", "task_plan_propose", "task_review_result", "task_submit_result", "task_update", "topic_doc_write", "topic_memory_save",
+      "bot_ask", "bot_collaborate", "bot_contact", "bot_peer_reply", "bot_work_item_reassign", "canvas_arrange", "canvas_callout", "canvas_callout_close", "canvas_color", "canvas_depend", "canvas_group_create", "canvas_item_update", "canvas_items_post", "canvas_move", "canvas_place",
+      "checklist_check", "context_adopt", "context_apply", "context_publish", "context_save", "decision_request", "handoff_submit", "mailbox_read", "mailbox_send", "task_command_recovery", "task_decision_answer", "task_describe", "task_git", "task_holder_set", "task_manager_set", "task_message", "task_network_access", "task_note_add", "task_patch_propose", "task_plan_propose", "task_review_result", "task_submit_result", "task_update", "topic_doc_write", "topic_memory_save",
     ]);
     expect(tools.every((t) => t.autoApprove)).toBe(true);
     expect(tools.some((t) => t.name === "topic_docs")).toBe(true);

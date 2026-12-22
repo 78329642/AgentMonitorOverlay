@@ -25,7 +25,9 @@ export async function startResidentServer(options: HostServerOptions, publish: (
   const failures: number[] = [];
   const api = runtimeApi(options, () => pid);
   let generation = options.businessBuild && initialBusiness(options.service, options.businessBuild);
-  const descriptors = () => api.routes.map(({ method, path, rawBody, queryToken, open }) => ({ method, path, rawBody, queryToken, open }));
+  const descriptors = () => api.routes.map(({ method, path, rawBody, queryToken, open, pattern, keys }) => ({
+    method, path, rawBody, queryToken, open, matcher: { source: pattern.source, flags: pattern.flags, keys },
+  }));
   const state = () => ({ runtimePid: process.pid, hostPid: pid, bridge: HOST_BRIDGE_VERSION, businessSignature: generation?.build.signature });
   const restart = untypedRoute("POST", "/api/runtime/restart-host", async ({ body }) => {
     const input = obj(body);

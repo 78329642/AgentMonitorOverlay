@@ -43,6 +43,55 @@ export function reviewRef(cwd: string, ref = "HEAD"): string | null {
   try { return reviewGit(cwd, ["rev-parse", "--verify", `${ref}^{commit}`]).trim(); } catch { return null; }
 }
 
+/** Publish exactly the reviewed change. Never push HEAD or an unreviewed local branch history. */
+export async function pushReview(cwd: string, branch: string, target: string, landing: string, check: () => void, manualHead?: string): Promise<string> {
+  const ref = `refs/heads/${branch}`;
+  const remote = `origin/${branch}`;
+  const opts = { cwd, encoding: "utf8" as const, windowsHide: true, timeout: 120_000, env: gitEnv({ GCM_INTERACTIVE: "never" }) };
+  const remoteHead = async () => {
+    const output = await asyncGit(cwd, ["ls-remote", "--exit-code", "--heads", "origin", ref], opts.env);
+    const [sha, name] = output.trim().split("\t");
+    if (name !== ref || !sha || !/^[a-f0-9]{40,64}$/.test(sha)) throw conflict(`无法核对 ${remote}，工单未回写。`);
+    return sha;
+  };
+  try {
+    const urls = (await asyncGit(cwd, ["remote", "get-url", "--push", "--all", "origin"])).trim().split(/\r?\n/);
+    if (urls.length !== 1 || urls[0] !== (await asyncGit(cwd, ["remote", "get-url", "origin"])).trim()) {
+      throw conflict("origin 的拉取和推送地址不一致，请核对后重试。工单未回写。");
+    }
+    const head = await remoteHead();
+    if (manualHead) {
+      if (head !== manualHead) throw conflict("请先推送已手动合并的开发分支，再核对并继续。");
+      return head;
+    }
+    if (head === landing) return landing;
+    let tip = landing;
+    if (head !== target) {
+      await asyncGit(cwd, ["fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "origin", ref], opts.env);
+      const contains = async (ancestor: string) => (await asyncGit(cwd, ["merge-base", ancestor, head])).trim() === ancestor;
+      if (await contains(landing)) return landing;
+      if (!await contains(target)) throw conflict(`${remote} 缺少本地基线提交，已阻止推送其他改动。请核对分支后重试。`);
+      // Preserve both histories only when the full set of old/new blobs and file modes is identical.
+      const delta = (base: string, tree: string) => asyncGit(cwd, ["diff-tree", "--no-commit-id", "--raw", "--no-abbrev", "--no-renames", "-r", base, tree]);
+      const tree = (await asyncGit(cwd, ["merge-tree", "--write-tree", head, landing]).catch(() => "")).split(/\r?\n/)[0];
+      if (!tree || await delta(head, tree) !== await delta(target, landing)) {
+        throw conflict(`${remote} 的新提交与交付有冲突。请在本地处理并复测后再继续，工单未回写。`);
+      }
+      tip = (await asyncGit(cwd, ["-c", "user.name=AMO Studio", "-c", "user.email=review@amo.invalid", "-c", "commit.gpgSign=false",
+        "commit-tree", tree, "-p", head, "-p", landing, "-m", `Merge reviewed delivery into ${branch}`])).trim();
+    }
+    check();
+    // Keep pre-push hooks (including Git LFS). A concurrent update must reject this normal push.
+    await run("git", ["-c", "push.followTags=false", "push", "--no-force", "--recurse-submodules=no", "origin", `${tip}:${ref}`], opts);
+    if (await remoteHead() !== tip) throw conflict(`推送后 ${remote} 又有变化，请核对并重试。工单未回写。`);
+    return tip;
+  } catch (error) {
+    if (error instanceof HostError) throw error;
+    // Transport errors can include credentials in remote URLs.
+    throw conflict(`未能确认推送到 ${remote}，工单未回写。请检查网络、分支和推送权限后重试。`);
+  }
+}
+
 export function reviewBranch(cwd: string): string | null {
   try { return reviewGit(cwd, ["symbolic-ref", "--quiet", "HEAD"]).trim(); } catch { return null; }
 }

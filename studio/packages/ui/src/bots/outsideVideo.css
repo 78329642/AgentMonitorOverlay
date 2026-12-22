@@ -1,0 +1,7 @@
+.outside-video { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; background: var(--panel); padding: 8px; border: 1px solid var(--border); border-radius: 12px; }
+.outside-video > div { display: flex; align-items: center; gap: 6px; }
+.outside-video strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outside-video button { margin-left: auto; flex: none; }
+.outside-video video { width: 100%; max-height: 200px; min-height: 96px; object-fit: contain; border-radius: 7px; background: #090a0e; }
+.outside-video p, .outside-video span { font-size: var(--fs-cap); line-height: 1.5; color: var(--text-dim); margin: 0; }
+.outside-video [role=alert] { color: var(--error-text); }

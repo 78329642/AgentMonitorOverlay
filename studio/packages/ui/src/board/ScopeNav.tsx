@@ -5,10 +5,11 @@ import { togglePin, usePins, type PinKind } from "../lib/pins.js";
 import { ContextMenu } from "../lib/ContextMenu.js";
 import { moveNav, navOrder, useNavOrder } from "./navOrder.js";
 import type { Scope } from "./Board.js";
+import { topicSurface } from "./botMaterials.js";
 import { UsageFooter } from "./UsageFooter.js";
 import { KindIcon } from "./KindIcon.js";
 import { BoardGlyph } from "../shell/WorkbenchShortcuts.js";
-import { IconAgent, IconChevronDown, IconChevronRight, IconPlus } from "../chat/icons.js";
+import { IconChevronDown, IconChevronRight, IconPeople, IconPlus } from "../chat/icons.js";
 import { AgentInboxNav } from "./AgentInboxNav.js";
 import { BotsNav, type BotsNavActions } from "../bots/BotsNav.js";
 import { GroupItems, ProjectReviewMenu, type MenuGroups, type ProjectMenuAt } from "../gitreview/ProjectReviewMenu.js";
@@ -173,6 +174,7 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
     const pinned = !!(kind && id && pins.has(kind, id));
     const doing = !!kind && scopedTasks.some((t) => t.column === "doing");
     const review = !!kind && scopedTasks.some((t) => t.column === "review");
+    const topic = kind === "topic" ? liveTopics.find(t => t.id === id) : undefined;
     return (
       <div key={testId} className={pinned ? "nav-item pinned" : "nav-item"} title={title}
         data-plane-drop={teamBoard?.open && target.kind !== "all" ? target.kind : undefined}
@@ -200,6 +202,7 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
         }}
       >
         <button type="button" className={kind ? "nav-row nav-scope-row" : "nav-row"} aria-current={!teamBoard?.open && !panorama?.current && !bots?.current && isCurrent(scope, target)} onClick={() => onScope(target)} onContextMenu={onMenu} data-testid={testId}
+          {...(topic && topicSurface(topic, scopedTasks))}
           draggable={!!kind && !!id}
           title={kind ? [title, "拖动排序；Alt ↑ / ↓ 调整顺序（置顶项在前）"].filter(Boolean).join("\n") : title}
           onDragStart={(e) => { if (kind && id) startDrag(e, { type: "item", kind, id }); }}
@@ -406,6 +409,8 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
 
   function dropFolders(e: DragEvent) {
     if (!dragHasFiles(e)) return;
+    // A registered robot may already have accepted these files for a question.
+    if (e.defaultPrevented) { setFolderOver(false); return; }
     e.preventDefault();
     e.stopPropagation();
     setFolderOver(false);
@@ -448,7 +453,8 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
     const topicReview = topicTasks.some((t) => t.column === "review");
     const statusHint = (doing: boolean, review: boolean) => [doing ? "有进行中任务" : "", review ? "有待审阅任务" : ""].filter(Boolean).join("、");
     const projectBaseTitle = scope.kind === "workspace" ? `当前项目：${projects.find((w) => w.id === scope.id)?.name ?? "项目"}（点击切换）` : `项目（${projects.length}）`;
-    const topicBaseTitle = scope.kind === "topic" ? `当前专题：${liveTopics.find((t) => t.id === scope.id)?.title ?? "专题"}（点击切换）` : `专题（${liveTopics.length}）`;
+    const currentTopic = scope.kind === "topic" ? liveTopics.find(t => t.id === scope.id) : undefined;
+    const topicBaseTitle = scope.kind === "topic" ? `当前专题：${currentTopic?.title ?? "专题"}（点击切换）` : `专题（${liveTopics.length}）`;
     const projectTitle = [projectBaseTitle, statusHint(projectDoing, projectReview)].filter(Boolean).join(" · ");
     const topicTitle = [topicBaseTitle, statusHint(topicDoing, topicReview)].filter(Boolean).join(" · ");
 
@@ -481,7 +487,6 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
             rail
           />
         )}
-        {bots && <button type="button" className="nav-rail-btn" aria-label="打开 Bots 工作台" aria-current={bots.current} title="打开 Bots 工作台" onClick={() => bots.open()}><IconAgent /></button>}
         <div className="nav-rail-sep" aria-hidden="true" />
         <button
           type="button"
@@ -507,6 +512,7 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
           type="button"
           className="nav-rail-btn"
           data-testid="nav-rail-topics"
+          {...(currentTopic && topicSurface(currentTopic, topicTasks))}
           aria-label="切换专题"
           aria-haspopup="menu"
           aria-expanded={railPicker?.kind === "topic"}
@@ -523,7 +529,14 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
             </span>
           )}
         </button>
-        {bots && <BotsNav rail link={link} live={live} profiles={profiles} workspaces={workspaces} tasks={tasks} sessions={sessions} nav={bots} />}
+        {bots && <>
+          <div className="nav-rail-sep" aria-hidden="true" />
+          <button type="button" className="nav-rail-btn" aria-label="机器人团队总览" title="机器人团队总览"
+            aria-current={bots.current && !bots.botId && !bots.taskId && !bots.groupId} onClick={() => bots.open()}>
+            <IconPeople />
+          </button>
+          <BotsNav rail link={link} live={live} profiles={profiles} workspaces={workspaces} tasks={tasks} sessions={sessions} nav={bots} />
+        </>}
         <span className="spacer" />
         <div className="nav-rail-foot">
           <UsageFooter link={link} live={live} sessions={sessions} rail />
@@ -606,6 +619,7 @@ export function ScopeNav({ link, workspaces, topics, tasks, sessions = [], profi
       <div className="nav-scroll" data-folder-drop={folderOver || undefined}
         onDragOverCapture={(e) => {
           if (!dragHasFiles(e)) return;
+          if (e.defaultPrevented) { setFolderOver(false); return; }
           e.preventDefault();
           e.stopPropagation();
           e.dataTransfer.dropEffect = busy || droppedFolders.length ? "none" : "copy";

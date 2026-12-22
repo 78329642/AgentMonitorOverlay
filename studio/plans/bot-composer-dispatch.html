@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>机器人消息输入框 · AMO Studio 交互提案</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#121417;--panel:#202329;--fg:#f1f3f5;--dim:#a7b0bc;--accent:#47dfcc;--ink:#002c26;--line:#353941;--hover:#2e333c;--well:#191c20}
+:root.light{color-scheme:light;--bg:#f7f8fa;--panel:white;--fg:#20252d;--dim:#586372;--accent:#007a6b;--ink:#fff;--line:#dce0e6;--hover:#e6ebf0;--well:#eff2f5}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif}
+main{width:min(940px,calc(100% - 48px));margin:clamp(32px,8vh,96px) auto 48px}
+button,select,textarea{font:inherit;color:inherit}
+button{background:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:none;border-radius:7px;cursor:pointer;min-height:32px;padding:0 10px;color:var(--dim);font-size:13px;white-space:nowrap}
+button:hover:not(:disabled){background:var(--hover);color:var(--fg)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header,.row,nav,.tools,.bar,.line,.intro{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header,nav,.line,.bar,.intro{justify-content:space-between}
+header{padding-bottom:18px;border-bottom:1px solid var(--line);color:var(--dim);font-size:13px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;color:var(--fg);font-size:15px}
+.brand img{width:24px;height:24px;padding:2px;border-radius:6px;background:#47dfcc}
+.brand span{font-weight:400;font-size:13px;color:var(--dim)}
+h1{font-size:clamp(22px,3.5vw,30px);line-height:1.35;letter-spacing:-.02em;margin:0 0 8px;font-weight:650}
+p{margin:0;color:var(--dim);overflow-wrap:anywhere}
+.intro{margin:36px 0 28px;gap:20px}
+.segment{display:inline-flex;background:var(--well);border:1px solid var(--line);border-radius:10px;padding:3px}
+.segment button{min-height:30px;padding:0 15px}
+.segment [aria-pressed=true]{background:var(--hover);color:var(--fg);font-weight:600}
+nav{border-bottom:1px solid var(--line);gap:8px}
+nav .row{gap:22px}
+nav .row button{border-radius:0;padding:0 1px;min-height:44px;font-size:14px;border-bottom:2px solid transparent}
+nav .row button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
+.sim{width:100%;margin:34px auto 0;container-type:inline-size}
+.sim.narrow{max-width:370px}
+.frame{background:var(--panel);border:1px solid var(--line);border-radius:17px;box-shadow:0 6px 17px #0000000d;position:relative}
+.frame:focus-within{border-color:color-mix(in srgb,var(--accent) 49%,var(--line))}
+.message{display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap;padding:14px 16px 0;min-height:76px}
+.who,.attachment{display:inline-flex;align-items:center;color:var(--accent);font-weight:550;padding:0 3px;min-height:26px;font-size:14px;gap:5px;max-width:100%}
+.who img,.person img{width:19px;height:19px;border-radius:50%}
+.attachment{color:var(--fg);background:var(--hover);font-size:13px;font-weight:400;padding:0 8px}
+.attachment svg{width:14px}
+textarea{background:none;border:0;outline:0;padding:2px 0;line-height:22px;min-width:min(100%,180px);flex:1;resize:none;max-height:160px;overflow-wrap:anywhere;field-sizing:content;min-height:48px;caret-color:var(--accent)}
+textarea::placeholder{color:var(--dim)}
+.bar{padding:7px 10px 10px 12px;gap:3px}
+.tools{gap:3px;flex-wrap:nowrap}
+.icon{width:34px;height:34px;padding:0;border-radius:50%}
+.icon svg{width:19px;height:19px}
+#actions{margin-left:auto;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+.primary{background:var(--accent);color:var(--ink);border-radius:9px;font-weight:600;min-height:34px;padding:0 13px}
+.primary:hover:not(:disabled){color:var(--ink);background:var(--accent);filter:brightness(1.06)}
+.primary.icon{border-radius:50%;padding:0}
+#preview{font-weight:500}
+#preview svg{width:15px;height:15px}
+.count{font-size:12px;color:var(--dim);padding-inline:4px}
+#old{color:var(--dim);font-size:12px;padding:4px 0 0}
+#old button{width:100%;margin-top:4px;font-size:12px;min-height:24px}
+#ready{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:9px 13px 0;padding-bottom:7px;border-bottom:1px solid var(--line);font-size:13px}
+#ready span{flex:1;min-width:120px;color:var(--accent);overflow-wrap:anywhere}
+[hidden]{display:none!important}
+#hint{font-size:13px;color:var(--dim);margin-top:14px;min-height:24px;text-align:center}
+#hint strong{color:var(--fg);font-weight:500}
+#result{margin-top:12px;color:var(--accent);text-align:center}
+footer{margin-top:42px;border-top:1px solid var(--line);padding-top:19px;color:var(--dim);font-size:13px}
+footer summary{cursor:pointer;width:fit-content;color:var(--fg);font-weight:500}
+footer ul{margin:12px 0;padding-left:20px}
+footer li{margin:6px 0}
+footer p{margin-top:14px;font-size:12px}
+dialog{width:min(460px,calc(100% - 24px));color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
+dialog::backdrop{background:#0305089e}
+dialog h2{margin:0;font-size:18px}
+dialog p{margin:7px 0 16px;font-size:13px}
+dialog .line{margin:12px 0}
+.person{display:flex;gap:7px;align-items:center}
+select{max-width:100%;padding:6px 10px;background:var(--well);border:1px solid var(--line);border-radius:7px;font-size:13px}
+#details{overflow-wrap:anywhere;white-space:pre-wrap;max-height:8em;overflow:auto;padding:12px;background:var(--well);border-radius:7px}
+dialog .tools{justify-content:flex-end;flex-wrap:wrap;margin-top:18px}
+@container (width < 410px){.bar{padding-inline:7px}.tools{gap:0}#actions{gap:2px}#preview{padding-inline:6px}#preview svg{display:none}.message{padding-inline:12px}.count{padding:0 3px}.bar button{font-size:12px}}
+@container (width < 460px){.message:has(#second:not([hidden])) textarea,.message:has(#attached:not([hidden])) textarea{flex-basis:100%}}
+@media(max-width:560px){main{width:calc(100% - 28px);margin-top:20px}nav .row{gap:14px}.intro{margin:26px 0 16px;gap:12px}.sim{margin-top:22px}header .brand span{display:none}footer{margin-top:24px}}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0">
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-5 8.66"/></symbol>
+<symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5m-7 7 7-7 7 7"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.6"/><path d="m21 15-5-5L5 21"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="17" rx="3"/><path d="M9 3h6v4H9zM8 12h8m-8 4h5"/></symbol>
+<symbol id="theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></symbol>
+<symbol id="width" viewBox="0 0 24 24"><path d="M3 4v16M21 4v16M6 12h12m-9-3-3 3 3 3m6-6 3 3-3 3"/></symbol>
+</svg>
+<main>
+<header><div class="brand"><img src="../packages/ui/public/workbench-mark.svg" alt="">AMO Studio <span>机器人聊天 · 交互提案</span></div><button id="themeToggle"><svg><use href="#theme"/></svg><span>浅色</span></button></header>
+<section class="intro"><div><h1>把输入框的第一行留给消息</h1><p>收件人跟随正文，交办操作靠近发送键。</p></div>
+<div class="segment" role="group" aria-label="对比布局"><button id="before" aria-pressed="false">现状</button><button id="after" aria-pressed="true">建议方案</button></div></section>
+<nav aria-label="模拟场景"><div class="row"><button data-mode="1">单人消息</button><button data-mode="2">多人消息</button><button data-mode="3">带附件</button></div>
+<button id="widthToggle" aria-pressed="false"><svg><use href="#width"/></svg><span>试试窄窗</span></button></nav>
+<div class="sim" id="sim">
+<section class="frame" aria-label="输入框演示">
+<div id="old" hidden><span></span><button id="oldPreview">预览交办</button></div>
+<div id="ready" hidden><span></span><button id="review">重新预览</button><button id="cancel">取消交办</button></div>
+<div class="message"><span class="who"><img src="../packages/ui/src/bots/mascots/Q1.svg" alt="">小鲸鱼</span><span class="who" id="second" hidden><img src="../packages/ui/src/bots/mascots/A1.svg" alt="">设计助手</span>
+<button class="attachment" hidden id="attached" title="移除示例附件"><svg><use href="#file"/></svg>界面截图.png ×</button>
+<textarea id="draft" aria-label="编辑示例消息" rows="1" placeholder="输入消息…">帮我看看这个输入框，能不能再简洁一点？</textarea></div>
+<div class="bar">
+<div class="tools"><button class="icon" title="切换示例附件" aria-label="切换示例附件" id="add"><svg><use href="#plus"/></svg></button><button class="icon" id="mention" title="切换一位或两位收件人" aria-label="切换示例收件人数"><svg><use href="#at"/></svg></button></div>
+<div id="actions" class="tools"><span class="count" hidden></span><button id="preview" title="先核对要求，再新建任务或追加到原任务"><svg><use href="#list"/></svg>预览交办</button>
+<button id="send" class="primary icon" title="发送消息"><svg><use href="#up"/></svg></button></div></div>
+</section><div id="result" role="status" hidden></div></div>
+<p id="hint"></p>
+<footer><details><summary>交互规则与保留功能</summary><ul>
+<li>未选机器人时沿用普通聊天。单人不重复写人数，多人只显示「分别发给 2 位」。点头像选目标聊天的功能保留。</li>
+<li>纯文字按 Enter 发消息，点「预览交办」才进入任务流程。已选机器人且带附件或处于建任务模式时，Enter 和主按钮都先打开预览。</li>
+<li>沿用现有交办预览，保留专题、执行项目、逐人核对、同名任务追加。返回输入框后再明确发送。修改草稿、附件或目标后必须重新核对。</li>
+<li>未绑定的 @、上传失败、机器人不可用等提示仍在输入区显示。保留已有的接力、分发、停止和排队操作。</li>
+<li>窄窗优先保留发送和交办入口，文字和头像按需换行。主聊天、新聊天和支持交办的本地会话共用这一布局。</li>
+</ul></details>
+<p>本地演示，不会发送消息或创建任务。可编辑文字，用「＋」切换示例附件，用「@」切换人数。预览弹窗仅演示确认流程。</p></footer>
+</main>
+<dialog id="modal" aria-labelledby="heading"><h2 id="heading">交办预览</h2><p>每位机器人分别处理。核对后回到输入框发送。</p>
+<div class="line"><label for="project">执行项目</label><select id="project"><option>AmoStudio</option><option>JellybeanUnity</option></select></div>
+<div id="people"></div><div id="details"></div>
+<div class="tools"><button id="back">返回编辑</button><button class="primary" id="confirm">回输入框发送</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id);
+let old=false, multi=false, file=false, checked=null, changes=false;
+const note=(text="")=>{ $('result').hidden=!text; $('result').textContent=text };
+const people=()=>multi?['小鲸鱼','设计助手']:['小鲸鱼'];
+function paint(){
+  $('old').hidden=!old || !!checked;
+  $('old').querySelector('span').textContent=file?'先预览交办给 '+people().length+' 位机器人，确认后再建任务或追加要求。':'发消息给 '+people().length+' 位机器人，分别收到回复。';
+  $('before').setAttribute('aria-pressed',old);$('after').setAttribute('aria-pressed',!old);
+  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===(file?'3':multi?'2':'1')));
+  $('second').hidden=!multi; $('attached').hidden=!file;
+  $('add').setAttribute('aria-pressed',file);$('mention').setAttribute('aria-pressed',multi);
+  $('ready').hidden=!checked;
+  $('ready').querySelector('span').textContent=changes?'内容已变更，请重新预览':'待交办 · '+(checked?.project||'')+' · '+people().length+' 位';
+  const empty=!$('draft').value.trim();
+  const count=$('actions').querySelector('span');
+  count.hidden=old||!multi||!!checked;
+  count.textContent=file?'交给 2 位':'分别发给 2 位';
+  $('preview').hidden=old||file||!!checked;
+  $('preview').disabled=$('oldPreview').disabled=$('review').disabled=empty;
+  const label=checked?'发送交办':file?'预览交办':'发送消息';
+  $('send').title=label;$('send').setAttribute('aria-label',label);
+  const icon=old||(!file&&!checked);
+  $('send').classList.toggle('icon',icon);
+  $('send').innerHTML=icon?'<svg><use href="#up"/></svg>':label;
+  $('send').disabled=empty||changes;
+  $('hint').textContent=old?'原布局示意 · 说明和预览分别占用一行，正文被向下推。':
+    checked?(changes?'重新预览前无法发送交办。':'核对完毕。点「发送交办」才会提交。'):
+    file?'有附件时只保留一个预览入口，按 Enter 也先预览。':
+    multi?'两位机器人各自收到消息。需要建任务时，再点「预览交办」。':'按 Enter 直接发消息。需要建任务时，再点「预览交办」。';
+}
+function edit(){note();changes=!!checked; paint()}
+function mode(n){multi=n===2;file=n===3;checked=null;edit()}
+function preview(){
+  if(!$('draft').value.trim())return;
+  $('details').textContent=$('draft').value.trim()+(file?'\n附件 · 界面截图.png':'');
+  $('people').replaceChildren(...people().map((name,i)=>{
+    const row=document.createElement('div');row.className='line';
+    row.innerHTML='<span class="person"><img src="../packages/ui/src/bots/mascots/'+(i?'A1':'Q1')+'.svg" alt="">'+name+'</span><select aria-label="'+name+'的交办方式"><option>新建任务</option><option>追加到同名任务</option></select>';
+    row.querySelector('select').value=checked?.choices[i]||'新建任务';return row;
+  }));
+  $('project').value=checked?.project||'AmoStudio';
+  $('modal').showModal()
+}
+function send(){
+  if($('send').disabled)return;
+  if(!checked&&file)return preview();
+  note(checked?'模拟交办 · '+checked.project+' · '+people().map((n,i)=>n+' '+checked.choices[i]).join('，'):'模拟发送 · '+people().join('、')+' 收到消息，不创建任务。');
+}
+$('before').onclick=()=>{old=true;paint()};$('after').onclick=()=>{old=false;paint()};
+$('widthToggle').onclick=()=>{const narrow=$('sim').classList.toggle('narrow');$('widthToggle').setAttribute('aria-pressed',narrow);$('widthToggle').querySelector('span').textContent=narrow?'恢复宽窗':'试试窄窗'};
+$('themeToggle').onclick=()=>{$('themeToggle').querySelector('span').textContent=document.documentElement.classList.toggle('light')?'深色':'浅色'};
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>mode(+b.dataset.mode));
+$('mention').onclick=()=>{multi=!multi;edit()};$('add').onclick=$('attached').onclick=()=>{file=!file;edit()};
+$('draft').oninput=edit;
+$('draft').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};
+$('preview').onclick=$('oldPreview').onclick=$('review').onclick=preview;
+$('send').onclick=send;
+$('back').onclick=()=>$('modal').close();
+$('confirm').onclick=()=>{
+  checked={project:$('project').value,choices:Array.from($('people').querySelectorAll('select'),s=>s.value)};
+  changes=false;note();$('modal').close();paint();$('draft').focus()
+};
+$('cancel').onclick=()=>{checked=null;edit();$('draft').focus()};
+paint();
+</script>
+</body>
+</html>

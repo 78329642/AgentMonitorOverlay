@@ -12,7 +12,7 @@ import { leadRunLabel } from "./LeadWorkflow.js";
 
 const DELIVERY_STAGE = { queued: "已排队", delivered: "已送达主控会话", processed: "主控已处理", failed: "发送失败", "needs-reconciliation": "投递状态待核对" } as const;
 
-function CurrentAcceptance({ directory, receipt }: {
+export function CurrentAcceptance({ directory, receipt }: {
   directory: LeadDirectory; receipt: BotLeadOperationReceipt;
 }) {
   const task = directory.tasks.find((item) => item.id === receipt.taskId);

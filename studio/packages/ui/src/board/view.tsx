@@ -4,6 +4,7 @@ import { showToast } from "../lib/toast.js";
 import { mailByTask } from "../collab/useInbox.js";
 import { checklistByTask } from "../collab/ChecklistPanel.js";
 import { Board } from "./Board.js";
+import { moveTask } from "../task/moveTask.js";
 import { featureOn } from "../lib/features.js";
 import type { BoardPanel, ViewDef } from "../shell/views.js";
 import { leadCanvasView } from "../bots/lead-navigation.js";
@@ -25,11 +26,12 @@ export function boardView(panels: readonly BoardPanel[]): ViewDef<"board"> {
             workspaces={state.workspaces}
             topics={state.topics}
             profiles={state.profiles}
+            botsEnabled={ctx.botsEnabled}
             scope={scope}
-            onOpen={(task) => setView({ kind: "task", taskId: task.id })}
+            onOpen={(task, sessionId) => setView({ kind: "task", taskId: task.id, ...(sessionId ? { sessionId } : {}) })}
             onOpenCanvas={(task) => { if (task.topicId) setView(leadCanvasView(task.topicId, task.id, undefined, { kind: "board" })); }}
-            onNew={() => setView({ kind: "new" })}
-            onMove={(task, column) => call(link, "PATCH /api/tasks/:id", { id: task.id }, { column })}
+            onNew={(column) => setView({ kind: "new", todoOnly: column === "todo" })}
+            onMove={(task, column) => moveTask(link, task, column)}
             onDelete={(task) => call(link, "DELETE /api/tasks/:id", { id: task.id })}
             onArchive={(tasks) =>
               void (async () => {

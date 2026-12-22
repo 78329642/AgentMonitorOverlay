@@ -15,6 +15,7 @@ import { useFocusPrompts } from "./leadQuestions.js";
 import type { LeadReviewAttention } from "./leadAttention.js";
 import { useGorillaAttention } from "./gorillaAttention.js";
 import { useBots } from "../bots/roster.js";
+import { useCheckAttention } from "./checkAttention.js";
 
 const NO_LINK = { url: "", token: "" };
 
@@ -35,8 +36,9 @@ export function useTaskbarBadge(host: HostState, planeJobs: readonly PlaneBotAtt
   const seenHere = useSessionSeen();
   const seen = live ? withGrants(seenHere, live.tasks, live.sessions) : seenHere;
   const { waiting, asks, planeNeeds, planeWorkers } = useFocusPrompts(link, live, decisions, planeJobs, leadReviews);
-  const finished = live ? unseenSessions(live.sessions, seen).filter((s) => !waiting.includes(s) && !planeWorkers.has(s.taskId ?? "") && replyNeedsPerson(s, live.tasks, live.sessions, botsEnabled ? bots : undefined)) : [];
-  const count = live ? waiting.length + finished.length
+  const checks = useCheckAttention(botsEnabled ? link : null, live, leadReviews, planeWorkers);
+  const finished = live ? unseenSessions(live.sessions, seen).filter((s) => !waiting.includes(s) && !checks.duplicates(s) && !planeWorkers.has(s.taskId ?? "") && replyNeedsPerson(s, live.tasks, live.sessions, botsEnabled ? bots : undefined)) : [];
+  const count = live ? waiting.length + finished.length + checks.extra.length
     + leadReviews.filter((item) => !planeWorkers.has(item.task.id)).length
     + asks.length + planeNeeds.length + gorilla.length
     + (settings?.disabledFeatures.includes("planning") ? 0 : proposals.length)

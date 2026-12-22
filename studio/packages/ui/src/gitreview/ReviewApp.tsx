@@ -41,8 +41,12 @@ import { splitRows } from "./splitview.js";
 import { CommitPicker, readHistory } from "./CommitPicker.js";
 import { openReview, switchReview } from "./open.js";
 import { FileHead, ReviewHead } from "./ReviewHead.js";
+import { Rehearsal } from "./Rehearsal.js";
+import { VisualReview } from "./VisualReview.js";
 import { WindowPlaceholder } from "../shell/WindowControls.js";
 import { TurnReview } from "./TurnReview.js";
+import { SessionChangesReview } from "./SessionChangesReview.js";
+import { useReviewDrag } from "./useReviewDrag.js";
 import { RemoteReviewScope, RemoteStaleBar, remoteProjectPath, remoteWorkspace, useRemoteReview } from "../remote/reviewer.js";
 
 // The Git Review window (#review?workspace=…&session=…): a project's changed files on the left, one file's diff on
@@ -68,7 +72,26 @@ export function ReviewApp() {
         const ws = remote ? remoteWorkspace(target.workspaceId, remote.device) : host.state.workspaces.find((w) => w.id === target.workspaceId);
         if (!ws) return <WindowPlaceholder title="Git Review">项目不存在或已移除。</WindowPlaceholder>;
         if (target.planeDelivery) return <TurnReview key={`${ws.id}:plane:${target.planeDelivery.resultId}`} link={link} workspace={ws} planeDelivery={target.planeDelivery} file={null} nonce={target.nonce ?? ""} />;
-        if (target.sessionId && (target.turnItemId || target.sessionChanges)) return <TurnReview key={`${ws.id}:${target.sessionId}:${target.turnItemId ?? ""}`} link={link} workspace={ws} sessionId={target.sessionId} turnItemId={target.turnItemId} file={target.file ?? null} nonce={target.nonce ?? ""} />;
+        if (target.sessionId && target.sessionChanges) {
+          const session = !remote ? host.state.sessions.find((s) => s.id === target.sessionId && s.workspaceId === ws.id) : undefined;
+          const cwd = session?.cwd;
+          const canSend = !!session && !session.archivedAt && session.runtime !== "remote" && session.writer !== "terminal-handoff";
+          return (
+            <SessionChangesReview
+              key={`${ws.id}:session:${target.sessionId}`}
+              link={link}
+              workspace={cwd ? { ...ws, path: cwd } : ws}
+              sessionId={target.sessionId}
+              file={target.file ?? null}
+              nonce={target.nonce ?? ""}
+              canSendToSession={canSend}
+            />
+          );
+        }
+        if (target.sessionId && target.turnItemId) {
+          const cwd = !remote && host.state.sessions.find(s => s.id === target.sessionId && s.workspaceId === ws.id)?.cwd;
+          return <TurnReview key={`${ws.id}:${target.sessionId}:${target.turnItemId}`} link={link} workspace={cwd ? { ...ws, path: cwd } : ws} sessionId={target.sessionId} turnItemId={target.turnItemId} file={target.file ?? null} nonce={target.nonce ?? ""} />;
+        }
         const worktree = target.worktreeSessionId
           ? host.state.sessions.find((s) => s.id === target.worktreeSessionId && s.workspaceId === ws.id)?.cwd
           : undefined;
@@ -564,7 +587,7 @@ export function ReviewPage({
     if (inactive || picking || pickingBase) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (e.metaKey || e.altKey || el?.closest?.("input, textarea, select, [contenteditable]")) return;
+      if (e.metaKey || e.altKey || el?.closest?.("input, textarea, select, [contenteditable]") || document.querySelector(".rb-modal")) return;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       // Ctrl+J / Ctrl+K switch files always; plain j / k (↓ / ↑) unless a list outside takes them (2026-10-23).
       const ctrlFile = e.ctrlKey && (k === "j" || k === "k");
@@ -665,9 +688,28 @@ export function ReviewPage({
   const findTexts = useMemo(() => rows.map((r) => (r.kind === "line" ? r.line.text : "")), [rows]);
   const findCell = layout === "rider" ? ".gr-rider-code" : ".gr-text";
 
+  const rangeName = GIT_RANGES.find(r => r.id === range)?.label;
+  useReviewDrag(listed && !loadError && (commit || changes?.range === range && status?.repo) ? {
+    workspace, files: listed.files, truncated: listed.truncated, selected: file?.path ?? null,
+    scope: [sha ? "提交 " + sha : rangeName, status?.repo && status.branch, range === "branch" && status?.repo && status.base,
+      base && "对比基准 " + base].filter(Boolean).join(" · "),
+    async diff(f) {
+      const req = request(f);
+      const patch = f.path === shown?.path ? shown : req && await cache.load(req);
+      if (!patch) return "暂时无法读取差异。";
+      if (patch.tooLarge) return "文件太大，Review 未加载文字差异。";
+      if (patch.binary) return "二进制文件，没有文字差异。";
+      return diffText(diffRows(patch, "changes"));
+    },
+  } : null, embedded);
+
   return (
-    <div className="gr-app">
+    <div className="gr-app" data-bot-surface={embedded ? undefined : ""}>
       <ReviewHead
+        tools={!remote && !commit && !workspace.archivedAt && <>
+          <VisualReview link={link} workspaceId={workspace.id} taskId={state.sessions.find(s => s.id === sessionId)?.taskId ?? undefined}/>
+          {status?.repo && <Rehearsal link={link} workspaceId={workspace.id} worktree={worktreeSessionId} tasks={state.tasks} sessionTask={state.sessions.find(s => s.id === sessionId)?.taskId}/>}
+        </>}
         workspaceName={workspace.name}
         worktreePath={worktreeSessionId ? workspace.path : undefined}
         commit={commit}
@@ -752,7 +794,7 @@ export function ReviewPage({
           </nav>
           <Splitter width={prefs.listWidth} onChange={(w) => pref("listWidth", w)} />
 
-          <section className="gr-diff" aria-label="文件改动">
+          <section className="gr-diff" aria-label="文件改动" data-bot-surface={!embedded && file ? "" : undefined}>
             {file && <FileHead link={link} fileRef={fileRef(file)} file={file} explain={{ range, base, commit: sha, sessionId, workspaceId: workspace.id, worktreeSessionId }} vscode={vscode} openLine={openLine} lineChosen={active !== null} onOpen={(app, line) => openFile(file, app, line)} />}
             <div className="gr-scroll-wrap">
               {file && shown && (

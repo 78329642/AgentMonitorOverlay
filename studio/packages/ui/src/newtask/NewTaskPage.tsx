@@ -1,4 +1,4 @@
-import { acceptsBotMessages } from "@amo-studio/protocol";
+import { coordinatedMessage, acceptsBotMessages } from "@amo-studio/protocol";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { readWorkflowPrefs, recommendedWorktreePermission } from "../lib/workflowPrefs.js";
 import { showToast } from "../lib/toast.js";
@@ -18,6 +18,7 @@ import { FastToggle, Mark, nextEffort, pickLabel, RISKY_PERMISSIONS } from "../c
 import { EffortPicker, useUltraGuard, withEffort } from "../chat/EffortPicker.js";
 import { DSH_FULL_ACCESS, SandboxHint } from "../settings/SandboxHint.js";
 import { draftText, LOCAL_LEAD_MODEL_REQUIRED, submitDraft, supportsLocalLead, useTaskDraft, type CreateTaskFromDraft, type TaskDraft, type WorktreeChoice } from "./draft.js";
+import { writeSessionDraft } from "../task/sessionDraft.js";
 import { rememberInput } from "../task/inputHistory.js";
 import { Modal } from "../lib/Modal.js";
 import { ModelDrawer, tilePicks } from "./ModelRow.js";
@@ -28,10 +29,8 @@ import { useDraftChoices } from "./useDraftChoices.js";
 import { MentionList, useComposerMentions } from "../attach/useMentions.js";
 import { FileSelector } from "../attach/FileSelector.js";
 import { PromptTemplateDialog } from "../attach/PromptTemplateDialog.js";
-import { SubSessionDialog } from "../attach/SubSessionDialog.js";
 import { sendBotRequests, useBotRecipients } from "../attach/useBotRecipients.js";
 import { joinBotDrop } from "../bots/botDrag.js";
-import { subSessionSetups } from "../attach/mentions.js";
 import { useAttachments } from "../attach/useAttachments.js";
 import { AttachmentInput } from "../attach/AttachmentInput.js";
 import { SlashMenu, useSlashCommands } from "../chat/cli/SlashMenu.js";
@@ -64,6 +63,8 @@ interface NewTaskPageProps {
   /** Where the page was opened from: preselects the project or the topic of a fresh draft. */
   scope: Scope;
   canvasCenter?: Point;
+  todoOnly?: boolean;
+  participant?: { id: string; name: string };
   /** What "←" says: where it returns (看板 or 画布). */
   backLabel?: string;
   onBack(): void;
@@ -77,7 +78,7 @@ interface NewTaskPageProps {
  * 草稿任务页 (design/ui-directions/new-task.html): no dialog, the main area becomes an empty task. Projects and topics are
  * rows of chips (both may stay unpicked: no project runs in the common folder). The draft follows the shared composer shortcuts.
  */
-export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], profiles, scope, canvasCenter, backLabel = "看板", onBack, onCreated, dialog }: NewTaskPageProps) {
+export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], profiles, scope, todoOnly = false, canvasCenter, participant, backLabel = "看板", onBack, onCreated, dialog }: NewTaskPageProps) {
   const { draft, update, reset } = useTaskDraft(profiles, dialog?.initial);
   const taskEnter = useTaskEnter(draft.text);
   const { todoShortcut } = taskEnter;
@@ -135,7 +136,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   // 接续已有会话 (2026-11-05): the outside session picked; not kept in the draft (it may be taken on elsewhere meanwhile).
   const [resume, setResume] = useState<OutsideSession | null>(null);
   const [pickingResume, setPickingResume] = useState(false);
-  const goalDisabled = busy || !!resume || hasCapabilities || !supportsGoal(runtime);
+  const goalDisabled = busy || (todoOnly && !draft.goal) || !!resume || hasCapabilities || !supportsGoal(runtime);
   const toggleGoal = () => {
     update({ goal: draft.goal ? undefined : { tokenBudget: "", roundBudget: "" } });
     setError("");
@@ -185,7 +186,19 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   // A fresh draft starts where the page was opened from (in a topic, with its one preferred project); a draft with text
   // keeps its own choices.
   useEffect(() => {
-    if (!dialog && !hasCapabilities && !draft.text.trim()) {
+    if (!dialog && participant && scope.kind === "topic") {
+      const fresh = !hasCapabilities && !draft.text.trim() && !draft.title.trim() && !draft.goal;
+      const patch: Partial<TaskDraft> = fresh ? { projectId: null, ...rows.topicPatch(scope.id, null) } : {};
+      const project = projects.find(p => p.id === (fresh ? patch.projectId : draft.projectId));
+      if (!fresh && draft.topicId !== scope.id) {
+        setError("有其他专题或未归专题的草稿，已原样保留。请先处理草稿，再从画布拖入机器人。");
+      } else if (draft.goal || !botsEnabled || (project?.allowedBotIds && !project.allowedBotIds.includes(participant.id))) {
+        if (fresh) update(patch);
+        setError(draft.goal ? "Goal 草稿不能添加协作机器人。" : `当前项目不可用「${participant.name}」，请更换项目或机器人。`);
+      } else if (!capabilities.some(ref => ref.id === participant.id)) {
+        update({ ...patch, capabilityBots: [...capabilities, participant] });
+      }
+    } else if (!dialog && !hasCapabilities && !draft.text.trim()) {
       const projectId = scope.kind === "workspace" ? scope.id : null;
       update({ projectId, ...rows.topicPatch(scope.kind === "topic" ? scope.id : null, projectId) });
     }
@@ -222,8 +235,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     onFind: (query) => setFinding({ query }),
     onMark: (ref) => attach.addRefs([ref]),
     inlineFiles: true,
-    // 2026-11-05: the task's first session may start sub-sessions, so 开子会话… is offered here too.
-    subsession: true,
+    routingConfig: localLead || draft.goal ? undefined : routingConfig,
   });
   const targets = useBotRecipients(link, recipients, mentions.bots(draft.text), busy, { draft: draft.text });
   const slash = useSlashCommands({ link, session: null, draft: { profileId, workspaceId: draft.projectId }, text: draft.text, setText: (text) => update({ text }), actions: mentions.actions,
@@ -280,6 +292,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   }[picking.kind];
 
   async function submit(file: boolean) {
+    file = todoOnly || file;
     if (busy) return;
     const command = goalDisabled ? null : goalCommand(draft.text);
     if (command !== null) {
@@ -293,13 +306,16 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
 
   async function submitTask(draft: TaskDraft, file: boolean) {
     if (localLead && localLeadUnavailable) return setError(localLeadUnavailable);
-    if (capabilities.some(ref => !eligible.some(bot => bot.id === ref.id))) return setError("有参与机器人在当前项目不可用，请移除后再开始。");
+    if (capabilities.some(ref => !eligible.some(bot => bot.id === ref.id))) return setError("有协作机器人在当前项目不可用，请移除后再开始。");
+    const routingIssue = mentions.routingError(draft.text);
+    if (routingIssue || (draft.goal && mentions.routing(draft.text).length)) return setError(routingIssue ?? "目标模式不支持指定子会话派工组。");
     const { recipients, delegated } = targets;
+    const chain = !file && canMentionCapability && !draft.goal && coordinatedMessage(draft.text);
     if (recipients.length) {
-      if (targets.dispatch?.error) return setError(targets.dispatch.error);
+      if (!chain && targets.dispatch?.error) return setError(targets.dispatch.error);
       if (file || !canMentionCapability) return setError("给机器人发消息需要直接开始普通任务。");
       if (targets.input.botMentions.length !== recipients.length) return setError("机器人已改名或不可用，请重新选择。");
-      if (!attach.empty || mentions.setups(draft.text).length) return setError("给机器人发消息只支持文字，请将附件或子会话设置另发。");
+      if (!attach.empty || mentions.routing(draft.text).length) return setError("给机器人发消息只支持文字，请将附件或派工组提及另发。");
       if (!targets.requestText(draft.text)) return setError("请输入要交给机器人的事。");
     }
     if (draft.goal && file) return setError("Goal 需要直接开始，不能放进待办；关闭 Goal 后可以存为待办。");
@@ -309,8 +325,6 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     if (resume && draft.pick.profileId !== CLAUDE_SUBSCRIPTION) return setError("接续已有会话只能用 Claude 订阅：先在下面选回它。");
     if (!resume && !draft.text.trim() && (file || attach.empty)) return setError(file ? "写一句话再放进待办。" : "写一句话或添加图片、文件再开始。");
     if (!file && !profileId) return setError("先选一个模型。");
-    // A 子会话设定 lives with the session it is sent to: a filed task has none yet (2026-11-05).
-    if (file && Object.entries(draft.refs ?? {}).some(([name, r]) => r.kind === "subsession" && draft.text.includes(`@${name}`))) return setError("放进待办不带子会话设定：直接开始，或者先去掉 @子会话。");
     if (attach.uploading) return setError("图片还在上传，稍等一下。");
     if (attach.failed) return setError("有图片上传失败，请移除或重新添加后再试。");
     setBusy(true);
@@ -318,7 +332,6 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
     setError("");
     try {
       const { text, ids: images } = resourceMessage(draftText(draft), attach.images);
-      const setups = draft.refs ? subSessionSetups(draft.text, new Map(Object.entries(draft.refs))) : [];
       const { refs: _refs, ...rest } = draft;
       if (routingConfig && !routingGroup) delete rest.routingGroupId;
       // An older Host has no shared lead tree (2026-12-02): it is not offered the choice, so it gets none.
@@ -328,8 +341,16 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
       // 草稿会跨页面复用，点击位置只属于本次打开的专题。
       const center = scope.kind === "topic" && scope.id === draft.topicId ? canvasCenter : undefined;
       const at = Date.now();
-      const created = await submitDraft(link, { ...rest, title: title || (recipients.length ? draft.text.trim().slice(0, 60) : ""), text: recipients.length ? "" : text, localLead, canvasCenter: center }, file, images, resume?.id, setups, runtime, worktree, dialog?.create);
-      if (created.session && recipients.length) {
+      const created = await submitDraft(link, { ...rest, title: title || (chain || recipients.length ? draft.text.trim().slice(0, 60) : ""), text: chain || recipients.length ? "" : text, localLead, canvasCenter: center }, file, chain ? [] : images, resume?.id, runtime, worktree, dialog?.create);
+      if (created.session && chain) {
+        try {
+          await call(link,"POST /api/sessions/:id/messages",{id:created.session.id},{text,attachments:images});
+          rememberInput(created.session.id,draft.text,new Map(Object.entries(draft.refs ?? {})),{at,sent:text});
+        } catch (err) {
+          writeSessionDraft(created.session.id,draft.text);
+          showToast({text:"已创建任务，接力要求未送达，文字已保留在原会话。"+String(err)});
+        }
+      } else if (created.session && recipients.length) {
         const sourceSessionId = created.session.id;
         const id = crypto.randomUUID();
         rememberInput(sourceSessionId, draft.text, new Map(Object.entries(draft.refs ?? {})), { at, routing: { recipients, delegated } });
@@ -452,10 +473,10 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
         <div className="draft">
           <div className="draft-head">
             <div className="draft-ask-row">
-              <h1 className="draft-ask">要推进什么？</h1>
+              <h1 className="draft-ask">{todoOnly ? "新建待办任务" : "要推进什么？"}</h1>
               <div className="draft-head-actions">
-                {subscription && (
-                  <button type="button" className="btn-ghost small draft-resume-btn" disabled={hasCapabilities} onClick={() => setPickingResume(true)} title={hasCapabilities ? "移除参与机器人后可接续已有会话" : "把终端或 Claude 桌面版里开的 Claude 会话接过来，在这里接着做"} data-testid="draft-resume-open">
+                {!todoOnly && subscription && (
+                  <button type="button" className="btn-ghost small draft-resume-btn" disabled={hasCapabilities} onClick={() => setPickingResume(true)} title={hasCapabilities ? "移除协作机器人后可接续已有会话" : "把终端或 Claude 桌面版里开的 Claude 会话接过来，在这里接着做"} data-testid="draft-resume-open">
                     <IconRotateCcw />
                     <span>接续已有会话…</span>
                   </button>
@@ -646,7 +667,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               {attach.images.length > 0 && <span>目标暂不支持图片，可以引用文件。</span>}
             </div>}
             {targets.menu}
-            {targets.preview}
+            {canMentionCapability && coordinatedMessage(draft.text) ? <div className="composer-notice coordinated-message">发送后自动安排接力，前一步验收后再启动下一步。</div> : targets.preview}
             <AttachmentInput
               {...targets.input}
               dropBot={busy ? undefined : mentions.dropBot}
@@ -655,13 +676,13 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
               value={draft.text}
               rows={3}
               aria-label="第一句话"
-              placeholder={draft.goal ? "描述要完成的目标，含引用最多 4000 字。开始后会持续执行。" : resume ? "接过来后先说的话，可以不写。打 @ 引用项目、任务或文件。" : `比如：导入器遇到网络错误直接崩，给 fetch 加上失败重试，最多 3 次。打 @ ${canMentionCapability ? "给机器人发消息、加入机器人，或" : ""}引用项目、任务或文件。`}
+              placeholder={draft.goal ? "描述要完成的目标，含引用最多 4000 字。开始后会持续执行。" : resume ? "接过来后先说的话，可以不写。打 @ 引用项目、任务或文件。" : `比如：导入器遇到网络错误直接崩，给 fetch 加上失败重试，最多 3 次。打 @ ${canMentionCapability ? "给机器人发消息、添加协作，或" : ""}引用项目、任务或文件。`}
               onChange={(text) => {
                 update({ text });
               }}
               onSelect={(selection) => { mentions.track(selection); slash.track(selection); }}
               mentions={mentions.names}
-              mentionKinds={mentions.kinds}
+              mentionKinds={mentions.kinds} routingIds={mentions.routingIds}
               skills={slash.skills}
               onOpenSkill={slash.openSkill}
               onKeyDown={(e) => {
@@ -712,14 +733,14 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
             <div className="cbar draft-foot">
               <div className="draft-foot-left draft-tools">
                 <ComposerAddMenu attach={attach} fileInputId="draft-attach-input" disabled={busy} goal={{
-                  detail: hasCapabilities ? "移除参与机器人后可开启" : resume ? "接续后可在会话内开启" : draft.goal ? "已开启，点击关闭" : supportsGoal(runtime) ? "把第一句话作为持续目标" : "当前模型暂不支持",
+                  detail: todoOnly && !draft.goal ? "待办任务暂不启动 Goal" : hasCapabilities ? "移除协作机器人后可开启" : resume ? "接续后可在会话内开启" : draft.goal ? "已开启，点击关闭" : supportsGoal(runtime) ? "把第一句话作为持续目标" : "当前模型暂不支持",
                   action: goalDisabled ? undefined : () => {
                     toggleGoal();
                     setDrawer(false);
                     input.current?.focus();
                   },
                 }} />
-                <button
+                {!todoOnly && <button
                   type="button"
                   className={worktreeActive || leadBranch ? "draft-worktree-btn active" : "round-btn attach draft-worktree-btn"}
                   aria-label="分支与工作树"
@@ -742,7 +763,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
                   ) : (
                     <IconBranch />
                   )}
-                </button>
+                </button>}
                 <button
                   type="button"
                   className="draft-tool-btn draft-templates"
@@ -778,19 +799,19 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
                 )}
               </div>
               <div className="draft-foot-right draft-actions">
-                <button type="button" className="btn-ghost" onClick={() => void submit(true)} disabled={busy || !!resume || !!worktree || switchesLeadBranch || !!draft.goal || !draft.text.trim() || attach.uploading || attach.failed} title={resume ? "接续的会话不能放进待办" : worktree ? "新建工作树需要直接开始" : switchesLeadBranch ? "在项目原目录切换分支需要直接开始" : draft.goal ? "关闭 Goal 后可以放进待办" : attach.uploading ? "图片正在上传" : attach.failed ? "请移除或重新添加上传失败的图片" : "保存第一句话和附件，稍后再开会话"} data-testid="draft-file">
-                  放进待办 {todoShortcut !== "off" && <kbd>{TODO_SHORTCUTS[todoShortcut]}</kbd>}
+                <button type="button" className={todoOnly ? "btn-primary" : "btn-ghost"} onClick={() => void submit(true)} disabled={busy || !!resume || !!worktree || switchesLeadBranch || !!draft.goal || !draft.text.trim() || attach.uploading || attach.failed} title={resume ? "接续的会话不能放进待办" : worktree ? "新建工作树需要直接开始" : switchesLeadBranch ? "在项目原目录切换分支需要直接开始" : draft.goal ? "关闭 Goal 后可以放进待办" : attach.uploading ? "图片正在上传" : attach.failed ? "请移除或重新添加上传失败的图片" : "保存第一句话和附件，稍后再开会话"} data-testid="draft-file">
+                  放进待办 {todoOnly ? <kbd>{PRIMARY_ENTER_LABELS[taskEnter.startKey]}</kbd> : todoShortcut !== "off" && <kbd>{TODO_SHORTCUTS[todoShortcut]}</kbd>}
                 </button>
-                <button type="button" className="btn-primary" onClick={() => void submit(false)} disabled={busy || !profileId || (!resume && !draft.text.trim() && attach.empty)} data-testid="draft-start">
+                {!todoOnly && <button type="button" className="btn-primary" onClick={() => void submit(false)} disabled={busy || !profileId || (!resume && !draft.text.trim() && attach.empty)} data-testid="draft-start">
                   {busy ? (resume ? "正在接续…" : "正在开始…") : resume ? "接续" : draft.goal ? "开始 Goal" : "开始"} <kbd aria-hidden="true">{PRIMARY_ENTER_LABELS[taskEnter.startKey]}</kbd>
-                </button>
+                </button>}
               </div>
             </div>
           </div>
 
           <div className="foot-hints">
             <span>
-              <kbd>@</kbd>{canMentionCapability ? "添加机器人，引用项目、任务、文件" : "引用项目、任务、文件"}
+              <kbd>@</kbd>{canMentionCapability ? "添加机器人，引用项目、任务、文件" : "引用项目、任务、文件"}{!localLead && !draft.goal && routingGroups.length > 0 ? "，选择派工组" : ""}
             </span>
             <span><kbd>Alt 1–4</kbd>换常用模型</span>
             <span><kbd>Alt E</kbd>思考强度加一档</span>
@@ -853,21 +874,6 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
           projects={projects}
           onDone={(body) => {
             const caret = mentions.finishTemplate(body);
-            requestAnimationFrame(() => {
-              input.current?.focus();
-              if (caret !== null) input.current?.setSelectionRange(caret, caret);
-            });
-          }}
-        />
-      )}
-      {mentions.askingSubsession && (
-        <SubSessionDialog
-          link={link}
-          profiles={profiles}
-          defaultPick={draft.pick}
-          notes={settings?.subsessionNotes ?? []}
-          onDone={(spec) => {
-            const caret = mentions.finishSubsession(spec);
             requestAnimationFrame(() => {
               input.current?.focus();
               if (caret !== null) input.current?.setSelectionRange(caret, caret);

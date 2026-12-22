@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { _electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { removeTempDir } from "@amo-studio/testkit";
 import { programLaunch } from "../support/packed.js";
-import { screenshot, studioRoot } from "../support/studio.js";
+import { launchStudio, screenshot, studioRoot } from "../support/studio.js";
+import { submitLegacyCommission } from "../support/legacy-commission.js";
+import { resultIn } from "../support/bot-lead-local.js";
+import type { StateSnapshot, StudioBot, Workspace } from "@amo-studio/protocol";
 
 // AMO 便签 as a program of its own (2026-10-23): its window in the final look, its keys, its files in its home, its
 // settings window, and only one running at a time.
@@ -38,6 +41,142 @@ async function launch(): Promise<{ app: ElectronApplication; pad: Page }> {
   await expect(pad.locator(".pad-root")).toBeVisible();
   return { app, pad };
 }
+
+test("离线选区草稿在重载后经 Studio 核对一次交办，打开原卡成果并解除绑定", async () => {
+  const { pad, app: notes } = await launch();
+  const area = pad.getByLabel("便签内容");
+  const selected = "核对便签中的选区文字";
+  await area.fill("私有段落" + selected + "私有结尾");
+  await area.evaluate((t: HTMLTextAreaElement, length) => t.setSelectionRange(4, 4 + length), selected.length);
+  await pad.getByText("交办", { exact:true }).click();
+  const panel = pad.locator(".nw-dialog");
+  await panel.getByText("交给机器人", { exact: true }).click();
+  await expect(panel.locator("pre")).toHaveText(selected);
+  await panel.getByText("关闭").click();
+  await area.fill("这是修改后的便签");
+  await expect(pad.getByTestId("pad-status")).toContainText("已保存");
+  await pad.reload();
+  await pad.getByText("交办草稿").click();
+  await expect(panel.locator("pre")).toHaveText(selected);
+  await expect(panel).toContainText("离线");
+  await screenshot(notes, "notes", "note-work-offline", pad, "scratchpad");
+  const studio = await launchStudio({ env: { AMO_NOTES_HOME: home } });
+  try {
+    const workspace = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Jellybean") });
+    const bot = await studio.api<StudioBot>("POST", "/api/bots", { name: "选区助手", avatar: "mascot:A1", purpose: "检查选区", memory: "", profileId: "codex-mock", workspaceId: workspace.id, enabled: true });
+    await studio.page.getByRole("button", { name: "更多工具" }).click();
+    await studio.page.getByTestId("open-scratchpad").click();
+    await expect(async () => {
+      await panel.getByText("重新连接并核对").click();
+      await expect(panel).toContainText("Studio 已连接", { timeout: 1200 });
+    }).toPass({ timeout: 15000 });
+    await panel.getByLabel("交办项目").selectOption(workspace.id);
+    const recipient = panel.getByRole("button", { name: bot.name, exact: true });
+    await expect(recipient.locator(".bot-avatar img")).toBeVisible();
+    await recipient.click();
+    await panel.getByText("预览本次交办").click();
+    await expect(panel.locator(".nw-preview")).toContainText("选区助手");
+    await expect(panel.locator(".nw-preview .bot-avatar img")).toBeVisible();
+    await screenshot(notes, "notes", "note-work-preview", pad, "scratchpad");
+    await expect(panel).not.toContainText("私有");
+    // Lose only the response after the Host created its card, then restart the renderer.
+    await pad.route("**/api/notes/work", async route => {
+      if (route.request().postDataJSON().action !== "confirm") return route.continue();
+      const res = await route.fetch();
+      expect(res.ok()).toBeTruthy();
+      await route.abort("failed");
+    });
+    await panel.getByText("确认发送选区").click();
+    await expect(panel.getByText("查证原操作 · 不重发")).toBeEnabled();
+    await pad.reload();
+    await pad.getByText("交办草稿").click();
+    await panel.getByText("查证原操作 · 不重发").click();
+    await expect(panel.getByText("打开成果")).toBeEnabled({ timeout: 20000 });
+    await panel.getByText("打开成果").click();
+    await expect(panel.locator("fieldset > pre")).toContainText("暂无正式交付");
+    const state = await studio.api<StateSnapshot>("GET","/api/state");
+    const created = state.tasks.filter(t => t.holderBot?.id === bot.id);
+    expect(created).toHaveLength(1);
+    expect(created[0]?.commissionedReviewDisabled).toBe(true);
+    expect(JSON.stringify(created)).not.toContain("私有");
+    await submitLegacyCommission(studio, created[0]!.id, { summary: "便签成果", verification: "已核对",
+      acceptanceChecks: [{ criterion: "选区", status: "verified", detail: "已核对" }] });
+    await resultIn(studio, created[0]!.id, "submitted", 30000);
+    await expect(async () => {
+      await panel.getByText("打开成果").click();
+      await expect(panel.locator("fieldset > pre")).toContainText("便签成果", {timeout: 1000});
+    }).toPass({timeout: 20000});
+    await panel.locator("fieldset > pre").scrollIntoViewIfNeeded();
+    await screenshot(notes, "notes", "note-work-bound", pad, "scratchpad");
+    await panel.getByText(/解除绑定/).click();
+    await expect(panel.getByText("打开成果")).toHaveCount(0);
+    const s = state.sessions.find(s => s.taskId === created[0]!.id)!;
+    const sent = await studio.api<{type:string;text:string}[]>("GET","/api/sessions/"+s.id+"/items");
+    const messages = sent.filter(i => i.type === "user" && i.text.includes(selected));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.text).not.toContain("私有");
+    await panel.getByText("关闭").click();
+    await area.selectText();
+    await pad.getByText("交办", {exact:true}).click();
+    await panel.getByText("绑定已有任务").click();
+    await panel.getByLabel("交办项目").selectOption(workspace.id);
+    await panel.getByLabel("绑定任务").selectOption(created[0]!.id);
+    await panel.getByText("确认绑定").click();
+    await expect(panel.getByText("打开任务")).toBeVisible();
+  } finally { await studio.close(); }
+});
+
+test("普通任务只存选区与勾选图片，查证丢失的回执不重复建卡或启动会话", async () => {
+  const { pad, app: notes } = await launch();
+  const studio = await launchStudio({ env: { AMO_NOTES_HOME: home } });
+  try {
+    const workspace = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Notes") });
+    await studio.page.getByRole("button", { name: "更多工具" }).click();
+    await studio.page.getByTestId("open-scratchpad").click();
+    const area = pad.getByLabel("便签内容");
+    const selected = "核对文案\n保留原始排版";
+    await area.fill("私有开头" + selected + "私有结尾");
+    await pasteImage(pad, "插图");
+    await expect(pad.getByTestId("pad-image")).toHaveCount(1);
+    await pasteImage(pad, "私有图片");
+    await expect(pad.getByTestId("pad-image")).toHaveCount(2);
+    await area.evaluate((t: HTMLTextAreaElement, length) => t.setSelectionRange(4, 4 + length), selected.length);
+    await pad.getByText("交办", { exact: true }).click();
+    const panel = pad.locator(".nw-dialog");
+    await expect(panel).toContainText("Studio 已连接");
+    await screenshot(notes, "notes", "note-work-choices", pad, "scratchpad");
+    await panel.getByText("新建普通任务").click();
+    await panel.getByLabel("交办项目").selectOption(workspace.id);
+    const picture = panel.getByRole("checkbox", { name: "图 1" });
+    await picture.click();
+    await expect(picture).toBeChecked();
+    await panel.getByText("预览普通任务").click();
+    await expect(panel.locator(".nw-preview")).toContainText("1 张图");
+    await screenshot(notes, "notes", "note-work-task", pad, "scratchpad");
+    const snapshot = () => studio.api<StateSnapshot>("GET", "/api/state");
+    expect((await snapshot()).tasks.some(t => t.title === "核对文案")).toBe(false);
+    await pad.route("**/api/notes/work", async route => {
+      if (route.request().postDataJSON().action !== "confirm") return route.continue();
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await route.abort("failed");
+    });
+    await panel.getByText("确认存入待办").click();
+    await expect(panel.getByText("查证原操作 · 不重发")).toBeEnabled();
+    await pad.reload();
+    await pad.getByText("交办草稿").click();
+    await panel.getByText("查证原操作 · 不重发").click();
+    await expect(panel.getByText("打开任务")).toBeEnabled();
+    const state = await snapshot();
+    const filed = state.tasks.filter(t => t.workspaceId === workspace.id);
+    expect(filed).toHaveLength(1);
+    const task = filed[0]!;
+    expect(task).toMatchObject({ title: "核对文案", firstMessage: selected, column: "todo" });
+    expect(task.firstMessageAttachments).toHaveLength(1);
+    expect(task.holderBot).toBeFalsy();
+    expect(state.sessions.some(s => s.taskId === task.id)).toBe(false);
+  } finally { await studio.close(); }
+});
 
 /** The program's window whose address ends with `hash`, once it exists. */
 async function windowAt(a: ElectronApplication, hash: string): Promise<Page> {
@@ -211,7 +350,6 @@ test("the settings window: shortcut, start with Windows, the work folder, its si
   await expect(settings.getByTestId("ns-folder")).toHaveText(join(home, "data"));
   await expect(settings.getByTestId("ns-cache")).not.toHaveText("0 B");
   await expect(settings.getByTestId("ns-shortcut-status")).toContainText("已生效：Ctrl + Shift + F12");
-  await screenshot(app, "notes", "N3-settings", settings, "main");
 
   // A new shortcut, pressed in the field.
   await settings.getByTestId("ns-shortcut").focus();
@@ -230,18 +368,29 @@ test("the settings window: shortcut, start with Windows, the work folder, its si
   await settings.getByTestId("ns-scale-1").click();
   await expect(settings.getByTestId("ns-scale-1")).toHaveAttribute("aria-checked", "true");
 
-  // 主题 (2026-10-29): its own, 浅色 unless chosen; 深色 turns the system colours of its windows dark (Playwright's
-  // pretend-light system switched off, so the pages see the one 便签 sets).
+  // Clear Playwright's media override so the window uses Electron's native colour scheme.
   await expect(settings.getByTestId("ns-theme-light")).toHaveAttribute("aria-checked", "true");
   await settings.emulateMedia({ colorScheme: null });
   const settingsBg = () => settings.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await expect.poll(settingsBg).toBe("rgb(251, 250, 247)");
   const lightBg = await settingsBg();
+  await screenshot(app, "notes", "N3-settings", settings, "main");
   await settings.getByTestId("ns-theme-dark").click();
   await expect.poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe("dark");
   await expect.poll(settingsBg).not.toBe(lightBg);
+  const darkBg = "rgb(24, 27, 31)";
+  await expect.poll(settingsBg).toBe(darkBg);
   expect(JSON.parse(readFileSync(join(home, "settings.json"), "utf8"))).toMatchObject({ theme: "dark" });
   await screenshot(app, "notes", "N3-settings-dark", settings, "main");
   await settings.getByTestId("ns-theme-light").click();
+  await expect.poll(settingsBg).toBe(lightBg);
+  await settings.getByTestId("ns-theme-system").click();
+  await expect(settings.getByTestId("ns-theme-system")).toHaveAttribute("aria-checked", "true");
+  await expect.poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe("system");
+  const systemDark = await app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
+  await expect.poll(settingsBg).toBe(systemDark ? darkBg : lightBg);
+  await settings.getByTestId("ns-theme-light").click();
+  await expect(settings.getByTestId("ns-theme-light")).toHaveAttribute("aria-checked", "true");
   await expect.poll(settingsBg).toBe(lightBg);
 
   // The box shows what the 便签 program saved, so it turns on once its answer is back (check() looks at once after the click).

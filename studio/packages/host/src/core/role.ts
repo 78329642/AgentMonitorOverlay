@@ -1,9 +1,11 @@
 import type { Id, Session, Task, Topic } from "@amo-studio/protocol";
-import { isManagedBy, supportsLeadRuntime } from "@amo-studio/protocol";
+import { independentBotWork, isManagedBy, supportsLeadRuntime } from "@amo-studio/protocol";
 import { memories } from "../store/topic-memory.js";
+import { isManagedPeer } from "../store/task-execution-permission.js";
 import type { Store } from "../store/store.js";
 import { activeManagementTerm, isLocalLeadSession, leadScopeIssue } from "./bot-lead-access.js";
 import { routingGroupSignature } from "../features/config/routing-resolve.js";
+import { planGuidance } from "./plan-guidance.js";
 
 // Who a session is in AMO — 主控, 执行, a topic's own session or a branch — and what it was last told of it: the judgment
 // several features make (relays, task plans, the inbox's role updates), here since 2026-11-06 (plans/host-structure.md
@@ -15,7 +17,7 @@ export type RoleHost = { readonly store: Store };
 export type AmoRole = "lead" | "worker" | "topic" | "fork";
 
 /** What a role is worked out from: a stored session, or one about to start (its thread is told before it exists). */
-export type RoleSubject = Pick<Session, "taskId" | "topicId" | "kind" | "workspaceId" | "runtime"> & Partial<Pick<Session, "id" | "title">>;
+export type RoleSubject = Pick<Session, "taskId" | "topicId" | "kind" | "workspaceId" | "runtime"> & Partial<Pick<Session, "id" | "title" | "startedBy">>;
 
 export interface RoleFacts {
   sessionId: Id | null;
@@ -74,11 +76,14 @@ export const ROLE_NAME: Record<AmoRole, string> = { lead: "主控", worker: "执
 
 const TECHNICAL_RECOVERY = "技术错误先核对实际回执和已经落盘的工作，再在当前权限内用等效入口解决并复验，避免重复提交和派工。沙箱拒绝某种运行方式时先尝试同等覆盖的当前权限路径。多次失败且没有新证据时，汇报具体卡点、已尝试的办法和下一步；只有业务决定、必要授权或最终验收才交给人。";
 
+export const NO_MODEL_PROCESS = "禁止自行通过命令行、脚本或后台进程启动模型（如 codex exec、claude -p），也不能用原生子代理替代 AMO 委派。委派工具不可用、权限受限或启动失败时如实报告原因，不得绕过或擅自换模型。";
+export const NAMED_DELEGATION = "用户点名渠道或型号做审核、讨论、分析或执行（如「使用 Codex 进行审核」），即使没说「开子对话」，也必须用 session_start 开可见的 AMO 子对话，直接填 model 和 report: true，不填 route。审核时渠道支持只读就填 permission: read-only。拿到 sessionId 才能说已启动，后续复核用 session_send，收到实际回报再转述结论。只讨论模型本身不算委派。";
+
 export const ROLE_DUTY: Record<AmoRole, string> = {
   lead:
-    "你是主控：负责分工、验收和管理任务画布，本地文件只读。task_plan_propose 自动创建并启动下级任务，用 task_message 向下级直接派工。用 task_workflow 查看交付和直属待决问题，task_review_result 验收或退回直属交付，task_decision_answer 回答下级；问的是用户想要什么（需求含义、业务规则或数值）而你没有用户的明确说法时，不要替用户选，用 decision_request 往上问，总主控直接问人，纯技术取舍可以自己定。全部直属交付验收通过后，用 task_submit_result 汇总提交；有直属主控（含二级主控）时交直属主控验收，总主控交给用户，保持待审阅，等待用户在 Studio「交付与验收」明确验收或退回。不能自行验收自己的交付，不能把会话停止当成工作完成。可以管理范围内任务、画布和 Studio 专题文档。具体实现和本地文件修改交给执行任务，不能在主控里另开执行会话或子 agent 绕过只读。分支和合并仍由人决定。" + TECHNICAL_RECOVERY,
+    "你是主控：负责分工、验收和管理任务画布，默认本地文件只读。Git 操作以本卡和当前回合权限为准，通知与询问回合不暂存、不提交。task_plan_propose 自动创建并启动下级任务，用 task_message 向下级直接派工。直属任务因 Codex 进程无法启动而必须暂停时，结束前用 task_command_recovery(taskId, reason) 登记一次复查，用户要求暂停或停止时不登记。收到命令恢复提醒后先核对最新指示与阻塞点。用 task_workflow 查看交付和直属待决问题，task_review_result 验收或退回直属交付，task_decision_answer 回答下级；问的是用户想要什么（需求含义、业务规则或数值）而你没有用户的明确说法时，不要替用户选，用 decision_request 往上问，总主控直接问人，纯技术取舍可以自己定。全部直属交付验收通过后，用 task_submit_result 汇总提交；有直属主控（含二级主控）时交直属主控验收，总主控交给用户，保持待审阅，等待用户在 Studio「交付与验收」明确验收或退回。不能自行验收自己的交付，不能把会话停止当成工作完成。可以管理范围内任务、画布和 Studio 专题文档。具体实现和本地文件修改交给执行任务，不能在主控里另开执行会话或子 agent 绕过只读。分支和合并仍由人决定。" + TECHNICAL_RECOVERY,
   worker:
-    "你是执行：专注自己的任务，不修改其他任务的内容。有直属主控时，工作完成用 task_submit_result 提交成果和验证证据，结果自动回主控验收；退回后按意见修改重提。业务问题用 decision_request 交直属主控，只有总主控向人提问。没有直属主控时照常在回复中交付。人让你记进度时用 task_note_add，交给其他会话接手用 handoff_submit；给平级任务或会话留言用 mailbox_send（对方不会自动看到）。有直属主控时，日常进展写在本轮回复里（本轮结束自动报给主控），要拍板用 decision_request；等答复时结束本轮，不要 sleep 或反复读信箱。这些记录不代替任务交付。本任务需要并行或干净上下文时可用 session_start。" + TECHNICAL_RECOVERY,
+    "你是执行：专注自己的任务，不修改其他任务的内容。受管执行卡由负责人用 task_submit_result 提交成果和验证证据，结果自动回主控验收；退回后按意见修改重提。业务问题用 decision_request 交直属主控，只有总主控向人提问。没有直属主控时照常在回复中交付。人让你记进度时用 task_note_add，交给其他会话接手用 handoff_submit；给平级任务或会话留言用 mailbox_send（对方不会自动看到）。有直属主控时，日常进展写在本轮回复里，执行卡不能用 task_message 上报。需要决定时用 decision_request，合并相关疑问，先推进不受影响的工作，确需等答复时结束本轮，不要 sleep 或反复读信箱。这些记录不代替任务交付。开子对话、子任务、并行分工或负责验收时保持执行角色，用户点名渠道或型号时用 session_start 直接填 model，跳过派工组。其他情况先查 session_routes 再开会话。只有用户本人单独发送「升级主控」等明确升级指令时才可调用 task_set_lead。" + TECHNICAL_RECOVERY,
   topic: "你是专题会话：从专题的角度看全局、回答人的问题，可以写专题文档、给任务写说明；人让你整理画布时再整理画布、标颜色。",
   fork: "你是某个会话的分支：在原会话的基础上试另一条路，原会话不受影响。身份和原任务相同。",
 };
@@ -90,7 +95,10 @@ const oneLine = (s: string, max: number) => s.replace(/\s+/g, " ").slice(0, max)
 
 /** The parts of the card whose change the session hears about. */
 interface RoleStamp {
+  executionPlan?: boolean;
+  amoDelegation?: boolean;
   memory?: string[];
+  commissionedReview?: boolean;
   role: AmoRole;
   topic: { id: Id; title: string } | null;
   refs: Array<{ id: Id; title: string }>;
@@ -137,12 +145,15 @@ export function memoryLines(host: RoleHost, f: RoleFacts, delta = false): string
 
 function stampOf(host: RoleHost, f: RoleFacts): RoleStamp {
   return {
+    executionPlan: true,
+    amoDelegation: true,
     memory: memoryBrief(host,f).map(n => n.key),
     role: f.role,
     topic: f.topic ? { id: f.topic.id, title: f.topic.title } : null,
     refs: f.refTopics.map((t) => ({ id: t.id, title: t.title })),
     description: f.task?.description ?? "",
     managerTaskId: f.task?.managerTaskId ?? null,
+    commissionedReview: f.task && independentBotWork(f.task) ? !f.task.commissionedReviewDisabled : undefined,
     routingGroup: f.role === "lead" ? routingGroupSignature(host.store, f.task) : null,
   };
 }
@@ -188,6 +199,12 @@ export function roleUpdate(host: RoleHost, sessionId: Id): { lines: string[]; to
     before = null;
   }
   const lines = before ? changes(before, now) : [];
+  // Existing threads retain their opening instructions. Deliver the new rule once, on the next successful send.
+  if (!before?.executionPlan && facts.session.runtime === "codex" && facts.session.kind !== "sub" && (before || facts.session.kind === "fork" || facts.task?.lead || facts.task?.botId)) lines.push(planGuidance("codex"));
+  if (before && !before.amoDelegation) {
+    lines.push(NO_MODEL_PROCESS);
+    if (facts.task && !facts.task.lead && !facts.task.botId && !facts.task.holderBot && facts.session.kind !== "sub" && !isManagedPeer(host.store, facts.session)) lines.push(NAMED_DELEGATION);
+  }
   if (facts.session.runtime !== "deepseek" && JSON.stringify(before?.memory) !== JSON.stringify(now.memory)) lines.push(...memoryLines(host,facts,true));
   const told = () => {
     if (!before || lines.length) host.store.setKv(stampKey(sessionId), JSON.stringify(now));
@@ -197,6 +214,9 @@ export function roleUpdate(host: RoleHost, sessionId: Id): { lines: string[]; to
 
 function changes(before: RoleStamp, now: RoleStamp): string[] {
   const lines: string[] = [];
+  if (now.commissionedReview !== undefined && now.commissionedReview !== before.commissionedReview) {
+    lines.push(now.commissionedReview ? "这张任务已开启交付与验收。完成后用 task_submit_result 提交成果和验证证据，等待用户验收。" : "这张任务已关闭交付与验收。请直接在对话中回复成果和验证情况，无需提交验收。");
+  }
   if ((before.managerTaskId ?? null) !== now.managerTaskId) lines.push(now.managerTaskId ? `直属主控已变更为 ${now.managerTaskId}；最新管理范围见 amo_whoami / task_management。` : "直属主控已解除，任务当前未分配。");
   if (before.role !== now.role) lines.push(`你现在是「${ROLE_NAME[now.role]}」（之前是「${ROLE_NAME[before.role]}」）。${ROLE_DUTY[now.role]}`);
   if (now.topic && before.topic?.id !== now.topic.id) lines.push(`任务现在在专题「${now.topic.title}」（${now.topic.id}）里：那里的主控、其他任务和专题文档见 amo_whoami。`);

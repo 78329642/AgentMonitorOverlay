@@ -1,4 +1,5 @@
-import { GORILLA_CHAT_WRITES, TASK_COLUMNS, TASK_DESCRIPTION_MAX, type GorillaChatPolicy, type Task, type TaskColumn, type Workspace } from "@amo-studio/protocol";
+import { GORILLA_CHAT_WRITES, TASK_COLUMNS, TASK_DESCRIPTION_MAX, type GorillaChatPolicy, type Task, type TaskColumn } from "@amo-studio/protocol";
+import { mentionedWorkspaces } from "../../core/workspace-mentions.js";
 import { z } from "zod";
 import type { FeatureHost } from "../../core/feature.js";
 import { HostError } from "../../core/shared.js";
@@ -47,20 +48,7 @@ const actionVerb = /(?:创建|新建|建立|新增|建(?:一?个)?(?:专题|任�
 const extractionInstructions = `从一条原始请求中提取一项明确要求执行的操作，返回纯 JSON。解释、提问、条件句、引用内容、多项操作都返回 {"kind":"none"}。不要推断输入没有给出的名称或内容。项目名在句中没有明确提到时 project 用 null。
 kind 只能是 topic-create（创建专题，title，description 可选）、task-create（创建任务，title，description 可选）、task-edit（修改任务标题或说明，title 是现有任务名，field 是 title 或 description，value 是新内容）、task-move（改变状态，title，column 只能是 todo/doing/review/done，分别表示待办/进行中/待验收/已完成）、note-add（添加备注，title，note）、task-assign（把任务交给指定本地 Bot，title，bot 为 Bot 名称或 ID）、task-delete（永久删除已归档的任务，title）或 none。除 column/field 的固定枚举外，所有参数均从原文逐字摘取。`;
 
-export function mentionedWorkspaces(workspaces: readonly Workspace[], text: string): Workspace[] {
-  const spans = workspaces.flatMap((workspace) => [workspace.name, workspace.id].filter(Boolean).flatMap((name) => {
-    const matches: Array<{ id: string; first: number; last: number }> = [];
-    for (let first = text.indexOf(name); first >= 0; first = text.indexOf(name, first + name.length)) {
-      const last = first + name.length;
-      if ((/[\w-]/u.test(name[0]!) && /[\w-]/u.test(text[first - 1] ?? "")) || (/^[\w-]+$/u.test(name) && /[\w-]/u.test(text[last] ?? ""))) continue;
-      matches.push({ id: workspace.id, first, last });
-    }
-    return matches;
-  }));
-  return workspaces.filter((workspace) => spans.some((span) => span.id === workspace.id && !spans.some((outer) =>
-    outer.first <= span.first && outer.last >= span.last && (outer.first < span.first || outer.last > span.last),
-  )));
-}
+export { mentionedWorkspaces };
 
 export function operationPreview(operation: ChatOperation): string {
   switch (operation.kind) {

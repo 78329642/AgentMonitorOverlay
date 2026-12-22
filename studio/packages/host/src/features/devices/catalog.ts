@@ -2,7 +2,7 @@ import { supportsBotRuntime, topicWorkspaceIds, type DeviceCatalog, type DeviceG
 import type { FeatureHost } from "../../core/feature.js";
 import { DeviceError } from "./transport.js";
 
-export type DirectHost=FeatureHost<"config" | "sessions" | "tasks" | "attachments" | "topics" | "bots" | "orchestration">;
+export type DirectHost=FeatureHost<"config" | "sessions" | "tasks" | "attachments" | "topics" | "bots" | "orchestration" | "canvases">;
 export const ordinary=(t:Task)=>!t.remote&&!t.archivedAt&&!t.botId&&!t.executorBot&&!t.holderBot&&!t.managerTaskId&&!t.lead;
 export const child=(s:Session)=>s.kind!=="main"||!!s.startedBy;
 export const archived=(s:Session)=>!!s.archivedAt||s.writer==="archived";
@@ -49,12 +49,16 @@ export function scope(host:DirectHost,grant:DeviceGrant) {
     if(t.id!==s.taskId||!canSeeTask(t))return false;
     return personal||s.workspaceId===t.workspaceId&&!s.botConversation&&!s.botLeadTerm&&!s.holderRetired;
   };
-  return {personal,enabled,workspaces,models,project,model,options,canSee,canSeeTask,tasks,bots};
+  return {personal,review:grant.rights.includes("reviewWork"),send:grant.rights.includes("send"),enabled,workspaces,models,project,model,options,canSee,canSeeTask,tasks,bots};
 }
 export type Access=ReturnType<typeof scope>;
 export function directory(host:DirectHost, access:Access, sessions:Session[], focus=false):DirectDirectory {
   const {personal,enabled,bots,tasks,canSee,canSeeTask,options}=access;
   const taskIndex=new Map(tasks.map(t=>[t.id,t]));
+  const decisions=new Map<string,string[]>();
+  if(personal&&access.review)for(const d of host.store.listDecisions({state:"open"})){
+    if(d.taskId&&!d.routedToTaskId)decisions.set(d.taskId,[...decisions.get(d.taskId)??[],d.id]);
+  }
   const known=new Set(sessions.map(s=>s.taskId));
   const visible=new Set(sessions.filter(s=>s.taskId&&canSee(s,taskIndex.get(s.taskId))).map(s=>s.taskId));
   // Bound uploaded images in the periodic poll. The individual bot page also serves its own avatar.
@@ -63,13 +67,17 @@ export function directory(host:DirectHost, access:Access, sessions:Session[], fo
     personal,botsEnabled:enabled,
     tasks:tasks.filter(t=>!t.botId&&canSeeTask(t)&&(personal||!known.has(t.id)||visible.has(t.id))).map(t=>{
       const b=t.holderBot??t.executorBot;
+      const canReview=personal&&access.review&&!t.managerTaskId&&!t.archivedAt;
+      const delivery=canReview?host.orchestration.results(t.id).at(-1):undefined;
       return {id:t.id,title:(t.title||t.firstMessage||"未命名任务").slice(0,180),workspaceId:t.workspaceId,
         topicId:t.topicId&&options.topics.some(topic=>topic.id===t.topicId)?t.topicId:undefined,
+        reviewId:delivery?.state==="submitted"&&delivery.summary.length<=16000&&delivery.verification.length<=10000?delivery.id:undefined,
+        decisionIds:canReview&&access.send?decisions.get(t.id):undefined,
         archived:!!t.archivedAt,column:t.column,updatedAt:t.updatedAt,lead:personal&&!!t.lead,
         managerId:personal?t.managerTaskId??undefined:undefined,description:personal&&!focus?t.description?.slice(0,600):undefined,
         holder:personal&&b?{id:b.id,name:b.name}:undefined};
     }),
-    bots:bots.map(b=>{
+    bots:focus?[]:bots.map(b=>{
       let open=0,waiting=0;
       try {for(const item of host.bots.items.list(b.id)){
         if(item.status==="needs_you")waiting++;
@@ -82,7 +90,7 @@ export function directory(host:DirectHost, access:Access, sessions:Session[], fo
       }
       return {...b,avatar,open,waiting};
     }),
-    groups:enabled?host.bots.groups().map(g=>({id:g.id,name:g.name,memberIds:g.memberIds})):[],
+    groups:enabled&&!focus?host.bots.groups().map(g=>({id:g.id,name:g.name,memberIds:g.memberIds})):[],
   };
 }
 export function list(host:DirectHost, access:Access, extended:boolean, withDirectory:boolean, sessions:Session[], focus=false) {
@@ -95,18 +103,32 @@ export function list(host:DirectHost, access:Access, extended:boolean, withDirec
   });
   const ids=new Set(filtered.map(s=>s.id));
   const last=host.store.db.prepare("SELECT substr(json_extract(body,'$.markdown'),1,150) AS text FROM items WHERE session_id=? AND type='agent' ORDER BY seq DESC LIMIT 1");
-  const pending=host.store.db.prepare("SELECT type FROM items WHERE session_id=? AND type IN ('approval','question') AND json_extract(body,'$.state')='pending' ORDER BY seq DESC LIMIT 1");
+  const activity=host.store.db.prepare("SELECT created_at AS at FROM items WHERE session_id=? ORDER BY seq DESC LIMIT 1");
+  const turn=host.store.db.prepare("SELECT created_at AS at FROM items WHERE session_id=? AND type='turn' ORDER BY seq DESC LIMIT 1");
+  const pending=host.store.db.prepare("SELECT id,type FROM items WHERE session_id=? AND type IN ('approval','question') AND json_extract(body,'$.state')='pending' ORDER BY seq DESC");
   return filtered.map((s):DeviceSession=>{
     const t=s.taskId?tasks.get(s.taskId):undefined;
     const topic=topics.get(s.topicId||t?.topicId||"");
     const base={id:s.id,title:t?.title||topic?.name||s.title||"未命名任务",name:s.title,status:s.status,updatedAt:s.updatedAt};
     if(!extended)return base;
     const parent=s.parentId||s.startedBy;
-    const waiting=!archived(s)&&pending.get(s.id)?.type;
-    if(focus)return {...base,endedAt:s.endedAt,taskId:s.taskId??undefined,kind:s.kind,archived:archived(s)||!!t?.archivedAt,
+    const requests=archived(s)?[]:pending.all(s.id) as NonNullable<DeviceSession["requests"]>;
+    const waiting=requests[0]?.type;
+    if(access.send&&!child(s)&&!s.holderRetired&&s.writer==="workbench"&&!t?.archivedAt)for(const r of requests){
+      if(r.type!=="question")continue;
+      const item=host.store.getItem(r.id);
+      if(item?.type!=="question"||item.form||item.plan||item.questions?.length!==1)continue;
+      const q=item.questions[0]!;
+      if(!q.secret&&!q.options.length&&q.question.trim()&&q.question.length<=180){r.reply=q.id;r.prompt=q.question;}
+    }
+    const running=s.status==="running";
+    const lastActivity=running?String(activity.get(s.id)?.at??s.updatedAt):undefined;
+    const startedAt=running?String(turn.get(s.id)?.at??s.updatedAt):undefined;
+    const state={...base,startedAt,lastActivity,endedAt:s.endedAt,requests:requests.length?requests:undefined};
+    if(focus)return {...state,taskId:s.taskId??undefined,kind:s.kind,archived:archived(s)||!!t?.archivedAt,
       waiting:waiting==="approval"||waiting==="question"?waiting:undefined};
     const preview=last.get(s.id)?.text;
-    return {...base,tuning:{model:s.options.model,effort:s.options.effort,fast:s.options.fast},taskId:s.taskId||"topic:"+s.topicId,topicId:topic?.id,botId:t?.botId,profileId:s.profileId,workspaceId:s.workspaceId,kind:s.kind,
+    return {...state,tuning:{model:s.options.model,effort:s.options.effort,fast:s.options.fast},taskId:s.taskId||"topic:"+s.topicId,topicId:topic?.id,botId:t?.botId,profileId:s.profileId,workspaceId:s.workspaceId,kind:s.kind,
       parentId:parent&&ids.has(parent)?parent:undefined,archived:archived(s),
       readonly:archived(s)||!!t?.archivedAt||!!s.holderRetired||child(s)||s.writer!=="workbench",topic:topic?.name,
       waiting:waiting==="approval"||waiting==="question"?waiting:undefined,snippet:typeof preview==="string"?preview:undefined};

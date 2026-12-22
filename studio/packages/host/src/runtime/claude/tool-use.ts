@@ -1,5 +1,6 @@
 import type { QuestionPrompt, ToolFields } from "@amo-studio/protocol";
 import { classifyCommand, fileDiff, formatInput, shortPath, textDiff } from "../items.js";
+import { todoFields } from "../execution-plan.js";
 
 // Reading Claude Code's tool calls and results into Studio's rows (stage 16 split out of claude-runtime.ts).
 
@@ -51,10 +52,7 @@ export function describeToolUse(name: string, input: Record<string, unknown>, cw
     case "WebFetch":
       return { name: "web_fetch", kind: "web", summary: str(input.url) };
     case "TodoWrite": {
-      const todos = Array.isArray(input.todos) ? (input.todos as Array<Record<string, unknown>>) : [];
-      const done = todos.filter((t) => t.status === "completed").length;
-      const mark = (st: unknown) => (st === "completed" ? "✓" : st === "in_progress" ? "→" : "○");
-      return { name: "update_plan", kind: "plan", summary: `${done}/${todos.length} 已完成`, input: todos.map((t) => `${mark(t.status)} ${str(t.content)}`).join("\n") };
+      return todoFields(input.todos) ?? { name, kind: "plan", summary: "更新待办", input: formatInput(input) };
     }
     case "Agent":
     case "Task":

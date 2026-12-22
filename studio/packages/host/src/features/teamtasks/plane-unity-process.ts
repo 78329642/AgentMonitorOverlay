@@ -11,7 +11,7 @@ import { readUnityFailureDiagnostics, UnityBuildFailure } from "./plane-unity-di
 import { encodeSequence, runSequenceEditor, sequenceEditorEnv, sequenceTestName, verifySequenceResults } from "./plane-unity-sequence.js";
 import { archiveSequenceEditorOutput, restoreTrackedEditorModifications } from "./plane-unity-generated.js";
 
-export type UnityLaunch = { runId?: string; cwd: string; editor: string; buildTarget?: PlaneUnityBuildTarget; method?: string; seconds: number; commit: string; automated?: true; expectedChecks?: number };
+export type UnityLaunch = { mode?: PlaneUnityRun["mode"]; runId?: string; cwd: string; editor: string; buildTarget?: PlaneUnityBuildTarget; method?: string; seconds: number; commit: string; automated?: true; expectedChecks?: number };
 export type UnityProcessState = { state: "opening" | "recording" | "playing" | "ready" | "failed"; editorPid?: number; video?: true; awaitingRecord?: true; message?: string; failureStage?: PlaneUnityRun["failureStage"]; timings?: PlaneUnityTimings };
 const exec = promisify(execFile);
 const shell = (code: string) => exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", code], { windowsHide: true, timeout: 8000 });
@@ -151,31 +151,39 @@ export async function runUnityReviewProcess(dir: string): Promise<void> {
     await rename(file + ".tmp", file);
   };
   let editor: ChildProcess | undefined, videosaved = false, message: string | undefined, failureStage: PlaneUnityRun["failureStage"];
-  let sequenceStarted = false;
+  let sequenceStarted = false, verified = false;
   let sequenceEncoding = false;
   let editorMs: number | undefined;
   try {
     const test = sequenceTestName(spec.method);
-    if (test) {
+    if (spec.mode && (spec.mode === "compile" ? !!spec.method : !test)) throw new Error("Unity 验证模式与测试方法不匹配。");
+    if (test || spec.mode === "compile") {
       const started = Date.now();
       try {
         await runSequenceEditor(dir, spec, test, (editorPid) => {
           sequenceStarted = true;
-          return write({ state: "opening", editorPid, message: `正在运行 PlayMode 用例 ${test}。` });
+          return write({ state: "opening", editorPid, message: test ? `正在运行 PlayMode 用例 ${test}。` : "正在共享树检查脚本编译。" });
         });
       } finally { if (sequenceStarted) editorMs = Date.now() - started; }
-      await verifySequenceResults(join(dir, "tests.xml"), test);
-      const outcome = await readUnityChecks(log, true);
-      if (spec.expectedChecks !== undefined && outcome.checks.length !== spec.expectedChecks) {
-        throw new Error(`本轮记录了 ${outcome.checks.length} 项断言，候选交付固定了 ${spec.expectedChecks} 项。`);
+      if (test) await verifySequenceResults(join(dir, "tests.xml"), test);
+      if (spec.mode === "compile" || spec.mode === "test") {
+        if (!(await stat(log)).size) throw new Error("本轮没有可核对的 Editor 日志。");
+        const diagnostics = await readUnityFailureDiagnostics(dir);
+        if (diagnostics?.category === "compile" || diagnostics?.category === "environment") throw new Error(diagnostics.summary);
+        verified = true;
+      } else {
+        const outcome = await readUnityChecks(log, true);
+        if (spec.expectedChecks !== undefined && outcome.checks.length !== spec.expectedChecks) {
+          throw new Error(`本轮记录了 ${outcome.checks.length} 项断言，候选交付固定了 ${spec.expectedChecks} 项。`);
+        }
+        if (!outcome.complete || !outcome.checks.length || outcome.checks.some((row) => !row.passed)) {
+          throw new Error("本轮 Editor 日志缺少完整且通过的逐项实测回执。");
+        }
+        sequenceEncoding = true;
+        await write({ state: "recording", message: "正在将本轮 Unity 渲染的连续画面编码为验收录像。" });
+        await encodeSequence(dir);
+        videosaved = true;
       }
-      if (!outcome.complete || !outcome.checks.length || outcome.checks.some((row) => !row.passed)) {
-        throw new Error("本轮 Editor 日志缺少完整且通过的逐项实测回执。");
-      }
-      sequenceEncoding = true;
-      await write({ state: "recording", message: "正在将本轮 Unity 渲染的连续画面编码为验收录像。" });
-      await encodeSequence(dir);
-      videosaved = true;
     } else {
       const filters = await exec("ffmpeg", ["-hide_banner", "-filters"], { windowsHide: true, timeout: 8000 });
       if (!/\bgfxcapture\b/.test(filters.stdout)) throw new Error("本机 FFmpeg 缺少 Windows 窗口录制滤镜 gfxcapture。");
@@ -216,9 +224,9 @@ export async function runUnityReviewProcess(dir: string): Promise<void> {
       }
     }
   } catch (error) {
-    if (error instanceof UnityBuildFailure || (error instanceof Error && error.message === "Unity PlayMode 测试超时。")) failureStage = "environment";
+    if (error instanceof UnityBuildFailure || (error instanceof Error && ["Unity PlayMode 测试超时。", "Unity 编译超时。"].includes(error.message))) failureStage = "environment";
     message = error instanceof Error ? error.message.slice(0, 1200) : "无法运行 Unity 或录制窗口。";
-    if (sequenceStarted && !sequenceEncoding) {
+    if (sequenceStarted && !sequenceEncoding && spec.mode !== "compile" && spec.mode !== "test") {
       const outcome = await readUnityChecks(log, true).catch(() => undefined);
       if (outcome?.complete && outcome.checks.some((row) => !row.passed)) {
         try {
@@ -259,7 +267,7 @@ export async function runUnityReviewProcess(dir: string): Promise<void> {
       if (!message) failureStage = "environment";
       message = [message, `共享验收树的 Unity 生成物归档失败：${detail}`].filter(Boolean).join(" ");
     }
-    if (!videosaved || message) {
+    if ((!videosaved && !verified) || message) {
       const diagnostics = await readUnityFailureDiagnostics(dir).catch(() => undefined);
       if (diagnostics) {
         if (diagnostics.category === "environment") failureStage = "environment";
@@ -270,7 +278,7 @@ export async function runUnityReviewProcess(dir: string): Promise<void> {
     }
   }
   const timings = sequenceStarted ? { editorMs, ...await readUnityTimings(dir) } : undefined;
-  await write({ state: videosaved && !message ? "ready" : "failed", ...(videosaved ? { video: true } : {}), ...(failureStage ? { failureStage } : {}), ...(timings && { timings }), message });
+  await write({ state: (videosaved || verified) && !message ? "ready" : "failed", ...(videosaved ? { video: true } : {}), ...(failureStage ? { failureStage } : {}), ...(timings && { timings }), message });
 }
 
 if (process.argv[1] && process.argv[2] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

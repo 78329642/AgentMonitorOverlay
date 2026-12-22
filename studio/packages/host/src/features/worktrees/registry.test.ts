@@ -41,8 +41,13 @@ describe("session shared-worktree instructions", () => {
   it("keeps sparse checkout instructions local to the assigned task and uses the same rule for Unity", () => {
     const record = recordSparseTask();
     const prompt = sessionWorktreeInstructions(store!, "task", record.cwd);
-    expect(prompt).toContain("Unity 编译和实测也在共享树进行");
+    expect(prompt).toContain("在另一棵共享全量验收树排队运行");
     expect(prompt).toContain(record.cwd);
+    expect(prompt).not.toContain("项目读写、构建和验证只使用");
+    expect(prompt).toContain("禁止在稀疏树检出整个 Unity 工程");
+    expect(prompt).toContain("team_unity_verification(action=status)");
+    for (const mode of ["compile", "test", "visual"]) expect(prompt).toContain("mode=" + mode);
+    expect(replaceWorktreeInstructions(prompt, prompt)).toBe(prompt);
     expect(prompt).toContain("git sparse-checkout add");
     expect(prompt).not.toContain("将本次改动带入已有 Library 缓存");
     expect(sessionWorktreeInstructions(store!, "other-task", record.cwd)).not.toContain(record.projectPath);

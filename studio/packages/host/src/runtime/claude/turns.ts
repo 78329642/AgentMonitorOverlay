@@ -4,6 +4,8 @@ import { tail } from "../items.js";
 import type { ClaudeCore } from "./core.js";
 import { waitingStatus, type Live } from "./live.js";
 import { describeToolUse, hasImageBlock, toolResultText } from "./tool-use.js";
+import { ClaudeTaskPlan } from "./task-plan.js";
+import { recordPlan } from "../execution-plan.js";
 
 // The rows a turn leaves in the conversation (stage 16 split out of claude-runtime.ts): the turn itself (state, usage,
 // speed, retries), tool cards, background commands and notices.
@@ -21,6 +23,8 @@ export class ClaudeTurns {
   started(sessionId: Id, live: Live, by: "cli" | "person" = "cli"): void {
     if (!live.turn) {
       live.notices.clear();
+      const tasks = live.taskPlans.get(sessionId);
+      if (tasks) delete tasks.planId;
       delete live.serviceError;
       const turnId = randomUUID();
       const item = this.core.appendItem(sessionId, { type: "turn", turnId, state: "running", startedAt: this.core.now().toISOString() }, { method: "turn/start", turnId });
@@ -100,7 +104,7 @@ export class ClaudeTurns {
     live.toolStarted.set(toolUseId, this.core.now().getTime());
   }
 
-  settleToolCard(live: Live, toolUseId: string, content: unknown, isError: boolean): void {
+  settleToolCard(live: Live, toolUseId: string, content: unknown, isError: boolean, result?: unknown): void {
     const itemId = live.tools.get(toolUseId);
     if (!itemId) return;
     live.tools.delete(toolUseId);
@@ -108,8 +112,18 @@ export class ClaudeTurns {
     const detail = toolResultText(content);
     const started = live.toolStarted.get(toolUseId);
     live.toolStarted.delete(toolUseId);
-    // An image file read comes back as an image block: the row shows the file (the block itself is not kept).
     const call = live.calls.get(toolUseId);
+    if (call && !declined && !isError && ["TaskCreate", "TaskUpdate", "TaskList"].includes(call.name)) {
+      const sessionId = this.core.store.getItem(itemId)?.sessionId;
+      if (sessionId) {
+        const tasks = live.taskPlans.get(sessionId) ?? new ClaudeTaskPlan();
+        live.taskPlans.set(sessionId, tasks);
+        const plan = tasks.apply(call.name, call.input, result, detail);
+        const parentTurn = live.turn && this.core.store.getItem(live.turn.itemId)?.sessionId === sessionId;
+        if (plan) recordPlan(this.core, sessionId, tasks, plan, parentTurn ? live.turn?.id : undefined);
+      }
+    }
+    // An image file read comes back as an image block: the row shows the file (the block itself is not kept).
     const path = call && typeof call.input.file_path === "string" ? call.input.file_path : "";
     const images = path && hasImageBlock(content) ? [{ id: null, path }] : [];
     this.core.updateItem(itemId, (it) =>

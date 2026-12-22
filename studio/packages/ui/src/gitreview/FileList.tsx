@@ -46,6 +46,9 @@ export function useFileFolders(selected: string | null, layout: ListLayout) {
 
 interface FileListProps {
   files: readonly GitChangedFile[];
+  scriptOnly?: ReadonlySet<string>;
+  /** Files touched by the session/task that currently have no net Git diff (committed or reverted). */
+  cleanFiles?: ReadonlySet<string>;
   layout: ListLayout;
   selected: string | null;
   /** A viewer can keep its changes view mounted while showing the file; reveal only when in front. */
@@ -91,7 +94,7 @@ const DIR_PX = 26;
 
 const fileTitle = (f: GitChangedFile) => (f.oldPath ? `${f.oldPath} → ${f.path}` : f.path);
 
-export function FileList({ files, layout, selected, active = true, perFile, closed, onToggle, onSelect, onHover, onMenu, group = "" }: FileListProps) {
+export function FileList({ files, scriptOnly, cleanFiles, layout, selected, active = true, perFile, closed, onToggle, onSelect, onHover, onMenu, group = "" }: FileListProps) {
   const tree = useMemo(() => (layout === "tree" ? buildTree(files) : null), [files, layout]);
   const rows = useMemo(() => (tree ? treeRows(tree, closed) : []), [tree, closed]);
   const flat = useMemo(() => (layout === "flat" ? listOrder(files) : []), [files, layout]);
@@ -119,14 +122,16 @@ export function FileList({ files, layout, selected, active = true, perFile, clos
       }}
       title={fileTitle(f)}
       data-testid="review-file"
+      data-review-path={f.path}
+      data-bot-surface=""
     >
-      <StatusIcon file={f} />
+      {scriptOnly?.has(f.path) ? <span className="gr-status untracked" title="从写入命令推断，未确认文件差异">?</span> : cleanFiles?.has(f.path) ? <span className="gr-status clean" title="当前 Git 范围内无净改动（已提交或已还原）">·</span> : <StatusIcon file={f} />}
       <FileTypeIcon path={f.path} />
       {/* 平铺: the whole path, its folders dimmed and shortened first; the tree: the name. */}
       {depth === null ? <MiddleName text={name} split={splitPath} className="gr-name gr-path-name" /> : <MiddleName text={name} />}
       {perFile.get(f.path) ? <span className="gr-badge">{perFile.get(f.path)}</span> : null}
       <span className="gr-count">
-        {f.binary ? (
+        {scriptOnly?.has(f.path) ? "脚本线索" : cleanFiles?.has(f.path) ? "无差异" : f.binary ? (
           "二进制"
         ) : (
           <>

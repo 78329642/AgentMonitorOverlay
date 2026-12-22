@@ -3,13 +3,12 @@ import type { Session, Task } from "@amo-studio/protocol";
 import type { HostLink } from "../host/client.js";
 import { relativeTime, SESSION_LOOK, type StatusLook } from "../lib/status.js";
 import { FocusDetail, TO_REVIEW } from "./FocusEntry.js";
-import { sessionWord, StatusWord, type Tone } from "./StatusWord.js";
+import { sessionWord, StatusAnchor, StatusWord, type Tone } from "./StatusWord.js";
 import { ranFor } from "./pins.js";
 
-// 进行中 with subagents (方案 D, 2026-10-21) and 置顶 (the same day). A session counts as working while it runs or
-// while subagents of its own still do; 「◐ 等待」 says it waits for them (a hollow dot until 2026-10-29). Its running subagents fold to「▸ N」 next
-// to it and open to a row each (a click opens that subagent). A pinned task's session stays at the top with its
-// detail always open.
+// 进行中 with subagents (方案 D, 2026-10-21) and 置顶 (the same day).
+// 2026-12-22: redesigned cards replace the left stripe + bulky badge with a 20px geometric anchor (or BotAvatar),
+// smartly deduplicate subtitles that match the task title, and show compact right-aligned tags only when needed.
 
 /** Waiting for its subagents: the session itself is not running, some of its subagents are. */
 export const WAITING_SUBS: StatusLook = { label: "等子 agent", dot: "var(--running)", text: "var(--running-text)" };
@@ -33,9 +32,9 @@ export function PinButton({ pinned, onToggle }: { pinned: boolean; onToggle(): v
       onClick={onToggle}
       data-testid="focus-pin"
     >
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-        <circle cx="8" cy="6" r="3.6" fill={pinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.4" />
-        <path d="M8 9.8V14.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+        <circle cx="8" cy="6" r="3.4" fill={pinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.5" />
+        <path d="M8 9.6V14.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
     </button>
   );
@@ -48,13 +47,13 @@ export function LeadHeading({ title, role, status, tone = "run" }: { title: stri
   return (
     <>
       <span className="focus-lead-icon" aria-hidden="true">
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
           <rect x="6" y="2" width="4" height="3.2" rx="0.7" />
           <path d="M8 5.2v2.6m-4 2.2v-2.2h8V10" />
           <rect className="focus-lead-node" x="2" y="10" width="4" height="3.2" rx="0.7" />
           <rect className="focus-lead-node" x="10" y="10" width="4" height="3.2" rx="0.7" />
         </svg>
-        {badge && <span className="focus-lead-badge">{badge}</span>}
+        <span className={`focus-lead-badge ${tone}`}>{badge ?? ""}</span>
       </span>
       <span className="focus-row-text">
         <span className="focus-title">{title}</span>
@@ -90,7 +89,7 @@ export function LeadCard({ task, header, managedCount, tone = "run", children }:
           <button type="button" className="focus-row focus-lead-row" onClick={() => void window.amo?.openInWorkbench?.({ taskId: task.id })} title={task.title || "在工作台打开主控"}>
             <LeadHeading title={task.title || "未命名任务"} role={task.managerTaskId ? "主控" : "总主控"} tone={tone} />
           </button>
-          {toggle}
+          {toggle && <span className="focus-row-controls">{toggle}</span>}
         </div>
       )}
       {managedCount > 0 && (
@@ -135,7 +134,7 @@ function SubRows({ subs, goTo }: { subs: readonly Session[]; goTo: GoTo }) {
     <div className="focus-subs" data-testid="focus-subs">
       {subs.map((sub) => (
         <button key={sub.id} type="button" className="focus-sub-row" onClick={() => goTo(sub.id, sub.taskId)} title={sub.kind === "sub" ? "在工作台打开这个子 agent" : "在工作台打开这个委派会话（它开的会话）"} data-testid="focus-sub-row" data-delegated={sub.kind !== "sub" || undefined}>
-          <StatusWord tone="run" />
+          <StatusAnchor tone="run" size="sm" />
           {sub.kind !== "sub" && (
             <svg className="focus-sub-kind" width="11" height="11" viewBox="0 0 16 16" aria-label="委派会话">
               <path d="M3.5 3v3.5A2.5 2.5 0 0 0 6 9h7" />
@@ -186,29 +185,45 @@ function Row({
   goTo: GoTo;
 }) {
   const { tone, word } = rowWord(session, look, ring);
-  const status = <StatusWord tone={tone} word={word} />;
+  // Plain running rows rely on the pulsing green leading anchor to save horizontal room; other states show their tag.
+  const showInlineTag = !(tone === "run" && !ring);
+  const statusTag = <StatusWord tone={tone} word={word} showMark={Boolean(leadRole)} />;
   const rowClass = leadRole ? "focus-row focus-lead-row" : managed ? "focus-row focus-managed-row" : "focus-row";
   const updated = relativeTime(session.updatedAt);
   const tooltip = leadRole || managed ? [title, typeof line === "string" ? line : null, updated].filter(Boolean).join("\n") : "在工作台打开";
+  const hasTrailing = Boolean(managedToggle || subs.length > 0 || onPin);
   return (
     <>
       <div className="focus-row-line">
         <button type="button" className={rowClass} onClick={() => goTo(session.id, session.taskId)} title={tooltip}>
-          {leadRole ? <LeadHeading title={title} role={leadRole} status={status} tone={tone} /> : <>
-            {status}
-            {avatar}
+          {leadRole ? <LeadHeading title={title} role={leadRole} status={statusTag} tone={tone} /> : <>
+            {avatar ? (
+              <span className="focus-avatar-wrap">
+                {avatar}
+                <span className={`focus-avatar-badge ${tone}`} aria-hidden="true" />
+              </span>
+            ) : (
+              <StatusAnchor tone={tone} ring={ring} size={managed ? "sm" : "md"} />
+            )}
             <span className="focus-row-text">
               <span className="focus-row-head">
                 <span className="focus-title">{title}</span>
-                <span className="focus-time">{updated}</span>
+                <span className="focus-row-right">
+                  {showInlineTag && statusTag}
+                  <span className="focus-time">{updated}</span>
+                </span>
               </span>
               {!managed && line && <span className="focus-sub" style={{ color: look.text }}>{line}</span>}
             </span>
           </>}
         </button>
-        {managedToggle}
-        {subs.length > 0 && <SubsToggle count={subs.length} open={subsOpen} onToggle={onToggleSubs} />}
-        {onPin && <PinButton pinned={pinned} onToggle={onPin} />}
+        {hasTrailing && (
+          <span className="focus-row-controls">
+            {managedToggle}
+            {subs.length > 0 && <SubsToggle count={subs.length} open={subsOpen} onToggle={onToggleSubs} />}
+            {onPin && <PinButton pinned={pinned} onToggle={onPin} />}
+          </span>
+        )}
       </div>
       {subsOpen && subs.length > 0 && <SubRows subs={subs} goTo={goTo} />}
     </>
@@ -245,7 +260,9 @@ export function WorkingEntry({
 }) {
   const own = session.status === "running";
   const look = own ? SESSION_LOOK.running : WAITING_SUBS;
-  const line = subs.length ? [look.label, brief].filter(Boolean).join(" · ") : brief;
+  // Deduplicate subtitle when brief repeats the task title verbatim.
+  const dedupedBrief = brief && brief.trim() === title.trim() ? (subs.length ? undefined : "主会话运行中") : brief;
+  const line = subs.length ? [look.label, dedupedBrief].filter(Boolean).join(" · ") : dedupedBrief;
   return (
     <div className="focus-entry" data-tone="run" data-testid="focus-working-entry" data-waiting-subs={!own || undefined}>
       <Row session={session} title={title} leadRole={leadRole} managed={managed} managedToggle={managedToggle} avatar={avatar} line={line} look={{ ...look, text: "var(--text-dim)" }} ring={!own} subs={subs} subsOpen={subsOpen} onToggleSubs={onToggleSubs} pinned={false} onPin={onPin} goTo={goTo} />
@@ -290,10 +307,11 @@ export function PinnedEntry({
   onDone?: () => void;
   goTo: GoTo;
 }) {
+  const dedupedBrief = brief && brief.trim() === title.trim() ? undefined : brief;
   return (
     <div className={detail ? "focus-entry open pinned" : "focus-entry pinned"} data-tone={rowWord(session, look, ring).tone} data-testid="focus-pinned">
-      <Row session={session} title={title} leadRole={leadRole} managedToggle={managedToggle} avatar={avatar} line={brief ? `${look.label} · ${brief}` : look.label} look={look} ring={ring} subs={subs} subsOpen={subsOpen} onToggleSubs={onToggleSubs} pinned onPin={onUnpin} goTo={goTo} />
-      {detail && <FocusDetail link={link} session={session} {...(onDone ? { onDone } : {})} />}
+      <Row session={session} title={title} leadRole={leadRole} managedToggle={managedToggle} avatar={avatar} line={dedupedBrief ? `${look.label} · ${dedupedBrief}` : look.label} look={look} ring={ring} subs={subs} subsOpen={subsOpen} onToggleSubs={onToggleSubs} pinned onPin={onUnpin} goTo={goTo} />
+      {detail && <FocusDetail link={link} session={session} onOpen={() => goTo(session.id, session.taskId)} {...(onDone ? { onDone } : {})} />}
     </div>
   );
 }

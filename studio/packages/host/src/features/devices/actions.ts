@@ -7,8 +7,11 @@ import { choicesFor, verified, forNewSession, tuningSchema } from "./models.js";
 import { deskSchema, executeDesk } from "./desk.js";
 import { sessionMoving } from "../../core/shared.js";
 import { DeviceError, hash } from "./transport.js";
+import { missed } from "./watch.js";
 import { history, projectItem } from "./projection.js";
 import { companion, readDocument } from "./documents.js";
+
+import { mobileSchema, runMobile, type MobileState } from "./mobile.js";
 
 const id = z.string().min(1).max(160);
 const text = z.string().trim().min(1).max(12000);
@@ -19,14 +22,16 @@ const offset = z.number().int().min(0).max(20*1024*1024);
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/).optional();
 export const grantSchema = z.object({
   mode:z.enum(["selected","personal"]).optional(),workspaceId:z.string().max(160),profileId:z.string().max(160),extraWorkspaces:z.array(id).max(50).optional(),extraProfiles:z.array(id).max(50).optional(),
-  rights:z.array(z.enum(["send","create","stop","approve","files","details","documents","manage","organize","dispatch","configureBots","reviewWork"])).max(12),
+  rights:z.array(z.enum(["send","create","stop","approve","files","details","documents","manage","organize","dispatch","configureBots","reviewWork","upload","source","board","screen","reading"])).max(17),
 });
 export const actionSchema = z.discriminatedUnion("op", [
   deskSchema,
+  z.object({op:z.literal("mobile"),command:mobileSchema}),
+  z.object({ op:z.literal("receipt"), checkId:requestId }),
   z.object({ op:z.literal("models"),profileId:id,sessionId:id.optional() }),
   z.object({ op:z.literal("setModel"),sessionId:id,profileId:id,previousProfileId:id,options:tuningSchema,requestId }),
-  z.object({ op:z.literal("list"), edition, directory:z.boolean().optional(), focus:z.boolean().optional() }),
-  z.object({ op:z.literal("history"), sessionId:id, before:z.int().positive().optional(), after:z.int().nonnegative().optional(), edition }),
+  z.object({ op:z.literal("list"), edition, directory:z.boolean().optional(), focus:z.boolean().optional(), watch:z.object({since:z.int().nonnegative(),scope:z.string().max(128)}).optional() }),
+  z.object({ op:z.literal("history"), sessionId:id, focusItem:id.optional(), before:z.int().positive().optional(), after:z.int().nonnegative().optional(), edition }),
   z.object({ op:z.literal("image"), sessionId:id, itemId:id, index:z.int().nonnegative() }),
   z.object({ op:z.literal("document"), sessionId:id, itemId:id, index:z.int().nonnegative(), offset, sha256 }),
   z.object({ op:z.literal("appUpdate"), offset:offset.optional(), sha256 }),
@@ -34,29 +39,36 @@ export const actionSchema = z.discriminatedUnion("op", [
   z.object({ op:z.literal("start"), taskId:id, profileId:id, text, options:tuningSchema.optional(), requestId }),
   z.object({ op:z.literal("rename"), sessionId:id, title, requestId }),
   z.object({ op:z.literal("archive"), sessionId:id, archived:z.boolean(), requestId }),
-  z.object({ op:z.literal("send"), sessionId:id, text, requestId }),
-  z.object({ op:z.literal("stop"), sessionId:id, requestId }),
+  z.object({ op:z.literal("send"), upload:z.uuid().optional(), sessionId:id, text, requestId }),
+  z.object({ op:z.literal("stop"), startedAt:z.string().max(80).optional(), sessionId:id, requestId }),
   z.object({ op:z.literal("approve"), sessionId:id, itemId:id, decision:z.enum(["accept","decline"]), requestId }),
   z.object({ op:z.literal("review"), sessionId:id, itemId:id, decision:z.enum(["approve","revise","dismiss"]), feedback:text.optional(), requestId }),
-  z.object({ op:z.literal("answer"), sessionId:id, itemId:id, requestId, answers:z.array(z.object({id:z.string().max(4096),selected:z.array(z.string().max(1000)).max(30),other:z.string().max(4096).optional()})).min(1).max(20) }),
+  z.object({ op:z.literal("answer"), inlineScope:sha256, sessionId:id, itemId:id, requestId, answers:z.array(z.object({id:z.string().max(4096),selected:z.array(z.string().max(1000)).max(30),other:z.string().max(4096).optional()})).min(1).max(20) }),
 ]);
 
-export async function operate(host: DirectHost, grant: DeviceGrant, name: string, raw: unknown, remember: (id: string) => void): Promise<DeviceResult> {
+export async function operate(host: DirectHost, grant: DeviceGrant, name: string, raw: unknown, remember: (id: string) => void, confirmed:readonly string[]=[], mobile?:MobileState, peer=""): Promise<DeviceResult> {
   const action=actionSchema.parse(raw);
   const permitted=scope(host,grant);
   const {options,canSee,workspaces,models,project,model}=permitted;
   const rights=grant.rights;
   // The cache identity changes when any permission is removed, even if this connection remains open.
-  const base={name,modelPicker:true,project:project.builtin?"未指定项目":project.name,model:model.label,rights,edition:2 as const,
+  const base={name,mobileTools:true,modelPicker:true,project:project.builtin?"未指定项目":project.name,model:model.label,rights,edition:2 as const,
     scope:hash(JSON.stringify([grant.mode??"selected",permitted.personal?null:options.projects.map(p=>p.id),permitted.personal?null:options.profiles.map(p=>p.id),rights]))};
   const need=(right:DeviceRight)=>{ if (!rights.includes(right)) throw new DeviceError("电脑未授权这项操作"); };
+  if(action.op==="mobile"){
+    if(!mobile)throw denied();
+    return runMobile(host,permitted,base,mobile,peer,action.command,need,remember);
+  }
+  if (action.op==="receipt")return {...base,confirmed:confirmed.includes(action.checkId)};
   if (action.op==="desk")return executeDesk(host,permitted,base,action,remember);
   if (action.op==="list") {
     const full=action.edition===2&&!!action.directory;
     const sessions=host.store.listSessions();
     const focus=full&&!!action.focus;
-    return {...base,catalog:action.edition===2&&!focus?options:undefined,sessions:list(host,permitted,action.edition===2,full,sessions,focus),
+    const result:DeviceResult={...base,eventSeq:full?host.store.lastEventSeq():undefined,focusSnapshot:full||undefined,catalog:action.edition===2&&!focus?options:undefined,sessions:list(host,permitted,action.edition===2,full,sessions,focus),
       directory:full?directory(host,permitted,sessions,focus):undefined};
+    if(focus&&action.watch?.scope===base.scope)Object.assign(result,missed(host,action.watch.since,result));
+    return result;
   }
   if(action.op==="models"){
     if(!rights.some(r=>r==="create"||r==="manage"||r==="configureBots")) throw new DeviceError("未授权选择型号");
@@ -156,6 +168,17 @@ export async function operate(host: DirectHost, grant: DeviceGrant, name: string
     return base;
   }
   need(action.op==="answer"?"send":action.op==="review"?"approve":action.op);
+  if(action.op==="stop"&&action.startedAt){
+    const at=host.store.db.prepare("SELECT created_at AS at FROM items WHERE session_id=? AND type='turn' ORDER BY seq DESC LIMIT 1").get(s.id)?.at??s.updatedAt;
+    if(s.status!=="running"||at!==action.startedAt)throw new DeviceError("本轮已变化，请重新查看");
+  }
+  if(action.op==="send"&&action.upload){
+    need("upload");
+    if(!mobile)throw denied();
+    remember(action.requestId);
+    await mobile.send(host,peer,s.id,action.text,action.upload);
+    return base;
+  }
   remember(action.requestId);
   if (action.op==="send") await host.sessions.sendMessage(s.id,action.text,[],[],{fromPerson:true});
   else if (action.op==="stop") await host.sessions.interrupt(s.id);
@@ -164,6 +187,11 @@ export async function operate(host: DirectHost, grant: DeviceGrant, name: string
     if (!item||item.sessionId!==s.id||(item.type!=="approval"&&item.type!=="question")||item.state!=="pending") throw new DeviceError("该请求已失效");
     const shown=projectItem(item,view);
     if (!shown?.pending || Buffer.byteLength(JSON.stringify(shown))>500000) throw new DeviceError("请在电脑上处理该请求");
+    if(action.op==="answer"&&action.inlineScope){
+      const q=shown.questions?.[0],a=action.answers[0];
+      if(action.inlineScope!==base.scope||shown.questions?.length!==1||!q||q.options.length||!q.question.trim()||q.question.length>180||
+        action.answers.length!==1||a?.id!==q.id||a.selected.length||!a.other?.trim())throw new DeviceError("提问已变化，请在手机上重新查看");
+    }
     if (action.op==="approve"&&item.type==="approval") await host.sessions.respondApproval(s.id,item.approvalId,action.decision);
     else if (action.op==="answer"&&item.type==="question"&&shown.questions?.length) await host.sessions.answerQuestion(s.id,item.id,{action:"answer",answers:action.answers});
     else if (action.op==="review"&&item.type==="question"&&shown.plan) await host.sessions.answerQuestion(s.id,item.id,{action:action.decision,feedback:action.feedback});

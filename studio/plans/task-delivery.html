@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>同一份原型，什么时候算交付？ · AMO Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fb;color:#1d2941;font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif;--blue:#3155c5;--dim:#576784;--line:#dfe4ef}
+header{background:white;border-bottom:1px solid var(--line)}main,header>div{width:min(1140px,94vw);margin:auto}header>div,.line,.actions,aside h3,.focus{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header>div{padding:13px 0}header strong{display:flex;align-items:center;gap:10px;font-size:17px}header i{display:grid;place-items:center;width:29px;height:29px;background:var(--blue);border-radius:8px;color:#fff;font:bold 19px system-ui}
+main{padding:34px 0 44px}h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,3.3vw,36px);letter-spacing:-1px}p{color:var(--dim);margin:6px 0 12px}small,header span,.hint,footer{font-size:13px;color:var(--dim)}
+button,input{font:inherit;cursor:pointer;accent-color:var(--blue)}button{color:inherit;background:white;border:1px solid #ccd4e4;border-radius:9px;padding:8px 15px;font-size:14px;font-weight:550}button:hover{color:var(--blue);border-color:var(--blue)}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #7691f6;outline-offset:3px}
+a{color:var(--blue)}nav{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:25px 0 16px}nav button{text-align:left;padding:14px 16px;min-width:0;font-size:16px}nav small{display:block;font-size:12px;margin-bottom:5px;font-weight:450}nav button[aria-pressed=true]{background:#203768;color:white;border-color:#203768;box-shadow:0 5px 12px #1b386615}nav button[aria-pressed=true] small{color:#c7d7ff}
+.options{display:flex;align-items:center;gap:10px 20px;flex-wrap:wrap;margin:15px 0 22px;font-size:14px}.options label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}.options input{width:16px;height:16px;margin:0}
+.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(260px,1fr);gap:18px;align-items:start}
+article,section{min-width:0;background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 14px #182d5405}
+article>.line{padding:18px 23px;border-bottom:1px solid var(--line)}.line h2{font-size:18px}.badge{color:#3754a3;background:#edf2ff;border-radius:20px;padding:4px 12px;font-size:13px;font-weight:600}.badge.review{color:#99570b;background:#fff1d9}.badge.done{color:#0f7060;background:#ddf6ef}
+#story{padding:22px 24px}#story h3{font-size:20px;margin-top:3px}.eyebrow{font-size:13px;color:var(--blue);font-weight:650}.request{margin:0 0 22px;background:#eef3ff;border-radius:12px 12px 0 12px;width:fit-content;padding:10px 15px;max-width:96%;margin-left:auto}
+.actions{justify-content:flex-start;margin-top:18px}button.primary{background:var(--blue);color:white;border-color:var(--blue)}button.primary:hover{background:#2043ae}.hint{margin:13px 0 0}.notes{font-size:14px;padding:13px 15px;border-radius:9px;background:#f4f7fc;white-space:pre-line;overflow-wrap:anywhere}.warn{background:#fff5e4;color:#875016}.note{border-left:3px solid #6d91ed;padding:6px 12px;margin:17px 0;color:#425677;font-size:14px}
+aside{display:grid;gap:14px}section{padding:17px 20px}aside h3{font-size:15px;margin-bottom:11px}.focus{background:#1b2846;color:white;gap:6px;display:block}.focus p,.focus small{color:#cfdbf6}.focus b{color:#b8dcff;font-size:14px}.focus p{margin:0;font-size:14px}dl{margin:0;display:grid;grid-template-columns:74px 1fr;gap:9px;font-size:14px}dt{color:var(--dim)}dd{margin:0;font-weight:550}section p{font-size:14px;margin:0}details{margin-top:15px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;color:var(--dim)}summary{cursor:pointer}details p{margin:7px 0 0}
+.mockups{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:17px 0}.mock{padding:12px 12px 8px;border:1px solid var(--line);border-radius:12px;min-width:0}.mock b{font-size:13px}.strip{display:flex;align-items:center;justify-content:space-between;padding:0 2px 9px;font-size:11px;color:#596887}.banner{background:#cbeee1;color:#205c54;padding:14px;border-radius:8px;font-weight:bold;font-size:16px}.banner small{display:block;font-size:11px;color:inherit;font-weight:400}.goods{display:grid;gap:6px;grid-template-columns:1fr 1fr;margin:7px 0}.goods span{background:#eef2fa;text-align:center;line-height:36px;border-radius:6px;font-size:11px}.alt .banner{background:#fce0bc;color:#863c21}.alt .goods{grid-template-columns:1fr}.alt .goods span{line-height:20px;text-align:left;padding-left:10px}
+footer{display:flex;align-items:center;gap:10px;justify-content:space-between;margin-top:18px}footer button{background:transparent;border:0;padding:5px;color:var(--blue)}.chooser{display:inline-flex;gap:6px;align-items:center}.chooser>span{font-weight:600}.chooser button{padding:5px 11px}.chooser button[aria-pressed=true]{color:#244cad;border-color:#8ca9f5;background:#e9efff}
+@media(max-width:800px){.grid{grid-template-columns:1fr}nav{grid-template-columns:1fr 1fr;gap:8px}nav button{padding:10px 12px;font-size:14px}main{padding-top:20px}#story,article>.line{padding:16px}.mockups{gap:8px}.mock{padding:8px}.banner{font-size:14px;padding:9px}.options{margin:13px 0}.actions button{flex:1 0 auto}footer{flex-wrap:wrap}header span{font-size:12px}.line h2{font-size:16px}#story h3{font-size:18px}}
+.aside-question{margin-top:12px;font-size:13px;color:var(--dim)}.aside-question button{border:0;border-radius:0;padding:0 0 0 4px;background:none;color:var(--blue);font-weight:500;text-decoration:underline;text-underline-offset:3px}
+</style>
+<header><div><strong><i>A</i>AMO Studio　/　交付讨论</strong><span>交互示例 · 所有操作仅在本页模拟</span></div></header>
+<main>
+<h1>同一份原型，什么时候算交付？</h1>
+<p>换一个任务目标，再换负责人。观察谁来确认、什么时候继续，以及 Focus 会提醒什么。</p>
+<nav aria-label="切换任务场景"></nav>
+<div class="options"><div class="chooser"><span>执行方式</span><button id="self">直接用模型</button><button id="bot">机器人负责</button></div>
+<label><input id="assist" type="checkbox">添加协作</label><small>切换示例会从头演示，不会派工。</small></div>
+<div class="grid"><article><div class="line"><h2 id="task"></h2><span id="status" class="badge"></span></div><div id="story" aria-live="polite"></div></article>
+<aside>
+<section class="focus"><h3>Focus <b id="kind"></b></h3><p id="message"></p></section>
+<section><h3>谁做，谁确认</h3><dl id="facts"></dl></section>
+<section><h3>为什么这样处理</h3><p id="why"></p></section>
+</aside></div>
+<footer><button id="reset">↻ 重演当前场景</button><span>早期讨论稿，普通任务的验收示例已过时。<a href="done/task-delivery.md">完整方案</a></span></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const cases=[
+  ['普通任务','只要一个判断','排查重复购买','帮我查清同一笔订单为什么发了两次。先给结论，不改代码。'],
+  ['普通任务','只要两套原型','商城首页原型','做两套商城首页原型让我比较，交到原型就行。'],
+  ['普通任务','做成可用页面','实现商城首页','先给我两套原型。选好后，做成可用的商城首页。'],
+  ['主控任务','设计、前端和动效','交付商城首页和动效','我选好稿后，让前端和动效一起做。最后给我一个能用的页面。']
+];
+let scene=2,robot=true,assist=false,step='start',pick='',version=1,asked=false,history=[];
+const previews=['<div class="mock"><div class="strip">果园商店 <span>购物袋</span></div><div class="banner">今日推荐<small>本周新品 · 新鲜到货</small></div><div class="goods"><span>蜜桃</span><span>西柚</span></div><b>A　双列商品</b></div>',
+'<div class="mock alt"><div class="strip">果园商店 <span>购物袋</span></div><div class="banner">人气好物<small>按销量排序</small></div><div class="goods"><span>01　西柚</span><span>02　蜜桃</span></div><b>B　排行列表</b></div>'];
+const tiles=()=>'<div class="mockups">'+(!pick?previews.join(''):previews[pick==='A'?0:1])+'</div>';
+function start(i){scene=i;step='start';pick='';version=1;asked=false;history=[];render()}
+const nav=document.querySelector('nav');
+cases.forEach(([mode,title],i)=>{const b=document.createElement('button');b.innerHTML='<small>0'+(i+1)+'　'+mode+'</small>'+title;b.onclick=()=>{robot=i===2;assist=false;start(i)};nav.append(b)});
+$('self').onclick=()=>{robot=false;start(scene)};$('bot').onclick=()=>{robot=true;start(scene)};
+$('assist').onchange=e=>{assist=e.target.checked;start(scene)};$('reset').onclick=()=>start(scene);
+function render(){
+ const [mode,title,task,request]=cases[scene],lead=scene===3;
+ [...nav.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===scene)));
+ $('self').setAttribute('aria-pressed',String(!robot));$('bot').setAttribute('aria-pressed',String(robot));$('bot').textContent=lead?'机器人带队':'机器人负责';$('assist').checked=assist;
+ $('task').textContent=task;
+ const phase=step==='start'&&scene>=2,review=step==='review'||(step==='start'&&scene<2),done=step==='done';
+ const status=done?'完成':review?'待审阅':phase?'进行中 · 等你选稿':step==='blocked'?'进行中 · 待修复':'进行中';
+ $('status').textContent=status;$('status').className='badge '+(done?'done':review?'review':'');
+ $('facts').innerHTML=[['任务模式',mode],['当前负责',lead?(robot?'机器人主控':'本地主控'):(robot?'负责机器人':'当前会话')],['协作',assist?'借用能力，不另开工':'未添加'],...(lead?[['下级成果','直属主控验收']]:[]),['最终交付','你确认完成']].map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('');
+ let heading,sub,body,why,focus,message,notes='',buttons=[];
+ const action=(label,next,primary=false)=>buttons.push([label,next,primary]);
+ if(phase){
+   heading='先选定页面方向';sub='阶段成果 · 两套原型';body=tiles()+'<p>选定后按原计划继续，不会把商城标为完成。</p>';
+   focus='等你决定';message='商城首页要用双列还是列表？只提醒这一个选择。';
+   why=lead?'你选好稿，设计还要补齐资源和交互规格。主控确认定稿后，已安排的前端和动效才能并行开工。':'你要的是能用的页面。原型完成了一步，选稿只决定接下来怎么做。';
+   for(const s of ['A','B'])action('选 '+s+' 稿继续',()=>{pick=s;step=lead?'design':'working'},s==='B');
+ }else if(step==='design'){
+   heading='设计定稿已交给主控';sub='子任务 · 设计定稿';body=tiles()+'<div class="notes">已提交 '+pick+' 稿、切图和交互规格。\n前端与动效正在等待主控核对这份定稿。</div>';
+   focus='进行中';message='主控正在核对设计定稿，你无需再验一遍。';why='同一份设计可以是设计子任务的最终交付，也是商城总任务的阶段成果。依赖指向具体定稿版本。';
+   action('模拟主控验收定稿',()=>step='working',true);
+ }else if(step==='working'){
+   heading=lead?'前端与动效并行制作':'继续制作 '+pick+' 稿';sub='阶段成果 · 已选 '+pick+' 稿';
+   body='<div class="notes">'+(lead?'设计定稿　已由主控确认\n前端实现　执行中\n商品动效　执行中':'页面结构搭建完成，正在接入商品和购买按钮。')+'</div>';
+   focus='进行中';message='没有需要你操作的事项。';why=lead?'主控核对下级交付，并验证拼起来的页面。即使所有子任务都通过，整体也要单独交付。':'可以随时查看阶段成果。AI 接受工作后，会话暂停或工具退出都不会自动触发交付。';
+   action('模拟必测项失败',()=>step='blocked');action('模拟验证通过并交付',()=>step='review',true);
+ }else if(step==='blocked'){
+   heading='窄屏购买按钮被遮挡';sub='验证未通过';body='<div class="notes warn">任务要求在窄屏上也能购买。当前版本不满足这一条件，正在修复。</div>';
+   focus='进行中';message='发现阻断问题，尚无可确认的交付。';why='失败事实保留在检查记录中。若要改变原目标，需要明确调整范围，再按新要求提交。';
+   action('模拟修复、复测和交付',()=>step='review',true);
+ }else if(step==='revise'){
+   heading='正在按意见修改';sub='上次交付已留在历史中';body='<div class="notes">修改要求　'+['补充判断依据','补一版窄屏原型','增大购买按钮的点击范围','调整动效时长并重新联调'][scene]+'</div>';
+   focus='进行中';message='旧版已退出待审阅，修改完成后会有新版本。';why='修改沿用原卡，新提交另存一版。旧版的引用、验证结果和你的意见都保留。';
+   action('模拟重新提交',()=>{version++;step='review';asked=false},true);
+ }else{
+   heading=['重复请求来自按钮重复绑定','两套原型已就绪','商城首页已完成','页面与动效已联调'][scene];
+   sub=(done?'已确认':'本次交付')+' · 第 '+version+' 版';
+   body=['<p>页面重新打开时重复注册了购买回调。日志中同一次点击对应两次请求，两个请求来自同一个界面实例。</p>',
+     tiles()+'<p>A 稿方便比较商品，B 稿优先突出热销顺序。你只要求提供两个方案，不需要先选定其中一个。</p>',
+     '<p>已按 '+pick+' 稿实现商品浏览、滚动和购买入口。</p><div class="notes">验证通过　常规和窄屏布局、按钮点击\n范围说明　使用模拟订单，未接入真实支付</div>',
+     '<p>已按 '+pick+' 稿实现商品浏览、购买入口和入场动效。窄屏下的滚动和点击已联合验证。</p><div class="notes">范围说明　真实支付不在本次范围内，未验证。</div><details><summary>子任务详情 · 3 项</summary><p>设计定稿、前端、动效均由直属主控验收。各项保留对应版本和验证记录。</p></details>'][scene];
+   if(version>1)body+='<p>本版更新　'+['已附两次回调的调用位置。','已补齐窄屏对照。','已扩大点击范围并复测。','已缩短入场动画并复测。'][scene]+'</p>';
+   focus=done?'已完成':'待审阅';message=done?'第 '+version+' 版已确认。没有额外授权的工作。':'只有这一项需要你审阅。追问不改变版本。';
+   why=['你要求的是原因。清楚的结论和依据就能交付，不必生成额外文档。','同一份原型在这里已经满足全部要求。切换到「做成可用页面」，它就只是阶段成果。','换机器人或借用能力都不改变你的确认权。','你只看一份整体交付。细节按需展开，影响完成的问题必须在首页说明。'][scene];
+   if(!asked)body+='<div class="aside-question">模拟在聊天中<button id="ask">追问依据</button></div>';
+   else body+='<div class="note">你问　依据是什么？<br>回复　'+[
+     '两次回调来自同一个按钮，第二次打开页面后才出现重复注册。',
+     'A 稿同屏展示多件商品，B 稿把排名放在商品名称前，便于按顺序比较。',
+     '在两种窗口宽度下分别滚动到最后一件商品，购买按钮都可见且可点击。',
+     '联合运行页面和动效后，在入场动画结束时点击购买，只产生一次模拟订单。'
+   ][scene]+'<br><small>这次追问没有改变交付版本或状态。</small></div>';
+   action(done?'重开任务':'继续修改',()=>{history.push('第 '+version+' 版 · '+(done?'已确认，后续重开':'退回修改'));step='revise';asked=false});
+   if(!done)action('确认完成',()=>step='done',true);
+   notes=done?'点击重开会模拟发送新的要求，已确认的版本保留。':'点击继续修改会模拟发送一条明确的修改意见。';
+ }
+ $('kind').textContent=focus;$('message').textContent=message;$('why').textContent=why;
+ const el=$('story');el.innerHTML='<div class="request">'+request+'</div><div class="eyebrow">'+sub+'</div><h3>'+heading+'</h3>'+body+'<div class="actions"></div>'+(notes?'<p class="hint">'+notes+'</p>':'')+(history.length?'<details><summary>历史交付 · '+history.length+' 版</summary>'+history.map(h=>'<p>'+h+'</p>').join('')+'</details>':'');
+ if($('ask'))$('ask').onclick=()=>{asked=true;render()};
+ for(const [label,next,main] of buttons){const b=document.createElement('button');b.textContent=label;b.className=main?'primary':'';b.onclick=()=>{next();render()};el.querySelector('.actions').append(b)}
+}
+render();
+</script></html>

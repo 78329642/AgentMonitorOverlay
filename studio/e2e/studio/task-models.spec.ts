@@ -24,6 +24,13 @@ test("task cards and canvas show the task's primary main model", async () => {
   const boardCard = (id: string) => page.locator(`[data-testid="task-card"][data-task-id="${id}"]`);
   await page.getByTestId("scope-all").click();
   await expect(boardCard(codex.task.id).locator(".task-model-name")).toHaveText("Mock Model", { timeout: 30_000 });
+  const badge = boardCard(codex.task.id).getByTestId("task-models");
+  await expect(badge.locator(".task-model-channel")).toHaveText("Mock 模型");
+  await expect(badge.locator(".task-model-fast")).toHaveText("默认");
+  await studio.api("PATCH", `/api/sessions/${codex.session.id}/options`, { effort: "high", fast: true });
+  await expect(badge.locator(".task-model-effort")).toContainText("高");
+  await expect(badge.locator(".task-model-fast")).toHaveText("开");
+  await expect(badge).toHaveAttribute("aria-label", /服务端实际档位未知/);
   await expect(boardCard(claude.task.id).locator(".task-model-name")).toHaveText("mock-claude");
   await expect(boardCard(todo.task.id).getByTestId("task-models")).toHaveCount(0);
   await expect(boardCard(claude.task.id).locator(".task-model-badge")).toHaveAttribute("data-runtime", "claude");
@@ -48,6 +55,9 @@ test("task cards and canvas show the task's primary main model", async () => {
   await page.getByRole("button", { name: "画布", exact: true }).click();
   const canvasCard = (title: string) => page.getByTestId("canvas-card").filter({ hasText: title });
   await expect(canvasCard(codex.task.title).locator(".task-model-name")).toHaveText("Mock Model");
+  await expect(canvasCard(codex.task.title).locator(".task-model-fast")).toHaveText("开");
+  await studio.api("PATCH", `/api/sessions/${codex.session.id}/options`, { fast: false });
+  await expect(canvasCard(codex.task.title).locator(".task-model-fast")).toHaveText("关");
   await expect(canvasCard(claude.task.title).locator(".task-model-more")).toHaveCount(0);
   await expect(canvasCard(claude.task.title).locator(".task-model-name")).toHaveText("mock-claude-b");
   const ref = page.getByTestId("canvas-ref");
@@ -103,6 +113,7 @@ test("the same task shows its channel icon on the board, canvas and session comp
   const drawer = page.getByTestId("model-drawer");
   const channelRow = drawer.getByRole("group", { name: channel.label, exact: true });
   await draftPicker.click();
+  await drawer.getByRole("tab", { name: channel.label, exact: true }).click();
   await channelRow.getByRole("button", { name: "Mock Model", exact: true }).click();
   await expect(draftPicker).toContainText("Mock Model");
   await draftPicker.click();

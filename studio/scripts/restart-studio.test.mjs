@@ -6,10 +6,34 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { activate, createStage, verifyStage } from "./restart-files.mjs";
+import { activate, createStage, rotateRestartBackups, verifyStage } from "./restart-files.mjs";
 import { retireWhenIdle } from "./runtime-handover.mjs";
 
 describe("用户发起的执行服务换版", () => {
+  it("只轮换五份可读的重启备份，保留专项及混有其他文件的目录", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const base = mkdtempSync(join(tmpdir(), "amo-restart-rotation-"));
+    try {
+      const backups = Array.from({ length: 8 }, (_, i) => join(base, `backup-before-restart-2026-12-0${i + 1}T01-02-03-004Z`));
+      const special = join(base, "backup-before-lead-permissions-20261201");
+      for (const dir of [...backups, special]) {
+        mkdirSync(dir);
+        const db = new DatabaseSync(join(dir, "studio.db"));
+        db.exec("CREATE TABLE sessions(id TEXT)");
+        db.close();
+      }
+      writeFileSync(join(backups[0], "keep.txt"), "keep");
+      const latest = backups.at(-1);
+      writeFileSync(join(latest, "studio.db"), "bad snapshot");
+      await expect(rotateRestartBackups(base, latest)).rejects.toThrow();
+      expect(backups.every(path => existsSync(path))).toBe(true);
+      copyFileSync(join(backups[1], "studio.db"), join(latest, "studio.db"));
+      await rotateRestartBackups(base, latest);
+      expect(backups.map(path => existsSync(path))).toEqual([true, false, false, true, true, true, true, true]);
+      expect(existsSync(join(special, "studio.db"))).toBe(true);
+    } finally { await rm(base, { recursive: true, force: true }); }
+  });
+
   it("托管会话允许交接时不等空闲，遇到暂时不能交接的调用后复查", async () => {
     let attempts = 0;
     await retireWhenIdle({

@@ -123,6 +123,8 @@ export function useSessionNotifications(
       const becameError = s.status === "error" || s.status === "interrupted";
       const becameDone = oldStatus === "running" && (s.status === "idle" || s.status === "completed");
 
+      // Independent work and Bot leads report their delivery separately. An idle turn can just mean waiting on a child.
+      if (becameDone && ((task?.commissionedWork && !task.commissionedReviewDisabled) || task?.botLead?.kind === "appointed")) continue;
       if (!becameAttention && !becameError && !becameDone) continue;
 
       if (prefs.inApp) {

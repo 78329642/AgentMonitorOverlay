@@ -127,7 +127,21 @@
 }
 .duty-dialog .bot-avatar { flex: none; }
 .duty-nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.duty-nav-btn > small {
+.duty-open-station, .duty-bot-filter {
+  display: flex;
+  align-items: center;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.duty-open-station { flex: none; border-radius: 50%; }
+.duty-open-station:hover, .duty-open-station:focus-visible { outline: 2px solid var(--primary); }
+.duty-nav-btn.is-bot { padding: 0 0 0 8px; gap: 0; cursor: default; }
+.duty-bot-filter { flex: 1; min-width: 0; padding: 6px 8px; min-height: 32px; gap: 8px; text-align: left; }
+.duty-nav-btn > small, .duty-bot-filter > small {
   flex: none;
   padding: 0 6px;
   border-radius: 999px;

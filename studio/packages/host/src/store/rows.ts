@@ -34,14 +34,31 @@ function allowedBots(value: unknown): { allowedBotIds?: string[] } {
   }
 }
 
+/** Never expose a pending instruction, Bot prompt, tool overrides or permissions on a model badge. */
+export function plannedModel(profileId: Id, options?: SessionOptions): NonNullable<Task["plannedModel"]> {
+  return { profileId, options: {
+    ...(typeof options?.model === "string" ? { model: options.model } : {}),
+    ...(typeof options?.effort === "string" ? { effort: options.effort } : {}),
+    ...(typeof options?.fast === "boolean" ? { fast: options.fast } : {}),
+  } };
+}
+
 export function toTask(r: Row): Task {
+  const held = holder(r);
+  // Multi-path json_extract keeps booleans (including explicit false), and never returns a Bot's prompt.
+  const [profile, model, effort, fast] = held.holderBot && !r.remote && !r.archived_at && typeof r.holder_options === "string" ? JSON.parse(r.holder_options) : [];
   return {
     id: str(r.id),
     ...(typeof r.bot_participation === "string" ? { botParticipation: JSON.parse(r.bot_participation) as Task["botParticipation"] } : {}),
+    ...(r.commissioned_work === "1" || r.commissioned_work === "chat" || r.commissioned_work === "ordinary" ? { commissionedWork: true as const } : {}),
+    ...(r.commissioned_work === "chat" || r.commissioned_work === "ordinary" ? { commissionedReviewDisabled: true as const } : {}),
     ...(typeof r.capability_bots === "string" ? { capabilityBots: JSON.parse(r.capability_bots) as Task["capabilityBots"] } : {}),
     ...(typeof r.bot_id === "string" ? { botId: r.bot_id } : {}),
     ...(typeof r.executor_bot === "string" ? { executorBot: JSON.parse(r.executor_bot) as NonNullable<Task["executorBot"]> } : {}),
-    ...holder(r),
+    ...held,
+    ...(typeof r.assignment_mode === "string" ? { assignmentMode: r.assignment_mode as Task["assignmentMode"] } : {}),
+    ...(typeof r.task_brief === "string" ? JSON.parse(r.task_brief) as Pick<Task, "originBrief" | "requiredChecks"> : {}),
+    ...(typeof profile === "string" && profile ? { plannedModel: plannedModel(profile, { model, effort, fast }) } : {}),
     ...holderSwitch(r),
     title: str(r.title),
     // NULL only for tasks of the old cross-workspace area until the Host resolves them at start-up.

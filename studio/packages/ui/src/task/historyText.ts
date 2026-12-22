@@ -1,4 +1,4 @@
-import { splitAnnotationRefs, splitFileRefItems, splitHandoffContext, splitRoleUpdate, withFileRefs } from "@amo-studio/protocol";
+import { sessionRoutingMention, splitAnnotationRefs, splitFileRefItems, splitHandoffContext, splitRoleUpdate, withFileRefs } from "@amo-studio/protocol";
 import { QUICK_COMMIT, splitMentionRefs, type MentionPick } from "../attach/mentions.js";
 
 // Recover stable IDs from withMentionRefs, never guess by matching a current display name.
@@ -23,6 +23,8 @@ export function historyText(message: string) {
   const files = splitFileRefItems(own);
   const { text, names, commit } = splitMentionRefs(files.text);
   const picks = new Map<string, MentionPick>();
+  const routing = sessionRoutingMention(files.text);
+  if (routing) picks.set(routing.tag, { kind: "routing", id: routing.id });
   if (commit && text.includes(`@${QUICK_COMMIT}`)) picks.set(QUICK_COMMIT, { kind: "commit", push: commit.push });
   for (const [name, description] of names) {
     const pick = referencePick(description);

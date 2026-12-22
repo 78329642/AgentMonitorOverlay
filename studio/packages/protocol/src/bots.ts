@@ -1,5 +1,8 @@
 import type { Id, Session, Task, Timestamp } from "./entities.js";
 import type { BotLeadOperationReceipt } from "./bot-leads.js";
+import type { BotWorkRoutes } from "./bot-work.js";
+import type { OutcomeRoutes } from "./outcomes.js";
+import type { PracticeRoutes } from "./practices.js";
 
 export interface BotInput {
   name: string;
@@ -13,6 +16,8 @@ export interface BotInput {
   fast?: boolean | null;
   /** A permission id from this profile. Older records and null use the Bot's read-only default. */
   permission?: string | null;
+  /** Explicit project-scoped policy for new assignments. Absence preserves existing dispatch behavior. */
+  assignmentPolicy?: { mode: "follow" | "workspace-write" | "read-only"; workspaceIds: Id[] } | null;
   /** 设置 → 主控派工组 (2026-12-05): referenced routing group id when this Bot acts as a lead; null/absent inherits global default. */
   routingGroupId?: Id | null;
   workspaceId: Id | null;
@@ -27,10 +32,16 @@ export function acceptsBotMessages(bot?: BotInput): boolean {
 }
 
 export interface BotPreferences {
+  /** A narrower personal scope for local project lookup. Omission follows each project's eligible roster. */
+  workProjectIds?: Id[] | null;
+  /** Pause self-initiated patrols and deferred work independently of chat and external messages. */
+  autonomousWork?: boolean;
+  /** Compatibility with previously granted direct bot_work_start access. Does not select how to handle a draft. */
+  directWork?: boolean;
   /** Incoming mentions, group messages and Bot questions. Defaults to true. */
   receiveMessages?: boolean;
   allowGroupAsk: boolean;
-  /** Opt in to autonomous questions with other opted-in local Bots (handoffs ended 2026-12-11; work goes on cards). */
+  /** Peer questions are enabled by default. Set false to disable them for this Bot (handoffs ended 2026-12-11; work goes on cards). */
   allowPeerCollaboration?: boolean;
   /** Older settings default to accepting new Plane work items handed to this Bot. */
   allowPlaneIntake?: boolean;
@@ -63,7 +74,7 @@ export interface BotAutoIntake {
 export const BOT_AUTO_INTAKE_LIMITS = { projects: 50, keywords: 20, requesters: 20, length: 40 } as const;
 
 export const DEFAULT_BOT_PREFERENCES: BotPreferences = {
-  allowGroupAsk: true, allowPeerCollaboration: false, allowPlaneIntake: true, planeConcurrency: DEFAULT_PLANE_BOT_CONCURRENCY, inactiveDays: 5, notifications: { approval: false, completed: false, failed: false },
+  allowGroupAsk: true, allowPeerCollaboration: true, allowPlaneIntake: true, planeConcurrency: DEFAULT_PLANE_BOT_CONCURRENCY, inactiveDays: 5, notifications: { approval: false, completed: false, failed: false },
 };
 
 export interface BotFiles { folder: string; notes: string[] }
@@ -128,6 +139,11 @@ export interface BotSuggestionSummary {
 }
 
 export interface BotSidebarData {
+  work?: Record<Id, import("./bot-work.js").BotWorkBrief[]>;
+  workUpdates?: Record<Id, number>;
+  watchedTaskIds?: Id[];
+  following?: Record<Id, number>;
+  patrols?: Record<Id, Id>;
   previews: Record<Id, string>;
   workers: { botId: Id; taskId: Id }[];
   /** Recent session snippets, when a single Bot is selected. */
@@ -300,7 +316,16 @@ export interface BotItem {
 export const BOT_LESSON_OPEN_LIMIT = 50;
 export type BotLessonKind = "general" | "project" | "promote";
 
+export interface BotLessonDecision {
+  revision?: string;
+  resolution?: "keep" | "replace";
+  generalText?: string;
+}
+
 export interface BotLesson {
+  revision?: string;
+  conflicts?: { line: string; source: string }[];
+  unavailable?: string;
   id: Id;
   botId: Id;
   kind: BotLessonKind;
@@ -379,7 +404,8 @@ export interface BotTopicProposal {
   updatedAt: Timestamp;
 }
 
-export interface BotRoutes {
+import type { ReleaseDelegationRoutes } from "./release-delegation.js";
+export interface BotRoutes extends BotWorkRoutes, OutcomeRoutes, PracticeRoutes, ReleaseDelegationRoutes {
   /** Proposals filed in one Bot chat, newest first; open ones past their time read as expired. */
   "GET /api/sessions/:id/bot-topic-proposals": { req: void; res: BotTopicProposal[] };
   /** accept builds the topic and appoints the Bot as its root lead (same proposal: the same topic); decline sets it aside. */
@@ -388,13 +414,14 @@ export interface BotRoutes {
   "GET /api/bots/delivery-stats": { req: void; res: { botId: Id; rows: BotDeliveryStat[] }[] };
   "GET /api/bots/:id/lessons": { req: void; res: BotLesson[] };
   /** adopt writes it into MEMORY.md (or the project note), dismiss drops it. */
-  "POST /api/bots/:id/lessons/:lessonId/:action": { req: void; res: BotLesson };
+  "POST /api/bots/:id/lessons/:lessonId/:action": { req: BotLessonDecision; res: BotLesson };
   "GET /api/bots/:id/project-notes": { req: void; res: BotProjectNote[] };
   "GET /api/bots/:id/project-notes/:workspaceId": { req: void; res: { text: string } };
   "PUT /api/bots/:id/project-notes/:workspaceId": { req: { text: string; expected: string | null }; res: BotProjectNote[] };
   "GET /api/bots/:id/suggestions": { req: void; res: BotSuggestion[] };
   "POST /api/bots/:id/suggestions/:suggestionId/:action": { req: void; res: BotSuggestion };
   "GET /api/bots/:id/items": { req: void; res: BotItem[] };
+  "POST /api/bots/:id/items": { req: { title: string }; res: BotItem };
   /** The person answers an item waiting on them: recorded on the item and sent to its chat, which resumes the work. */
   "POST /api/bots/:id/items/:itemId/answer": { req: { text: string; expectedVersion?: number }; res: BotItem };
   "POST /api/bots/:id/items/:itemId/comment": { req: { text: string; expectedVersion?: number }; res: BotItem };
@@ -411,7 +438,12 @@ export interface BotRoutes {
   "POST /api/bots": { req: BotInput; res: StudioBot };
   "PUT /api/bots/:id": {
     req: (BotInput & { expectedFiles?: Pick<BotInput, "purpose" | "memory"> })
-      | { changes: Partial<BotInput>; expectedFiles: Partial<Pick<BotInput, "purpose" | "memory">> };
+      | {
+        changes: Partial<BotInput>;
+        expectedFiles: Partial<Pick<BotInput, "purpose" | "memory">>;
+        /** When replacing skills, compare the original assignments and the scope of their catalog in the same save. */
+        expectedSkills?: Required<Pick<BotInput, "profileId" | "workspaceId" | "skills">>;
+      };
     res: StudioBot;
   };
   "PATCH /api/bots/:id": { req: Partial<Pick<BotInput, "name" | "enabled">>; res: StudioBot };

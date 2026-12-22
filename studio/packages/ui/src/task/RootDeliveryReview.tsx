@@ -1,15 +1,19 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { managementRoot, taskManagement, type Id, type SharedContextView, type Task, type TaskResult, type TaskWorkflow } from "@amo-studio/protocol";
+import { createPortal } from "react-dom";
+import { independentBotReview, managementRoot, reopenedCompletion, taskManagement, type Id, type ModelProfile, type SharedContextView, type Task, type TaskResult, type TaskWorkflow } from "@amo-studio/protocol";
 import { call, type HostLink } from "../host/client.js";
 import { useLiveResource } from "../host/live.js";
-import { Modal } from "../lib/Modal.js";
-import { COLUMN_NAMES } from "../lib/status.js";
+import { Markdown } from "../lib/markdown.js";
 import { showToast } from "../lib/toast.js";
 import { AcceptanceChecks } from "./AcceptanceChecks.js";
+import { DeliveryGaps, gapSummary, deliveryGaps } from "./DeliveryGaps.js";
+import { useBots } from "../bots/roster.js";
+import { PlaneBotReviewDialog, type ReviewStatusTone } from "../teamtasks/PlaneBotReviewDialog.js";
+import { DeliveryAuthor, DeliveryMain, DeliverySource, type DeliveryIdentity } from "./RootDeliveryEvidence.js";
+import { resultChecks, rootAcceptanceBlockers, rootReviewGate, reviewableDelivery } from "./rootDeliveryReviewState.js";
 import "./root-delivery-review.css";
 
 const EMPTY_WORKFLOW: TaskWorkflow = { rootTaskId: null, results: [], decisions: [], deliveryIssues: [] };
-const RESULT_LABEL = { submitted: "待主控验收", accepted: "已验收", returned: "已退回" } as const;
 const JUMP_REVIEW_KEY = "amo.rootDeliveryJumpTaskId";
 
 /** One-shot marker set when jumping from a worker card to its root lead to review or return. */
@@ -49,7 +53,8 @@ export interface RootDeliverySummary {
 }
 
 function deliveryRoot(task: Task, tasks: readonly Task[]) {
-  return managementRoot(tasks, task.id) ?? (!task.managerTaskId && !task.lead && !task.remote && task.botParticipation?.some(member => member.workspaceId === task.workspaceId) ? task : null);
+  if (!task.archivedAt && independentBotReview(task)) return task;
+  return managementRoot(tasks, task.id);
 }
 
 /** Pure derivation of the root lead's final delivery state for both the root task and its managed children. */
@@ -61,12 +66,13 @@ export function deriveRootDelivery(task: Task, tasks: readonly Task[], workflow:
   const isRoot = root.id === task.id;
   const rootResults = workflow.results.filter((result) => result.taskId === root.id && !result.managerTaskId);
   const latestRootResult = rootResults.at(-1) ?? null;
-  const pendingReview = latestRootResult && latestRootResult.state === "submitted" && !root.archivedAt && !root.remote ? latestRootResult : null;
-  const tree = isRoot ? taskManagement(tasks, root.id) : null;
+  const pendingReview = latestRootResult && root.column === "review" && latestRootResult.state === "submitted" && !latestRootResult.withdrawn && !root.archivedAt && !root.remote ? latestRootResult : null;
+  const tree = isRoot ? taskManagement(tasks, root.id, { includeCompletedArchives: true }) : null;
+  const byOwner = new Map(workflow.results.map(r => [r.taskId, r]));
   const childLatest = tree
     ? tree.descendants.map((child) => ({
       task: child,
-      result: workflow.results.filter((result) => result.taskId === child.id).at(-1) ?? null,
+      result: byOwner.get(child.id) ?? null,
     }))
     : [];
   return { root, isRoot, rootResults, latestRootResult, version: rootResults.length, pendingReview, childLatest };
@@ -90,7 +96,9 @@ export function useRootDelivery(link: HostLink, task: Task, tasks: readonly Task
       : Promise.resolve(EMPTY_WORKFLOW),
     initial: EMPTY_WORKFLOW,
     reset: true,
-    reloadOn: (event) => !!rootId && (event.type === "task.upserted" || event.type === "decision.upserted" || event.type === "task.note.added" || (event.type === "item.updated" && event.item.type === "user")),
+    reloadOn: (event) => !!rootId && (event.type === "task.upserted" || event.type === "decision.upserted" || event.type === "task.note.added" ||
+      event.type === "bots.changed" || event.type === "bot-lead.changed" || (event.type === "session.upserted" && event.session.taskId === rootId) ||
+      (event.type === "item.updated" && event.item.type === "user")),
     reloadDelay: 60,
     onError: (err) => setError(err instanceof Error ? err.message : String(err)),
   }, [link, rootId]);
@@ -113,20 +121,13 @@ export function useRootDelivery(link: HostLink, task: Task, tasks: readonly Task
 
 export function rootResultStatusBadge(result: TaskResult | null): { tone: "pending" | "accepted" | "returned" | "idle"; text: string } {
   if (!result) return { tone: "idle", text: "尚未提交" };
+  if (result.withdrawn) return { tone: "idle", text: "已撤回" };
+  if (result.state === "manual") return { tone: "idle", text: "用户手动完成" };
+  if (reopenedCompletion(result)) return { tone: "idle", text: "重开前的交付" };
   if (result.state === "submitted") return { tone: "pending", text: "待你审核" };
   if (result.state === "accepted" && result.reviewedBy === "user") return { tone: "accepted", text: "用户已验收" };
   if (result.state === "accepted") return { tone: "idle", text: "历史交付" };
   return { tone: "returned", text: "已退回修改" };
-}
-
-function summarizeChecksHint(result: TaskResult): string {
-  const checks = result.acceptanceChecks;
-  if (!checks?.length) return "";
-  const failed = checks.filter((c) => c.status === "failed").length;
-  const human = checks.filter((c) => c.status === "needs-human").length;
-  if (failed > 0) return `${failed} 项未通过`;
-  if (human > 0) return `${human} 项需人工复核`;
-  return "";
 }
 
 export function RootDeliveryNotice({
@@ -152,6 +153,7 @@ export function RootDeliveryNotice({
   const inFlight = useRef(false);
   const jumpedResultId = useRef<Id | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectResultId, setRejectResultId] = useState<Id | null>(null);
   const [reason, setReason] = useState("");
   const [fieldError, setFieldError] = useState("");
   const [pending, setPending] = useState(false);
@@ -159,19 +161,21 @@ export function RootDeliveryNotice({
 
   const pendingResult = delivery.pendingReview;
   const resultId = pendingResult?.id ?? null;
+  const editing = rejectOpen && rejectResultId === resultId;
 
   useEffect(() => {
     // A worker jump opens the form for the current delivery only.
     if (!defaultQuickReject) jumpedResultId.current = null;
     else jumpedResultId.current ??= resultId;
     setRejectOpen(!!resultId && jumpedResultId.current === resultId);
+    setRejectResultId(resultId);
     setReason("");
     setFieldError("");
   }, [resultId, defaultQuickReject]);
 
   useEffect(() => {
-    if (rejectOpen) requestAnimationFrame(() => inputRef.current?.focus());
-  }, [rejectOpen]);
+    if (editing) requestAnimationFrame(() => inputRef.current?.focus());
+  }, [editing]);
 
   useEffect(() => {
     if (!pulseKey || !pendingResult || hidden) return;
@@ -210,7 +214,7 @@ export function RootDeliveryNotice({
   }
 
   const submitQuickReturn = async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || !editing || delivery.error) return;
     const text = reason.trim();
     if (!text) {
       setFieldError("请先填写修改原因，任务会按这条原因重新安排返工。");
@@ -238,7 +242,7 @@ export function RootDeliveryNotice({
     }
   };
 
-  const checksHint = summarizeChecksHint(pendingResult);
+  const checksHint = delivery.error ? "未能核对交付" : rootAcceptanceBlockers(delivery).length ? "有验收障碍" : gapSummary(deliveryGaps(delivery));
   const reviewHint = [delivery.mismatch && "交付依据有变化", checksHint].filter(Boolean).join(" · ");
   const cancelQuickReturn = () => {
     setRejectOpen(false);
@@ -256,7 +260,7 @@ export function RootDeliveryNotice({
       <div className="root-delivery-notice-top">
         <div className="root-delivery-notice-copy" title={`第 ${delivery.version} 版最终交付待审核。聊天和传话不影响验收状态。${reviewHint ? ` ${reviewHint}` : ""}`}>
           <span className="root-delivery-dot" aria-hidden="true" />
-          <strong>最终交付待审核</strong>
+          <strong>{delivery.root.lead ? "主控交付" : "任务交付"} · 待审阅</strong>
           <span className="root-delivery-notice-detail">第 {delivery.version} 版 · {reviewHint || "聊天和传话不影响验收"}</span>
         </div>
         <div className="root-delivery-notice-actions">
@@ -265,8 +269,9 @@ export function RootDeliveryNotice({
             className="link-btn"
             ref={returnButtonRef}
             disabled={pending}
-            aria-expanded={rejectOpen}
+            aria-expanded={editing}
             onClick={() => {
+              setRejectResultId(resultId);
               setRejectOpen((open) => !open);
               setFieldError("");
             }}
@@ -284,12 +289,12 @@ export function RootDeliveryNotice({
             <svg className="root-delivery-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M3.5 8h9M9 4.5 12.5 8 9 11.5" />
             </svg>
-            查看并验收
+            验收交付
           </button>
         </div>
       </div>
 
-      {rejectOpen && (
+      {editing && (
         <div className="root-delivery-quick-reject" data-testid="root-delivery-quick-reject">
           <div className="root-delivery-quick-row">
             <label htmlFor={inputId} className="sr-only">退回原因</label>
@@ -323,7 +328,7 @@ export function RootDeliveryNotice({
             <button
               type="button"
               className="btn-danger small"
-              disabled={pending}
+              disabled={pending || !!delivery.error}
               title="Ctrl+Enter 提交"
               onClick={() => void submitQuickReturn()}
               data-testid="root-delivery-quick-confirm"
@@ -348,334 +353,195 @@ export function RootDeliveryNotice({
 }
 
 export function RootDeliveryReviewDialog({
-  link,
-  task,
-  tasks,
-  delivery,
-  onOpenTask,
-  onOpenManagement,
-  onClose,
+  link, task, tasks, delivery, onOpenTask, onOpenManagement, onClose, workspaceName, profiles = [],
 }: {
   link: HostLink;
   task: Task;
   tasks: readonly Task[];
   delivery: RootDeliveryHook;
+  workspaceName?: string;
+  profiles?: readonly ModelProfile[];
   onOpenTask(id: Id): void;
-  onOpenManagement(): void;
+  onOpenManagement?(): void;
+  onClose(): void;
+}) {
+  const latest = delivery.latestRootResult;
+  const [selectedId, setSelectedId] = useState<Id | null>(latest?.id ?? null);
+  const [history, setHistory] = useState(false);
+  const [pending, setPending] = useState(false);
+  const bots = useBots(link, delivery.isRoot);
+  useEffect(() => {
+    if (!selectedId && latest) setSelectedId(latest.id);
+  }, [latest, selectedId]);
+
+  if (!delivery.isRoot || delivery.root?.id !== task.id) return null;
+  const shown = selectedId ? delivery.rootResults.find(result => result.id === selectedId) : latest;
+  const index = shown ? delivery.rootResults.findIndex(result => result.id === shown.id) : -1;
+  const version = index + 1;
+  const current = !!shown && shown.id === latest?.id;
+  const report = reviewableDelivery(delivery, shown?.id ?? null);
+  const blockers = report ? rootAcceptanceBlockers(delivery) : [];
+  const checks = resultChecks(shown);
+  const risks = checks?.some(check => check.status !== "verified");
+  const badge = rootResultStatusBadge(shown ?? null);
+  const status = blockers.length ? "暂不能确认" : selectedId && !current ? "历史交付 · 只读" : badge.text;
+  const tone: ReviewStatusTone = blockers.length ? "error" : badge.tone === "accepted" ? "success" : badge.tone === "pending" && current ? "pending" : "neutral";
+  const identity = { bots, profiles };
+  const gate = rootReviewGate(delivery, report?.id);
+  const openTask = (id: Id) => { onClose(); onOpenTask(id); };
+  const selectVersion = (id: Id) => { setSelectedId(id); setHistory(false); };
+
+  return <PlaneBotReviewDialog label="交付与验收" title={task.title || "未命名任务"}
+    className="root-review-modal" backdropClassName="root-review-modal-backdrop"
+    testId="root-delivery-review-dialog" busy={pending}
+    badge={version > 0 ? `${task.lead ? "总主控交付" : "任务交付"} · 第 ${version} 版` : undefined}
+    subtitle={<span className="root-review-author">
+      <span>{workspaceName || "项目 " + task.workspaceId}</span>
+      {shown && <><span>提交者 <DeliveryAuthor result={shown} identity={identity} /></span><time dateTime={shown.createdAt}>{new Date(shown.createdAt).toLocaleString("zh-CN")} 提交</time></>}
+    </span>}
+    awaitingReview={!!report && !blockers.length} status={status} statusTone={tone}
+    hasDelivery={!!shown} splitDelivery={!!shown}
+    tabMeta={{
+      checksBadge: checks?.length ? `${checks.filter(check => check.status === "verified").length} / ${checks.length}` : undefined,
+      filesBadge: shown?.worktrees?.length ? `${shown.worktrees.length} 处工作树` : undefined,
+      diagnosticsAlert: !!risks || !!blockers.length || !!delivery.workflow.deliveryIssues.length,
+    }}
+    footerLeft={delivery.rootResults.length > 0 && <button type="button" className="btn-ghost small" disabled={pending}
+      aria-expanded={history} onClick={() => setHistory(open => !open)} data-testid="root-delivery-history">历史交付 · {delivery.rootResults.length}</button>}
+    footer={onOpenManagement && <button type="button" className="link-btn" disabled={pending} onClick={() => { onClose(); onOpenManagement(); }}>管理范围与归属设置</button>}
+    onClose={onClose}>
+    {(target, selectTab) => <>
+      {delivery.error && <p className="root-review-alert" role="alert">交付状态读取失败 · {delivery.error} <button type="button" className="link-btn" onClick={delivery.reload}>重新读取</button></p>}
+      {selectedId && !current && latest && <div className="root-review-version-change" role="status">
+        <span>当前最新交付是第 {delivery.version} 版。</span>
+        <button type="button" className="link-btn" disabled={pending} onClick={() => { selectVersion(latest.id); selectTab("runtime"); }}>查看最新版本</button>
+      </div>}
+      {history && <section className="root-review-card root-review-history" aria-label="历史交付">
+        <h3>历史交付</h3>
+        {[...delivery.rootResults].reverse().map((result, position) => <button type="button" className="root-review-jump" key={result.id}
+          disabled={pending || result.id === shown?.id} onClick={() => { selectVersion(result.id); selectTab("runtime"); }}>
+          <span>第 {delivery.version - position} 版 · {rootResultStatusBadge(result).text}</span>
+          <time dateTime={result.createdAt}>{new Date(result.createdAt).toLocaleString("zh-CN")}</time>
+        </button>)}
+      </section>}
+      {shown ? <>
+        <DeliveryMain key={shown.id} result={shown} delivery={delivery} current={!!report} blockers={blockers} link={link} identity={identity} tasks={tasks}
+          onSource={() => selectTab("source")} onDiagnostics={() => selectTab("diagnostics")} onOpenTask={openTask} />
+        <DeliverySource result={shown} delivery={delivery} current={!!report} tasks={tasks} />
+        <section data-review-pane="diagnostics" className="root-review-pane">
+          <div className="root-review-card"><h3>验证记录</h3>{shown.verification ? <Markdown source={shown.verification} /> : <p className="side-note">本版未填写验证记录。</p>}</div>
+          {!!checks?.length && <div className="root-review-card"><AcceptanceChecks key={shown.id} checks={checks} collapsible /></div>}
+          {report && <>
+            <DeliveryGaps delivery={delivery} open={openTask} />
+            <DeliveryNotices link={link} taskId={task.id} delivery={delivery} onOpenTask={openTask} />
+          </>}
+        </section>
+      </> : <div className="root-review-card">
+        <h3>{selectedId ? "当前无法读取这版交付" : "尚未提交交付"}</h3>
+        {!selectedId && <p className="side-note">负责人提交后，可以在这里查看交付与验收记录。</p>}
+      </div>}
+      {target && report && createPortal(<RootReviewDecision key={report.id} link={link} report={report} delivery={delivery} version={version}
+        blockers={blockers} gate={gate} tasks={tasks} pending={pending} setPending={setPending} onClose={onClose} />, target)}
+      {target && shown && !report && createPortal(<p className="root-review-readonly side-note">
+        {reopenedCompletion(shown) ? "任务已重开。原确认和证据保留在本版，修订后请提交新版本。" : "本版交付记录只读。"}
+      </p>, target)}
+    </>}
+  </PlaneBotReviewDialog>;
+}
+
+function RootReviewDecision({ link, report, delivery, version, blockers, gate, tasks, pending, setPending, onClose }: {
+  link: HostLink;
+  report: TaskResult;
+  delivery: RootDeliveryHook;
+  version: number;
+  blockers: readonly string[];
+  gate?: TaskWorkflow["rootReviewGate"];
+  tasks: readonly Task[];
+  pending: boolean;
+  setPending(pending: boolean): void;
   onClose(): void;
 }) {
   const reviewId = useId();
-  const explanationId = useId();
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const explanationRef = useRef<HTMLTextAreaElement>(null);
+  const returnRef = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
+  const [returning, setReturning] = useState(false);
   const [review, setReview] = useState("");
   const [explanation, setExplanation] = useState("");
-  const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [retrying, setRetrying] = useState<string | null>(null);
-  const [retryError, setRetryError] = useState("");
-
-  const latest = delivery.latestRootResult;
-  const canReview = !!delivery.pendingReview;
-  const badge = rootResultStatusBadge(latest);
-  const tree = taskManagement(tasks, task.id);
-  const historical = delivery.rootResults.slice(0, -1).reverse();
-  const binding = delivery.contextView?.binding;
-
-  useEffect(() => {
-    setError("");
-  }, [latest?.id]);
-
-  const submit = async (accept: boolean) => {
-    if (inFlight.current || !delivery.pendingReview) return;
-    if (!accept && !review.trim()) {
-      setError("退回修改前请填写具体修改原因，方便准确返工。");
-      textareaRef.current?.focus();
-      return;
-    }
+  const nextTasks = gate?.nextTasks;
+  const canAccept = !blockers.length && (!delivery.mismatch || !!explanation.trim());
+  async function submit(accept: boolean) {
+    if (inFlight.current || delivery.error || !reviewableDelivery(delivery, report.id) || (accept ? !canAccept : !review.trim())) return;
     inFlight.current = true;
     setPending(true);
     setError("");
     try {
-      await call(link, "POST /api/tasks/:id/workflow/user-review", { id: delivery.pendingReview.taskId }, {
-        resultId: delivery.pendingReview.id,
+      await call(link, "POST /api/tasks/:id/workflow/user-review", { id: report.taskId }, {
+        resultId: report.id,
         accept,
         review: review.trim() || "用户验收通过",
-        ...(explanation.trim() ? { contextExplanation: explanation.trim() } : {}),
+        ...(accept && explanation.trim() ? { contextExplanation: explanation.trim() } : {}),
+        ...(accept && gate ? { continuationIds: gate.continuationIds ?? [] } : {}),
       });
-      setReview("");
-      setExplanation("");
       delivery.reload();
       showToast({ text: accept ? "验收通过，任务已完成。" : "已退回修改，原因已发回任务。" });
       onClose();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setError(msg);
-      if (accept && delivery.mismatch && !explanation.trim()) explanationRef.current?.focus();
+      setError(err instanceof Error ? err.message : String(err));
+      delivery.reload();
     } finally {
       inFlight.current = false;
       setPending(false);
     }
-  };
+  }
+  return <div className="root-review-decision">
+    {delivery.mismatch && !returning && !blockers.length && <label className="root-review-field">
+      <strong>共同需求版本存在差异 · {delivery.mismatch}</strong>
+      <textarea className="field" rows={2} maxLength={10_000} disabled={pending} value={explanation} onChange={e => setExplanation(e.target.value)} placeholder="如仍可确认，请填写差异处理说明" />
+    </label>}
+    {returning ? <label className="root-review-field" htmlFor={reviewId}>
+      <span>第 {version} 版修改要求</span>
+      <textarea id={reviewId} className="field" rows={2} maxLength={20_000} autoFocus disabled={pending}
+        value={review} onChange={e => setReview(e.target.value)} placeholder="写明需要修改的地方" data-testid="root-delivery-modal-reason" />
+    </label> : <details className="root-review-opinion">
+      <summary>填写验收意见（可选）</summary>
+      <textarea className="field" rows={2} maxLength={20_000} disabled={pending} aria-label="验收意见"
+        value={review} onChange={e => setReview(e.target.value)} data-testid="root-delivery-modal-reason" />
+    </details>}
+    {!returning && !!nextTasks?.length && <div className="root-review-followups">确认后按已有授权启动
+      <ul>{nextTasks.map((item, index) => <li key={gate?.continuationIds?.[index] ?? `${item.taskId}/${index}`}>{item.title || tasks.find(task => task.id === item.taskId)?.title || item.taskId}</li>)}</ul>
+    </div>}
+    {error && <p className="root-delivery-field-error" role="alert">{error}</p>}
+    <div className="root-review-action-row">
+      <span className="side-note">{returning ? "意见会送回原任务，修改后需提交新版本。" : blockers.length ? "处理验收障碍后方可确认。" : `仅确认第 ${version} 版${gate && !nextTasks?.length ? " · 无后续自动开工" : ""}`}</span>
+      {returning ? <>
+        <button type="button" className="btn-ghost small" disabled={pending} onClick={() => { setReturning(false); setReview(""); setError(""); requestAnimationFrame(() => returnRef.current?.focus()); }}>取消</button>
+        <button type="button" className="btn-danger small" disabled={pending || !!delivery.error || !review.trim()} data-testid="root-delivery-modal-return" onClick={() => void submit(false)}>退回修改</button>
+      </> : <>
+        <button type="button" className="btn-ghost small" ref={returnRef} disabled={pending || !!delivery.error}
+          onClick={() => { setReturning(true); setReview(""); setError(""); }}>继续修改</button>
+        <button type="button" className="btn-primary small" disabled={pending || !canAccept} data-testid="root-delivery-modal-accept" onClick={() => void submit(true)}>确认完成</button>
+      </>}
+    </div>
+  </div>;
+}
 
-  return (
-    <Modal
-      portal
-      label="交付与验收"
-      className="root-review-modal"
-      backdropClassName="root-review-modal-backdrop"
-      testId="root-delivery-review-dialog"
-      busy={pending}
-      onClose={onClose}
-    >
-      <header className="root-review-modal-head">
-        <div className="root-review-modal-title-block">
-          <div className="root-review-modal-title-row">
-            <h2>{task.title || "未命名任务"} · 交付与验收</h2>
-            <span className="root-delivery-pill" data-tone={badge.tone} role="status">
-              <span className="root-delivery-dot" aria-hidden="true" />
-              {badge.text}
-            </span>
-          </div>
-          <p className="root-review-modal-sub">
-            {delivery.root?.lead ? <>{latest ? `总主控第 ${delivery.version} 版最终交付` : "总主控尚未提交最终交付"} · 直属 {tree.direct.length} 项任务 · 下辖 {tree.workerCount} 项执行任务</> : latest ? `第 ${delivery.version} 版任务交付` : "尚未提交任务交付"}
-          </p>
-        </div>
-        <button type="button" className="root-review-modal-close" aria-label="关闭" disabled={pending} onClick={onClose}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-        </button>
-      </header>
-
-      <div className="root-review-modal-grid">
-        <div className="root-review-modal-evidence">
-          {delivery.error && <p className="error" role="alert">交付状态读取失败：{delivery.error}</p>}
-          {retryError && <p className="error" role="alert">通知重试失败：{retryError}</p>}
-
-          {delivery.workflow.deliveryIssues.map((issue) => (
-            <div key={issue.id} className="workflow-delivery-issue" data-testid="workflow-delivery-issue" role="status">
-              <strong>{delivery.root?.lead ? "主控通知发送失败" : "任务通知发送失败"}</strong>
-              <p className="workflow-text">{issue.detail}</p>
-              <button
-                type="button"
-                className="link-btn"
-                disabled={retrying === issue.id}
-                onClick={() => {
-                  setRetryError("");
-                  setRetrying(issue.id);
-                  void call(link, "POST /api/tasks/:id/workflow/retry-notice", { id: task.id, noticeId: issue.id })
-                    .catch((err: unknown) => setRetryError(err instanceof Error ? err.message : String(err)))
-                    .finally(() => { setRetrying(null); delivery.reload(); });
-                }}
-              >
-                {retrying === issue.id ? "正在重试…" : "重试通知"}
-              </button>{" "}
-              <button type="button" className="link-btn" onClick={() => { onClose(); onOpenTask(issue.taskId); }}>进入相关任务</button>
-            </div>
-          ))}
-
-          {!latest ? (
-            <div className="root-review-card">
-              <strong>还没有最终交付</strong>
-              <p className="side-note">{delivery.root?.lead ? "总主控收齐并验收全部下辖任务的交付后，会在这里提交最终交付等待你审核。" : "任务提交后，可以在这里验收或退回修改。"}</p>
-            </div>
-          ) : (
-            <>
-              <div className="root-review-card">
-                <div className="root-review-card-head">
-                  <strong>交付摘要</strong>
-                  <span className="dim">第 {delivery.version} 版</span>
-                </div>
-                <p className="root-review-text">{latest.summary}</p>
-                {!!latest.participatingBots?.length && <p className="side-note">本版参与机器人 · {latest.participatingBots.map(member => member.name).join("、")}</p>}
-              </div>
-
-              {!!latest.acceptanceChecks?.length && (
-                <div className="root-review-card">
-                  <AcceptanceChecks checks={latest.acceptanceChecks} collapsible />
-                </div>
-              )}
-
-              <div className="root-review-card">
-                <div className="root-review-card-head">
-                  <strong>验证记录</strong>
-                </div>
-                <p className="root-review-text">{latest.verification || "未填写验证记录。"}</p>
-              </div>
-
-              {(binding || latest.contextBasis || latest.contextResolution || delivery.mismatch || !!latest.prerequisiteResultIds?.length) && (
-                <div className="root-review-card">
-                  <div className="root-review-card-head">
-                    <strong>交付依据</strong>
-                    {delivery.mismatch && <span className="root-delivery-pill" data-tone="mismatch">依据有差异</span>}
-                  </div>
-                  <p className="root-review-text">
-                    {latest.contextBasis ? `实际依据：第 ${latest.contextBasis.version} 版共同需求` : "未记录共同需求版本（旧任务不推测版本）"}
-                  </p>
-                  <p className="side-note">
-                    {delivery.contextView
-                      ? binding
-                        ? `当前任务要求：第 ${binding.version} 版${!delivery.contextView.validBinding ? "（归属待核对）" : ""}`
-                        : "当前任务未绑定共同需求"
-                      : "当前任务要求暂不可读"}
-                  </p>
-                  {latest.contextResolution && (
-                    <p className="root-review-text">
-                      差异处理说明：{latest.contextResolution.explanation}
-                      {latest.contextResolution.requiredBasis ? `（对照要求第 ${latest.contextResolution.requiredBasis.version} 版）` : ""}
-                    </p>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-
-          {!!delivery.childLatest.length && (
-            <div className="root-review-card">
-              <div className="root-review-card-head">
-                <strong>下辖任务交付（{delivery.childLatest.length} 项）</strong>
-              </div>
-              {delivery.childLatest.map(({ task: child, result }) => (
-                <div className="root-review-child-row" key={child.id}>
-                  <span>{child.lead ? "主控 · " : ""}{child.title || "未命名任务"}</span>
-                  <span className="root-review-child-meta">
-                    <span className="dim">{result ? RESULT_LABEL[result.state] : COLUMN_NAMES[child.column]}</span>
-                    <button type="button" className="link-btn" onClick={() => { onClose(); onOpenTask(child.id); }}>进入任务</button>
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {!!historical.length && (
-            <details className="root-review-card root-review-history">
-              <summary>历史交付记录（{historical.length} 项）</summary>
-              <div className="root-review-history-list">
-                {historical.map((item, idx) => {
-                  const status = rootResultStatusBadge(item);
-                  return (
-                    <div className="root-review-history-item" key={item.id}>
-                      <div className="root-review-card-head">
-                        <strong>第 {historical.length - idx} 版 · {status.text}</strong>
-                      </div>
-                      <p className="root-review-text">{item.summary}</p>
-                      {!!item.participatingBots?.length && <p className="side-note">本版参与机器人 · {item.participatingBots.map(member => member.name).join("、")}</p>}
-                      {item.review && <p className="side-note">审核意见：{item.review}</p>}
-                    </div>
-                  );
-                })}
-              </div>
-            </details>
-          )}
-        </div>
-
-        <aside className="root-review-modal-decision" aria-label="验收决策">
-          {canReview ? (
-            <>
-              <div>
-                <strong>等待你审核最终交付</strong>
-                <p className="side-note">核对左侧成果与验证记录后决定通过或退回；AI 不能自行通过这项审核。</p>
-              </div>
-
-              {delivery.mismatch && (
-                <div className="root-review-mismatch" role="status">
-                  <strong>共同需求版本存在差异</strong>
-                  <span>{delivery.mismatch}</span>
-                  <label htmlFor={explanationId} className="root-review-field">
-                    <span>依据差异处理说明（如直接通过请填写）</span>
-                    <textarea
-                      id={explanationId}
-                      ref={explanationRef}
-                      className="field"
-                      rows={3}
-                      value={explanation}
-                      maxLength={20_000}
-                      disabled={pending}
-                      placeholder="说明为什么不影响此次交付；无效前置结果仍需退回重提"
-                      onChange={(e) => setExplanation(e.target.value)}
-                    />
-                  </label>
-                </div>
-              )}
-
-              <label htmlFor={reviewId} className="root-review-field">
-                <span>验收意见或退回原因</span>
-                <textarea
-                  id={reviewId}
-                  ref={textareaRef}
-                  className="field root-review-textarea"
-                  value={review}
-                  maxLength={20_000}
-                  disabled={pending}
-                  aria-invalid={error ? "true" : undefined}
-                  placeholder="验收时可补充意见；退回修改时必须填写具体修改要求"
-                  onChange={(e) => {
-                    setReview(e.target.value);
-                    if (error && e.target.value.trim()) setError("");
-                  }}
-                  data-testid="root-delivery-modal-reason"
-                />
-              </label>
-
-              {error && <p className="root-delivery-field-error" role="alert">{error}</p>}
-
-              <div className="root-review-decision-actions">
-                <button
-                  type="button"
-                  className="btn-primary small"
-                  disabled={pending}
-                  onClick={() => void submit(true)}
-                  data-testid="root-delivery-modal-accept"
-                >
-                  <svg className="root-delivery-icon" viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M3.2 8.4 6.4 11.6 12.8 4.4" />
-                  </svg>
-                  {pending ? "正在处理…" : "验收通过"}
-                </button>
-                <button
-                  type="button"
-                  className="root-delivery-return-btn"
-                  disabled={pending}
-                  onClick={() => void submit(false)}
-                  data-testid="root-delivery-modal-return"
-                >
-                  <svg className="root-delivery-icon" viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M5.5 4.5 2.5 7.5l3 3" />
-                    <path d="M3 7.5h6.5a3.5 3.5 0 0 1 0 7H7" />
-                  </svg>
-                  退回修改
-                </button>
-              </div>
-              <p className="side-note">{delivery.root?.lead ? "退回后会把原因直接送入总主控收件箱，任务自动切回「进行中」。" : "退回原因会发到任务会话，任务自动切回「进行中」。"}</p>
-            </>
-          ) : (
-            <div className="root-review-card">
-              <strong>当前无需人工审核</strong>
-              <p className="side-note">
-                {latest
-                  ? latest.review
-                    ? `最近一次审核意见：${latest.review}`
-                    : `最新交付状态为「${badge.text}」。`
-                    : "等任务提交交付后，这里会出现「验收通过」和「退回修改」。"}
-              </p>
-            </div>
-          )}
-
-          <footer className="root-review-modal-footer">
-            <button
-              type="button"
-              className="link-btn"
-              onClick={() => {
-                onClose();
-                onOpenManagement();
-              }}
-            >
-              管理范围与归属设置
-            </button>
-            <button type="button" className="btn-ghost small" disabled={pending} onClick={onClose}>关闭</button>
-          </footer>
-        </aside>
-      </div>
-    </Modal>
-  );
+function DeliveryNotices({ link, taskId, delivery, onOpenTask }: { link: HostLink; taskId: Id; delivery: RootDeliveryHook; onOpenTask(id: Id): void }) {
+  const [retrying, setRetrying] = useState<Id | null>(null);
+  const [error, setError] = useState("");
+  return <>
+    {error && <p className="root-review-alert" role="alert">通知重试失败 · {error}</p>}
+    {delivery.workflow.deliveryIssues.map(issue => <div key={issue.id} className="workflow-delivery-issue" data-testid="workflow-delivery-issue">
+      <strong>交付通知发送失败</strong>
+      <p className="workflow-text">{issue.detail}</p>
+      <button type="button" className="link-btn" disabled={!!retrying} onClick={() => {
+        setError("");
+        setRetrying(issue.id);
+        void call(link, "POST /api/tasks/:id/workflow/retry-notice", { id: taskId, noticeId: issue.id })
+          .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+          .finally(() => { setRetrying(null); delivery.reload(); });
+      }}>{retrying === issue.id ? "正在重试…" : "重试通知"}</button>
+      <button type="button" className="link-btn" onClick={() => onOpenTask(issue.taskId)}>进入相关任务</button>
+    </div>)}
+  </>;
 }

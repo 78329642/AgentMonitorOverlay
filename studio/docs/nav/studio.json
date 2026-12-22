@@ -2,6 +2,40 @@
   "schemaVersion": 1,
   "topics": [
     {
+      "id": "studio.taskRecovery",
+      "label": "看板任务恢复中心",
+      "aliases": ["任务恢复中心", "自动恢复", "恢复记录", "主控唤醒", "task_command_recovery"],
+      "category": "host",
+      "purpose": "本机任务异常检测、在原会话继续和通知主控复查。自动恢复默认关闭，只扫描启用后发生的异常。主控单独登记的命令复查在同工作区有新命令成功时触发。",
+      "steps": [
+        "从看板打开恢复中心。Host 重新核对任务归属、原会话和收件箱暂停状态。自动处理按异常回合或交付去重，重启中断看回合标记。",
+        "复查只通知原主控。不要在恢复路径直接改列、通过验收、重放用户原文或解除暂停。"
+      ],
+      "anchors": [
+        { "label": "看板入口与记录", "path": "studio/packages/ui/src/board/RecoveryCenter.tsx", "anchor": "export function RecoveryCenter" },
+        { "label": "自动恢复和去重", "path": "studio/packages/host/src/features/orchestration/recovery.ts", "anchor": "export class TaskRecoveryCenter" },
+        { "label": "命令恢复登记", "path": "studio/packages/host/src/features/orchestration/service.ts", "anchor": "commandRecovery(sessionId:" }
+      ],
+      "related": ["studio.tasks"],
+      "next": ["studio/packages/host/src/features/orchestration/recovery.test.ts", "studio/e2e/studio/task-recovery.spec.ts"]
+    },
+    {
+      "id": "studio.workSearch",
+      "label": "全局搜索、历史要求和选用版本",
+      "aliases": ["搜索", "全文检索", "命中片段", "查找交付", "WorkSearch"],
+      "category": "host",
+      "purpose": "在顶部搜索框打开全局搜索。每次按当前可见范围读取任务、会话、成果、文件差异、决定和经验。历史要求会关联同一任务的选用版本。",
+      "steps": [
+        "查询、预览、计数和跳转复用 Host 的可见范围。不要缓存私有命中。验证删除和撤权后已打开的摘要也会撤下。"
+      ],
+      "anchors": [
+        { "label": "搜索与来源核对", "path": "studio/packages/host/src/features/bots/work-search.ts", "anchor": "export function workSearch" },
+        { "label": "结果与定位", "path": "studio/packages/ui/src/shell/WorkSearch.tsx", "anchor": "export function WorkSearch" }
+      ],
+      "related": ["studio.bots", "studio.gitReview"],
+      "next": ["studio/e2e/studio/bot-outcomes.spec.ts", "studio/packages/host/src/features/bots/work.test.ts"]
+    },
+    {
       "id": "host.structure",
       "label": "Host 进程和 feature 框架",
       "aliases": ["Host", "HostService", "feature", "Feature<", "FEATURES", "feature-deps", "host-process", "常驻后台"],
@@ -55,6 +89,7 @@
         { "label": "工具写法", "path": "studio/packages/host/src/mcp/tool-kit.ts", "anchor": "export interface AmoTool" },
         { "label": "amo_guide 的文字", "path": "studio/packages/host/src/features/guide/guide.ts", "anchor": "GUIDE" },
         { "label": "角色卡", "path": "studio/packages/host/src/features/guide/role.ts", "anchor": "export function roleCard" },
+        { "label": "多步任务的执行清单指引（按渠道选择工具）", "path": "studio/packages/host/src/core/plan-guidance.ts", "anchor": "export function planGuidance" },
         { "label": "角色判断", "path": "studio/packages/host/src/core/role.ts", "anchor": "roleFacts" }
       ],
       "related": ["workflow.newMcpTool", "studio.topics", "studio.mcpServers"],
@@ -63,13 +98,13 @@
     {
       "id": "studio.sessions",
       "label": "会话：发消息、收件箱、子会话",
-      "aliases": ["session", "SessionsFeature", "会话收件箱", "SessionInbox", "排队", "插话", "立即发送", "子会话", "子会话进度", "session_start", "session_send", "消息投递", "@子会话", "subsession"],
+      "aliases": ["session", "SessionsFeature", "会话收件箱", "SessionInbox", "排队", "插话", "立即发送", "子会话", "子会话进度", "session_start", "session_send", "消息投递", "@派工组", "session_routes", "subsession"],
       "category": "host",
-      "purpose": "会话的生命周期和消息：新建、发送、排队（一轮在跑时）、立即发送、停止；agent 和 Studio 自己往会话里送的东西（值守、传话）统一走会话收件箱；session_start 开的子会话和 @ 子会话的设定（setup）。普通本地 Codex 任务可用 session_switch_worktree 按用户指定的本地分支和检出类型（稀疏或全量）新建工作树，待本轮结束后在原线程切换目录。具体怎么跑交给 runtime。",
+      "purpose": "会话的生命周期和消息：新建、发送、排队（一轮在跑时）、立即发送、停止；agent 和 Studio 自己往会话里送的东西（值守、传话）统一走会话收件箱；session_start 在同一任务内开子会话，用户点名模型时直接传 model，自动派工先用 session_routes 查询路线。普通本地 Codex 任务可用 session_switch_worktree 按用户指定的本地分支和检出类型（稀疏或全量）新建工作树，待本轮结束后在原线程切换目录。具体怎么跑交给 runtime。",
       "steps": [
         "新的「往会话里送一句话」的来源：走 SessionInbox，不要直接调 runtime 发送（人停下的会话要先压着，见 message-delivery 方案）。",
         "用户选择等本轮结束时，发消息传 afterTurn。RuntimeRouter 把忙碌会话的消息交给 SessionInbox 持久排队，每一条单独开一轮；立即发送可以提前送某一条。",
-        "子会话的默认设定：sessions/setups.ts（kv subsession-setup:），界面在 设置 → 子会话。",
+        "普通会话和 AMO 子会话收到点名模型做审核、讨论、分析或执行的要求时，即使没说开子对话，也要用 session_start 填 model 和 report: true，跳过派工组，不传 route。启动失败要说明原因，禁止自行启动模型进程。自动派工按已送达消息里的 @派工组 或全局默认组选择 route，由组决定模型、强度和 Fast，无组时可自选模型。Bot 持卡路线仅用于主控执行卡，主控不能用此入口另开执行会话。",
         "主对话里的子会话进度：用派工当轮记录、子会话状态和回传消息的投递状态生成正文与输入框上方汇总。"
       ],
       "anchors": [
@@ -77,19 +112,19 @@
         { "label": "长对话分页、重连和历史消息合并", "path": "studio/packages/ui/src/host/useSessionItems.ts", "anchor": "export function subscribeSessionItems" },
         { "label": "按消息序号读取更早一页", "path": "studio/packages/host/src/features/sessions/service.ts", "anchor": "itemsBefore(sessionId:" },
         { "label": "会话收件箱", "path": "studio/packages/host/src/features/sessions/inbox.ts", "anchor": "export class SessionInbox" },
-        { "label": "子会话设定", "path": "studio/packages/host/src/features/sessions/setups.ts", "anchor": "export function checkSetups" },
+        { "label": "子会话派工组和路线", "path": "studio/packages/host/src/features/config/routing-resolve.ts", "anchor": "export function sessionRoutes" },
         { "label": "session_start 等工具", "path": "studio/packages/host/src/features/sessions/mcp.ts", "anchor": "session_start" },
         { "label": "对话区", "path": "studio/packages/ui/src/chat/Transcript.tsx", "anchor": "export const Transcript" },
         { "label": "子会话进度汇总", "path": "studio/packages/ui/src/chat/DelegatedSessions.tsx", "anchor": "export function DelegationDock" },
-        { "label": "子会话设置页", "path": "studio/packages/ui/src/settings/SubsessionPage.tsx" }
+        { "label": "消息的派工组引用", "path": "studio/packages/protocol/src/routing.ts", "anchor": "export function sessionRoutingRef" }
       ],
       "related": ["runtime.common", "ui.chat", "studio.relays"],
-      "next": ["studio/plans/done/message-delivery.md", "studio/plans/done/send-now.md", "studio/plans/done/subsession-mention-2026-11-05.md", "studio/plans/done/subsession-settings-layout.md", "studio/plans/done/chat-delegated-sessions.md"]
+      "next": ["studio/plans/done/message-delivery.md", "studio/plans/done/send-now.md", "studio/packages/host/src/features/sessions/peer.test.ts", "studio/plans/done/chat-delegated-sessions.md"]
     },
     {
       "id": "studio.tasks",
       "label": "任务和看板",
-      "aliases": ["task", "TasksFeature", "看板", "board", "总主控卡", "收拢主控下辖卡", "指挥舱", "运行中", "奔跑动效", "序列帧", "跑步小人", "框选", "批量拖动", "任务页", "任务名片", "主控派工组", "任务页签", "会话切换", "切换工作区", "当前模型", "型号标签", "待审阅", "未查看", "说明", "交接", "handoff", "worktree", "删除任务", "看板删除"],
+      "aliases": ["task", "TasksFeature", "看板", "board", "总主控卡", "收拢主控下辖卡", "指挥舱", "运行中", "奔跑动效", "序列帧", "跑步小人", "框选", "批量拖动", "任务页", "任务名片", "主控派工组", "任务页签", "会话切换", "会话树", "会话列表", "子对话", "SubAgent", "切换工作区", "当前模型", "型号标签", "待审阅", "未查看", "说明", "交接", "handoff", "worktree", "删除任务", "看板删除"],
       "category": "host",
       "purpose": "任务（一个项目里的一件事，有自己的会话、看板列、说明、进度、交接）和项目、看板。Studio 从不替人建分支或合并（用户 10 月定）。看板卡片右键删除先检查正在启动或工作的会话、直属任务，再走用户归档和数据清理，更新画布引用。",
       "anchors": [
@@ -98,6 +133,8 @@
         { "label": "TasksFeature", "path": "studio/packages/host/src/features/tasks/service.ts", "anchor": "export class TasksFeature" },
         { "label": "ProjectsFeature", "path": "studio/packages/host/src/features/projects/service.ts", "anchor": "export class ProjectsFeature" },
         { "label": "看板", "path": "studio/packages/ui/src/board/Board.tsx", "anchor": "export function Board" },
+        { "label": "看板卡片的负责和协作机器人", "path": "studio/packages/ui/src/board/Board.tsx", "anchor": "function CardBots(" },
+        { "label": "交接候选和任务侧栏共用的负责清单", "path": "studio/packages/ui/src/task/holder.ts", "anchor": "export function botResponsibleTasks(" },
         { "label": "总主控叠卡与打开指挥舱按钮", "path": "studio/packages/ui/src/board/Board.tsx", "anchor": "function TaskCard(" },
         { "label": "指挥舱执行卡列表与筛选", "path": "studio/packages/ui/src/board/LeadCommandModal.tsx", "anchor": "export function LeadCommandModal" },
         { "label": "看板和画布共用的型号标签", "path": "studio/packages/ui/src/lib/TaskModels.tsx", "anchor": "export function TaskModels" },
@@ -109,7 +146,8 @@
         { "label": "任务名片当前生效的主控派工组", "path": "studio/packages/ui/src/task/TaskPage.tsx", "anchor": "const leadRoutingLabel" },
         { "label": "切换任务工作区", "path": "studio/packages/ui/src/task/TaskWorkspaceDialog.tsx", "anchor": "export function TaskWorkspaceDialog" },
         { "label": "任务信息栏高度拖拽与记忆", "path": "studio/packages/ui/src/task/TaskHeader.tsx", "anchor": "export function TaskHeader" },
-        { "label": "会话列表与就地折叠", "path": "studio/packages/ui/src/task/SessionTree.tsx", "anchor": "export function SessionTree" },
+        { "label": "会话树与就地折叠", "path": "studio/packages/ui/src/task/SessionTree.tsx", "anchor": "export function SessionTree" },
+        { "label": "子对话和 SubAgent 分组", "path": "studio/packages/ui/src/task/SessionTree.tsx", "anchor": "const CHILD_GROUPS" },
         { "label": "对话顶部的会话切换菜单", "path": "studio/packages/ui/src/task/SessionHead.tsx", "anchor": "const switchableSessions" },
         { "label": "切换会话时搜索和预览最近回复", "path": "studio/packages/ui/src/task/SessionSwitcher.tsx", "anchor": "export function SessionSwitcher" },
         { "label": "按任务读取会话的最近回复", "path": "studio/packages/host/src/store/store.ts", "anchor": "latestTaskReplies(taskId:" },
@@ -244,18 +282,26 @@
     {
       "id": "studio.gitReview",
       "label": "Git Review 和批注发回会话（Host 侧）",
-      "aliases": ["gitreview", "GitReview", "review_open", "diff", "批注", "annotation", "ReviewFeature", "最近改动", "会话改动", "本轮改动", "Rider 对比", "本会话", "命令改动"],
+      "aliases": ["gitreview", "GitReview", "review_open", "diff", "批注", "annotation", "ReviewFeature", "最近改动", "会话改动", "本轮改动", "Rider 对比", "Git 预演", "片段归属", "仅提交所选", "已有暂存", "区域退回", "本会话", "命令改动"],
       "category": "host",
-      "purpose": "Host 读 git（状态、diff、提交范围）给 Reviewer 窗口用。批注发回会话（review）。任务页「会话改动」读取当前会话记录的文件编辑。没有编辑记录时从同一入口打开当前会话所在工作树或项目的 Git 改动。右侧栏和折叠后的工具栏都提供入口。「本轮改动」读取单轮记录。界面和独立程序见 tool.reviewer。从会话打开 Git Review 可在本会话和全部之间切换，按编辑记录和命令改动筛选。",
+      "purpose": "Host 读 git（状态、diff、提交范围）给 Reviewer 窗口用。批注发回会话（review）。任务页「会话改动」按当前会话（或一键切换整个任务同工作树）碰过的文件列表过滤，在 Git 仓库里默认显示合并后的真实 Git 净差异（支持未提交 / 自开始至今切换），并可一键切回「编辑过程」看分次补丁与脚本线索。未确认脚本线索不参与 Git 归属。通过「Review」查看工作树或项目的全部 Git 改动。「本轮改动」读取单轮记录。界面和独立程序见 tool.reviewer。Git Review 还可按本会话的编辑和命令改动筛选。",
       "anchors": [
         { "label": "会话文件筛选", "path": "studio/packages/ui/src/gitreview/session.ts", "anchor": "export function sessionChanged" },
         { "label": "按范围生成说明", "path": "studio/packages/host/src/features/gitreview/service.ts", "anchor": "filePurpose(workspaceId:" },
         { "label": "git 读取", "path": "studio/packages/host/src/features/gitreview/git.ts", "anchor": "export async function readStatus" },
         { "label": "GitReviewFeature", "path": "studio/packages/host/src/features/gitreview/service.ts" },
+        { "label": "片段归属与预演前后核对", "path": "studio/packages/host/src/features/gitreview/rehearsal.ts", "anchor": "export async function rehearse" },
+        { "label": "核对补丁、保留暂存并本地提交", "path": "studio/packages/host/src/features/gitreview/selection.ts", "anchor": "export async function selection" },
+        { "label": "按任务勾选及人工确认", "path": "studio/packages/ui/src/gitreview/Rehearsal.tsx", "anchor": "export function Rehearsal" },
+        { "label": "组合选稿、批注与原卡退回", "path": "studio/packages/host/src/features/gitreview/visual.ts", "anchor": "export function visualReturn" },
         { "label": "批注发回", "path": "studio/packages/host/src/features/review/service.ts", "anchor": "export class ReviewFeature" },
         { "label": "协议", "path": "studio/packages/protocol/src/gitreview.ts", "anchor": "GitReviewRoutes" },
         { "label": "任务页会话改动入口", "path": "studio/packages/ui/src/task/TaskPage.tsx", "anchor": "const sessionChangesAction" },
-        { "label": "会话和单轮的文件改动记录", "path": "studio/packages/ui/src/gitreview/TurnReview.tsx", "anchor": "export function TurnReview" },
+        { "label": "从会话命令解析写入目标", "path": "studio/packages/protocol/src/script-targets.ts", "anchor": "export function scriptTargets" },
+        { "label": "命令前后比对文件和并发写入检测", "path": "studio/packages/host/src/runtime/script-writes.ts", "anchor": "export function observeWrites" },
+        { "label": "按会话/任务范围聚合 Git 净差异与起始基线", "path": "studio/packages/host/src/features/gitreview/session-changes.ts", "anchor": "export async function readSessionChanges" },
+        { "label": "会话改动与任务改动界面（Git 净差异 / 编辑过程切换）", "path": "studio/packages/ui/src/gitreview/SessionChangesReview.tsx", "anchor": "export function SessionChangesReview" },
+        { "label": "单轮改动和专题文件 Review（读取编辑记录）", "path": "studio/packages/ui/src/gitreview/TurnReview.tsx", "anchor": "export function TurnReview" },
         { "label": "Rider 对比的双栏和连接带", "path": "studio/packages/ui/src/gitreview/RiderLines.tsx", "anchor": "export function RiderLines" }
       ],
       "related": ["tool.reviewer", "studio.viewPacks"],
@@ -381,12 +427,18 @@
     {
       "id": "studio.worktrees",
       "label": "工作树设置、管理列表、自动清理与工单回收",
-      "aliases": ["工作树管理", "工作树设置", "工作树删除", "打开工作树文件夹", "worktree", "工单工作树回收", "释放时间", "自动清理", "分支前缀"],
+      "aliases": ["工作树管理", "工作树设置", "工作树删除", "打开工作树文件夹", "worktree", "工单工作树回收", "释放时间", "自动清理", "分支前缀", "稀疏树保护", "共享 Unity 验收", "team_unity_verification"],
       "category": "host",
       "purpose": "设置 → 数据与维护 → 工作树管理提供「工作树列表」和「工作树设置」两个视图。设置支持全局及按项目覆盖：自定义工作树根目录、从远程分支最新提交开始、Git 子模块初始化（不初始化/仅顶层/递归）、按首句生成带前缀或无前缀分支（或分离 HEAD）、以及自动清理策略（删除会话时/已合并/不活跃天数/已搞定天数/无改动）与三档本地改动保护（任何本地文件/未提交的改动/已编辑的跟踪文件）。列表查看 AMO 创建的本地 Git 工作树、占用、释放时间与预计回收时间，支持普通删除与后台强制删除。",
       "anchors": [
         { "label": "会话工作树工具栏（打开文件夹、刷新、查看 Diff、清理）", "path": "studio/packages/ui/src/task/WorktreeBar.tsx", "anchor": "export function WorktreeBar" },
         { "label": "工作树管理页", "path": "studio/packages/ui/src/settings/WorktreesPage.tsx", "anchor": "export function WorktreesPage" },
+        { "label": "普通稀疏开发树、工单共享稀疏树与旧提示更新", "path": "studio/packages/host/src/features/worktrees/registry.ts", "anchor": "export function sessionWorktreeInstructions" },
+        { "label": "按 Git 项目标记拦截整工程和整个 Assets", "path": "studio/packages/host/src/features/worktrees/sparse-unity.ts", "anchor": "export function guardSparsePaths" },
+        { "label": "Windows 稀疏 Unity 会话命令保护", "path": "studio/packages/host/src/features/worktrees/sparse-shell.ts", "anchor": "export function guardShellEnv" },
+        { "label": "普通任务共享树编译、PlayMode 测试和画面验收", "path": "studio/packages/host/src/features/teamtasks/plane-bot-jobs.ts", "anchor": "async verifyUnityForTask" },
+        { "label": "共享 Unity 验收树永久保留、旧树检查和验收文件过期", "path": "studio/packages/host/src/features/teamtasks/plane-unity-retention.ts", "anchor": "export async function reclaimUnityStorage(" },
+        { "label": "成功验收逐帧截图保留期限", "path": "studio/packages/ui/src/settings/WorktreeReclaimPanel.tsx", "anchor": "async function saveFrameDays(" },
         { "label": "工作树设置面板", "path": "studio/packages/ui/src/settings/WorktreesSettingsPanel.tsx", "anchor": "export function WorktreesSettingsPanel" },
         { "label": "工作树设置读写与校验", "path": "studio/packages/host/src/features/worktrees/settings.ts", "anchor": "export function readWorktreeSettings" },
         { "label": "清单、手动删除与自动清理", "path": "studio/packages/host/src/features/worktrees/service.ts", "anchor": "export class WorktreesFeature" },
@@ -422,7 +474,7 @@
       "label": "对话里的命令与技能（/ 和 $ 菜单、后台命令）",
       "aliases": ["/ 菜单", "$", "技能", "Skills", "快速指令", "快捷指令", "slash", "CliFeature", "后台命令", "background command"],
       "category": "host",
-      "purpose": "输入框 / 的「AMO 扩展功能」可打开子会话设定、快速提交和提示词模板。消息开头的 / 还列出 Studio 与 runtime 的指令和技能，$ 在光标处搜索并插入技能；新建任务第一句话按所选项目与模型发现可用于首条消息的指令与技能，不创建会话或调用模型。完整技能引用自动高亮，可点击打开真实 SKILL.md；手动输入与草稿恢复同样生效。支持筛选、键盘选择和补全。还包括运行命令、后台命令的停止和输出、对话设置。API 直连（DeepSeek）的会话没有 CLI 可以问，技能列表和 `$名字` 的展开由 Host 自己读过磁盘后再给出（见 runtime.api）。",
+      "purpose": "输入框 / 的「AMO 扩展功能」可打开快速提交和提示词模板。消息开头的 / 还列出 Studio 与 runtime 的指令和技能，$ 在光标处搜索并插入技能；新建任务第一句话按所选项目与模型发现可用于首条消息的指令与技能，不创建会话或调用模型。完整技能引用自动高亮，可点击打开真实 SKILL.md；手动输入与草稿恢复同样生效。支持筛选、键盘选择和补全。还包括运行命令、后台命令的停止和输出、对话设置。API 直连（DeepSeek）的会话没有 CLI 可以问，技能列表和 `$名字` 的展开由 Host 自己读过磁盘后再给出（见 runtime.api）。",
       "anchors": [
         { "label": "CliFeature", "path": "studio/packages/host/src/features/cli/service.ts", "anchor": "export class CliFeature" },
         { "label": "协议", "path": "studio/packages/protocol/src/cli.ts" },
@@ -466,14 +518,15 @@
     {
       "id": "runtime.common",
       "label": "runtime 公共层：路由、发送、自动压缩",
-      "aliases": ["runtime", "RuntimeRouter", "RuntimeBase", "agent-env", "自动压缩", "auto compact", "items"],
+      "aliases": ["runtime", "RuntimeRouter", "RuntimeBase", "agent-env", "agent-shell", "模型进程", "codex exec", "自动压缩", "auto compact", "items"],
       "category": "runtime",
       "purpose": "七个模型后端（Codex、Claude、DSH、DeepSeek API 直连、Pi、Antigravity、Gemini）共用的接口和路由：RuntimeRouter 按 profile 启动新会话，已有会话按自身 runtime 路由；会话行（items）、自动压缩、agent 命令的环境变量和 PATH。",
       "anchors": [
         { "label": "接口和路由", "path": "studio/packages/host/src/runtime/runtime.ts", "anchor": "export class RuntimeRouter" },
         { "label": "会话行", "path": "studio/packages/host/src/runtime/items.ts" },
         { "label": "自动压缩", "path": "studio/packages/host/src/runtime/compact.ts" },
-        { "label": "agent 命令的环境", "path": "studio/packages/host/src/runtime/agent-env.ts" }
+        { "label": "agent 命令的环境", "path": "studio/packages/host/src/runtime/agent-env.ts" },
+        { "label": "会话命令保护（模型进程、稀疏树）", "path": "studio/packages/host/src/runtime/agent-shell.ts", "anchor": "guardAgentShell" }
       ],
       "related": ["runtime.claude", "runtime.codex", "runtime.dsh", "runtime.pi", "runtime.antigravity", "studio.sessions"],
       "next": ["studio/plans/host-structure.md"]
@@ -502,7 +555,7 @@
     {
       "id": "runtime.codex",
       "label": "Codex runtime（codex app-server）",
-      "aliases": ["Codex", "CodexRuntime", "app-server", "CodexServerManager", "gen:codex", "codex 协议类型"],
+      "aliases": ["Codex", "CodexRuntime", "app-server", "CodexServerManager", "gen:codex", "codex 协议类型", "输出速度", "测速", "tok/s", "token/s", "首字等待", "Fast 继承", "本轮计时"],
       "category": "runtime",
       "purpose": "Codex 会话：Studio 起用户装的 codex 的 app-server，走 JSON-RPC；协议类型从本机 codex 生成（protocol 包 `npm run gen:codex`）；每条命令都问（不开沙箱）。",
       "steps": [
@@ -512,10 +565,14 @@
         { "label": "CodexRuntime", "path": "studio/packages/host/src/runtime/codex/codex-runtime.ts", "anchor": "export class CodexRuntime" },
         { "label": "app-server 进程", "path": "studio/packages/host/src/runtime/codex/server-manager.ts", "anchor": "export class CodexServerManager" },
         { "label": "事件转会话行", "path": "studio/packages/host/src/runtime/codex/events.ts" },
+        { "label": "输出采样和重叠等待计时", "path": "studio/packages/host/src/runtime/codex/turn-clock.ts", "anchor": "export class CodexTurnClock" },
+        { "label": "本轮用量与计时明细", "path": "studio/packages/ui/src/chat/TurnTiming.tsx", "anchor": "export function TimingBreakdown" },
+        { "label": "开卡配置与测速同题对照", "path": "studio/packages/host/src/runtime/codex/dispatch-parity.test.ts" },
+        { "label": "看板与画布的模型配置", "path": "studio/packages/ui/src/lib/task-models.ts", "anchor": "export function modelBadge" },
         { "label": "生成协议类型", "path": "studio/packages/protocol/scripts/gen-codex.mjs" }
       ],
       "related": ["runtime.common", "studio.channels"],
-      "next": ["studio/plans/host-structure.md"]
+      "next": ["studio/plans/host-structure.md", "studio/plans/done/dispatch-speed.md"]
     },
     {
       "id": "runtime.dsh",
@@ -646,12 +703,19 @@
     {
       "id": "ui.chat",
       "label": "对话区",
-      "aliases": ["对话", "Transcript", "chat", "详细", "完全展开", "思考", "审批", "提问", "questions", "会话工具栏", "有序列表", "自动续号", "用量", "花费", "费用", "执行计划", "任务清单", "update_plan", "TodoWrite"],
+      "aliases": ["对话", "Transcript", "chat", "详细", "完全展开", "思考", "审批", "提问", "questions", "会话工具栏", "有序列表", "自动续号", "用量", "花费", "费用", "执行计划", "任务清单", "执行清单", "最近清单", "执行过程", "折叠", "工具调用", "Markdown 表格", "markdown table", "update_plan", "TodoWrite"],
       "category": "ui",
-      "purpose": "会话的对话区：轮次、思考、执行计划、工具行、审批和提问。带执行计划的轮次展开后，按事件顺序显示思考、清单与改动文件。清单在首次出现的位置更新；文件可打开原文，有已记录的差异时可展开查看。模型没有计划工具时，可发一条只包含 amo-plan 代码块的消息，每行以 ✓、→ 或 ○ 加空格开头。输入框底部从附件、模型、思考强度到权限依次排列，思考强度面板可切换 Fast，权限旁显示 MCP，输入 /goal 为本次发送设置目标，开启持续模式的内置及第三方 GPT 渠道仅在型号支持 persistent 时提供独立的 ∞ 按钮，与 /goal 无关。已设置的目标显示在输入框上方。",
+      "purpose": "会话的对话区：轮次、思考、执行计划、工具行、审批和提问。带执行计划的轮次展开后，按事件顺序显示思考、清单与改动文件。清单在首次出现的位置更新；文件可打开原文，有已记录的差异时可展开查看。对话文字与输入框随窗口宽度伸展，最大宽度 1120px。Markdown 表格按单元格换行长路径和代码标识符，窄窗口下不横向溢出。模型没有计划工具时，可发一条只包含 amo-plan 代码块的消息，每行以 ✓、→ 或 ○ 加空格开头。输入框底部从附件、模型、思考强度到权限依次排列，思考强度面板可切换 Fast，权限旁显示 MCP，输入 /goal 为本次发送设置目标，开启持续模式的内置及第三方 GPT 渠道仅在型号支持 persistent 时提供独立的 ∞ 按钮，与 /goal 无关。已设置的目标显示在输入框上方。",
       "anchors": [
         { "label": "对话区", "path": "studio/packages/ui/src/chat/Transcript.tsx", "anchor": "export const Transcript" },
+        { "label": "Markdown 表格长内容换行", "path": "studio/packages/ui/src/styles/markdown.css", "anchor": ".md-table-wrap" },
         { "label": "会话内执行计划", "path": "studio/packages/ui/src/chat/ExecutionPlanCard.tsx", "anchor": "export function ExecutionPlanCard" },
+        { "label": "清单下的执行过程折叠、最新动态和失败次数", "path": "studio/packages/ui/src/chat/ProcessRows.tsx", "anchor": "export function ProcessGroup" },
+        { "label": "跨轮次显示最近清单，明确清空后不再沿用", "path": "studio/packages/ui/src/chat/turns.ts", "anchor": "export function previousPlan" },
+        { "label": "分页首屏按需补取更早的清单", "path": "studio/packages/host/src/store/store.ts", "anchor": "latestExecutionPlan(sessionId:" },
+        { "label": "原生待办与 ACP 计划", "path": "studio/packages/host/src/runtime/execution-plan.ts", "anchor": "export function planFields" },
+        { "label": "Claude TaskCreate、TaskUpdate 和 TaskList", "path": "studio/packages/host/src/runtime/claude/task-plan.ts", "anchor": "export class ClaudeTaskPlan" },
+        { "label": "DeepSeek API、Pi 与 Antigravity 的 session_update_plan 工具", "path": "studio/packages/host/src/features/sessions/plan-tool.ts", "anchor": "export function planTools" },
         { "label": "本轮用量、速度和花费", "path": "studio/packages/ui/src/chat/Transcript.tsx", "anchor": "function TurnFooter" },
         { "label": "Codex 余额渠道费用对账", "path": "studio/packages/host/src/runtime/codex/turn-charges.ts", "anchor": "export class CodexTurnCharges" },
         { "label": "轮次折叠", "path": "studio/packages/ui/src/chat/turns.ts" },
@@ -687,11 +751,14 @@
     {
       "id": "ui.focus",
       "label": "Focus 窗口（浮窗）",
-      "aliases": ["Focus", "FocusApp", "置顶", "pin", "机器人", "bot", "等你", "任务栏", "角标", "badge"],
+      "aliases": ["Focus", "FocusApp", "置顶", "pin", "机器人", "bot", "等你", "任务栏", "角标", "badge", "集中处理", "检查提醒", "待决定", "待验收"],
       "category": "ui",
       "purpose": "常驻的小浮窗：哪些会话在跑、哪些在等人（审批、提问、确认），置顶一个任务，机器人形象。同一个机器人的聊天、工单和待处理事项排在一起，显示在普通会话上方；手动置顶排在最前。Bot 主聊天有未读回复时，顶栏显示未读数量，对应机器人标注「有新回复」，可点击打开聊天。点击顶栏「需要你」在工作台打开第一个待处理项；右键打开 Focus 设置。",
       "anchors": [
         { "label": "Focus 界面", "path": "studio/packages/ui/src/focus/FocusApp.tsx", "anchor": "export function FocusApp" },
+        { "label": "机器人任务、专题和会话提醒按任务合并，不增加待处理计数", "path": "studio/packages/ui/src/focus/botReminders.ts", "anchor": "export function useBotReminders" },
+        { "label": "只读可见项目的未读任务提醒", "path": "studio/packages/host/src/features/bots/work.ts", "anchor": "reminders(): BotReminder[]" },
+        { "label": "Focus 与任务栏按检查事件和正式交付版本去重", "path": "studio/packages/ui/src/focus/checkAttention.tsx", "anchor": "export function checkGroups" },
         { "label": "猩球待分配、聊天确认与持续接单异常", "path": "studio/packages/ui/src/focus/gorillaAttention.ts", "anchor": "export function useGorillaAttention" },
         { "label": "任务栏待处理统计与角标图片（主窗口持续更新）", "path": "studio/packages/ui/src/focus/useTaskbarBadge.ts", "anchor": "export function useTaskbarBadge" },
         { "label": "Windows 原生任务栏角标", "path": "studio/packages/app/src/main.ts", "anchor": "amo:taskbar-badge" },

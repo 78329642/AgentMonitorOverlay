@@ -35,6 +35,17 @@ test("Bot opens a local ticket using the real composer and starts a filed ticket
   await page.getByTestId("bots-nav").getByRole("button", { name: bot.name, exact: true }).click();
   const chat = page.getByRole("textbox", { name: "输入消息", exact: true });
   await expect(chat).toBeVisible();
+  await chat.fill("草稿图片转为带队任务");
+  await page.getByTestId("attach-input").setInputFiles({ name: "入口.png", mimeType: "image/png", buffer: Buffer.from(TINY_PNG_BASE64, "base64") });
+  await expect(chat.locator(".resource-image")).toHaveAttribute("data-state", "ready");
+  await chat.press("Control+End");
+  await page.keyboard.insertText("，转为工单");
+  await chat.press("Enter");
+  const draft = page.getByTestId("local-bot-ticket");
+  await expect(draft.getByLabel("工单标题")).toHaveValue("草稿图片转为带队任务");
+  await expect(draft.locator(".resource-image")).toHaveAttribute("data-state", "ready");
+  await draft.getByLabel("关闭窗口").click();
+  await expect(chat.locator(".resource-image")).toHaveAttribute("data-state", "ready");
   await chat.fill("留在原聊天的草稿");
   await page.getByRole("button", { name: "添加", exact: true }).click();
   await page.getByRole("menuitem", { name: /开工单/ }).click();
@@ -43,6 +54,9 @@ test("Bot opens a local ticket using the real composer and starts a filed ticket
   const editor = dialog.getByRole("textbox", { name: "需求与验收条件" });
   await expect(editor).toHaveClass(/resource-input/);
   const grip = dialog.getByLabel("移动工单窗口");
+  await dialog.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished));
+  });
   const position = (await dialog.boundingBox())!;
   const header = (await grip.boundingBox())!;
   await page.mouse.move(header.x + 80, header.y + 12);
@@ -138,6 +152,7 @@ test("a new Bot chat draft can file a local ticket before its first chat message
   await sidebar.getByRole("button", { name: "新建聊天", exact: true }).click();
   const chat = page.getByRole("textbox", { name: "聊天消息", exact: true });
   await chat.fill("/");
+  await expect(page.getByRole("button", { name: /^(交办任务|让它带队)$/ })).toHaveCount(0);
   await page.getByText("/开工单", { exact: true }).click();
   const dialog = page.getByTestId("local-bot-ticket");
   await expect(dialog).toBeVisible();

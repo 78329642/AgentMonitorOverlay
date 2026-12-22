@@ -1,10 +1,41 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
 const desktop = ["app", "ui"];
 const all = ["protocol", "locate", "host", "updates", "traymenu", "reviewer", "notes", ...desktop];
 const output = (root, name) => join(root, "packages", name, "dist");
+
+// Only ordinary restart snapshots participate. A failed restart must never evict an older recovery point.
+export async function rotateRestartBackups(dataDir, newest) {
+  const root = realpathSync(dataDir);
+  const snapshots = readdirSync(root, { withFileTypes: true })
+    .filter(d => d.isDirectory() && /^backup-before-restart-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z$/.test(d.name))
+    .map(d => join(root, d.name)).sort().reverse();
+  if (snapshots.length <= 5 || snapshots[0] !== realpathSync(newest)) return;
+  const files = dir => {
+    if (dirname(dir) !== root || !lstatSync(dir).isDirectory() || realpathSync(dir) !== dir) return;
+    const entries = readdirSync(dir, { withFileTypes: true });
+    if (!entries.some(e => e.name === "studio.db") || entries.some(e => !e.isFile() || !/^studio\.db(?:-wal|-shm|-journal)?$/.test(e.name))) return;
+    return entries.map(e => join(dir, e.name));
+  };
+  const { DatabaseSync } = await import("node:sqlite");
+  let kept = 0;
+  for (const dir of snapshots) {
+    if (!files(dir)) continue;
+    if (kept < 5) {
+      const db = new DatabaseSync(join(dir, "studio.db"), { readOnly: true });
+      try {
+        if (db.prepare("PRAGMA quick_check").get()?.quick_check !== "ok") throw new Error("数据库备份校验未通过");
+        db.prepare("SELECT 1 FROM sessions LIMIT 1").get();
+      } finally { db.close(); }
+      kept++;
+      continue;
+    }
+    for (const file of files(dir) ?? []) unlinkSync(file);
+    rmdirSync(dir);
+  }
+}
 
 export function createStage(root) {
   const builds = join(root, "build");

@@ -3,10 +3,12 @@ import { sharedTouches, type TouchWatcher } from "./touched.js";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import type { ApprovalDecision, Attachment, ChatSettings, HostEvent, Id, ModelProfile, ProfileChoices, QuestionReply, Session, SessionItem, SessionOptions, SessionRuntime, SessionStatus, SlashCommandList, SlashCommandResult, Workspace, AccountUsage, McpApply, OutsideSessionList, OutsideSessionPreview } from "@amo-studio/protocol";
-import { inTurn, parseRemoteProfileId, type MessagePurpose } from "@amo-studio/protocol";
+import { inTurn, withoutRoutingBrief, parseRemoteProfileId, readOnlyBotPermission, type MessagePurpose } from "@amo-studio/protocol";
 import { newId, type HostEventInput, type SessionItemInput, type Store } from "../store/store.js";
 import { taskExecutionNetworkAccess, taskExecutionPermission } from "../store/task-execution-permission.js";
 import { unreadDelivery, withDelivery } from "./items.js";
+import { observeWrites } from "./script-writes.js";
+import { captureSessionGitBase, recordInitialPendingSegment } from "../features/gitreview/session-changes.js";
 import { profileGone } from "./profiles.js";
 import { consumeMessagePurpose, currentMessagePurpose, isBotConversationInput, joinsPurpose, keepsAcceptance, queueMessagePurpose, startTurnPurpose } from "./message-purpose.js";
 import { assertBotTaskEnabled, botSessionPrompt, botSessionPromptKey, taskExecutor, TASK_CAPABILITY_GUIDANCE } from "../features/bots/data.js";
@@ -107,6 +109,7 @@ export interface SessionRuntimeApi {
   setDispatchValidation?(validate: (sessionId: Id, itemId: Id) => boolean): void;
   setBotContextResolver?(resolve: BotContextResolver): void;
   /** Current execution eligibility can change without expiring a saved message. */
+  setLeadTurnCheck?(check: (session: Session, itemId?: Id) => boolean): void;
   setExecutionValidation?(validate: (sessionId: Id, purpose: MessagePurpose, confirmedEarly?: readonly Id[]) => void): void;
   hasPendingDispatch?(sessionId: Id): boolean;
   /** Work which can outlive the visible turn (e.g. a Claude background command). */
@@ -117,7 +120,7 @@ export interface SessionRuntimeApi {
   promoteLeadThread?(sessionId: Id, recheck: () => void, commit: () => void): Promise<void>;
   moveWorktreeThread?(sessionId: Id, cwd: string, recheck: () => void, commit: () => void): Promise<void>;
   /** `resumeFrom` (Claude only, 接续已有会话 2026-11-05): an outside Claude session the new one goes on from (a copy of it). */
-  startSession(input: { taskId: Id | null; topicId: Id | null; profileId: Id; workspace: Workspace; cwd?: string; title?: string; text?: string; skillText?: string; options?: SessionOptions; resumeFrom?: string; commitResume?: (write: (taskId: Id) => Session) => Session; firstMessagePurpose?: MessagePurpose; beforeStart?: () => void; beforeDispatch?: () => void; confirmedEarly?: readonly Id[]; developerInstructions?: string; supplementalInstructions?: string; leadSessionId?: Id; reopenSessionId?: Id; chatSessionId?: Id }, checkReplacement?: () => void): Promise<Session>;
+  startSession(input: { taskId: Id | null; topicId: Id | null; managedPeer?: { startedBy: Id; reportTo: Id }; profileId: Id; workspace: Workspace; cwd?: string; title?: string; text?: string; skillText?: string; options?: SessionOptions; resumeFrom?: string; commitResume?: (write: (taskId: Id) => Session) => Session; firstMessagePurpose?: MessagePurpose; beforeStart?: () => void; beforeDispatch?: () => void; confirmedEarly?: readonly Id[]; developerInstructions?: string; supplementalInstructions?: string; leadSessionId?: Id; reopenSessionId?: Id; chatSessionId?: Id }, checkReplacement?: () => void): Promise<Session>;
   /** Claude only (接续已有会话, 2026-11-05): sessions started outside Studio that a new task can go on from. */
   outsideSessions?(): Promise<OutsideSessionList>;
   /** Claude only: the end of one of those, to recognise it; null when it has no conversation. */
@@ -129,7 +132,7 @@ export interface SessionRuntimeApi {
   choices(profileId: Id, refresh?: boolean): Promise<ProfileChoices>;
   choicesForSession?(sessionId: Id): Promise<ProfileChoices>;
   /** Switches the session's model, effort or permissions (Claude: at once; Codex: from the next turn). */
-  setOptions(sessionId: Id, options: SessionOptions): Promise<Session>;
+  setOptions(sessionId: Id, options: SessionOptions, checkLeadEdit?: () => void): Promise<Session>;
   /**
    * Renames the session in its runtime (Codex thread name, Claude session title), so the CLI's own resume lists show
    * it too; the stored title follows.
@@ -227,6 +230,7 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
   checkLeadStart: (input: Parameters<SessionRuntimeApi["startSession"]>[0]) => void = () => undefined;
   checkLeadTurn: (sessionId: Id) => void = () => undefined;
   checkTaskWorktree: (taskId: Id, cwd: string | undefined, work: boolean) => void = () => undefined;
+  reserveLeadWrite: (session: Session, itemId?: Id) => boolean = () => false;
   checkTaskDependencies: (taskId: Id, purpose: MessagePurpose, sessionId?: Id, confirmedEarly?: readonly Id[]) => void = () => undefined;
   checkLeadBoundary: (sessionId: Id) => void = () => undefined;
   checkLeadRestore: (sessionId: Id) => void = (sessionId) => this.checkLeadBoundary(sessionId);
@@ -282,6 +286,7 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
   private wireRuntimeChecks(runtime: SessionRuntimeApi): void {
     if (this.context) runtime.setDispatchValidation?.(this.context.validate);
     if (this.botContextResolver) runtime.setBotContextResolver?.(this.botContextResolver);
+    runtime.setLeadTurnCheck?.((session, itemId) => this.reserveLeadWrite(session, itemId));
     runtime.setExecutionValidation?.((sessionId, purpose, confirmedEarly) => this.checkSessionStart(sessionId, purpose, confirmedEarly));
   }
 
@@ -494,6 +499,10 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
     const session = this.store.getSession(sessionId);
     if (!session?.taskId) return;
     const task = this.store.getTask(session.taskId);
+    // A session opened before the task became managed can still own a writable runtime thread.
+    if (task?.managerTaskId && !task.lead && session.startedBy && session.options.permission !== readOnlyBotPermission(session.runtime)) {
+      throw Object.assign(new Error("此协作会话未按只读权限启动，请由本卡负责会话重新开启。"), { code: "read_only" });
+    }
     if (task?.managerTaskId && taskExecutionPermission(this.store, task.id) && session.workspaceId !== task.workspaceId) {
       throw Object.assign(new Error("受管执行卡的会话须使用派工指定的项目。"), { code: "conflict" });
     }
@@ -657,7 +666,12 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
   }
   setOptions(sessionId: Id, options: SessionOptions) {
     this.checkLeadOptions(sessionId, options);
-    return this.forSession(sessionId).setOptions(sessionId, options);
+    const session = this.store.getSession(sessionId);
+    const lead = session?.taskId && this.store.getTask(session.taskId)?.lead;
+    return this.forSession(sessionId).setOptions(sessionId, options, lead ? () => {
+      if (this.hasPendingDispatch(sessionId) && options.permission !== session.options.permission) throw new Error("主控正在发送消息，请在空闲时调整权限。");
+      this.checkLeadOptions(sessionId, options);
+    } : undefined);
   }
   async usage(profileId: Id, refresh: boolean): Promise<AccountUsage | AccountUsage[] | null> {
     const r = this.forProfile(profileId);
@@ -922,7 +936,7 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 export type NewItemBody = DistributiveOmit<SessionItemInput, "id" | "sessionId" | "createdAt">;
 
-export interface NewSessionInput {
+export interface NewSessionInput extends Pick<Session, "startedBy" | "reportTo"> {
   id?: Id;
   taskId: Id | null;
   topicId: Id | null;
@@ -1053,13 +1067,13 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
    * (resolved-elsewhere: the person did not decline them). Messages held in Studio's inbox stay: they are Studio's to
    * send. Returns whether a running turn was cut off.
    */
-  protected settleLeftovers(sessionId: Id, opts: { approvals?: boolean } = {}): boolean {
+  protected settleLeftovers(sessionId: Id, opts: { approvals?: boolean; restart?: boolean } = {}): boolean {
     let cut = false;
     const at = this.now().toISOString();
     for (const item of this.store.listUnfinishedItems(sessionId)) {
       if (item.type === "turn" && item.state === "running") {
         cut = true;
-        this.updateItem(item.id, (it) => (it.type === "turn" && it.state === "running" ? { ...it, state: "interrupted", endedAt: at } : it));
+        this.updateItem(item.id, (it) => (it.type === "turn" && it.state === "running" ? { ...it, state: "interrupted", endedAt: at, ...(opts.restart ? { interruptedByRestart: true as const } : {}) } : it));
       } else if (item.type === "agent" && item.streaming) this.updateItem(item.id, (it) => (it.type === "agent" ? { ...it, streaming: false } : it));
       else if (item.type === "reasoning" && item.streaming) this.updateItem(item.id, (it) => (it.type === "reasoning" ? { ...it, streaming: false } : it));
       else if (item.type === "tool" && item.status === "running") this.updateItem(item.id, (it) => (it.type === "tool" ? { ...it, status: "failed" } : it));
@@ -1113,14 +1127,20 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
     const s = botPrompt ? this.store.transaction(() => {
       const session = create();
       this.store.setKv(botSessionPromptKey(session.id), botPrompt);
+      recordInitialPendingSegment(this.store, session);
       return session;
-    }) : create();
+    }) : this.store.transaction(() => {
+      const session = create();
+      recordInitialPendingSegment(this.store, session);
+      return session;
+    });
     this.publish({ type: "session.upserted", session: s });
+    void captureSessionGitBase(this.store, s);
     return s;
   }
 
   protected updateSession(id: Id, patch: Parameters<Store["updateSession"]>[1]): Session {
-    const s = this.store.updateSession(id, patch);
+    const s = this.store.updateSession(id, patch.title ? { ...patch, title: withoutRoutingBrief(patch.title) } : patch);
     this.publish({ type: "session.upserted", session: s });
     return s;
   }
@@ -1140,6 +1160,7 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
       createdAt: this.now().toISOString(),
       ...(raw ? { raw: { runtime: this.runtimeName, ...raw } } : {}),
     } as SessionItemInput);
+    if (!this.importEvents) observeWrites(this.store, item);
     this.publish({ type: "item.appended", item });
     this.watchCommand(item);
     return item;
@@ -1150,7 +1171,8 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
     if (!current) return;
     const next = fn(current);
     if (next === current) return;
-    this.publish({ type: "item.updated", item: this.store.replaceItem(next) });
+    const observed = this.importEvents ? next : observeWrites(this.store, next);
+    this.publish({ type: "item.updated", item: this.store.replaceItem(observed) });
     if (isRunningCommand(current) && !isRunningCommand(next)) void this.recordTouched(itemId);
     else if (!isRunningCommand(current) && isRunningCommand(next)) this.watchCommand(next);
   }

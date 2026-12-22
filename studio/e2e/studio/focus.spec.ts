@@ -68,10 +68,17 @@ test("Focus follows a drag without entering Windows' native window move", async 
     await focus.mouse.move(x, y);
     await focus.mouse.down();
     await expect.poll(bounds).toEqual(before);
-    await cursor(before.x + x + 48, before.y + y - 72);
-    await focus.mouse.move(x + 48, y - 72);
-    const expected = moves ? { ...before, x: before.x + 48, y: before.y - 72 } : before;
-    await expect.poll(bounds).toEqual(expected);
+    // The hidden window starts at the Windows lower coordinate limit under fractional DPI. Move towards zero.
+    await cursor(before.x + x + 48, before.y + y + 72);
+    await focus.mouse.move(x + 48, y + 72);
+    const target = moves ? { x: before.x + 48, y: before.y + 72 } : { x: before.x, y: before.y };
+    await expect.poll(bounds).toMatchObject(target);
+    const expected = await bounds();
+    // The first drag sets the intended 380×560 size, rounded to physical pixels.
+    if (moves) {
+      expect(Math.abs(expected.width - 380)).toBeLessThanOrEqual(1);
+      expect(Math.abs(expected.height - 560)).toBeLessThanOrEqual(1);
+    } else expect(expected).toEqual(before);
     expect(savedPosition()).toEqual(savedBefore);
     if (moves) await screenshot(app, "studio", name, focus, "focus");
     await focus.mouse.up();
@@ -174,7 +181,7 @@ test("Focus shows the Bot chat during a mention and the originating task while i
   await expect.poll(badge).toBe(1);
 });
 
-test("Focus: the sun switches light and dark themes; settings stay on right-click", async () => {
+test("Focus follows the active Studio skin and keeps its settings on right-click", async () => {
   studio = await launchStudio();
   const { page, app } = studio;
   const opened = app.waitForEvent("window");
@@ -184,53 +191,28 @@ test("Focus: the sun switches light and dark themes; settings stay on right-clic
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理");
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "设置", exact: true });
-  await dialog.getByRole("radio", { name: "浅色", exact: true }).click();
-  await expect(focus.locator("html")).toHaveAttribute("data-theme", "light");
-  const theme = focus.locator(".focus-head .focus-icon").first();
   const menu = focus.getByTestId("focus-menu");
-
-  // The picture's exact symptom: a left-click must change the theme, never open settings.
-  await theme.click();
-  await expect(focus.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(dialog.getByRole("radio", { name: "深色", exact: true })).toHaveAttribute("aria-checked", "true");
-  await expect(menu).toHaveCount(0);
-  await expect(theme).toHaveAccessibleName("切换浅色／深色主题");
-  await screenshot(app, "studio", "focus-theme-dark", focus, "focus");
-  await theme.click();
-  await expect(focus.locator("html")).toHaveAttribute("data-theme", "light");
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await expect(dialog.getByRole("radio", { name: "浅色", exact: true })).toHaveAttribute("aria-checked", "true");
-  await screenshot(app, "studio", "focus-theme-light", focus, "focus");
-
-  // Right-click still opens Focus settings and does not switch the theme.
-  await theme.click({ button: "right" });
-  await expect(menu).toBeVisible();
-  await expect(menu.getByTestId("focus-menu-lock")).toBeVisible();
-  await expect(focus.locator("html")).toHaveAttribute("data-theme", "light");
-  await focus.getByTestId("focus-menu-close").click();
-
-  // Both windows remember a choice made in Focus after reloading.
-  await theme.click();
+  // Focus's 2026-12-16 header removed the sun. Studio changes skins for both windows.
+  await dialog.getByRole("tab", { name: "外观皮肤" }).click();
+  for (const [skin, theme] of [["default-light", "light"], ["default", "dark"]] as const) {
+    const option = dialog.getByTestId("skin-card-" + skin);
+    await option.click();
+    await expect(option).toHaveAttribute("aria-pressed", "true");
+    await dialog.getByTestId("skin-save").click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect(focus.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect(menu).toHaveCount(0);
+    await screenshot(app, "studio", "focus-theme-" + theme, focus, "focus");
+    await focus.getByTestId("focus-compact").click({ button: "right" });
+    await expect(menu.getByTestId("focus-menu-lock")).toBeVisible();
+    await expect(focus.locator("html")).toHaveAttribute("data-theme", theme);
+    await focus.getByTestId("focus-menu-close").click();
+  }
   await focus.reload();
   await page.reload();
   await expect(focus.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(focus.getByTestId("focus-needs")).toHaveText("没有待处理");
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  await expect(dialog.getByRole("radio", { name: "深色", exact: true })).toHaveAttribute("aria-checked", "true");
-
-  // When following the system, switch from the colour actually displayed to the opposite explicit choice.
-  for (const system of ["dark", "light"] as const) {
-    await focus.emulateMedia({ colorScheme: system });
-    await dialog.getByRole("radio", { name: "跟随系统", exact: true }).click();
-    await expect(focus.locator("html")).not.toHaveAttribute("data-theme", /.+/);
-    await theme.click();
-    const next = system === "dark" ? "light" : "dark";
-    await expect(focus.locator("html")).toHaveAttribute("data-theme", next);
-    await expect(page.locator("html")).toHaveAttribute("data-theme", next);
-    await expect(dialog.getByRole("radio", { name: next === "dark" ? "深色" : "浅色", exact: true })).toHaveAttribute("aria-checked", "true");
-  }
 });
 
 test("Focus lists what needs me, approves in place and opens the workbench", async () => {
@@ -377,9 +359,9 @@ test("Focus: the robot dances until looked at; 「Focus 设置」 moves, locks, 
 
   // The fold button says what it does.
   const fold = focus.getByTestId("focus-compact");
-  await expect(fold).toHaveAttribute("title", "收起成一行");
+  await expect(fold).toHaveAccessibleName("收起成一行");
   await fold.click();
-  await expect(fold).toHaveAttribute("title", "展开会话列表");
+  await expect(fold).toHaveAccessibleName("展开会话列表");
   await expect(focus.getByTestId("focus-entry")).toHaveCount(0);
   await fold.click();
 

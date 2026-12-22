@@ -142,13 +142,14 @@ for (const useWorktree of [true, false]) test(`keeps a manual Gorilla job in its
     const botJobs = page.getByTestId("plane-bot-conversation"), card = botJobs.getByTestId("plane-bot-conversation-job").filter({ hasText: number });
     await expect(botJobs).toBeVisible();
     const botPanel = page.getByRole("complementary", { name: "发布机器人 的 Bot 侧栏" });
-    await expect(botPanel.getByRole("region", { name: "猩球工单" })).toHaveCount(0);
-    await botPanel.getByRole("button", { name: "工单", exact: true }).click();
-    const tickets = botPanel.getByRole("region", { name: "猩球工单" });
+    const homeJobs = botPanel.getByRole("region", { name: "团队工单" });
+    await expect(homeJobs).toContainText(number);
+    await homeJobs.getByRole("button", { name: "查看全部" }).click();
+    const tickets = page.getByTestId("bot-action").getByRole("region", { name: "猩球工单" });
     await expect(tickets.getByText(`${number} · ${title}`, { exact: true })).toBeVisible();
     if (useWorktree) await capture(own, info, "plane-bot-tickets-tab");
-    await botPanel.getByRole("button", { name: "主页", exact: true }).click();
-    await expect(botPanel.getByRole("region", { name: "猩球工单" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(tickets).toHaveCount(0);
     const lead = await firstSession(own, rootId);
     const settled = async (id: string) => {
       await expect.poll(async () => (await snapshot(own)).sessions.find((s) => s.id === id)?.status, { timeout: 30_000 }).toBe("idle");
@@ -328,7 +329,7 @@ for (const useWorktree of [true, false]) test(`keeps a manual Gorilla job in its
     await expect.poll(getJob).toMatchObject({ state: "archived", writebackHistory: expect.arrayContaining([
       expect.objectContaining({ resultId: lastAccepted, state: "sent" }),
     ]) });
-    await botPanel.getByRole("button", { name: "工单", exact: true }).click();
+    await homeJobs.getByRole("button", { name: "查看全部" }).click();
     const archivedTicket = tickets.getByRole("button", { name: new RegExp(number) });
     await expect(archivedTicket.getByText("工单已归档", { exact: true })).toBeVisible();
     if (useWorktree) await capture(own, info, "plane-bot-tickets-archived");

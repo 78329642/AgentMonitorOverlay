@@ -115,7 +115,7 @@ export async function executeDesk(host:DirectHost,access:Access,base:DeviceResul
           id:r.id,summary:r.summary.slice(0,16000),verification:r.verification.slice(0,10000),state:r.state,review:r.review?.slice(0,4000),
           reviewable:!i&&!t.managerTaskId&&!t.archivedAt&&r.state==="submitted"&&can("reviewWork")&&r.summary.length<=16000&&r.verification.length<=10000,
         }));
-        const decisions=workflow.decisions.filter(d=>d.taskId===t.id&&d.state==="open"&&!d.routedToTaskId&&!t.managerTaskId).map(d=>({id:d.id,question:d.question,options:d.options,detail:d.detail?.slice(0,12000)}));
+        const decisions=host.store.listDecisions({state:"open"}).filter(d=>d.taskId===t.id&&d.state==="open"&&!d.routedToTaskId&&!t.managerTaskId).map(d=>({id:d.id,question:d.question,options:d.options,detail:d.detail?.slice(0,12000)}));
         return {...base,workflow:{decisions,results}};
       }
       case "reviewDelivery": {

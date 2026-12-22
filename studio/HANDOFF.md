@@ -27,6 +27,10 @@
 
 ## 还开着的事
 
+- [主控与执行卡协作](plans/done/managed-execution.md)的原项目 Editor 排队、同卡只读助手、交付回报检查、[自动派卡配置与测速](plans/done/dispatch-speed.md)、[主控单次修改文档](plans/done/lead-single-edit.md)及主控读写权限设置待空闲时由人重启后试用。尚未做真实 Unity 并发验证和真实渠道同题耗时对照。
+
+- [机器人作为长期 AI 员工](plans/bot-employee.md)的[机器人入口](plans/bot-module-review.md)已合并为聊天、工作和档案。任务只显示负责和协作，工作清单只列负责，Focus 合并提醒。可独立交办、授权验收后开工和给主控追加要求。[机器人主聊天](plans/done/task-delivery.md)按消息内容识别咨询、原卡追加、独立工作和带队需求，取消模式选择，首次开工和首次带队分别授权。普通委托直接完成，项目成果库可引用到草稿，总主控交付复用团队窗口。[桌面增强八期](plans/done/amo-bot-design.md)已实现。真实模型改稿、人工验收和长期协作仍待试用，跨主控排期留待后续。
+
 - 画布审阅的「就这条展开聊」有一个原有问题。总主控的讨论会话以专题为归属（`taskId: null`），但 `CanvasPage.tsx` 的 `discuss` 只打开有任务号的会话。需要补齐只读专题会话的展示与继续讨论，保留主控权限边界。`e2e/studio/review-canvas.spec.ts` 还沿用旧的来源卡和讨论归属断言。见 `packages/host/src/features/canvasreview/service.ts`。
 
 - 0.9.47 旧格式测试版已完成发布与升级验收。新的独立包有单独的资产名，首次发布后需用实际 GitHub 资产做免登录端到端验收。
@@ -55,7 +59,7 @@
 
 - 主控沟通（2026-11-17，起因是 Free 专题主控卡在「等待回答」）：卡死已修，主控也少被叫醒（下级留言送进直属主控；主控自己引起的重开、和待决问题重复的本轮状态不再叫醒它；需求含义问到人）；直属主控的工作传话和决定答复直接插进下级正在跑的 Codex 回合（`plans/done/lead-instructions-mid-turn.md`）。主控精简全树核对、单份交付分页和集中取证约定已接入并重启加载，R2 复杂依赖与分层验收实测已完成。派工、交付和待办已改为按引用读取正文，Plane 批准计划按哈希取用，共同需求分别记录通知、正文和采用。待源码版 Host 空闲后由人重启加载。待实施：`plans/topic-task-default-lead.md`（专题里新建任务默认归主控 / 交给主控安排，用户已定；界面部分等 Goal 改动提交后再做）。
 
-- 任务依赖已接入：画布线拦自动启动和主控新派工，人可确认提前开始，等待提示在看板、任务页和画布同步；拆任务可依赖同专题已有任务。跨主控树依赖统一启动、交付和递归验收规则，前置重开重验可继续流转；共同需求和管理权限边界保留。方案 `plans/done/task-dependencies.md`，导航「任务依赖」。已通过隔离单测及隐藏 Electron 的跨主控前置→中控链式子任务→逐层交付→用户验收，截图 `screenshots/studio/managed-dependencies-reviewed.png`。已提交，未发布或重启当前 Host，需人在空闲时手动重启加载。
+- 画布上的新执行依赖限同一主控树，已有依赖仍生效。画布线拦自动启动和主控新派工，人可确认提前开始，等待提示在看板、任务页和画布同步；拆任务可依赖同专题已有任务。跨主控树依赖统一启动、交付和递归验收规则，前置重开重验可继续流转；共同需求和管理权限边界保留。方案 `plans/done/task-dependencies.md`，导航「任务依赖」。已通过隔离单测及隐藏 Electron 的跨主控前置→中控链式子任务→逐层交付→用户验收，截图 `screenshots/studio/managed-dependencies-reviewed.png`。已提交，未发布或重启当前 Host，需人在空闲时手动重启加载。
 
 - 新建任务页已增加 Goal 开关：第一句话直接作为 Codex、Claude、DSH 原生目标启动，按模型显示预算；支持草稿恢复、失败后沿用已建会话重试及画布放卡恢复。Goal 直接启动暂不带图片，文件引用可用。25 条定向单测/导航检查、类型检查、构建及 6 条隔离 mock Electron 回归通过，已检查深浅主题、窄窗口和失败恢复截图 `screenshots/studio/newtask-goal-*.png`。仅前端修改，源码版刷新窗口可加载入口；已提交，未发布或重启用户 Studio/Host。
 
@@ -107,7 +111,7 @@
 | Host 结构 | `plans/host-structure.md`：8a–8c 已合进 master；剩一个 feature 环组 {collab、gitreview、projects、remote、review、sessions、tasks、viewpacks}，拆法写在方案里，没开工。项目梳理总表 `plans/done/cleanup-2026-11.md` |
 | 全景（userlayer） | 分支 `studio/panorama`（worktree `G:\PROJECT\AgentMonitorOverlay-panorama`）比 master 多 4 个提交：全景里抽屉打开会话（`plans/userlayer/framework.md` 第 1 步）、内存测量，没合 |
 | 历史任务 | 旧远程会话只读，保留原数据。猩球办公接入独立运行。 |
-| 设备连接 | Studio 左上角切换电脑，在主窗口查看远程看板和跨设备待处理。配对、授权、双端预览及 Android 直连版 0.3.1 的构建与升级见 `android-direct/README.md`。旧移动工程仅供参考，正式签名和分发尚未接入。 |
+| 设备连接 | Studio 左上角切换电脑，在主窗口查看远程看板和跨设备待处理。配对、授权、Android 0.8.0 测试版的手机 Focus、附件、项目查看、窗口截图确认和悬浮球见 `android-direct/README.md`。旧移动工程仅供参考，签名和分发见 `plans/release.md`。 |
 | @ 子会话 | 11-05 合进 master。没验证：真 Claude 开 Fast、真模型会不会照着带 `setup`（`plans/done/subsession-mention-2026-11-05.md`） |
 | 等用户点头删的 worktree / 分支 | `G:\PROJECT\AgentMonitorOverlay-devui`（`studio/dev-ui-dir`，已全部合进 master）、`.claude/worktrees/agent-a04ca2f0eeff1a610`（展示页，已合）、`.claude/worktrees/agent-abb445f58543b0e8b`（10-30 的「环境装 Claude Code / Codex」早期版本，多 1 个提交；11-03 master 上另做了一版）。老分支 `codex/chatgpt-binding-name-sync`、`codex/task-launch-entry`、`issue/8` 各多 1 个提交 |
 | 以后推进 | 谈过、现在不做的在 `plans/later/`（`README.md` 有清单）：教程第 2、5 章和产品内引导、文件快传、画布工作流，以及几件用户定了以后再说的小事 |
