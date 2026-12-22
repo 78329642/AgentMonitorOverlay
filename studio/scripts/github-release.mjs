@@ -58,6 +58,11 @@ export async function githubAssets(id, version, notes, dir, output, repository) 
   return [zip, json];
 }
 
+// Host pins the authorized file list literally. In the archived build, tests need Git's :(glob) and :(literal) syntax.
+export function releaseBuildEnv(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => key.toUpperCase() !== "GIT_LITERAL_PATHSPECS"));
+}
+
 async function build({ id, version, sha, notes, output, run, tests, repository, stage, signing }) {
   stage("install");
   const archive = join(output, "source.tar");

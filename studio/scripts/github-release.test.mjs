@@ -7,7 +7,7 @@ import { GITHUB_RELEASES, GITHUB_REPO } from "@amo-studio/updates";
 import { removeTempDir } from "@amo-studio/testkit";
 import { GithubClient } from "../packages/updates/src/github.ts";
 import { ToolUpdater, currentProgram, updateHome } from "../packages/updates/src/updater.ts";
-import { branchMismatch, githubAssets, githubPublish } from "./github-release.mjs";
+import { branchMismatch, githubAssets, githubPublish, releaseBuildEnv } from "./github-release.mjs";
 import { androidAssets, androidCode, androidEnvironment } from "./android-release.mjs";
 import { failedAssertions, testFailureSummary } from "./release-test-report.mjs";
 
@@ -24,6 +24,14 @@ const release = (v, prerelease, tool = "studio") => {
 };
 
 describe("GitHub 公开发布", () => {
+  it("lets archived tests use Git pathspecs without changing the Host's literal file checks", () => {
+    const host = { GIT_LITERAL_PATHSPECS: "1", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", Path: "tools" };
+    const expected = { GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", Path: "tools" };
+    expect(releaseBuildEnv(host)).toEqual(expected);
+    expect(host.GIT_LITERAL_PATHSPECS).toBe("1");
+    expect(releaseBuildEnv({ ...expected, Git_Literal_Pathspecs: "1" })).toEqual(expected);
+  });
+
   it("publishes Android APK and metadata to a fork, without sending the signing key", async () => {
     const fork = "example/mobile";
     const github = mockGh((args) => args[3]?.includes("git/ref/heads/") ? JSON.stringify({ object: { sha } }) : "[]", fork);

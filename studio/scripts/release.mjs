@@ -7,7 +7,7 @@ import { constants, setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 import { ANDROID, TOOLS, toolVersion, studio } from "./amo-tools.mjs";
 import { failedAssertions, testFailureSummary } from "./release-test-report.mjs";
-import { githubPublish } from "./github-release.mjs";
+import { githubPublish, releaseBuildEnv } from "./github-release.mjs";
 
 const args = process.argv.slice(2);
 const [cmd = "status", ...rest] = args;
@@ -20,7 +20,7 @@ try {
 }
 function run(command, argv, opts = {}) {
   console.log(`\n> ${command} ${argv.join(" ")}`);
-  const res = spawnSync(command, argv, { cwd: studio, stdio: "inherit", windowsHide: true, shell: process.platform === "win32", ...opts });
+  const res = spawnSync(command, argv, { cwd: studio, stdio: "inherit", windowsHide: true, shell: process.platform === "win32", env: releaseBuildEnv(), ...opts });
   if (res.error) throw res.error;
   if (res.status !== 0) throw new Error(`${command} ${argv.join(" ")}: ${res.signal ?? "exit " + res.status}`);
 }
