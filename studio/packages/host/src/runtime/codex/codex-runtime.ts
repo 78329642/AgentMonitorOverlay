@@ -7,13 +7,14 @@ import { endLeadTurn } from "../../store/lead-turn.js";
 import { manualLeadPermission } from "../../store/bot-leads.js";
 import { isPlaneBotWorker, planeManagedWorktreeWorker, planeSelfTestOwner, planeSharedUnityWorker } from "../../store/plane-bot.js";
 import { SHARED_UNITY_WORKER_INSTRUCTION } from "../../features/guide/role.js";
+import { planGuidance } from "../../core/plan-guidance.js";
 import { isManagedPeer, taskExecutionNetworkAccess, taskExecutionPermission } from "../../store/task-execution-permission.js";
 import { CODEX_PROMOTED_THREAD_PREFIX, SESSION_WORKTREE_SWITCH_PREFIX } from "../../store/kv-keys.js";
 import type { Store } from "../../store/store.js";
 import { codexThreadParams, profileGone, type CodexConfig } from "../profiles.js";
 import { McpIdentities } from "../../mcp/identity.js";
 import { activeManagementTerm } from "../../core/bot-lead-access.js";
-import { botSessionPrompt, botSessionPromptKey, botTaskInstructions, codexHomeChange, isBotHome, isBotTask, isReadOnlyTask, newChatOptions, taskExecutor, updatedChatOptions, withBotContextGuidance } from "../../features/bots/data.js";
+import { assignmentPermission, botSessionPrompt, botSessionPromptKey, botTaskInstructions, codexHomeChange, isBotHome, isBotTask, isReadOnlyTask, newChatOptions, taskExecutor, updatedChatOptions, withBotContextGuidance } from "../../features/bots/data.js";
 import { LEAD_MANAGEMENT_TOOLS } from "../../mcp/names.js";
 import { codexAutoCompactConfig } from "../compact.js";
 import { CODEX_DEFAULT_PERMISSION, codexPermission, codexPermissions } from "../choices.js";
@@ -240,7 +241,9 @@ export class CodexRuntime extends RuntimeBase {
     const persona = input.developerInstructions ?? (executor ? [role, executor.prompt].filter(Boolean).join("\n\n") : role ?? botTaskInstructions(this.store, input.taskId));
     const unityWorker = planeSharedUnityWorker(this.store, input.taskId);
     const unityInstructions = unityWorker && !persona?.includes(SHARED_UNITY_WORKER_INSTRUCTION) ? SHARED_UNITY_WORKER_INSTRUCTION : "";
-    const developerInstructions = [persona, input.supplementalInstructions, unityInstructions].filter(Boolean).join("\n\n");
+    // Bot chats supply their own persona in place of the standard role card.
+    const plan = planGuidance("codex");
+    const developerInstructions = [persona, input.supplementalInstructions, unityInstructions, token && !persona?.includes(plan) ? plan : undefined].filter(Boolean).join("\n\n");
     const cwd = input.cwd ?? input.workspace.path;
     const params = this.threadParams(profile, token, cwd);
     const lead = await this.leadConfig(handle, input.taskId, cwd, input.workspace.id, false, !!input.managedPeer);
@@ -1862,6 +1865,9 @@ export class CodexRuntime extends RuntimeBase {
     if (planeSelfTestOwner(this.store, taskId)) return { approvalPolicy: "never" as const, sandbox: "workspace-write" as const, reviewer: "user" as const };
     // 2026-11-07: 主控 manages tasks and canvases through AMO, never escalates into local file editing.
     if (this.restrictedTask(taskId, options)) return { approvalPolicy: "never" as const, sandbox: "read-only" as const, reviewer: "user" as const };
+    const assigned = assignmentPermission(this.store, taskId);
+    if (assigned && assigned !== options.permission) throw new Error("当前会话与机器人接单权限不一致，请重新指派。");
+    if (assigned && assigned !== "workspace-write" && !planeManagedWorktreeWorker(this.store, taskId)) return codexPermission(assigned);
     if (taskExecutionPermission(this.store, taskId) || planeManagedWorktreeWorker(this.store, taskId)) {
       return { approvalPolicy: "never" as const, sandbox: "workspace-write" as const, reviewer: "user" as const };
     }
@@ -1973,6 +1979,8 @@ export class CodexRuntime extends RuntimeBase {
     if (planeSelfTestOwner(this.store, taskId)) return "plane-self-test";
     if (promoting || this.leadTask(taskId)) return "read-only-lead";
     const grant = taskExecutionPermission(this.store, taskId);
+    const assigned = assignmentPermission(this.store, taskId);
+    if (assigned && assigned !== "workspace-write") return "assignment:" + assigned;
     if (grant || planeManagedWorktreeWorker(this.store, taskId)) return `${grant ?? "workspace-write"}:${taskExecutionNetworkAccess(this.store, taskId, workspaceId)}`;
   }
 

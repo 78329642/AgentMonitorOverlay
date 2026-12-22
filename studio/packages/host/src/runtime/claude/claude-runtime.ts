@@ -30,6 +30,7 @@ import { BLOCKED_COMMANDS, claudeCommands } from "./commands.js";
 import type { ClaudeCore } from "./core.js";
 import { newLive, type Live, type LiveInput } from "./live.js";
 import { appendSystemReminder, ClaudeRoleInput, ROLE_CARD_GUIDANCE } from "./role-input.js";
+import { planGuidance } from "../../core/plan-guidance.js";
 import { ClaudeMessages } from "./messages.js";
 import { askCommandList, askModels, CLI_SETTING_SOURCES, withTimeout } from "./probe.js";
 import { ClaudeSubagents } from "./subagents.js";
@@ -990,7 +991,8 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     const savedPrompt = botSessionPrompt(this.store, session.id);
     const systemAppend = [project, botTaskInstructions(this.store, session.taskId),
       bot || executor || session.botLeadTerm ? withBotContextGuidance(savedPrompt) : savedPrompt,
-      withRole ? this.options.amoInstructions?.() : undefined, withRole ? ROLE_CARD_GUIDANCE : undefined].filter(Boolean).join("\n\n");
+      withRole ? this.options.amoInstructions?.() : undefined, withRole ? ROLE_CARD_GUIDANCE : undefined,
+      bot ? planGuidance("claude") : undefined].filter(Boolean).join("\n\n");
     // Before anything is set up: without a Claude Code the person is told so, not a spawn error.
     const exe = requireClaudeCode();
 

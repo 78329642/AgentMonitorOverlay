@@ -1,0 +1,17 @@
+import type { SessionRuntime } from "@amo-studio/protocol";
+import { PLAN_TOOL } from "../mcp/names.js";
+
+// Tool names follow the runtime, even when a channel uses a different underlying model.
+const tools: Record<Exclude<SessionRuntime, "remote">, string> = {
+  codex: "update_plan",
+  claude: "TaskCreate 和 TaskUpdate（旧版用 TodoWrite）",
+  dsh: "todo_write",
+  deepseek: `mcp__amo__${PLAN_TOOL}`,
+  pi: `AMO 工具 ${PLAN_TOOL}（只读主控通过 amo_studio 调用）`,
+  antigravity: `原生计划工具（没有时用 AMO 工具 ${PLAN_TOOL}）`,
+};
+
+export function planGuidance(runtime: SessionRuntime): string {
+  if (runtime === "remote") return "";
+  return `多步任务开始前，用 ${tools[runtime]} 列出执行清单，随进度更新，结束时标明实际完成情况。简单问答和单步操作跳过。工具不可用时跳过，不为清单创建看板任务。`;
+}

@@ -164,6 +164,8 @@ describe("Pi sessions against a subprocess RPC peer", () => {
     store.updateTask(task.id, { lead: true });
     const lead = await start("派工", { permission: "full-access" });
     await ended(lead);
+    expect(replies(lead).at(-1)?.markdown).toContain("session_update_plan");
+    expect(store.listItems(lead.id).find(i => i.type === "user")).toMatchObject({ text: "派工" });
     expect(lead.options.permission).toBe("read-only");
     expect(store.getKv(`pi-lead-readonly:${lead.id}`)?.value).toBe(lead.runtimeRef);
     expect((await runtime.setOptions(lead.id, { permission: "full-access" })).options.permission).toBe("read-only");

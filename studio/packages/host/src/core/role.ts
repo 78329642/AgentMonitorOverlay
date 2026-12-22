@@ -5,6 +5,7 @@ import { isManagedPeer } from "../store/task-execution-permission.js";
 import type { Store } from "../store/store.js";
 import { activeManagementTerm, isLocalLeadSession, leadScopeIssue } from "./bot-lead-access.js";
 import { routingGroupSignature } from "../features/config/routing-resolve.js";
+import { planGuidance } from "./plan-guidance.js";
 
 // Who a session is in AMO — 主控, 执行, a topic's own session or a branch — and what it was last told of it: the judgment
 // several features make (relays, task plans, the inbox's role updates), here since 2026-11-06 (plans/host-structure.md
@@ -94,6 +95,7 @@ const oneLine = (s: string, max: number) => s.replace(/\s+/g, " ").slice(0, max)
 
 /** The parts of the card whose change the session hears about. */
 interface RoleStamp {
+  executionPlan?: boolean;
   amoDelegation?: boolean;
   memory?: string[];
   commissionedReview?: boolean;
@@ -143,6 +145,7 @@ export function memoryLines(host: RoleHost, f: RoleFacts, delta = false): string
 
 function stampOf(host: RoleHost, f: RoleFacts): RoleStamp {
   return {
+    executionPlan: true,
     amoDelegation: true,
     memory: memoryBrief(host,f).map(n => n.key),
     role: f.role,
@@ -197,6 +200,7 @@ export function roleUpdate(host: RoleHost, sessionId: Id): { lines: string[]; to
   }
   const lines = before ? changes(before, now) : [];
   // Existing threads retain their opening instructions. Deliver the new rule once, on the next successful send.
+  if (!before?.executionPlan && facts.session.runtime === "codex" && facts.session.kind !== "sub" && (before || facts.session.kind === "fork" || facts.task?.lead || facts.task?.botId)) lines.push(planGuidance("codex"));
   if (before && !before.amoDelegation) {
     lines.push(NO_MODEL_PROCESS);
     if (facts.task && !facts.task.lead && !facts.task.botId && !facts.task.holderBot && facts.session.kind !== "sub" && !isManagedPeer(host.store, facts.session)) lines.push(NAMED_DELEGATION);

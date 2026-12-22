@@ -7,6 +7,7 @@ import type { ModelProfile, Session } from "@amo-studio/protocol";
 import { readExecutionPlan } from "@amo-studio/protocol";
 import { Store } from "../../store/store.js";
 import { amoToolsFor } from "../../mcp/tools.js";
+import { roleCard } from "../../features/guide/role.js";
 import { json } from "../../mcp/tool-kit.js";
 import { HostService } from "../../service.js";
 import { DeepSeekRuntime } from "./deepseek-runtime.js";
@@ -53,7 +54,7 @@ beforeEach(() => {
   task = store.createTask({ title: "API direct", workspaceId: workspace.id });
   script = (req) => ({ kind: "text", text: `reply ${req.lastUserText}`, thinking: "thinking" });
   deliveryHost = undefined;
-  runtime = new DeepSeekRuntime(store, profiles, { credentials: { read: () => "test-key" }, client: (key) => deepSeekClient(key, mock.baseUrl), tools: (sessionId) => deliveryHost ? amoToolsFor(deliveryHost, { sessionId }) : [], skills: { home: join(root, "home"), env: {} } });
+  runtime = new DeepSeekRuntime(store, profiles, { credentials: { read: () => "test-key" }, client: (key) => deepSeekClient(key, mock.baseUrl), tools: (sessionId) => deliveryHost ? amoToolsFor(deliveryHost, { sessionId }) : [], instructions: id => deliveryHost ? roleCard(deliveryHost, id) : "", skills: { home: join(root, "home"), env: {} } });
 });
 afterEach(async () => { vi.restoreAllMocks(); await runtime.closeAll(); store.close(); removeTempDir(root); });
 
@@ -150,6 +151,7 @@ it.each(["read-only", "full-access"])("publishes the AMO fallback plan from a %s
     const s = await start("checklist", { permission });
     await ended(s);
     expect(mock.requests[0]?.tools).toContain(name);
+    expect(mock.requests[0]?.body.system).toContain(`用 ${name} 列出执行清单`);
     if (permission === "read-only") expect(mock.requests[0]?.tools).not.toContain("shell");
     expect(store.listItems(s.id).map(readExecutionPlan).filter(Boolean)).toMatchObject([{ steps: [{ title: "检查改动", status: "in-progress" }] }]);
     await runtime.sendMessage(s.id, "next");

@@ -89,6 +89,7 @@
         { "label": "工具写法", "path": "studio/packages/host/src/mcp/tool-kit.ts", "anchor": "export interface AmoTool" },
         { "label": "amo_guide 的文字", "path": "studio/packages/host/src/features/guide/guide.ts", "anchor": "GUIDE" },
         { "label": "角色卡", "path": "studio/packages/host/src/features/guide/role.ts", "anchor": "export function roleCard" },
+        { "label": "多步任务的执行清单指引（按渠道选择工具）", "path": "studio/packages/host/src/core/plan-guidance.ts", "anchor": "export function planGuidance" },
         { "label": "角色判断", "path": "studio/packages/host/src/core/role.ts", "anchor": "roleFacts" }
       ],
       "related": ["workflow.newMcpTool", "studio.topics", "studio.mcpServers"],
@@ -691,13 +692,14 @@
     {
       "id": "ui.chat",
       "label": "对话区",
-      "aliases": ["对话", "Transcript", "chat", "详细", "完全展开", "思考", "审批", "提问", "questions", "会话工具栏", "有序列表", "自动续号", "用量", "花费", "费用", "执行计划", "任务清单", "执行清单", "最近清单", "Markdown 表格", "markdown table", "update_plan", "TodoWrite"],
+      "aliases": ["对话", "Transcript", "chat", "详细", "完全展开", "思考", "审批", "提问", "questions", "会话工具栏", "有序列表", "自动续号", "用量", "花费", "费用", "执行计划", "任务清单", "执行清单", "最近清单", "执行过程", "折叠", "工具调用", "Markdown 表格", "markdown table", "update_plan", "TodoWrite"],
       "category": "ui",
       "purpose": "会话的对话区：轮次、思考、执行计划、工具行、审批和提问。带执行计划的轮次展开后，按事件顺序显示思考、清单与改动文件。清单在首次出现的位置更新；文件可打开原文，有已记录的差异时可展开查看。对话文字与输入框随窗口宽度伸展，最大宽度 1120px。Markdown 表格按单元格换行长路径和代码标识符，窄窗口下不横向溢出。模型没有计划工具时，可发一条只包含 amo-plan 代码块的消息，每行以 ✓、→ 或 ○ 加空格开头。输入框底部从附件、模型、思考强度到权限依次排列，思考强度面板可切换 Fast，权限旁显示 MCP，输入 /goal 为本次发送设置目标，开启持续模式的内置及第三方 GPT 渠道仅在型号支持 persistent 时提供独立的 ∞ 按钮，与 /goal 无关。已设置的目标显示在输入框上方。",
       "anchors": [
         { "label": "对话区", "path": "studio/packages/ui/src/chat/Transcript.tsx", "anchor": "export const Transcript" },
         { "label": "Markdown 表格长内容换行", "path": "studio/packages/ui/src/styles/markdown.css", "anchor": ".md-table-wrap" },
         { "label": "会话内执行计划", "path": "studio/packages/ui/src/chat/ExecutionPlanCard.tsx", "anchor": "export function ExecutionPlanCard" },
+        { "label": "清单下的执行过程折叠、最新动态和失败次数", "path": "studio/packages/ui/src/chat/ProcessRows.tsx", "anchor": "export function ProcessGroup" },
         { "label": "跨轮次显示最近清单，明确清空后不再沿用", "path": "studio/packages/ui/src/chat/turns.ts", "anchor": "export function previousPlan" },
         { "label": "分页首屏按需补取更早的清单", "path": "studio/packages/host/src/store/store.ts", "anchor": "latestExecutionPlan(sessionId:" },
         { "label": "原生待办与 ACP 计划", "path": "studio/packages/host/src/runtime/execution-plan.ts", "anchor": "export function planFields" },
