@@ -2,6 +2,7 @@
 // npm run release -- github studio 0.9.48 <full-sha> [--dry-run] [--expected-repo owner/name] [--notes-stdin]
 // npm run release -- github-promote studio 0.9.48 [--dry-run] [--expected-repo owner/name]
 import { spawnSync } from "node:child_process";
+import { checkReleaseEnvironment } from "./release-environment.mjs";
 import { readFileSync, rmSync } from "node:fs";
 import { constants, setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,6 +51,7 @@ async function tests(cwd, stage) {
 }
 
 try {
+  if (cmd === "github") await checkReleaseEnvironment();
   if (cmd === "delegated" && process.send) {
     // The owning Host checks revocation and persists the exact artifacts before acknowledging each write.
     const once = () => new Promise((resolve, reject) => {
@@ -57,6 +59,7 @@ try {
       process.once("message", value => { clearTimeout(timer); resolve(value); });
     });
     const { repository, branch, sha, notes, releases, proofs } = await once();
+    await checkReleaseEnvironment();
     const publish = async (entry, promote, dryRun) => {
       const control = { branch, proof: proofs[entry.product], async record(proof) {
         const permission = once();
