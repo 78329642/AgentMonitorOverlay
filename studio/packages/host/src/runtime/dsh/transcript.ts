@@ -2,6 +2,7 @@ import type { ApprovalKind, FileDiff, Id, SessionItem, ToolFields, ToolKind, Too
 import type { DshTurnStats } from "./session-log.js";
 import { newId } from "../../store/store.js";
 import type { RuntimeCore } from "../runtime.js";
+import { acpPlan, todoFields } from "../execution-plan.js";
 import { classifyCommand, fileDiff, formatInput, head, shortPath, tail, textDiff } from "../items.js";
 import { DSH_MCP_PREFIX, DSH_SEND_MESSAGE, DSH_SHELL_TOOLS, DSH_SUBAGENT_TOOLS } from "./install.js";
 import type { DshSubagents } from "./subagents.js";
@@ -13,6 +14,7 @@ import type { DshSubagents } from "./subagents.js";
 
 export interface AcpUpdate {
   sessionUpdate: string;
+  entries?: unknown;
   messageId?: string;
   content?: unknown;
   toolCallId?: string;
@@ -29,7 +31,7 @@ export interface AcpUpdate {
 const STATS_SLACK_MS = 5000;
 
 export class DshTranscript {
-  private turn: { turnId: string; itemId: Id } | null = null;
+  private turn: { turnId: string; itemId: Id; planId?: Id } | null = null;
   /** The message being written: later blocks of the same message (or plain text right after it) join it. */
   private last: { type: "agent" | "reasoning"; messageId: string | undefined; itemId: Id } | null = null;
   private readonly tools = new Map<string, { itemId: Id; name: string; rawInput: unknown }>();
@@ -112,6 +114,9 @@ export class DshTranscript {
 
   update(u: AcpUpdate): void {
     switch (u.sessionUpdate) {
+      case "plan":
+        if (acpPlan(this.core, this.sessionId, this.turn, u.entries)) this.last = null;
+        return;
       case "agent_message_chunk":
       case "agent_thought_chunk": {
         const text = blockText(u.content);
@@ -139,7 +144,7 @@ export class DshTranscript {
           return;
         }
         if (name === DSH_SEND_MESSAGE) this.subs?.messageTo(this.sessionId, u.rawInput);
-        const fields = describeDshTool(name, u.rawInput, this.cwd);
+        const fields = describeDshTool(name, u.rawInput, this.cwd, !!this.turn?.planId);
         const item = this.core.appendItem(this.sessionId, { type: "tool", ...fields, status: toolStatus(u.status) ?? "running" }, { method: "tool_call", itemId: u.toolCallId, ...this.turnRef() });
         this.tools.set(u.toolCallId, { itemId: item.id, name, rawInput: u.rawInput });
         return;
@@ -163,7 +168,7 @@ export class DshTranscript {
           it.type === "tool"
             ? {
                 ...it,
-                ...(u.rawInput !== undefined ? describeDshTool(t.name, u.rawInput, this.cwd) : {}),
+                ...(u.rawInput !== undefined ? describeDshTool(t.name, u.rawInput, this.cwd, !!this.turn?.planId) : {}),
                 ...(status ? { status } : {}),
                 ...(output ? { detail: tail(output) } : {}),
               }
@@ -182,7 +187,7 @@ export class DshTranscript {
         return;
       }
       default:
-        // config_option_update, available_commands_update, plan…: nothing to show.
+        // config_option_update, available_commands_update…: nothing to show.
         return;
     }
   }
@@ -233,7 +238,7 @@ export function toolOutput(content: unknown): string {
 }
 
 /** A DSH tool call as a row: its kind, a one-line summary and its input (DSH's tool names, spikes s17-00). */
-export function describeDshTool(name: string, rawInput: unknown, cwd: string | undefined): Omit<ToolFields, "status"> {
+export function describeDshTool(name: string, rawInput: unknown, cwd: string | undefined, hasAcpPlan = false): Omit<ToolFields, "status"> {
   const input = rawInput && typeof rawInput === "object" ? (rawInput as Record<string, unknown>) : {};
   const path = str(input.path) || str(input.file_path) || str(input.filePath);
   const shown = path ? shortPath(path, cwd) : "";
@@ -251,7 +256,10 @@ export function describeDshTool(name: string, rawInput: unknown, cwd: string | u
   if (name === "read" || name === "read_image") return { name, kind: "read", summary: shown || name, ...(asJson ? { input: asJson } : {}) };
   if (name === "glob" || name === "grep") return { name, kind: "search", summary: [str(input.pattern) || str(input.query), shown].filter(Boolean).join(" · ") || name, ...(asJson ? { input: asJson } : {}) };
   if (name === "web_search" || name === "web_fetch") return { name, kind: "web", summary: str(input.query) || str(input.url) || name, ...(asJson ? { input: asJson } : {}) };
-  if (name === "todo_write") return { name, kind: "plan", summary: "更新待办", ...(asJson ? { input: asJson } : {}) };
+  if (name === "todo_write") {
+    const plan = hasAcpPlan ? undefined : todoFields(input.todos);
+    return plan ?? { name, kind: "plan", summary: "更新待办", ...(asJson ? { input: asJson } : {}) };
+  }
   if (name === "write" || name === "edit" || name === "str_replace_editor") {
     const before = str(input.old_str) || str(input.old_string) || str(input.oldText);
     const after = str(input.new_str) || str(input.new_string) || str(input.newText) || str(input.content) || str(input.file_text);

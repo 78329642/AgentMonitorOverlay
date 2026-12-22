@@ -241,39 +241,52 @@
 .pr-think-body .md { gap: 6px; }
 .pr-plan { margin: 0; font-family: var(--font-ui); font-size: 13px; line-height: 22px; color: var(--chat-dim-hover); white-space: pre-wrap; }
 
-/* The current plan stays visible alongside, and independent of, grouped tool calls. */
-.execution-plan { min-width: 0; border: 1px solid var(--chat-hairline); border-radius: var(--r-l); background: color-mix(in srgb, var(--chat-label) 2%, transparent); }
-.execution-plan-heading { display: flex; align-items: center; min-width: 0; }
+/* The current plan stays visible alongside, and independent of, grouped tool calls (V07 borderless inline flow, 2026-12-22). */
+.execution-plan { min-width: 0; padding: 2px 0; }
+.execution-plan-heading { display: flex; align-items: center; min-width: 0; border-radius: var(--r-m, 8px); transition: background-color 160ms ease; }
+.execution-plan-heading:hover { background: var(--chat-hover); }
 .execution-plan-head {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 5px 13px;
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 8px;
   border: 0; border-radius: inherit; background: none; color: var(--chat-dim-hover); font: inherit; font-size: 13px;
   text-align: start; cursor: pointer;
 }
-.execution-plan-head:hover { background: var(--chat-hover); }
-.execution-plan-head > svg, .execution-plan-chevron { flex: none; }
-.execution-plan-count { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--chat-label); }
-.execution-plan-current { min-width: 0; padding-inline-start: 9px; border-inline-start: 1px solid var(--chat-hairline); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.execution-plan-chevron { display: inline-flex; margin-inline-start: auto; }
-.execution-plan-time { flex: none; padding-inline-end: 10px; color: var(--chat-dim-hover); font: 11px var(--font-code); }
-.execution-plan-body { max-height: 320px; overflow: auto; padding: 5px 13px 9px; border-top: 1px solid var(--chat-hairline); font-size: 14px; line-height: 23px; }
-.turn-work[data-planned-work] .execution-plan { background: var(--chat-code-bg); }
-.turn-work[data-planned-work] .execution-plan-head > svg { color: var(--chat-brand); }
-.turn-work[data-planned-work] .execution-plan-body { padding-block: 5px 7px; font-size: 13px; line-height: 20px; }
-.turn-work[data-planned-work] .execution-plan-steps li { padding-block: 2px; }
-.execution-plan-explanation { margin: 3px 0 6px; color: var(--chat-dim-hover); white-space: pre-wrap; overflow-wrap: anywhere; }
-.execution-plan-steps { margin: 0; padding: 0; list-style: none; }
-.execution-plan-steps li { display: flex; align-items: flex-start; gap: 11px; padding: 4px 0; color: var(--chat-label); }
-.execution-plan-steps li[data-state="completed"] { color: color-mix(in srgb, var(--chat-dim) 65%, var(--chat-dim-hover)); }
-.execution-plan-steps li[data-state="in-progress"] { font-weight: 600; }
-.execution-plan-marker { flex: none; display: grid; place-items: center; width: 16px; height: 23px; color: var(--chat-dim); }
-.execution-plan-marker::before, .execution-plan-marker svg { grid-area: 1 / 1; }
-.execution-plan-marker::before { content: ""; width: 12px; height: 12px; border: 1px solid currentColor; border-radius: 50%; }
-.execution-plan-marker svg { width: 10px; height: 10px; }
-[data-state="completed"] > .execution-plan-marker { color: inherit; }
-[data-state="in-progress"] > .execution-plan-marker { color: var(--chat-label); }
-[data-state="in-progress"] > .execution-plan-marker::before { background: radial-gradient(circle, currentColor 2.1px, transparent 2.6px); }
-[data-state="unfinished"] > .execution-plan-marker::before { border-style: dashed; }
+.execution-plan-chevron { flex: none; display: inline-flex; color: var(--chat-caption); transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), color 160ms ease; }
+.execution-plan[data-open] .execution-plan-chevron { transform: rotate(90deg); }
+.execution-plan-heading:hover .execution-plan-chevron { color: var(--chat-dim-hover); }
+.execution-plan-icon { flex: none; display: inline-flex; color: var(--chat-brand); }
+.execution-plan[data-complete] .execution-plan-icon { color: var(--chat-success); }
+.execution-plan-count { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--chat-label); }
+.execution-plan-current { min-width: 0; color: var(--chat-dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.execution-plan-current::before { content: "— "; color: var(--chat-caption); }
+.execution-plan[data-open] .execution-plan-current { display: none; }
+.execution-plan-time { flex: none; padding-inline: 4px 10px; color: var(--chat-caption); font: 11px var(--font-code); font-variant-numeric: tabular-nums; }
+.execution-plan-body {
+  max-height: 320px; overflow: auto; margin: 4px 0 2px 14px; padding: 2px 8px 4px 15px;
+  border-inline-start: 1.5px solid color-mix(in srgb, var(--chat-label) 14%, transparent);
+  font-size: 13px; line-height: 21px;
+}
+.execution-plan-explanation { margin: 0 0 6px; font-size: 12px; line-height: 19px; color: var(--chat-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+.execution-plan-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.execution-plan-steps li { display: flex; align-items: flex-start; gap: 10px; padding: 2px 0; color: var(--chat-dim-hover); }
+.execution-plan-steps li[data-state="completed"] { color: var(--chat-caption); }
+.execution-plan-steps li[data-state="completed"] .execution-plan-step { text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 75%, transparent); text-decoration-thickness: 1px; }
+.execution-plan-steps li[data-state="in-progress"] { color: var(--chat-label); font-weight: 500; }
+.execution-plan-marker { flex: none; display: grid; place-items: center; width: 15px; height: 21px; color: var(--chat-caption); }
+.execution-plan-marker svg { width: 13px; height: 13px; }
+.execution-plan-steps li[data-state="pending"] > .execution-plan-marker::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--chat-dim) 45%, transparent); }
+.execution-plan-steps li[data-state="completed"] > .execution-plan-marker { color: var(--chat-success); }
+.execution-plan-steps li[data-state="in-progress"] > .execution-plan-marker { color: var(--chat-brand); }
+.execution-plan-steps li[data-state="in-progress"] > .execution-plan-marker::before {
+  content: ""; width: 11px; height: 11px; border-radius: 50%;
+  border: 1.6px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor;
+  animation: execution-plan-spin 1s linear infinite;
+}
+.execution-plan-steps li[data-state="unfinished"] > .execution-plan-marker { color: var(--chat-warn); }
 .execution-plan-step { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@keyframes execution-plan-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .execution-plan-steps li[data-state="in-progress"] > .execution-plan-marker::before { animation: none; }
+}
 
 /* terminal card */
 .pr-term, .pr-io, .pr-diff {

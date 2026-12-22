@@ -1955,13 +1955,14 @@ export class CodexRuntime extends RuntimeBase {
     return { serviceTier: (session.options.fast && model?.fast?.tier) || STANDARD_TIER };
   }
 
-  /**
-   * thread/start and thread/fork parameters: explicit provider and model, the AMO MCP identity header, and the
-   * 自动压缩点 (设置 → 模型).
-   */
+  // Codex 0.152+ defaults update_plan off. Enable it for Studio conversations only, leaving reply-only jobs tool-free.
+  private conversationConfig(profileId: Id, token?: string): CodexConfig {
+    return { "tools.update_plan.enabled": true, ...codexAutoCompactConfig(this.store, profileId), ...(token ? McpIdentities.threadConfig(token) : {}) };
+  }
+
   private threadParams(profile: ModelProfile, token: string | undefined, cwd?: string) {
     const base = codexThreadParams(profile);
-    return { ...base, config: { ...(base.config ?? {}), ...codexSparseShell(this.store, cwd), ...codexAutoCompactConfig(this.store, profile.id), ...(token ? McpIdentities.threadConfig(token) : {}) } };
+    return { ...base, config: { ...base.config, ...codexSparseShell(this.store, cwd), ...this.conversationConfig(profile.id, token) } };
   }
 
   private leadTask(taskId: Id | null): boolean {
@@ -2071,12 +2072,11 @@ export class CodexRuntime extends RuntimeBase {
     return { config: { ...this.identityConfig(session.id).config, ...codexSparseShell(this.store, cwd), ...lead.config }, policyKey: lead.policyKey, ...(cwd ? { cwd } : {}), ...(prompt ? { developerInstructions: prompt } : {}) };
   }
 
-  /** For thread/resume: the session's identity header (takes effect when the server loads the thread again). */
-  /** thread/resume's config: the AMO MCP identity header and the 自动压缩点. */
+  /** thread/resume applies these settings when the server loads the thread again. */
   private identityConfig(sessionId: Id): { config: CodexConfig } {
     const session = this.requireSession(sessionId);
     const ids = planeSelfTestOwner(this.store, session.taskId) ? undefined : this.options.identities;
-    return { config: { ...codexAutoCompactConfig(this.store, session.profileId), ...(ids ? McpIdentities.threadConfig(ids.tokenFor(sessionId, isBotTask(this.store, session.taskId))) : {}) } };
+    return { config: this.conversationConfig(session.profileId, ids?.tokenFor(sessionId, isBotTask(this.store, session.taskId))) };
   }
 
   private async handleFor(profileId: Id): Promise<CodexServerHandle> {

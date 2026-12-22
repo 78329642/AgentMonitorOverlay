@@ -512,8 +512,8 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
       : this.extraMcp({ workspaceId: input.workspace.id, ...(options.mcp ? { mcp: options.mcp } : {}) }, cwd);
 
     input.beforeStart?.();
-    const token = this.options.identities?.issue(bot);
     const conn = this.spawn(cwd, permission, `new-${Date.now()}`);
+    const token = this.options.identities?.issue(bot, "plan");
     const { list: mcpServers, amoMcp } = this.mcpServersFor(token, extra.list);
     let session: Session;
     let image = true;
@@ -543,6 +543,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
         options,
       }, [input.developerInstructions, input.supplementalInstructions].filter(Boolean).join("\n\n") || undefined);
     } catch (err) {
+      this.options.identities?.finishDiscovery(token);
       conn.kill();
       throw this.explain(err);
     }
@@ -649,8 +650,8 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
       const nativeCwd = permission === "read-only" ? this.leadPaths().cwd : cwd;
       const bot = isBotTask(this.store, fresh.taskId);
       const extra = permission === "read-only" || bot || taskExecutor(this.store, fresh.taskId) ? { list: [], key: "" } : this.extraMcp(fresh.id, cwd);
-      const token = this.options.identities?.issue(bot);
       const conn = this.spawn(cwd, permission, fresh.id, fresh.id);
+      const token = this.options.identities?.issue(bot, "plan");
       try {
         const { image } = await this.initialize(conn);
         const { list: mcpServers, amoMcp } = this.mcpServersFor(token, extra.list);
@@ -695,6 +696,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
         await this.applyOptions(fresh.id, live);
         return live;
       } catch (err) {
+        this.options.identities?.finishDiscovery(token);
         conn.kill();
         throw this.explain(err);
       }

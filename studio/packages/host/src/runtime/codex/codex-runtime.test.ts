@@ -73,6 +73,18 @@ function blockApprovalLookup() {
 }
 
 describe("CodexRuntime", () => {
+  it.each(["p-default", "p-ds"])("enables native plan updates on start, fork and resume for %s", async (profileId) => {
+    const s = await runtime.startSession({ taskId, topicId: null, profileId, workspace, text: "inspect" });
+    await until(idle(s.id));
+    await runtime.fork(s.id);
+    await runtime.archive(s.id);
+    await runtime.unarchive(s.id);
+    const calls = servers.fakes.get(profileId)!.calls;
+    for (const method of ["thread/start", "thread/fork", "thread/resume"]) {
+      expect(calls.filter((call) => call.method === method).at(-1)?.params).toMatchObject({ config: { "tools.update_plan.enabled": true } });
+    }
+  });
+
   it("only tries explicitly selected, visible Codex channels in order", () => {
     const profiles = [...PROFILES, { ...PROFILES[0]!, id: "hidden", hidden: true }, { ...PROFILES[0]!, id: "other" }];
     const prefs = { failover: true, fallbackProfiles: ["other", "hidden", "p-ds", "gone", "p-default", "other"] };

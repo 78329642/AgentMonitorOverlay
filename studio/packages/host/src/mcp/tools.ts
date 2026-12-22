@@ -1,9 +1,11 @@
 import type { HostService } from "../service.js";
 import { FEATURES } from "../features/index.js";
+import { planTools } from "../features/sessions/plan-tool.js";
+import type { McpDiscovery } from "./identity.js";
 import type { Task } from "@amo-studio/protocol";
 import { isRemoteCopy } from "../core/shared.js";
 import { fail, toolContext, type AmoTool, type McpCaller } from "./tool-kit.js";
-import { BOT_TASK_GET_TOOL, botConversationTool, isBotPeerTool, isBotWorkTool, LEAD_MANAGEMENT_TOOLS } from "./names.js";
+import { BOT_TASK_GET_TOOL, botConversationTool, isBotPeerTool, isBotWorkTool, LEAD_MANAGEMENT_TOOLS, PLAN_TOOL } from "./names.js";
 import { currentMessagePurpose } from "../runtime/message-purpose.js";
 import { isBotTask } from "../features/bots/data.js";
 import { planeSelfTestOwner } from "../store/plane-bot.js";
@@ -54,9 +56,9 @@ export function amoInstructions(service: HostService): string {
 }
 
 /** Every AMO tool for one caller (null: reading only): the features' tools, reading ones first; none of a feature turned off. */
-export function amoToolsFor(service: HostService, caller: McpCaller | null, botOnly = false, discoveringVision = false): AmoTool[] {
+export function amoToolsFor(service: HostService, caller: McpCaller | null, botOnly = false, discovery?: McpDiscovery): AmoTool[] {
   const ctx = toolContext(service, caller);
-  ctx.discoveringVision = discoveringVision;
+  ctx.discoveringVision = discovery === "vision";
   const off = new Set<string>(service.config.disabledFeatures());
   const bot = botOnly || isBotCaller(service, caller);
   const session = caller && service.store.getSession(caller.sessionId);
@@ -68,6 +70,8 @@ export function amoToolsFor(service: HostService, caller: McpCaller | null, botO
   const lead = !!(session?.runtime === "claude" && isLocalLeadSession(service.store, session, { allowPaused: true })) || isLeadCaller(service, caller);
   const tools = FEATURES.filter((f) => !off.has(f.name) && (!bot || f.name === "bots")).flatMap((f) => f.tools?.(ctx) ?? [])
     .filter((t) => t.name === "bot_collaborate" || botConversationTool(t.name) === bot || !!session?.botLeadTerm && isBotPeerTool(t.name))
+    // The turn checklist also belongs to Bot conversations, independent of the task-management tools.
+    .concat(off.has("sessions") ? [] : planTools(ctx, discovery === "plan"))
     .filter((t) => (!peer || t.readOnly) && !(worker && !leadTask && t.name === "task_message"))
     .filter((t) => t.readOnly || (leadTask ? lead && leadMayUse(t) && t.name !== "task_set_lead" : !lead || leadMayUse(t)))
     // These tools check the local scope themselves, without disclosing a remote copy's metadata.
@@ -82,7 +86,7 @@ export function isBotCaller(service: HostService, caller: McpCaller | null): boo
 // The tools here are available for management from the appointment's designated session.
 // mailbox_read marks messages read, so it is a write in MCP despite being a reading capability.
 const leadManagementTools = new Set<string>(LEAD_MANAGEMENT_TOOLS);
-const leadMayUse = (tool: AmoTool): boolean => tool.readOnly || leadManagementTools.has(tool.name);
+const leadMayUse = (tool: AmoTool): boolean => tool.readOnly || tool.name === PLAN_TOOL || leadManagementTools.has(tool.name);
 
 export function isLeadCaller(service: HostService, caller: McpCaller | null): boolean {
   const session = caller && service.store.getSession(caller.sessionId);

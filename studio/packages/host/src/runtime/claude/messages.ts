@@ -161,9 +161,9 @@ export class ClaudeMessages {
             // Rejected before it reached the person (bad input, not in plan mode…): show the call and its error.
             turns.addToolCard(sessionId, live, block.tool_use_id, asked.name, asked.input);
           }
-          turns.settleToolCard(live, block.tool_use_id, block.content, block.is_error === true);
           const call = live.calls.get(block.tool_use_id);
           const toolResult = (m as { tool_use_result?: unknown }).tool_use_result;
+          turns.settleToolCard(live, block.tool_use_id, block.content, block.is_error === true, toolResult);
           if (call?.name === "ScheduleWakeup" && block.is_error !== true) wake.onScheduleWakeup(sessionId, live, call.input, toolResult);
           if (call?.name === "SendMessage" && block.is_error !== true) subagents.onResumed(sessionId, live, block.tool_use_id, toolResult);
           if (call?.name === "TaskStop" && block.is_error !== true) subagents.onStopped(sessionId, live, call.input, toolResult);

@@ -6,6 +6,7 @@ import { newId, type HostEventInput, type SessionItemInput, type Store } from ".
 import { taskExecutionNetworkAccess, taskExecutionPermission } from "../store/task-execution-permission.js";
 import { unreadDelivery, withDelivery } from "./items.js";
 import { observeWrites } from "./script-writes.js";
+import { captureSessionGitBase, recordInitialPendingSegment } from "../features/gitreview/session-changes.js";
 import { profileGone } from "./profiles.js";
 import { consumeMessagePurpose, currentMessagePurpose, isBotConversationInput, joinsPurpose, keepsAcceptance, queueMessagePurpose, startTurnPurpose } from "./message-purpose.js";
 import { assertBotTaskEnabled, botSessionPrompt, botSessionPromptKey, taskExecutor, TASK_CAPABILITY_GUIDANCE } from "../features/bots/data.js";
@@ -1117,9 +1118,15 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
     const s = botPrompt ? this.store.transaction(() => {
       const session = create();
       this.store.setKv(botSessionPromptKey(session.id), botPrompt);
+      recordInitialPendingSegment(this.store, session);
       return session;
-    }) : create();
+    }) : this.store.transaction(() => {
+      const session = create();
+      recordInitialPendingSegment(this.store, session);
+      return session;
+    });
     this.publish({ type: "session.upserted", session: s });
+    void captureSessionGitBase(this.store, s);
     return s;
   }
 

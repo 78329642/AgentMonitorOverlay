@@ -3,7 +3,7 @@ import { timeSync } from "../core/stalls.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { HostService } from "../service.js";
-import { MCP_SESSION_HEADER, McpIdentities } from "./identity.js";
+import { MCP_SESSION_HEADER, McpIdentities, type McpDiscovery } from "./identity.js";
 import { AMO_MCP_NAME, BOT_MCP_INSTRUCTIONS, amoInstructions, amoToolsFor, isBotCaller, isLeadCaller, type McpCaller } from "./tools.js";
 import { PROMPTED_WRITE_TOOLS } from "./names.js";
 import { recordRole, roleCard } from "../features/guide/role.js";
@@ -15,14 +15,14 @@ import { recordRole, roleCard } from "../features/guide/role.js";
 // tools without asking, so writes requiring approval stay hidden unless a lead may manage them directly.
 
 /** `connecting`: the request is the client's `initialize`, the one that reads the instructions. */
-export function createAmoMcpServer(service: HostService, caller: McpCaller | null = null, connecting = false, botOnly = false, discoveringVision = false): McpServer {
+export function createAmoMcpServer(service: HostService, caller: McpCaller | null = null, connecting = false, botOnly = false, discovery?: McpDiscovery): McpServer {
   const session = caller ? service.store.getSession(caller.sessionId) : null;
   const dsh = session?.runtime === "dsh";
   const lead = isLeadCaller(service, caller);
   const instructions = botOnly || isBotCaller(service, caller) ? BOT_MCP_INSTRUCTIONS : dsh && caller ? dshInstructions(service, caller.sessionId, connecting) : amoInstructions(service);
   const server = new McpServer({ name: AMO_MCP_NAME, version: "0.5.0" }, { instructions });
   const prompted = new Set<string>(PROMPTED_WRITE_TOOLS);
-  for (const t of amoToolsFor(service, caller, botOnly, discoveringVision)) {
+  for (const t of amoToolsFor(service, caller, botOnly, discovery)) {
     if (dsh && prompted.has(t.name) && !(lead && t.autoApprove)) continue;
     const annotations = { readOnlyHint: t.readOnly, destructiveHint: false, openWorldHint: t.name === "view_image" || t.name === "gorilla_people_find" || t.name === "gorilla_dm_send" || t.name === "gorilla_group_members" || t.name === "gorilla_group_send" || t.name === "gorilla_group_watch" };
     server.registerTool(t.name, { title: t.title, description: t.description, inputSchema: t.inputSchema, annotations }, (args: Record<string, unknown>) => timeSync(`MCP ${t.name}`, () => t.run(args)));
@@ -50,7 +50,7 @@ export async function handleMcpRequest(service: HostService, req: IncomingMessag
   const token = Array.isArray(header) ? header[0] : header;
   const sessionId = identities?.sessionFor(token) ?? null;
   const connecting = !!body && typeof body === "object" && (body as { method?: unknown }).method === "initialize";
-  const server = createAmoMcpServer(service, sessionId ? { sessionId } : null, connecting, McpIdentities.isBotToken(token), identities?.discoversVision(token));
+  const server = createAmoMcpServer(service, sessionId ? { sessionId } : null, connecting, McpIdentities.isBotToken(token), identities?.discovery(token));
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     void transport.close();

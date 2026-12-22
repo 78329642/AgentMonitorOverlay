@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ModelProfile, SessionItem, Workspace } from "@amo-studio/protocol";
-import { DEMO_FILE, DEMO_FILE_TEXT, TINY_PNG_BASE64, mockCodexProvider, removeTempDir, startMockModel, type MockModelServer } from "@amo-studio/testkit";
+import { DEMO_FILE, DEMO_FILE_TEXT, TINY_PNG_BASE64, defaultScript, mockCodexProvider, removeTempDir, startMockModel, type MockModelServer } from "@amo-studio/testkit";
+import { readExecutionPlan } from "@amo-studio/protocol";
 import { Store } from "../../store/store.js";
 import { writeAutoCompactProfiles } from "../compact.js";
 import { StaticCredentialReader } from "../credentials.js";
@@ -64,7 +65,14 @@ const until = async (pred: () => boolean, label: string, timeoutMs = 30_000) => 
 };
 
 beforeAll(async () => {
-  mock = await startMockModel();
+  mock = await startMockModel({ script(req) {
+    if (req.lastUserText !== "native checklist") return defaultScript(req);
+    const updates = req.toolOutputsSinceUser;
+    if (!req.tools.includes("update_plan") || updates >= 2) return { kind: "text", text: "checklist reply" };
+    return { kind: "function_call", name: "update_plan", arguments: { plan: [
+      { step: "Inspect", status: "completed" }, { step: "Verify", status: updates ? "completed" : "in_progress" },
+    ] } };
+  } });
 });
 
 afterAll(async () => {
@@ -123,6 +131,14 @@ describe("Codex runtime against the real app-server", () => {
     expect(turn.usage?.contextWindow).toBe(475_000);
     expect(turn.endedAt).toBeTruthy();
     expect(items(mainId).every((i) => i.raw?.turnId === turn.turnId)).toBe(true);
+  }, 60_000);
+
+  it("offers update_plan and delivers two native updates as one checklist", async () => {
+    const task = host.store.createTask({ title: "plan", workspaceId: workspace.id });
+    const s = await host.runtime.startSession({ taskId: task.id, topicId: null, profileId: "codex-mock", workspace, text: "native checklist" });
+    await until(() => lastAgent(s.id)?.markdown === "checklist reply" && settled(s.id)(), "checklist reply");
+    const plans = items(s.id).map(readExecutionPlan).filter(Boolean);
+    expect(plans).toMatchObject([{ completed: 2, steps: [{ title: "Inspect" }, { title: "Verify" }] }]);
   }, 60_000);
 
   it("sends a pasted image to the model and shows it on the person's message", async () => {

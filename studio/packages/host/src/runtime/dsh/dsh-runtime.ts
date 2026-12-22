@@ -422,7 +422,7 @@ export class DshRuntime extends RuntimeBase implements SessionRuntimeApi {
     const extra = bot || readOnly || taskExecutionPermission(this.store, input.taskId) || taskExecutor(this.store, input.taskId) ? { list: [], key: "" } : this.extraMcp({ workspaceId: input.workspace.id, cwd, ...(options.mcp ? { mcp: options.mcp } : {}) });
     input.beforeStart?.();
     const conn = this.spawn(cwd, profile, permission, `new-${Date.now()}`, options.model);
-    const token = this.options.identities?.issue(bot, this.channelIds.has(conn));
+    const token = this.options.identities?.issue(bot, this.channelIds.has(conn) ? "vision" : undefined);
     let session: Session;
     let image = false;
     let initialModel: string | undefined;

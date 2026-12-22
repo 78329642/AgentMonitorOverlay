@@ -1014,6 +1014,8 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
     const env = agentNetworkEnv(this.store, { ...shellHelpEnv(this.store), ...claudeEnv(profile, this.options.providers, this.options.credentials, home, this.options.baseEnv), ...(isolated && home.login === "local" && this.isSubscription(profile) ? claudeSettingsEnv(home.dir) : {}), ...claudeAutoCompactEnv(this.store, profile.id) });
     guardShellEnv(this.store, cwd, env);
     const settingsEnv = !isolated && home.login === "local" ? claudeSettingsEnv(home.dir) : {};
+    // The SDK hides even deferred TaskCreate/TaskUpdate in non-interactive mode without this opt-in.
+    env.CLAUDE_CODE_ENABLE_TODO_TOOLS ??= settingsEnv.CLAUDE_CODE_ENABLE_TODO_TOOLS ?? "1";
     const secrets = [env, settingsEnv].flatMap((source) => [source.ANTHROPIC_API_KEY, source.ANTHROPIC_AUTH_TOKEN, source.CLAUDE_CODE_OAUTH_TOKEN]).filter((key): key is string => !!key);
     const live = newLive(
       (next) => {

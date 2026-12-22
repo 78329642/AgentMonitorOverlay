@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { removeTempDir, startMockAnthropic, TINY_PNG_BASE64, type ClaudeMockScript, type ClaudeMockServer } from "@amo-studio/testkit";
 import type { ModelProfile, Session } from "@amo-studio/protocol";
+import { readExecutionPlan } from "@amo-studio/protocol";
 import { Store } from "../../store/store.js";
 import { amoToolsFor } from "../../mcp/tools.js";
 import { json } from "../../mcp/tool-kit.js";
@@ -138,6 +139,23 @@ it("replaces the enqueue turn on a child report with its actual API review turn"
   const turn = store.findItems(session.id, "turn", {}, { newest: true, limit: 1 })[0];
   if (turn?.type !== "turn") throw new Error("Expected parent review turn");
   expect(store.getItem(item.id)).toMatchObject({ delegationReport, raw: { method: "user/inbox", turnId: turn.turnId } });
+});
+
+it.each(["read-only", "full-access"])("publishes the AMO fallback plan from a %s direct API tool call", async (permission) => {
+  deliveryHost = new HostService(store, runtime, profiles, { commonDir: join(root, "common") });
+  const name = "mcp__amo__session_update_plan";
+  script = (req) => req.afterToolOutput ? { kind: "text", text: "reported" } :
+    { kind: "tool_use", name, input: { plan: [{ step: "检查改动", status: "in_progress" }] } };
+  try {
+    const s = await start("checklist", { permission });
+    await ended(s);
+    expect(mock.requests[0]?.tools).toContain(name);
+    if (permission === "read-only") expect(mock.requests[0]?.tools).not.toContain("shell");
+    expect(store.listItems(s.id).map(readExecutionPlan).filter(Boolean)).toMatchObject([{ steps: [{ title: "检查改动", status: "in-progress" }] }]);
+    await runtime.sendMessage(s.id, "next");
+    await until(() => store.listItems(s.id).map(readExecutionPlan).filter(Boolean).length === 2);
+    await ended(s);
+  } finally { deliveryHost.taskPlans.stop(); }
 });
 
 it("executes a file tool and returns its result to the model before continuing", async () => {

@@ -241,7 +241,7 @@ describe("AI routing generation", () => {
       expect(JSON.parse(sent)).toMatchObject({ prompt, behaviors, channels: [{ id: generator.id, models: expect.arrayContaining([expect.objectContaining({ id: "fake-model" })]) }] });
       expect(result).toMatchObject({ name: "发布守门", lanes: [lane], generatedBy: { profileId: generator.id, model: "fake-model" } });
       expect(fake.calls.filter((call) => call.method === "thread/start").map((call) => call.params))
-        .toMatchObject([{ ephemeral: true, sandbox: "read-only", model: "fake-model" }]);
+        .toMatchObject([{ ephemeral: true, sandbox: "read-only", model: "fake-model", config: { "tools.update_plan.enabled": false } }]);
       expect(service.config.routingConfig()).toEqual(before);
       expect(store.listSessions()).toEqual([]);
     } finally {

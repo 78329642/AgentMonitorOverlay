@@ -1,5 +1,6 @@
 import type { PermissionResult, Query, SDKUserMessage, SlashCommand as SdkSlashCommand } from "@anthropic-ai/claude-agent-sdk";
 import type { McpLaunch } from "../mcp-launch.js";
+import type { ClaudeTaskPlan } from "./task-plan.js";
 import type { McpServerSpec } from "@amo-studio/protocol";
 import type { Id, QuestionPrompt, SessionStatus } from "@amo-studio/protocol";
 
@@ -96,6 +97,8 @@ export interface Live {
   blocks: Map<number, Id>;
   /** tool_use id -> tool item */
   tools: Map<string, Id>;
+  /** A CLI process can multiplex tools from the parent and several subagents. */
+  taskPlans: Map<Id, ClaudeTaskPlan>;
   /** tool_use id -> when the call was made */
   toolStarted: Map<string, number>;
   declinedTools: Set<string>;
@@ -178,6 +181,7 @@ export function newLive(push: Live["push"], end: Live["end"]): Live {
     text: new Map(),
     blocks: new Map(),
     tools: new Map(),
+    taskPlans: new Map(),
     toolStarted: new Map(),
     declinedTools: new Set(),
     approvals: new Map(),

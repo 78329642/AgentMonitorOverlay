@@ -774,6 +774,35 @@ describe("AMO MCP", () => {
     }
   });
 
+  it.each(["pi", "antigravity"] as const)("scopes %s fallback plans to the caller's running turn over HTTP", async (runtime) => {
+    const name = "session_update_plan";
+    const token = identities.issue(false, runtime === "antigravity" ? "plan" : undefined);
+    const s = store.createSession({ taskId: configTask.id, topicId: null, parentId: null, kind: "main", runtime, profileId: runtime, workspaceId: configTask.workspaceId, title: "", status: "running", writer: "workbench", runtimeRef: runtime });
+    if (runtime === "pi") identities.bind(token, s.id);
+    const client = await connect(MCP_TOKEN, token);
+    const plan = [{ step: "检查", status: "in_progress" }];
+    try {
+      expect((await client.listTools()).tools.map(t => t.name)).toContain(name);
+      if (runtime === "antigravity") {
+        expect((await call(client, name, { plan })).isError).toBe(true);
+        identities.bind(token, s.id);
+      }
+      expect((await call(client, name, { plan })).isError).toBe(true);
+      const createdAt = new Date().toISOString();
+      const turn = store.appendItem({ id: `turn-${runtime}`, sessionId: s.id, type: "turn", turnId: runtime, startedAt: createdAt, createdAt, state: "running" });
+      expect((await call(client, name, { plan })).data.progress).toBe("0/1 已完成");
+      expect((await call(client, name, { plan: [{ step: "检查", status: "completed" }] })).data.progress).toBe("1/1 已完成");
+      expect((await call(client, name, { plan: [{ step: " ", status: "completed" }] })).isError).toBe(true);
+      const plans = () => store.findItems(s.id, "tool", { name: "update_plan" });
+      expect(plans()).toMatchObject([{ input: "✓ 检查", raw: { turnId: runtime } }]);
+      expect(store.findItems(mainSessionId, "tool", { name: "update_plan" })).toEqual([]);
+      await call(client, name, { plan: [] });
+      expect(plans()).toMatchObject([{ input: "", summary: "0/0 已完成" }]);
+      if (turn.type === "turn") store.replaceItem({ ...turn, state: "completed" });
+      expect((await call(client, name, { plan })).isError).toBe(true);
+    } finally { await client.close(); }
+  });
+
   it("answers an unknown id with a readable tool error", async () => {
     const client = await connect();
     const r = await call(client, "task_get", { taskId: "nope" });
