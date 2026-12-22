@@ -42,10 +42,26 @@ function fixture() {
   return { store, bot, host, project, task, topic, work, move, submit, formal, servers, root, profiles };
 }
 
-it("opens one ordinary card after first-project confirmation and links its original chat message", async () => {
+it("limits inherited Codex access to opted-in projects and never widens a read-only review", async () => {
+  const { host, bot, project, root } = fixture();
+  mkdirSync(join(root, "other"));
+  const other = host.projects.addWorkspace({ name: "Other", path: join(root, "other") });
+  const grant = { mode: "follow", workspaceIds: [project.id] };
+  host.bots.save({ changes: { permission: "full-auto", assignmentPolicy: grant } }, bot.id);
+  const resolve = async (workspaceId: string, executionPermission: "read-only" | "workspace-write") =>
+    (await host.taskPlans.holderExecutor(bot.id, { workspaceId, managerTaskId: null, executionPermission }, "person")).options.permission;
+  expect(await resolve(project.id, "workspace-write")).toBe("full-auto");
+  expect(await resolve(other.id, "workspace-write")).toBe("workspace-write");
+  expect(await resolve(project.id, "read-only")).toBe("read-only");
+  host.bots.save({ changes: { assignmentPolicy: { mode: "read-only", workspaceIds: [] } } }, bot.id);
+  expect(await resolve(project.id, "workspace-write")).toBe("read-only");
+});
+
+it("opens one repair card after first-project confirmation and links its original chat message", async () => {
   const { host, work, bot, store, project, root } = fixture();
   expect(bot.preferences).not.toHaveProperty("homeWorkMode");
   const chat = await host.bots.home(bot.id);
+  store.appendItem({type:"agent",id:"button-error",sessionId:chat.id,createdAt:new Date().toISOString(),markdown:"登录按钮点击无响应，复现失败日志见原会话。",streaming:false});
   const input = { sessionId: chat.id, operationId: "first", text: "请修复登录按钮" };
   const plan = work.homePreview(bot.id, input);
   expect(plan).toMatchObject({ kind: "execute", project: { id: project.id }, confirmation: true });
@@ -60,8 +76,11 @@ it("opens one ordinary card after first-project confirmation and links its origi
   expect(retry).toMatchObject({ repeated: true, taskId: first.taskId });
   const card = store.getTask(first.taskId)!;
   expect(card.holderBot?.id).toBe(bot.id);
+  expect(card.originBrief).toMatchObject({sessionId:chat.id,itemId:"button-error",goal:input.text});
+  expect(card.requiredChecks).toHaveLength(4);
+  expect(roleCard(host,store.listSessions({taskId:card.id})[0]!.id)).toContain("登录按钮点击无响应");
   expect(card.lead).toBeFalsy();
-  expect(card.commissionedReviewDisabled).toBe(true);
+  expect(card.commissionedReviewDisabled).toBeFalsy();
   expect(store.listSessions({ taskId: card.id })).toHaveLength(1);
   const linked = work.board(bot.id).cards.find(row => row.taskId === card.id)!;
   expect(linked.sourceSessionId).toBe(chat.id);

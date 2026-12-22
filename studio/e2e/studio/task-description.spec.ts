@@ -11,6 +11,23 @@ test.afterEach(async () => {
   studio = undefined;
 });
 
+test("robot repair task shows the source and frozen checks", async () => {
+  studio = await launchStudio();
+  const { app, page } = studio;
+  const project = await studio.api<Workspace>("POST", "/api/workspaces", { path: studio.workspace("Release") });
+  const bot = await studio.api<{id:string}>("POST", "/api/bots", { name:"发布助手", purpose:"发布检查", memory:"", profileId:"codex-mock", workspaceId:project.id, enabled:true });
+  const home = await studio.api<{id:string}>("POST", "/api/bots/" + bot.id + "/home", {});
+  const title = "修复归档解包";
+  await studio.api("POST", "/api/bots/" + bot.id + "/work/start", {
+    workspaceId:project.id, sessionId:home.id, title, text:"修复源码归档解压时的中文路径错误", operationId:"origin-check",
+  });
+  await page.getByTestId("task-card").filter({hasText:title}).click();
+  await page.getByTestId("sidebar-description").click();
+  await page.getByText("来源与背景", {exact:true}).click();
+  await expect(page.locator(".task-origin-brief li")).toHaveCount(4);
+  await screenshot(app, "studio", "bot-task-origin", page);
+});
+
 test("task instructions stay in the sidebar while reading, editing, folding, and switching sessions", async () => {
   studio = await launchStudio();
   const { app, page } = studio;

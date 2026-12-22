@@ -39,7 +39,7 @@ function checkFile(root: string, file: string) {
 export function taskGitTools(service: ToolContext["service"], caller: ToolContext["caller"]): AmoTool[] {
   const session = caller && service.store.getSession(caller.sessionId);
   if (!session?.taskId || (!service.store.getTask(session.taskId)?.lead && taskExecutionPermission(service.store, session.taskId) !== "workspace-write")) return [];
-  if (isManagedPeer(service.store, session) || planeManagedScope(service.store, session.taskId)?.use_worktree === 0) return [];
+  if ((session.options.permission === "read-only" && !service.store.getTask(session.taskId)?.lead) || isManagedPeer(service.store, session) || planeManagedScope(service.store, session.taskId)?.use_worktree === 0) return [];
   return [{
     name: "task_git", title: "暂存文件或本地提交",
     description: "Only in work or reopen turns, stage explicit project-relative paths in the assigned tree. Never stage in notification or inquiry turns. Use force only for explicitly needed ignored files. For a user-requested local commit, first stage, then pass action=commit, the same paths and message. No push. Plane jobs only stage in independent worktrees.",
@@ -62,7 +62,7 @@ export function taskGitTools(service: ToolContext["service"], caller: ToolContex
           if (!isLocalLeadSession(store, s)) service.botLeads.assertManagementSession(s.id);
         } else {
           service.botLeads.assertOrdinarySession(s.id);
-          if (!task.managerTaskId || taskExecutionPermission(store, task.id) !== "workspace-write") throw denied("此执行卡没有写权限。");
+          if (s.options.permission === "read-only" || !task.managerTaskId || taskExecutionPermission(store, task.id) !== "workspace-write") throw denied("此执行卡没有写权限。");
           const owned = taskOwnership(store, task.id)?.ownedPaths;
           if (owned?.length && paths.some(p => !owned.some(o => p === o || p.startsWith(o.replace(/\/$/, "") + "/")))) throw denied("文件超出本卡派工范围。");
         }

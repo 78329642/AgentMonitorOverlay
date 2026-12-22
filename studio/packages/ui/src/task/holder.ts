@@ -82,7 +82,7 @@ export function holderRecordText(rows: readonly BotDeliveryStat[], workspaceId: 
 export function holderCandidateBlock(bot: StudioBot, task: Task, tasks: readonly Task[], profiles: readonly ModelProfile[]): string | undefined {
   if (!bot.enabled) return "已停用";
   if (!botProfiles(profiles).some((p) => p.id === bot.profileId)) return "模型渠道当前不可用";
-  if (bot.id === task.holderBot?.id) return "已经负责这项任务";
+  if (bot.id === task.holderBot?.id && !bot.assignmentPolicy && !task.assignmentMode) return "已经负责这项任务";
   const manager = task.managerTaskId ? tasks.find((t) => t.id === task.managerTaskId) : undefined;
   if (manager?.botLead?.kind === "appointed" && manager.botLead.term.botId === bot.id) return "是这张卡的直属主控，没法验收自己的交付";
   return undefined;

@@ -18,8 +18,10 @@ import { BOT_COMMISSION_PREFIX } from "./kv-keys.js";
 // Bot 持卡 step 1 (2026-12-11): the holder comes from the executor record (non-lead cards) or the lead's current term.
 // A term is current while ended_at IS NULL; studio_bot_lead_current_task keeps that to one row per task, so the join
 // cannot multiply tasks. Its identity is the appointment snapshot (name, avatar, profileId), its source a JSON column.
-const TASK_SELECT = `SELECT t.*, b.id AS bot_id, CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.bot') END AS executor_bot,
+const TASK_SELECT = `SELECT t.*, (SELECT value FROM kv WHERE key='task.brief:' || t.id) AS task_brief,
+  b.id AS bot_id, CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.bot') END AS executor_bot,
   CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.source') END AS executor_source,
+  CASE WHEN t.lead = 0 AND json_valid(executor.value) THEN json_extract(executor.value, '$.assignment.mode') END AS assignment_mode,
   CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.reason') END AS executor_reason,
   CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.generation') END AS executor_generation,
   CASE WHEN json_valid(executor.value) THEN json_extract(executor.value, '$.modelOverride') END AS executor_model_override,

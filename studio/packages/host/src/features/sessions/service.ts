@@ -1,3 +1,4 @@
+import { assignmentPermission } from "../bots/data.js";
 import { inheritedClaudeEnv } from "../../runtime/claude/config-dir.js";
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -133,7 +134,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
       else delete next[key];
     }
     const granted = isManagedPeer(this.store, s) ? "read-only" : s.taskId && !this.store.getTask(s.taskId)?.lead ? taskExecutionPermission(this.store, s.taskId) : undefined;
-    if (granted && next.permission !== dispatchPermissionId(s.runtime, granted)) {
+    if (granted && next.permission !== ((!isManagedPeer(this.store, s) && assignmentPermission(this.store, s.taskId)) || dispatchPermissionId(s.runtime, granted))) {
       throw new HostError("bad_request", "此执行卡的权限由主控派工指定。");
     }
     if ("fast" in p) {

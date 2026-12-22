@@ -263,6 +263,10 @@ test("station settings keep search and keyboard focus, save notifications and op
       const rect = el.getBoundingClientRect();
       return Math.max(Math.abs(rect.left + rect.width / 2 - innerWidth / 2), Math.abs(rect.top + rect.height / 2 - innerHeight / 2));
     })).toBeLessThan(2);
+    const assignment = permission.getByRole("combobox", { name: "接单执行权限" });
+    await assignment.selectOption("follow");
+    await permission.getByRole("checkbox", { name: "Garden" }).check();
+    await expect.poll(async () => (await studio.api<StudioBot[]>("GET", "/api/bots")).find(b => b.id === mint.id)?.assignmentPolicy?.workspaceIds.length).toBe(1);
     await shot("station-permission");
     const done = permission.getByRole("button", { name: "完成" });
     await done.focus();

@@ -338,6 +338,7 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     };
     this.taskPlans.releaseReady = id => this.releasePlans.canStart(id);
     this.orchestration.releaseSubmission = result => this.releasePlans.submitting(result);
+    this.orchestration.releaseAcceptance = result => this.releasePlans.accepting(result);
     router.reserveLeadWrite = (session, itemId) => reserveAutomaticLeadWrite(this, session, itemId);
     router.checkTaskDependencies = (taskId, purpose, sessionId, confirmed) => {
       if (sessionId && (purpose === "work" || purpose === "reopen") && this.store.getTask(taskId)?.lead) checkManualLeadWrite(this, sessionId);

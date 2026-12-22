@@ -22,6 +22,7 @@ export function managementRoot(tasks: readonly Task[], taskId: Id, { includeComp
 
 /** Each result records the submitter's evidence, gap or specific action requested of the reviewer. */
 export interface TaskAcceptanceCheck {
+  requiredId?: string;
   criterion: string;
   status: "verified" | "failed" | "unverified" | "needs-human";
   detail: string;

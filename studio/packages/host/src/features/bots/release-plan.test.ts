@@ -1,9 +1,10 @@
+import { assignmentPermission } from "./data.js";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import type { ModelProfile, ReleaseRequest } from "@amo-studio/protocol";
+import { DEFAULT_BOT_PREFERENCES, type ModelProfile, type ReleaseRequest } from "@amo-studio/protocol";
 import { removeTempDir } from "@amo-studio/testkit";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
 import { FakeServers } from "../../runtime/codex/fake-servers.test-support.js";
@@ -21,7 +22,7 @@ it("keeps the independent grants, file scope and product order",()=>{
   for(const change of [{commit:false},{push:false},{members:{...input.members,git:"a"}},{paths:["../outside"]},{paths:["src/*"]},{notes:""},{releases:[{...input.releases[0],publish:false}]}])
     expect(()=>releaseRequest({...input,...change})).toThrow();
 });
-async function setup() {
+async function setup(disablePeer?:string) {
   const root=mkdtempSync(join(tmpdir(),"amo-release-test-")), store=new Store(join(root,"studio.db"));
   const profiles:ModelProfile[]=[{id:"work-mock",label:"Mock",runtime:"codex",provider:null,model:null}];
   const servers=new FakeServers(profiles);
@@ -40,7 +41,8 @@ async function setup() {
   const host=new HostService(store,new CodexRuntime({store,servers,profiles}),profiles,{commonDir:join(root,"common")});
   dispose.push(async()=>{host.duty.stop();await servers.close();store.close();await removeTempDir(root);});
   const project=host.projects.addWorkspace({path:root,name:"Demo"});
-  const bot=(name:string)=>host.bots.save({name,profileId:"work-mock",purpose:"测试",workspaceId:project.id,enabled:true,memory:""}).id;
+  const bot=(name:string)=>host.bots.save({name,profileId:"work-mock",purpose:"测试",workspaceId:project.id,enabled:true,memory:"",
+    preferences:name===disablePeer?{...DEFAULT_BOT_PREFERENCES,allowPeerCollaboration:false}:undefined}).id;
   const members={fix:bot("修复员"),git:bot("提交员"),publish:bot("发版员")};
   const {session,task}=await host.tasks.createTask({workspaceId:project.id,title:"原发版任务",executorBotId:members.publish,firstSession:{profileId:"work-mock",text:"准备发版"}});
   const source=session!.id;
@@ -51,8 +53,36 @@ async function setup() {
   await idle(task.id);
   const request={...input,members};
   const plan=host.releasePlans, cmd=(action:string,more={})=>plan.command(source,{action,operation:input.operation,...more});
-  return {host,plan,source,cmd,store,task,idle,request,git,release,change:()=>{changed=true;}};
+  return {servers,project,host,plan,source,cmd,store,task,idle,request,git,release,change:()=>{changed=true;}};
 }
+it("carries the failure, applies the project grant to the actual turn and blocks missing or unverified checks",async()=>{
+  const {host,store,source,project,cmd,request,idle,servers,change}=await setup();
+  const itemId=randomUUID();
+  store.appendItem({id:itemId,sessionId:source,type:"agent",markdown:"tar.exe 解压中文路径失败 Invalid empty pathname\nAuthorization: Bearer sensitive",streaming:false,createdAt:new Date().toISOString()});
+  const policy={mode:"follow",workspaceIds:[project.id]};
+  host.bots.save({changes:{permission:"full-auto",assignmentPolicy:policy}},request.members.fix);
+  const {preview}=(await cmd("preview",{input:request}))!;
+  const progress=(await cmd("confirm",{input:request,preview}))!;
+  const manager=await idle(progress.managerId!);
+  await host.taskPlans.startReady();
+  const fix=progress.stages[0]!.taskId!, session=await idle(fix), task=store.getTask(fix)!;
+  expect(task.originBrief?.itemId).toBe(itemId);
+  expect(task.originBrief?.summary).not.toContain("sensitive");
+  expect(task.requiredChecks?.[0]?.criterion).toContain("Invalid empty pathname");
+  expect(task.requiredChecks?.at(-1)?.criterion).toContain("中文路径");
+  expect(store.getSession(session)?.options.permission).toBe("full-auto");
+  expect(servers.fakes.get("work-mock")!.calls.filter(c=>c.method==="turn/start").map(c=>c.params)).toContainEqual(expect.objectContaining({
+    threadId:store.getSession(session)?.runtimeRef,sandboxPolicy:{type:"dangerFullAccess"}
+  }));
+  change();
+  expect(()=>host.orchestration.submit(session,"完成","定向测试",{acceptanceChecks:[{criterion:"其他",status:"verified",detail:"通过"}]})).toThrow(/逐项/);
+  const checks=task.requiredChecks!.map(row=>({requiredId:row.id,criterion:row.criterion,status:"unverified" as const,detail:"尚未实测"}));
+  const result=host.orchestration.submit(session,"调查","归档",{acceptanceChecks:checks});
+  expect(()=>host.orchestration.review(manager,result.id,true,"通过")).toThrow(/尚未验证/);
+  host.orchestration.review(manager,result.id,false,"补测");
+  host.bots.save({changes:{assignmentPolicy:null}},request.members.fix);
+  expect(()=>assignmentPermission(store,fix)).toThrow(/接单权限已变化/);
+},30000);
 async function fixture() {
   const {host,plan,source,cmd,store,task,idle,request,git,release,change}=await setup();
   const {preview}=(await cmd("preview",{input:request}))!;
@@ -64,7 +94,10 @@ async function fixture() {
   const manager=await idle(progress.managerId!);
   await host.taskPlans.startReady();
   const fixSession=await idle(fix);
-  const deliver=(s:string)=>host.orchestration.submit(s,"完成","已验证",{acceptanceChecks:[{criterion:"验收",status:"verified",detail:"通过"}]});
+  const deliver=(s:string)=>{
+    const checks=store.getTask(store.getSession(s)!.taskId!)!.requiredChecks;
+    return host.orchestration.submit(s,"完成","已验证",{acceptanceChecks:checks?.map(row=>({requiredId:row.id,criterion:row.criterion,status:"verified" as const,detail:"使用当前候选重跑并核验文件"})) ?? [{criterion:"验收",status:"verified",detail:"通过"}]});
+  };
   const accept=async(s:string)=>{
     const result=deliver(s);
     host.orchestration.review(manager,result.id,true,"证据符合");
@@ -74,6 +107,12 @@ async function fixture() {
   change();
   return {host,plan,store,cmd,confirm,progress,fixSession,source,accept,idle,push,git,release,deliver,manager};
 }
+it("refuses a changed release candidate at review time",async()=>{
+  const {host,deliver,fixSession,manager}=await fixture();
+  const result=deliver(fixSession);
+  vi.mocked(ops.snapshot).mockReturnValue("changed-after-submission");
+  expect(()=>host.orchestration.review(manager,result.id,true,"通过")).toThrow(/交付版本/);
+},30000);
 it("preserves the original release session and resumes it once after two accepted results",async()=>{
   const {host,plan,cmd,confirm,progress,fixSession,source,accept,idle,push,git,release,deliver,store}=await fixture();
   expect((await confirm())?.stages.map(s=>s.taskId)).toEqual(progress.stages.map(s=>s.taskId));
@@ -149,6 +188,39 @@ it("rejects a revoked grant and never treats a returned delivery as accepted",as
   await expect(plan.step(source,input.operation)).rejects.toThrow(/停止/);
   expect(git).not.toHaveBeenCalled();
   expect(release).not.toHaveBeenCalled();
+},30000);
+
+it.each(["修复员","发版员"])("respects peer opt-out for %s when choosing automatically",async disabled=>{
+  const {plan,source,store}=await setup(disabled);
+  store.appendItem({id:randomUUID(),sessionId:source,type:"user",text:"排查启动失败",fromPerson:true,createdAt:new Date().toISOString()});
+  await expect(plan.propose(source,{jobs:[{bot:"修复员",instruction:"分析故障"},{bot:"提交员",instruction:"复核"}]})).rejects.toThrow(/主动协作/);
+},30000);
+
+it("chooses peers for a direct goal without granting Git or publication via ordinary jobs",async()=>{
+  const {plan,source,store,git,release,request}=await setup();
+  const send=(text:string)=>store.appendItem({id:randomUUID(),sessionId:source,type:"user",text,fromPerson:true,createdAt:new Date().toISOString()});
+  const jobs=[{bot:"修复员",instruction:"修复启动问题",write:true},{bot:"提交员",instruction:"验证修复结果"},{bot:"发版员",instruction:"核对版本"}];
+  for (const text of ["能否修复一下？","只分析启动问题","请分析启动问题","请修复启动问题，再让发版员核对版本","请修复启动问题，交给 @未知 复核"]) {
+    send(text);
+    await expect(plan.propose(source,{jobs})).rejects.toThrow();
+  }
+  send("那你修复一下，提交推送后继续发版。");
+  await expect(plan.propose(source,{fix:"修复员",git:"提交员",push:true,paths:request.paths,notes:request.notes,releases:request.releases})).rejects.toThrow(/文件/);
+  await expect(plan.propose(source,{jobs:[jobs[0],{bot:"提交员",instruction:"提交并推送"}]})).rejects.toThrow(/专用步骤/);
+  const receipt=await plan.propose(source,{jobs});
+  expect(receipt.status).toBe("已派卡");
+  expect(receipt.taskIds.map(id=>id && store.getTask(id)?.holderBot?.id)).toEqual([request.members.fix,request.members.git,request.members.publish]);
+  expect(git).not.toHaveBeenCalled();
+  expect(release).not.toHaveBeenCalled();
+},30000);
+
+it("validates unnamed release operations against the same explicit scope",async()=>{
+  const {plan,source,store,request}=await setup();
+  const input={fix:"修复员",git:"提交员",push:true,paths:request.paths,notes:request.notes,releases:request.releases};
+  store.appendItem({id:randomUUID(),sessionId:source,type:"user",text:"请修复 src/main.ts，然后提交并推送，公开发布 Studio 2.3.4 正式版、Android 1.2.3 正式版，发布说明：修复启动问题",fromPerson:true,createdAt:new Date().toISOString()});
+  await expect(plan.propose(source,{...input,paths:["other.ts"]})).rejects.toThrow(/文件/);
+  await expect(plan.propose(source,{...input,notes:"替换说明"})).rejects.toThrow(/公开说明/);
+  expect((await plan.propose(source,input)).status).toBe("已派卡");
 },30000);
 
 it("dispatches the original request once and never adds Git or release authority",async()=>{

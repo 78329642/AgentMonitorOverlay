@@ -54,7 +54,8 @@ export function tasksTools({ service, caller, model, ownTask, inOwnTopic }: Tool
         if (args.section === "prerequisites") return service.taskPlans.prerequisitePage(taskId, Number(args.offset ?? 0));
         if (args.section === "handoff") return model.handoffPage(taskId, typeof args.handoffId === "string" ? args.handoffId : "", Number(args.offset ?? 0));
         if (args.section !== "description") {
-          const task = model.taskGet(taskId);
+          const saved = service.store.getTask(taskId);
+          const task = { ...model.taskGet(taskId), originBrief: saved?.workspaceId === saved?.originBrief?.workspaceId ? saved?.originBrief : undefined, requiredChecks: saved?.requiredChecks };
           if (task.lead && caller && service.store.getSession(caller.sessionId)?.taskId === taskId) {
             const row = service.store.findItems(caller.sessionId, "notice", { "leadPatch.taskId": taskId }, { newest: true, limit: 1 })[0];
             if (row?.type === "notice" && row.leadPatch) {

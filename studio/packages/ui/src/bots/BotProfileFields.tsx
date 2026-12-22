@@ -47,7 +47,7 @@ export function BotAvatarPicker({ draft, busy, change, run }: { draft: Pick<BotI
   </>;
 }
 
-export function BotModelField({ link, profiles, draft, change, disabled, only }: { only?: "model" | "permission"; link: HostLink; profiles: readonly ModelProfile[]; draft: BotInput; change: ChangeBotDraft; disabled: boolean }) {
+export function BotModelField({ workspaces = [], link, profiles, draft, change, disabled, only }: { workspaces?: readonly Workspace[]; only?: "model" | "permission"; link: HostLink; profiles: readonly ModelProfile[]; draft: BotInput; change: ChangeBotDraft; disabled: boolean }) {
   const settings = useSettings(link);
   const choices = botProfiles(profiles);
   const current = profiles.find((profile) => profile.id === draft.profileId);
@@ -106,6 +106,28 @@ export function BotModelField({ link, profiles, draft, change, disabled, only }:
         descriptions={readOnlySupported ? { [defaultPermission]: "只读项目文件，不能写入" } : undefined} />
         : <small className="settings-hint">{loadingCatalog ? "正在读取…" : "暂无可选权限"}</small>}
       {!readOnlySupported && <small className="settings-hint">这里的权限用于聊天和执行任务。担任主控时使用只读会话。</small>}
+      {current?.runtime === "codex" && workspaces.length > 0 && <fieldset className="bot-assignment-policy" disabled={disabled}>
+        <legend>接单执行权限</legend>
+        <select aria-label="接单执行权限" value={draft.assignmentPolicy?.mode ?? ""} onChange={event => {
+          const mode = event.target.value as NonNullable<BotInput["assignmentPolicy"]>["mode"] | "";
+          change("assignmentPolicy", mode ? { mode, workspaceIds: [] } : null);
+        }}>
+          <option value="">沿用原有派工规则</option>
+          <option value="follow">跟随机器人权限</option>
+          <option value="workspace-write">工作区可写</option>
+          <option value="read-only">只读</option>
+        </select>
+        {draft.assignmentPolicy?.mode === "follow" && <>
+          <small>仅勾选的项目可使用上方权限。完全访问允许在沙箱外执行命令并联网，请只授权可信项目。</small>
+          {projectWorkspaces(workspaces).map(w => {
+            const ids = draft.assignmentPolicy!.workspaceIds;
+            return <label key={w.id}><input type="checkbox" checked={ids.includes(w.id)} onChange={event => change("assignmentPolicy", {
+              mode: "follow", workspaceIds: event.target.checked ? [...ids, w.id] : ids.filter(id => id !== w.id),
+            })} />{w.name}</label>;
+          })}
+        </>}
+        <small>新任务生效。主控和只读审核保持只读。跟随模式下未勾选的项目最多可写工作区。</small>
+      </fieldset>}
     </div>}
     {error && <small className="form-error">{error}</small>}
   </>;

@@ -3,6 +3,7 @@ import type { TaskAcceptanceCheck } from "@amo-studio/protocol";
 import { HostError } from "../../core/shared.js";
 
 export const acceptanceChecksSchema = z.array(z.object({
+  requiredId: z.string().trim().min(1).max(200).optional(),
   criterion: z.string().trim().min(1, "完成条件不能为空。").max(1000, "每条完成条件最多 1000 字符。"),
   status: z.enum(["verified", "failed", "unverified", "needs-human"]),
   detail: z.string().trim().min(1, "请写明验证证据、失败表现、未验证原因或需要人工执行的动作。").max(4000, "每条核对说明最多 4000 字符。"),

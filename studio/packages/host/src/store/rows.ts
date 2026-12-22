@@ -56,6 +56,8 @@ export function toTask(r: Row): Task {
     ...(typeof r.bot_id === "string" ? { botId: r.bot_id } : {}),
     ...(typeof r.executor_bot === "string" ? { executorBot: JSON.parse(r.executor_bot) as NonNullable<Task["executorBot"]> } : {}),
     ...held,
+    ...(typeof r.assignment_mode === "string" ? { assignmentMode: r.assignment_mode as Task["assignmentMode"] } : {}),
+    ...(typeof r.task_brief === "string" ? JSON.parse(r.task_brief) as Pick<Task, "originBrief" | "requiredChecks"> : {}),
     ...(typeof profile === "string" && profile ? { plannedModel: plannedModel(profile, { model, effort, fast }) } : {}),
     ...holderSwitch(r),
     title: str(r.title),

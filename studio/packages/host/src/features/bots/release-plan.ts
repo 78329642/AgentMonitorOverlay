@@ -1,7 +1,8 @@
+import { captureOrigin, freezeBrief } from "./task-brief.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { resolve } from "node:path";
-import { collaborationRoles, directCollaboration, splitRoleUpdate, splitAnnotationRefs, acceptsBotMessages, botCanSeeProject, type ReleaseRole, type ReleaseProgress, type ReleaseRequest, type TaskResult, type Task, type HostEvent } from "@amo-studio/protocol";
+import { collaborationRoles, directCollaboration, unnamedRelease, splitRoleUpdate, splitAnnotationRefs, acceptsBotMessages, botCanSeeProject, type ReleaseRole, type ReleaseProgress, type ReleaseRequest, type TaskResult, type Task, type HostEvent } from "@amo-studio/protocol";
 import type { FeatureHost } from "../../core/feature.js";
 import { HostError } from "../../core/shared.js";
 import { planeManagedScope, planeSelfTestOwner } from "../../store/plane-bot.js";
@@ -84,7 +85,7 @@ export class ReleasePlans {
     return hash([w.path,w.allowedBotIds,pinned.map(k=>{
       const bot = this.host.bots.bot(request.members[k]!);
       if (!acceptsBotMessages(bot) || !bot.enabled || !botCanSeeProject(bot,w)) throw fail("协作机器人已停用、拒收或无项目权限。");
-      return [bot.id,bot.name,bot.profileId,bot.model,bot.permission,bot.preferences,bot.purpose];
+      return [bot.id,bot.name,bot.profileId,bot.model,bot.permission,bot.preferences,bot.purpose,...(bot.assignmentPolicy?[bot.assignmentPolicy]:[])];
     })]);
   }
   private locate(taskId:string) {
@@ -145,6 +146,14 @@ export class ReleasePlans {
     if (found && !found.run.stopped) this.upstream(found.run,found.role);
     else if (found && found.run.original!==taskId) throw fail("协作已停止。");
   }
+  accepting(result:TaskResult) {
+    const found = this.locate(result.taskId);
+    if (!found || found.role !== "fix" || found.run.stopped || !found.run.request.commit) return;
+    this.valid(found.run);
+    const {run} = found;
+    if (result.id !== run.basis || !run.snapshot || run.snapshot !== this.ops.snapshot(run))
+      throw fail("修复文件与交付版本不一致，请退回并重新验证。");
+  }
   submitting(result:TaskResult) {
     const found = this.locate(result.taskId);
     if (!found) return;
@@ -200,15 +209,22 @@ export class ReleasePlans {
         item.botLetter && item.botLetter.kind!=="mention") return;
     return {id:item.id,text:item.botLetter?.text ?? splitAnnotationRefs(splitRoleUpdate(item.text).text).text.trim()};
   }
-  // Only the latest local human message supplies authority. Model arguments can narrow the work, never add people or grants.
-  private checkChatScope(request:ReleaseRequest, bots:ReturnType<Host["bots"]["list"]>,holder?:string) {
+  // The latest local human message fixes any named participants and all operation grants.
+  private checkChatScope(request:ReleaseRequest, bots:ReturnType<Host["bots"]["list"]>,source:Task) {
+    const holder=source.lead?undefined:source.holderBot?.id;
     const text=request.request;
     if (/[?？\x60]|(^|\n)\s*>|举例|例如|假设|比如|示例|引用|如果|假如|能否|要不要|能不能|是否可以|可以吗|吗[。！]?$|不要执行|别执行|暂不执行|先不执行|不用执行|仅讨论|只讨论|只询问|只问|(?:暂不|别|不用|不要|无需|禁止|取消|停止)(?:再|直接|自动)?(?:安排|派卡|派工|协作|执行|启动|联系)/u.test(text))
       throw fail("这条消息是提问、示例或带有限制，未派卡。请按本人原意回答。");
     const ordered=collaborationRoles(request).map(role=>bots.find(b=>b.id===request.members[role])!);
+    const automatic=!text.includes("@") && !bots.some(b=>text.includes(b.name));
+    if (automatic) {
+      const sender=source.botId || source.holderBot?.id;
+      if ((sender && !this.host.bots.peerEnabled(this.host.bots.bot(sender))) || ordered.some(bot=>!this.host.bots.peerEnabled(bot)))
+        throw fail("自主安排接力需要发起人和参与机器人开启主动协作。");
+    }
     let rest=text;
     const parts:string[]=[];
-    for (const bot of ordered) {
+    for (const bot of automatic?[]:ordered) {
       const name=bot.name;
       const at=rest.indexOf(name);
       if (at<0 || bots.some(b=>b.name!==name && b.name.startsWith(name) && rest.slice(at).startsWith(b.name)))
@@ -218,18 +234,28 @@ export class ReleasePlans {
     }
     parts.push(rest);
     const prose=parts.join(" ");
-    if (prose.includes("@") || !/先|再|后|依次|接力|顺序|接着|交给|协[作同]|安排|分工|然后|负责|提交|推送|发版|发布/.test(prose))
-      throw fail("请按用户点名的分工安排接力，普通提问无需派卡。");
+    if (prose.includes("@") || bots.some(b=>parts.some(part=>part.includes(b.name))))
+      throw fail("请核对原话中的机器人，不能遗漏或替换人选。");
     const edits=/^(?:请|先|再|负责|帮我|直接|完成|并|排查并|检查并|定位并|\s)*(?:修复|修好|改动|修改|调整|优化|实现|开发|编写|新增|创建|重构|更新|改一下|改成|改为|补充|写入)/;
     const restricted=/只读|只看|只查|只分析|仅检查|仅分析|禁止|不得|不要|不许|暂不|无需|不改|别改|不动|不必|不用|先别|不需要|暂缓|取消|停止|如果|假如/;
+    const goal=text.replace(/^(?:那你|请你|麻烦你|帮忙|帮我|请|先|\s)*/u,"");
+    const directed=automatic
+      ? edits.test(goal) || /^(?:分析|排查|检查|复核|评审|审核|调查|整理|验证|测试|对比|总结|审查|审阅|核对|安排|协作|分工|接力|定位|设计|研究|调研|解决|处理|完成)/u.test(goal)
+      : /先|再|后|依次|接力|顺序|接着|交给|协[作同]|安排|分工|然后|负责|提交|推送|发版|发布/.test(prose);
+    if (!directed)
+      throw fail("请依据本人明确的任务目标安排接力，普通提问无需派卡。");
     if (request.jobs) {
       for (const [i,job] of request.jobs.entries()) {
-        if (job.write && (/(?:全程|全部|所有人|都)(?:只读|不要改|不改|不能改)/.test(prose) || restricted.test(parts[0]!+" "+parts[i+1]!) || !edits.test(parts[i+1]!) || !edits.test(job.instruction)))
+        if (/(?:提交(?:代码|并推送|推送|到仓库|$)|(?:^|并|再|后|直接|负责|[，,。\s])(?:推送|发版|公开发布)|git\s+(?:push|commit|tag))/iu.test(job.instruction))
+          throw fail("普通协作不能执行提交、推送或发布，请使用专用步骤核对授权。");
+        const scope=automatic?goal:parts[i+1]!;
+        if (job.write && (/(?:全程|全部|所有人|都)(?:只读|不要改|不改|不能改)/.test(prose) || restricted.test(parts[0]!+" "+scope) || !edits.test(scope) || !edits.test(job.instruction)))
           throw fail("当前分工未明确授权这一步改项目，请按原话使用只读权限或询问缺少的工作范围。");
       }
       return;
     }
-    const exact=directCollaboration(text.replace(/^(?:请安排|请让|请|安排)\s*(?=@)/u,""),bots,holder);
+    const exact=automatic?unnamedRelease(text,request.members,holder):directCollaboration(text.replace(/^(?:请安排|请让|请|安排)\s*(?=@)/u,""),bots,holder);
+    if (automatic && !exact) throw fail("未能核对修复文件和提交、推送或公开发布范围。可先用 jobs 安排已授权的修复和验证，无需本人点名。");
     if (!exact || exact.jobs || exact.commit!==request.commit || exact.push!==request.push ||
         hash(exact.paths)!==hash(request.paths) || hash(exact.members)!==hash(request.members))
       throw fail("请按本人指定的修复文件、提交和推送范围安排，不得扩大授权。");
@@ -249,7 +275,7 @@ export class ReleasePlans {
     const resolveBot=(name:unknown)=>{
       if (!name) return "";
       const found=bots.filter(b=>b.name===name);
-      if (found.length!==1) throw fail("请按用户指定的机器人全名安排，不能替换人选。");
+      if (found.length!==1) throw fail("请核对机器人全名，确保能唯一匹配。");
       return found[0]!.id;
     };
     const parsed=proposalSchema.parse(raw);
@@ -260,7 +286,7 @@ export class ReleasePlans {
       jobs:jobs?.map(j=>({botId:resolveBot(j.bot),instruction:j.instruction,write:j.write})),
       commit:!!git,push,paths,notes,releases:releases.map(r=>({...r,publish:true}))
     });
-    this.checkChatScope(input,bots,source.lead?undefined:source.holderBot?.id);
+    this.checkChatScope(input,bots,source);
     const draft=await this.command(sessionId,{action:"preview",input},person);
     if (!draft?.preview) throw fail("请重新核对分工。");
     const result=await this.command(sessionId,{action:"confirm",input,preview:draft.preview},person);
@@ -425,7 +451,10 @@ export class ReleasePlans {
         const result = await this.host.tasks.createTask({workspaceId,topicId:run.topic,lead:true,leadMode:"local",leadWorktree:false,
           title:"协作 · "+original.title.slice(0,45),
           firstSession:{profileId:session.profileId,text:"你是本次协作的只读主控。系统按本人发送的要求建卡，请等待交付，不要重复派工。逐项核对交付证据，验收通过才启动下一步，最终交用户验收。原任务 "+original.id}
-        },task=>{run.managerId=task.id; this.save(run);});
+        },task=>{
+          freezeBrief(this.store,task,captureOrigin(this.store,session.id,workspaceId,request.request,run.messageId));
+          run.managerId=task.id; this.save(run);
+        });
         run.managerSession=result.session?.id;
       }
       run.managerSession ??= this.host.orchestration.teamSession(run.managerId!);
@@ -437,7 +466,7 @@ export class ReleasePlans {
         const job=jobAt(request,role);
         return {
           key:role, title:job ? job.instruction.slice(0,60) : (role==="git" && !request.push?"仅提交":title[role as keyof typeof title])+" · "+original.title.slice(0,48),
-          route:"fallback", holderBotId:request.members[role]!, holderReason:"用户在原对话指定的分工", permission:writable(request,role)?"workspace-write":"read-only",
+          route:"fallback", holderBotId:request.members[role]!, holderReason:"根据原对话安排的接力分工", permission:writable(request,role)?"workspace-write":"read-only",
           dependsOn:i?[jobs[i-1]!]:[], completionCriteria:job?"按分工交付成果和验证证据。":role==="fix"?"逐项归因、验证、列出变更和未复现项。":"提供 Host 操作回执和实际核验结果。",
           description:"原任务 "+original.id+" · "+request.request.slice(0,1200),
           firstMessage:[request.request,"原任务 "+original.id+"。以 Host 记录的授权为准。禁止自行提交代码、推送、发布、改标签或另派任务。",

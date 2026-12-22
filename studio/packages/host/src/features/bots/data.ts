@@ -25,6 +25,7 @@ export const botsEnabled = (store: Store): boolean => store.getKv(BOTS_ENABLED_K
  */
 export interface TaskExecutor {
   bot: TaskHolderBot;
+  assignment?: { workspaceId: Id; mode: NonNullable<BotInput["assignmentPolicy"]>["mode"]; permission: string };
   source: TaskHolderSource;
   reason?: string;
   generation: number;
@@ -90,6 +91,32 @@ export function enabledExecutorBot(store: Store, botId: Id): BotInput {
   return bot;
 }
 
+/** Only a user-saved project grant can broaden the Codex sandbox. A review always stays read-only. */
+export function assignedExecutor(store: Store, executor: TaskExecutor, workspaceId: Id, scope?: string): TaskExecutor {
+  if (scope === "read-only") return executor;
+  const bot = enabledExecutorBot(store, executor.bot.id);
+  const policy = bot.assignmentPolicy;
+  if (bot.profileId !== executor.profileId) throw new HostError("conflict", "机器人渠道已变化，请重新派工。");
+  if (!policy) return executor;
+  const mode = policy.mode;
+  const permission = mode === "read-only" || bot.permission === "read-only" || !bot.permission ? "read-only"
+    : mode === "follow" && policy.workspaceIds.includes(workspaceId) ? bot.permission : "workspace-write";
+  return { ...executor, assignment: { workspaceId, mode, permission }, options: { ...executor.options, permission } };
+}
+
+export function assignmentPermission(store: Store, taskId: Id | null) {
+  const executor = taskExecutor(store, taskId);
+  if (!taskId || !executor?.assignment) return;
+  const task = store.getTask(taskId);
+  const { workspaceId, permission } = executor.assignment;
+  if (!task || task.lead || task.workspaceId !== workspaceId || taskExecutionPermission(store, taskId) === "read-only") return "read-only";
+  const live = assignedExecutor(store, executor, workspaceId);
+  const current = enabledExecutorBot(store, executor.bot.id);
+  if (!current.assignmentPolicy || current.profileId !== executor.profileId || live.assignment?.permission !== permission)
+    throw new HostError("conflict", "机器人接单权限已变化，请在当前项目重新指派后继续。");
+  return permission;
+}
+
 export function botPermission(value: unknown, runtime: Session["runtime"], claudeBaseUrl?: string): string {
   if (value == null) return defaultBotPermission(runtime);
   const choices = runtime === "claude" ? claudePermissions(claudeBaseUrl) : runtime === "dsh" ? DSH_PERMISSIONS
@@ -138,7 +165,7 @@ export function newChatOptions(store: Store, taskId: Id | null, profileId: Id, r
   const task = store.getTask(taskId);
   if (task?.lead || (task?.managerTaskId && options.permission === readOnlyBotPermission(runtime))) return { ...options, permission: readOnlyBotPermission(runtime) };
   const grant = taskExecutionPermission(store, taskId);
-  if (grant) return { ...options, permission: dispatchPermissionId(runtime, grant) };
+  if (grant) return { ...options, permission: assignmentPermission(store, taskId) ?? dispatchPermissionId(runtime, grant) };
   const executor = taskExecutor(store, taskId);
   if (executor) return { ...options, permission: executor.options.permission ?? fallback };
   const bot = store.db.prepare("SELECT json_extract(data, '$.profileId') AS profileId, json_extract(data, '$.permission') AS permission FROM studio_bots WHERE task_id = ?").get(taskId) as { profileId: string; permission: string | null } | undefined;
@@ -168,7 +195,7 @@ export function updatedChatOptions(store: Store, session: Session, options: Sess
   const fallback = defaultBotPermission(session.runtime);
   if (store.getTask(session.taskId)?.lead || isManagedPeer(store, session)) return { ...options, permission: readOnlyBotPermission(session.runtime) };
   const grant = taskExecutionPermission(store, session.taskId);
-  if (grant) return { ...options, permission: dispatchPermissionId(session.runtime, grant) };
+  if (grant) return { ...options, permission: assignmentPermission(store, session.taskId) ?? dispatchPermissionId(session.runtime, grant) };
   return isBotTask(store, session.taskId) || taskExecutor(store, session.taskId) ? { ...options, permission: session.options.permission ?? fallback } : options;
 }
 

@@ -57,7 +57,20 @@ export interface TaskHolderSwitch { operationId: Id; to: TaskHolderBot | null; s
 /**
  * A task belongs to one workspace (the common space when no project was picked) and sits in at most one topic.
  */
+export interface TaskOrigin {
+  workspaceId: Id;
+  sessionId: Id;
+  taskId: Id;
+  itemId?: Id;
+  evidenceIds: Id[];
+  summary: string;
+  goal: string;
+}
+
 export interface Task {
+  originBrief?: TaskOrigin;
+  assignmentMode?: "follow" | "workspace-write" | "read-only";
+  requiredChecks?: { id: string; criterion: string }[];
   /** Explicitly commissioned from a Bot's work list. Ordinary cards with participants keep delivering in chat. */
   commissionedWork?: true;
   /** The user opted this independent assignment out of formal delivery. Ownership and the original brief stay intact. */

@@ -1,3 +1,4 @@
+import { captureOrigin, freezeBrief, repairChecks } from "./task-brief.js";
 import { createHash, randomUUID } from "node:crypto";
 import { acceptsBotMessages, TASK_DESCRIPTION_MAX, topicWorkspaceIds, type BotAssignment, type BotAssignmentCandidate, type BotAssignmentPreview, type BotHomeWorkDraft, type BotHomeWorkPreview, type BotLeadAppointmentInput, type BotLeadOperationReceipt, type ModelProfile } from "@amo-studio/protocol";
 import { assignmentData, assignmentFingerprint, validateMaterials } from "./assignment.js";
@@ -38,7 +39,7 @@ type HomeGrant = { workspaceId: Id; kind: "execute" | "lead"; scope: string };
 type HomeReceipt = { operationId: Id; binding: string; sessionId: Id; taskId: Id } &
   ({ kind: "execute" | "lead"; sourceItemId?: Id } | { kind: "append"; title: string });
 type Saved = { follows: Follow[]; starts: Start[]; supplements?: Supplement[]; homeGrants?: HomeGrant[]; homeReceipts?: HomeReceipt[] };
-type Principal = Pick<StudioBot, "id" | "taskId" | "homeSessionId" | "preferences" | "workspaceId" | "profileId" | "permission" | "enabled">;
+type Principal = Pick<StudioBot, "id" | "taskId" | "homeSessionId" | "preferences" | "workspaceId" | "profileId" | "permission" | "assignmentPolicy" | "enabled">;
 type Callbacks = {
   notify(item: SessionItem): void;
   profile(id: Id): ModelProfile;
@@ -53,7 +54,7 @@ type Callbacks = {
 };
 
 function grant(bot: Principal, path: string) {
-  return createHash("sha256").update(JSON.stringify([bot.profileId, bot.permission ?? null, path])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([bot.profileId, bot.permission ?? null, path, ...(bot.assignmentPolicy ? [bot.assignmentPolicy] : [])])).digest("hex");
 }
 // Older MCP clients can use their existing grant. An obsolete mode never authorizes this path.
 const legacyDirect = (bot: Principal) => !!bot.preferences?.directWork && !("homeWorkMode" in bot.preferences);
@@ -419,6 +420,10 @@ export class BotWork {
         const bot = this.homeBot(id, draft.sessionId);
         const workspace = this.project(bot, projectId);
         const saved = this.read(id);
+        if (action === "lead") {
+          const created = this.store.getTask(taskId);
+          if (created) freezeBrief(this.store, created, captureOrigin(this.store, draft.sessionId, projectId, draft.text));
+        }
         if (plan.confirmation) {
           const grants = (saved.homeGrants ??= []);
           grants.push({ workspaceId: projectId, kind: action, scope: homeScope(bot, workspace) });
@@ -1016,6 +1021,9 @@ export class BotWork {
       let notice: SessionItem | undefined;
       await this.cb.create(bot, data, task => {
         // The callback runs in the new task's transaction, before a session can be started.
+        const origin = basis ? this.store.getTask(basis.taskId)?.originBrief : captureOrigin(this.store, sessionId, workspace.id, data.text, data.sourceItemId);
+        const required = repairChecks(data.text, origin);
+        freezeBrief(this.store, task, origin, required);
         const saved = this.read(id);
         const current = this.principal(id);
         this.assertActive(current);
@@ -1036,8 +1044,8 @@ export class BotWork {
         saved.starts.unshift({ taskId: task.id, workspaceId: workspace.id, sessionId, sourceItemId: data.sourceItemId ?? notice?.id, operationId: data.operationId, autonomous: !!continuation, fingerprint,
           title: data.title, text: data.text, ...(data.attachments ? { attachments: data.attachments } : {}), ...(data.topicId ? { topicId: data.topicId } : {}), createdAt: date(),
           ...(basis?.evidence ? { sourceTaskId: basis.taskId, resultId: basis.evidence.id } : {}) });
-        // New commissions report back on the original card. "1" and "chat" remain the legacy review contract.
-        this.store.setKv(BOT_COMMISSION_PREFIX + task.id, "ordinary");
+        // A repair with an observed failure needs a reviewable result. Other ordinary work stays in chat.
+        this.store.setKv(BOT_COMMISSION_PREFIX + task.id, required.length && origin?.summary ? "1" : "ordinary");
         saved.follows.unshift({ id: randomUUID(), workspaceId: task.workspaceId, taskId: task.id, sessionId, sourceItemId: data.sourceItemId,
           when: "review", state: "watching", baseline: "", delivery: true, createdAt: date() });
         if (continuation) {

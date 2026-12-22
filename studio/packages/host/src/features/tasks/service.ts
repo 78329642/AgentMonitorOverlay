@@ -8,7 +8,7 @@ import { HostError, sessionOptions, sessionMoving, LEGACY_COMMON_WORKSPACE_KEY, 
 import { Feature } from "../../core/feature.js";
 import { managesTask } from "../../core/role.js";
 import { fillDefaults, readModelPrefs } from "../../core/model-prefs.js";
-import { assertBotTaskEnabled, botInstructions, botPermission, enabledExecutorBot, hasPendingBotReply, isBotTask, saveTaskExecutor, taskExecutor, type TaskExecutor } from "../bots/data.js";
+import { assignedExecutor, assignmentPermission, assertBotTaskEnabled, botInstructions, botPermission, enabledExecutorBot, hasPendingBotReply, isBotTask, saveTaskExecutor, taskExecutor, type TaskExecutor } from "../bots/data.js";
 import { readBotFiles } from "../bots/files.js";
 import { holderSwitch } from "../../store/holder-switch.js";
 import { executionOwner } from "../../store/execution-owner.js";
@@ -63,6 +63,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
   private readonly movingBefore = new Map<Id, boolean>();
   private readonly purposeBefore = new Map<Id, boolean>();
   private readonly settling = new Map<Id, NodeJS.Timeout>();
+  private readonly deferredReview = new Map<Id, Id>();
 
   /**
    * 进行中 ⇄ 待审阅 by the sessions (2026-10-26, the person asked for it; Studio moves the card, never an agent): when a
@@ -78,6 +79,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     const managers = new Map(this.store.listTasks().map((t) => [t.id, t.managerTaskId]));
     this.host.on("event", (e) => {
       if (e.type === "task.upserted") {
+        if (e.task.column !== "doing" || e.task.archivedAt) this.deferredReview.delete(e.task.id);
         const previous = managers.get(e.task.id);
         managers.set(e.task.id, e.task.managerTaskId);
         this.refreshManagerColumns(e.task.id, previous);
@@ -105,7 +107,12 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       this.refreshManagerColumns(s.taskId);
       if (preserves) {
         // A notification can finish after the last child's delivery event and its settle timer.
-        if (!moving) this.refreshLeadColumn(s.taskId);
+        if (!moving) {
+          this.refreshLeadColumn(s.taskId);
+          // A report can outlast the work turn's settle timer. A notice alone never requests review.
+          const work = this.deferredReview.get(s.taskId);
+          if (before && work) this.sessionStopped(s.taskId, work);
+        }
         return;
       }
       if (moving === before) {
@@ -119,7 +126,22 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
 
   /** Run after workflow listeners are installed so repairing a card also invalidates its old delivery. */
   recoverColumns(): void {
-    for (const task of this.store.listTasks()) if (task.lead) this.refreshLeadColumn(task.id);
+    for (const task of this.store.listTasks()) {
+      if (task.lead) this.refreshLeadColumn(task.id);
+      else if (task.column === "doing" && !task.archivedAt && !task.remote && !task.managerTaskId && !task.botId) {
+        // Older Hosts lost the timer when a review report immediately followed another session's work.
+        // Require the actual overlap and no later card edit, so a manually repositioned card stays put.
+        const sessions = this.store.listSessions({ taskId: task.id }).filter(s => !s.archivedAt && !s.holderRetired);
+        if (sessions.length < 2 || sessions.some(s => s.status !== "idle")) continue;
+        const turns = sessions.map(s => this.store.findItems(s.id, "turn", {}, { newest: true, limit: 1 })[0])
+          .filter(t => t?.type === "turn").sort((a, b) => (b.endedAt ?? "").localeCompare(a.endedAt ?? ""));
+        const report = turns[0], work = turns.find(t => !keepsAcceptance(t.messagePurpose ?? "work"));
+        if (report?.messagePurpose !== "notification" || report.state !== "completed" || !report.endedAt ||
+            work?.state !== "completed" || !work.endedAt || task.updatedAt > work.endedAt) continue;
+        const elapsed = Date.parse(work.endedAt) + this.reviewSettleMs;
+        if (Date.parse(report.startedAt) <= elapsed && Date.parse(report.endedAt) >= elapsed) this.sessionStopped(task.id, work.sessionId);
+      }
+    }
   }
 
   /** Stopping a turn is not a delivery. Check the whole explicit tree, including nested coordinators. */
@@ -165,12 +187,14 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
   }
 
   private sessionStarted(taskId: Id): void {
+    this.deferredReview.delete(taskId);
     clearTimeout(this.settling.get(taskId));
     this.settling.delete(taskId);
     if (this.followsSessions(taskId, "review") || this.followsSessions(taskId, "done")) this.updateTask(taskId, { column: "doing" });
   }
 
   private sessionStopped(taskId: Id, endedSessionId?: Id): void {
+    this.deferredReview.delete(taskId);
     clearTimeout(this.settling.get(taskId));
     const timer = setTimeout(() => {
       this.settling.delete(taskId);
@@ -186,6 +210,10 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
             .filter(s => !s.archivedAt && !s.holderRetired).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
           const last = stopped && this.store.findItems(stopped.id, "turn", {}, { newest: true, limit: 1 })[0];
           if (stopped?.status === "interrupted" || stopped?.status === "error" || (last?.type === "turn" && last.state !== "completed")) return;
+          if (stopped && this.store.listSessions({ taskId }).some(s => sessionMoving(s) && keepsAcceptance(currentMessagePurpose(this.store, s.id)))) {
+            this.deferredReview.set(taskId, stopped.id);
+            return;
+          }
         }
         if (this.hasStartingSession(taskId) || this.store.listSessions({ taskId }).some(sessionMoving) || hasPendingBotReply(this.store, taskId) || this.hasPendingManagedWork(taskId) || this.planeRootNeedsDelivery(taskId)) return;
         this.updateTask(taskId, { column: "review" });
@@ -443,7 +471,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     if (!first || typeof first.text !== "string" || !first.text.trim() || first.resumeFrom !== undefined || input.lead || input.leadMode) {
       throw new HostError("bad_request", "机器人执行需要填写第一句话并直接开始新的任务会话。");
     }
-    const executor = this.botExecutor(id);
+    const executor = assignedExecutor(this.store, this.botExecutor(id), input.workspaceId ?? this.commonWorkspace().id);
     if (first.profileId !== executor.profileId) throw new HostError("conflict", "机器人的模型渠道已变更，请刷新后重新选择。");
     return executor;
   }
@@ -743,6 +771,8 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     const manager = task.managerTaskId ? this.store.getTask(task.managerTaskId) : undefined;
     const sessions = this.store.listSessions({ taskId: id }).filter((session) => !session.archivedAt && session.kind !== "sub");
     const pendingProfile = this.pendingProfileId?.(id);
+    const assigned = taskExecutor(this.store, id)?.assignment?.permission;
+    if (assigned && assigned !== "workspace-write") return { enabled: assigned !== "read-only" && assigned !== "auto-review", eligible: false };
     const eligible = !!manager?.lead && !manager.archivedAt && !task.archivedAt && !task.lead && !task.remote && !planeSelfTestTask(this.store, id)
       && taskExecutionPermission(this.store, id) === "workspace-write"
       && (!pendingProfile || this.profiles.some((profile) => profile.id === pendingProfile && profile.runtime === "codex"))
@@ -760,6 +790,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       }
     }
     const state = this.networkAccess(id);
+    if (state.enabled && !state.eligible && !enabled) throw new HostError("read_only", "完全访问包含联网，请在机器人接单权限中调整。");
     if (task.remote || task.archivedAt || (enabled && !state.eligible)) throw new HostError("read_only", "只有工作区可写、在本项目使用 Codex 的受管执行卡可以联网。");
     if (state.enabled === enabled) return state;
     this.assertNetworkChangeIdle(id);
@@ -1112,7 +1143,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     if (grant && input.resumeFrom) throw new HostError("bad_request", "主控已指定执行卡权限，请在当前卡新建会话。");
     const requested = executor ? { ...executor.options } : sessionOptions(input.options);
     if (grant && !original?.lead) {
-      const permission = await this.f.sessions.resolveDispatchPermission(input.profileId, grant);
+      const permission = (!owner.managedPeer && assignmentPermission(this.store, owner.taskId)) || await this.f.sessions.resolveDispatchPermission(input.profileId, grant);
       // A helper keeps the holder's model, never the holder's write grant.
       if (!owner.managedPeer && requested.permission && requested.permission !== permission) throw new HostError("bad_request", "此执行卡的权限由主控派工指定。");
       requested.permission = permission;

@@ -31,6 +31,20 @@ export function directCollaboration(text:string, bots:readonly {id:string;name:s
     return {request,members,jobs,paths:[],commit:false,push:false,releases:[],notes:""};
   }
   if (parts.length>3) return;
+  return releaseActions(request,fix,git,publish,holder);
+}
+
+// Only the actors come from the proposal. Parse permissions from the person's text as in named dispatch.
+export function unnamedRelease(text:string, members:ReleaseRequest["members"], holder?:string) {
+  if (text.length>4000 || text.includes("@")) return;
+  const parts=text.replace(/^(?:那你|请你|请|先|帮我|\s)*/u,"").split(/\s*[，,。\n]\s*(?:然后|再|接着|继续)?\s*(?=提交|公开发布)/u);
+  if (parts.length<2 || parts.length>3) return;
+  return releaseActions(text,{id:members.fix,action:parts[0]!},{id:members.git,action:parts[1]!},
+    parts[2] ? {id:members.publish,action:parts[2]} : undefined,holder);
+}
+
+type Actor={id:string;action:string};
+function releaseActions(request:string,fix:Actor,git:Actor,publish?:Actor,holder?:string): Omit<ReleaseRequest,"operation"|"managerId"> | undefined {
   const files=/^修复\s+([a-zA-Z0-9_.\/\-、]+)\s*(?:并验证|并测试)?$/u.exec(fix.action);
   const commit=/^提交(?:代码)?(并?推送(?:到同名分支)?)?[。]?$/u.exec(git.action);
   if (!files || !commit) return;

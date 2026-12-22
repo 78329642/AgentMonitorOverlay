@@ -326,6 +326,47 @@ describe("放进待办 (2026-11-05)", () => {
 });
 
 describe("进行中 ⇄ 待审阅", () => {
+  it("waits for the review report and resumes the work turn's pending transition", async () => {
+    const task = store.createTask({ title: "审核回报", workspaceId: alpha.id, column: "doing" });
+    const main = await service.tasks.addSession(task.id, { profileId: "p-ds" });
+    const reviewer = await service.tasks.addSession(task.id, { profileId: "p-ds" });
+    await service.sessions.sendMessage(reviewer.id, "审核");
+    await until(() => status(reviewer.id) === "idle");
+    await service.sessions.sendMessage(main.id, "[[busy: 400]] 审核回报", [], [], { purpose: "notification" });
+    await pause(200);
+    expect(status(main.id)).toBe("running");
+    expect(column(task)).toBe("doing");
+    await until(() => status(main.id) === "idle");
+    await pause(250);
+    expect(column(task)).toBe("review");
+  });
+
+  it("a notification alone leaves a manually positioned task alone", async () => {
+    const task = store.createTask({ title: "仅通知", workspaceId: alpha.id, column: "doing" });
+    const main = await service.tasks.addSession(task.id, { profileId: "p-ds" });
+    await service.sessions.sendMessage(main.id, "通知", [], [], { purpose: "notification" });
+    await until(() => status(main.id) === "idle");
+    await pause(200);
+    expect(column(task)).toBe("doing");
+  });
+
+  it("recovers a missed review after restart only if the card was not moved since the report", async () => {
+    const task = store.createTask({ title: "旧审核卡", workspaceId: alpha.id, column: "doing" });
+    const main = await service.tasks.addSession(task.id, { profileId: "p-ds" });
+    const reviewer = await service.tasks.addSession(task.id, { profileId: "p-ds" });
+    const start = new Date().toISOString();
+    const end = new Date(Date.parse(start) + 5000).toISOString();
+    store.appendItem({ type: "turn", id: "review", sessionId: reviewer.id, turnId: "review", state: "completed", createdAt: start, startedAt: start, endedAt: start, messagePurpose: "work" });
+    store.appendItem({ type: "turn", id: "report", sessionId: main.id, turnId: "report", state: "completed", createdAt: start, startedAt: start, endedAt: end, messagePurpose: "notification" });
+    service.tasks.recoverColumns();
+    await pause(200);
+    expect(column(task)).toBe("review");
+    service.tasks.updateTask(task.id, { column: "doing" });
+    service.tasks.recoverColumns();
+    await pause(200);
+    expect(column(task)).toBe("doing");
+  });
+
   it("an explicit work turn reopens a completed task but interrupting it never requests review", async () => {
     const task = store.createTask({ title: "继续已完成任务", workspaceId: alpha.id, column: "doing" });
     const s = await service.tasks.addSession(task.id, { profileId: "p-ds" });
@@ -376,17 +417,19 @@ describe("进行中 ⇄ 待审阅", () => {
     expect(column(task)).toBe("doing");
   });
 
-  it("leaves 待办 and the scheduler's task alone, and a card the person moved until a session starts or stops", async () => {
+  it("starts ordinary todos with the first work message and leaves scheduler tasks alone", async () => {
     const todo = store.createTask({ title: "待办", workspaceId: alpha.id, column: "todo" });
     const d = await service.tasks.addSession(todo.id, { profileId: "p-ds" });
     const scheduler = store.createTask({ title: "调度", workspaceId: alpha.id, column: "doing" });
     store.setKv(SCHEDULER_TASK_KEY, scheduler.id);
     const sch = await service.tasks.addSession(scheduler.id, { profileId: "p-ds" });
-    await service.sessions.sendMessage(d.id, "再看一眼");
+    expect(column(todo)).toBe("todo");
+    await service.sessions.sendMessage(d.id, "[[slow]]");
+    expect(column(todo)).toBe("doing");
     await service.sessions.sendMessage(sch.id, "排一下");
     await until(() => status(d.id) === "idle" && status(sch.id) === "idle");
     await pause(300);
-    expect(column(todo)).toBe("todo");
+    expect(column(todo)).toBe("review");
     expect(column(scheduler)).toBe("doing");
 
     // Moved back to 进行中 by the person while nothing runs: it stays there; renaming a session changes nothing.

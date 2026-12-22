@@ -1,3 +1,4 @@
+import { freezeBrief, repairChecks } from "../bots/task-brief.js";
 import { createHash } from "node:crypto";
 import { acceptsBotMessages, botCanSeeProject } from "@amo-studio/protocol";
 import { isCommon, isObjectId, managementRoot, retainsDelivery, supportsLeadRuntime, TASK_DESCRIPTION_MAX, TASK_PLAN_EXECUTION_PERMISSIONS, TASK_PLAN_MAX_TASKS, wouldCycle, type BotLeadTerm, type BotLeadTermRef, type Id, type MessagePurpose, type PlannedTask, type Session, type Task, type TaskPlan, type TaskHolderSource, type TaskPlanExecutionPermission, type TaskResult } from "@amo-studio/protocol";
@@ -8,7 +9,7 @@ import { HostError, sessionMoving, textPreview } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
 import { roleFacts } from "../../core/role.js";
 import { appointmentRequired, assertDistinctLeadChain, assertHolderOffChain, isLocalLeadSession, leadBotUnavailable } from "../../core/bot-lead-access.js";
-import { enabledExecutorBot, saveTaskExecutor, type TaskExecutor } from "../bots/data.js";
+import { assignedExecutor, enabledExecutorBot, saveTaskExecutor, type TaskExecutor } from "../bots/data.js";
 import { keepsAcceptance } from "../../runtime/message-purpose.js";
 import { DeliveryToolsError } from "../../runtime/delivery-tools.js";
 import { normalizeSparsePaths, TaskPlanWorktrees } from "./worktrees.js";
@@ -156,13 +157,13 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
     const refusal = workspaceBotRefusal(this.store, card.workspaceId, botId, name);
     if (refusal) throw new HostError("bad_request", refusal);
     if (card.networkAccess && this.requireProfile(executor.profileId).runtime !== "codex") throw new HostError("bad_request", `Bot「${name}」的模型渠道不是 Codex，接不了这张已授权联网的卡。`);
-    if (!card.executionPermission) return executor;
+    if (!card.executionPermission) return assignedExecutor(this.store, executor, card.workspaceId);
     const label = card.executionPermission === "read-only" ? "只读" : "工作区可写";
     const permission = await this.f.sessions.resolveDispatchPermission(executor.profileId, card.executionPermission).catch((error: unknown) => {
       if (error instanceof HostError) throw new HostError("bad_request", `Bot「${name}」的模型渠道不支持这张卡的「${label}」授权，换一个 Bot，或先改这张卡的派工权限。`);
       throw error;
     });
-    return { ...executor, options: { ...executor.options, permission } };
+    return assignedExecutor(this.store, { ...executor, options: { ...executor.options, permission } }, card.workspaceId, card.executionPermission);
   }
 
   validateChecker(task: Task) {
@@ -511,6 +512,16 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
           column: "todo",
           ...(t.firstMessage ? { firstMessage: t.firstMessage } : {}),
         }, (created) => {
+          const origin = manager?.originBrief?.workspaceId === created.workspaceId ? manager.originBrief : undefined;
+          const releaseFix = t.key === "fix" && plan.operationId?.startsWith("key:release-");
+          const criteria = t.lead || t.executionPermission === "read-only" ? [] : repairChecks(t.title, origin, !!releaseFix);
+          if (criteria.length && t.completionCriteria && !releaseFix) {
+            for (let start = 0; start < t.completionCriteria.length; start += 900) {
+              const condition = t.completionCriteria.slice(start, start + 900).trim();
+              if (condition) criteria.push(condition);
+            }
+          }
+          freezeBrief(this.store, created, origin, criteria);
           if (t.leadBotId) this.appointPlannedLead!(created, t.leadBotId, plan.id, t.key, run);
           else if (t.routeKey) setTaskDispatchRoute(this.store, created.id, t.routeKey, t.routeBotDeclined ? t.holderReason : undefined);
           const holder = holders.get(t.key);

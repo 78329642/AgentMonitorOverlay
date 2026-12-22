@@ -332,7 +332,7 @@ function BotSettingsEditor({ bot: selected, initialSection, link, state, enabled
         {detail !== "identity" && <section className="bot-editor-section" aria-labelledby="bot-editor-runtime-title">
           <h4 id="bot-editor-runtime-title">运行配置</h4>
           <div className="bot-editor-runtime">
-            {(!detail || detail === "model" || detail === "permission") && <BotModelField link={link} profiles={state.profiles} draft={draft} change={change} disabled={busy} only={detail} />}
+            {(!detail || detail === "model" || detail === "permission") && <BotModelField workspaces={visibleProjects} link={link} profiles={state.profiles} draft={draft} change={change} disabled={busy} only={detail} />}
             {(!detail || detail === "model") && selected.homeSessionId && <small className="settings-hint">主聊天从下一轮起使用新模型。跨渠道切换时，下次发送会自动交接上下文。同渠道的 Codex 主聊天也会同步默认项目和权限。</small>}
             {(!detail || detail === "computer" || detail === "project") && <BotLocalFields only={detail} workspaces={state.workspaces} draft={draft} change={change} disabled={busy} routingConfig={liveSettings?.routingConfig} />}
           </div>

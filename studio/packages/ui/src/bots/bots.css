@@ -226,6 +226,11 @@
 .bot-effort-field .effort-trigger { width: 104px; flex-basis: 104px; border: 1px solid var(--border); background: var(--panel-raised); }
 .bot-permission-panel { display: grid; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-l); background: var(--panel-raised); }
 .bot-permission-panel .ptile { max-width: 100%; }
+.bot-assignment-policy { display: grid; gap: 8px; padding: 10px 0 0; min-width: 0; margin: 4px 0 0; border: 0; border-top: 1px solid var(--border); }
+.bot-assignment-policy legend { padding: 0 8px 0 0; font-weight: 600; }
+.bot-assignment-policy select { width: 100%; padding: 7px 10px; background: var(--panel-raised); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-m); }
+.bot-assignment-policy label { display: flex; gap: 6px; align-items: center; overflow-wrap: anywhere; }
+.bot-assignment-policy small { color: var(--muted); line-height: 1.55; }
 .bot-form-field > textarea.field { height: auto; min-height: 62px; max-height: 40vh; resize: vertical; padding: 8px 10px; line-height: 1.55; }
 .bot-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .bot-device-field { display: flex; gap: 8px; align-items: center; height: var(--ctl); min-width: 0; padding: 0 10px; font-weight: 400; font-size: 13px; color: var(--text); border: 1px solid var(--border); background: var(--panel-raised); border-radius: var(--r-btn); }

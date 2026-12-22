@@ -168,7 +168,7 @@ export function HolderSwitchDialog({ link, task, tasks, bots, profiles, takeOff 
           <BotAvatar name={bot.name} avatar={bot.avatar} size={24} />
           <span className="holder-choice-text">
             <strong>{bot.name}<span className="holder-model"> · <Mark profile={profile(bot.profileId)} small /> {model} · 思考 {bot.effort ? effortLabel(bot.effort) : "默认"}</span></strong>
-            <span className="drawer-note">{why ?? (bot.purpose.split("\n")[0] || "没写职责")}</span>
+            <span className="drawer-note">{why ?? (holder?.id === bot.id ? "按当前接单权限重新指派，原会话将归档" : bot.purpose.split("\n")[0] || "没写职责")}</span>
             {stats && <span className="drawer-note holder-record" data-testid="holder-record">{holderRecordText(stats.find((s) => s.botId === bot.id)?.rows ?? [], task.workspaceId, botResponsibleTasks(bot.id, tasks).length)}</span>}
           </span>
         </label>;

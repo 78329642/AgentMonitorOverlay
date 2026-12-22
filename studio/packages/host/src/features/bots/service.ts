@@ -646,7 +646,15 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
     }
     const purpose = partial && previous && !Object.hasOwn(fields, "purpose") ? previous.purpose : boundedText(raw.purpose, "职责", 8000);
     const memory = partial && previous && !Object.hasOwn(fields, "memory") ? previous.memory : raw.memory.trim();
-    const data: BotInput = { name, avatar, profileId, model: model ?? null, effort: effort ?? null, fast: fast ?? null, permission, routingGroupId, workspaceId, enabled: raw.enabled, purpose, memory, ...(skills ? { skills } : {}), ...(preferences ? { preferences } : {}) };
+    const assignmentPolicy = fields.assignmentPolicy === undefined
+      ? sameProfile && previous?.permission === permission ? previous?.assignmentPolicy : undefined
+      : fields.assignmentPolicy as BotInput["assignmentPolicy"];
+    if (assignmentPolicy != null && fields.assignmentPolicy !== undefined) {
+      if (profile.runtime !== "codex" || !["follow", "workspace-write", "read-only"].includes(assignmentPolicy.mode) ||
+        !Array.isArray(assignmentPolicy.workspaceIds) || assignmentPolicy.workspaceIds.some(id => typeof id !== "string" || isCommon(this.requireLiveWorkspace(id))))
+        throw new HostError("bad_request", "请核对接单权限和授权项目。");
+    }
+    const data: BotInput = { name, avatar, profileId, model: model ?? null, effort: effort ?? null, fast: fast ?? null, permission, ...(assignmentPolicy ? { assignmentPolicy } : {}), routingGroupId, workspaceId, enabled: raw.enabled, purpose, memory, ...(skills ? { skills } : {}), ...(preferences ? { preferences } : {}) };
     const saved = this.writeBot(data, previous);
     this.turnSkills.clear(); // The next turn of every chat reads the skills again.
     return saved;
@@ -1228,7 +1236,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
       WHERE kv.key = 'remote.grants' AND json_extract(grant.value, '$.taskId') = ?`).get(task.id);
   }
 
-  private peerEnabled(bot: StudioBot): boolean {
+  peerEnabled(bot: StudioBot): boolean {
     return acceptsBotMessages(bot) && bot.preferences?.allowPeerCollaboration !== false && (!bot.taskId || this.localPeerTask(bot.taskId));
   }
 

@@ -1,3 +1,4 @@
+import { enforceRequired } from "../bots/task-brief.js";
 import { createHash, randomUUID } from "node:crypto";
 import { readOnlyBotPermission, reopenedCompletion, REOPENED_DELIVERY } from "@amo-studio/protocol";
 import { independentBotReview, independentBotWork, managementRoot, retainsDelivery, taskManagement, TASK_LESSON_MAX, UNITY_PLAYMODE_TEST_NAME, type BotLeadTaskState, type BotLeadTerm, type BotLeadTermRef, type DecisionRequest, type Id, type Session, type SessionItem, type Task, type TaskResult, type TaskResultHeader, type TaskResultPage, type TaskWorkflow, type TaskWorkflowSummaryPage, type TaskWorkflowSummaryQuery, type TaskWorktreeEvidence, type WorktreeIntegrationRequirement } from "@amo-studio/protocol";
@@ -84,6 +85,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
   /** Bot 持卡 step 6: a delivery was accepted or returned by its reviewer, inside that write (交付统计). */
   deliveryReviewed?: (task: Task, result: TaskResult) => void;
   validateChecker?: (task: Task) => unknown;
+  releaseAcceptance?: (result:TaskResult) => void;
   releaseSubmission?: (result:TaskResult) => void;
   deliveryFiled?: (task: Task, result: TaskResult) => void;
 
@@ -593,6 +595,7 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
       // A later accepted revision of a child must never silently replace what this lead reviewed.
       // Team jobs keep their plan hash and worktree evidence contract.
       const localLead = !!current.lead && !plane && (!!current.managerTaskId || !!this.f.tasks.deliveryMode(current, currentTerm));
+      enforceRequired(current, acceptanceChecks, false);
       const included = this.ready(current, localLead);
       if (localLead && !current.managerTaskId && acceptanceChecks.some(c => c.status === "failed"))
         throw new HostError("conflict", "仍有未通过的完成条件，请先修复并验证，再提交总交付。");
@@ -857,6 +860,8 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
         return currentLatest;
       }
       if (currentLatest.state !== "submitted" || current.column !== "review") throw new HostError("conflict", "此交付已经处理或任务已重新开始，请读取最新状态。");
+      if (accept) enforceRequired(current, currentLatest.acceptanceChecks ?? [], true);
+      if (accept) this.releaseAcceptance?.(currentLatest);
       const plane = !accept && expectedManager ? planeManagedScope(this.store, current.id) : undefined;
       if (plane && plane.root_task_id === expectedManager && usesPlaneSharedCheckout(this.store, plane) &&
           currentLatest.acceptanceChecks?.some((check) => check.status === "unverified") &&
