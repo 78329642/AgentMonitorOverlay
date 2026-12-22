@@ -4,6 +4,7 @@ import { newId } from "../../store/store.js";
 import { HostError, sessionMoving } from "../../core/shared.js";
 import { Feature } from "../../core/feature.js";
 import { withoutHostEnv } from "../../runtime/agent-env.js";
+import { guardModelEnv, modelCommandProblem } from "../../runtime/agent-shell.js";
 import { lowerAgentPriority } from "../../runtime/priority.js";
 
 // 值守 (duty, 2026-10-31, plans/issues.md): items that run at set times — every so many seconds, or once a day — and do
@@ -654,7 +655,11 @@ export class DutyFeature extends Feature<"sessions" | "tasks"> {
     if (!ws) return Promise.resolve({ code: null, output: "", last: "", error: "命令所在的项目不在了" });
     return new Promise((done) => {
       let output = "";
-      const child = spawn(command, { cwd: ws.path, shell: true, windowsHide: true, env: withoutHostEnv(process.env) });
+      const problem = modelCommandProblem(command);
+      if (problem) return done({ code: 64, output: problem, last: problem, error: problem });
+      const env = withoutHostEnv(process.env);
+      guardModelEnv(this.store, env);
+      const child = spawn(command, { cwd: ws.path, shell: true, windowsHide: true, env });
       lowerAgentPriority(child.pid);
       const keep = (b: Buffer) => {
         output = (output + b.toString("utf8")).slice(-OUTPUT_KEPT);

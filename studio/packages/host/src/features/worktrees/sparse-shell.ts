@@ -80,9 +80,3 @@ export function guardShellEnv(store: Store, cwd: string | undefined, env: NodeJS
   env.AMO_SPARSE_ASSETS = roots.map((r) => (r ? r + "/assets" : "assets").toLowerCase()).join("|");
   env.AMO_SPARSE_REASON = SPARSE_UNITY_REASON;
 }
-
-export function codexSparseShell(store: Store, cwd?: string) {
-  const env: Record<string, string> = {};
-  guardShellEnv(store, cwd, env);
-  return Object.fromEntries(Object.entries(env).map(([key, value]) => ["shell_environment_policy.set." + key, value]));
-}

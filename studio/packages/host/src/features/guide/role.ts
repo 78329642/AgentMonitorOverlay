@@ -1,7 +1,7 @@
 import { independentBotWork, isCommon, managementRoot, taskManagement, type BotLeadTerm, type Id, type Task } from "@amo-studio/protocol";
 import { textPreview } from "../../core/shared.js";
 import type { FeatureHost } from "../../core/feature.js";
-import { memoryLines, ROLE_DUTY, ROLE_NAME, roleFacts, roleReceipt, subjectFacts, type RoleFacts, type RoleSubject } from "../../core/role.js";
+import { memoryLines, NAMED_DELEGATION, NO_MODEL_PROCESS, ROLE_DUTY, ROLE_NAME, roleFacts, roleReceipt, subjectFacts, type RoleFacts, type RoleSubject } from "../../core/role.js";
 import { DISPATCH_MODEL_GUIDANCE, LEAD_DISPATCH_GUIDANCE, MANAGED_COLLAB_GUIDANCE, MILESTONE_GUIDANCE, WORKFLOW_READING_GUIDE } from "./guide.js";
 import { isPlaneBotWorker, planeManagedScope, planeSharedUnityWorker, usesPlaneLeadTree, usesPlaneSharedCheckout, usesPlaneSharedUnity } from "../../store/plane-bot.js";
 import { leadPolicyRoot, usesLeadTree } from "../../store/lead-tree.js";
@@ -73,9 +73,10 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
       ws ? `- 项目：${ws.name}（${ws.path}）。` : "",
       "- 只做发起者指定的调查或复核，给出结论、依据和未验证项，疑问写在回复里。系统自动回报发起者，由执行卡负责人整合、提问和交付。",
       "- 不修改文件，不操作 Unity Editor，不暂存或提交，不向主控发起决定或提交交付，不再委派。",
+      "- " + NO_MODEL_PROCESS,
     ].filter(Boolean).join("\n");
   }
-  const lines: string[] = [`## 你在 AMO Studio 里的角色：${ROLE_NAME[f.role]}`, "", ROLE_DUTY[f.role], ""];
+  const lines: string[] = [`## 你在 AMO Studio 里的角色：${ROLE_NAME[f.role]}`, "", ROLE_DUTY[f.role], NO_MODEL_PROCESS, ""];
   if (f.task?.lead && f.role !== "lead") lines.push(ROLE_DUTY.lead, "");
   lines.push(sessionLine);
   if (f.task) {
@@ -200,7 +201,7 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
     else {
       const config = service.config.routingConfig();
       const group = config.groups.find((g) => g.id === config.defaultGroupId);
-      lines.push(`- AMO 子会话：用户明确要求用某个渠道或型号开子对话（如「开个 Claude 子对话探讨」）时，直接用 session_start 填 model，不填 route。即使派工组里没有该模型也可开，必要时用 task_plan_models 查可用渠道和型号。仅提及模型不算指定。未点名时先查 session_routes。@派工组 只对本条消息生效，未指定时${group ? `用默认组「${group.name}」` : "当前没有默认组"}。有组时填 route，未匹配用 fallback，由组选择模型、强度和 Fast。交给 Bot 的行为仅供主控派发任务卡。无组时可自选 model、effort、fast。`);
+      lines.push(`- AMO 子会话：${NAMED_DELEGATION}即使派工组里没有该模型也可开，必要时用 task_plan_models 查可用渠道和型号。未点名时先查 session_routes。@派工组 只对本条消息生效，未指定时${group ? `用默认组「${group.name}」` : "当前没有默认组"}。有组时填 route，未匹配用 fallback，由组选择模型、强度和 Fast。交给 Bot 的行为仅供主控派发任务卡。无组时可自选 model、effort、fast。`);
     }
   }
   const marks = ws && !isCommon(ws) ? service.store.listFileMarks(ws.id).length : 0;

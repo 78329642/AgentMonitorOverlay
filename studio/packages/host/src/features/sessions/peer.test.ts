@@ -262,6 +262,21 @@ describe("session_start (开会话)", () => {
     expect(service.sessions.peerRoutes(caller.id).group?.id).toBe("g1");
   });
 
+  it("keeps a named review visible in the session tree with a return address despite a different default route", async () => {
+    service.config.updateSettings({ routingConfig: routing });
+    const tools = amoToolsFor(service, { sessionId: caller.id });
+    const start = tools.find(t => t.name === "session_start")!;
+    expect(start.description).toContain("使用 Codex 进行审核");
+    const receipt = await start.run({ model: "GPT", text: "独立审核改动", report: true, permission: "read-only" });
+    const review = JSON.parse(receipt.content[0]!.text);
+    expect(review).toMatchObject({ report: true, permission: "read-only" });
+    expect(store.getSession(review.sessionId)).toMatchObject({ profileId: "p-gpt", startedBy: caller.id, reportTo: caller.id });
+    const tree = await tools.find(t => t.name === "session_tree")!.run({ taskId: task.id });
+    // AMO peers use startedBy. The nested children field is for native branches and subagents.
+    expect(JSON.parse(tree.content[0]!.text).sessions).toContainEqual(expect.objectContaining({ id: review.sessionId, startedBy: caller.id }));
+    await until(() => userTexts(caller.id).some(text => text.includes(review.sessionId) && text.includes("这一轮做完了")));
+  });
+
   it("starts a named channel or model outside the default group without changing subsequent routing", async () => {
     service.config.updateSettings({ routingConfig: routing, modelPrefs: { "p-fast": { model: "fake-slow", fast: true } } });
     const peer = await service.sessions.startPeer(caller.id, { text: "独立评估", model: " gpt ", report: true });

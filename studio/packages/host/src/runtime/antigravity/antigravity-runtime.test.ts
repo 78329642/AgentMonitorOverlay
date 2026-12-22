@@ -252,6 +252,13 @@ describe("AntigravityRuntime lifecycle (mock ACP)", () => {
     expect(store.listItems(session.id).filter(i => i.type === "turn").map(i => i.state)).toEqual(["failed", "completed"]);
   });
 
+  it("declines a model process before offering command approval", async () => {
+    const { store, ws, task, runtime } = setup();
+    const session = await runtime.startSession({ taskId: task.id, topicId: null, profileId: PROFILE.id, workspace: ws, text: "[[ask: $prompt | codex exec --ephemeral -s read-only -]]" });
+    await waitFor(() => store.listItems(session.id).some(i => i.type === "notice" && i.message.includes("session_start")));
+    expect(store.listItems(session.id).some(i => i.type === "approval")).toBe(false);
+  });
+
   it("shows approval card in default ask mode and auto-approves in full-access", async () => {
     const { store, ws, task, runtime } = setup();
     const session = await runtime.startSession({ taskId: task.id, topicId: null, profileId: "antigravity", workspace: ws, text: "执行 [[ask: npm test]]" });

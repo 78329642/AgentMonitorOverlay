@@ -1,5 +1,5 @@
 import { codexAnswers, elicitationForm, formContent, storedAnswers, type ApprovalDecision, type Id, type QuestionReply, type SessionItem } from "@amo-studio/protocol";
-import { sparseCommandProblem } from "../../features/worktrees/sparse-unity.js";
+import { agentCommandProblem } from "../agent-shell.js";
 import { newId } from "../../store/store.js";
 import type { ServerRequest } from "./rpc-client.js";
 import type { CodexServerHandle } from "./server-manager.js";
@@ -76,7 +76,7 @@ export class CodexAsks {
     const toolItemId = params.itemId ? this.core.sessionState(s.id).items.get(params.itemId) : undefined;
     const tool = toolItemId ? this.core.store.getItem(toolItemId) : undefined;
     const toolSummary = tool?.type === "tool" ? (kind === "command" ? tool.input : tool.summary) || undefined : undefined;
-    const problem = kind === "command" && sparseCommandProblem(this.core.store, s.cwd, toolSummary ?? (Array.isArray(params.command) ? params.command.join(" ") : params.command));
+    const problem = kind === "command" && agentCommandProblem(this.core.store, s.cwd, toolSummary ?? (Array.isArray(params.command) ? params.command.join(" ") : params.command));
     if (problem) {
       handle.client.respond(r.id, { decision: "decline" });
       this.core.appendItem(s.id, { type: "notice", level: "warning", message: problem }, { method: r.method });

@@ -7,7 +7,7 @@ import { removeTempDir } from "@amo-studio/testkit";
 import { Store } from "../../store/store.js";
 import { rememberDirectWorktree } from "./registry.js";
 import { guardSparsePaths, sparseCommandProblem, unityRoots } from "./sparse-unity.js";
-import { codexSparseShell, guardShellEnv } from "./sparse-shell.js";
+import { codexAgentShell, guardAgentShell } from "../../runtime/agent-shell.js";
 
 it("blocks whole Unity directories before checkout and guards the sparse shell without changing Host PATH", async () => {
   const root = mkdtempSync(join(tmpdir(), "amo sparse "));
@@ -29,14 +29,14 @@ it("blocks whole Unity directories before checkout and guards the sparse shell w
     if (process.platform !== "win32") return;
     const project = store.addWorkspace({ name: "fixture", path: cwd });
     const env = { ...process.env };
-    expect(codexSparseShell(store, cwd)).toEqual({});
+    expect(codexAgentShell(store, cwd)["shell_environment_policy.set.PATH"]).toContain("agent-tools");
     rememberDirectWorktree(store, { checkout: cwd, directory: root, cwd, sparse: true }, project, "task", "task");
     expect(sparseCommandProblem(store, cwd, "git status; & 'C:/Program Files/Git/cmd/git.exe' sparse-checkout add -- '/Game/'")).toContain("共享 Unity");
     expect(sparseCommandProblem(store, cwd, "& 'C:/Unity/Editor/Unity.exe' -batchmode -projectPath Game")).toContain("共享 Unity");
     expect(sparseCommandProblem(store, cwd, "git sparse-checkout add -- '/Game/Assets/UI/'")).toBeUndefined();
     expect(sparseCommandProblem(store, cwd, "git sparse-checkout list; git config core.sparseCheckout")).toBeUndefined();
-    guardShellEnv(store, cwd, env);
-    expect(codexSparseShell(store, cwd)["shell_environment_policy.set.PATH"]).toContain("sparse-tools");
+    guardAgentShell(store, cwd, env);
+    expect(codexAgentShell(store, cwd)["shell_environment_policy.set.PATH"]).toContain("sparse-tools");
     expect(process.env.PATH).not.toContain(root);
     const shell = (command: string) => spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command + "; exit $LASTEXITCODE"], { env, cwd, windowsHide: true, encoding: "utf8" });
     expect(shell("(Get-Command unity.exe).Source").stdout).toContain("sparse-tools");

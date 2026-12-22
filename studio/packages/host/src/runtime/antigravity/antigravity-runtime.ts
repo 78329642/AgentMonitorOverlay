@@ -5,8 +5,7 @@ import { inTurn, type AccountUsage, type ApprovalDecision, type Attachment, type
 import type { Store } from "../../store/store.js";
 import { MCP_SESSION_HEADER, type McpIdentities } from "../../mcp/identity.js";
 import { DeliveryToolsError, requiredDeliveryTools, sameHttpMcpLaunch, verifyHttpDeliveryTools, type HttpMcpLaunch } from "../delivery-tools.js";
-import { sparseCommandProblem } from "../../features/worktrees/sparse-unity.js";
-import { guardShellEnv } from "../../features/worktrees/sparse-shell.js";
+import { agentCommandProblem, guardAgentShell } from "../agent-shell.js";
 import { shellHelpEnv, withoutHostEnv } from "../agent-env.js";
 import { agentNetworkEnv } from "../network.js";
 import { AcpConnection, AcpError } from "../acp/connection.js";
@@ -340,7 +339,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
     if (permission === "sandbox") args.push("--sandbox");
     else if (permission === "full-access") args.push("--dangerously-skip-permissions");
     const env = this.buildEnv();
-    guardShellEnv(this.store, cwd, env);
+    guardAgentShell(this.store, cwd, env);
     if (lead) env[process.platform === "win32" ? "USERPROFILE" : "HOME"] = lead.profile;
     const conn: AcpConnection = new AcpConnection(
       { command: bin.command, args, cwd: lead?.cwd ?? cwd, env, logFile, name: "Antigravity" },
@@ -1137,7 +1136,7 @@ export class AntigravityRuntime extends RuntimeBase implements SessionRuntimeApi
       return { outcome: { outcome: "cancelled" } };
     }
     const info = live.transcript.approvalText(req.toolCall?.toolCallId, req.toolCall);
-    const problem = info.kind === "command" && sparseCommandProblem(this.store, this.store.getSession(sessionId)?.cwd, info.summary);
+    const problem = info.kind === "command" && agentCommandProblem(this.store, this.store.getSession(sessionId)?.cwd, info.summary);
     if (problem) {
       this.appendItem(sessionId, { type: "notice", level: "warning", message: problem }, { method });
       return { outcome: { outcome: "cancelled" } };

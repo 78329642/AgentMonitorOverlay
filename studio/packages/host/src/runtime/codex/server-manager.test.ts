@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { codexSparseShell } from "../../features/worktrees/sparse-shell.js";
+import { codexAgentShell } from "../agent-shell.js";
 import { rememberDirectWorktree } from "../../features/worktrees/registry.js";
 import { Store } from "../../store/store.js";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -88,7 +88,7 @@ it.skipIf(process.platform !== "win32")("protects a full-access Codex shell in a
     const project = store.addWorkspace({ name: "fixture", path: cwd });
     rememberDirectWorktree(store, { checkout: cwd, directory: root, cwd, sparse: true }, project, "task", "task");
     const server = await local.ensure(PROFILE.id);
-    const config = codexSparseShell(store, cwd);
+    const config = codexAgentShell(store, cwd);
     const { thread } = await server.client.request("thread/start", { cwd, approvalPolicy: "never", sandbox: "danger-full-access", config } as never);
     expect((await runTurn(server, thread.id, "[[shell: git sparse-checkout add -- '/Game/']]")).status).toBe("completed");
     expect(mock.requests.at(-1)?.lastTool?.output).toMatch(/64|稀疏开发树/);

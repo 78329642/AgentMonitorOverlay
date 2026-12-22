@@ -103,7 +103,7 @@
       "steps": [
         "新的「往会话里送一句话」的来源：走 SessionInbox，不要直接调 runtime 发送（人停下的会话要先压着，见 message-delivery 方案）。",
         "用户选择等本轮结束时，发消息传 afterTurn。RuntimeRouter 把忙碌会话的消息交给 SessionInbox 持久排队，每一条单独开一轮；立即发送可以提前送某一条。",
-        "普通会话和 AMO 子会话收到用户明确指定渠道或型号的要求时，用 model 跳过派工组，不传 route。自动派工按已送达消息里的 @派工组 或全局默认组选择 route，由组决定模型、强度和 Fast，无组时可自选模型。Bot 持卡路线仅用于主控执行卡，主控不能用此入口另开执行会话。",
+        "普通会话和 AMO 子会话收到点名模型做审核、讨论、分析或执行的要求时，即使没说开子对话，也要用 session_start 填 model 和 report: true，跳过派工组，不传 route。启动失败要说明原因，禁止自行启动模型进程。自动派工按已送达消息里的 @派工组 或全局默认组选择 route，由组决定模型、强度和 Fast，无组时可自选模型。Bot 持卡路线仅用于主控执行卡，主控不能用此入口另开执行会话。",
         "主对话里的子会话进度：用派工当轮记录、子会话状态和回传消息的投递状态生成正文与输入框上方汇总。"
       ],
       "anchors": [
@@ -507,14 +507,15 @@
     {
       "id": "runtime.common",
       "label": "runtime 公共层：路由、发送、自动压缩",
-      "aliases": ["runtime", "RuntimeRouter", "RuntimeBase", "agent-env", "自动压缩", "auto compact", "items"],
+      "aliases": ["runtime", "RuntimeRouter", "RuntimeBase", "agent-env", "agent-shell", "模型进程", "codex exec", "自动压缩", "auto compact", "items"],
       "category": "runtime",
       "purpose": "六个模型后端（Codex、Claude、DSH、DeepSeek API 直连、Pi、Antigravity）共用的接口和路由：RuntimeRouter 按 profile 启动新会话，已有会话按自身 runtime 路由；会话行（items）、自动压缩、agent 命令的环境变量和 PATH。",
       "anchors": [
         { "label": "接口和路由", "path": "studio/packages/host/src/runtime/runtime.ts", "anchor": "export class RuntimeRouter" },
         { "label": "会话行", "path": "studio/packages/host/src/runtime/items.ts" },
         { "label": "自动压缩", "path": "studio/packages/host/src/runtime/compact.ts" },
-        { "label": "agent 命令的环境", "path": "studio/packages/host/src/runtime/agent-env.ts" }
+        { "label": "agent 命令的环境", "path": "studio/packages/host/src/runtime/agent-env.ts" },
+        { "label": "会话命令保护（模型进程、稀疏树）", "path": "studio/packages/host/src/runtime/agent-shell.ts", "anchor": "guardAgentShell" }
       ],
       "related": ["runtime.claude", "runtime.codex", "runtime.dsh", "runtime.pi", "runtime.antigravity", "studio.sessions"],
       "next": ["studio/plans/host-structure.md"]

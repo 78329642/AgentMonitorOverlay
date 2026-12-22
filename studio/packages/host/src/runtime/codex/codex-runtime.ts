@@ -37,7 +37,7 @@ import { readChatSettings } from "../chat-settings.js";
 import { cleanPromptSuggestion, CODEX_PROMPT_SUGGESTION_PROMPT, shouldSuggestForSession } from "../prompt-suggestion.js";
 import { CodexTurnCharges } from "./turn-charges.js";
 import { assertDeliveryTools, confirmsDeliverySession, DeliveryToolsError, requiredDeliveryTools } from "../delivery-tools.js";
-import { codexSparseShell } from "../../features/worktrees/sparse-shell.js";
+import { codexAgentShell } from "../agent-shell.js";
 import { replaceWorktreeInstructions, sessionWorktreeInstructions } from "../../features/worktrees/registry.js";
 
 export { codexRetry, codexUsage, fastTier, reviewTarget } from "./account.js";
@@ -1962,7 +1962,7 @@ export class CodexRuntime extends RuntimeBase {
 
   private threadParams(profile: ModelProfile, token: string | undefined, cwd?: string) {
     const base = codexThreadParams(profile);
-    return { ...base, config: { ...base.config, ...codexSparseShell(this.store, cwd), ...this.conversationConfig(profile.id, token) } };
+    return { ...base, config: { ...base.config, ...codexAgentShell(this.store, cwd), ...this.conversationConfig(profile.id, token) } };
   }
 
   private leadTask(taskId: Id | null): boolean {
@@ -2069,7 +2069,7 @@ export class CodexRuntime extends RuntimeBase {
     const savedPrompt = botSessionPrompt(this.store, session.id);
     const hasBot = session.botLeadTerm || isBotTask(this.store, session.taskId) || (!!taskExecutor(this.store, session.taskId) && !this.leadTask(session.taskId));
     const prompt = hasBot ? withBotContextGuidance(savedPrompt ?? this.startInstructions(session)) : savedPrompt;
-    return { config: { ...this.identityConfig(session.id).config, ...codexSparseShell(this.store, cwd), ...lead.config }, policyKey: lead.policyKey, ...(cwd ? { cwd } : {}), ...(prompt ? { developerInstructions: prompt } : {}) };
+    return { config: { ...this.identityConfig(session.id).config, ...codexAgentShell(this.store, cwd), ...lead.config }, policyKey: lead.policyKey, ...(cwd ? { cwd } : {}), ...(prompt ? { developerInstructions: prompt } : {}) };
   }
 
   /** thread/resume applies these settings when the server loads the thread again. */

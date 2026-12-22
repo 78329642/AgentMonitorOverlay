@@ -16,8 +16,7 @@ import { claudeAutoCompactEnv } from "../compact.js";
 import { spawnClaudeProcess } from "../priority.js";
 import { localClaudeHome, readClaudeLogin, rememberSessionLogin, sessionClaudeLogin } from "./claude-login.js";
 import { keepsProcess } from "./wake.js";
-import { sparseCommandProblem } from "../../features/worktrees/sparse-unity.js";
-import { guardShellEnv } from "../../features/worktrees/sparse-shell.js";
+import { agentCommandProblem, guardAgentShell } from "../agent-shell.js";
 import { shellHelpEnv } from "../agent-env.js";
 import { agentNetworkEnv } from "../network.js";
 import { agentsMdInstructions, botProjectInstructions } from "./project-instructions.js";
@@ -1012,7 +1011,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
 
     const plan = this.mcpPlan(session.id, home);
     const env = agentNetworkEnv(this.store, { ...shellHelpEnv(this.store), ...claudeEnv(profile, this.options.providers, this.options.credentials, home, this.options.baseEnv), ...(isolated && home.login === "local" && this.isSubscription(profile) ? claudeSettingsEnv(home.dir) : {}), ...claudeAutoCompactEnv(this.store, profile.id) });
-    guardShellEnv(this.store, cwd, env);
+    guardAgentShell(this.store, cwd, env);
     const settingsEnv = !isolated && home.login === "local" ? claudeSettingsEnv(home.dir) : {};
     // The SDK hides even deferred TaskCreate/TaskUpdate in non-interactive mode without this opt-in.
     env.CLAUDE_CODE_ENABLE_TODO_TOOLS ??= settingsEnv.CLAUDE_CODE_ENABLE_TODO_TOOLS ?? "1";
@@ -1074,7 +1073,7 @@ export class ClaudeRuntime extends RuntimeBase implements SessionRuntimeApi {
           { matcher: "^(Bash|PowerShell)$", hooks: [async (input) => {
             if (input.hook_event_name !== "PreToolUse") return {};
             const command = (input.tool_input as { command?: unknown } | null)?.command;
-            const reason = typeof command === "string" && sparseCommandProblem(this.store, cwd, command);
+            const reason = typeof command === "string" && agentCommandProblem(this.store, cwd, command);
             return reason ? { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } } : {};
           }] }] },
         ...this.mcpOptions(session.id, plan, live),

@@ -6,7 +6,7 @@ import type { Store } from "../../store/store.js";
 import { MCP_SESSION_HEADER, type McpIdentities } from "../../mcp/identity.js";
 import { DeliveryToolsError, requiredDeliveryTools, sameHttpMcpLaunch, verifyHttpDeliveryTools, type HttpMcpLaunch } from "../delivery-tools.js";
 import { botContextBlock, RuntimeBase, STOP_GRACE_MS, type SendMode, type SendOptions, type SessionRuntimeApi } from "../runtime.js";
-import { guardShellEnv } from "../../features/worktrees/sparse-shell.js";
+import { guardAgentShell } from "../agent-shell.js";
 import { shellHelpEnv, withoutHostEnv } from "../agent-env.js";
 import { agentNetworkEnv } from "../network.js";
 import { tracksInboxTurn, withDelivery } from "../items.js";
@@ -349,7 +349,7 @@ export class PiRuntime extends RuntimeBase implements SessionRuntimeApi {
     const command = this.options.command ?? resolvePiCommand();
     if (!command) throw unsupported("没有找到 Pi：请先安装 Pi，并把 pi 加入 PATH，然后重新打开 Studio。");
     const env = agentNetworkEnv(this.store, { ...shellHelpEnv(this.store), ...withoutHostEnv(process.env), ...extraEnv });
-    guardShellEnv(this.store, cwd, env);
+    guardAgentShell(this.store, cwd, env);
     return new PiRpc({ ...command, args: [...command.args, ...args] }, cwd, env);
   }
 

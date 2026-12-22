@@ -123,6 +123,25 @@ describe("role card (2026-10-17)", () => {
     }
   });
 
+  it("requires visible named reviews on Antigravity and delivers the rule once to existing threads", async () => {
+    const card = roleCardFor(service, { taskId: task.id, topicId: null, workspaceId: alpha.id, kind: "main", runtime: "antigravity" });
+    expect(card).toContain("使用 Codex 进行审核");
+    expect(card).toContain("session_start 开可见的 AMO 子对话");
+    expect(card).toContain("model 和 report: true，不填 route");
+    expect(card).toContain("禁止自行通过命令行");
+    expect(card).toContain("不得绕过或擅自换模型");
+    const session = await start(task.id);
+    const key = "role-stamp:" + session.id;
+    const old = JSON.parse(store.getKv(key)!.value);
+    delete old.amoDelegation;
+    store.setKv(key, JSON.stringify(old));
+    const change = roleUpdate(service, session.id);
+    expect(change.lines.join("\n")).toContain("使用 Codex 进行审核");
+    expect(roleUpdate(service, session.id).lines).toEqual(change.lines);
+    change.told();
+    expect(roleUpdate(service, session.id).lines).toEqual([]);
+  });
+
   it("starts a Codex thread with the session's role card as developer instructions", async () => {
     await start(task.id);
     const call = servers.fakes.get("p-ds")!.calls.find((c) => c.method === "thread/start")!;
