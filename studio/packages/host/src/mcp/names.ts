@@ -35,7 +35,7 @@ export const PROMPTED_WRITE_TOOLS = ["canvas_group_create", "canvas_depend", "ca
 // 2026-11-07: 主控 manages Studio's tasks and canvas directly; local files remain read-only in each runtime.
 // Keep this explicit: session/terminal, settings and third-party command tools must not inherit management rights.
 export const LEAD_MANAGEMENT_TOOLS = [
-  "task_git",
+  "task_git", "task_patch_propose",
   "bot_ask", "bot_collaborate",
   ...BOT_PEER_TOOLS, BOT_WORK_ITEM_REASSIGN_TOOL,
   "context_save", "context_publish", "context_apply", "context_adopt",

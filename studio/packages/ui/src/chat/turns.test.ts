@@ -16,6 +16,15 @@ const turn = (turnId: string, state: "running" | "completed" | "failed" | "inter
 const user = (text: string, t?: string): SessionItem => ({ ...base(t), type: "user", text });
 const agent = (markdown: string, t?: string, streaming = false): SessionItem => ({ ...base(t), type: "agent", markdown, streaming });
 const think = (text: string, t?: string, streaming = false): SessionItem => ({ ...base(t), type: "reasoning", text, streaming });
+
+it("keeps a one-time proposal with the answer even when work is folded", () => {
+  const notice: SessionItem = { ...base(), type: "notice", message: "单次修改待确认", level: "info",
+    leadPatch: { state: "pending", scope: "scope", taskId: "task", cwd: "root", path: "README.md", line: 2, before: "错字", after: "正字", reason: "勘误", baseHash: "before", resultHash: "after" } };
+  const answer = agent("差异已备好", "t1");
+  const [seg] = buildTranscript([turn("t1"), user("勘误", "t1"), think("检查", "t1"), notice, answer], false);
+  expect(seg?.answer).toBe(answer);
+  expect(seg?.tail).toEqual([notice]);
+});
 const tool = (kind: "read" | "command" | "edit" | "search", summary: string, t?: string, status: "running" | "completed" = "completed"): SessionItem => ({
   ...base(t),
   type: "tool",

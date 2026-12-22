@@ -7,6 +7,7 @@ import type { EarlierItems } from "../host/useSessionItems.js";
 import { splitAnnotationRefs, splitHandoffContext, splitRoleUpdate, type Annotation, type ApprovalDecision, type DecisionRequest, type ModelProfile, type Session, type SessionItem, type SessionPreset, type SlashCommand, type RoutingConfig, type Task, type Workspace } from "@amo-studio/protocol";
 import { call, copyText, HostApiError, type HostLink } from "../host/client.js";
 import { SessionOptionsBar } from "../chat/SessionOptionsBar.js";
+import { LeadPatchSession } from "../chat/LeadPatchCard.js";
 import { SessionGoalBar, useSessionGoal } from "../chat/SessionGoal.js";
 import { PersistentTimer } from "../chat/PersistentTimer.js";
 import { GoalTag } from "../chat/GoalTag.js";
@@ -1024,6 +1025,7 @@ ${d}` : restored));
               ) : (
                 <div className="thread-empty">这个任务还没有会话。点击「开始新会话」后可以编辑草稿。</div>
               ))}
+            <LeadPatchSession.Provider value={task?.lead && !readOnly && !isRemote && !archived ? sessionId : null}>
             <AttachLink.Provider value={link}>
               <TranscriptBots.Provider value={bots}>
               <TranscriptSkills.Provider value={slash.skillLinks}>
@@ -1048,6 +1050,7 @@ ${d}` : restored));
               </TranscriptSkills.Provider>
               </TranscriptBots.Provider>
             </AttachLink.Provider>
+            </LeadPatchSession.Provider>
             {collaboration.card}
           </div>
           {bar && !bubble && (
@@ -1258,6 +1261,11 @@ ${d}` : restored));
             <SlashMenu slash={slash} />
             <div className="chat-bar">
               <SessionOptionsBar choices={choices}
+                onRequestPatch={task?.lead && !readOnly && !isRemote && !goalMode && !assignment.busy ? () => {
+                  const prefix = "请用 task_patch_propose 提议单次修改说明文档，等我确认后再应用。";
+                  setDraft(d => d.startsWith(prefix) ? d : prefix + "\n" + d);
+                  requestAnimationFrame(() => input.current?.focus());
+                } : undefined}
                 references={botChat && !isRemote ? { field: input, mentions, find: () => setFinding({ query: "" }) } : undefined}
                 goal={isRemote ? undefined : {
                   detail: !canGoal ? "当前会话暂不支持" : goalMode ? "取消目标模式，保留输入内容" : goal.goal ? "用下一条消息更新目标" : "把下一条消息设为目标",

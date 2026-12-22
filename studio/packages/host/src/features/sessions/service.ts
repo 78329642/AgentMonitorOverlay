@@ -178,13 +178,16 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     return this.store.latestTaskReplies(taskId);
   }
 
-  /** `tail`: only the last that many (0: all), and the questions and approvals still waiting from before them. */
+  /** `tail`: only the last that many (0: all), plus earlier questions, approvals and one-time edits awaiting the person. */
   items(sessionId: Id, afterSeq = 0, tail = 0): SessionItem[] {
-    this.requireSession(sessionId);
+    const session = this.requireSession(sessionId);
     if (tail <= 0) return this.store.listItems(sessionId, afterSeq);
     const last = this.store.listLastItems(sessionId, tail);
     const from = last[0]?.seq ?? Infinity;
     const waiting = (["question", "approval"] as const).flatMap((type) => this.store.findItems(sessionId, type, { state: "pending" })).filter((i) => i.seq < from);
+    if (from > 1 && session.taskId && this.store.getTask(session.taskId)?.lead) {
+      waiting.push(...this.store.findItems(sessionId, "notice", { "leadPatch.state": "pending" }, { newest: true, limit: 1 }).filter(i => i.seq < from));
+    }
     return [...waiting, ...last].sort((a, b) => a.seq - b.seq);
   }
 

@@ -500,6 +500,24 @@ export type MessagePurpose = "inquiry" | "work" | "reopen" | "notification";
  */
 export type NoticeAction = { kind: "folder-access"; path: string; state: "offered" | "running" | "done" | "failed" };
 
+/** A document edit awaiting a person's decision. Never a runtime approval or a reusable session permission. */
+export interface LeadPatch {
+  taskId: Id;
+  cwd: string;
+  path: string;
+  line: number;
+  before: string;
+  after: string;
+  reason: string;
+  baseHash: string;
+  resultHash: string;
+  /** Binds this preview to its proposing thread, appointment, worktree and delivery version. */
+  scope: string;
+  state: "pending" | "applied" | "rejected" | "expired" | "unconfirmed";
+  decidedAt?: Timestamp;
+  detail?: string;
+}
+
 /**
  * A project folder as DSH's write sandbox needs it (设置 → 项目与目录 → DSH 沙箱权限, 2026-10-23). Setting it up
  * gives the person inherited full control (so DSH can label the folder and pass its grant on), labels it Low ahead of
@@ -558,7 +576,7 @@ export type SessionItem =
   | (ItemBase & { type: "delegation"; childSessionId: Id; title: string; profileId: Id; preview?: string })
   | (ItemBase & { type: "error"; message: string })
   /** `key`: notices with the same key (and runtime-repeated ones) update one row; `count` says how often it came. */
-  | (ItemBase & { type: "notice"; level: "info" | "warning"; message: string; key?: string; count?: number; action?: NoticeAction })
+  | (ItemBase & { type: "notice"; level: "info" | "warning"; message: string; key?: string; count?: number; action?: NoticeAction; leadPatch?: LeadPatch })
   /**
    * The conversation's context was summarised to free room (stage 12, S12-E): Claude's compact_boundary, Codex's
    * contextCompaction. `beforeTokens`: the context before it, when known.

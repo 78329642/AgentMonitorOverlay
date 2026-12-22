@@ -4,11 +4,13 @@ import { HostError } from "../../core/shared.js";
 import { answer, write, type AmoTool, type ToolContext } from "../../mcp/tool-kit.js";
 import { noteOwnDescription } from "../guide/role.js";
 import { taskGitTools } from "./task-git.js";
+import { leadPatchTools } from "./lead-patch.js";
 
 /** The AMO MCP tools of this feature (gathered in mcp/tools.ts). */
 export function tasksTools({ service, caller, model, ownTask, inOwnTopic }: ToolContext): AmoTool[] {
   return [
     ...taskGitTools(service, caller),
+    ...leadPatchTools(service, caller),
     {
       name: "task_set_lead", title: "将本任务升级为主控", description: "Only upgrade when the person explicitly commands 升级主控 in their latest standalone message. For subtasks, delegation or review use session_start. Include the objective, current evidence and work to coordinate. Optional routingGroup picks a configured lead routing group by name or id (defaults to the global default group when omitted). Finish the current turn after calling. Once the original work is settled, Codex keeps the original conversation after switching it to verified read-only permissions. Other supported runtimes start a read-only lead session on the same task using the caller's model profile.",
       inputSchema: { summary: z.string().min(1).max(20_000), topicTitle: z.string().min(1).max(100).optional(), routingGroup: z.string().min(1).max(100).optional() }, readOnly: false, autoApprove: true,
@@ -51,7 +53,17 @@ export function tasksTools({ service, caller, model, ownTask, inOwnTopic }: Tool
         const taskId = args.taskId === undefined && caller ? ownTask(caller) : String(args.taskId);
         if (args.section === "prerequisites") return service.taskPlans.prerequisitePage(taskId, Number(args.offset ?? 0));
         if (args.section === "handoff") return model.handoffPage(taskId, typeof args.handoffId === "string" ? args.handoffId : "", Number(args.offset ?? 0));
-        if (args.section !== "description") return model.taskGet(taskId);
+        if (args.section !== "description") {
+          const task = model.taskGet(taskId);
+          if (task.lead && caller && service.store.getSession(caller.sessionId)?.taskId === taskId) {
+            const row = service.store.findItems(caller.sessionId, "notice", { "leadPatch.taskId": taskId }, { newest: true, limit: 1 })[0];
+            if (row?.type === "notice" && row.leadPatch) {
+              const { path, line, state, baseHash, resultHash, decidedAt, detail } = row.leadPatch;
+              return { ...task, latestLeadPatch: { itemId: row.id, path, line, state, baseHash, resultHash, decidedAt, detail } };
+            }
+          }
+          return task;
+        }
         const task = service.requireTask(taskId);
         return { id: task.id, title: task.title, description: task.description ?? "" };
       }),

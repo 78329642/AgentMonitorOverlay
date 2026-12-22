@@ -18,6 +18,8 @@ import { formatRouteOptions, resolveLeadRoutingGroup, resolveRouteAssignment } f
 import { setTaskExecutionNetworkAccess, setTaskExecutionPermission, taskExecutionPermission } from "../../store/task-execution-permission.js";
 import { setTaskDispatchRoute } from "../../store/task-dispatch-route.js";
 import { setTaskOwnership, taskOwnership } from "../../store/task-ownership.js";
+import { leadTurnBusy } from "../../store/lead-turn.js";
+import { grantedLeadSessions } from "../../store/bot-leads.js";
 import { workspaceBotRefusal } from "../../store/workspace-bots.js";
 import { findOverlappingPaths, normalizeOwnedPaths, plannedPhase, validateTaskOwnership, type ActiveWriteTask } from "./ownership.js";
 import type { AcceptedPrerequisiteCheck } from "../sharedcontext/service.js";
@@ -100,7 +102,9 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
       }
       // A dependency line drawn or taken away holds or frees queued work (2026-11-17).
       if (event.type === "canvas.updated" || event.type === "bot-lead.changed") this.scheduleStarts();
-      if (event.type === "session.upserted" && event.session.taskId && this.pending()[event.session.taskId] && !sessionMoving(event.session)) this.scheduleStarts();
+      if (event.type === "session.upserted" && event.session.taskId && !sessionMoving(event.session) &&
+          (this.pending()[event.session.taskId] || this.store.getTask(event.session.taskId)?.lead)) this.scheduleStarts();
+      if (event.type === "item.updated" && event.item.type === "background" && event.item.state !== "running") this.scheduleStarts();
     });
     this.scheduleStarts();
   }
@@ -835,6 +839,7 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
       const dependencies = this.prerequisiteIds(task, entry).map((id) => this.store.getTask(id));
       if (dependencies.some((dep) => !dep || !this.finished(dep, task!)) || (checkout && this.worktrees.view(taskId).waiting.length)) return;
       this.requireDispatchProfile(entry.profileId, entry.localLead);
+      if (this.waitingOnLead(taskId)) return;
       if (checkout) this.worktrees.assertStartable(taskId, checkout.cwd);
       const results = dependencies.flatMap((dep) => this.acceptedPrerequisite(taskId, dep!.id) ?? []);
       this.host.transaction(() => {
@@ -1005,8 +1010,16 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
     this.assertDependencyExecution(taskId, purpose);
   }
 
+  private waitingOnLead(taskId: Id) {
+    if (taskExecutionPermission(this.store, taskId) !== "workspace-write") return false;
+    const task = this.store.getTask(taskId);
+    const cwd = task && (this.worktrees.view(taskId).worktree?.cwd ?? this.store.getWorkspace(task.workspaceId)?.path);
+    return !!cwd && leadTurnBusy(this.store, cwd);
+  }
+
   assertDependencyExecution(taskId: Id, purpose: MessagePurpose, sessionId?: Id, confirmedEarly?: readonly Id[]): void {
     if (keepsAcceptance(purpose)) return;
+    if (this.waitingOnLead(taskId)) throw new HostError("conflict", "同一工作树的主控写入尚未结束，请等本轮及后台命令结束。");
     const waiting = this.waitingFor(taskId);
     if (!waiting.length) return;
     if (purpose === "work" && this.working(taskId)) return;
@@ -1101,6 +1114,19 @@ export class TaskPlansFeature extends Feature<"canvases" | "collab" | "sessions"
     const existingEdges = topicId
       ? (this.store.getCanvas(topicId)?.edges ?? []).filter((edge) => edge.kind === "depends").map(({ from, to }) => ({ from, to }))
       : [];
+    // An explicitly writable lead has no ownedPaths. Account for that grant in both
+    // proposal and acceptance checks, even when a legacy proposal omits all paths.
+    const writable = tasks.filter(t => !t.lead && !t.leadBotId && t.executionPermission === "workspace-write");
+    if (writable.length) for (const lead of grantedLeadSessions(this.store)) {
+      const id = lead.taskId!;
+      const sameRoot = !!rootId && managementRoot(allTasks, id)?.id === rootId;
+      const shared = this.worktrees.sharesTree(id);
+      const granted = shared && sameRoot ? (planeShared ? `shared:plane:${rootId}:${lead.workspaceId}` : `shared:lead:${rootId}:${lead.workspaceId}`)
+        : !shared && !this.worktrees.hasOwnCheckout(id) ? `project:${lead.workspaceId}` : null;
+      if (granted && writable.some(t => directoryKeyOf(t) === granted)) {
+        throw new HostError("conflict", "同一工作树的主控仍有写权限，请先切回只读再派可写执行卡。只读核查可以继续。");
+      }
+    }
     const activeTasks: ActiveWriteTask[] = [];
     for (const other of allTasks) {
       if (other.archivedAt || other.lead || other.remote || other.column === "done") continue;

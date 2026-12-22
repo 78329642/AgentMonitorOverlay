@@ -119,6 +119,7 @@ export class CodexEvents {
         if (!s) return;
         const st = this.core.sessionState(s.id);
         const turnId = turnKey(st, n.params.turn as { id: string; rootTurnId?: string | null });
+        if (s.taskId) startLeadTurn(this.core.store, s, turnId);
         st.activeTurnId = turnId;
         st.unconfirmedActive = false;
         st.turnEvents++;
@@ -139,6 +140,7 @@ export class CodexEvents {
         if (!s) return;
         const st = this.core.sessionState(s.id);
         const turnId = turnKey(st, n.params.turn as { id: string; rootTurnId?: string | null });
+        if (s.taskId) endLeadTurn(this.core.store, s, turnId);
         const attempt = st.failover;
         delete st.failover;
         const eligible = attempt?.turnId === turnId && st.activeTurnId === turnId && !st.reviewTurns.has(turnId) && !st.compacting &&
@@ -621,3 +623,4 @@ export class CodexEvents {
   }
 
 }
+import { startLeadTurn, endLeadTurn } from "../../store/lead-turn.js";

@@ -106,6 +106,7 @@ export interface SessionRuntimeApi {
   setDispatchValidation?(validate: (sessionId: Id, itemId: Id) => boolean): void;
   setBotContextResolver?(resolve: BotContextResolver): void;
   /** Current execution eligibility can change without expiring a saved message. */
+  setLeadTurnCheck?(check: (session: Session, itemId?: Id) => boolean): void;
   setExecutionValidation?(validate: (sessionId: Id, purpose: MessagePurpose, confirmedEarly?: readonly Id[]) => void): void;
   hasPendingDispatch?(sessionId: Id): boolean;
   /** Work which can outlive the visible turn (e.g. a Claude background command). */
@@ -225,6 +226,7 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
   checkLeadStart: (input: Parameters<SessionRuntimeApi["startSession"]>[0]) => void = () => undefined;
   checkLeadTurn: (sessionId: Id) => void = () => undefined;
   checkTaskWorktree: (taskId: Id, cwd: string | undefined, work: boolean) => void = () => undefined;
+  reserveLeadWrite: (session: Session, itemId?: Id) => boolean = () => false;
   checkTaskDependencies: (taskId: Id, purpose: MessagePurpose, sessionId?: Id, confirmedEarly?: readonly Id[]) => void = () => undefined;
   checkLeadBoundary: (sessionId: Id) => void = () => undefined;
   checkLeadRestore: (sessionId: Id) => void = (sessionId) => this.checkLeadBoundary(sessionId);
@@ -280,6 +282,7 @@ export class RuntimeRouter extends EventEmitter<RuntimeEvents> implements Sessio
   private wireRuntimeChecks(runtime: SessionRuntimeApi): void {
     if (this.context) runtime.setDispatchValidation?.(this.context.validate);
     if (this.botContextResolver) runtime.setBotContextResolver?.(this.botContextResolver);
+    runtime.setLeadTurnCheck?.((session, itemId) => this.reserveLeadWrite(session, itemId));
     runtime.setExecutionValidation?.((sessionId, purpose, confirmedEarly) => this.checkSessionStart(sessionId, purpose, confirmedEarly));
   }
 

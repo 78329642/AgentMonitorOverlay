@@ -17,6 +17,12 @@ export function taskExecutionPermission(store: Store, taskId: Id | null): TaskPl
   return TASK_PLAN_EXECUTION_PERMISSIONS.find((permission) => permission === value);
 }
 
+/** One indexed prefix range for a checkout-wide conflict check, instead of one query per card. */
+export function writableExecutionTaskIds(store: Store): Set<Id> {
+  const prefix = executionPermissionKey("");
+  return new Set(store.listKv(prefix).filter(row => row.value === "workspace-write" || row.value === "full-access").map(row => row.key.slice(prefix.length)));
+}
+
 export function setTaskExecutionPermission(store: Store, taskId: Id, permission: TaskPlanExecutionPermission): void {
   store.setKv(executionPermissionKey(taskId), permission);
 }

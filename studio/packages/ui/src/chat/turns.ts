@@ -101,10 +101,15 @@ export function buildTranscript(items: readonly SessionItem[], sessionRunning: b
     let start = 0;
     while (start < part.items.length && part.items[start]!.type === "user") start++;
     const inputs = part.items.slice(0, start);
-    const body = part.items.slice(start).filter((i) => !isEmpty(i));
+    // A proposal often arrives before the final reply. Keep it outside folded work.
+    const proposals: SessionItem[] = [];
+    const body = part.items.slice(start).filter(i => {
+      if (i.type === "notice" && i.leadPatch) { proposals.push(i); return false; }
+      return !isEmpty(i);
+    });
     let end = body.length;
     while (end > 0 && isTail(body[end - 1]!)) end--;
-    const tail = body.slice(end);
+    const tail = proposals.concat(body.slice(end));
     const work = body.slice(0, end);
     const plans = new Map<SessionItem, ExecutionPlan>();
     let firstPlan: SessionItem | undefined;

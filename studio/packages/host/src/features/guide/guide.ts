@@ -92,7 +92,8 @@ const GUIDE: Record<GuideSection, string> = {
 ${WORKFLOW_READING_GUIDE}
 
 5. 主控的本地文件默认只读，用户可在 Studio 手动授权当前 Codex 主控。仅在工作或重开回合中，主控及可写执行卡负责人可按权限用 task_git 逐文件暂存。猩球原目录工单不暂存，独立工作树工单只暂存。仅非工单任务由用户明确要求后才可提交到本地。通知和询问回合不操作 Git。主控不能用子会话、子 agent 或执行设置自行提权。
-6. 分支和合并交给人决定，主控不执行。`,
+6. 单次修改只用 task_patch_propose 提案。现任只读主控在工作或重开回合中，可对已有 README、CHANGELOG、RELEASE_NOTES 或 docs、doc、plans、help 目录内普通 Markdown、TXT 说明提交唯一原行和替换行。没有其他在途写入、工作树和交付状态合适时，用户可在对话里确认并应用这一次差异。提案后结束本轮，不把提案当作已应用，不自行提权。实现、指令、配置和有写入的测试构建仍交给执行卡。
+7. 分支和合并交给人决定，主控不执行。`,
   files: `# 文件和项目
 
 - project_context：项目的说明、路径、git 分支等。

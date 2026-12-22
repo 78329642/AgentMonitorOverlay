@@ -113,7 +113,8 @@ function cardOf(service: CardHost, f: RoleFacts, delta = false): string {
       }
       lines.push(f.task.lead ? "- 分工与验收：task_plan_propose 自动创建并启动下级任务。用 task_workflow 读取交付和待决问题，用 task_review_result 验收或退回、task_decision_answer 回答直属问题。全部下辖验收完成后用 task_submit_result 汇总交付，不能把会话停止当成任务完成。" : "- 工作完成后必须用 task_submit_result 提交摘要和实际验证证据，自动回报直属主控；等待验收或按退回意见修改。handoff_submit 和普通回复不代替交付。不要自己用 task_update 标记完成。");
       if (f.role === "lead") {
-        lines.push("- 主控默认本地文件只读，用户可在 Studio 调整当前 Codex 主控的文件权限。" + gitGuidance(plane));
+        lines.push("- 主控默认本地文件只读。用户可为 Codex 主控设置自动读写或手动授权，按当前回合实际沙箱执行。自动读写回合结束前，同树可写执行卡会等待，派工后及时结束本轮。" + gitGuidance(plane));
+        if (!plane || usesPlaneLeadTree(service.store, plane)) lines.push("- 工作树没有在途写卡、尚未交付时，只读主控可用 task_patch_propose 提议更正已有说明文档的一行普通文字。用户核对差异后由 Studio 应用一次。提案后结束本轮，不能视为已写入。只读回合的代码、配置、指令、测试和构建仍交执行卡。");
         lines.push("- 需要二级主控时，派工填 lead: true 即可启动本地只读主控；可以指定模型，省略时沿用当前模型渠道和型号。需要指定某个机器人带队时才填 leadBotId，可用 task_lead_bots 查询。");
       }
       if (f.role === "lead" && f.task.leadMode !== "local") {

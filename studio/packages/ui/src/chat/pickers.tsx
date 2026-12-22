@@ -284,11 +284,11 @@ const SHORT: Record<string, string> = {
 };
 
 /** Larger permission tiles with a one-line description, for the session tray. */
-export function PermissionTiles({ choices, value, onChange, disabled, descriptions }: { choices: ProfileChoices; value: string | null; onChange(id: string): void; disabled?: boolean; descriptions?: Readonly<Record<string, string>> }) {
+export function PermissionTiles({ choices, value, onChange, disabled, descriptions, preserveOrder }: { choices: ProfileChoices; value: string | null; onChange(id: string): void; disabled?: boolean; descriptions?: Readonly<Record<string, string>>; preserveOrder?: boolean }) {
   const current = value ?? choices.defaultPermission;
   return (
     <div className="tray-row" role="group" aria-label="权限">
-      {orderedPermissions(choices.permissions).map((p) => (
+      {(preserveOrder ? choices.permissions : orderedPermissions(choices.permissions)).map((p) => (
         <button
           key={p.id}
           type="button"

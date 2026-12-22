@@ -27,6 +27,7 @@ import type { TeamBoardHostRoutes } from "./team-board.js";
 import type { GorillaRoutes } from "./gorilla.js";
 import type { ViewPackRoutes } from "./viewpacks.js";
 import type { SessionGoal, SessionGoalState, SessionGoalUpdate } from "./goals.js";
+import type { LeadFilePolicy } from "./lead-policy.js";
 import type { RoutingConfig, RoutingGenerateInput, RoutingGenerateResult } from "./routing.js";
 
 export interface SkinGenerateInput {
@@ -382,6 +383,7 @@ export interface StudioSettings {
   topicGroups: TopicGroup[];
   /** 设置 → 主控派工组 (2026-12-05): shared behavior pool & routing groups for lead dispatch. */
   routingConfig: RoutingConfig;
+  leadFilePolicy?: LeadFilePolicy;
 }
 
 /**
@@ -696,6 +698,8 @@ export interface HostRoutes
    * shows how it went.
    */
   "POST /api/sessions/:id/folder-access": { req: void; res: { ok: true } };
+  /** A human may decide on the stored preview only. The request never supplies a file path or replacement text. */
+  "POST /api/sessions/:id/lead-patches/:itemId": { req: { decision: "apply" | "reject"; baseHash: string; resultHash: string }; res: SessionItem };
   /**
    * 设置 → 项目与目录 (2026-10-23): each project's folder, read for what DSH's write sandbox needs. `available` is
    * false where Studio cannot read or fix them (not Windows).
@@ -743,7 +747,7 @@ export interface HostRoutes
   /** The file itself; also accepts `?token=` so an <img> can load it. */
   "GET /api/attachments/:id": { req: void; res: Blob };
   /** `commonDir`: moves the common space to this folder (created if missing; it must not be a registered project). */
-  "PUT /api/settings": { req: { network?: NetworkSettings; commonDir?: string; devUiDir?: string | null; presets?: SessionPreset[]; disabledFeatures?: OptionalFeature[]; experimentalFeatures?: ExperimentalFeature[]; teamTasksEnabled?: boolean; planeWorktreeRetentionDays?: PlaneWorktreeRetentionDays | null; unityFrameRetentionDays?: PlaneWorktreeRetentionDays | null; worktrees?: WorktreeSettings; botsEnabled?: boolean; confirmBotHomeReset?: boolean; shellHelp?: boolean; scratchpadShortcut?: string; modelPrefs?: Record<string, ModelPrefs | null>; scratchpadSafeNewlines?: boolean; quotaDisplay?: Record<string, QuotaDisplay | null>; quickModels?: QuickModel[]; autoCompactTokens?: number | null; autoCompactProfiles?: Record<string, AutoCompactChoice | null>; projectGroups?: Array<Omit<ProjectGroup, "id"> & { id?: Id }>; topicGroups?: Array<Omit<TopicGroup, "id"> & { id?: Id }>; routingConfig?: RoutingConfig }; res: StudioSettings };
+  "PUT /api/settings": { req: { network?: NetworkSettings; commonDir?: string; devUiDir?: string | null; presets?: SessionPreset[]; disabledFeatures?: OptionalFeature[]; experimentalFeatures?: ExperimentalFeature[]; teamTasksEnabled?: boolean; planeWorktreeRetentionDays?: PlaneWorktreeRetentionDays | null; unityFrameRetentionDays?: PlaneWorktreeRetentionDays | null; worktrees?: WorktreeSettings; botsEnabled?: boolean; confirmBotHomeReset?: boolean; shellHelp?: boolean; scratchpadShortcut?: string; modelPrefs?: Record<string, ModelPrefs | null>; scratchpadSafeNewlines?: boolean; quotaDisplay?: Record<string, QuotaDisplay | null>; quickModels?: QuickModel[]; autoCompactTokens?: number | null; autoCompactProfiles?: Record<string, AutoCompactChoice | null>; projectGroups?: Array<Omit<ProjectGroup, "id"> & { id?: Id }>; topicGroups?: Array<Omit<TopicGroup, "id"> & { id?: Id }>; routingConfig?: RoutingConfig; leadFilePolicy?: { expected: LeadFilePolicy; value: LeadFilePolicy } }; res: StudioSettings };
     /** AI-assisted generation of a lead routing group from a natural-language description (2026-12-05). */
   "POST /api/routing/generate": { req: RoutingGenerateInput; res: RoutingGenerateResult };
   /** AI-assisted generation of a custom appearance skin from a natural-language description (2026-12-15). */
@@ -865,6 +869,7 @@ export interface HostRoutes
   "POST /api/sessions/:id/items/:itemId/resend": { req: void; res: { mode: "start" | "steer" | "queue" } };
   /** Claude (stage 15): stop the session's loop, or switch going on by itself after a usage limit (Session.wake). */
   "POST /api/sessions/:id/wake": { req: { stopLoop: true } | { autoContinue: boolean }; res: Session };
+  "GET /api/sessions/:id/lead-file-status": { req: void; res: { automatic: boolean; reserved: boolean } };
   "GET /api/sessions/:id/goal": { req: void; res: SessionGoalState };
   "PUT /api/sessions/:id/goal": { req: SessionGoalUpdate; res: SessionGoalState };
   "DELETE /api/sessions/:id/goal": { req: void; res: SessionGoalState };

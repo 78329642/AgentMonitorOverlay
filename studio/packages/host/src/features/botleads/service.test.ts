@@ -80,6 +80,47 @@ const settled = async (operationId: string) => {
   await vi.waitFor(() => expect(host.botLeads.operation(operationId).delivery?.stage).toBe("processed"));
 };
 
+it("checks configured lead access at dispatch, without changing the native read-only grant", async () => {
+  const expected = host.config.settings().leadFilePolicy!;
+  expect(expected).toEqual({ defaultMode: "readonly", overrides: [], botDefault: "project", botOverrides: {} });
+  const value = { ...expected, botOverrides: { [bot.id]: "autowrite" } };
+  host.config.updateSettings({ leadFilePolicy: { expected, value } });
+  expect(() => host.config.updateSettings({ leadFilePolicy: { expected, value } })).toThrow(/其他窗口/);
+  expect(() => host.config.updateSettings({ leadFilePolicy: { expected: value, value: { ...value, botDefault: "full-auto" } } })).toThrow(/格式/);
+  const { taskId } = host.botLeads.appoint(newRoot());
+  await settled("appoint");
+  const sessionId = host.botLeads.currentTerm(taskId)!.sessionId!;
+  const last = () => servers.fakes.get("local")!.calls.filter(c => c.method === "turn/start").at(-1)?.params;
+  expect(last()).toMatchObject({ sandboxPolicy: { type: "workspaceWrite", networkAccess: false, excludeSlashTmp: true } });
+  expect(store.getSession(sessionId)?.options.permission).toBe("read-only");
+  await vi.waitFor(() => expect(store.listKv("codex-lead-turn:")).toHaveLength(0));
+  for (const [purpose, fromPerson, type] of [["inquiry", true, "readOnly"], ["notification", false, "readOnly"], ["work", false, "readOnly"], ["work", true, "workspaceWrite"]] as const) {
+    await host.sessions.sendMessage(sessionId, "继续" + purpose, [], [], { purpose, fromPerson });
+    await vi.waitFor(() => expect(store.getSession(sessionId)?.status).toBe("idle"));
+    expect(last()).toMatchObject({ sandboxPolicy: { type } });
+  }
+  host.config.updateSettings({ leadFilePolicy: { expected: value, value: expected } });
+  await host.sessions.sendMessage(sessionId, "再次处理", [], [], { fromPerson: true });
+  await vi.waitFor(() => expect(last()).toMatchObject({ sandboxPolicy: { type: "readOnly" } }));
+});
+
+it("applies project overrides to a new local lead and yields to a writable child", async () => {
+  const expected = host.config.settings().leadFilePolicy!;
+  const value = { ...expected, overrides: [{ projectId: workspace.id, enabled: true, mode: "autowrite" }] };
+  host.config.updateSettings({ leadFilePolicy: { expected, value } });
+  const topicId = host.topics.createTopic({ title: "本地权限" }).id;
+  const { session, task } = await host.tasks.createTask({ title: "本地主控", lead: true, leadMode: "local", topicId, workspaceId: workspace.id, leadWorktree: false,
+    firstSession: { profileId: "local", text: "修改说明" } }, undefined, undefined, true);
+  const last = () => servers.fakes.get("local")!.calls.filter(c => c.method === "turn/start").at(-1)?.params;
+  await vi.waitFor(() => expect(last()).toMatchObject({ sandboxPolicy: { type: "workspaceWrite", networkAccess: false } }));
+  await vi.waitFor(() => expect(store.getSession(session!.id)?.status).toBe("idle"));
+  const card = store.createTask({ title: "执行", topicId, workspaceId: workspace.id, managerTaskId: task.id });
+  const { setTaskExecutionPermission } = await import("../../store/task-execution-permission.js");
+  setTaskExecutionPermission(store, card.id, "workspace-write");
+  await host.sessions.sendMessage(session!.id, "检查进度", [], [], { fromPerson: true });
+  await vi.waitFor(() => expect(last()).toMatchObject({ sandboxPolicy: { type: "readOnly" } }));
+});
+
 it("pins channel defaults at appointment and sends the same model, effort and tier as a Bot chat and held task", async () => {
   const prefs = { model: "fake-model", effort: "low", fast: true, permission: "full-auto" };
   writeModelPrefs(store, profiles, { local: prefs });

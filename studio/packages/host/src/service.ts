@@ -37,6 +37,7 @@ import { TopicMemoryFeature } from "./features/topicmemory/service.js";
 import { TopicDocsFeature } from "./features/topicdocs/service.js";
 import { CanvasReviewFeature } from "./features/canvasreview/service.js";
 import { TaskPlansFeature } from "./features/taskplans/service.js";
+import { checkManualLeadWrite, reserveAutomaticLeadWrite } from "./features/tasks/lead-patch-scope.js";
 import { RelaysFeature } from "./features/relays/service.js";
 import { TeamTasksFeature } from "./features/teamtasks/service.js";
 import { GorillaFeature } from "./features/gorilla/service.js";
@@ -193,7 +194,12 @@ export class HostService extends EventEmitter<HostServiceEvents> {
       this.worktrees.assertAvailable(this.store.getSession(sessionId)?.cwd);
       this.botLeads.assertSessionRestore(sessionId);
     };
-    router.checkLeadOptions = (sessionId, options) => this.botLeads.assertSessionOptions(sessionId, options);
+    router.checkLeadOptions = (sessionId, options) => {
+      this.botLeads.assertSessionOptions(sessionId, options);
+      if ((options.permission === "workspace-write" || options.permission === "full-auto") && this.store.getSession(sessionId)?.options.permission !== options.permission) {
+        checkManualLeadWrite(this, sessionId, true);
+      }
+    };
     router.setSessionPromptContext(async (input) => {
       const skills = await this.bots.chatSkillContext(input);
       const worktree = sessionWorktreeInstructions(store, input.taskId, input.cwd);
@@ -332,7 +338,9 @@ export class HostService extends EventEmitter<HostServiceEvents> {
     };
     this.taskPlans.releaseReady = id => this.releasePlans.canStart(id);
     this.orchestration.releaseSubmission = result => this.releasePlans.submitting(result);
+    router.reserveLeadWrite = (session, itemId) => reserveAutomaticLeadWrite(this, session, itemId);
     router.checkTaskDependencies = (taskId, purpose, sessionId, confirmed) => {
+      if (sessionId && (purpose === "work" || purpose === "reopen") && this.store.getTask(taskId)?.lead) checkManualLeadWrite(this, sessionId);
       if (purpose === "work" || purpose === "reopen") this.releasePlans.checkWork(taskId);
       this.taskPlans.assertDependencyExecution(taskId, purpose, sessionId, confirmed);
     };

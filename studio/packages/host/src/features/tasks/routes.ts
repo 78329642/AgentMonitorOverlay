@@ -2,10 +2,12 @@ import type { HostService } from "../../service.js";
 import type { NewTaskInput } from "@amo-studio/protocol";
 import { HostError } from "../../core/shared.js";
 import { route, type Route, obj } from "../../http/route.js";
+import { decideLeadPatch } from "./lead-patch.js";
 
 /** The HTTP routes of this feature (see protocol/src/api.ts for each route's request and response). */
 export function tasksRoutes(service: HostService): Route[] {
   return [
+    route("POST /api/sessions/:id/lead-patches/:itemId", ({ params, body }) => decideLeadPatch(service, params.id!, params.itemId!, body)),
     route("GET /api/tasks/:id/management", ({ params }) => service.tasks.management(params.id!)),
     route("GET /api/tasks/:id/network-access", ({ params }) => service.tasks.networkAccess(params.id!)),
     route("PATCH /api/tasks/:id/network-access", ({ params, body }) => {
@@ -13,19 +15,19 @@ export function tasksRoutes(service: HostService): Route[] {
       if (typeof enabled !== "boolean") throw new HostError("bad_request", "请选择是否允许联网。");
       return service.tasks.setNetworkAccess(params.id!, enabled);
     }),
-    route("POST /api/tasks", ({ body }) => service.tasks.createTask(obj(body) as never)),
+    route("POST /api/tasks", ({ body }) => service.tasks.createTask(obj(body) as never, undefined, undefined, true)),
     route("POST /api/tasks/from-note", ({ body }) => service.tasks.fileNote(obj(body))),
     // A distinct route prevents an older Host from silently dropping the references.
     route("POST /api/tasks/with-capabilities", ({ body }) => {
       const input = obj(body);
       if (!Array.isArray(input.capabilityBotIds) || !input.capabilityBotIds.length) throw new HostError("bad_request", "请选择要引用的机器人能力。");
-      return service.tasks.createTask(input as NewTaskInput);
+      return service.tasks.createTask(input as NewTaskInput, undefined, undefined, true);
     }),
     route("PATCH /api/tasks/:id/capabilities", ({ params, body }) => service.tasks.changeCapability(params.id!, obj(body))),
     route("POST /api/tasks/execute-with-bot", ({ body }) => {
       const input = obj(body);
       if (typeof input.executorBotId !== "string") throw new HostError("bad_request", "请选择有效的机器人。");
-      return service.tasks.createTask(input as NewTaskInput);
+      return service.tasks.createTask(input as NewTaskInput, undefined, undefined, true);
     }),
     route("GET /api/claude/outside-sessions", () => service.tasks.outsideSessions()),
     route("GET /api/claude/outside-sessions/:id/preview", ({ params }) => service.tasks.outsidePreview(params.id!)),
@@ -38,7 +40,7 @@ export function tasksRoutes(service: HostService): Route[] {
     route("POST /api/tasks/:id/sessions", async ({ params, body }) => {
       const input = obj(body);
       const waiting = service.taskPlans.checkPersonStart(params.id!, input.confirmed === true);
-      const session = await service.tasks.addSession(params.id!, input as never, undefined, waiting.map((task) => task.id));
+      const session = await service.tasks.addSession(params.id!, input as never, undefined, waiting.map((task) => task.id), true);
       service.taskPlans.recordPersonEarlyStart(params.id!, session.id, waiting);
       return session;
     }, { remoteCopy: "forward" }),

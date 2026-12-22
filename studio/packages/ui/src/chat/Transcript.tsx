@@ -10,6 +10,7 @@ import { IconBranch, IconCheck, IconChevronDown, IconChevronRight, IconCopy, Ico
 import { ProcessGroup, Shimmer, MemberRow } from "./ProcessRows.js";
 import { ExecutionPlanCard } from "./ExecutionPlanCard.js";
 import { DelegationRow } from "./DelegatedSessions.js";
+import { LeadPatchCard } from "./LeadPatchCard.js";
 import { TurnWork, WorkThread } from "../bots/WorkThread.js";
 import { createTranscriptBuilder, foldable, formatDuration, formatTokens, outputSpeed, segmentMembers, turnLabel, windowStart, type AgentItem, type ApprovalItem, type Row, type Segment, type TurnItem } from "./turns.js";
 import type { TranscriptView } from "./prefs.js";
@@ -393,6 +394,7 @@ function StandaloneItem({ item, busy, highlights, onApprove }: { item: SessionIt
         </div>
       );
     case "notice":
+      if (item.leadPatch) return <LeadPatchCard item={item} patch={item.leadPatch} />;
       if (item.id.startsWith("bot-assignment:")) return <TurnWork inputs={[item]} />;
       return item.id.startsWith("bot-reply:") ? <BotReply item={item} /> : <NoticeRow item={item} />;
     case "compaction":

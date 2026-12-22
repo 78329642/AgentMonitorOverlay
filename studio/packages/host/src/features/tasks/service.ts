@@ -282,7 +282,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
    * A task in a project (the common space when none is given), optionally in a topic. With `firstSession` its first
    * session starts at once; without, the task is only filed (待办 unless another column is given).
    */
-  async createTask(input: NewTaskInput, link?: (task: Task) => void, beforeDispatch?: () => void): Promise<{ task: Task; session: Session | null }> {
+  async createTask(input: NewTaskInput, link?: (task: Task) => void, beforeDispatch?: () => void, fromPerson = false): Promise<{ task: Task; session: Session | null }> {
     const executor = this.prepareExecutor(input);
     if (input.capabilityBotIds !== undefined && (executor || input.firstSession?.resumeFrom)) {
       throw new HostError("bad_request", "引用机器人能力需要使用任务自己的新会话。");
@@ -374,7 +374,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
         if (process.env.AMO_STUDIO_TEST === "1" && process.env.AMO_STUDIO_TEST_FAIL_FIRST_SESSION === "1" && input.firstSession) {
           throw new Error("AMO_STUDIO_TEST_FAIL_FIRST_SESSION: 模拟首会话启动失败");
         }
-        session = input.firstSession ? await this.startSession({ taskId: task.id, topicId: null }, workspace, first, worktree?.cwd, beforeDispatch) : null;
+        session = input.firstSession ? await this.startSession({ taskId: task.id, topicId: null }, workspace, first, worktree?.cwd, beforeDispatch, undefined, fromPerson) : null;
       }
       return { task: this.store.getTask(task!.id)!, session };
     } catch (err) {
@@ -866,7 +866,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     return this.store.getTask(id)!;
   }
 
-  async addSession(taskId: Id, input: NewSessionInput, beforeDispatch?: () => void, confirmedEarly?: readonly Id[]): Promise<Session> {
+  async addSession(taskId: Id, input: NewSessionInput, beforeDispatch?: () => void, confirmedEarly?: readonly Id[], fromPerson = false): Promise<Session> {
     this.leadPromotion.assertAvailable(taskId);
     const task = this.requireTask(taskId);
     if (task.archivedAt) throw new HostError("read_only", "archived tasks cannot get new sessions");
@@ -880,7 +880,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     this.firstImages(input);
     const first = this.store.listSessions({ taskId }).length === 0 || this.isUnstartedTopicTodo(taskId);
     const start = async () => {
-      const session = await this.startSession({ taskId: task.id, topicId: null }, this.requireWorkspace(task.workspaceId), input, undefined, beforeDispatch, confirmedEarly);
+      const session = await this.startSession({ taskId: task.id, topicId: null }, this.requireWorkspace(task.workspaceId), input, undefined, beforeDispatch, confirmedEarly, fromPerson);
       // Keep first-turn initialization active through the column event: the same frozen requirement is already
       // in the initial input, so the inbox must not race it with another automatic notification.
       if (first && input.purpose !== "inquiry" && (input.text?.trim() || input.attachments?.length)) {
@@ -933,7 +933,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     for (const s of sessions.filter((x) => !x.parentId && x.archivedAt && x.archivedAt >= since)) await this.wrap(() => this.runtime.unarchive(s.id));
   }
 
-  async startSession(owner: SessionOwner, workspace: Workspace, input: NewSessionInput, cwd?: string, beforeDispatch?: () => void, confirmedEarly?: readonly Id[]): Promise<Session> {
+  async startSession(owner: SessionOwner, workspace: Workspace, input: NewSessionInput, cwd?: string, beforeDispatch?: () => void, confirmedEarly?: readonly Id[], fromPerson = false): Promise<Session> {
     const task = owner.taskId ? this.requireTask(owner.taskId) : undefined;
     const localLead = task?.leadMode === "local";
     if (localLead) {
@@ -957,7 +957,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       cwd ??= planeBotWorkerSession(this.store, owner.taskId, planeWorkspace)?.cwd ?? undefined;
       if (!cwd || !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new HostError("conflict", "执行任务的独立工作树不可用，请检查原执行会话的工作目录。");
     }
-    const start = () => this.startPreparedSession(owner, workspace, input, cwd, beforeDispatch, confirmedEarly);
+    const start = () => this.startPreparedSession(owner, workspace, input, cwd, beforeDispatch, confirmedEarly, fromPerson);
     const preservesAcceptance = publicMessagePurpose(input.purpose) === "inquiry";
     return localLead ? this.trackStart(owner.taskId, start, preservesAcceptance) : this.trackSessionStart(owner.taskId, start, preservesAcceptance);
   }
@@ -1069,7 +1069,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
   /** A top lead that has not run yet moved to another project: decides its own project's place there again (2026-12-02). */
   moveLeadHome?: (rootId: Id) => void;
 
-  private async startPreparedSession({ commitResume, ...owner }: SessionOwner & { commitResume?: (write: (taskId: Id) => Session) => Session }, workspace: Workspace, input: NewSessionInput, cwd?: string, beforeDispatch?: () => void, confirmedEarly?: readonly Id[]): Promise<Session> {
+  private async startPreparedSession({ commitResume, ...owner }: SessionOwner & { commitResume?: (write: (taskId: Id) => Session) => Session }, workspace: Workspace, input: NewSessionInput, cwd?: string, beforeDispatch?: () => void, confirmedEarly?: readonly Id[], fromPerson = false): Promise<Session> {
     const purpose = publicMessagePurpose(input.purpose);
     const original = owner.taskId ? this.requireTask(owner.taskId) : undefined;
     const executor = taskExecutor(this.store, owner.taskId);
@@ -1150,14 +1150,17 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       }
     }
     check();
-    const deferredFirst = !!commitResume || purpose === "inquiry" || purpose === "reopen" || images.length > 0;
+    // Scheduled starts and task-plan messages also pass through here. Only the Studio route
+    // attests that the first message came from the person, never a field on the request body.
+    const personalLead = fromPerson && original?.leadMode === "local" && !original.managerTaskId && !plane;
+    const deferredFirst = personalLead || !!commitResume || purpose === "inquiry" || purpose === "reopen" || images.length > 0;
     const firstMessagePurpose = input.text?.trim() || images.length ? purpose ?? "work" : undefined;
     const stopTiming = openingLead && firstMessagePurpose === "work" ? this.host.dispatchTiming.expectFirstWork({ kind: "lead", taskId: openingLead.id }) : undefined;
     const session = await this.wrap(() => this.runtime.startSession({ ...owner, profileId: input.profileId, workspace, cwd, ...(input.text && !deferredFirst ? { text: input.text } : {}), options, resumeFrom, commitResume, firstMessagePurpose, beforeDispatch: check, confirmedEarly })).catch((error: unknown) => {
       stopTiming?.();
       throw error;
     });
-    if (deferredFirst && firstMessagePurpose) await this.f.sessions.sendMessage(session.id, input.text ?? "", images, [], { purpose: firstMessagePurpose, beforeDispatch: check, confirmedEarly });
+    if (deferredFirst && firstMessagePurpose) await this.f.sessions.sendMessage(session.id, input.text ?? "", images, [], { ...(personalLead ? { fromPerson: true } : {}), purpose: firstMessagePurpose, beforeDispatch: check, confirmedEarly });
     // The owner's updatedAt moves with its sessions so the board can sort by activity.
     if (session.taskId) this.publish({ type: "task.upserted", task: this.store.updateTask(session.taskId, {}) });
     else if (owner.topicId) this.publish({ type: "topic.upserted", topic: this.store.updateTopic(owner.topicId, {}) });

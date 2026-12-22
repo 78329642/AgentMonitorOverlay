@@ -3,6 +3,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { AMO_MCP_SERVER_NAME, inTurn, type ApprovalDecision, type Attachment, type Id, type ModelOption, type ModelProfile, type ProfileChoices, type QuestionReply, type Session, type SessionOptions, type SlashCommand, type SlashCommandList, type SlashCommandResult, type UserDelivery, type Workspace, type AccountUsage, type codex } from "@amo-studio/protocol";
+import { endLeadTurn } from "../../store/lead-turn.js";
 import { manualLeadPermission } from "../../store/bot-leads.js";
 import { isPlaneBotWorker, planeManagedWorktreeWorker, planeSelfTestOwner, planeSharedUnityWorker } from "../../store/plane-bot.js";
 import { SHARED_UNITY_WORKER_INSTRUCTION } from "../../features/guide/role.js";
@@ -100,6 +101,8 @@ async function sameDirectory(requested: string, reported: string | null | undefi
 }
 
 export class CodexRuntime extends RuntimeBase {
+  private reserveLeadWrite: (session: Session, itemId?: Id) => boolean = () => false;
+  setLeadTurnCheck(check: (session: Session, itemId?: Id) => boolean) { this.reserveLeadWrite = check; }
   async replyOnly(input: ReplyOnlyInput): Promise<string> {
     const profile = this.profile(input.profileId);
     const { client } = await this.options.servers.ensure(profile.id);
@@ -614,7 +617,7 @@ export class CodexRuntime extends RuntimeBase {
         const outbound = bot ? [...input, { type: "text" as const, text: bot.text, text_elements: [] }] : input;
         const current = this.requireSession(sessionId);
         const queue = prefs?.failover && purpose === "work" && this.canFailover(current) ? fallbackQueue(this.options.profiles, prefs, current.profileId) : [];
-        const send = (key?: string) => this.requestTurn(handle, current, { threadId, input: outbound, ...(key ? { clientUserMessageId: key } : {}), ...this.turnOptions(current, purpose), ...tier });
+        const send = (key?: string) => this.requestTurn(handle, current, { threadId, input: outbound, ...(key ? { clientUserMessageId: key } : {}), ...this.turnOptions(current, purpose, row), ...tier });
         if (!queue.length) {
           await send(clientId);
         } else {
@@ -969,7 +972,7 @@ export class CodexRuntime extends RuntimeBase {
       this.updateItem(first.itemId, (it) => (it.type === "user" ? withDelivery(it, undefined) : it));
       const outbound = bot ? [...first.input, { type: "text" as const, text: bot.text, text_elements: [] }] : first.input;
       const current = this.requireSession(sessionId);
-      await this.requestTurn(handle, current, { threadId: session.runtimeRef, input: outbound, clientUserMessageId: firstId, ...this.turnOptions(current, firstPurpose), ...tier });
+      await this.requestTurn(handle, current, { threadId: session.runtimeRef, input: outbound, clientUserMessageId: firstId, ...this.turnOptions(current, firstPurpose, first.itemId), ...tier });
       bot?.delivered();
     } catch (err) {
       this.emit("log", `could not send the unread messages of ${sessionId}: ${String(err)}`);
@@ -1756,6 +1759,7 @@ export class CodexRuntime extends RuntimeBase {
     const settled = st.turnEvents === turnEventsBefore;
     if (!settled) active = !!st.activeTurnId;
     else if (active) active = !!st.activeTurnId || st.unconfirmedActive;
+    if (!active && settled && this.leadTask(current.taskId) && r.thread.status?.type === "idle") endLeadTurn(this.store, current);
     if (retryingTurnStart) return !active;
     if (!active && settled) {
       st.activeTurnId = null;
@@ -1867,13 +1871,19 @@ export class CodexRuntime extends RuntimeBase {
 
   private async requestTurn(handle: CodexServerHandle, session: Session, params: codex.v2.TurnStartParams) {
     const channel = this.profile(session.profileId).label;
-    const result = await handle.client.request("turn/start", params);
+    const automatic = params.sandboxPolicy?.type === "workspaceWrite" && session.options.permission === "read-only" && this.leadTask(session.taskId);
+    const result = await handle.client.request("turn/start", params).catch((error: unknown) => {
+      // A transport error may hide a successful start. Only an explicit rejection releases the checkout.
+      if (automatic && error instanceof RpcError && !this.sessionState(session.id).activeTurnId) endLeadTurn(this.store, session);
+      throw error;
+    });
     // Never persist the input or infer a past request from mutable session options. A missed receipt must
     // not turn a successful dispatch into a failure (which could send a second copy).
     try {
       const st = this.state.get(session.id);
       if (st && result.turn?.id) {
         const turnId = result.turn.id;
+        if (automatic) this.appendItem(session.id, { type: "notice", level: "info", message: "主控读写权限 · 本轮可修改工作区文件，下一轮重新检查。" }, { method: "lead/auto-write", turnId });
         const request = { profileId: session.profileId, channel, model: params.model ?? undefined, effort: params.effort ?? undefined, serviceTier: params.serviceTier ?? undefined };
         const id = st.turns.get(turnId);
         if (id) this.updateItem(id, it => it.type === "turn" ? { ...it, request } : it);
@@ -1890,7 +1900,7 @@ export class CodexRuntime extends RuntimeBase {
    * effort (they stick for later turns too), and reasoning summaries — models that keep their thinking private (GPT)
    * still show what they thought about.
    */
-  private turnOptions(session: Session, purpose?: SendOptions["purpose"]) {
+  private turnOptions(session: Session, purpose?: SendOptions["purpose"], itemId?: Id) {
     const { profileId, options, taskId, workspaceId, cwd } = session;
     // Old sessions can retain an effort no longer available on this channel.
     const profile = this.options.profiles.find(p => p.id === profileId);
@@ -1898,11 +1908,12 @@ export class CodexRuntime extends RuntimeBase {
     const effort = rule && !rule.efforts.includes(options.effort ?? "") ? rule.defaultEffort : options.effort;
     // Only an explicit work turn consumes the user's grant. Resume, forks and unattended Goal settings stay read-only.
     const manual = (purpose === "work" || purpose === "reopen") && this.leadTask(taskId) && manualLeadPermission(this.store, session);
-    const { approvalPolicy, sandbox, reviewer } = purpose === "inquiry" || manual
-      ? { approvalPolicy: "never" as const, sandbox: !manual ? "read-only" : options.permission === "full-auto" ? "danger-full-access" : "workspace-write", reviewer: "user" as const }
+    const automatic = purpose === "work" && !!itemId && this.leadTask(taskId) && this.reserveLeadWrite(session, itemId);
+    const { approvalPolicy, sandbox, reviewer } = purpose === "inquiry" || manual || automatic
+      ? { approvalPolicy: "never" as const, sandbox: automatic ? "workspace-write" : !manual ? "read-only" : options.permission === "full-auto" ? "danger-full-access" : "workspace-write", reviewer: "user" as const }
       : this.permissionOf(options, taskId);
     const selfTest = !!planeSelfTestOwner(this.store, taskId);
-    const onlyWorktree = sandbox === "workspace-write" && (manual || selfTest || !!taskExecutionPermission(this.store, taskId) || planeManagedWorktreeWorker(this.store, taskId));
+    const onlyWorktree = sandbox === "workspace-write" && (manual || automatic || selfTest || !!taskExecutionPermission(this.store, taskId) || planeManagedWorktreeWorker(this.store, taskId));
     const sandboxPolicy: codex.v2.SandboxPolicy =
       sandbox === "danger-full-access"
         ? { type: "dangerFullAccess" }
