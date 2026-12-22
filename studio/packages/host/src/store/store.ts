@@ -743,6 +743,28 @@ export class Store extends DocumentStore {
     return edits;
   }
 
+  /** Tool items that may carry recorded file edits or shell write leads, without reading full chat transcripts. */
+  listChangeItems(sessionId: Id): SessionItem[] {
+    const rows = this.db.prepare(
+      `SELECT seq, body FROM items WHERE session_id = ? AND type = 'tool'
+       AND (instr(body, '"files"') OR instr(body, '"scriptWrites"') OR json_extract(body, '$.name') = 'shell')
+       ORDER BY seq`,
+    );
+    const out: SessionItem[] = [];
+    for (const row of rows.iterate(sessionId)) out.push(toItem(row));
+    return out;
+  }
+
+  /** Local sessions of a workspace that have at least one tool item carrying file edits. */
+  listWorkspaceSessionsWithEdits(workspaceId: Id): Session[] {
+    const rows = this.db.prepare(
+      `${SESSION_SELECT} WHERE sessions.workspace_id = ? AND sessions.runtime <> 'remote'
+       AND EXISTS (SELECT 1 FROM items i WHERE i.session_id = sessions.id AND i.type = 'tool' AND instr(i.body, '"files"'))
+       ORDER BY sessions.created_at, sessions.id`,
+    ).all(workspaceId) as Row[];
+    return rows.map(toSession);
+  }
+
   // 工位只需要当前轮的文件名或末尾的失败次数，不传对话、命令和补丁。
   workAlerts(sessionId: Id) {
     const turns = this.db.prepare("SELECT seq, json_extract(body, '$.state') AS state FROM items WHERE session_id = ? AND type = 'turn' ORDER BY seq DESC");

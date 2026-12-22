@@ -44,6 +44,7 @@ import { Rehearsal } from "./Rehearsal.js";
 import { VisualReview } from "./VisualReview.js";
 import { WindowPlaceholder } from "../shell/WindowControls.js";
 import { TurnReview } from "./TurnReview.js";
+import { SessionChangesReview } from "./SessionChangesReview.js";
 import { useReviewDrag } from "./useReviewDrag.js";
 import { RemoteReviewScope, RemoteStaleBar, remoteProjectPath, remoteWorkspace, useRemoteReview } from "../remote/reviewer.js";
 
@@ -70,9 +71,25 @@ export function ReviewApp() {
         const ws = remote ? remoteWorkspace(target.workspaceId, remote.device) : host.state.workspaces.find((w) => w.id === target.workspaceId);
         if (!ws) return <WindowPlaceholder title="Git Review">项目不存在或已移除。</WindowPlaceholder>;
         if (target.planeDelivery) return <TurnReview key={`${ws.id}:plane:${target.planeDelivery.resultId}`} link={link} workspace={ws} planeDelivery={target.planeDelivery} file={null} nonce={target.nonce ?? ""} />;
-        if (target.sessionId && (target.turnItemId || target.sessionChanges)) {
+        if (target.sessionId && target.sessionChanges) {
+          const session = !remote ? host.state.sessions.find((s) => s.id === target.sessionId && s.workspaceId === ws.id) : undefined;
+          const cwd = session?.cwd;
+          const canSend = !!session && !session.archivedAt && session.runtime !== "remote" && session.writer !== "terminal-handoff";
+          return (
+            <SessionChangesReview
+              key={`${ws.id}:session:${target.sessionId}`}
+              link={link}
+              workspace={cwd ? { ...ws, path: cwd } : ws}
+              sessionId={target.sessionId}
+              file={target.file ?? null}
+              nonce={target.nonce ?? ""}
+              canSendToSession={canSend}
+            />
+          );
+        }
+        if (target.sessionId && target.turnItemId) {
           const cwd = !remote && host.state.sessions.find(s => s.id === target.sessionId && s.workspaceId === ws.id)?.cwd;
-          return <TurnReview key={`${ws.id}:${target.sessionId}:${target.turnItemId ?? ""}`} link={link} workspace={cwd ? { ...ws, path: cwd } : ws} sessionId={target.sessionId} turnItemId={target.turnItemId} file={target.file ?? null} nonce={target.nonce ?? ""} />;
+          return <TurnReview key={`${ws.id}:${target.sessionId}:${target.turnItemId}`} link={link} workspace={cwd ? { ...ws, path: cwd } : ws} sessionId={target.sessionId} turnItemId={target.turnItemId} file={target.file ?? null} nonce={target.nonce ?? ""} />;
         }
         const worktree = target.worktreeSessionId
           ? host.state.sessions.find((s) => s.id === target.worktreeSessionId && s.workspaceId === ws.id)?.cwd

@@ -145,7 +145,7 @@ export function TurnReview({ link, workspace, sessionId, turnItemId, planeDelive
         <TitleMark />
         <span className="gr-title">Review</span>
         <span className="gr-project">{workspace.name}</span>
-        <span data-testid="review-scope">{label}</span>
+        <span className="gr-scope" data-testid="review-scope">{label}</span>
         <span className="spacer" />
         <div className="gr-seg" role="group" aria-label="显示方式">
           {DIFF_LAYOUTS.map(({ id, label }) => (

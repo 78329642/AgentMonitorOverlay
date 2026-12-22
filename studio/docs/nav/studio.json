@@ -263,7 +263,7 @@
       "label": "Git Review 和批注发回会话（Host 侧）",
       "aliases": ["gitreview", "GitReview", "review_open", "diff", "批注", "annotation", "ReviewFeature", "最近改动", "会话改动", "本轮改动", "Rider 对比", "Git 预演", "片段归属", "仅提交所选", "已有暂存", "区域退回"],
       "category": "host",
-      "purpose": "Host 读 git（状态、diff、提交范围）给 Reviewer 窗口用。批注发回会话（review）。任务页「会话改动」只读取当前会话的文件编辑和脚本写入线索。脚本线索不计入补丁行数。通过「Review」查看工作树或项目的 Git 改动。右侧栏和折叠后的工具栏都提供入口。「本轮改动」读取单轮记录。界面和独立程序见 tool.reviewer。",
+      "purpose": "Host 读 git（状态、diff、提交范围）给 Reviewer 窗口用。批注发回会话（review）。任务页「会话改动」按当前会话（或一键切换整个任务同工作树）碰过的文件列表过滤，在 Git 仓库里默认显示合并后的真实 Git 净差异（支持未提交 / 自开始至今切换），并可一键切回「编辑过程」看分次补丁与脚本线索。未确认脚本线索不参与 Git 归属。通过「Review」查看工作树或项目的全部 Git 改动。「本轮改动」读取单轮记录。界面和独立程序见 tool.reviewer。",
       "anchors": [
         { "label": "git 读取", "path": "studio/packages/host/src/features/gitreview/git.ts", "anchor": "export async function readStatus" },
         { "label": "GitReviewFeature", "path": "studio/packages/host/src/features/gitreview/service.ts" },
@@ -276,7 +276,9 @@
         { "label": "任务页会话改动入口", "path": "studio/packages/ui/src/task/TaskPage.tsx", "anchor": "const sessionChangesAction" },
         { "label": "从会话命令解析写入目标", "path": "studio/packages/protocol/src/script-targets.ts", "anchor": "export function scriptTargets" },
         { "label": "命令前后比对文件和并发写入检测", "path": "studio/packages/host/src/runtime/script-writes.ts", "anchor": "export function observeWrites" },
-        { "label": "会话和单轮的文件改动记录", "path": "studio/packages/ui/src/gitreview/TurnReview.tsx", "anchor": "export function TurnReview" },
+        { "label": "按会话/任务范围聚合 Git 净差异与起始基线", "path": "studio/packages/host/src/features/gitreview/session-changes.ts", "anchor": "export async function readSessionChanges" },
+        { "label": "会话改动与任务改动界面（Git 净差异 / 编辑过程切换）", "path": "studio/packages/ui/src/gitreview/SessionChangesReview.tsx", "anchor": "export function SessionChangesReview" },
+        { "label": "单轮改动和专题文件 Review（读取编辑记录）", "path": "studio/packages/ui/src/gitreview/TurnReview.tsx", "anchor": "export function TurnReview" },
         { "label": "Rider 对比的双栏和连接带", "path": "studio/packages/ui/src/gitreview/RiderLines.tsx", "anchor": "export function RiderLines" }
       ],
       "related": ["tool.reviewer", "studio.viewPacks"],

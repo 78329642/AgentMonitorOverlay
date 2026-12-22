@@ -24,6 +24,7 @@ import { hasLeadAppointment } from "../../core/bot-lead-access.js";
 import { dispatchPermissionId, supportsDispatchPermission } from "../../runtime/choices.js";
 import { isManagedPeer, taskExecutionNetworkAccess, taskExecutionPermission } from "../../store/task-execution-permission.js";
 import { executionOwner } from "../../store/execution-owner.js";
+import { captureSessionGitBase, readSessionGitBase, recordWorktreeBoundary } from "../gitreview/session-changes.js";
 import type { TaskPlanExecutionPermission } from "@amo-studio/protocol";
 
 /** Most images one message can carry. */
@@ -230,6 +231,11 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     }
     const images = this.images(attachments);
     if (!text?.trim() && !images.length) throw new HostError("bad_request", "text is required");
+    // Only backfill a pending initial baseline (or brand-new session with 0 items) before the first turn writes/commits.
+    const gitBase = session.runtime !== "remote" ? readSessionGitBase(this.store, sessionId) : null;
+    if (session.runtime !== "remote" && (gitBase?.state === "pending" || (!gitBase && this.store.lastItemSeq(sessionId) === 0))) {
+      await captureSessionGitBase(this.store, session, { timeoutMs: 1500 });
+    }
     const update = this.roleUpdate(sessionId);
     // In-place cross-runtime handoff (2026-12-07): lazily carry budgeted context into the new runtime on the next send.
     const pendingHandoff = session.runtime !== "remote" ? session.pendingHandoff ?? null : null;
@@ -1078,12 +1084,18 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
         }
         const newCwd = cwd;
         const oldCwd = this.requireSession(sessionId).cwd;
+        const prevDir = oldCwd ?? workspace.path;
         await this.runtime.moveWorktreeThread!(sessionId, newCwd, () => { this.assertWorktreeSwitch(sessionId, request); }, () => {
-          this.store.updateSession(sessionId, { cwd: newCwd });
-          this.store.deleteKv(key);
+          this.store.transaction(() => {
+            this.store.updateSession(sessionId, { cwd: newCwd });
+            recordWorktreeBoundary(this.store, sessionId, prevDir, newCwd);
+            this.store.deleteKv(key);
+          });
           // The tree it leaves gets a release time, so 设置 → 工作树 and the inactive-cleanup rule count from now.
           if (oldCwd) releaseDirectWorktree(this.store, oldCwd, sessionId);
         });
+        const moved = this.store.getSession(sessionId);
+        if (moved) await captureSessionGitBase(this.store, moved, { force: true, timeoutMs: 1500 });
       });
       level = "info";
       message = `当前会话已切换到从「${request.branch}」创建的${request.checkout === "sparse" ? "稀疏树" : "全量树"}。工作目录为 ${cwd}。`;

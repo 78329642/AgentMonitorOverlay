@@ -5,6 +5,8 @@ import {
   isGitBaseMode,
   isGitRange,
   isObjectId,
+  isSessionChangesScope,
+  isSessionGitRange,
   PASSAGE_CONTEXT,
   rangeBase,
   sortComments,
@@ -25,10 +27,13 @@ import {
   type ReviewOpenRequest,
   type ReviewOpenResult,
   type ReviewOpenTarget,
+  type SessionChangesResponse,
   type Workspace,
 } from "@amo-studio/protocol";
 import { isAbsolute, relative, resolve } from "node:path";
+import { realpath } from "node:fs/promises";
 import { rehearse } from "./rehearsal.js";
+import { readSessionChanges } from "./session-changes.js";
 import { stat } from "node:fs/promises";
 import { newId } from "../../store/store.js";
 import type { SendMode } from "../../runtime/runtime.js";
@@ -58,6 +63,16 @@ export class GitReviewFeature extends Feature<"projects" | "sessions"> {
 
   rehearsal(workspaceId: Id, taskId: string, worktree?: string | null) {
     return this.git(() => rehearse(this.store, workspaceId, this.directory(workspaceId, worktree), taskId));
+  }
+
+  sessionChanges(sessionId: Id, scope?: unknown, gitRange?: unknown): Promise<SessionChangesResponse> {
+    const s = scope === undefined || scope === null || scope === "" ? "session" : isSessionChangesScope(scope) ? scope : (() => {
+      throw new HostError("bad_request", `unknown scope ${String(scope)}`);
+    })();
+    const r = gitRange === undefined || gitRange === null || gitRange === "" ? "working" : isSessionGitRange(gitRange) ? gitRange : (() => {
+      throw new HostError("bad_request", `unknown gitRange ${String(gitRange)}`);
+    })();
+    return this.git(() => readSessionChanges(this.store, sessionId, { scope: s, gitRange: r }));
   }
 
   async status(workspaceId: Id, worktree?: string | null): Promise<GitStatus> {
@@ -115,12 +130,25 @@ export class GitReviewFeature extends Feature<"projects" | "sessions"> {
    * One file's diff. With the list's `base` (and whether the file is untracked) it is a single git call; without
    * them the status is read first (several calls).
    */
-  async diff(workspaceId: Id, range: unknown, path: unknown, oldPath?: unknown, known: { base?: unknown; untracked?: unknown } = {}, worktree?: string | null): Promise<GitFileDiff> {
+  async diff(
+    workspaceId: Id,
+    range: unknown,
+    path: unknown,
+    oldPath?: unknown,
+    known: { base?: unknown; untracked?: unknown; expectedRoot?: unknown } = {},
+    worktree?: string | null,
+  ): Promise<GitFileDiff> {
     const r = this.range(range);
     if (typeof path !== "string" || !path) throw new HostError("bad_request", "path is required");
     if (known.base != null && known.base !== "" && !isObjectId(known.base)) throw new HostError("bad_request", "base must be a full commit id");
     const untracked = known.untracked === "1" ? true : known.untracked === "0" ? false : undefined;
     const dir = this.directory(workspaceId, worktree);
+    const expectedRoot = typeof known.expectedRoot === "string" && known.expectedRoot ? known.expectedRoot : null;
+    if (expectedRoot) {
+      const [actualReal, expectedReal] = await Promise.all([realpath(dir).catch(() => resolve(dir)), realpath(expectedRoot).catch(() => resolve(expectedRoot))]);
+      const same = process.platform === "win32" ? actualReal.toLowerCase() === expectedReal.toLowerCase() : actualReal === expectedReal;
+      if (!same) throw new HostError("conflict", "会话已切换到新的工作树，请刷新会话改动。");
+    }
     return this.git(async () => {
       const given = known.base;
       let base = isObjectId(given) ? given : null;

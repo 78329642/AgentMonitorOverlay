@@ -21,6 +21,7 @@ export interface KvKey {
 export const CODEX_PROMOTED_THREAD_PREFIX = "codex-lead-promoted-thread:";
 export const SESSION_ROUTING_PREFIX = "sessions.routing-group:";
 export const SESSION_WORKTREE_SWITCH_PREFIX = "sessions.worktree-switch:";
+export const SESSION_GIT_BASE_PREFIX = "sessions.git-base:";
 
 export const KV_KEYS: readonly KvKey[] = [
   { key: "bots.release-plans", scope: "global", owner: "features/bots/release-plan.ts", what: "本人发送的协作要求、待派卡记录、前置交付、撤销和逐端回执" },
@@ -138,6 +139,7 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "sessions.inbox.systemPause:", scope: "session", owner: "features/sessions/inbox.ts", what: "系统暂停投递的原因，手动停止或恢复时清除" },
   { key: SESSION_ROUTING_PREFIX, scope: "session", owner: "store/store.ts", what: "最近送达的消息显式提及的子会话派工组，下一条未指定时清除" },
   { key: SESSION_WORKTREE_SWITCH_PREFIX, scope: "session", owner: "features/sessions/service.ts", what: "原会话待执行的工作树切换，阻止下一轮消息提前投递" },
+  { key: SESSION_GIT_BASE_PREFIX, scope: "session", owner: "features/gitreview/session-changes.ts", what: "会话启动或切换工作树时的 Git HEAD 基线提交，用于对比自开始至今的净改动" },
   { key: "sessions.peer-queue", scope: "global", owner: "features/sessions/inbox.ts", what: "收件箱以前 session_send 的队列（启动时迁进收件箱，过一两个版本删）" },
   { key: "plane-bot.intake-retries", scope: "global", owner: "features/teamtasks/plane-bot-jobs.ts", what: "未创建执行根的 Plane 接单恢复次数，按原请求隔离" },
   { key: "plane-bot.ticket-chat-archive-repaired", scope: "global", owner: "features/teamtasks/plane-bot-jobs.ts", what: "历史猩球工单聊天已完成补归档" },
