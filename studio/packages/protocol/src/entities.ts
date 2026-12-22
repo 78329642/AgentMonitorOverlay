@@ -566,7 +566,7 @@ export type SessionItem =
   | (ItemBase & { type: "reasoning"; text: string; streaming: boolean; durationMs?: number })
   | (ItemBase & { type: "tool" } & ToolFields)
   /** Metadata of one turn (not shown as a row): when it ran, how it ended, what it used. */
-  | (ItemBase & { type: "turn"; turnId: string; state: TurnState; startedAt: Timestamp; endedAt?: Timestamp; persistent?: boolean; usage?: TurnUsage; charge?: TurnCharge; decode?: TurnDecode; timing?: TurnTiming; request?: TurnRequest; error?: string; retry?: TurnRetry; messagePurpose?: MessagePurpose })
+  | (ItemBase & { type: "turn"; turnId: string; state: TurnState; startedAt: Timestamp; endedAt?: Timestamp; interruptedByRestart?: true; persistent?: boolean; usage?: TurnUsage; charge?: TurnCharge; decode?: TurnDecode; timing?: TurnTiming; request?: TurnRequest; error?: string; retry?: TurnRetry; messagePurpose?: MessagePurpose })
   | (ItemBase & { type: "approval"; approvalId: string; kind: ApprovalKind; summary: string; detail?: string; state: ApprovalState })
   /** A question to the person, a form, or a plan to review (stage 12; see questions.ts). */
   | (ItemBase & { type: "question" } & QuestionFields)

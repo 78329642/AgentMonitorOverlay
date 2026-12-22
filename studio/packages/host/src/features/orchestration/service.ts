@@ -13,9 +13,12 @@ import { isManagedPeer } from "../../store/task-execution-permission.js";
 import { assertPlaneManagedBase, inPlaneBotWorktree, isPlaneBotWorker, planeBotWorkspaceId, planeManagedMemberVersion, planeManagedScope, usesPlaneSharedCheckout, usesPlaneSharedTree } from "../../store/plane-bot.js";
 import { currentMessagePurpose, keepsAcceptance } from "../../runtime/message-purpose.js";
 import { parseAcceptanceChecks } from "./acceptance-checks.js";
+import { TaskRecoveryCenter } from "./recovery.js";
 
 const RESULTS_KEY = "task-results:";
 const OUTBOX_KEY = "orchestration.outbox";
+const RECOVERY_KEY = "orchestration.commandRecovery";
+export type CommandWatch = { id: Id; sessionId: Id; managerId: Id; workerId: Id; workspaceId: Id; after: string; reason: string };
 const RETARGET_REASON = "原主控任期或会话已变化，旧通知终止。";
 type Notice = { id: Id; sourceTaskId: Id; targetTaskId: Id; text: string; rootTaskId?: Id; targetSessionId?: Id; targetTerm?: BotLeadTermRef; requiresTerm?: boolean; messageId?: Id; sent?: boolean; error?: string; expiredAt?: string; expiredReason?: string; retiredAt?: string; replacesNoticeId?: Id; replacesItemId?: Id; decisionId?: Id; resultId?: Id; turnId?: Id; direction: "up" | "down" | "user-return" };
 export type SubmissionInput = Pick<TaskResult, "acceptanceChecks" | "contextBasis" | "prerequisiteResultIds" | "worktrees" | "unityPlayModeTest"> & { lessons?: unknown };
@@ -37,6 +40,12 @@ class PlaneUnityCandidateOrderError extends HostError {
 
 /** The management tree runs work; the inbox remains the sole automatic conversation delivery path. */
 export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab" | "sharedContext"> {
+  readonly recovery = new TaskRecoveryCenter(this.host, {
+    owner: (taskId, allowPaused) => this.targetSession(taskId, { allowPaused }),
+    latest: taskId => this.results(taskId).at(-1),
+    watches: () => this.recoveries(),
+    cancel: id => this.store.setKv(RECOVERY_KEY, JSON.stringify(this.recoveries().filter(w => w.id !== id))),
+  });
   continuations: (taskId: Id) => Array<{ id: Id; title: string }> = () => [];
 
   /** Local human preview only. Never expose the person's scheduled work to an agent. */
@@ -1165,11 +1174,17 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
         this.deliver();
       }
       if (event.type === "session.upserted") { this.reportTurn(event.session); this.deliver(); }
+      if (event.type === "item.appended" || event.type === "item.updated") this.observeRecovery(event.item);
       if (event.type === "item.updated" && event.item.type === "user") this.deliver();
       if (event.type === "bot-lead.changed" || event.type === "bots.changed" || event.type === "settings.updated" || event.type === "topic.upserted") this.deliver();
-      if (event.type === "data.purged") for (const id of event.taskIds) { owners.delete(id); this.summaryChanges.delete(id); }
+      if (event.type === "data.purged") {
+        this.recovery.purge(event.taskIds, event.sessionIds);
+        this.store.setKv(RECOVERY_KEY, JSON.stringify(this.recoveries().filter(w => !event.taskIds.includes(w.workerId) && !event.taskIds.includes(w.managerId) && !event.sessionIds.includes(w.sessionId))));
+        for (const id of event.taskIds) { owners.delete(id); this.summaryChanges.delete(id); }
+      }
     });
     // Only explicit pending work resumes; installation never replays historical session completions.
+    this.recovery.start();
     this.reconcileDecisions();
     this.deliver();
   }
@@ -1213,6 +1228,54 @@ export class OrchestrationFeature extends Feature<"tasks" | "sessions" | "collab
         });
       } else if (target) this.routeDecision(decision);
     }
+  }
+
+  private recoveries(): CommandWatch[] {
+    return JSON.parse(this.store.cachedKv(RECOVERY_KEY)?.value ?? "[]");
+  }
+
+  commandRecovery(sessionId: Id, workerId: Id, reason?: string) {
+    const { session, task } = this.own(sessionId);
+    this.managementSession(session, task);
+    const worker = this.requireTask(workerId);
+    if (!task.lead || worker.managerTaskId !== task.id || this.targetSession(task.id)?.id !== sessionId)
+      throw new HostError("read_only", "仅现任主控可登记直属任务的执行环境阻塞。");
+    const pending = this.recoveries().filter(r => r.managerId !== task.id || r.workerId !== workerId);
+    if (reason) {
+      if (worker.archivedAt || worker.column === "done" || !worker.workspaceId) throw new HostError("conflict", "任务已结束或没有工作区。");
+      pending.push({ id: newId("i"), sessionId, managerId: task.id, workerId, workspaceId: worker.workspaceId, after: new Date().toISOString(), reason });
+    }
+    this.store.setKv(RECOVERY_KEY, JSON.stringify(pending));
+    return { waiting: !!reason, workerId };
+  }
+
+  private observeRecovery(item: SessionItem): void {
+    const human = item.type === "user" && item.fromPerson;
+    if (!human && !(item.type === "tool" && item.kind === "command" && item.status === "completed" && item.exitCode === 0)) return;
+    const pending = this.recoveries();
+    if (!pending.length) return;
+    const session = this.store.getSession(item.sessionId);
+    if (!session || session.archivedAt || (!human && session.runtime !== "codex")) return;
+    // Consume the watch together with its durable notice. A command in another session is
+    // evidence for a fresh check only, never proof that the blocked checkout is usable.
+    let queued = false;
+    this.host.transaction(() => {
+      const remaining = pending.filter(r => {
+        const child = this.store.getTask(r.workerId), manager = this.store.getTask(r.managerId);
+        if (!child || child.archivedAt || child.column === "done" || child.managerTaskId !== r.managerId || child.workspaceId !== r.workspaceId ||
+            !manager?.lead || manager.archivedAt || manager.column === "done" || this.targetSession(r.managerId, { allowPaused: true })?.id !== r.sessionId) return false;
+        if (human) return session.taskId !== r.managerId && session.taskId !== r.workerId;
+        if (session.workspaceId !== r.workspaceId || item.createdAt <= r.after) return true;
+        if (this.f.sessions.inbox.isPaused(r.sessionId) || this.store.listSessions({ taskId: r.workerId }).some(s => !s.archivedAt && this.f.sessions.inbox.isPaused(s.id))) return true;
+        this.recovery.commandNotified(r);
+        this.queue({ id: r.id, sourceTaskId: child.id, targetTaskId: manager.id, direction: "up",
+          text: "【执行环境复查】同一工作区有新的 Codex 命令执行成功。请用 task_workflow 核对直属任务和用户最新指示。若仍需继续，先在原会话复验原阻塞点，不可据此直接通过验收。\n" + noticeData({ taskId: child.id, reason: r.reason }) });
+        queued = true;
+        return false;
+      });
+      if (remaining.length !== pending.length) this.store.setKv(RECOVERY_KEY, JSON.stringify(remaining));
+    });
+    if (queued) this.deliver();
   }
 
   private reportTurn(session: Session): void {

@@ -1058,13 +1058,13 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
    * (resolved-elsewhere: the person did not decline them). Messages held in Studio's inbox stay: they are Studio's to
    * send. Returns whether a running turn was cut off.
    */
-  protected settleLeftovers(sessionId: Id, opts: { approvals?: boolean } = {}): boolean {
+  protected settleLeftovers(sessionId: Id, opts: { approvals?: boolean; restart?: boolean } = {}): boolean {
     let cut = false;
     const at = this.now().toISOString();
     for (const item of this.store.listUnfinishedItems(sessionId)) {
       if (item.type === "turn" && item.state === "running") {
         cut = true;
-        this.updateItem(item.id, (it) => (it.type === "turn" && it.state === "running" ? { ...it, state: "interrupted", endedAt: at } : it));
+        this.updateItem(item.id, (it) => (it.type === "turn" && it.state === "running" ? { ...it, state: "interrupted", endedAt: at, ...(opts.restart ? { interruptedByRestart: true as const } : {}) } : it));
       } else if (item.type === "agent" && item.streaming) this.updateItem(item.id, (it) => (it.type === "agent" ? { ...it, streaming: false } : it));
       else if (item.type === "reasoning" && item.streaming) this.updateItem(item.id, (it) => (it.type === "reasoning" ? { ...it, streaming: false } : it));
       else if (item.type === "tool" && item.status === "running") this.updateItem(item.id, (it) => (it.type === "tool" ? { ...it, status: "failed" } : it));

@@ -1614,7 +1614,7 @@ export class CodexRuntime extends RuntimeBase {
   private settleTurn(sessionId: Id, notify: boolean): void {
     this.turnCharges?.cancelSession(sessionId);
     // Approvals are not settled here: the app-server replays the ones still wanted after resubscribing (asks.ts).
-    const cut = this.settleLeftovers(sessionId);
+    const cut = this.settleLeftovers(sessionId, { restart: notify });
     // Steered and never read (now unsent, or held again for the inbox's): the turn (and Codex's copy of it) is gone.
     const st = this.state.get(sessionId);
     st?.sent.clear();

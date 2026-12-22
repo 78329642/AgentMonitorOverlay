@@ -36,6 +36,8 @@ test("marquee selects across grouped columns and dragging any selected card move
   const top = (await cards[0]!.boundingBox())!;
   const bottom = (await cards[1]!.boundingBox())!;
   // The column's gap above its first card is a safe starting point, including when grouped.
+  // During the scope transition the new toolbar and cards are measurable before the board receives pointer events.
+  await expect.poll(() => page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".board"), [left.x - 5, top.y - 4] as const)).toBe(true);
   await page.mouse.move(left.x - 5, top.y - 4);
   await page.mouse.down();
   await page.mouse.move(right.x + right.width - 2, bottom.y + bottom.height + 4, { steps: 12 });
