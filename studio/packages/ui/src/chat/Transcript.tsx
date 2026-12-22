@@ -7,7 +7,7 @@ import { TaskRunner } from "../board/TaskRunner.js";
 import { copyText } from "../host/client.js";
 import type { EarlierItems } from "../host/useSessionItems.js";
 import { IconBranch, IconCheck, IconChevronDown, IconChevronRight, IconCopy, IconEdit, IconTerminal, IconSparkle } from "./icons.js";
-import { ProcessGroup, Shimmer, MemberRow } from "./ProcessRows.js";
+import { ProcessCounts, ProcessGroup, Shimmer, MemberRow } from "./ProcessRows.js";
 import { ExecutionPlanCard } from "./ExecutionPlanCard.js";
 import { DelegationRow } from "./DelegatedSessions.js";
 import { LeadPatchCard } from "./LeadPatchCard.js";
@@ -275,7 +275,8 @@ const TurnView = memo(function TurnView({
   const folded = canFold && !unfolded;
   const finished = !seg.running;
   const flat = view === "verbose" || (view === "detailed" && seg.running);
-  const plannedWork = !folded && seg.rows.some((row) => row.kind === "item" && row.plan);
+  const planIndex = seg.rows.findIndex((row) => row.kind === "item" && row.plan);
+  const plannedWork = !folded && planIndex >= 0;
   const visibleRows = folded ? seg.rows.filter((row) => row.kind === "item" && (row.item.type === "delegation" || latest && row.plan)) : seg.rows;
   return (
     <section className="turn" data-testid="turn" data-key={seg.key} data-recent={recent || undefined} data-running={seg.running || undefined} data-folded={folded || undefined}>
@@ -290,14 +291,15 @@ const TurnView = memo(function TurnView({
           tabIndex={canFold ? 0 : -1}
         >
           <span className="turn-fold-label">{work && seg.turn?.state === "completed" ? "回复过程" : turnLabel(seg.turn)}</span>
+          {folded && planIndex >= 0 && <ProcessCounts members={seg.rows.flatMap(row => row.kind === "group" ? row.members : [])} />}
           {canFold && <span className="turn-fold-chev" aria-hidden="true">{folded ? <IconChevronRight /> : <IconChevronDown />}</span>}
         </button>
       )}
       {visibleRows.length > 0 && (
         <div className="turn-work" data-planned-work={plannedWork || undefined}>
-          {visibleRows.map((row) => (
+          {visibleRows.map((row, index) => (
             <RowBoundary key={row.key}>
-              <RowView row={row} view={view} flat={flat} plannedWork={plannedWork} running={seg.running} busy={busy} highlights={highlights} onApprove={onApprove} onJump={onJump} />
+              <RowView row={row} view={view} flat={plannedWork ? view === "verbose" || index < planIndex : flat} plannedWork={plannedWork} running={seg.running} busy={busy} highlights={highlights} onApprove={onApprove} onJump={onJump} />
             </RowBoundary>
           ))}
         </div>
@@ -367,10 +369,10 @@ function RowView({
   onJump(id: string): void;
 }) {
   if (row.kind === "group") {
-    if (plannedWork) return row.members.map((item) => <MemberRow key={item.id} item={item} view={view} onJump={onJump} inlineFiles />);
+    if (plannedWork && flat) return row.members.map((item) => <MemberRow key={item.id} item={item} view={view} onJump={onJump} inlineFiles />);
     // A single thought needs no header of its own.
-    if (row.members.length === 1 && row.members[0]!.type === "reasoning") return <MemberRow item={row.members[0]!} view={view} onJump={onJump} />;
-    return <ProcessGroup members={row.members} closed={row.closed} view={view} flat={flat || (view === "detailed" && !row.closed)} onJump={onJump} />;
+    if (!plannedWork && row.members.length === 1 && row.members[0]!.type === "reasoning") return <MemberRow item={row.members[0]!} view={view} onJump={onJump} />;
+    return <ProcessGroup members={row.members} closed={row.closed} view={view} planned={plannedWork} flat={flat || (!plannedWork && view === "detailed" && !row.closed)} onJump={onJump} />;
   }
   if (row.plan) return <ExecutionPlanCard plan={row.plan} running={running} showSteps={plannedWork} recordedAt={row.item.createdAt} />;
   if (row.item.type === "delegation") return <DelegationRow itemId={row.item.id} onOpen={onJump} renderDelivery={(item) => <DeliveryLine item={item} report />} />;

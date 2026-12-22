@@ -10,6 +10,7 @@ export function ExecutionPlanCard({ plan, running, showSteps, recordedAt, previo
   const open = expanded ?? showSteps;
   const current = running ? plan.steps.find((step) => step.status === "in-progress") : undefined;
   const allDone = plan.steps.length > 0 && plan.completed === plan.steps.length;
+  const pct = plan.steps.length > 0 ? Math.round((plan.completed / plan.steps.length) * 100) : 0;
   const recorded = Date.parse(recordedAt);
   return (
     <section className="execution-plan" aria-label="执行计划" data-testid="execution-plan" data-open={open || undefined} data-complete={allDone || undefined}>
@@ -18,6 +19,11 @@ export function ExecutionPlanCard({ plan, running, showSteps, recordedAt, previo
           <span className="execution-plan-chevron"><IconChevronRight /></span>
           <span className="execution-plan-icon"><IconPlan /></span>
           <span className="execution-plan-count" aria-live="polite">{previous ? "最近清单" : "任务"} {plan.completed}/{plan.steps.length}</span>
+          {plan.steps.length > 0 && (
+            <span className="execution-plan-bar" aria-hidden="true">
+              <span className="execution-plan-bar-fill" style={{ width: `${pct}%` }} />
+            </span>
+          )}
           {current && <span className="execution-plan-current" title={current.title}>{current.title}</span>}
         </button>
         {showSteps && Number.isFinite(recorded) && <time className="execution-plan-time" dateTime={recordedAt} title="首次收到执行计划的时间">{planClock.format(recorded)}</time>}

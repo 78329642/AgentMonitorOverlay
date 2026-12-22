@@ -73,7 +73,12 @@ test("keeps the checklist, thoughts and file changes in order in the same Codex 
       ctx.item({ type: "reasoning", id: `${ctx.turn.id}:first-thought`, summary: [firstThought] });
       await ctx.command("echo reading-plan", { approval: false });
       publishPlan(1);
+      ctx.item({ type: "commandExecution", id: `${ctx.turn.id}:failure`, command: "echo first-check", cwd: ctx.thread.cwd, status: "inProgress" },
+        { status: "failed", exitCode: 1, aggregatedOutput: "需要重新检查", durationMs: 1200 });
+      const retry = { type: "commandExecution", id: `${ctx.turn.id}:retry`, command: "echo retry-check " + "src/components/".repeat(16) + "main.ts", cwd: ctx.thread.cwd, status: "inProgress" };
+      ctx.notify("item/started", { item: retry });
       await ctx.command("echo plan-checkpoint", { approval: true });
+      ctx.notify("item/completed", { item: { ...retry, status: "completed", exitCode: 0, durationMs: 800 } });
       publishPlan(2);
       ctx.item({ type: "reasoning", id: `${ctx.turn.id}:second-thought`, summary: [secondThought] });
       writeFileSync(join(ctx.thread.cwd, changedFile), ".turn { color: inherit; }\n");
@@ -94,19 +99,37 @@ test("keeps the checklist, thoughts and file changes in order in the same Codex 
   const work = turn.locator(".turn-work[data-planned-work]");
   const card = turn.getByTestId("execution-plan");
   const toggle = card.getByRole("button");
-  const orderedRows = work.locator(':scope > [data-testid="reasoning"], :scope > [data-testid="execution-plan"], :scope > [data-kind="edit"]');
+  const orderedRows = work.locator('[data-testid="reasoning"], [data-testid="execution-plan"], [data-kind="edit"]');
+  const group = work.getByTestId("process-group");
+  const processToggle = group.getByRole("button", { name: /^执行过程/ });
   await expect(toggle).toHaveText(`任务 1/4${steps[1]}`, { timeout: 30_000 });
   await expect(orderedRows).toHaveText([new RegExp(firstThought), /任务 1\/4/]);
   await expect(card.locator('[aria-current="step"]')).toHaveText(steps[1]!);
   await expect(card.getByRole("img", { name: "已完成" })).toHaveCount(1);
   await expect(card.getByRole("img", { name: "待开始" })).toHaveCount(2);
+  await expect(processToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(processToggle).toContainText("2 次工具调用");
+  await expect(processToggle).toContainText("1 次失败");
+  await expect(processToggle).toContainText("正在运行命令");
+  await expect(processToggle).toContainText("retry-check");
+  expect(await processToggle.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await processToggle.locator(".pr-summary").evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await expect(group.getByTestId("tool")).toHaveCount(0);
+  await page.mouse.move(1, 1);
+  await screenshot(studio.app, "studio", "chat-process-running", page);
+  await processToggle.click();
+  await group.locator('[data-status="failed"]').getByRole("button").click();
+  await expect(group).toContainText("需要重新检查");
   await toggle.click();
   await expect(card.getByRole("list")).toBeHidden();
+  await expect(processToggle).toHaveAttribute("aria-expanded", "true");
   await toggle.click();
   await expect(card.getByRole("list")).toBeVisible();
 
   await page.getByTestId("approval").getByRole("button", { name: "批准" }).click();
   await expect(toggle).toHaveText(`任务 2/4${steps[2]}`);
+  await expect(processToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(processToggle).toContainText("1 次思考");
   await expect(card).toHaveCount(1);
   await expect(card.getByRole("img", { name: "已完成" })).toHaveCount(2);
   await expect(orderedRows).toHaveText([new RegExp(firstThought), /任务 2\/4/, new RegExp(secondThought), /work-log\.css.*unused\.css/]);
@@ -138,9 +161,15 @@ test("keeps the checklist, thoughts and file changes in order in the same Codex 
   const fold = turn.getByTestId("turn-fold");
   await expect(fold).toHaveAttribute("aria-expanded", "false");
   await expect(fold).toHaveText(/^已完成，用时 /);
+  await expect(fold).toContainText("1 次失败");
   await expect(toggle).toHaveText("任务 2/4");
   await expect(card.getByRole("list")).toBeHidden();
   await fold.click();
+  await expect(processToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(processToggle).toContainText("用时");
+  await expect(processToggle.locator(".pg-latest")).toHaveCount(0);
+  await screenshot(studio.app, "studio", "chat-process-finished", page);
+  await processToggle.click();
   await expect(orderedRows).toHaveText([new RegExp(firstThought), /任务 2\/4/, new RegExp(secondThought), /work-log\.css.*unused\.css/]);
   await expect(card.getByRole("img", { name: "未完成" })).toBeVisible();
   for (const theme of ["dark", "light"]) {
@@ -157,6 +186,14 @@ test("keeps the checklist, thoughts and file changes in order in the same Codex 
   await page.getByRole("button", { name: "打断" }).click();
   await expect(stopped.getByTestId("turn-fold")).toHaveText("已停止");
   await expect(stopped.getByTestId("execution-plan").getByRole("img", { name: "未完成" })).toBeVisible();
+
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "设置" });
+  await selectSettingsPage(dialog, "界面");
+  await dialog.getByRole("radio", { name: "完全展开" }).click();
+  await page.keyboard.press("Escape");
+  await expect(group).toHaveCount(0);
+  await expect(orderedRows).toHaveText([new RegExp(firstThought), /任务 2\/4/, new RegExp(secondThought), /work-log\.css.*unused\.css/]);
 });
 
 test("carries the latest checklist across replies, reload, replacement and clear", async () => {
@@ -195,8 +232,8 @@ test("carries the latest checklist across replies, reload, replacement and clear
   await send("验证修复", 3);
   await expect(card.getByRole("button")).toHaveText("任务 1/1");
   await send("记录结果", 4);
-  await expect(card.getByRole("button")).toHaveText("最近清单 1/1");
-  await expect(card.locator("li")).toHaveText(["验证修复"]);
+  // Once the checklist is 100% completed, it no longer carries over into subsequent turns.
+  await expect(card).toHaveCount(0);
   await send("清空清单", 5);
   await expect(card).toHaveCount(0);
   await send("再确认一下", 6);

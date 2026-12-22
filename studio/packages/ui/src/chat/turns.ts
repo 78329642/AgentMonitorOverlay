@@ -170,14 +170,16 @@ export function buildTranscript(items: readonly SessionItem[], sessionRunning: b
   });
 }
 
-/** The latest turn renders its own plan inline. Never present earlier progress as live work. */
+/** The latest turn renders its own plan inline. Only carry an earlier checklist forward when it still has unfinished steps. */
 export function previousPlan(segments: readonly Segment[], sessionId: string | undefined, earlier?: SessionItem): Segment["planUpdate"] {
   if (!sessionId || segments.at(-1)?.planUpdate) return;
+  const hasUnfinished = (plan: { completed: number; steps: readonly unknown[] } | null | undefined) =>
+    !!plan && plan.steps.length > 0 && plan.completed < plan.steps.length;
   const update = segments.findLast(segment => segment.planUpdate?.item.sessionId === sessionId)?.planUpdate;
-  if (update) return update.plan.steps.length ? update : undefined;
+  if (update) return hasUnfinished(update.plan) ? update : undefined;
   if (earlier?.sessionId !== sessionId) return;
   const plan = readExecutionPlan(earlier);
-  if (plan?.steps.length) return { item: earlier, plan };
+  if (hasUnfinished(plan)) return { item: earlier, plan: plan! };
 }
 
 /**
@@ -323,6 +325,23 @@ export function closedTitle(members: readonly ProcessMember[]): { title: string;
   else title = labels.join("，");
   if (ranked.length > 3) title += "等";
   return { title, activity: ranked[0]! };
+}
+
+/** Use the span of recorded work, since parallel calls can overlap. */
+export function processStats(members: readonly ProcessMember[]) {
+  let tools = 0, thoughts = 0, failures = 0;
+  let start = Infinity, end = -Infinity;
+  for (const item of members) {
+    if (item.type === "tool") {
+      tools++;
+      if (item.status === "failed" || !!item.exitCode) failures++;
+    } else if (item.type === "reasoning") thoughts++;
+    else continue;
+    const at = Date.parse(item.createdAt);
+    start = Math.min(start, at);
+    end = Math.max(end, at + (item.durationMs ?? 0));
+  }
+  return { tools, thoughts, failures, duration: end > start ? end - start : null };
 }
 
 /** A running group's title: what it is doing now, and on what. */

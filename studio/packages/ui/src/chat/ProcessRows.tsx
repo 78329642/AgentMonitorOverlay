@@ -9,6 +9,7 @@ import {
   IconAgent,
   IconCheck,
   IconChevronDown,
+  IconChevronRight,
   IconChevronUp,
   IconOpenWindow,
   IconThink,
@@ -19,7 +20,9 @@ import {
   closedTitle,
   formatDuration,
   formatTokens,
+  LIVE_TITLE,
   liveTitle,
+  processStats,
   toolKind,
   type ApprovalItem,
   type ProcessMember,
@@ -517,6 +520,37 @@ export function MemberRow({ item, view, onJump, inlineFiles = false }: { item: P
 
 // ---- a group of work --------------------------------------------------------------------------------------------
 
+export function ProcessCounts({ members, showDuration = false }: { members: readonly ProcessMember[]; showDuration?: boolean }) {
+  const { tools, thoughts, failures, duration } = processStats(members);
+  const counts = [
+    tools && `${tools} 次工具调用`,
+    thoughts && `${thoughts} 次思考`,
+    showDuration && duration && `用时 ${formatDuration(duration)}`,
+  ].filter(Boolean).join(" · ");
+  return <>
+    {counts && <span className="pg-counts" title={counts}>· {counts}</span>}
+    {failures > 0 && <span className="pr-note failed">{failures} 次失败</span>}
+  </>;
+}
+
+function LatestActivity({ members }: { members: readonly ProcessMember[] }) {
+  const active = members.findLast(m => (m.type === "tool" && m.status === "running") || (m.type === "reasoning" && m.streaming));
+  const last = active ?? members.at(-1);
+  if (!last) return null;
+  const activity = last.type === "reasoning" ? "thinking" : activityOf(last) ?? "tools";
+  const title = active ? LIVE_TITLE[activity] : "最近";
+  const detail = last.type === "tool" ? last.progress || toolSummary(last) || toolTitle(last)
+    : last.type === "reasoning" ? firstLine(last.text).replace(/^\*\*(.+)\*\*$/, "$1") : last.summary;
+  const Icon = ACTIVITY_ICON[activity];
+  return (
+    <span className="pg-latest">
+      <span className="pr-lead" aria-hidden="true"><Icon /></span>
+      <Shimmer active={!!active} className="pr-title">{title}</Shimmer>
+      {detail && <span className="pr-summary" title={detail}>{detail}</span>}
+    </span>
+  );
+}
+
 /**
  * Consecutive work between two replies. Its header names what it did (or is doing); the body opens on demand,
  * scrolls within a capped height and follows new rows while at its bottom.
@@ -526,6 +560,7 @@ export function ProcessGroup({
   closed,
   view,
   flat,
+  planned = false,
   onJump,
 }: {
   members: readonly ProcessMember[];
@@ -533,6 +568,7 @@ export function ProcessGroup({
   view: TranscriptView;
   /** Show the rows without a header (详细 while running, 完全展开 always). */
   flat: boolean;
+  planned?: boolean;
   onJump(id: string): void;
 }) {
   const [open, setOpen] = useState(false);
@@ -560,7 +596,7 @@ export function ProcessGroup({
     if (el) el.scrollTop = closed ? 0 : el.scrollHeight;
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const rows = members.map((m) => <MemberRow key={m.id} item={m} view={view} onJump={onJump} />);
+  const rows = (flat || open) && members.map((m) => <MemberRow key={m.id} item={m} view={view} onJump={onJump} inlineFiles={planned} />);
   if (flat)
     return (
       <div className="pg pg-flat" data-testid="process-group" data-flat="">
@@ -568,23 +604,27 @@ export function ProcessGroup({
       </div>
     );
 
-  const live = !closed ? liveTitle(members) : null;
-  const done = closed ? closedTitle(members) : null;
-  const activity = live?.activity ?? done!.activity;
-  const Icon = ACTIVITY_ICON[activity];
-  const title = live ? (view === "compact" || !live.detail ? live.title : `${live.title} · ${live.detail}`) : done!.title;
+  const summary = planned ? null : closed ? closedTitle(members) : liveTitle(members);
+  const Icon = ACTIVITY_ICON[summary?.activity ?? "tools"];
   return (
-    <div className="pg" data-testid="process-group" data-closed={closed || undefined}>
-      <button type="button" className="pg-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <span className="pr-lead" aria-hidden="true">
-          <span className="pr-icon">
-            <Icon />
+    <div className="pg" data-testid="process-group" data-closed={closed || undefined} data-planned={planned || undefined} data-running={!closed || undefined}>
+      <button type="button" className={planned ? "pg-plan-head" : "pg-head"} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {summary ? <>
+          <span className="pr-lead" aria-hidden="true">
+            <span className="pr-icon"><Icon /></span>
+            <span className="pr-chev">{open ? <IconChevronUp /> : <IconChevronDown />}</span>
           </span>
-          <span className="pr-chev">{open ? <IconChevronUp /> : <IconChevronDown />}</span>
-        </span>
-        <Shimmer active={!closed} className="pg-title">
-          {title}
-        </Shimmer>
+          <Shimmer active={!closed} className="pg-title">
+            {summary.title}{view !== "compact" && "detail" in summary && summary.detail ? ` · ${summary.detail}` : ""}
+          </Shimmer>
+        </> : <>
+          <span className="pg-plan-summary">
+            <span className="execution-plan-chevron" aria-hidden="true">{open ? <IconChevronDown /> : <IconChevronRight />}</span>
+            <span className="pr-title">执行过程</span>
+            <ProcessCounts members={members} showDuration={closed} />
+          </span>
+          {!open && !closed && <LatestActivity members={members} />}
+        </>}
       </button>
       {/* Folded, the work still offers what the agent opened for the person (查看包, Review): not hidden inside. */}
       {!open &&

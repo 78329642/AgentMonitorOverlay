@@ -82,7 +82,7 @@ it("bounds recent history and discards it on purge and reconnect", () => {
 });
 
 it("keeps an older plan out of the transcript until its page loads and applies live updates once", async () => {
-  const plan = { ...tool, name: "update_plan", status: "completed", summary: "0/1 已完成", detail: "→ 检查" } as const;
+  const plan = { ...tool, name: "update_plan", status: "completed", summary: "0/2 已完成", detail: "→ 检查\n○ 验证" } as const;
   const build = createTranscriptBuilder();
   let earlier: EarlierItems | undefined;
   let current: readonly SessionItem[] = [];
@@ -92,13 +92,13 @@ it("keeps an older plan out of the transcript until its page loads and applies l
     await Promise.resolve();
     expect(current).toEqual([approval, liveTurn, answer]);
     expect(previousPlan(build(current, true), sessionId, earlier?.plan)?.plan.completed).toBe(0);
-    const finished = { ...plan, summary: "1/1 已完成", detail: "✓ 检查" };
-    emitHostEvent(durable(finished));
-    expect(earlier?.plan).toEqual(finished);
+    const updated = { ...plan, summary: "1/2 已完成", detail: "✓ 检查\n→ 验证" };
+    emitHostEvent(durable(updated));
+    expect(earlier?.plan).toEqual(updated);
     await earlier!.load(() => {});
     expect(read).toHaveBeenCalledWith(liveTurn.seq);
     expect(earlier?.plan).toBeUndefined();
-    expect(current).toEqual([finished, approval, liveTurn, answer]);
+    expect(current).toEqual([updated, approval, liveTurn, answer]);
     expect(previousPlan(build(current, true), sessionId)?.plan.completed).toBe(1);
   } finally { close(); }
 });
