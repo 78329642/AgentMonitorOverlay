@@ -35,12 +35,18 @@ export function acpPlan(core: RuntimeCore, sessionId: Id, turn: { turnId: string
   // A client can start with the AMO tool and later publish native snapshots. Reuse the existing card.
   if (!turn.planId) {
     const [prior] = core.store.findItems(sessionId, "tool", { "raw.turnId": turn.turnId, name: "update_plan" }, { newest: true, limit: 1 });
-    if (prior?.raw?.method === PLAN_TOOL) {
+    if (prior?.raw?.method === PLAN_TOOL || prior?.raw?.method === "plan/clear") {
+      if (prior.raw.method === "plan/clear" && !fields.input) return false;
       turn.planId = prior.id;
       core.updateItem(prior.id, (item) => item.type === "tool" && item.raw ? { ...item, ...fields, raw: { ...item.raw, method: "plan" } } : item);
       return true;
     }
-    if (!fields.input && !prior) return false;
+    if (!fields.input && !prior) {
+      // Clear the previous turn without taking ownership away from a later todo_write or AMO tool.
+      if (!core.store.latestExecutionPlan(sessionId)) return false;
+      core.appendItem(sessionId, { type: "tool", ...fields, status: "completed" }, { method: "plan/clear", turnId: turn.turnId });
+      return true;
+    }
   }
   recordPlan(core, sessionId, turn, fields, turn.turnId);
   return true;

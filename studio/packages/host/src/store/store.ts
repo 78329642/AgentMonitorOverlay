@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { timeSync } from "../core/stalls.js";
-import { collectSubtreeIds, sessionRoutingMention, ENDED_STATUSES, pruneLinks, recordedFileEdits, type CanvasDoc, type HostEvent, type Id, type Session, type SessionItem, type SessionOptions, type Task, type TaskColumn, type TaskRemote, type Topic, type Workspace } from "@amo-studio/protocol";
+import { collectSubtreeIds, sessionRoutingMention, ENDED_STATUSES, pruneLinks, readExecutionPlan, recordedFileEdits, type CanvasDoc, type HostEvent, type Id, type Session, type SessionItem, type SessionOptions, type Task, type TaskColumn, type TaskRemote, type Topic, type Workspace } from "@amo-studio/protocol";
 import { enqueueItem } from "./topic-memory.js";
 import { DocumentStore } from "./documents.js";
 import { ATTACHMENT_ID, str, strOrNull, toItem, toSession, toTask, toTopic, toWorkspace, type Row } from "./rows.js";
@@ -728,6 +728,20 @@ export class Store extends DocumentStore {
     const sql = `SELECT * FROM items WHERE session_id = ? AND type = ?${keys.map((k) => ` AND json_extract(body, '$.${k}') = ?`).join("")} ORDER BY seq${opts.newest ? " DESC" : ""}${opts.limit ? ` LIMIT ${Math.floor(opts.limit)}` : ""}`;
     const values = keys.map((k) => (typeof where[k] === "boolean" ? (where[k] ? 1 : 0) : where[k]!));
     return (this.db.prepare(sql).all(sessionId, type, ...values) as Row[]).map(toItem);
+  }
+
+  /** Only parse plausible updates. A valid clear ends the search just like a full list. */
+  latestExecutionPlan(sessionId: Id, before = Number.MAX_SAFE_INTEGER): SessionItem | undefined {
+    return timeSync("SQLite history", () => {
+      const candidates = this.db.prepare(`SELECT seq, body FROM items WHERE session_id = ? AND seq < ?
+        AND ((type = 'tool' AND instr(body, '"update_plan"')) OR (type = 'agent' AND instr(body, 'amo-plan')))
+        ORDER BY seq DESC`);
+      for (const row of candidates.iterate(sessionId, before)) {
+        const item = toItem(row);
+        const plan = readExecutionPlan(item);
+        if (plan) return plan.steps.length ? item : undefined;
+      }
+    });
   }
 
   /** Filter before materializing tool output. A paged transcript still needs to know about older edits. */

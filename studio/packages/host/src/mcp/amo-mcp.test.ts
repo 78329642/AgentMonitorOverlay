@@ -798,8 +798,12 @@ describe("AMO MCP", () => {
       expect(store.findItems(mainSessionId, "tool", { name: "update_plan" })).toEqual([]);
       await call(client, name, { plan: [] });
       expect(plans()).toMatchObject([{ input: "", summary: "0/0 已完成" }]);
+      await call(client, name, { plan });
       if (turn.type === "turn") store.replaceItem({ ...turn, state: "completed" });
       expect((await call(client, name, { plan })).isError).toBe(true);
+      store.appendItem({ id: `next-${runtime}`, sessionId: s.id, type: "turn", turnId: "next", startedAt: createdAt, createdAt, state: "running" });
+      await call(client, name, { plan: [] });
+      expect(plans()).toMatchObject([{ input: "→ 检查" }, { input: "", summary: "0/0 已完成", raw: { turnId: "next" } }]);
     } finally { await client.close(); }
   });
 

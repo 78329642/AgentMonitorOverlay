@@ -43,6 +43,11 @@ const lastAgent = (page: Page) => page.getByTestId("msg-agent").last();
 
 async function launchWithAppServer(server: FakeAppServer) {
   planRoot = mkdtempSync(join(tmpdir(), "amo-studio-e2e-"));
+  // Host replaces an idle server whose MCP endpoint predates this launch. Simulate a loaded thread on restart.
+  server.threads.set("existing", {
+    id: "existing", forkedFromId: null, parentThreadId: null, modelProvider: "amo-mock", model: "mock-model", cwd: planRoot,
+    sandbox: "read-only", config: {}, approvalPolicy: "on-request", approvalsReviewer: "user", archived: false, turns: [], activeTurn: null,
+  });
   const codexData = join(planRoot, "data", "codex");
   mkdirSync(join(codexData, "codex-tokens"), { recursive: true });
   writeFileSync(join(codexData, "codex-servers.json"), JSON.stringify({ "codex-mock": { port: server.port, pid: null } }));
@@ -152,6 +157,50 @@ test("keeps the checklist, thoughts and file changes in order in the same Codex 
   await page.getByRole("button", { name: "打断" }).click();
   await expect(stopped.getByTestId("turn-fold")).toHaveText("已停止");
   await expect(stopped.getByTestId("execution-plan").getByRole("img", { name: "未完成" })).toBeVisible();
+});
+
+test("carries the latest checklist across replies, reload, replacement and clear", async () => {
+  test.setTimeout(90_000);
+  let round = 0;
+  const replies = ["已整理需要验证的项目。", "还剩一次回归测试。", "可以在测试环境验证。", "回归测试已通过。", "结果已记录。", "已清空清单。", "没有新的计划。"];
+  planServer = await startFakeAppServer({
+    defaultProvider: "amo-mock",
+    defaultModel: "mock-model",
+    async script(ctx) {
+      round++;
+      if (round === 1) ctx.notify("turn/plan/updated", { explanation: null, plan: [{ step: "确认影响范围", status: "completed" }, { step: "运行回归测试", status: "inProgress" }] });
+      if (round === 4) ctx.notify("turn/plan/updated", { explanation: null, plan: [{ step: "验证修复", status: "completed" }] });
+      if (round === 6) ctx.notify("turn/plan/updated", { explanation: null, plan: [] });
+      await ctx.agentMessage(replies[round - 1]!);
+    },
+  });
+  studio = await launchWithAppServer(planServer);
+  const { page } = studio;
+  await openTask(studio, "整理验证清单");
+  const send = async (text: string, index: number) => {
+    await composer(page).fill(text);
+    await composer(page).press("Enter");
+    await expect(lastAgent(page)).toHaveText(replies[index]!, { timeout: 15_000 });
+  };
+  const card = page.getByTestId("execution-plan");
+  await expect(lastAgent(page)).toHaveText(replies[0]!, { timeout: 15_000 });
+  await send("还有哪些没完成？", 1);
+  await send("在哪里验证？", 2);
+  await page.reload();
+  await expect(card.getByRole("button")).toHaveText("最近清单 1/2");
+  await card.getByRole("button").click();
+  await expect(card.getByRole("img", { name: "未完成" })).toBeVisible();
+  await expect(card.locator('[aria-current="step"]')).toHaveCount(0);
+  await screenshot(studio.app, "studio", "chat-recent-checklist", page);
+  await send("验证修复", 3);
+  await expect(card.getByRole("button")).toHaveText("任务 1/1");
+  await send("记录结果", 4);
+  await expect(card.getByRole("button")).toHaveText("最近清单 1/1");
+  await expect(card.locator("li")).toHaveText(["验证修复"]);
+  await send("清空清单", 5);
+  await expect(card).toHaveCount(0);
+  await send("再确认一下", 6);
+  await expect(card).toHaveCount(0);
 });
 
 test("shows a plan sent as an ordinary assistant message", async () => {

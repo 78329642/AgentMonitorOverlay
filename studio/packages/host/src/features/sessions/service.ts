@@ -1,7 +1,7 @@
 import { inheritedClaudeEnv } from "../../runtime/claude/config-dir.js";
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { inTurn, isCommon, type ModelOption, type PendingHandoff, type Workspace, asyncAnswerText, composeAnnotationRefs, composeHandoffContext, composeRoleUpdate, formContent, type Attachment, type SessionOptions, type ProfileChoices, type ApprovalDecision, type Id, type QuestionAnswer, type QuestionReply, type Session, type SessionItem, type TerminalAttach } from "@amo-studio/protocol";
+import { inTurn, isCommon, readExecutionPlan, type ModelOption, type PendingHandoff, type Workspace, asyncAnswerText, composeAnnotationRefs, composeHandoffContext, composeRoleUpdate, formContent, type Attachment, type SessionOptions, type ProfileChoices, type ApprovalDecision, type Id, type QuestionAnswer, type QuestionReply, type Session, type SessionItem, type TerminalAttach } from "@amo-studio/protocol";
 import type { SendMode, SendOptions } from "../../runtime/runtime.js";
 import type { TerminalHandle } from "../../terminal/launcher.js";
 import { HostError, isRemoteCopy, optionValue, boundedText, textPreview, TERMINAL_TOKEN_ENV, MAX_SESSION_TEXT_CHARS, MAX_SESSION_TITLE_CHARS } from "../../core/shared.js";
@@ -180,12 +180,18 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
   }
 
   /** `tail`: only the last that many (0: all), plus earlier questions, approvals and one-time edits awaiting the person. */
-  items(sessionId: Id, afterSeq = 0, tail = 0): SessionItem[] {
+  items(sessionId: Id, afterSeq = 0, tail = 0, includePlan = false): SessionItem[] {
     const session = this.requireSession(sessionId);
     if (tail <= 0) return this.store.listItems(sessionId, afterSeq);
     const last = this.store.listLastItems(sessionId, tail);
     const from = last[0]?.seq ?? Infinity;
     const waiting = (["question", "approval"] as const).flatMap((type) => this.store.findItems(sessionId, type, { state: "pending" })).filter((i) => i.seq < from);
+    // A streaming message or pending tool can still become invalid, so retain the older fallback until it settles.
+    if (includePlan && last.length === tail && from > 1 && !last.some(i =>
+      ((i.type === "agent" && !i.streaming) || (i.type === "tool" && i.status === "completed")) && readExecutionPlan(i))) {
+      const plan = this.store.latestExecutionPlan(sessionId, from);
+      if (plan) waiting.push(plan);
+    }
     if (from > 1 && session.taskId && this.store.getTask(session.taskId)?.lead) {
       waiting.push(...this.store.findItems(sessionId, "notice", { "leadPatch.state": "pending" }, { newest: true, limit: 1 }).filter(i => i.seq < from));
     }

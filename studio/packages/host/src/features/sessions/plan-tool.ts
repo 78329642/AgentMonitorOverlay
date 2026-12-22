@@ -29,9 +29,9 @@ export function planTools({ service, caller }: ToolContext, discovering: boolean
       const fields = planFields(parsed.data.plan.map(({ step, status }) => ({ content: step, status })));
       const [prior] = store.findItems(session.id, "tool", { "raw.turnId": turn.turnId, name: "update_plan" }, { newest: true, limit: 1 });
       if (prior?.type === "tool") {
-        if (prior.raw?.method !== PLAN_TOOL) return fail("本轮已有原生执行清单，请继续使用原生计划工具。");
-        service.publish({ type: "item.updated", item: store.replaceItem({ ...prior, ...fields }) });
-      } else if (parsed.data.plan.length) {
+        if (prior.raw?.method !== PLAN_TOOL && prior.raw?.method !== "plan/clear") return fail("本轮已有原生执行清单，请继续使用原生计划工具。");
+        service.publish({ type: "item.updated", item: store.replaceItem({ ...prior, ...fields, raw: { ...prior.raw, method: PLAN_TOOL } }) });
+      } else if (parsed.data.plan.length || store.latestExecutionPlan(session.id)) {
         const item = store.appendItem({
           id: newId("i"), sessionId: session.id, createdAt: new Date().toISOString(), type: "tool", ...fields, status: "completed",
           raw: { runtime: session.runtime, method: PLAN_TOOL, turnId: turn.turnId },

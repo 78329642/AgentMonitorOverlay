@@ -17,6 +17,8 @@ export type Row = { kind: "group"; key: string; members: ProcessMember[]; closed
 
 export interface Segment {
   key: string;
+  /** Includes an explicit empty update, even though it has no visible card. */
+  planUpdate?: { item: SessionItem; plan: ExecutionPlan };
   turn: TurnItem | null;
   /** The message(s) that opened the turn. */
   inputs: SessionItem[];
@@ -161,10 +163,21 @@ export function buildTranscript(items: readonly SessionItem[], sessionRunning: b
     const lastGroup = rows.findLastIndex((r) => r.kind === "group");
     const waiting = rows.slice(lastGroup + 1).every((r) => r.kind === "item" && (r.item.type === "approval" || r.item.type === "question") && r.item.state === "pending");
     if (running && !answer && lastGroup >= 0 && waiting) (rows[lastGroup] as Extract<Row, { kind: "group" }>).closed = false;
-    const segment = { key: first.id, turn, inputs, rows, answer, tail, running, interleaved };
+    const segment = { key: first.id, turn, inputs, rows, answer, tail, running, interleaved,
+      ...(lastPlan && currentPlan ? { planUpdate: { item: lastPlan, plan: currentPlan } } : {}) };
     cache?.set(first, { items: part.items, segment });
     return segment;
   });
+}
+
+/** The latest turn renders its own plan inline. Never present earlier progress as live work. */
+export function previousPlan(segments: readonly Segment[], sessionId: string | undefined, earlier?: SessionItem): Segment["planUpdate"] {
+  if (!sessionId || segments.at(-1)?.planUpdate) return;
+  const update = segments.findLast(segment => segment.planUpdate?.item.sessionId === sessionId)?.planUpdate;
+  if (update) return update.plan.steps.length ? update : undefined;
+  if (earlier?.sessionId !== sessionId) return;
+  const plan = readExecutionPlan(earlier);
+  if (plan?.steps.length) return { item: earlier, plan };
 }
 
 /**

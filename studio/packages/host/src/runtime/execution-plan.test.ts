@@ -36,9 +36,25 @@ it.each(["dsh", "antigravity"] as const)("keeps ACP snapshots local to one %s tu
   t.closeTurn("end_turn");
   plan([]);
   t.openTurn();
-  plan([{ content: "next", status: "pending" }]);
+  plan([]);
   plan([]);
   expect(plans()).toMatchObject([{ completed: 1 }, { steps: [] }]);
+  plan([{ content: "next", status: "pending" }]);
+  expect(plans()).toMatchObject([{ completed: 1 }, { steps: [{ title: "next" }] }]);
+  plan([]);
+  expect(plans()).toMatchObject([{ completed: 1 }, { steps: [] }]);
+});
+
+it("does not suppress a new DSH todo_write after clearing the previous turn via ACP", () => {
+  const { id, core, plans } = setup("dsh");
+  const t = new DshTranscript(core, id);
+  t.openTurn();
+  t.update({ sessionUpdate: "plan", entries: [{ content: "Old", status: "completed" }] });
+  t.closeTurn("end_turn");
+  t.openTurn();
+  t.update({ sessionUpdate: "plan", entries: [] });
+  t.update({ sessionUpdate: "tool_call", title: "todo_write", toolCallId: "new", rawInput: { todos: [{ content: "New", status: "pending" }] }, status: "completed" });
+  expect(plans()).toMatchObject([{ completed: 1 }, { steps: [] }, { steps: [{ title: "New" }] }]);
 });
 
 it("lets native ACP take over an AMO card in place and clear it", () => {

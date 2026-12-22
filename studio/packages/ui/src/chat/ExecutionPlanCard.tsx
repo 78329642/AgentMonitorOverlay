@@ -4,7 +4,7 @@ import type { ExecutionPlan } from "./execution-plan.js";
 
 const planClock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
-export function ExecutionPlanCard({ plan, running, showSteps, recordedAt }: { plan: ExecutionPlan; running: boolean; showSteps: boolean; recordedAt: string }) {
+export function ExecutionPlanCard({ plan, running, showSteps, recordedAt, previous = false }: { plan: ExecutionPlan; running: boolean; showSteps: boolean; recordedAt: string; previous?: boolean }) {
   const listId = useId();
   const [expanded, setExpanded] = useState<boolean>();
   const open = expanded ?? showSteps;
@@ -17,7 +17,7 @@ export function ExecutionPlanCard({ plan, running, showSteps, recordedAt }: { pl
         <button className="execution-plan-head" type="button" aria-expanded={open} aria-controls={listId} onClick={() => setExpanded(!open)}>
           <span className="execution-plan-chevron"><IconChevronRight /></span>
           <span className="execution-plan-icon"><IconPlan /></span>
-          <span className="execution-plan-count" aria-live="polite">任务 {plan.completed}/{plan.steps.length}</span>
+          <span className="execution-plan-count" aria-live="polite">{previous ? "最近清单" : "任务"} {plan.completed}/{plan.steps.length}</span>
           {current && <span className="execution-plan-current" title={current.title}>{current.title}</span>}
         </button>
         {showSteps && Number.isFinite(recorded) && <time className="execution-plan-time" dateTime={recordedAt} title="首次收到执行计划的时间">{planClock.format(recorded)}</time>}

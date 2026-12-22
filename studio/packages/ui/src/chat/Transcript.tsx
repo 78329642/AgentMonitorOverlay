@@ -12,7 +12,7 @@ import { ExecutionPlanCard } from "./ExecutionPlanCard.js";
 import { DelegationRow } from "./DelegatedSessions.js";
 import { LeadPatchCard } from "./LeadPatchCard.js";
 import { TurnWork, WorkThread } from "../bots/WorkThread.js";
-import { createTranscriptBuilder, foldable, formatDuration, formatTokens, outputSpeed, segmentMembers, turnLabel, windowStart, type AgentItem, type ApprovalItem, type Row, type Segment, type TurnItem } from "./turns.js";
+import { createTranscriptBuilder, foldable, formatDuration, formatTokens, outputSpeed, previousPlan, segmentMembers, turnLabel, windowStart, type AgentItem, type ApprovalItem, type Row, type Segment, type TurnItem } from "./turns.js";
 import type { TranscriptView } from "./prefs.js";
 import { ReadingRelay } from "../devices/ReadingRelay.js";
 import { AttachLink, MessageFiles, MessageImages } from "../attach/MessageAttachments.js";
@@ -187,6 +187,7 @@ function TranscriptBody({ session, items, annotations, model, busy, view, onAppr
 
   const highlights = useCallback((id: string) => annotations.filter((a) => a.itemId === id && !a.sentAt), [annotations]);
   const last = segments.at(-1);
+  const carried = previousPlan(segments, session?.id, earlier?.plan);
   const runningTurn = last?.running ? last.turn : null;
 
   return (
@@ -215,6 +216,7 @@ function TranscriptBody({ session, items, annotations, model, busy, view, onAppr
         />
         </RowBoundary>
       ))}
+      {carried && <ExecutionPlanCard key={carried.item.id} plan={carried.plan} running={false} showSteps={false} recordedAt={carried.item.createdAt} previous />}
       {sessionRunning && (
         <RunningStatus
           session={session}

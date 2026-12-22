@@ -33,7 +33,7 @@ export function sessionsRoutes(service: HostService): Route[] {
         }
         return service.sessions.itemsBefore(params.id!, before, tail);
       }
-      return tail > 0 ? service.sessions.items(params.id!, after, tail) : new EncodedJsonReply(service.sessions.itemsJson(params.id!, after));
+      return tail > 0 ? service.sessions.items(params.id!, after, tail, query.get("includePlan") === "1") : new EncodedJsonReply(service.sessions.itemsJson(params.id!, after));
     }),
     route("POST /api/sessions/:id/messages", ({ params, body }) => {
       const b = obj(body);

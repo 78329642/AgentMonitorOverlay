@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionItem } from "@amo-studio/protocol";
-import { buildTranscript, closedTitle, foldable, formatDuration, formatTokens, liveTitle, outputSpeed, segmentWeight, sessionStats, turnLabel, windowStart, type ProcessMember } from "./turns.js";
+import { buildTranscript, closedTitle, foldable, formatDuration, formatTokens, liveTitle, outputSpeed, previousPlan, segmentWeight, sessionStats, turnLabel, windowStart, type ProcessMember } from "./turns.js";
 
 let seq = 0;
 const base = (turnId?: string) => ({ id: `i${++seq}`, sessionId: "s", seq, createdAt: "2026-10-13T00:00:00.000Z", ...(turnId ? { raw: { runtime: "codex" as const, method: "x", turnId } } : {}) });
@@ -16,6 +16,21 @@ const turn = (turnId: string, state: "running" | "completed" | "failed" | "inter
 const user = (text: string, t?: string): SessionItem => ({ ...base(t), type: "user", text });
 const agent = (markdown: string, t?: string, streaming = false): SessionItem => ({ ...base(t), type: "agent", markdown, streaming });
 const think = (text: string, t?: string, streaming = false): SessionItem => ({ ...base(t), type: "reasoning", text, streaming });
+
+it("carries only the latest valid plan in this session until replaced or explicitly cleared", () => {
+  const first = agent("```amo-plan\n✓ 完成检查\n```", "t1");
+  const history = [turn("t1"), first, turn("t2"), user("继续", "t2"), agent("收到", "t2"), turn("t3", "running"), user("进展", "t3")];
+  const active = buildTranscript(history, true);
+  expect(previousPlan(active, "s")?.item).toBe(first);
+  expect(previousPlan(active, "other", first)).toBeUndefined();
+  const update: SessionItem = { ...base("t3"), type: "tool", name: "update_plan", status: "completed", summary: "0/1 已完成", detail: "→ 新步骤" };
+  expect(previousPlan(buildTranscript([...history, { ...update, status: "failed" }], true), "s")?.item).toBe(first);
+  expect(previousPlan(buildTranscript([...history, update], true), "s")).toBeUndefined();
+  const next = [turn("t4"), agent("收到", "t4")];
+  expect(previousPlan(buildTranscript([...history, update, ...next], false), "s")?.item).toBe(update);
+  const clear = { ...update, ...base("t3"), summary: "0/0 已完成", detail: "" };
+  expect(previousPlan(buildTranscript([...history, update, clear, ...next], false), "s", first)).toBeUndefined();
+});
 
 it("keeps a one-time proposal with the answer even when work is folded", () => {
   const notice: SessionItem = { ...base(), type: "notice", message: "单次修改待确认", level: "info",

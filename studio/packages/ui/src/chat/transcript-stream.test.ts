@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import type { HostEvent, SessionItem } from "@amo-studio/protocol";
 import { emitHostEvent, emitHostReconnect } from "../host/events.js";
 import { subscribeSessionItems, createRecentHistory, type EarlierItems } from "../host/useSessionItems.js";
-import { createTranscriptBuilder } from "./turns.js";
+import { createTranscriptBuilder, previousPlan } from "./turns.js";
 
 const sessionId = "stream";
 const createdAt = "2026-12-09T00:00:00Z";
@@ -79,6 +79,77 @@ it("bounds recent history and discards it on purge and reconnect", () => {
   emitHostReconnect();
   expect(cache.get(link, "c", 2)).toBeUndefined();
   cache.close();
+});
+
+it("keeps an older plan out of the transcript until its page loads and applies live updates once", async () => {
+  const plan = { ...tool, name: "update_plan", status: "completed", summary: "0/1 已完成", detail: "→ 检查" } as const;
+  const build = createTranscriptBuilder();
+  let earlier: EarlierItems | undefined;
+  let current: readonly SessionItem[] = [];
+  const read = vi.fn(async () => [plan, approval]);
+  const close = subscribeSessionItems(sessionId, async () => [plan, approval, liveTurn, answer], (items, older) => { current = items; earlier = older; }, vi.fn(), { size: 2, read });
+  try {
+    await Promise.resolve();
+    expect(current).toEqual([approval, liveTurn, answer]);
+    expect(previousPlan(build(current, true), sessionId, earlier?.plan)?.plan.completed).toBe(0);
+    const finished = { ...plan, summary: "1/1 已完成", detail: "✓ 检查" };
+    emitHostEvent(durable(finished));
+    expect(earlier?.plan).toEqual(finished);
+    await earlier!.load(() => {});
+    expect(read).toHaveBeenCalledWith(liveTurn.seq);
+    expect(earlier?.plan).toBeUndefined();
+    expect(current).toEqual([finished, approval, liveTurn, answer]);
+    expect(previousPlan(build(current, true), sessionId)?.plan.completed).toBe(1);
+  } finally { close(); }
+});
+
+it("only detaches real earlier plans and keeps the latest one in the cached preview", async () => {
+  const cache = createRecentHistory(), link = { url: "local", token: "test" };
+  const pages = { size: 2, read: async () => [], recent: cache, link };
+  const first = { ...tool, id: "first", seq: 304, name: "update_plan", status: "completed", summary: "0/1 已完成", detail: "→ 检查" } as const;
+  const latest = { ...first, id: "last", seq: 305, summary: "1/1 已完成", detail: "✓ 检查" };
+  const notice = { ...answer, id: "history-message", seq: 306, streaming: false };
+  let visible: readonly SessionItem[] = [];
+  let earlier: EarlierItems | undefined;
+  const publish = (items: readonly SessionItem[], older?: EarlierItems) => { visible = items; earlier = older; };
+  const close = subscribeSessionItems(sessionId, async () => [tool, first, latest, notice, liveTurn, answer], publish, vi.fn(), pages);
+  await Promise.resolve();
+  close();
+  expect(visible).toEqual([tool, notice, liveTurn, answer]);
+  expect(earlier?.plan).toBe(latest);
+  emitHostEvent({ type: "item.appended", item: { ...answer, id: "next", seq: 607 }, seq: 1 });
+  const slow = deferredItems();
+  const back = subscribeSessionItems(sessionId, () => slow.promise, publish, vi.fn(), pages);
+  try {
+    expect(earlier?.plan).toBe(latest);
+    expect(visible.map(i => i.id)).toEqual([answer.id, "next"]);
+    slow.resolve([liveTurn, answer]);
+    await slow.promise;
+    expect(earlier?.plan).toBeUndefined();
+  } finally { back(); cache.close(); }
+});
+
+it("drops the older checklist on reconnect when it was cleared while disconnected", async () => {
+  const plan = { ...tool, name: "update_plan", status: "completed", summary: "0/1 已完成", detail: "→ 检查" } as const;
+  const tail = [liveTurn, answer];
+  let snapshot: readonly SessionItem[] = [plan, ...tail];
+  const read = vi.fn(async () => snapshot);
+  let earlier: EarlierItems | undefined;
+  const failure = vi.fn();
+  const close = subscribeSessionItems(sessionId, read, (_, older) => { earlier = older; }, failure, { size: 2, read: async () => [] });
+  try {
+    await Promise.resolve();
+    expect(earlier?.plan).toBe(plan);
+    read.mockRejectedValueOnce(new Error("offline"));
+    emitHostReconnect();
+    await vi.waitFor(() => expect(failure).toHaveBeenCalledWith("offline", expect.any(Function)));
+    expect(earlier?.plan).toBe(plan);
+    snapshot = tail;
+    failure.mock.calls[0]![1]();
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(earlier?.plan).toBeUndefined();
+  } finally { close(); }
 });
 
 it("pages from the tail boundary, preserving pending forms, live changes and later appends", async () => {
