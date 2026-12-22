@@ -99,6 +99,53 @@
 .session-list.embedded { flex: none; border-right: 0; padding: 0 8px 8px; background: transparent; max-height: 196px; overflow-y: auto; scrollbar-width: thin; }
 .task-hub-sessions.creating .session-list.embedded { max-height: 360px; }
 .session-list.embedded .new-session { margin-top: 2px; margin-bottom: 8px; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-m); background: var(--panel-raised); }
+.slist-empty-note { padding: 4px 6px 2px; font-size: var(--fs-cap); color: var(--text-faint); }
+/* Wide new-session card (2026-12-22): unified composer-style card matching NewTaskPage, centered in empty tasks or floating beside right sidebar. */
+.thread:has(> .thread-inner > .thread-empty-stage) { display: flex; flex-direction: column; }
+.thread-inner:has(> .thread-empty-stage) { flex: 1; width: 100%; min-height: 100%; justify-content: center; }
+.thread-empty-stage {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 24px 16px;
+}
+.new-session-popover {
+  position: fixed; z-index: 60; max-height: calc(100vh - 32px); overflow: visible;
+}
+.new-session-card {
+  display: flex; flex-direction: column; overflow: hidden;
+  border: 1px solid var(--border-strong); border-radius: 16px;
+  background: var(--panel); color: var(--text);
+}
+.new-session-card--stage { width: min(640px, 100%); box-shadow: 0 12px 32px var(--shadow-soft); }
+.new-session-card--popover { width: 100%; background: var(--panel-raised); box-shadow: 0 18px 44px var(--shadow); }
+.new-session-card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 14px 8px;
+}
+.new-session-card-title { font-size: var(--fs-sm); font-weight: 600; color: var(--text-dim); }
+.new-session-card-close {
+  width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: var(--r-btn);
+  background: transparent; color: var(--text-dim); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.new-session-card-close:hover { background: var(--chip); border-color: var(--border); color: var(--text); }
+.new-session-body { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px 14px; }
+.new-session-body--empty { gap: 4px; padding: 18px 18px 14px; }
+.new-session-stage-title { font-size: var(--fs-body); font-weight: 600; color: var(--text); }
+.new-session-kicker { font-size: var(--fs-cap); color: var(--text-faint); }
+.new-session-brief {
+  max-height: 36vh; overflow-y: auto; font-size: var(--fs-sm); line-height: 1.6;
+  color: var(--text); white-space: pre-wrap; word-break: break-word;
+}
+.new-session-foot { border-radius: 0 0 15px 15px; }
+.new-session-card--popover > .new-session-foot { border-top-color: var(--divider); }
+.new-session-controls { gap: 6px; }
+.new-session-effort-note { padding: 0 4px; }
+.new-session-drawer { border-top: 1px solid var(--border); }
+.new-session-card-foot {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  padding: 10px 14px; border-top: 1px solid var(--divider);
+}
+.new-session-card > .stack-field,
+.new-session-card > .settings-hint { padding: 0 14px 12px; }
 .new-session-actions { display: flex; align-items: center; gap: 6px; }
 .new-session-actions .btn-primary { flex: 1; }
 .task-sidebar-head { display: flex; align-items: center; gap: 6px; padding: 8px 11px; border-bottom: 1px solid var(--divider); }
@@ -113,6 +160,10 @@
 .task-sidebar-description-actions { display: flex; justify-content: flex-end; padding: 10px 16px 0; }
 .task-sidebar-description .task-sidebar-body:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .task-sidebar-description-text { margin: 0; color: var(--text); font-size: var(--fs-sm); line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-origin-brief { padding: 10px 0; border-bottom: 1px solid var(--border); margin-bottom: 10px; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: 1.6; }
+.task-origin-brief summary { cursor: pointer; font-weight: 600; }
+.task-origin-brief p, .task-origin-brief ol { margin: 8px 0; }
+.task-origin-brief ol { padding-left: 1.5em; }
 .session-row { justify-content: flex-start; gap: 10px; }
 .session-text { display: flex; flex-direction: column; min-width: 0; }
 .session-kind { font-size: 11px; color: var(--text-dim); }

@@ -63,6 +63,7 @@ interface NewTaskPageProps {
   /** Where the page was opened from: preselects the project or the topic of a fresh draft. */
   scope: Scope;
   canvasCenter?: Point;
+  todoOnly?: boolean;
   participant?: { id: string; name: string };
   /** What "←" says: where it returns (看板 or 画布). */
   backLabel?: string;
@@ -77,7 +78,7 @@ interface NewTaskPageProps {
  * 草稿任务页 (design/ui-directions/new-task.html): no dialog, the main area becomes an empty task. Projects and topics are
  * rows of chips (both may stay unpicked: no project runs in the common folder). The draft follows the shared composer shortcuts.
  */
-export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], profiles, scope, canvasCenter, participant, backLabel = "看板", onBack, onCreated, dialog }: NewTaskPageProps) {
+export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], profiles, scope, todoOnly = false, canvasCenter, participant, backLabel = "看板", onBack, onCreated, dialog }: NewTaskPageProps) {
   const { draft, update, reset } = useTaskDraft(profiles, dialog?.initial);
   const taskEnter = useTaskEnter(draft.text);
   const { todoShortcut } = taskEnter;
@@ -135,7 +136,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   // 接续已有会话 (2026-11-05): the outside session picked; not kept in the draft (it may be taken on elsewhere meanwhile).
   const [resume, setResume] = useState<OutsideSession | null>(null);
   const [pickingResume, setPickingResume] = useState(false);
-  const goalDisabled = busy || !!resume || hasCapabilities || !supportsGoal(runtime);
+  const goalDisabled = busy || (todoOnly && !draft.goal) || !!resume || hasCapabilities || !supportsGoal(runtime);
   const toggleGoal = () => {
     update({ goal: draft.goal ? undefined : { tokenBudget: "", roundBudget: "" } });
     setError("");
@@ -291,6 +292,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
   }[picking.kind];
 
   async function submit(file: boolean) {
+    file = todoOnly || file;
     if (busy) return;
     const command = goalDisabled ? null : goalCommand(draft.text);
     if (command !== null) {
@@ -471,9 +473,9 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
         <div className="draft">
           <div className="draft-head">
             <div className="draft-ask-row">
-              <h1 className="draft-ask">要推进什么？</h1>
+              <h1 className="draft-ask">{todoOnly ? "新建待办任务" : "要推进什么？"}</h1>
               <div className="draft-head-actions">
-                {subscription && (
+                {!todoOnly && subscription && (
                   <button type="button" className="btn-ghost small draft-resume-btn" disabled={hasCapabilities} onClick={() => setPickingResume(true)} title={hasCapabilities ? "移除协作机器人后可接续已有会话" : "把终端或 Claude 桌面版里开的 Claude 会话接过来，在这里接着做"} data-testid="draft-resume-open">
                     <IconRotateCcw />
                     <span>接续已有会话…</span>
@@ -731,14 +733,14 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
             <div className="cbar draft-foot">
               <div className="draft-foot-left draft-tools">
                 <ComposerAddMenu attach={attach} fileInputId="draft-attach-input" disabled={busy} goal={{
-                  detail: hasCapabilities ? "移除协作机器人后可开启" : resume ? "接续后可在会话内开启" : draft.goal ? "已开启，点击关闭" : supportsGoal(runtime) ? "把第一句话作为持续目标" : "当前模型暂不支持",
+                  detail: todoOnly && !draft.goal ? "待办任务暂不启动 Goal" : hasCapabilities ? "移除协作机器人后可开启" : resume ? "接续后可在会话内开启" : draft.goal ? "已开启，点击关闭" : supportsGoal(runtime) ? "把第一句话作为持续目标" : "当前模型暂不支持",
                   action: goalDisabled ? undefined : () => {
                     toggleGoal();
                     setDrawer(false);
                     input.current?.focus();
                   },
                 }} />
-                <button
+                {!todoOnly && <button
                   type="button"
                   className={worktreeActive || leadBranch ? "draft-worktree-btn active" : "round-btn attach draft-worktree-btn"}
                   aria-label="分支与工作树"
@@ -761,7 +763,7 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
                   ) : (
                     <IconBranch />
                   )}
-                </button>
+                </button>}
                 <button
                   type="button"
                   className="draft-tool-btn draft-templates"
@@ -797,12 +799,12 @@ export function NewTaskPage({ link, workspaces, topics, tasks, sessions = [], pr
                 )}
               </div>
               <div className="draft-foot-right draft-actions">
-                <button type="button" className="btn-ghost" onClick={() => void submit(true)} disabled={busy || !!resume || !!worktree || switchesLeadBranch || !!draft.goal || !draft.text.trim() || attach.uploading || attach.failed} title={resume ? "接续的会话不能放进待办" : worktree ? "新建工作树需要直接开始" : switchesLeadBranch ? "在项目原目录切换分支需要直接开始" : draft.goal ? "关闭 Goal 后可以放进待办" : attach.uploading ? "图片正在上传" : attach.failed ? "请移除或重新添加上传失败的图片" : "保存第一句话和附件，稍后再开会话"} data-testid="draft-file">
-                  放进待办 {todoShortcut !== "off" && <kbd>{TODO_SHORTCUTS[todoShortcut]}</kbd>}
+                <button type="button" className={todoOnly ? "btn-primary" : "btn-ghost"} onClick={() => void submit(true)} disabled={busy || !!resume || !!worktree || switchesLeadBranch || !!draft.goal || !draft.text.trim() || attach.uploading || attach.failed} title={resume ? "接续的会话不能放进待办" : worktree ? "新建工作树需要直接开始" : switchesLeadBranch ? "在项目原目录切换分支需要直接开始" : draft.goal ? "关闭 Goal 后可以放进待办" : attach.uploading ? "图片正在上传" : attach.failed ? "请移除或重新添加上传失败的图片" : "保存第一句话和附件，稍后再开会话"} data-testid="draft-file">
+                  放进待办 {todoOnly ? <kbd>{PRIMARY_ENTER_LABELS[taskEnter.startKey]}</kbd> : todoShortcut !== "off" && <kbd>{TODO_SHORTCUTS[todoShortcut]}</kbd>}
                 </button>
-                <button type="button" className="btn-primary" onClick={() => void submit(false)} disabled={busy || !profileId || (!resume && !draft.text.trim() && attach.empty)} data-testid="draft-start">
+                {!todoOnly && <button type="button" className="btn-primary" onClick={() => void submit(false)} disabled={busy || !profileId || (!resume && !draft.text.trim() && attach.empty)} data-testid="draft-start">
                   {busy ? (resume ? "正在接续…" : "正在开始…") : resume ? "接续" : draft.goal ? "开始 Goal" : "开始"} <kbd aria-hidden="true">{PRIMARY_ENTER_LABELS[taskEnter.startKey]}</kbd>
-                </button>
+                </button>}
               </div>
             </div>
           </div>

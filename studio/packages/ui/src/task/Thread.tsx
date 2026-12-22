@@ -159,11 +159,13 @@ interface ThreadProps {
    * (that computer is away: the draft stays, the send button greys); `revoked`: the grant is gone, read only.
    */
   remote?: { blocked: string | null; revoked: boolean };
+  /** Wide new-session card centered in the main area when the task has no live session yet (2026-12-22). */
+  emptyAction?: ReactNode;
 }
 
 
 /** Conversation of one session plus its composer. */
-export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, emptyBot, botChat = false, reviewCapsule, composerNotice, presets, session, firstMessage, profile, profiles = [], routingConfig, tasks = [], sessions = [], projects, items, earlier, annotations, annotationRefs, model, busy, onApprove, onJump, onSend, onInterrupt, onDelivery, onSaveAnnotation, onEditAnnotation, onDeleteAnnotation, onBookmark, initialScroll, atPassage = false, onError, decisions = [], remote, leadDirectory, leadReadOnly, lockPermission, messageAction, turnAction, localTicketBot }: ThreadProps) {
+export function Thread({ link, onShowParticipants, bots, botsEnabled, botBlock, emptyBot, botChat = false, reviewCapsule, composerNotice, presets, session, firstMessage, profile, profiles = [], routingConfig, tasks = [], sessions = [], projects, items, earlier, annotations, annotationRefs, model, busy, onApprove, onJump, onSend, onInterrupt, onDelivery, onSaveAnnotation, onEditAnnotation, onDeleteAnnotation, onBookmark, initialScroll, atPassage = false, onError, decisions = [], remote, emptyAction, leadDirectory, leadReadOnly, lockPermission, messageAction, turnAction, localTicketBot }: ThreadProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
@@ -1016,15 +1018,16 @@ ${d}` : restored));
           <div className="thread-inner">
             {emptyBot && !conversationItems.some((item) => item.type === "user" || item.type === "agent") && <div className="bot-workspace-chat-welcome"><BotChatEmpty bot={emptyBot} /></div>}
             {!session && leadReadOnly && <div className="thread-empty">主控会话会在任命或恢复后创建。可以先查看专题和交付记录。</div>}
-            {!session && !leadReadOnly &&
-              (firstMessage ? (
-                <div className="thread-empty thread-first" data-testid="task-first-message">
-                  <div>这个任务还没有会话。新建会话后，下面的待办说明会放进输入框，你可以编辑后再发送。</div>
-                  <blockquote className="thread-first-text">{splitMentionRefs(firstMessage).text}</blockquote>
-                </div>
-              ) : (
-                <div className="thread-empty">这个任务还没有会话。点击「开始新会话」后可以编辑草稿。</div>
-              ))}
+            {!session && !leadReadOnly && (emptyAction ? (
+              <div className="thread-empty-stage">{emptyAction}</div>
+            ) : firstMessage ? (
+              <div className="thread-empty thread-first" data-testid="task-first-message">
+                <div>这个任务还没有会话。新建会话后，会自动发送下面的待办说明。</div>
+                <blockquote className="thread-first-text">{splitMentionRefs(firstMessage).text}</blockquote>
+              </div>
+            ) : (
+              <div className="thread-empty">这个任务还没有会话。点击「开始新会话」后可以编辑草稿。</div>
+            ))}
             <LeadPatchSession.Provider value={task?.lead && !readOnly && !isRemote && !archived ? sessionId : null}>
             <AttachLink.Provider value={link}>
               <TranscriptBots.Provider value={bots}>

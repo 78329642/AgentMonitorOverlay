@@ -430,14 +430,7 @@ for (const action of ["button", "Ctrl+Shift+Enter"] as const) {
     await page.reload();
     await card.click();
     await expect(page.getByTestId("task-first-message")).toContainText(description);
-    await page.getByTestId("new-session-toggle").click();
     await page.getByRole("button", { name: "开始新会话" }).click();
-    const input = composer(page);
-    await expect(input).toContainText(description);
-    await expect(input.locator('.resource-image[data-state="ready"]')).toHaveCount(2);
-    if (action === "Ctrl+Shift+Enter") await expect(input.locator(".resource-file")).toHaveAttribute("title", reference);
-    if (action === "button") await screenshot(studio.app, "studio", "newtask-todo-images-restored", page);
-    await page.getByRole("button", { name: "发送", exact: true }).click();
     await expect(lastAgent(page)).toContainText(`MOCK: ${description}【图片 1：参考.png】【图片 2：改稿.png】`, { timeout: 30_000 });
     await expect(lastAgent(page)).toContainText("[images: 2]");
     if (action === "Ctrl+Shift+Enter") await expect(lastAgent(page)).toContainText(reference);

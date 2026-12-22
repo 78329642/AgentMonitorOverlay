@@ -33,7 +33,8 @@ test("新建任务可搜索分支，回车选择后再应用", async () => {
     localStorage.setItem("amo.taskDraft", JSON.stringify({ pick: { profileId: "codex-mock", model: null } }));
     document.documentElement.dataset.theme = "dark";
   });
-  await page.getByRole("button", { name: "+ 新任务" }).click();
+  await page.getByTestId("column-todo").locator(".column-new").click();
+  await expect(page.getByTestId("draft-start")).toHaveCount(0);
   await pickDraftProject(page, workspace!.name);
   const scopeHint = page.getByTestId("scope-hint");
   await expect(scopeHint).toHaveText(`在 ${workspace!.name}（当前分支 · main） 里运行`);
@@ -311,7 +312,8 @@ test("files a task into 待办 in the topic in scope, without starting a session
   await expectDraftTopic(page, "掉落表重构");
   await pickDraftProject(page, "beta");
   await page.getByLabel("第一句话").fill("Elite 掉落表补单元测试\n先补边界：0 掉落和满背包");
-  await page.getByRole("button", { name: "放进待办" }).click();
+  await screenshot(studio.app, "studio", "todo-only-create", page);
+  await page.getByLabel("第一句话").press("Enter");
 
   // Back on the board, in 待办; nothing ran.
   const card = page.getByTestId("column-todo").getByTestId("task-card");
@@ -323,13 +325,13 @@ test("files a task into 待办 in the topic in scope, without starting a session
   expect(task).toMatchObject({ workspaceId: beta!.id, topicId: topic.id, column: "todo", firstMessage: "Elite 掉落表补单元测试\n先补边界：0 掉落和满背包" });
   expect(state.sessions.filter((s) => s.taskId === task.id)).toEqual([]);
 
-  // The task page shows it; a new session's composer starts with it, and the task lets it go.
+  // Starting sends the saved message once without a second Enter.
   await card.click();
   await expect(page.getByTestId("task-first-message")).toContainText("先补边界：0 掉落和满背包");
   await screenshot(studio.app, "studio", "filed-first-message", page);
-  await page.getByTestId("new-session-toggle").click();
   await page.getByRole("button", { name: "开始新会话" }).click();
-  await expect(page.getByLabel("输入消息")).toHaveText("Elite 掉落表补单元测试\n先补边界：0 掉落和满背包");
+  await expect(page.getByTestId("msg-agent")).toContainText("先补边界：0 掉落和满背包", { timeout: 30_000 });
+  await expect(page.getByTestId("msg-user")).toHaveCount(1);
   await expect.poll(async () => (await studio!.api<StateSnapshot>("GET", "/api/state")).tasks.find((t) => t.id === task.id)!.firstMessage).toBeUndefined();
 });
 
@@ -549,7 +551,7 @@ test("专题提及打开对应画布", async () => {
   await expect(page.locator(".nav-scope-row[aria-current=true]")).toContainText("联调专题");
 });
 
-test("@派工组 stays bound when a filed first message becomes editable", async () => {
+test("@派工组 stays bound when a filed first message starts automatically", async () => {
   studio = await launchStudio();
   const { page } = studio;
   const lanes = [{ id: "fallback", profileId: "codex-mock", model: null, behaviorIds: [], isFallback: true }];
@@ -560,17 +562,11 @@ test("@派工组 stays bound when a filed first message becomes editable", async
   await page.getByTestId("draft-file").click();
   await page.getByTestId("column-todo").getByTestId("task-card").first().click();
   await expect(page.getByTestId("task-first-message")).not.toContainText("session_routes");
-  await page.getByTestId("new-session-toggle").click();
+  const posted = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/sessions"));
   await page.getByRole("button", { name: "开始新会话" }).click();
-  const input = page.getByLabel("输入消息");
-  await expect(input).toBeVisible();
-  await expect(input).toHaveText("晚点复查 @派工组·待办复查");
-  await expect(input.locator(".mention-token")).toHaveText("@派工组·待办复查");
-  await expect(input).not.toContainText("session_routes");
-  await input.press("End");
-  await expect(page.getByTestId("suggest")).toHaveCount(0);
-  const posted = page.waitForRequest(r => r.method() === "POST" && r.url().includes("/messages"));
-  await input.press("Enter");
+  const text = (await posted).postDataJSON().text;
+  expect(text).toContain("晚点复查 @派工组·待办复查");
+  expect(text).toContain('子会话派工组（仅本条消息） "later"');
   expect((await posted).postDataJSON().text).toContain('子会话派工组（仅本条消息） "later"');
 });
 

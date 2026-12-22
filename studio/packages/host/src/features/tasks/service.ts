@@ -878,7 +878,7 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
     if (input.workspaceId && input.workspaceId !== task.workspaceId) throw new HostError("bad_request", "a task's sessions run in the task's own workspace");
     this.requireProfile(input.profileId);
     this.firstImages(input);
-    const first = this.store.listSessions({ taskId }).length === 0 || this.isUnstartedTopicTodo(taskId);
+    const first = this.store.listSessions({ taskId }).length === 0 || this.isUnstartedTodo(taskId);
     const start = async () => {
       const session = await this.startSession({ taskId: task.id, topicId: null }, this.requireWorkspace(task.workspaceId), input, undefined, beforeDispatch, confirmedEarly, fromPerson);
       // Keep first-turn initialization active through the column event: the same frozen requirement is already
@@ -886,15 +886,22 @@ export class TasksFeature extends Feature<"canvases" | "config" | "mcp" | "sessi
       if (first && input.purpose !== "inquiry" && (input.text?.trim() || input.attachments?.length)) {
         this.startFiledTask(taskId);
       }
+      if (fromPerson && input.purpose !== "inquiry" && (task.firstMessage || task.firstMessageAttachments?.length)) {
+        const current = this.requireTask(taskId);
+        const images = current.firstMessageAttachments ?? [];
+        if (current.firstMessage === input.text && images.length === (input.attachments?.length ?? 0) && images.every((id, index) => id === input.attachments?.[index])) {
+          this.updateTask(taskId, { firstMessage: "" });
+        }
+      }
       return session;
     };
     return task.leadMode === "local" ? start() : this.trackSessionStart(taskId, start, publicMessagePurpose(input.purpose) === "inquiry");
   }
 
   /** An empty session on a filed task only opens its composer. The first accepted work input starts it. */
-  isUnstartedTopicTodo(taskId: Id | null): boolean {
+  isUnstartedTodo(taskId: Id | null): boolean {
     const task = taskId && this.store.getTask(taskId);
-    return !!task && !!task.topicId && !task.archivedAt && !task.remote && task.column === "todo" &&
+    return !!task && !task.archivedAt && !task.remote && task.column === "todo" &&
       !this.store.listSessions({ taskId: task.id }).some((s) => s.goal?.status === "active" || this.store.hasWorkInput(s.id));
   }
 

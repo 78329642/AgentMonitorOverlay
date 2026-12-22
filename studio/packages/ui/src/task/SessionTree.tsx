@@ -1,13 +1,8 @@
 import { useEffect, useState, type JSX } from "react";
-import { useSettings } from "../settings/useSettings.js";
-import { buildSessionTree, type ModelProfile, type Session, type SessionNode, type SessionOptions, type Task, type Workspace } from "@amo-studio/protocol";
-import { defaultProfile, rememberProfile, repick, shortModel } from "../lib/profiles.js";
+import { buildSessionTree, type ModelProfile, type Session, type SessionNode, type Task, type Workspace } from "@amo-studio/protocol";
+import { shortModel } from "../lib/profiles.js";
 import { sessionModelName, storedChoices } from "../lib/choices.js";
 import type { HostLink } from "../host/client.js";
-import { activeModel, useProfileChoices } from "../lib/choices.js";
-import { isHiddenPick, rememberPick, type ModelPick } from "../lib/recents.js";
-import { EffortBars, FastToggle } from "../chat/pickers.js";
-import { ModelRow } from "../newtask/ModelRow.js";
 import { useDragWidth } from "../lib/dragWidth.js";
 import { needsPerson, relativeTime, SESSION_LOOK } from "../lib/status.js";
 import { wakeLabel } from "../chat/WakeBar.js";
@@ -16,7 +11,6 @@ import { ArchiveIcon, formatDay } from "./Archived.js";
 import { ArchiveChildren } from "./ArchiveChildren.js";
 import { useStoredIds } from "../lib/storedIds.js";
 import { dutyOfSession, useDuty } from "../duty/duty.js";
-import { executionHolder } from "./holder.js";
 import { sessionSurface } from "../board/botMaterials.js";
 
 const KIND = { main: "会话", fork: "分支", sub: "SubAgent" } as const;
@@ -49,79 +43,22 @@ interface SessionTreeProps {
   selected: string | null;
   busy: boolean;
   onSelect(id: string): void;
-  onNewSession(input: { profileId: string; options?: SessionOptions }): void;
   link: HostLink;
   onRestore(id: string): void;
   /** Unread mail per session id. */
   unread?: ReadonlyMap<string, number>;
-  /** The new-session form, opened from 新会话 in the task head (2026-10-14). */
-  creating: boolean;
-  onCreating(open: boolean): void;
   onCollapse(): void;
   /** Embedded inside the right task hub sidebar (2026-12-04, 1B layout): no standalone column width or resize handle. */
   embedded?: boolean;
-  /**
-   * 远程 (step 2): a copy of another computer's task — new sessions start there, on the models it allows (this
-   * computer's ids of them), and not while `blocked` says why.
-   */
-  remote?: { name: string; allowed: readonly string[]; blocked: string | null };
+  /** True when the task is a remote copy (hides local-only archive-children actions). */
+  remote?: boolean;
 }
 
-/** 新会话 in a copy of a remote task: one of the models its own computer allows, nothing else to choose here. */
-function RemoteNewSession({ name, allowed, blocked, profiles, busy, onStart }: { name: string; allowed: readonly string[]; blocked: string | null; profiles: readonly ModelProfile[]; busy: boolean; onStart(profileId: string): void }) {
-  const [pick, setPick] = useState(allowed[0] ?? "");
-  useEffect(() => {
-    if (!allowed.includes(pick)) setPick(allowed[0] ?? "");
-  }, [allowed.join("\n")]); // eslint-disable-line react-hooks/exhaustive-deps
-  const label = (id: string) => profiles.find((p) => p.id === id)?.label ?? id;
-  return (
-    <div className="new-session" aria-label="新会话" data-testid="remote-new-session">
-      {allowed.length === 0 ? (
-        <span className="settings-hint">{name} 没有允许远程新开会话的模型：在那台电脑顶栏的「远程」→「远程设置」里勾选。</span>
-      ) : (
-        <>
-          <label className="stack-field">
-            模型（{name} 允许的）
-            <select value={pick} onChange={(e) => setPick(e.target.value)} disabled={busy || !!blocked} aria-label="远程会话的模型" data-testid="remote-model">
-              {allowed.map((id) => (
-                <option key={id} value={id}>
-                  {label(id)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="button" className="btn-primary small" disabled={busy || !pick || !!blocked} onClick={() => onStart(pick)} data-testid="remote-start">
-            在 {name} 上开始新会话
-          </button>
-        </>
-      )}
-      {blocked && <span className="settings-hint">{blocked}</span>}
-    </div>
-  );
-}
-
-/** Left column of the task page: session tree (forks and subagents indented), new session, archived area. Shown or hidden as a whole by 会话 in the task head (2026-10-15). */
-export function SessionTree({ link, task, sessions, workspaces, profiles, selected, busy, onSelect, onNewSession, onRestore, unread, creating, onCreating, onCollapse, embedded = false, remote }: SessionTreeProps) {
+/** Left column of the task page: session tree (forks and subagents indented), archived area. Shown or hidden as a whole by 会话 in the task head (2026-10-15). */
+export function SessionTree({ link, task, sessions, workspaces, profiles, selected, busy, onSelect, onRestore, unread, onCollapse, embedded = false, remote = false }: SessionTreeProps) {
   const live = sessions.filter((s) => !s.archivedAt);
   // An archived subtree shows once, by its top-most archived session.
   const archivedRoots = sessions.filter((s) => s.archivedAt && !sessions.some((p) => p.id === s.parentId && p.archivedAt));
-  const [pick, setPick] = useState<ModelPick>({ profileId: defaultProfile(profiles)?.id ?? "", model: null });
-  const [effort, setEffort] = useState<string | null>(null);
-  const [fast, setFast] = useState<boolean | undefined>(undefined);
-  // A model hidden in 设置 → 模型 meanwhile gives way to the default (问题 #14).
-  const modelHidden = isHiddenPick(pick.profileId, pick.model);
-  useEffect(() => {
-    const next = repick(profiles, pick.profileId) ?? (modelHidden ? pick.profileId : null);
-    if (next !== null) {
-      setPick({ profileId: next, model: null });
-      setEffort(null);
-      setFast(undefined);
-    }
-  }, [profiles, pick.profileId, modelHidden]);
-  const [drawer, setDrawer] = useState(false);
-  const settings = useSettings(link);
-  const { choices } = useProfileChoices(link, pick.profileId);
-  const model = choices ? activeModel(choices, pick.model ? { model: pick.model } : {}) : undefined;
   const [showArchived, setShowArchived] = useState(false);
   // The list's width, dragged at its right edge (2026-10-15).
   const listW = useDragWidth("amo.sessionListWidth", 236, 180, 480);
@@ -131,11 +68,8 @@ export function SessionTree({ link, task, sessions, workspaces, profiles, select
   useEffect(() => {
     if (selectedArchived) setShowArchived(true);
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The new-session form opens on demand (and when the task has no live session yet).
-  const setCreating = (v: boolean) => onCreating(v);
   // An archived task takes no new sessions (stage 14): its banner restores it first.
   const closed = !!task.archivedAt;
-  const formOpen = !closed && (!executionHolder(task) || !!remote) && (creating || live.length === 0);
   const profile = (id: string) => profiles.find((p) => p.id === id);
 
   // Folded sessions (10-22): their subagents, forks and 委派 sessions hide under「▸ N」, remembered per machine. A
@@ -174,57 +108,11 @@ export function SessionTree({ link, task, sessions, workspaces, profiles, select
         <div className="slist-head">
           <span className="nav-label">会话 {live.length}</span>
           <button type="button" className="session-list-fold" aria-label="折叠会话列表" aria-expanded={true} title="折叠会话列表" onClick={onCollapse} data-testid="sessions-collapse">‹</button>
-          {formOpen && live.length > 0 && (
-            <button type="button" className="btn-ghost small" onClick={() => setCreating(false)}>
-              收起
-            </button>
-          )}
         </div>
       )}
 
-      {formOpen && remote && <RemoteNewSession name={remote.name} allowed={remote.allowed} blocked={remote.blocked} profiles={profiles} busy={busy} onStart={(profileId) => {
-        onNewSession({ profileId });
-        setCreating(false);
-      }} />}
-      {formOpen && !remote && (
-        <div className="new-session" aria-label="新会话">
-          <ModelRow
-            link={link}
-            profiles={profiles}
-            pick={pick}
-            onPick={(next) => {
-              setPick(next);
-              setEffort(null);
-              setFast(undefined);
-            }}
-            drawer={drawer}
-            onToggleDrawer={() => setDrawer((v) => !v)}
-            small
-          />
-          {model && model.efforts.length > 0 && <EffortBars key={pick.profileId + "/" + model.id} continuous={profile(pick.profileId)?.runtime === "codex" ? settings?.modelPrefs?.[pick.profileId]?.continuousMode === true : undefined} efforts={model.efforts} value={effort} fallback={model.defaultEffort} onChange={setEffort} small />}
-          <FastToggle fast={model?.fast} value={fast ?? choices?.defaultFast} onChange={setFast} small />
-          <div className="new-session-actions">
-            <button
-              type="button"
-              className="btn-primary small"
-              disabled={busy || !pick.profileId}
-              onClick={() => {
-                rememberProfile(pick.profileId);
-                rememberPick(pick);
-                const options: SessionOptions = { ...(pick.model ? { model: pick.model } : {}), ...(effort ? { effort } : {}), ...(fast !== undefined && model?.fast ? { fast } : {}) };
-                onNewSession({ profileId: pick.profileId, ...(Object.keys(options).length ? { options } : {}) });
-                setCreating(false);
-              }}
-            >
-              开始新会话
-            </button>
-            {embedded && live.length > 0 && (
-              <button type="button" className="btn-ghost small" onClick={() => setCreating(false)}>
-                取消
-              </button>
-            )}
-          </div>
-        </div>
+      {embedded && live.length === 0 && archivedRoots.length === 0 && (
+        <div className="slist-empty-note">暂无会话，可在左侧主区域开始新会话。</div>
       )}
 
       <div className="slist tree" role="tree" aria-label="会话树">

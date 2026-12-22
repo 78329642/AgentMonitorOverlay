@@ -69,7 +69,7 @@ interface BoardProps {
   scope: Scope;
   onOpen(task: Task, sessionId?: string): void;
   onOpenCanvas?(task: Task): void;
-  onNew?(): void;
+  onNew?(column: "todo" | "doing"): void;
   /** A card dropped on another column (the person moves cards; agents never do). */
   onMove?(task: Task, column: TaskColumn): Promise<Task>;
   /** Unread mail and open decisions per task id. */
@@ -337,7 +337,7 @@ export function Board({ tasks, sessions, workspaces, topics, profiles, botsEnabl
               <span className="column-name">{COLUMN_NAMES[col]}</span>
               <span className="column-count">{cards.length}</span>
               {onNew && (col === "todo" || col === "doing") && (
-                <button type="button" className="bar-btn column-new" aria-label={`${COLUMN_NAMES[col]}：新建任务`} title="新建任务" onClick={onNew}>
+                <button type="button" className="bar-btn column-new" aria-label={`${COLUMN_NAMES[col]}：新建任务`} title="新建任务" onClick={() => onNew(col)}>
                   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
                 </button>
               )}

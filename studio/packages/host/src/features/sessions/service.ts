@@ -99,7 +99,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     if (!Object.keys(input).length) throw new HostError("bad_request", "请填写 Goal 目标或状态。");
     if (input.status !== "paused" || input.objective !== undefined) assertBotTaskEnabled(this.store, session.taskId);
     if (!this.runtime.setGoal) throw new HostError("bad_request", "这个 Agent 尚未接入原生 Goal。");
-    const firstWork = input.status !== "paused" && this.f.tasks.isUnstartedTopicTodo(session.taskId);
+    const firstWork = input.status !== "paused" && this.f.tasks.isUnstartedTodo(session.taskId);
     return this.wrap(() => this.runtime.setGoal!(sessionId, input)).then((state) => {
       if (firstWork && session.taskId && state.goal?.status === "active") this.f.tasks.startFiledTask(session.taskId);
       return state;
@@ -254,7 +254,7 @@ export class SessionsFeature extends Feature<"attachments" | "collab" | "config"
     const runtime = this.store.getSession(sessionId)?.runtime ?? "?";
     const slow = setTimeout(() => this.log(`${sessionId} (${runtime}): a message from the person is still on its way after ${SLOW_SEND_MS} ms`), SLOW_SEND_MS);
     slow.unref?.();
-    const firstWork = options.purpose !== "inquiry" && options.purpose !== "notification" && this.f.tasks.isUnstartedTopicTodo(session.taskId);
+    const firstWork = options.purpose !== "inquiry" && options.purpose !== "notification" && this.f.tasks.isUnstartedTodo(session.taskId);
     let result: { mode: SendMode };
     try {
       result = await this.wrap(() => this.runtime.sendMessage(sessionId, outboundText, images, { ...options, skillText: options.skillText ?? text }));
