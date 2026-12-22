@@ -7,6 +7,7 @@ export function teamTasksRoutes(service: HostService): Route[] {
   const board = service.teamTasks.board;
   const bots = service.teamTasks.planeBots;
   return [
+    route("POST /api/team-board/gorilla/cards/:itemId/todo", ({ params, body }) => board.createTodo(params.itemId, body)),
     route("POST /api/team-board/gorilla/cards/:itemId/validate", ({ params, body }) => bots.validateGorillaIntake(params.itemId, obj(body) as unknown as GorillaCardIntakeCheck)),
     route("GET /api/team-board/gorilla/cards/:id/bot", ({ params, query }) => bots.forItem(params.id, query.get("source") ?? undefined)),
     route("POST /api/team-board/gorilla/cards/:id/bot", ({ params, body }) => bots.intake(params.id, body as PlaneBotIntake)),

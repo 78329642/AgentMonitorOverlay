@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { gorillaBoardSource, type GorillaCardSelection, type ModelProfile, type Workspace } from "@amo-studio/protocol";
+import { gorillaBoardSource, type GorillaCardSelection, type ModelProfile, type Topic, type Workspace } from "@amo-studio/protocol";
 import type { Scope } from "../board/Board.js";
 import { call, type HostLink, type TeamBoardRegion } from "../host/client.js";
 import { openGorillaSettings } from "../platforms/gorilla/navigation.js";
 import { PlaneBotIntakeDialog } from "./PlaneBot.js";
+import { GorillaTodoDialog } from "./GorillaTodoDialog.js";
 import { teamBoardMessage } from "./SharedTeamBoard.js";
 import "../platforms/gorilla/board.css";
 
@@ -11,8 +12,8 @@ type Target = { projectId?: string; itemId?: string };
 type SessionState = "loading" | "ready" | "login" | "unavailable";
 type CardIntake = { card: GorillaCardSelection; robot: { id: string; name: string } };
 
-export function NativeGorillaBoard({ link, scope, workspaces, profiles, target, onOpen }: {
-  link: HostLink; scope: Scope; workspaces: readonly Workspace[]; profiles: readonly ModelProfile[]; target: Target;
+export function NativeGorillaBoard({ link, scope, workspaces, topics, profiles, target, onOpen }: {
+  link: HostLink; scope: Scope; workspaces: readonly Workspace[]; topics: readonly Topic[]; profiles: readonly ModelProfile[]; target: Target;
   onOpen(taskId: string, sessionId: string | undefined, projectId: string, itemId: string): void;
 }) {
   const api = window.amo?.teamGorilla;
@@ -22,6 +23,7 @@ export function NativeGorillaBoard({ link, scope, workspaces, profiles, target, 
   const [loaded, setLoaded] = useState(false);
   const [check, setCheck] = useState(0);
   const [cardIntake, setCardIntake] = useState<CardIntake | null>(null);
+  const [todo, setTodo] = useState<GorillaCardSelection | null>(null);
   const [cardError, setCardError] = useState("");
   const [openingLogin, setOpeningLogin] = useState(false);
   const dispatchSeq = useRef(0);
@@ -40,10 +42,12 @@ export function NativeGorillaBoard({ link, scope, workspaces, profiles, target, 
 
   useEffect(() => api?.onSignInClosed(() => { setOpeningLogin(false); setCheck((n) => n + 1); }), [api]);
   useEffect(() => api?.onHelp(() => { void window.amo?.openExternal?.("https://workbench.dxx.cn/ai/api/board/files/BOARD.md").catch(() => undefined); }), [api]);
-  useEffect(() => api?.onCardDispatch((reported, card) => {
+  useEffect(() => api?.onCardDispatch((reported, card, action) => {
     if (reported !== id) return;
     const seq = ++dispatchSeq.current;
     setCardError("");
+    setTodo(action === "todo" ? card : null);
+    if (action === "todo") { setCardIntake(null); return; }
     void call(link, "GET /api/team-board/gorilla/status").then((status) => {
       if (seq !== dispatchSeq.current) return;
       if (status.robot) {
@@ -147,6 +151,8 @@ export function NativeGorillaBoard({ link, scope, workspaces, profiles, target, 
       {cardError && <p className="tb-error" role="alert">{cardError}</p>}
       {session === "ready" && <div ref={region} className="gorilla-native-region" aria-label="猩球办公原生页面" />}
 
+      {todo && <GorillaTodoDialog link={link} card={todo} projects={localProjects} topics={topics} onClose={() => setTodo(null)}
+        onOpen={(taskId) => onOpen(taskId, undefined, todo.projectId, todo.itemId)} />}
       {cardIntake && (
         <PlaneBotIntakeDialog
           key={`${cardIntake.card.projectId}:${cardIntake.card.itemId}`}

@@ -1,11 +1,16 @@
 import { ATTACHMENT_MIMES, GORILLA_SOURCE_PREFIX, gorillaProjectFromSource, type DecisionRequest, type PlaneBotOriginalArchiveReason, type PlaneContextQuery, type PlaneTaskReference, type PlaneWorkItemDetail } from "@amo-studio/protocol";
-import { DEFAULT_BOARD_REPLIES } from "@amo-studio/protocol";
+import { DEFAULT_BOARD_REPLIES, GORILLA_ITEM_ID_PATTERN, GORILLA_PROJECT_ID_PATTERN, TASK_DESCRIPTION_MAX, gorillaBoardSource } from "@amo-studio/protocol";
+import { z } from "zod";
 import type { FeatureHost } from "../../core/feature.js";
 import { HostError, textPage } from "../../core/shared.js";
 import { planeManagedMemberVersion, planeManagedScope } from "../../store/plane-bot.js";
 import { gorillaCardUrl, gorillaQuestionComment, gorillaQuestionConfirming, gorillaQuestionReply, gorillaReviewer, toWorkItemDetail, type GorillaCardDetail, type GorillaDelivery, type GorillaTeamBoard } from "../gorilla/board.js";
 
 type Link = { task_id: string; server: string; account: string; ticket_id: string; plane_context: string | null };
+const todoInput = z.object({
+  projectId: z.string().regex(GORILLA_PROJECT_ID_PATTERN), key: z.string().trim().min(1), title: z.string().trim().min(1),
+  description: z.string().trim().optional(), workspaceId: z.string().trim().min(1).optional(), topicId: z.string().trim().min(1).optional(),
+}).refine((input) => input.topicId || input.workspaceId);
 type PlaneBotDeliveryRequest = GorillaDelivery & { taskId: string; source: string; viewerId: string; itemId: string; current: () => boolean };
 type PlaneContext = Pick<PlaneWorkItemDetail, "number" | "title" | "creator" | "creatorAvatarUrl">;
 export type GorillaQuestionProgress = Pick<NonNullable<DecisionRequest["planeDelivery"]>, "allowAllReplies" | "reviewerId" | "reviewerName" | "confirmed" | "sentAt" | "reposted">;
@@ -30,6 +35,33 @@ export class TeamBoardHost {
 
   private link(taskId: string): Link | undefined {
     return this.host.store.db.prepare("SELECT * FROM local_team_board_links WHERE task_id = ?").get(taskId) as Link | undefined;
+  }
+
+  createTodo(itemId: string, body: unknown) {
+    const parsed = todoInput.safeParse(body);
+    if (!GORILLA_ITEM_ID_PATTERN.test(itemId) || !parsed.success) throw new HostError("bad_request", "请选择有效的团队任务和本地项目或专题。");
+    const { projectId, key, title, description = "", workspaceId, topicId } = parsed.data;
+    const topic = topicId ? this.host.requireLiveTopic(topicId) : undefined;
+    if (workspaceId && (this.host.requireLiveWorkspace(workspaceId).builtin || (topic && !topic.workspaceIds.includes(workspaceId)))) {
+      throw new HostError("bad_request", "请重新选择本地项目或专题。");
+    }
+    const source = gorillaBoardSource(projectId);
+    const db = this.host.store.db;
+    // 空账号只表示可移除的原单链接，不占用机器人接单名额，也不授予会话读取原单的权限。
+    const existing = db.prepare(`SELECT l.task_id FROM local_team_board_links l JOIN tasks t ON t.id = l.task_id
+      WHERE l.server = ? AND l.ticket_id = ? AND l.account = '' AND t.archived_at IS NULL AND t.column_name <> 'done'
+        AND t.topic_id IS ? AND (t.topic_id IS NOT NULL OR t.workspace_id = ?) LIMIT 1`)
+      .get(source, itemId, topicId ?? null, workspaceId ?? null) as { task_id: string } | undefined;
+    if (existing) return { taskId: existing.task_id, existing: true };
+    const suffix = "…（完整说明见猩球原单）";
+    const task = this.host.tasks.createTaskRecord({
+      title, workspaceId, topicId, column: "todo",
+      description: description.length <= TASK_DESCRIPTION_MAX ? description : description.slice(0, TASK_DESCRIPTION_MAX - suffix.length) + suffix,
+    }, (created) => {
+      db.prepare("INSERT INTO local_team_board_links (task_id, server, account, ticket_id, plane_context, request_id) VALUES (?, ?, '', ?, ?, ?)")
+        .run(created.id, source, itemId, JSON.stringify({ number: key, title }), created.id);
+    });
+    return { taskId: task.id, existing: false };
   }
 
   async planeBotItem(source: string, id: string, viewerId: string, resumingQueue = false, checkCard?: (detail: GorillaCardDetail) => void): Promise<PlaneWorkItemDetail> {
@@ -136,7 +168,8 @@ export class TeamBoardHost {
   contextInstruction(taskId: string): string {
     if (!this.host.teamTasksEnabled()) return "";
     const scope = planeManagedScope(this.host.store, taskId);
-    if (!this.reference(scope?.root_task_id ?? taskId)) return "";
+    const link = this.link(scope?.root_task_id ?? taskId);
+    if (!link?.account || !gorillaProjectFromSource(link.server)) return "";
     if (scope) {
       return [
         `本任务属于团队工单专属根 ${scope.root_task_id}，执行基准 ${scope.base_commit}，批准项目目录 ${scope.project_path}。`,
@@ -171,6 +204,7 @@ export class TeamBoardHost {
     const linkedTaskId = planeManagedScope(this.host.store, taskId)?.root_task_id ?? taskId;
     const link = this.link(linkedTaskId);
     if (!link) throw new HostError("not_found", "当前任务没有关联猩球原单。");
+    if (!link.account) throw new HostError("bad_request", "本地待办仅保留原单链接，请在「进度和批注」中查看猩球原单。");
     return link;
   }
 

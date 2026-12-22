@@ -8,6 +8,19 @@
 .gorilla-connect > .tb-button { margin-top: 12px; }
 .gorilla-reference { display: grid; justify-items: start; gap: 6px; min-width: 0; padding: 8px; border: 1px solid var(--tb-line); border-radius: var(--r-m, 7px); }
 .gorilla-reference span { overflow-wrap: anywhere; }
+.gorilla-todo-source { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: 600; }
+.gorilla-todo-source strong { color: var(--primary); margin-right: 4px; }
+.gorilla-todo p, .gorilla-todo h3 { color: var(--text-dim); font-size: var(--fs-cap); line-height: 1.5; }
+.gorilla-todo p { margin: 6px 0 12px; }
+.gorilla-todo h3 { margin: 14px 0 4px; font-weight: 600; }
+.gorilla-todo .create-dialog-body { max-height: 44vh; }
+.gorilla-todo section button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px; text-align: left; color: var(--text); background: transparent; border: 0; border-radius: var(--r-btn); cursor: pointer; }
+.gorilla-todo section button:hover:not(:disabled), .gorilla-todo section button:focus-visible { background: var(--menu-hover); }
+.gorilla-todo section svg { flex: none; width: 16px; height: 16px; color: var(--text-dim); }
+.gorilla-todo section button:hover svg:last-child { color: var(--primary); }
+.gorilla-todo section :is(span, small) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gorilla-todo section span { flex: 1; font-size: var(--fs-body); }
+.gorilla-todo section small { max-width: 40%; color: var(--text-dim); font-size: var(--fs-cap); }
 
 /* 猩球办公平台的团队任务设置。 */
 .gorilla-settings :is(h2, h3, p, ul) { margin: 0; }

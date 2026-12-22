@@ -223,6 +223,7 @@ export interface GorillaCardSelection {
   itemId: string;
   key: string;
   title: string;
+  description?: string;
   role: string;
   assignee: { id: string; kind: string; name: string } | null;
 }
@@ -237,6 +238,10 @@ export interface GorillaCardIntakeCheck {
 }
 
 export interface TeamBoardHostRoutes {
+  "POST /api/team-board/gorilla/cards/:itemId/todo": {
+    req: Pick<GorillaCardSelection, "projectId" | "key" | "title" | "description"> & ({ workspaceId: string } | { topicId: string; workspaceId?: string });
+    res: { taskId: string; existing: boolean };
+  };
   "POST /api/team-board/gorilla/connect": { req: { key: string }; res: GorillaRobotStatus };
   "GET /api/team-board/gorilla/status": { req: void; res: GorillaRobotStatus };
   "POST /api/team-board/gorilla/cards/:itemId/validate": { req: GorillaCardIntakeCheck; res: { ok: true; needsAssign: boolean; existing: boolean } };

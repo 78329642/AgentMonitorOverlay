@@ -60,7 +60,7 @@ declare global {
         onSignInClosed(cb: () => void): () => void;
         onViewError(cb: (id: string) => void): () => void;
         onHelp(cb: () => void): () => void;
-        onCardDispatch(cb: (id: string, card: GorillaCardSelection) => void): () => void;
+        onCardDispatch(cb: (id: string, card: GorillaCardSelection, action: "dispatch" | "todo") => void): () => void;
         onCardError(cb: (id: string, error: string) => void): () => void;
         assignCard(itemId: string, robotId: string): Promise<void>;
       };

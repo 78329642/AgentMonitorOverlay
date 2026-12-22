@@ -47,7 +47,7 @@ electron.contextBridge.exposeInMainWorld("amo", {
     onSignInClosed: (cb: () => void): (() => void) => onDesktopEvent("amo:gorilla-sign-in-closed", cb),
     onViewError: (cb: (id: string) => void): (() => void) => onDesktopEvent("amo:gorilla-view-error", cb),
     onHelp: (cb: () => void): (() => void) => onDesktopEvent("amo:gorilla-help", cb),
-    onCardDispatch: (cb: (id: string, card: GorillaCardSelection) => void): (() => void) => onDesktopEvent("amo:gorilla-card-dispatch", cb),
+    onCardDispatch: (cb: (id: string, card: GorillaCardSelection, action: "dispatch" | "todo") => void): (() => void) => onDesktopEvent("amo:gorilla-card-dispatch", cb),
     onCardError: (cb: (id: string, error: string) => void): (() => void) => onDesktopEvent("amo:gorilla-card-error", cb),
     assignCard: (itemId: string, robotId: string): Promise<void> => electron.ipcRenderer.invoke("amo:gorilla-assign-card", itemId, robotId),
   },

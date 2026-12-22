@@ -31,6 +31,7 @@ export const teamBoardView: ViewDef<"team"> = {
       link={link}
       scope={scope}
       workspaces={state.workspaces}
+      topics={state.topics}
       profiles={state.profiles}
       target={{ projectId: view.gorillaProject, itemId: view.gorillaItem }}
       onOpen={(taskId, sessionId, gorillaProject, gorillaItem) =>

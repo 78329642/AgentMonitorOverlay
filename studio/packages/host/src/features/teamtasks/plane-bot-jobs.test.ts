@@ -54,6 +54,36 @@ function start(root: string, deferWorkflows = false) {
   return { host, store, servers, runtime, close, jobs };
 }
 
+it("creates a local todo once per destination with a detachable reference and no robot access", () => {
+  const root = mkdtempSync(join(tmpdir(), "amo-studio-test-gorilla-todo-"));
+  cleanup.push(() => { removeTempDir(root); });
+  const { host, store } = start(root);
+  host.config.updateSettings({ teamTasksEnabled: true });
+  const board = host.teamTasks.board;
+  const card = { projectId: project, key: "DEMO-3", title: "核对原单", description: "原单说明".repeat(600) };
+  const workspaceId = store.addWorkspace({ name: "本地项目", path: root }).id;
+  const topicId = store.createTopic({ title: "独立专题" }).id;
+  expect(() => board.createTodo(itemId, card)).toThrow();
+  expect(() => board.createTodo(itemId, { ...card, topicId, workspaceId })).toThrow();
+  expect(() => board.createTodo("invalid", { ...card, workspaceId })).toThrow();
+  const local = board.createTodo(itemId, { ...card, topicId });
+  expect(local.existing).toBe(false);
+  expect(store.getTask(local.taskId)).toMatchObject({ title: card.title, topicId, workspaceId: host.commonWorkspace().id, column: "todo" });
+  expect(store.getTask(local.taskId)?.description).toMatch(/完整说明见猩球原单/);
+  expect(store.listSessions({ taskId: local.taskId })).toEqual([]);
+  expect(board.reference(local.taskId)).toEqual({ number: card.key, title: card.title, url: gorillaCardUrl(project, itemId) });
+  expect(board.contextInstruction(local.taskId)).toBe("");
+  expect(() => board.context(local.taskId, {})).toThrow(/仅保留原单链接/);
+  expect(board.createTodo(itemId, { ...card, topicId })).toEqual({ ...local, existing: true });
+  const other = board.createTodo(itemId, { ...card, workspaceId });
+  expect(other.taskId).not.toBe(local.taskId);
+  board.detach(other.taskId);
+  expect(board.reference(other.taskId)).toBeNull();
+  expect(board.createTodo(itemId, { ...card, workspaceId }).existing).toBe(false);
+  store.updateTopic(topicId, { archivedAt: new Date().toISOString() });
+  expect(() => board.createTodo(itemId, { ...card, topicId })).toThrow();
+});
+
 function gitAt(cwd: string, ...args: string[]): string {
   return execFileSync("git", ["-C", cwd, ...args], { windowsHide: true, encoding: "utf8" }).trim();
 }
