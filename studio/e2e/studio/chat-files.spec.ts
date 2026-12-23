@@ -841,7 +841,7 @@ test("Review opened from a conversation lists the files it edited; 全部 shows 
   // Changed by someone else, not this conversation.
   appendFileSync(join(dir, "notes.md"), "别人改的一行\n");
   const ws = await studio.api<Workspace>("POST", "/api/workspaces", { path: dir });
-  const { task } = await studio.api<{ task: Task; session: Session }>("POST", "/api/tasks", { title: "导入重试", workspaceId: ws.id, firstSession: { profileId: "codex-mock", text: "[[demo]] 给导入器加上重试" } });
+  const { task, session } = await studio.api<{ task: Task; session: Session }>("POST", "/api/tasks", { title: "导入重试", workspaceId: ws.id, firstSession: { profileId: "codex-mock", text: "[[demo]] 给导入器加上重试" } });
   await page.getByTestId("task-card").first().click();
   await approveUntilAnswered(page, "retries");
 
@@ -890,6 +890,10 @@ test("Review opened from a conversation lists the files it edited; 全部 shows 
   await expect(scope.getByRole("button", { name: "本会话 0" })).toBeVisible();
   const none = review.getByTestId("review-session-none");
   await expect(none).toContainText("这个对话改过的文件在这个范围里都没有改动");
+  await expect(files).toHaveCount(0);
+  await page.evaluate((target) => (window as unknown as { amo: { openReview(t: unknown): Promise<void> } }).amo.openReview(target), { workspaceId: ws.id, sessionId: session.id, file: DEMO_FILE });
+  await expect(review.getByText("这个文件没有未提交的改动")).toBeVisible();
+  await expect(scope.getByRole("button", { name: "本会话 0" })).toHaveAttribute("aria-pressed", "true");
   await expect(files).toHaveCount(0);
   await none.getByRole("button", { name: "看全部改动（1）" }).click();
   await expect(files).toHaveCount(1);

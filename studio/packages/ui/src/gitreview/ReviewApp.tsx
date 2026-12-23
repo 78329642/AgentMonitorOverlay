@@ -259,10 +259,11 @@ export function ReviewPage({
   const setToast = (t: Toast) => void (t && showToast(t));
   // Filter live Git changes by recorded edits and command writes. An empty match still offers 全部.
   const bySession = !!sessionId && !remote && !commit && !only && !embedded;
-  const [edits, setEdits] = useState<readonly string[] | null>(null);
+  const [recorded, setRecorded] = useState<{ sessionId: string; paths: string[] } | null>(null);
+  const edits = recorded?.sessionId === sessionId ? recorded.paths : null;
   const [scope, setScope] = useState<"session" | "all">("session");
   useEffect(() => setScope("session"), [sessionId, refresh]);
-  useEffect(() => setEdits(null), [sessionId]);
+  useEffect(() => setRecorded(null), [sessionId]);
 
   // Diffs once read stay (刷新 forgets them); neighbours and the file under the pointer are read ahead, and their
   // colours worked out ahead in the highlight worker.
@@ -361,8 +362,8 @@ export function ReviewPage({
     if (!bySession || !sessionId) return;
     let live = true;
     call(link, "GET /api/sessions/:id/items", { id: sessionId }, undefined, { edits: "1", commands: "1" })
-      .then((items) => live && setEdits(sessionEdits(items)))
-      .catch(() => live && setEdits([]));
+      .then((items) => live && setRecorded({ sessionId, paths: sessionEdits(items, sessionId) }))
+      .catch(() => live && setRecorded({ sessionId, paths: [] }));
     return () => {
       live = false;
     };
@@ -407,7 +408,7 @@ export function ReviewPage({
   }, [refresh]); // eslint-disable-line react-hooks/exhaustive-deps
   // The open that last read the changes: on mounting they are being read anyway, and the same open again (the viewer
   // resolving a relative path once the file is read) needs no second read (2026-10-20: git ran twice or three times).
-  const readFor = useRef<string | null>(null);
+  const readFor = useRef<string | null>(select ? null : "");
 
   // What the list shows: the range's changes (only the session's under 本会话), or the commit's files.
   const all = commit ? shownCommit : changes;
@@ -432,7 +433,7 @@ export function ReviewPage({
     if (hit) setSelected(hit.path);
     else if (c.status.repo) setToast({ text: "这个文件没有未提交的改动" });
     // A file the session did not edit (review_open's file, the viewer's 用 git diff 看): shown among 全部.
-    if (bySession && edits && (!hit || !sessionChanged(c.files, edits, workspace.path).has(hit.path))) setScope("all");
+    if (bySession && edits && hit && !sessionChanged(c.files, edits, workspace.path).has(hit.path)) setScope("all");
   };
   // A commit is immutable, but reopening it may select a different file in its existing window.
   useEffect(() => {
@@ -442,7 +443,10 @@ export function ReviewPage({
     else setToast({ text: "这个文件在所选提交范围内没有改动" });
   }, [commit, shownCommit, select?.path, select?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!select || commit) return;
+    if (!select || commit) {
+      wanted.current = null;
+      return;
+    }
     wanted.current = select;
     const mounting = readFor.current === null;
     const sameOpen = !!select.nonce && readFor.current === select.nonce;

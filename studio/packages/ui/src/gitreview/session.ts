@@ -7,8 +7,8 @@ import { findChangedFile } from "../viewer/logic.js";
 // Conversations from before that have no record of their commands' files; 全部 shows them.
 
 /** The paths (as the session wrote them: absolute, or relative to the project) its edit calls and commands changed. */
-export function sessionEdits(items: readonly SessionItem[]): string[] {
-  return turnChanges(items).map((f) => f.path);
+export function sessionEdits(items: readonly SessionItem[], sessionId: string): string[] {
+  return turnChanges(items.filter(item => item.sessionId === sessionId)).map((f) => f.path);
 }
 
 /** The changed files (their git paths) among the session's edits. */

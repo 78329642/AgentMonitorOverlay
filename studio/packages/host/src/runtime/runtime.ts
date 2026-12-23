@@ -3,7 +3,7 @@ import { sharedTouches, type TouchWatcher } from "./touched.js";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import type { ApprovalDecision, Attachment, ChatSettings, HostEvent, Id, ModelProfile, ProfileChoices, QuestionReply, Session, SessionItem, SessionOptions, SessionRuntime, SessionStatus, SlashCommandList, SlashCommandResult, Workspace, AccountUsage, McpApply, OutsideSessionList, OutsideSessionPreview } from "@amo-studio/protocol";
-import { inTurn, withoutRoutingBrief, parseRemoteProfileId, readOnlyBotPermission, type MessagePurpose } from "@amo-studio/protocol";
+import { inTurn, withoutRoutingBrief, parseRemoteProfileId, readOnlyBotPermission, recordedFileEdits, type MessagePurpose } from "@amo-studio/protocol";
 import { newId, type HostEventInput, type SessionItemInput, type Store } from "../store/store.js";
 import { taskExecutionNetworkAccess, taskExecutionPermission } from "../store/task-execution-permission.js";
 import { unreadDelivery, withDelivery } from "./items.js";
@@ -1162,7 +1162,7 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
     } as SessionItemInput);
     if (!this.importEvents) observeWrites(this.store, item);
     this.publish({ type: "item.appended", item });
-    this.watchCommand(item);
+    this.observeTouches(item);
     return item;
   }
 
@@ -1173,19 +1173,24 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
     if (next === current) return;
     const observed = this.importEvents ? next : observeWrites(this.store, next);
     this.publish({ type: "item.updated", item: this.store.replaceItem(observed) });
-    if (isRunningCommand(current) && !isRunningCommand(next)) void this.recordTouched(itemId);
-    else if (!isRunningCommand(current) && isRunningCommand(next)) this.watchCommand(next);
+    this.observeTouches(observed, current);
   }
 
   /** Folder watching for the files commands change (runtime/touched.ts); tests give their own. */
   protected touches: TouchWatcher = sharedTouches;
 
-  /** A command starting: what changes in its project folder while it runs is noted. */
-  private watchCommand(item: SessionItem): void {
-    if (!isRunningCommand(item)) return;
+  private observeTouches(item: SessionItem, previous?: SessionItem): void {
+    if (this.importEvents || item.type !== "tool") return;
+    const running = isRunningCommand(item);
+    const wasRunning = !!previous && isRunningCommand(previous);
+    const files = item.kind === "edit" && item.status === "running" ? item.files : recordedFileEdits(item);
+    if (wasRunning && !running) void this.recordTouched(item.id);
+    if (!(running && !wasRunning) && !files?.length) return;
     const session = this.store.getSession(item.sessionId);
     const root = session?.cwd ?? (session && this.store.getWorkspace(session.workspaceId)?.path);
-    if (root) this.touches.start(item.id, root);
+    if (!root) return;
+    if (running && !wasRunning) this.touches.start(item.id, root, item.sessionId);
+    if (files?.length) this.touches.excludeOtherEdits(root, item.sessionId, files.map(file => file.path));
   }
 
   /** A command ended: the files it changed go on its item (ToolFields.touched). */
@@ -1193,7 +1198,7 @@ export abstract class RuntimeBase extends EventEmitter<RuntimeEvents> {
     const { files, more } = await this.touches.finish(itemId);
     if (!files.length && !more) return;
     try {
-      this.updateItem(itemId, (item) => (item.type === "tool" ? { ...item, touched: files, ...(more ? { touchedMore: more } : {}) } : item));
+      this.updateItem(itemId, (item) => (item.type === "tool" ? { ...item, touched: files, touchedIsolated: true, ...(more ? { touchedMore: more } : {}) } : item));
     } catch {
       // the store closed meanwhile (the Host stopping)
     }

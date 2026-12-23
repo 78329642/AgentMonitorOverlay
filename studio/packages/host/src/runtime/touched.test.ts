@@ -2,8 +2,10 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { removeTempDir } from "@amo-studio/testkit";
+import { Store } from "../store/store.js";
+import { RuntimeBase } from "./runtime.js";
 import { MAX_TOUCHED, parseStatus, sortOut, TouchWatcher } from "./touched.js";
 
 // 命令改的文件: a command's changes in a real (temporary) folder, as fs.watch and git report them.
@@ -34,7 +36,7 @@ describe("the files a command changed", { timeout: 30_000 }, () => {
     git(repo, "commit", "-q", "-m", "base");
 
     const touches = new TouchWatcher(100);
-    touches.start("i1", repo);
+    touches.start("i1", repo, "session");
     await settle();
     writeFileSync(join(repo, "src", "app.ts"), "b\n");
     rmSync(join(repo, "gone.txt"));
@@ -68,7 +70,7 @@ describe("the files a command changed", { timeout: 30_000 }, () => {
     git(repo, "add", ".");
     git(repo, "commit", "-q", "-m", "base");
     const touches = new TouchWatcher(100);
-    touches.start("i1", join(repo, "project"));
+    touches.start("i1", join(repo, "project"), "session");
     await settle();
     writeFileSync(join(repo, "project", "a.txt"), "changed\n");
     expect((await touches.finish("i1")).files).toEqual([{ path: "a.txt", change: "update" }]);
@@ -80,7 +82,7 @@ describe("the files a command changed", { timeout: 30_000 }, () => {
     writeFileSync(join(folder, "keep.txt"), "a\n");
     writeFileSync(join(folder, "gone.txt"), "a\n");
     const touches = new TouchWatcher(100);
-    touches.start("i1", folder);
+    touches.start("i1", folder, "session");
     await settle();
     writeFileSync(join(folder, "keep.txt"), "b\n");
     rmSync(join(folder, "gone.txt"));
@@ -97,7 +99,7 @@ describe("the files a command changed", { timeout: 30_000 }, () => {
     mkdirSync(repo);
     git(repo, "init", "-q", "-b", "main");
     const touches = new TouchWatcher(200);
-    touches.start("i1", repo);
+    touches.start("i1", repo, "session");
     await settle();
     for (let i = 0; i < MAX_TOUCHED + 30; i++) writeFileSync(join(repo, `f${String(i).padStart(3, "0")}.txt`), "x\n");
     const { files, more } = await touches.finish("i1");
@@ -119,12 +121,45 @@ describe("the files a command changed", { timeout: 30_000 }, () => {
     expect((await sortOut(repo, ["seen.txt"], since)).files.map((f) => f.path)).toEqual(["seen.txt", "unseen.txt"]);
   });
 
-  it("two commands in one folder share its watcher and both see the change", async () => {
+  it("does not attribute another conversation's commands or edits to a running command", async () => {
+    const folder = join(root, "concurrent");
+    mkdirSync(folder);
+    const store = new Store(":memory:");
+    class Harness extends RuntimeBase {
+      constructor() { super(store, "codex"); }
+      core() { return this.makeCore(); }
+    }
+    try {
+      const core = new Harness().core();
+      const workspace = store.addWorkspace({ name: "shared", path: folder });
+      const task = store.createTask({ title: "shared", workspaceId: workspace.id });
+      const session = () => store.createSession({ taskId: task.id, workspaceId: workspace.id, topicId: null, parentId: null, kind: "main", runtime: "codex", profileId: "p", writer: "workbench", status: "running", runtimeRef: null, title: "" }).id;
+      const first = session(), second = session();
+      const start = (id: string, input: string) => core.appendItem(id, { type: "tool", name: "shell", kind: "command", summary: input, status: "running" }).id;
+      const finish = (id: string) => core.updateItem(id, item => item.type === "tool" ? { ...item, status: "completed" } : item);
+      const background = start(first, "build");
+      await settle();
+      writeFileSync(join(folder, "own.txt"), "first");
+      writeFileSync(join(folder, "patch.txt"), "second");
+      await settle();
+      core.appendItem(second, { type: "tool", name: "edit", kind: "edit", summary: "edit", status: "completed", files: [{ path: join(folder, "patch.txt"), change: "add", added: 1, removed: 0 }] });
+      const concurrent = start(second, "Set-Content -Path 'script.txt' -Value second");
+      writeFileSync(join(folder, "script.txt"), "second");
+      writeFileSync(join(folder, "ambiguous.txt"), "unknown");
+      finish(concurrent);
+      finish(background);
+      await vi.waitFor(() => expect(store.getItem(background)).toMatchObject({ touched: [{ path: "own.txt" }] }));
+      expect(store.getItem(concurrent)).toMatchObject({ files: [{ path: "script.txt" }] });
+      expect(store.getItem(concurrent)).not.toHaveProperty("touched");
+    } finally { store.close(); }
+  });
+
+  it("two commands in the same session still share the change", async () => {
     const folder = join(root, "shared");
     mkdirSync(folder);
     const touches = new TouchWatcher(100);
-    touches.start("i1", folder);
-    touches.start("i2", folder);
+    touches.start("i1", folder, "session");
+    touches.start("i2", folder, "session");
     await settle();
     writeFileSync(join(folder, "a.txt"), "a\n");
     const [one, two] = await Promise.all([touches.finish("i1"), touches.finish("i2")]);

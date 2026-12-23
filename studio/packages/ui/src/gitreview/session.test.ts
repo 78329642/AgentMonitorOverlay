@@ -25,7 +25,17 @@ describe("sessionEdits", () => {
       tool({ status: "declined", files: [{ path: "no.ts", change: "update", added: 1, removed: 0 }] }),
       tool({ files: [{ path: "src\\a.ts", change: "update", added: 1, removed: 0 }, { path: "D:/w/b.md", change: "add", added: 1, removed: 0 }] }),
     ];
-    expect(sessionEdits(items)).toEqual(["src/a.ts", "D:/w/b.md"]);
+    expect(sessionEdits(items, "s")).toEqual(["src/a.ts", "D:/w/b.md"]);
+  });
+
+  it("keeps only this session's patches and isolated command observations, including on older records", () => {
+    const items = [
+      tool({ sessionId: "other", files: [{ path: "other.ts", change: "update", added: 1, removed: 0 }] }),
+      tool({ kind: "command", name: "shell", touched: [{ path: "ambiguous.ts", change: "add" }],
+        scriptWrites: [{ path: "snapshot.ts", result: "changed" }], files: [{ path: "snapshot.ts", change: "add", added: 1, removed: 0 }] }),
+      tool({ kind: "command", name: "shell", touchedIsolated: true, touched: [{ path: "generated.ts", change: "add" }] }),
+    ];
+    expect(sessionEdits(items, "s")).toEqual(["snapshot.ts", "generated.ts"]);
   });
 });
 

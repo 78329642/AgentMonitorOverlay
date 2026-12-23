@@ -482,6 +482,7 @@ export interface ToolFields {
    * project, with `/`. No line counts: what a file held before the command is not known.
    */
   touched?: TouchedFile[];
+  touchedIsolated?: true;
   /** More files the command changed than `touched` lists. */
   touchedMore?: number;
   /**

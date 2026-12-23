@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { statSync, watch, type FSWatcher } from "node:fs";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import type { TouchedFile } from "@amo-studio/protocol";
 
 // 命令改的文件 (2026-12-14, the user: Review 和对话里的改动卡片都要看得到变更文件): edit calls say which files they
@@ -8,8 +8,7 @@ import type { TouchedFile } from "@amo-studio/protocol";
 // recursive: the system's change notifications, no scan), and when it ends the names seen are sorted out with git:
 // ignored ones dropped (`check-ignore`), the rest's change read from `git status` limited to those paths. Not a
 // `git status` of the whole checkout before and after: in a 52k-file Unity repo that scan stalled the desktop
-// (claude-env.ts, CLAUDE_CODE_BASH_EDIT_DIFF). Two commands running in the same folder at once both get what either
-// changed: the notifications do not say who wrote.
+// (claude-env.ts, CLAUDE_CODE_BASH_EDIT_DIFF).
 //
 // A burst of writes (a build, a script writing hundreds of files) overflows the system's notification buffer: Windows
 // then drops names and reports one change without a name (2000 files written by another process: 1038 names seen).
@@ -38,6 +37,9 @@ const NONE: Touched = { files: [], more: 0 };
 const folderKey = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
 interface Seen {
+  sessionId: string;
+  excluded: Set<string>;
+  shared: boolean;
   names: Set<string>;
   /** Names were dropped (the buffer overflowed, or more than MAX_SEEN). */
   lost: boolean;
@@ -58,7 +60,7 @@ export class TouchWatcher {
   constructor(private readonly settleMs = SETTLE_MS) {}
 
   /** Starts noting what changes under `root` for the command `id`. A folder that cannot be watched is left alone. */
-  start(id: string, root: string): void {
+  start(id: string, root: string, sessionId: string): void {
     if (this.users.has(id)) return;
     const key = folderKey(root);
     let r = this.roots.get(key);
@@ -73,8 +75,21 @@ export class TouchWatcher {
       r = { watcher, users: new Map() };
       this.roots.set(key, r);
     }
-    r.users.set(id, { names: new Set(), lost: false, since: Date.now() });
+    const seen: Seen = { sessionId, excluded: new Set(), shared: false, names: new Set(), lost: false, since: Date.now() };
+    for (const other of r.users.values()) {
+      if (other.sessionId !== sessionId) other.shared = seen.shared = true;
+    }
+    r.users.set(id, seen);
     this.users.set(id, { root, key });
+  }
+
+  excludeOtherEdits(root: string, sessionId: string, paths: readonly string[]): void {
+    const active = this.roots.get(folderKey(root));
+    if (!active) return;
+    for (const seen of active.users.values()) {
+      if (seen.sessionId === sessionId) continue;
+      for (const path of paths) seen.excluded.add(folderKey(relative(root, resolve(root, path))));
+    }
   }
 
   /** What the command changed, once it ended; its watching stops (the folder's watcher with the last one). */
@@ -88,7 +103,10 @@ export class TouchWatcher {
     r?.users.delete(id);
     if (r && !r.users.size) this.drop(u.key);
     if (!seen || (!seen.names.size && !seen.lost)) return NONE;
-    return sortOut(u.root, [...seen.names], seen.lost ? seen.since : undefined).catch(() => NONE);
+    const names = [...seen.names].filter(name => !seen.excluded.has(folderKey(name)));
+    const recover = seen.lost && !seen.shared && !seen.excluded.size;
+    if (!names.length && !recover) return NONE;
+    return sortOut(u.root, names, recover ? seen.since : undefined).catch(() => NONE);
   }
 
   /** Commands being watched (tests). */
@@ -97,14 +115,19 @@ export class TouchWatcher {
   }
 
   private saw(key: string, name: string | null): void {
-    const users = this.roots.get(key)?.users.values() ?? [];
+    const users = this.roots.get(key)?.users;
+    if (!users?.size) return;
+    if (users.size > 1) {
+      const owner = users.values().next().value!.sessionId;
+      for (const seen of users.values()) if (seen.sessionId !== owner) return;
+    }
     if (name == null) {
-      for (const seen of users) seen.lost = true;
+      for (const seen of users.values()) seen.lost = true;
       return;
     }
     const path = name.replace(/\\/g, "/").replace(/^\.\//, "");
     if (!path || path.split("/").some((part) => SKIP.has(part))) return;
-    for (const seen of users) {
+    for (const seen of users.values()) {
       if (seen.names.size < MAX_SEEN) seen.names.add(path);
       else seen.lost = true;
     }

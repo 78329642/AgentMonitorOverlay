@@ -126,6 +126,7 @@ export function turnChanges(items: readonly SessionItem[]): TurnFile[] {
       if (f.diff) cur.diff = cur.diff ? `${cur.diff.replace(/\n$/, "")}\n${f.diff}` : f.diff;
       cur.change = f.change === "delete" ? "delete" : cur.first === "add" ? "add" : "update";
     }
+    if (!item.touchedIsolated) continue;
     // A command that failed or was stopped may still have changed files.
     for (const t of item.touched ?? []) {
       const cur = entryOf(files, keyOf(t.path));
@@ -143,7 +144,7 @@ export function turnChanges(items: readonly SessionItem[]): TurnFile[] {
 }
 
 /** Files commands changed beyond those they list (ToolFields.touchedMore). */
-export const turnMoreTouched = (items: readonly SessionItem[]) => items.reduce((n, item) => n + (item.type === "tool" ? (item.touchedMore ?? 0) : 0), 0);
+export const turnMoreTouched = (items: readonly SessionItem[]) => items.reduce((n, item) => n + (item.type === "tool" && item.touchedIsolated ? (item.touchedMore ?? 0) : 0), 0);
 
 export type DiffRowKind = "add" | "del" | "ctx" | "hunk";
 

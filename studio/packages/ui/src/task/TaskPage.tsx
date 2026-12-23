@@ -226,7 +226,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
   const git = useGitBranch(link, copy ? null : task.workspaceId);
   const otherSessionGit = useGitBranch(link, !copy && sessionWorkspaceId !== task.workspaceId ? sessionWorkspaceId : null);
   const sessionBranch = sessionWorkspaceId === task.workspaceId ? git : otherSessionGit;
-  const reviewSession = session && !session.archivedAt ? session : latestMainSession(sessions, task.id);
+  const reviewSession = session ?? latestMainSession(sessions, task.id);
   const reviewWorkspaceId = reviewSession?.workspaceId ?? task.workspaceId;
   const reviewTarget = reviewSurface(link, task, workspaces.find(w => w.id === reviewWorkspaceId), reviewSession);
   const marksTarget = marksSurface(link, task, taskTopic);
@@ -1058,7 +1058,7 @@ export function TaskPage({ link, task, sessions, tasks = [task], workspaces, top
                         <button
                           type="button"
                           className="task-hub-tile with-icon"
-                          title={reviewSession?.cwd ? "Git Review：查看当前会话工作树的未提交改动" : reviewSession ? "Git Review：查看当前会话所在项目的未提交改动" : "Git Review：查看项目工作区的未提交改动"}
+                          title={reviewSession ? "Git Review：只看当前会话改过的文件，可切换到全部改动" : "Git Review：查看项目工作区的未提交改动"}
                           onClick={() => {
                             openReview({
                               workspaceId: reviewWorkspaceId,
