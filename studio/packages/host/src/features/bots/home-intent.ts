@@ -41,9 +41,35 @@ export function targetHomeProject(projects: readonly Workspace[], text: string, 
   return project;
 }
 
+/** An unknown or ambiguous project must never silently fall back to the Bot's default. */
+export function directHomeProject(projects: readonly Workspace[], request: string, fallback?: string | null) {
+  return targetHomeProject(projects, request) ?? (!mentionedWorkspaces(projects, request, true).length && !hasHomeProjectReference(request)
+    ? projects.find(w => w.id === fallback) : undefined);
+}
+
+const ruleTarget = /(?:你的|自己的|自身的?|角色|长期|工作|行为|个人|项目|工程)(?:职责|规则|记忆|规范|笔记|经验|偏好)|职责|长期记忆|工程笔记|项目经验|SOUL\.md|MEMORY\.md|(?:一|这|那|上|某|第\d+)条规则|(?:添加|追加|新增|补充|删除|修改|更新|撤销|替换|移除|写入|写到|加入|加到|补到|加|补)(?:一下|下|一?个|一?条|到)?规则|\byour (?:rules?|memory|duties|instructions)\b/iu;
+const ruleVerb = /补充|新增|添加|加到|加进|加上|加入|(?:加|补)一?(?:条|个)|追加|补到|补进|修改|更新|调整|改成|改为|替换|删除|删掉|移除|去掉|写入|写进|写到|记入|记在|记到|存入|保存|记住|撤销|撤回|恢复|回退|还原|更正|\b(?:add|update|edit|remove|delete|change|replace|undo|save)\b/iu;
+export const confirmRule = /^(?:请)?(?:确认|同意)(?:替换|覆盖)(?:原规则|旧规则)?[。！! ]*$/u;
+export const undoRule = /撤销|回退|撤回|还原|恢复|\bundo\b/iu;
+
+// A quoted example or the body of the new rule can contain other verbs.
+export function ruleInstruction(text: string) {
+  return text.trim().replace(requestLeadIn, "").replace(quotedText, "").replace(/^>.*$/gmu, "").split(/[：:\n]/u, 1)[0]!;
+}
+
+export function ruleRequest(text: string) {
+  const request = text.trim().replace(requestLeadIn, "");
+  if (quotedStart.test(request) || /[?？]\s*$|^(?:如果|假如|假设|能否|能不能|是否|如何|怎么|为什么|看看|讨论|只问|先别|别|暂不|不要|不用|禁止|无需|先不|do not\b|don't\b)/iu.test(request)) return false;
+  const instruction = ruleInstruction(text);
+  if (question.test(instruction) || /(?:只|先)(?:讨论|聊聊|看看|分析)|(?:别|不要|不能|不用|禁止|暂不|先不)(?:再|给我|帮我|直接|实际|真的)?(?:修改|更改|删除|添加|补充|写入|保存|记住|记录|更新|改动)/u.test(instruction)) return false;
+  if (/^(?:记住|记一下|牢记|记下来|忘掉|忘记|remember\b|forget\b)/iu.test(instruction) || confirmRule.test(request)) return true;
+  if (/^(?:撤销|回退|撤回|还原)(?:上次|上一条|刚才|刚刚|这次)?的?(?:规则|修改|改动|变更|操作)?[。！! ]*$/u.test(instruction)) return true;
+  return ruleTarget.test(instruction) && ruleVerb.test(instruction);
+}
+
 export function homeIntent(text: string, project?: Workspace): { kind: "chat" | "existing" | "execute" | "lead"; title?: string } {
   text = text.trim();
-  if (quotedStart.test(text) || question.test(text) || chatOnly.test(text) ||
+  if (quotedStart.test(text) || question.test(text) || chatOnly.test(text) || ruleRequest(text) ||
       coordinatedMessage(text) || sessionRoutingMention(text) || splitFileRefItems(text).refs.length || splitAnnotationRefs(text).refs.length) return { kind: "chat" };
   let request = text.replace(requestLeadIn, "");
   if (project) {

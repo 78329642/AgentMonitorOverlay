@@ -2,7 +2,7 @@ import { captureOrigin, freezeBrief, repairChecks } from "./task-brief.js";
 import { createHash, randomUUID } from "node:crypto";
 import { acceptsBotMessages, TASK_DESCRIPTION_MAX, topicWorkspaceIds, type BotAssignment, type BotAssignmentCandidate, type BotAssignmentPreview, type BotHomeWorkDraft, type BotHomeWorkPreview, type BotLeadAppointmentInput, type BotLeadOperationReceipt, type ModelProfile } from "@amo-studio/protocol";
 import { assignmentData, assignmentFingerprint, validateMaterials } from "./assignment.js";
-import { BOT_FOLLOW_WHEN, DEFAULT_BOT_PREFERENCES, activeWorkSession, botCanSeeProject, botItemClosed, hasFormalReview, ownsBotWork, splitAnnotationRefs, splitRoleUpdate, teamWork,
+import { BOT_FOLLOW_WHEN, DEFAULT_BOT_PREFERENCES, activeWorkSession, botCanSeeProject, botItemClosed, hasFormalReview, ownsBotWork, splitAnnotationRefs, splitHandoffContext, splitRoleUpdate, teamWork,
   independentBotWork, readExecutionPlan, type BotWorkCommission, type BotWorkStartReceipt, type BotWorkStartState, type BotWorkRetryReceipt, type SessionItem, type BotReminder, type BotFollow, type BotInput, type BotWorkBoard, type BotWorkBrief, type BotWorkCard, type BotWorkRole, type BotWorkStart,
   type Id, type Session, type StudioBot, type Task, type TaskResult, type Workspace } from "@amo-studio/protocol";
 import { boundedText, HostError } from "../../core/shared.js";
@@ -11,7 +11,7 @@ import { BotLeadStore } from "../../store/bot-leads.js";
 import { BOT_COMMISSION_PREFIX } from "../../store/kv-keys.js";
 import type { Store } from "../../store/store.js";
 import { botsEnabled, homeModel } from "./data.js";
-import { hasHomeProjectReference, homeIntent, homeWorkSubject, targetHomeProject } from "./home-intent.js";
+import { directHomeProject, hasHomeProjectReference, homeIntent, homeWorkSubject, targetHomeProject } from "./home-intent.js";
 import type { BotsFeature } from "./service.js";
 
 const prefix = "bots.work:";
@@ -77,7 +77,7 @@ export function directWorkMessage(store: Store, sessionId: Id) {
   const item = store.findItems(sessionId, "user", {}, { newest: true, limit: 1 })[0];
   if (item?.type !== "user" || !item.fromPerson || item.delivery || item.botLetter || item.relayFromSessionId || item.answersDecisionId ||
     item.queuedFromDevice || item.id.startsWith("bot-request:") || item.id.startsWith(homeItem) || item.delegationReport || item.queueCancelled) return;
-  const body = splitAnnotationRefs(splitRoleUpdate(item.text).text).text.trim();
+  const body = splitAnnotationRefs(splitHandoffContext(splitRoleUpdate(item.text).text).text).text.trim();
   if (body) return { id: item.id, text: body, images: !!item.images?.length };
 }
 
@@ -268,8 +268,7 @@ export class BotWork {
   directTarget(bot: Principal, request: string) {
     if (!legacyDirect(bot)) return;
     const projects = this.store.listWorkspaces().filter(w => !w.builtin);
-    const target = targetHomeProject(projects, request) ?? (!mentionedWorkspaces(projects, request, true).length && !hasHomeProjectReference(request)
-      ? projects.find(w => w.id === bot.workspaceId) : undefined);
+    const target = directHomeProject(projects, request, bot.workspaceId);
     return target && botCanSeeProject(bot, target) ? target.id : undefined;
   }
 

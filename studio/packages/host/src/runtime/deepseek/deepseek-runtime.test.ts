@@ -160,6 +160,29 @@ it.each(["read-only", "full-access"])("publishes the AMO fallback plan from a %s
   } finally { deliveryHost.taskPlans.stop(); }
 });
 
+it("edits its own rules in a read-only Bot home without enabling project writes", async () => {
+  deliveryHost = new HostService(store, runtime, profiles, { commonDir: join(root, "common") });
+  const bot = deliveryHost.bots.save({ profileId: profiles[0]!.id, workspaceId: workspace.id, name: "工程助理", purpose: "审查代码", memory: "", enabled: true });
+  const home = await deliveryHost.bots.home(bot.id);
+  const read = "mcp__amo__bot_rules_read";
+  const edit = "mcp__amo__bot_rules_edit";
+  script = req => {
+    if (!req.afterToolOutput) return { kind: "tool_use", name: read, input: { scope: "purpose" } };
+    const result = JSON.parse(JSON.parse(req.lastTool!.result).content[0].text);
+    if (result.revision) return { kind: "tool_use", name: edit, input: { scope: "purpose", action: "add", revision: result.revision, text: "先运行测试。" } };
+    return { kind: "text", text: result.saved ? "已保存" : "保存失败" };
+  };
+  try {
+    await runtime.sendMessage(home.id, "补充一条规则：先运行测试。", [], { fromPerson: true });
+    await ended(home);
+    expect(mock.requests[0]?.tools).toEqual(expect.arrayContaining([read, edit]));
+    expect(mock.requests[0]?.tools).not.toContain("write");
+    expect(mock.requests[0]?.tools).not.toContain("shell");
+    expect(replies(home)).toContain("已保存");
+    expect(deliveryHost.bots.bot(bot.id).purpose).toContain("先运行测试。");
+  } finally { deliveryHost.taskPlans.stop(); }
+});
+
 it("executes a file tool and returns its result to the model before continuing", async () => {
   script = (req) => req.afterToolOutput ? { kind: "text", text: req.lastTool!.result } : { kind: "tool_use", name: "write", input: { path: "result.txt", content: "saved" } };
   const s = await start("write", { permission: "full-access" }); await ended(s);

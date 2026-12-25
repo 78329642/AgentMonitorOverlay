@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { removeTempDir, TINY_PNG_BASE64 } from "@amo-studio/testkit";
-import { DEFAULT_BOT_PREFERENCES, type HostEvent, type ModelProfile } from "@amo-studio/protocol";
+import { DEFAULT_BOT_PREFERENCES, splitRoleUpdate, type HostEvent, type ModelProfile } from "@amo-studio/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { CodexRuntime } from "../../runtime/codex/codex-runtime.js";
 import { botContextBlock } from "../../runtime/runtime.js";
@@ -161,8 +161,11 @@ it.each(["send", "resend"])("recovers a missing empty Bot home thread on %s", as
   }
 
   await vi.waitFor(() => expect(store.findItems(home.id, "turn")).toMatchObject([{ state: "completed" }]));
-  expect(store.findItems(home.id, "agent")[0]).toMatchObject({ markdown: "FAKE: look at the image [images: 1]" });
-  expect(store.findItems(home.id, "user", { text })).toMatchObject([{ text, images: pictures }]);
+  const sent = store.findItems(home.id, "user").find(item => item.type === "user" && !item.delivery);
+  if (sent?.type !== "user") throw new Error("Missing delivered message");
+  expect(splitRoleUpdate(sent.text).text).toBe(text);
+  expect(sent.images).toEqual(pictures);
+  expect(store.findItems(home.id, "agent")[0]).toMatchObject({ markdown: `FAKE: ${sent.text} [images: 1]` });
   expect(host.bots.bot(bot.id).homeSessionId).toBe(home.id);
   expect(host.bots.chats(bot.id)).toHaveLength(1);
   expect(store.getSession(home.id)?.runtimeRef).not.toBe(home.runtimeRef);
@@ -397,7 +400,8 @@ it("resolves shared and private skills at launch and refreshes Bot context in ol
       for (const text of ["你是 新名字。", "核对发布", "先看发布记录", "Fixture skill", sharedPath.replaceAll("\\", "/")]) expect(outbound).toContain(text);
       expect(outbound).not.toContain("plugin-review");
       await vi.waitFor(() => expect(store.getSession(session.id)?.status).toBe("idle"));
-      expect(store.findItems(session.id, "user")[0]).toMatchObject({ text: "你是谁，负责什么，有哪些记忆和技能？" });
+      const user = store.findItems(session.id, "user")[0];
+      expect(user?.type === "user" && splitRoleUpdate(user.text).text).toBe("你是谁，负责什么，有哪些记忆和技能？");
     }
     await host.sessions.sendMessage(home.id, "继续");
     expect(turnText()).toBe("继续");

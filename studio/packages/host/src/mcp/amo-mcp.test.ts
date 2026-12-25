@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { ModelProfile, Session, Task } from "@amo-studio/protocol";
+import { DEFAULT_BOT_PREFERENCES, type ModelProfile, type Session, type Task } from "@amo-studio/protocol";
 import { removeTempDir } from "@amo-studio/testkit";
 import { bindLeadFixture } from "../features/botleads/lead.test-support.js";
 import { startHostServer, type HostServer } from "../http/server.js";
@@ -242,19 +242,140 @@ describe("AMO MCP", () => {
     const client = await connect(MCP_TOKEN, token);
     const args = { requestId: "a".repeat(64), botId: "peer", text: "你在吗？" };
     try {
-      expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_collaborate", "bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose", "bot_work_find", "bot_work_follow", "bot_work_start"]);
+      expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_collaborate", "bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_rules_edit", "bot_rules_read", "bot_suggest", "bot_task_get", "bot_topic_propose", "bot_work_find", "bot_work_follow", "bot_work_start"]);
       expect(await call(client, "bot_group_ask", args)).toMatchObject({ isError: true });
       const bot = service.bots.save({ name: "群组工具测试", purpose: "检查工具作用域", profileId: "p-ds", memory: "", enabled: true, workspaceId: null });
       const chat = await service.bots.home(bot.id);
       try {
         identities.bind(token, chat.id);
-        expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_collaborate", "bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose", "bot_work_find", "bot_work_follow", "bot_work_start"]);
+        expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_collaborate", "bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_rules_edit", "bot_rules_read", "bot_suggest", "bot_task_get", "bot_topic_propose", "bot_work_find", "bot_work_follow", "bot_work_start"]);
         expect((await call(client, "bot_peers", {})).data).toEqual(expect.any(Array));
         service.bots.save({ ...bot, preferences: { allowPeerCollaboration: false, allowGroupAsk: true, inactiveDays: 7, notifications: { approval: false, completed: false, failed: false } } }, bot.id);
         expect((await call(client, "bot_peers", {})).content[0]?.text).toContain("开启主动协作");
         expect((await call(client, "bot_group_ask", args)).content[0]?.text).toContain("找不到本会话的群组请求");
       } finally { await service.tasks.archiveTask(chat.taskId!); }
     } finally { await client.close(); }
+  });
+
+  it("maintains the caller's rules in both existing and new read-only Bot homes, including retries, conflicts and undo", async () => {
+    const input = { name: "原有规则助理", purpose: "负责审查", profileId: "p-ds", memory: "", enabled: true, workspaceId: null };
+    store.db.prepare("INSERT INTO studio_bots (id, name_key, data) VALUES (?, ?, ?)").run("legacy-rules", input.name, JSON.stringify(input));
+    const other = service.bots.save({ ...input, name: "新规则助理" });
+    const original = await service.bots.home("legacy-rules");
+    const fresh = await service.bots.home(other.id);
+    const client = await connect(MCP_TOKEN, identities.tokenFor(original.id, true));
+    const second = await connect(MCP_TOKEN, identities.tokenFor(fresh.id, true));
+    const read = async () => (await call(client, "bot_rules_read", { scope: "purpose" })).data;
+    const ask = (id: string, text: string) => store.appendItem({ id, text, sessionId: original.id, type: "user", fromPerson: true, createdAt: new Date().toISOString() });
+    const change = (args: Record<string, unknown>) => call(client, "bot_rules_edit", { scope: "purpose", ...args });
+    try {
+      expect(original.options.permission).toBe("read-only");
+      expect((await call(client, "bot_rules_read", { scope: "purpose" })).isError).toBe(true);
+      await service.sessions.sendMessage(original.id, "补充一条规则：必须检查空引用。", [], [], { fromPerson: true });
+      await vi.waitFor(() => expect(store.getSession(original.id)?.status).toBe("idle"));
+      const addition = { action: "add", revision: (await read()).revision, text: "必须检查空引用。" };
+      expect((await change(addition)).data).toMatchObject({ saved: true });
+      expect((await change(addition)).data).toMatchObject({ saved: true, repeated: true });
+      expect((await change({ ...addition, revision: (await read()).revision })).data).toMatchObject({ unchanged: true });
+      expect(service.bots.bot(other.id).purpose).toBe(input.purpose);
+      expect(service.bots.bot("legacy-rules").purpose.match(/检查空引用/g)).toHaveLength(1);
+      const saved = store.db.prepare("SELECT json_extract(data, '$.purpose') AS purpose FROM studio_bots WHERE id = ?").get("legacy-rules");
+      expect(saved).toEqual({ purpose: (await read()).text });
+      await service.sessions.sendMessage(original.id, "继续", [], [], { fromPerson: true });
+      await vi.waitFor(() => expect(store.getSession(original.id)?.status).toBe("idle"));
+      expect(JSON.stringify(servers.fakes.get("p-ds")!.calls.filter(c => c.method === "turn/start").at(-1)?.params)).toContain("必须检查空引用。");
+      ask("rules-conflict", "添加一条规则：禁止检查空引用。");
+      const conflict = await change({ action: "add", text: "禁止检查空引用。", revision: (await read()).revision });
+      expect(conflict.isError).toBe(true);
+      expect(conflict.content[0]?.text).toContain("必须检查空引用。");
+      ask("rules-replace", "确认替换");
+      const replacement = { action: "replace", previous: "- 必须检查空引用。", text: "禁止检查空引用。", revision: (await read()).revision };
+      expect((await change({ ...replacement, text: "另一条规则" })).isError).toBe(true);
+      expect((await change(replacement)).data).toMatchObject({ saved: true });
+      expect((await read()).text).toContain("- 禁止检查空引用。");
+      ask("rules-delete", "删除这条规则");
+      expect((await change({ action: "remove", previous: "- 禁止检查空引用。", revision: (await read()).revision })).data).toMatchObject({ saved: true });
+      expect((await read()).text).not.toContain("空引用");
+      ask("rules-undo", "撤销上次修改");
+      const undo = { action: "undo", revision: (await read()).revision };
+      expect((await change(undo)).data).toMatchObject({ saved: true });
+      expect((await change(undo)).data).toMatchObject({ repeated: true });
+      expect((await read()).text).toContain("禁止检查空引用。");
+      ask("rules-stale", "添加一条规则：必须运行单测");
+      const stale = (await read()).revision;
+      service.bots.save({ changes: { purpose: "外部编辑" }, expectedFiles: { purpose: (await read()).text } }, "legacy-rules");
+      expect((await change({ ...addition, revision: stale })).isError).toBe(true);
+      expect((await read()).canUndo).toBe(false);
+      expect(service.bots.bot("legacy-rules").purpose).toBe("外部编辑");
+      store.appendItem({ sessionId: fresh.id, id: "rules-personal", type: "user", createdAt: fresh.createdAt, text: "请记住：默认用中文。", fromPerson: true });
+      const memory = (await call(second, "bot_rules_read", { scope: "memory" })).data;
+      expect((await call(second, "bot_rules_edit", { scope: "memory", ...addition })).isError).toBe(true);
+      expect((await call(second, "bot_rules_edit", { scope: "memory", action: "add", revision: memory.revision, text: "默认用中文。" })).data).toMatchObject({ saved: true });
+      expect(service.bots.bot(other.id).memory).toContain("默认用中文。");
+      expect(service.bots.bot("legacy-rules").memory).toBe("");
+      expect(store.getKv("bots.memorySource:" + other.id + ":rules-personal")?.value).toBe("1");
+    } finally {
+      await client.close();
+      await second.close();
+      await service.tasks.archiveTask(original.taskId!);
+      await service.tasks.archiveTask(fresh.taskId!);
+      await service.bots.remove(other.id);
+      expect(store.listKv("bots.ruleHistory:" + other.id + ":")).toHaveLength(0);
+      await service.bots.remove("legacy-rules");
+    }
+  });
+
+  it("rechecks the local author, request, active home and project scope for rule tools", async () => {
+    const bot = service.bots.save({ name: "笔记助理", purpose: "核对工程", profileId: "p-ds", memory: "", enabled: true, workspaceId: importTask.workspaceId,
+      preferences: { ...DEFAULT_BOT_PREFERENCES, workProjectIds: [importTask.workspaceId] } });
+    const home = await service.bots.home(bot.id);
+    const client = await connect(MCP_TOKEN, identities.tokenFor(home.id, true));
+    const item = { sessionId: home.id, type: "user" as const, createdAt: home.createdAt, fromPerson: true, text: "请在 alpha 项目补充工程笔记：先编译。" };
+    const target = { scope: "project", workspaceId: importTask.workspaceId };
+    const read = () => call(client, "bot_rules_read", target);
+    try {
+      store.appendItem({ ...item, id: "rules-forward", botLetter: { kind: "request", heading: "转述", text: item.text } });
+      expect((await read()).isError).toBe(true);
+      store.appendItem({ ...item, id: "rules-device", queuedFromDevice: { account: "someone", device: "other" } });
+      expect((await read()).isError).toBe(true);
+      store.appendItem({ ...item, id: "rules-home" });
+      const add = { ...target, action: "add", revision: (await read()).data.revision, text: "先编译。" };
+      const memory = (await call(client, "bot_rules_read", { scope: "memory" })).data;
+      expect((await call(client, "bot_rules_edit", { scope: "memory", action: "add", text: add.text, revision: memory.revision })).isError).toBe(true);
+      const failHistory = vi.spyOn(store, "setKv").mockImplementationOnce(() => { throw new Error("simulated database failure"); });
+      try {
+        expect((await call(client, "bot_rules_edit", add)).isError).toBe(true);
+        expect(service.bots.projectNotes(bot.id)).toEqual([]);
+      } finally { failHistory.mockRestore(); }
+      expect((await call(client, "bot_rules_edit", add)).data).toMatchObject({ saved: true });
+      expect(service.bots.projectNote(bot.id, importTask.workspaceId).text).toContain("先编译。");
+      expect(service.bots.bot(bot.id).memory).toBe("");
+      store.appendItem({ ...item, id: "rules-other", text: "请在 beta 项目补充工程笔记：先编译。" });
+      const beta = { ...target, workspaceId: configTask.workspaceId };
+      expect((await call(client, "bot_rules_read", beta)).isError).toBe(true);
+      expect((await read()).isError).toBe(true);
+      service.bots.save({ changes: { preferences: { ...DEFAULT_BOT_PREFERENCES, workProjectIds: [importTask.workspaceId, configTask.workspaceId] } } }, bot.id);
+      const allowed = (await call(client, "bot_rules_read", beta)).data;
+      expect((await call(client, "bot_rules_edit", { ...add, ...beta, revision: allowed.revision })).data).toMatchObject({ saved: true });
+      expect(service.bots.projectNote(bot.id, configTask.workspaceId).text).toContain("先编译。");
+      expect(service.bots.bot(bot.id).workspaceId).toBe(importTask.workspaceId);
+      store.appendItem({ ...item, id: "rules-default", text: "给工程笔记补充一条规则：先测试。" });
+      expect((await read()).data.text).toContain("先编译。");
+      expect((await call(client, "bot_rules_read", beta)).isError).toBe(true);
+      store.appendItem({ ...item, id: "rules-ambiguous", text: "请在 alpha 和 beta 项目补充工程笔记：先测试。" });
+      expect((await read()).isError).toBe(true);
+      expect((await call(client, "bot_rules_read", beta)).isError).toBe(true);
+      store.appendItem({ ...item, id: "rules-refuse", text: "不要修改工程笔记" });
+      expect((await call(client, "bot_rules_edit", { ...add, revision: (await read()).data.revision })).isError).toBe(true);
+      store.appendItem({ ...item, id: "rules-direct" });
+      expect((await call(client, "bot_rules_edit", add)).isError).toBe(true);
+      await service.bots.home(bot.id, true);
+      expect((await read()).isError).toBe(true);
+    } finally {
+      await client.close();
+      await service.tasks.archiveTask(home.taskId!);
+      await service.bots.remove(bot.id);
+    }
   });
 
   it("starts work in the explicitly named authorized project without switching the home project", async () => {
@@ -352,7 +473,7 @@ describe("AMO MCP", () => {
     const submit = vi.spyOn(service.teamTasks.planeFeedback, "submit").mockResolvedValue("root");
     const args = { jobId: "job", resultId: "result", request: "再看王工的反馈" };
     try {
-      expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_collaborate", "bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_suggest", "bot_task_get", "bot_topic_propose", "bot_work_find", "bot_work_follow", "bot_work_start", "team_bot_feedback", "team_bot_orders"]);
+      expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["bot_collaborate", "bot_contact", "bot_group_ask", "bot_item_add", "bot_item_list", "bot_item_set", "bot_peer_reply", "bot_peers", "bot_rules_edit", "bot_rules_read", "bot_suggest", "bot_task_get", "bot_topic_propose", "bot_work_find", "bot_work_follow", "bot_work_start", "team_bot_feedback", "team_bot_orders"]);
       expect((await call(client, "team_bot_orders")).data).toEqual([]);
       const item = { sessionId: chat.id, type: "user" as const, createdAt: new Date().toISOString(), text: args.request };
       store.appendItem({ ...item, id: "relay-feedback", raw: { runtime: "codex", method: "user/inbox" } });

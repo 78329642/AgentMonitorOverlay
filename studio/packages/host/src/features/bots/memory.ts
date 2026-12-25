@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionItem, StudioBot } from "@amo-studio/protocol";
+import { splitHandoffContext, splitRoleUpdate, type SessionItem, type StudioBot } from "@amo-studio/protocol";
 import { personsMessage } from "../../runtime/items.js";
 import type { ReplyOnlyInput } from "../../runtime/runtime.js";
 import type { Store } from "../../store/store.js";
@@ -10,8 +10,8 @@ import { updateBotFiles } from "./files.js";
 const maxMemory = 32_000;
 const maxSources = 20;
 const maxEntries = 20;
-const memorySourceKey = (botId: string) => `bots.memorySource:${botId}:`;
-const credential = /(?:\b(?:api[ _-]?key|access[ _-]?token|password|secret|authorization)\b|密码|密钥|口令|令牌)\s*(?:是|为|[:：=])|\b(?:sk-(?:proj-)?|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[\w-]{12,}|\bBearer\s+[\w./+=-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/iu;
+export const memorySourceKey = (botId: string) => `bots.memorySource:${botId}:`;
+export const credential = /(?:\b(?:api[ _-]?key|access[ _-]?token|password|secret|authorization)\b|密码|密钥|口令|令牌)\s*(?:是|为|[:：=])|\b(?:sk-(?:proj-)?|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[\w-]{12,}|\bBearer\s+[\w./+=-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/iu;
 const pastedOrCode = /<pasted_content\b[^>]*>[\s\S]*?(?:<\/pasted_content>|$)|(?:`{3,}|~{3,})[\s\S]*?(?:(?:`{3,}|~{3,})|$)|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu;
 
 const instructions = [
@@ -43,7 +43,7 @@ function collectSources(store: Store, bot: StudioBot, startedAt: string): Source
   for (const { body } of rows) {
     const item = JSON.parse(body) as UserItem;
     if (!direct(item)) continue;
-    const user = visibleText(item.text).slice(0, 1200);
+    const user = visibleText(splitHandoffContext(splitRoleUpdate(item.text).text).text).slice(0, 1200);
     if (!user) continue;
     const turnId = item.raw?.turnId;
     const replyKey = `${item.sessionId}:${turnId}`;
@@ -54,7 +54,7 @@ function collectSources(store: Store, bot: StudioBot, startedAt: string): Source
       if (turn?.type === "turn" && turn.state === "completed"
         && store.findItems(item.sessionId, "user", { "raw.turnId": turnId }).every((message) => message.type === "user" && direct(message))) {
         const [agent] = store.findItems(item.sessionId, "agent", { "raw.turnId": turnId, streaming: false }, { newest: true, limit: 1 });
-        if (agent?.type === "agent" && agent.createdAt <= startedAt) reply = visibleText(agent.markdown).slice(0, 700);
+        if (agent?.type === "agent" && agent.createdAt <= startedAt) reply = visibleText(splitRoleUpdate(agent.markdown).text).slice(0, 700);
       }
       includedReplies.add(replyKey);
     }
@@ -114,6 +114,7 @@ export async function organizeBotMemory(
   const current = currentBot();
   if (!current?.enabled) return { ok: true, skipped: true, summary: "Bot 已停用，本次未写入记忆。" };
   const before = bot.memory;
+  if (sources.some(source => store.getKv(memorySourceKey(bot.id) + source.id))) throw new Error("整理期间已在聊天里保存规则，请重新运行记忆整理。");
   if (current.memory !== before) throw new Error("整理期间 MEMORY.md 已变化，保留了你的编辑，可重新运行。");
   const remembered = new Set(before.split(/\r?\n/u).map(normalized));
   const additions = entries.filter((text) => {

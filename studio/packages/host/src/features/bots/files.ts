@@ -173,9 +173,17 @@ export function projectNoteText(store: Store, botId: string, workspaceId: string
 }
 
 /** `expected` is the text read before (null: no note yet); a note changed elsewhere since is refused, never overwritten. */
-export function writeProjectNote(folder: string, workspaceId: unknown, text: unknown, expected: string | null) {
+export function writeProjectNote(folder: string, workspaceId: unknown, text: unknown, expected: string | null, commit?: () => void) {
   if (typeof text !== "string" || text.length > BOT_PROJECT_NOTE_MAX) throw new HostError("bad_request", "请检查工程笔记的长度。");
   const path = projectNotePath(folder, workspaceId, true)!;
   if ((read(path, BOT_PROJECT_NOTE_MAX) ?? null) !== expected) throw new HostError("conflict", "工程笔记已变化，请重新打开后再保存。");
   write(path, text, expected === null ? undefined : { text: expected, limit: BOT_PROJECT_NOTE_MAX });
+  try { commit?.(); }
+  catch (error) {
+    if (read(path, BOT_PROJECT_NOTE_MAX) === text) {
+      if (expected === null) rmSync(path, { force: true });
+      else write(path, expected, { text, limit: BOT_PROJECT_NOTE_MAX });
+    }
+    throw error;
+  }
 }

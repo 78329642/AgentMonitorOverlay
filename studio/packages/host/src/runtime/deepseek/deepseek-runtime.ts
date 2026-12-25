@@ -6,7 +6,7 @@ import type { MessageParam, ToolResultBlockParam } from "@anthropic-ai/sdk/resou
 import { inTurn, type Attachment, type Id, type ModelProfile, type ProfileChoices, type Session, type SessionOptions, type SlashCommand, type SlashCommandList, type SlashCommandResult, type Workspace } from "@amo-studio/protocol";
 import { readSkillCatalog } from "../../features/cli/skill-catalog.js";
 import type { AmoTool } from "../../mcp/tool-kit.js";
-import { PLAN_TOOL } from "../../mcp/names.js";
+import { isBotRuleTool, PLAN_TOOL } from "../../mcp/names.js";
 import type { Store } from "../../store/store.js";
 import type { CredentialReader } from "../credentials.js";
 import { DSH_KEY_CREDENTIAL } from "../dsh/install.js";
@@ -216,8 +216,8 @@ export class DeepSeekRuntime extends RuntimeBase implements SessionRuntimeApi {
     const amo = (this.options.tools?.(session.id) ?? []).filter((tool) => {
       if (!readOnly) return tool.autoApprove;
       if (tool.readOnly) return true;
-      // Even with file access limited to reads, the model can report the progress of its own turn.
-      return !inquiry && tool.autoApprove && (tool.name === PLAN_TOOL || lead || required.includes(tool.name));
+      // Home-chat rule edits and turn progress are handled by AMO, independent of project file access.
+      return !inquiry && tool.autoApprove && (tool.name === PLAN_TOOL || isBotRuleTool(tool.name) || lead || required.includes(tool.name));
     });
     assertDeliveryTools(required, amo.map((tool) => tool.name));
     return amo;

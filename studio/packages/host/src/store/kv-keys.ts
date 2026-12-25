@@ -22,6 +22,7 @@ export const CODEX_PROMOTED_THREAD_PREFIX = "codex-lead-promoted-thread:";
 export const SESSION_ROUTING_PREFIX = "sessions.routing-group:";
 export const SESSION_WORKTREE_SWITCH_PREFIX = "sessions.worktree-switch:";
 export const SESSION_GIT_BASE_PREFIX = "sessions.git-base:";
+export const BOT_RULE_HISTORY_PREFIX = "bots.ruleHistory:";
 
 export const KV_KEYS: readonly KvKey[] = [
   { key: "bots.release-plans", scope: "global", owner: "features/bots/release-plan.ts", what: "本人发送的协作要求、待派卡记录、前置交付、撤销和逐端回执" },
@@ -129,6 +130,7 @@ export const KV_KEYS: readonly KvKey[] = [
   { key: "bots.confirmHomeReset", scope: "global", owner: "features/bots/data.ts", what: "新建主聊天之前是否询问" },
   { key: "bots.sharedSkills", scope: "global", owner: "features/bots/skills.ts", what: "本机 Bot 共有技能" },
   { key: "bots.memorySource:", scope: "bot", owner: "features/bots/memory.ts", what: "Bot 已整理的聊天消息，随 Bot 删除" },
+  { key: BOT_RULE_HISTORY_PREFIX, scope: "bot", owner: "features/bots/rules.ts", what: "机器人在本人主聊天中维护职责、记忆和工程笔记的最近版本，随 Bot 删除" },
   { key: "bots.suggestions:", scope: "bot", owner: "features/bots/suggestions.ts", what: "Bot 用 bot_suggest 提交的建议，以及两周内采纳或忽略过的标题（用来去重），随 Bot 删除" },
   { key: "bots.lessons:", scope: "bot", owner: "features/bots/lessons.ts", what: "Bot 的待确认经验：验收通过的交付里的通用经验、没能写进工程笔记的本工程经验、建议提到通用经验的重复条目，处理过的留两周，随 Bot 删除" },
   { key: "bots.stats:", scope: "bot", owner: "features/bots/stats.ts", what: "Bot 的交付统计：它提交的交付按工程、通道、模型、派工路线、是否主控卡分行，记主控或人接受、退回的次数，随 Bot 删除" },

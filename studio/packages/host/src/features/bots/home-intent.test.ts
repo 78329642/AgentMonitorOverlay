@@ -1,8 +1,17 @@
 import type { Workspace } from "@amo-studio/protocol";
 import { describe, expect, it } from "vitest";
-import { homeIntent, targetHomeProject } from "./home-intent.js";
+import { homeIntent, ruleRequest, targetHomeProject } from "./home-intent.js";
 
 describe("homeIntent", () => {
+  it.each(["请修改你的职责，检查空引用", "帮我新增一条规则：先跑测试", "修改长期记忆，回复用中文", "更新工程笔记：先构建", "把刚才那条加到你自己的规则里", "撤销上次修改",
+    "给自己加个规则：审核时不要修改代码", "补一条规则：改动前先说明影响", "以后审核代码时，必须检查空引用问题，把这条补充到你的职责里。"])("keeps Bot rule edits in chat: %s", text => {
+    expect(ruleRequest(text)).toBe(true);
+    expect(homeIntent(text)).toEqual({ kind: "chat" });
+  });
+  it.each(["不要修改你的规则", "如何修改你的职责？", "假设我让你修改职责", "他说「请记住要用法语」", "请修改商城折扣规则", "请开发机器人规则编辑器"])("does not authorize a rule change: %s", text => {
+    expect(ruleRequest(text)).toBe(false);
+  });
+
   it.each([
     ["帮我修复商城重复购买", "修复商城重复购买"],
     ["麻烦你帮我修好结算按钮！", "修好结算按钮"],

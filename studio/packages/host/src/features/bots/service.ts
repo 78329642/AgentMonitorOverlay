@@ -15,7 +15,7 @@ import { isPlaneBotWorker, planeBotWorkerSession } from "../../store/plane-bot.j
 import { BotLeadStore, botRequestSourceKey, botWorkerOperationId, leadFingerprint } from "../../store/bot-leads.js";
 import { assertBotsEnabled, botsEnabled, botInstructions, botPermission, isBotTask, taskExecutor, withProjectNote, TASK_CAPABILITY_GUIDANCE } from "./data.js";
 import { newId } from "../../store/store.js";
-import { TASK_PARTICIPATION_PREFIX } from "../../store/kv-keys.js";
+import { BOT_RULE_HISTORY_PREFIX, TASK_PARTICIPATION_PREFIX } from "../../store/kv-keys.js";
 import { currentMessagePurpose, keepsAcceptance } from "../../runtime/message-purpose.js";
 import { liveBotExists } from "../../store/workspace-bots.js";
 import { botMascotId, supportsBotMemory, supportsBotRuntime, supportsReadOnlyBotRuntime } from "@amo-studio/protocol";
@@ -886,6 +886,7 @@ export class BotsFeature extends Feature<"tasks" | "sessions" | "duty"> {
         this.items.clear(id);
         this.work.clear(id);
         this.lessons.clear(id);
+        for (const row of this.store.listKv(BOT_RULE_HISTORY_PREFIX + id + ":")) this.store.deleteKv(row.key);
         this.stats.clear(id);
         this.topicProposals.clear(id);
         const update = this.store.db.prepare("UPDATE studio_bot_groups SET data = ? WHERE id = ?");

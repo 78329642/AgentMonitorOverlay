@@ -24,7 +24,7 @@ import { RuntimeRouter } from "./runtime/runtime.js";
 import { personClaudeConfig } from "./features/mcp/local.js";
 import type { McpLaunch } from "./runtime/mcp-launch.js";
 import type { McpServerSpec } from "@amo-studio/protocol";
-import { amoInstructions, amoToolsFor } from "./mcp/tools.js";
+import { amoInstructions, amoToolsFor, BOT_MCP_INSTRUCTIONS, isBotCaller } from "./mcp/tools.js";
 import { shellHelpEnv } from "./runtime/agent-env.js";
 import { readNetwork } from "./runtime/network.js";
 import { recordRole, roleCard, roleCardDelivery, roleCardFor } from "./features/guide/role.js";
@@ -368,7 +368,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
       ...(options.stopGraceMs !== undefined ? { stopGraceMs: options.stopGraceMs } : {}),
       ...options.antigravity,
     });
-    deepseek = new DeepSeekRuntime(store, profiles, { credentials, ...(options.deepseekClient ? { client: options.deepseekClient } : {}), tools: (id): ReturnType<typeof amoToolsFor> => amoToolsFor(service, { sessionId: id }), instructions: (id): string => `${amoInstructions(service)}\n\n${roleCard(service, id)}`, skills: { ...(options.codexEnv?.CODEX_HOME ? { codexHome: options.codexEnv.CODEX_HOME } : {}), claudeHome: localClaudeHome } });
+    deepseek = new DeepSeekRuntime(store, profiles, { credentials, ...(options.deepseekClient ? { client: options.deepseekClient } : {}), tools: (id): ReturnType<typeof amoToolsFor> => amoToolsFor(service, { sessionId: id }), instructions: (id): string => `${isBotCaller(service, { sessionId: id }) ? BOT_MCP_INSTRUCTIONS : amoInstructions(service)}\n\n${roleCard(service, id)}`, skills: { ...(options.codexEnv?.CODEX_HOME ? { codexHome: options.codexEnv.CODEX_HOME } : {}), claudeHome: localClaudeHome } });
     const runtime = new RuntimeRouter(store, profiles, { codex, claude, dsh, deepseek, pi, antigravity, gemini });
     const liveStore = store;
     const service = new HostService(store, runtime, profiles, {
